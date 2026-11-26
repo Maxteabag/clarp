@@ -110,6 +110,9 @@ mod availability_checks;
 mod roster_checks;
 #[path = "explorer_checks.rs"]
 mod explorer_checks;
+// ---- a running helper under a finished one stays openable (#937)
+#[path = "nested_helper_checks.rs"]
+mod nested_helper_checks;
 // ---- a narrow window: the panes stay inside it
 #[path = "narrow_checks.rs"]
 mod narrow_checks;
@@ -613,6 +616,8 @@ pub fn start_check(name: &str, out: String) {
         "narration" => narration_check(out),
         "select-text" => select_text_check(out),
         "sidebar" => sidebar_check(out),
+        "nested-helper" => nested_helper_checks::nested_helper_check(out),
+        "nested-helper-host" => nested_helper_checks::nested_helper_host_check(out),
         // ---- updates and teams
         "updates" => updates_check(out),
         "teams" => teams_check(out),
