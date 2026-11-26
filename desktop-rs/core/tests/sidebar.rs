@@ -164,14 +164,53 @@ fn hiding_is_transitive_and_reveal_expands_the_ancestor() {
     let mut v = View::new();
     v.snapshot(json!([
         roster_row("parent", "p", 500), helper_row("mid", "p", "done", 400),
-        helper_row("leaf", "mid-id", "running", 300)]));
-    assert_eq!(v.sessions(), ["parent"]);
+        helper_row("leaf", "mid-id", "done", 300)]));
+    assert_eq!(v.sessions(), ["parent"], "a branch of finished helpers folds whole");
     assert_eq!(v.sidebar.tree.hiding_parent.get("leaf").map(String::as_str), Some("p"));
+    assert!(v.sidebar.reveal("leaf"));
+    v.refresh();
+    assert_eq!(v.sessions(), ["parent", "mid"]);
+    assert_eq!(v.sidebar.tree.hiding_parent.get("leaf").map(String::as_str), Some("mid-id"));
     assert!(v.sidebar.reveal("leaf"));
     v.refresh();
     assert_eq!(v.sessions(), ["parent", "mid", "leaf"]);
     assert_eq!(v.sidebar.depth("leaf"), 2);
     assert!(!v.sidebar.reveal("parent"), "nothing hides a root");
+}
+
+/// A running helper under a finished one stays listed, and so does the
+/// finished one above it, in the tree's order (#937).
+#[test]
+fn a_finished_helper_above_a_running_one_stays_listed() {
+    let mut v = View::new();
+    v.snapshot(json!([
+        roster_row("parent", "p", 500), helper_row("mid", "p", "done", 400),
+        helper_row("leaf", "mid-id", "running", 300), helper_row("old", "p", "done", 200)]));
+    assert_eq!(v.sessions(), ["parent", "mid", "leaf"], "only the finished-only helper folds");
+    assert_eq!(v.sidebar.depth("leaf"), 2);
+    assert!(v.sidebar.tree.hiding_parent.get("leaf").is_none());
+    assert_eq!(v.sidebar.footers("leaf").iter().map(|l| l.count).collect::<Vec<_>>(), [1], "\"1 helper done\" counts old only");
+    assert!(v.sidebar.tree.active_above.contains("mid"));
+    // The running one's turn ends without a report: nothing below Mid runs,
+    // so it folds away again, and the ended one with it.
+    v.snapshot(json!([
+        roster_row("parent", "p", 500), helper_row("mid", "p", "done", 400),
+        helper_row("leaf", "mid-id", "ended-unreported", 300), helper_row("old", "p", "done", 200)]));
+    assert_eq!(v.sessions(), ["parent"]);
+    assert_eq!(v.sidebar.footers("parent").iter().map(|l| l.count).collect::<Vec<_>>(), [2]);
+    assert!(v.sidebar.tree.active_above.is_empty());
+}
+
+/// A running helper keeps every finished helper above it listed, also past
+/// one in between that is neither running nor finished.
+#[test]
+fn a_running_helper_keeps_its_whole_line_listed() {
+    let mut v = View::new();
+    v.snapshot(json!([
+        roster_row("parent", "p", 500), helper_row("top", "p", "done", 400),
+        helper_row("mid", "top-id", "ended-unreported", 300), helper_row("leaf", "mid-id", "running", 200)]));
+    assert_eq!(v.sessions(), ["parent", "top", "mid", "leaf"]);
+    assert_eq!(v.sidebar.depth("leaf"), 3);
 }
 
 /// One rule for every app: a helper at work is active whatever its state; an

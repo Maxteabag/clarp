@@ -49,6 +49,9 @@ pub struct Tree {
     /// Keyed by the session of the row that carries the line.
     pub footers: HashMap<String, Vec<DoneHelpersLine>>,
     pub hiding_parent: HashMap<String, String>,
+    /// Finished helpers shown as active because a helper below them is
+    /// running (#937); they fold away again when nothing below them runs.
+    pub active_above: HashSet<String>,
 }
 
 pub fn finished_helper_state(state: &str) -> bool {
@@ -242,6 +245,31 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
         });
         finished.push(done);
     }
+    let by_agent_id: HashMap<&str, usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| !r.agent_id.is_empty())
+        .map(|(i, r)| (r.agent_id.as_str(), i))
+        .collect();
+    // A finished helper above one that is running (at work, or its state
+    // running) shows as active itself, so the running one is never folded
+    // away under it; it folds again once nothing below it runs (#937).
+    for row in 0..rows.len() {
+        if nodes[row].parent_id.is_empty() || !(rows[row].working || rows[row].helper_state == "running") {
+            continue;
+        }
+        let mut parent = by_agent_id.get(nodes[row].parent_id.as_str()).copied();
+        // At most one step per row, so a parent loop ends too.
+        for _ in 0..rows.len() {
+            let Some(above) = parent else { break };
+            if finished[above] {
+                finished[above] = false;
+                nodes[above].rank = 0;
+                tree.active_above.insert(rows[above].session.clone());
+            }
+            parent = by_agent_id.get(nodes[above].parent_id.as_str()).copied();
+        }
+    }
     let order = tree_order(&nodes);
     for (position, placement) in order.iter().enumerate() {
         let session = &rows[placement.index].session;
@@ -252,12 +280,6 @@ pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<Stri
         return tree;
     }
 
-    let by_agent_id: HashMap<&str, usize> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| !r.agent_id.is_empty())
-        .map(|(i, r)| (r.agent_id.as_str(), i))
-        .collect();
     // Placed finished children of each parent, in display order.
     let mut done_by_parent: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut parent_order: Vec<&str> = Vec::new();
