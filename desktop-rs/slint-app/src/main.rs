@@ -376,7 +376,7 @@ impl App {
             };
             if let Some(first) = chain.first() {
                 *folded_under.entry(first.clone()).or_default() += 1;
-                if !clarp_core::sidebar::helper_finished(&row.helper_state, row.busy) {
+                if !clarp_core::sidebar::helper_finished(&row.helper_state, row.busy) || sidebar.tree.active_above.contains(&row.session) {
                     *working_under.entry(first.clone()).or_default() += 1;
                 }
             }
