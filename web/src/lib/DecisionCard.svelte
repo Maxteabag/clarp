@@ -301,7 +301,7 @@
         {/key}
       {/if}
     </div>
-    {#if entry && entry.transcript}<div class="dc-transcript">«{entry.transcript}»</div>{/if}
+    {#if entry && entry.transcript && line.kind !== 'text'}<div class="dc-transcript">«{entry.transcript}»</div>{/if}
     {#if note}<div class="dc-note" role="status">{note}</div>{/if}
   {:else if ended}
     <div class="dc-line dc-muted">
