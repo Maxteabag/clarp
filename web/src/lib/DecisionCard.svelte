@@ -200,6 +200,13 @@
     if (micEl) micEl.focus({ preventScroll: true });
   });
 
+  // Keys pressed on the card are the card's: the app's shortcuts (Enter opens the composer,
+  // letters split panes outside insert mode) never see them. Escape leaves the card.
+  function cardKeys(e) {
+    if (e.key === 'Escape') document.activeElement?.blur?.();
+    e.stopPropagation();
+  }
+
   onDestroy(() => {
     clearTimeout(undoTimer);
     clearTimeout(noteTimer);
@@ -209,9 +216,10 @@
 </script>
 
 {#if d}
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <article class="turn dc-card" class:dc-open={open} class:dc-folded={!open} class:dc-focused={focused}
          data-decision-id={id} bind:this={cardEl}
-         aria-label={question}>
+         aria-label={question} onkeydown={cardKeys}>
   {#if open}
     <div class="dc-body" out:slide={{ duration: 250, easing: cubicOut }}>
       <div class="dc-head">
