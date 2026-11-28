@@ -14,6 +14,7 @@
   import { toolActivityFor } from '../stores/chat-choices.svelte.js';
   import LiveTurn from './live/LiveTurn.svelte';
   import RenderSpecCard from './RenderSpecCard.svelte';
+  import DecisionCard from './DecisionCard.svelte';
   import { withArtifacts } from '@core/render-spec.js';
   import { renderSpecsFor } from '../stores/artifacts.svelte.js';
   import HiddenRun from './HiddenRun.svelte';
@@ -78,8 +79,9 @@
   let liveStarted = $derived(Number(liveState && liveState.turn && liveState.turn.started_at_ms) || 0);
   let liveEnded = $derived(Number(liveState && liveState.turn && liveState.turn.ended_at_ms) || 0);
   let liveTimeline = $derived(withLiveSegments(merged, liveAt, liveStarted, liveEnded));
-  // Native forms (render_spec, issue 428) sit where they were published; always drawn, whatever
-  // the coordination setting (docs/protocol.md). A form older than the loaded page waits for it.
+  // Native forms (render_spec, issue 428) and requests (decision cards) sit where they were
+  // published; always drawn, whatever the coordination setting (docs/protocol.md). A card older
+  // than the loaded page waits for it.
   let forms = $derived(renderSpecsFor(session));
   let timeline = $derived(forms.length
     ? withArtifacts(liveTimeline, forms, {
@@ -249,7 +251,11 @@
     {:else if entry.type === 'live'}
       <LiveTurn {liveState} items={liveSegmentItems(liveItems, entry)} last={entry.last !== false} explanations={live.explanations.enabled} />
     {:else if entry.type === 'artifact'}
-      <RenderSpecCard row={entry.item} />
+      {#if entry.item.type === 'render_spec'}
+        <RenderSpecCard row={entry.item} />
+      {:else}
+        <DecisionCard decision={entry.item.decision} title={entry.item.title} artifactStatus={entry.item.status} />
+      {/if}
     {:else}
       <div class="turn activity {entry.item.cls}" class:thinking-live={entry.item.thinkingLive}>
         <span class="activity-log-dot"></span>
