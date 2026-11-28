@@ -371,6 +371,8 @@ export function mountForm(host, { form, values, accepted = null, onSubmit, onVal
     }
     line.textContent = footnote({ form, values: ctx.values, accepted, note, closed, captions: ctx.captions,
       tr: t, formatWhen: ms => formatDateTime(ms) });
+    // A one-tap form has nothing to explain before the tap: only a note from the owner shows.
+    if (ctx.oneTap && !note) line.textContent = '';
     line.hidden = !line.textContent;
   }
 

@@ -3621,7 +3621,7 @@ span.lv-fold { cursor: default; }
   border-radius: 20px;
   background: var(--dc-surface);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .08);
-  font: 400 14px/1.45 var(--font-body);
+  font: 400 15px/1.45 var(--font-body);
   color: var(--washi);
   content-visibility: visible;
 }

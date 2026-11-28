@@ -10,9 +10,12 @@
   let { open = false } = $props();
 
   $effect(() => {
-    watchUpdates(open);
-    if (!open) { shown = []; focusId = ''; }
-    return () => watchUpdates(false);
+    const on = open;
+    untrack(() => {
+      watchUpdates(on);
+      if (!on) { shown = []; focusId = ''; }
+    });
+    return () => untrack(() => watchUpdates(false));
   });
 
   let shown = $state([]);
