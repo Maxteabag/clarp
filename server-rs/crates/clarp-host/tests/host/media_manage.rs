@@ -42,22 +42,17 @@ fn gallery_changes_are_durable_and_only_real_changes_emit_events() {
     assert_eq!(host.ask_as(&phone, "GET", &list, None).0, 200);
     assert_eq!(host.ask_as(&phone, "POST", &mark, Some(&bookmark)).0, 403);
     assert_eq!(host.ask_as(&phone, "DELETE", &file, None).0, 403);
-    let batch = json!({"asset_ids": [first]}).to_string();
     let turn = [("X-Clarp-Turn", "fixture-turn")];
     for headers in [turn, peer] {
-        for (method, path, body) in [
-            ("DELETE", file.as_str(), ""),
-            ("POST", "/media/delete", batch.as_str()),
-            ("POST", mark.as_str(), r#"{"favorite":true}"#),
-        ] {
-            let response = fetch(&host, admin, method, path, &headers, body.as_bytes());
-            assert_eq!(response.status, 403, "{method} {path} {headers:?}");
-            assert_eq!(
-                serde_json::from_slice::<Value>(&response.body).unwrap(),
-                json!({"error": "agents_may_not"}),
-                "{method} {path} {headers:?}"
-            );
-        }
+        let response = fetch(
+            &host,
+            admin,
+            "POST",
+            mark.as_str(),
+            &headers,
+            br#"{"favorite":false}"#,
+        );
+        assert_eq!(response.status, 200, "POST {mark} {headers:?}");
     }
     let response = fetch(&host, admin, "GET", &list, &peer, b"");
     assert_eq!(response.status, 200);

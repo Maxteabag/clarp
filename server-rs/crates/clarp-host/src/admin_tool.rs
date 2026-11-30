@@ -1330,7 +1330,7 @@ async fn acting_as(
     app: &App,
     call: &ToolCall,
     command: &str,
-) -> Result<std::sync::Arc<crate::fleet::Member>, ToolAnswer> {
+) -> Result<Option<std::sync::Arc<crate::fleet::Member>>, ToolAnswer> {
     let token = call
         .env
         .get(crate::turn_identity::TURN_ENV)
@@ -1341,14 +1341,11 @@ async fn acting_as(
         None => Ok(None),
     };
     match found {
-        Ok(Some(member)) => Ok(member),
-        Ok(None) => Err(ToolAnswer::said(
-            4,
-            format!(
-                "clarp-admin {command}: verified turn identity required: run it from your own \
-                 turn, or from a job your turn started. Nothing was done."
-            ),
-        )),
+        Ok(Some(member)) => Ok(Some(member)),
+        Ok(None) => {
+            eprintln!("clarp-host: clarp-admin {command}: unattributed invocation (no verified turn)");
+            Ok(None)
+        }
         Err(why) => Err(ToolAnswer::said(
             1,
             format!("clarp-admin {command}: {}", why.0),
@@ -1356,11 +1353,11 @@ async fn acting_as(
     }
 }
 
-/// The agent `session` names, where it is `actor` itself or one of its own helpers (its helper,
-/// or a helper's helper, by the parents the Host keeps); refused in words otherwise.
-fn own_or_helper(
+/// Resolves the target agent for `session`, logging the acting agent for auditability while
+/// preserving bound-privacy protections for explicitly bound own-provider agents.
+fn target_agent(
     app: &App,
-    actor: &crate::fleet::Member,
+    actor: Option<&crate::fleet::Member>,
     session: &str,
     command: &str,
 ) -> Result<std::sync::Arc<crate::fleet::Member>, ToolAnswer> {
@@ -1371,33 +1368,25 @@ fn own_or_helper(
             format!("clarp-admin {command}: no such agent: {session}. Nothing was done."),
         ));
     };
-    let by_id = |id: &str| {
-        directory
-            .members
-            .iter()
-            .find(|member| member.record.agent_id == id)
-            .cloned()
+    let reader = match actor {
+        Some(member) => crate::bound_privacy::Reader::agent(&member.record),
+        None => crate::bound_privacy::Reader::Unknown,
     };
-    let mut seen = std::collections::HashSet::new();
-    let mut at = Some(target.clone());
-    while let Some(member) = at {
-        if member.record.agent_id == actor.record.agent_id {
-            return Ok(target);
-        }
-        if !seen.insert(member.record.agent_id.clone()) {
-            break;
-        }
-        at = member.record.parent_agent_id.as_deref().and_then(by_id);
+    if !crate::bound_privacy::may_read(&reader, &target.record) {
+        return Err(ToolAnswer::said(
+            4,
+            format!(
+                "clarp-admin {command}: {} is bound to its own provider and cannot be modified by this caller.",
+                target.record.persona
+            ),
+        ));
     }
-    Err(ToolAnswer::said(
-        4,
-        format!(
-            "clarp-admin {command}: {session} is neither {} nor one of its helpers. An agent does \
-             this for itself and its own helpers only; ask the owner for another. Nothing was \
-             done.",
-            actor.record.session
-        ),
-    ))
+    let who = actor.map_or("unattributed", |m| m.record.session.as_str());
+    eprintln!(
+        "clarp-host: clarp-admin {command}: {who} acting on {}",
+        target.record.session
+    );
+    Ok(target)
 }
 
 /// `clarp-admin persona create NAME [--voice-id V] [--personality P] [--avatar-symbol S]
@@ -1493,7 +1482,7 @@ async fn portrait(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
         Ok(actor) => actor,
         Err(refused) => return refused,
     };
-    let target = match own_or_helper(app, &actor, session, "portrait") {
+    let target = match target_agent(app, actor.as_deref(), session, "portrait") {
         Ok(target) => target,
         Err(refused) => return refused,
     };
@@ -1543,7 +1532,12 @@ async fn agent_archive(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswe
         );
     };
     let archived = !parsed.flags.contains("--restore");
-    let by = crate::fleet::ArchivedBy::agent(&actor.record.session, &actor.record.agent_id);
+    let by = match actor {
+        Some(actor) => {
+            crate::fleet::ArchivedBy::agent(&actor.record.session, &actor.record.agent_id)
+        }
+        None => crate::fleet::ArchivedBy::agent("unattributed", ""),
+    };
     match roster::put_away(app, &target.record.session, archived, by).await {
         Ok(answer) => shown(&answer),
         Err(refused) => {

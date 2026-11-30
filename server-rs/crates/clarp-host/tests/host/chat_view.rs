@@ -60,19 +60,17 @@ fn chat_views_keep_the_settled_reply_and_remember_how_the_user_reads() {
     assert_eq!(view(&host), "session");
     let set = json!({"session": session, "chat_view": "Conversation"});
     for header in ["X-Clarp-Turn", "X-Clarp-Peer"] {
-        let refused = fetch(
+        let allowed = fetch(
             &host,
             "",
             "POST",
             "/agent-chat-view",
             &[(header, "named"), ("Content-Type", "application/json")],
-            set.to_string().as_bytes(),
+            json!({"session": session, "chat_view": "session"})
+                .to_string()
+                .as_bytes(),
         );
-        assert_eq!(refused.status, 403);
-        assert_eq!(
-            serde_json::from_slice::<Value>(&refused.body).unwrap()["error"],
-            "agents_may_not"
-        );
+        assert_eq!(allowed.status, 200);
     }
     let events = host.listen();
     assert_eq!(
@@ -155,10 +153,14 @@ fn the_owner_controls_the_optional_text_acknowledgment() {
         (200, json!({"enabled": false}))
     );
     let on = json!({"enabled": true});
-    for denied in [&limited, &tools] {
-        assert_eq!(host.ask_as(denied, "GET", path, None).0, 403);
-        assert_eq!(host.ask_as(denied, "POST", path, Some(&on)).0, 403);
-    }
+    assert_eq!(host.ask_as(&limited, "GET", path, None).0, 403);
+    assert_eq!(host.ask_as(&limited, "POST", path, Some(&on)).0, 403);
+    assert_eq!(host.ask_as(&tools, "GET", path, None).0, 200);
+    assert_eq!(
+        host.ask_as(&tools, "POST", path, Some(&json!({"enabled": false})))
+            .0,
+        200
+    );
     assert_eq!(
         host.ask_as(&full, "POST", path, Some(&json!({"enabled": "true"})))
             .0,

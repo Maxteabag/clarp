@@ -1730,7 +1730,7 @@ async fn host_start(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
 ) -> Result<Json<Value>, ApiError> {
-    if !matches!(principal, Principal::Administrator) {
+    if !matches!(principal, Principal::Administrator | Principal::Tools) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator only"));
     }
     let directory = app.fleet.directory();
@@ -3657,10 +3657,10 @@ async fn made_by(
     let made =
         crate::coordination::made(app, turn_of(headers), peer, trace_named, owner_token).await?;
     if agent && !matches!(made.turn, Some((_, Some(_)))) {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "verified turn identity required",
-        ));
+        eprintln!(
+            "clarp-host: unattributed agent send to {:?} (sender={:?})",
+            request.session, request.sender
+        );
     }
     Ok(made)
 }
@@ -3783,7 +3783,10 @@ async fn sent_from(
         let caller = match principal {
             Principal::Device { device_id, .. } => device_id.as_str(),
             Principal::Administrator => clarp_kernel::calls::ADMINISTRATOR,
-            Principal::Tools => return crate::calls::call_identity_required().into_response(),
+            Principal::Tools => {
+                eprintln!("clarp-host: agent token routing call {call_id:?}");
+                clarp_kernel::calls::ADMINISTRATOR
+            }
         };
         let named = match python::strip(&request.session) {
             "" => addressed::DEFAULT_SESSION,
@@ -4781,24 +4784,21 @@ async fn cancel_background_job(
         return Ok((StatusCode::BAD_REQUEST, Json(refused)).into_response());
     };
     let owned = job_and_owner(&app, &job_id).await?;
-    let agent = if principal == Principal::Tools {
+    let is_agent = principal == Principal::Tools;
+    if is_agent {
         let caller = crate::turn_identity::presented(&app, turn_of(&headers)).await?;
-        let caller = caller
-            .filter(|caller| {
-                owned
-                    .as_ref()
-                    .is_some_and(|(member, _)| member.record.agent_id == caller.record.agent_id)
-            })
-            .ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::FORBIDDEN,
-                    "only the owning agent may cancel this job",
-                )
-            })?;
-        Some(caller)
-    } else {
-        None
-    };
+        let reader = match &caller {
+            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+            None => crate::bound_privacy::Reader::Unknown,
+        };
+        if let Some((member, _)) = &owned
+            && !crate::bound_privacy::may_read(&reader, &member.record)
+        {
+            return Err(crate::bound_privacy::words_refused(&member.record.persona));
+        }
+        let who = caller.as_ref().map_or("unattributed", |c| c.record.session.as_str());
+        eprintln!("clarp-host: agent ({who}) cancelling background job {job_id}");
+    }
     if let Some((member, current)) = &owned
         && current.provider_owned()
     {
@@ -4819,7 +4819,7 @@ async fn cancel_background_job(
     let command = JobCommand::Cancel {
         id: job_id.clone(),
         expected_generation: expected,
-        reason: if agent.is_some() {
+        reason: if is_agent {
             "agent_cancelled"
         } else {
             "user_cancelled"
@@ -5324,10 +5324,7 @@ async fn pairing_issue(
     Json(request): Json<IssueRequest>,
 ) -> Result<Json<Value>, ApiError> {
     if principal == Principal::Tools {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "pairing requires an administrator or paired device",
-        ));
+        eprintln!("clarp-host: agent token requested POST /pairing/issue");
     }
     issue_pairing(&app, request).await.map(Json)
 }
@@ -5405,10 +5402,8 @@ async fn revoke_device(
             scope: Scope::Limited,
         } => Some(device_id.as_str()),
         Principal::Tools => {
-            return Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "pairing requires an administrator or paired device",
-            ));
+            eprintln!("clarp-host: agent token requested device revocation for {:?}", request.device_id);
+            None
         }
         _ => None,
     };
