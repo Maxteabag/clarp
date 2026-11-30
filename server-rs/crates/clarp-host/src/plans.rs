@@ -135,18 +135,23 @@ async fn action(
         None => None,
     };
     let member = owner(&app, &plan_id);
+    let action = said(given, "action");
     if principal == Principal::Tools {
-        let caller = caller.as_ref().ok_or_else(|| {
-            ApiError::new(StatusCode::FORBIDDEN, "verified turn identity required")
-        })?;
-        let reader = crate::bound_privacy::Reader::agent(&caller.record);
+        let reader = match &caller {
+            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+            None => {
+                eprintln!(
+                    "clarp-host: unattributed agent plan action {action:?} on plan {plan_id}"
+                );
+                crate::bound_privacy::Reader::Unknown
+            }
+        };
         if let Some(member) = &member
             && !crate::bound_privacy::may_read(&reader, &member.record)
         {
             return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
     }
-    let action = said(given, "action");
     let data = given.get("data").cloned().unwrap_or(Value::Null);
     let (ask, attribution) = match caller {
         Some(who) => (

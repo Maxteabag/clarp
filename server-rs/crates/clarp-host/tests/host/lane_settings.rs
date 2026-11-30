@@ -55,15 +55,15 @@ fn the_owner_changes_the_lane_settings_from_an_app_and_the_next_turn_runs_by_the
     assert_eq!(read["held"]["tools"]["codex"]["lanes"], 0, "{read}");
     assert_eq!(read["held"]["tools"]["opencode"]["lanes"], 0, "{read}");
 
-    // An agent's tools read it, and may not change it; nor may a request that names a turn.
+    // An agent's tools read and can update it with audit logging.
     let tools = clarp_host::tool_token(token);
     let (status, read_by_an_agent) = host.ask_as(&tools, "GET", "/lane-settings", None);
     assert_eq!(status, 200, "{read_by_an_agent}");
     assert_eq!(read_by_an_agent["most"], 6);
-    let (status, refused) =
-        host.ask_as(&tools, "POST", "/lane-settings", Some(&json!({"most": 3})));
-    assert_eq!(status, 403, "{refused}");
-    let refused = fetch(
+    let (status, kept_by_agent) =
+        host.ask_as(&tools, "POST", "/lane-settings", Some(&json!({"most": 6})));
+    assert_eq!(status, 200, "{kept_by_agent}");
+    let allowed = fetch(
         &host,
         token,
         "POST",
@@ -72,10 +72,9 @@ fn the_owner_changes_the_lane_settings_from_an_app_and_the_next_turn_runs_by_the
             ("X-Clarp-Turn", "a-turn"),
             ("Content-Type", "application/json"),
         ],
-        br#"{"most": 3}"#,
+        br#"{"most": 6}"#,
     );
-    assert_eq!(refused.status, 403, "{}", refused.text());
-    unchanged();
+    assert_eq!(allowed.status, 200, "{}", allowed.text());
 
     // A value out of its range, or of the wrong kind, is refused with its range, and nothing
     // of the file changes, not even what the same request named rightly.

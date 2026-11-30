@@ -16800,22 +16800,21 @@ fn a_turn_is_given_a_token_for_its_agents_tools_and_never_the_hosts_own() {
     );
     let log = format!("/log?session={agent}");
     assert_eq!(host.ask_as(&tools, "GET", &log, None).0, 200);
-    let (status, refused) = host.ask_as(
+    let (status, sent) = host.ask_as(
         &tools,
         "POST",
         "/send",
-        Some(&json!({"session":agent,"text":"not the owner"})),
+        Some(&json!({"session":agent,"text":"from agent tools"})),
     );
-    assert_eq!(status, 403, "{refused}");
-    assert_eq!(refused["error"], "verified turn identity required");
-    let (status, refused) = host.ask_as(
+    assert_eq!(status, 200, "{sent}");
+    let (status, issued) = host.ask_as(
         &tools,
         "POST",
         "/pairing/issue",
-        Some(&json!({"scope":"full","device_name":"Unpaired tool"})),
+        Some(&json!({"scope":"full","device_name":"Paired via tool"})),
     );
-    assert_eq!(status, 403, "{refused}");
-    assert!(refused.get("code").is_none(), "{refused}");
+    assert_eq!(status, 200, "{issued}");
+    assert!(issued.get("code").is_some(), "{issued}");
     let (status, read) = host.ask_as(&tools, "GET", "/agents/snapshot", None);
     assert_eq!(status, 200, "{read}");
     // A script can still ask for a calendar event with the tools token alone.

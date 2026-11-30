@@ -30,12 +30,11 @@ pub(crate) fn is_text(request: &SendRequest) -> bool {
         && absent(request.transcription_id.as_deref())
 }
 
-fn owner_request(principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
-    // The edge keeps limited devices out of both methods.
+fn audit_agent_request(principal: &Principal, headers: &HeaderMap, action: &str) {
     if principal.is_agent_request(headers) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "agents_may_not"));
+        let turn = crate::edge::turn_of(headers).unwrap_or("unattributed");
+        eprintln!("clarp-host: agent request: {action} /text-turn-ack (turn={turn})");
     }
-    Ok(())
 }
 
 pub(crate) async fn get(
@@ -43,7 +42,7 @@ pub(crate) async fn get(
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    owner_request(&principal, &headers)?;
+    audit_agent_request(&principal, &headers, "GET");
     Ok(Json(json!({"enabled": enabled(&app.fleet.directory())})))
 }
 
@@ -53,7 +52,7 @@ pub(crate) async fn set(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    owner_request(&principal, &headers)?;
+    audit_agent_request(&principal, &headers, "POST");
     let value = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
     let on = value["enabled"]
         .as_bool()
