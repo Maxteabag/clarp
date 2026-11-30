@@ -17,12 +17,15 @@ not already occupied, and recognizable artwork.
    avoid biography that does not affect responses.
 4. Prefer the Cartesia catalog exposed by the server over hard-coded voice IDs.
    Preview candidates and do not silently reuse a voice marked as occupied.
-5. Use the app's symbol avatar when image generation is unavailable.
-6. If an image-generation tool is available and the user requests artwork,
-   generate a square, face-readable avatar with no text. Do not assume an
-   OpenAI key exists on the Clarp server: image generation belongs to the
-   current agent/tool environment. Publish the result with `clarp-media` and
-   let the user approve it before replacing an established avatar.
+5. Give every new agent a picture without being asked. When an image-generation
+   tool is available, generate a square, face-readable avatar with no text for
+   the persona, publish it with `clarp-media`, and set it as the agent's portrait
+   (`clarp-admin portrait add`, then `portrait select`). Do not wait for the user
+   to request artwork.
+6. Do not assume an OpenAI key exists on the Clarp server: image generation belongs
+   to the current agent/tool environment. If no image-generation tool is available,
+   let the Host draw the persona picture (create it without `--no-picture`) or use
+   the app's symbol avatar. Do not replace an established avatar without approval.
 
 ## Creating a personality
 
@@ -42,7 +45,8 @@ it says "not available". Outside a turn it is refused: the Host must know which 
   chosen voice's `selection_value` verbatim. Without one the persona is given a free voice.
 - `--personality` is at most 4000 characters, and takes precedence over any built-in
   clause for that name.
-- A picture is drawn for a persona made without a symbol, unless `--no-picture`. An image
+- A picture is drawn for a persona made without a symbol, unless `--no-picture`. Pass
+  `--no-picture` only when the user explicitly wants no picture. An image
   of your own goes on the agent afterwards, from its gallery (`clarp-admin portrait`, see
   `clarp-avatar-generation`).
 
