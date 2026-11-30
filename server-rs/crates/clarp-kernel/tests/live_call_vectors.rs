@@ -237,22 +237,12 @@ fn the_tools_of_a_profile_are_frozen_as_the_python_host_freezes_them() {
         assert_eq!(json!(live::team(&ours)), row["team"], "{name}");
         let at = |kind: &str| usize::try_from(row[kind].as_u64().unwrap()).unwrap();
         let schema_str = python::dumps(&live::offered(&ours));
-        let expected_schema = python::dumps(&offered["schema"][at("schema")])
-            .replace(", in Norwegian, at most ", ", at most ")
-            .replace("the IssueBoard board", "an issue board")
-            .replace(
-                "The question, in Norwegian, with the context.",
-                "The question, with the needed context.",
-            );
+        let expected_schema = python::dumps(&offered["schema"][at("schema")]);
         assert_eq!(schema_str, expected_schema, "{name}");
         let expected_overlay = offered["overlay"][at("overlay")]
             .as_str()
             .unwrap()
-            .replace(", in Norwegian bokm\u{e5}l.", ".")
-            .replace(
-                "\"jeg setter Jonas og Noel p\u{e5} det n\u{e5}\"",
-                "\"I'm assigning this to the team now\"",
-            );
+            .replace(", in Norwegian bokm\u{e5}l.", ".");
         assert_eq!(live::overlay(&ours), expected_overlay, "{name}");
     }
     assert_eq!(opted, 78);
@@ -343,10 +333,6 @@ fn the_snapshot_of_a_ring_and_what_its_voice_is_told_are_the_python_hosts() {
                 .replace(
                     ", in Norwegian bokm\u{e5}l.",
                     &format!(" (language: {}).", live::DEFAULT_LANGUAGE),
-                )
-                .replace(
-                    "\"jeg setter Jonas og Noel p\u{e5} det n\u{e5}\"",
-                    "\"I'm assigning this to the team now\"",
                 );
             assert_eq!(live::instructions(ours), expected_instructions, "{name}");
         }
