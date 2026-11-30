@@ -5,7 +5,6 @@ use nix::libc::{O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK};
 use serde_json::{Value, json};
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -34,7 +33,7 @@ fn dir(root: &Path) -> io::Result<File> {
 }
 
 fn under(dir: &File) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+    crate::files::fd_path(dir)
 }
 fn token(dir: &File) -> io::Result<String> {
     let file = OpenOptions::new()

@@ -6,7 +6,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, Metadata};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -164,7 +163,7 @@ impl HelperSource {
             self.metas.clear();
             return found;
         };
-        let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", handle.as_raw_fd())) else {
+        let Ok(entries) = std::fs::read_dir(crate::files::fd_path(&handle)) else {
             return found;
         };
         #[cfg(test)]

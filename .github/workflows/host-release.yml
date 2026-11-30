@@ -46,16 +46,28 @@ jobs:
         include:
           # 22.04: the binaries need glibc 2.34 or newer on the machine they run on, which the
           # current Debian, Ubuntu, Fedora and RHEL 9 have (RHEL 8 and Amazon Linux 2 do not).
-          - arch: x86_64
+          - os: linux
+            arch: x86_64
             runner: ubuntu-22.04
-          - arch: aarch64
+            target: ""
+          - os: linux
+            arch: aarch64
             runner: ubuntu-22.04-arm
+            target: ""
+          - os: macos
+            arch: aarch64
+            runner: macos-15
+            target: aarch64-apple-darwin
+          - os: macos
+            arch: x86_64
+            runner: macos-15
+            target: x86_64-apple-darwin
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     # A newer push makes a running build moot: an install only wants the latest. Cancelling a
     # build here skips its publish.
     concurrency:
-      group: host-release-build-${{ matrix.arch }}-${{ inputs.release || github.ref }}
+      group: host-release-build-${{ matrix.os }}-${{ matrix.arch }}-${{ inputs.release || github.ref }}
       cancel-in-progress: true
     steps:
       - name: Only main publishes host-builds
@@ -65,14 +77,22 @@ jobs:
           exit 1
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
-          shared-key: host-release-${{ matrix.arch }}
+          shared-key: host-release-${{ matrix.os }}-${{ matrix.arch }}
       - name: Build
         working-directory: server-rs
-        run: cargo build --release --locked -p clarp-host -p clarp-shim
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            cargo build --release --locked --target "${{ matrix.target }}" -p clarp-host -p clarp-shim
+          else
+            cargo build --release --locked -p clarp-host -p clarp-shim
+          fi
       - name: The binaries need no glibc newer than the installer promises
+        if: matrix.os == 'linux'
         # install-from-release refuses a glibc older than 2.34; a newer runner or dependency that
         # raised what the binaries need would make that promise false, so the build stops here.
         run: |
@@ -85,16 +105,25 @@ jobs:
           fi
       - name: Package
         run: |
-          dir="clarp-host-${{ matrix.arch }}-linux"
+          dir="clarp-host-${{ matrix.arch }}-${{ matrix.os }}"
           mkdir "$dir"
-          cp server-rs/target/release/clarp-host server-rs/target/release/clarp-shim "$dir/"
+          if [ -n "${{ matrix.target }}" ]; then
+            bin_dir="server-rs/target/${{ matrix.target }}/release"
+          else
+            bin_dir="server-rs/target/release"
+          fi
+          cp "$bin_dir/clarp-host" "$bin_dir/clarp-shim" "$dir/"
           echo "$GITHUB_SHA" > "$dir/COMMIT"
-          (cd "$dir" && sha256sum clarp-host clarp-shim > SHA256SUMS)
+          if [ "${{ matrix.os }}" = "macos" ]; then
+            (cd "$dir" && shasum -a 256 clarp-host clarp-shim > SHA256SUMS)
+          else
+            (cd "$dir" && sha256sum clarp-host clarp-shim > SHA256SUMS)
+          fi
           tar -czf "$dir.tar.gz" -C "$dir" clarp-host clarp-shim SHA256SUMS COMMIT
       - uses: actions/upload-artifact@v4
         with:
-          name: clarp-host-${{ matrix.arch }}-linux
-          path: clarp-host-${{ matrix.arch }}-linux.tar.gz
+          name: clarp-host-${{ matrix.arch }}-${{ matrix.os }}
+          path: clarp-host-${{ matrix.arch }}-${{ matrix.os }}.tar.gz
           retention-days: 3
 
   publish:
@@ -131,7 +160,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="The Host in Rust for Linux (x86_64, aarch64), built from $GITHUB_SHA, with the skills and the installer of that commit. Every build replaces these assets. Install with:
+          notes="The Host in Rust for Linux (x86_64, aarch64) and macOS (aarch64, x86_64), built from $GITHUB_SHA, with the skills and the installer of that commit. Every build replaces these assets. Install with:
 
           curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash"
           if gh release view "$RELEASE" >/dev/null 2>&1; then

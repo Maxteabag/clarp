@@ -62,10 +62,33 @@ pub(crate) fn open(at: &Path, directory: bool) -> std::io::Result<File> {
         .open(at)
 }
 
+/// Path to an open directory file descriptor, portable across Linux and macOS.
+pub(crate) fn fd_path(directory: &File) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut out = PathBuf::new();
+        if nix::fcntl::fcntl(directory.as_raw_fd(), nix::fcntl::FcntlArg::F_GETPATH(&mut out))
+            .is_ok()
+        {
+            out
+        } else {
+            PathBuf::from(format!("/dev/fd/{}", directory.as_raw_fd()))
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        PathBuf::from(format!("/dev/fd/{}", directory.as_raw_fd()))
+    }
+}
+
 /// What is under a name in a directory that is open: named by the opened directory, not by
 /// the directory's own name.
 pub(crate) fn beneath(directory: &File, name: &str) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd())).join(name)
+    fd_path(directory).join(name)
 }
 
 /// Opens what a path names beneath a root, part by part, and answers the root as it really

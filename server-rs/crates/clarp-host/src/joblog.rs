@@ -65,8 +65,7 @@ fn open_resolved(path: &Path) -> std::io::Result<File> {
         .iter()
         .peekable();
     while let Some(name) = names.next() {
-        use std::os::fd::AsRawFd;
-        let child = PathBuf::from(format!("/proc/self/fd/{}", at.as_raw_fd())).join(name);
+        let child = crate::files::fd_path(&at).join(name);
         at = crate::files::open(&child, names.peek().is_some())?;
     }
     Ok(at)

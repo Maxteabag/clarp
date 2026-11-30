@@ -8,8 +8,10 @@
 //! Host answers it. systemd hands the socket over as the Host's standard input
 //! (`StandardInput=socket`), which the Host takes without unsafe code.
 
+#[cfg(target_os = "linux")]
 use std::io;
 use std::net::SocketAddr;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsFd;
 
 /// The listening socket the Host was handed as its standard input, when it was handed one.
@@ -18,6 +20,7 @@ use std::os::fd::AsFd;
 /// standard input is `/dev/null`, so nothing the Host starts inherits the socket, and a turn
 /// that outlives the Host never keeps its port open. A socket that listens elsewhere than
 /// `--listen` says is refused: the Host does not answer on a port it was not told of.
+#[cfg(target_os = "linux")]
 pub(super) fn inherited(configured: SocketAddr) -> Result<Option<std::net::TcpListener>, String> {
     let stdin = io::stdin();
     // A terminal, a pipe, a file or `/dev/null` is no listening socket: the Host binds its port.
@@ -48,6 +51,11 @@ pub(super) fn inherited(configured: SocketAddr) -> Result<Option<std::net::TcpLi
     Ok(Some(listener))
 }
 
+#[cfg(not(target_os = "linux"))]
+pub(super) fn inherited(_configured: SocketAddr) -> Result<Option<std::net::TcpListener>, String> {
+    Ok(None)
+}
+
 /// The socket the Host listens on: the one it was handed, else its own port bound now.
 pub(super) async fn listen(
     configured: SocketAddr,
@@ -62,7 +70,7 @@ pub(super) async fn listen(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
