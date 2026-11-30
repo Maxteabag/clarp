@@ -131,7 +131,7 @@ pub async fn remove(server_url: &str) -> Result<(), String> {
 mod tests {
     #[test]
     fn only_plain_words_go_to_the_keychain_tool() {
-        assert!(super::plain_word("https://laptopstudio.tailf14237.ts.net"));
+        assert!(super::plain_word("https://clarp.example.ts.net"));
         assert!(super::plain_word("cld_AbC-123_x"));
         for bad in ["", "a b", "a\nadd-generic-password", "a\"b", "a'b", "a\\b", "a\tb"] {
             assert!(!super::plain_word(bad), "{bad:?}");

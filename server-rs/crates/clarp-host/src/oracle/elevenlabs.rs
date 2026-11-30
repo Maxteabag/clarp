@@ -21,11 +21,19 @@ pub(super) async fn connect(
     model: &str,
     voice: &str,
     direct: bool,
-    norwegian_transcription: bool,
+    transcription_language: Option<&str>,
 ) -> Option<Voice> {
     let base = if base.is_empty() { API } else { base };
     let mint = format!("{base}{ROUTE}/client_secrets");
-    let socket = format!("ws{}{ROUTE}", base.strip_prefix("http")?);
+    let Some(rest) = base.strip_prefix("http") else {
+        eprintln!("clarp-host: elevenlabs realtime: invalid base URL scheme: {base:?}");
+        return None;
+    };
+    let socket = format!("ws{rest}{ROUTE}");
+    let transcription = match transcription_language {
+        Some(lang) if !lang.is_empty() => json!({"language": lang}),
+        _ => json!({}),
+    };
     let body = json!({
         "session": {
             "type": "realtime", "model": model, "output_modalities": ["audio"],
@@ -33,7 +41,7 @@ pub(super) async fn connect(
             "audio": {
                 "input": {
                     "format": {"type": "audio/pcm", "rate": 24000},
-                    "transcription": if norwegian_transcription { json!({"language": "no"}) } else { json!({}) },
+                    "transcription": transcription,
                     "turn_detection": {
                         "type": "semantic_vad", "eagerness": "medium",
                         "create_response": true, "interrupt_response": false,
@@ -45,28 +53,50 @@ pub(super) async fn connect(
         },
         "expires_after": {"anchor": "created_at", "seconds": 120},
     });
-    let ticket = tokio::task::spawn_blocking(move || {
+    let ticket = match tokio::task::spawn_blocking(move || {
         let config = ureq::Agent::config_builder()
             .max_redirects(0)
             .timeout_global(Some(OPENS_WITHIN))
             .build();
         let agent: ureq::Agent = config.into();
-        let minted: Value = agent
+        let mut response = match agent
             .post(&mint)
             .header("xi-api-key", &key)
             .header("Content-Type", "application/json")
             .send(body.to_string())
-            .ok()?
-            .body_mut()
-            .read_json()
-            .ok()?;
-        minted["value"]
-            .as_str()
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
+        {
+            Ok(response) => response,
+            Err(why) => {
+                eprintln!("clarp-host: elevenlabs realtime client_secrets HTTP error: {why}");
+                return None;
+            }
+        };
+        let minted: Value = match response.body_mut().read_json() {
+            Ok(minted) => minted,
+            Err(why) => {
+                eprintln!("clarp-host: elevenlabs realtime client_secrets JSON parse error: {why}");
+                return None;
+            }
+        };
+        match minted["value"].as_str().filter(|value| !value.is_empty()) {
+            Some(value) => Some(value.to_owned()),
+            None => {
+                eprintln!(
+                    "clarp-host: elevenlabs realtime client_secrets response missing non-empty 'value' field"
+                );
+                None
+            }
+        }
     })
     .await
-    .ok()??;
+    {
+        Ok(Some(ticket)) => ticket,
+        Ok(None) => return None,
+        Err(why) => {
+            eprintln!("clarp-host: elevenlabs realtime client_secrets task failed: {why}");
+            return None;
+        }
+    };
     dial_at(&socket, &ticket).await
 }
 

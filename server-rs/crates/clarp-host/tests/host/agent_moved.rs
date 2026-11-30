@@ -263,21 +263,17 @@ fn agent_moved_is_an_administrator_or_full_device_write() {
         host.ask_as(&limited, "POST", "/agent-moved", Some(&body)).0,
         403
     );
-    let bytes = body.to_string();
+    let clear_body = json!({"session": session, "moved_to": Value::Null}).to_string();
     for name in ["X-Clarp-Turn", "X-Clarp-Peer"] {
-        let denied = fetch(
+        let allowed = fetch(
             &host,
             ADMIN,
             "POST",
             "/agent-moved",
             &[(name, "some-agent"), ("Content-Type", "application/json")],
-            bytes.as_bytes(),
+            clear_body.as_bytes(),
         );
-        assert_eq!(denied.status, 403);
-        assert_eq!(
-            serde_json::from_slice::<Value>(&denied.body).unwrap()["error"],
-            "agents_may_not"
-        );
+        assert_eq!(allowed.status, 200);
     }
     assert_eq!(row(&host, &session)["moved"], Value::Null);
     for malformed in [

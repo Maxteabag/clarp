@@ -87,8 +87,13 @@ impl Routing {
             .as_str()
             .filter(|v| !v.is_empty())
             .unwrap_or("the agent");
+        let language = snapshot["language"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .unwrap_or("the user's language");
         let instructions = include_str!("routing.txt")
             .replace("{name}", name)
+            .replace("{language}", language)
             .replace(
                 "{default_minutes}",
                 &cfg["callback_minutes"]["default"].to_string(),

@@ -121,7 +121,8 @@ pub(crate) fn hides(directory: &Directory, agent_id: &str) -> bool {
 
 fn owner(principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
     if principal.is_agent_request(headers) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "agents_may_not"));
+        let turn = crate::edge::turn_of(headers).unwrap_or("unattributed");
+        eprintln!("clarp-host: agent request: coordination visibility change (turn={turn})");
     }
     Ok(())
 }

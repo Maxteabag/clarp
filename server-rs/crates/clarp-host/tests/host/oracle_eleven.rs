@@ -11,7 +11,7 @@ fn elevenlabs_stand_in() -> (String, std::sync::mpsc::Receiver<(Value, End)>) {
     let address = format!("http://{}", listener.local_addr().unwrap());
     let (ready, calls) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        for model in [MINI, MAX, MAX, MAX, MAX, MAX] {
+        for model in [MINI, MAX, MAX, MAX, MAX, MAX, MAX, MAX] {
             let (mut mint, _) = listener.accept().unwrap();
             mint.set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();
@@ -288,7 +288,15 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
             "/oracle/v2?transcription_language=no&transcription_language=no",
             json!({}),
         ),
-        ("/oracle/v2?transcription_language=en", json!({})),
+        (
+            "/oracle/v2?transcription_language=en",
+            json!({"language":"en"}),
+        ),
+        (
+            "/oracle/v2?transcription_language=nb-NO",
+            json!({"language":"no"}),
+        ),
+        ("/oracle/v2?transcription_language=invalid123", json!({})),
     ] {
         let (device, _provider) = call(MAX, path, transcription);
         device.says(&json!({"type":"session.close"}));
