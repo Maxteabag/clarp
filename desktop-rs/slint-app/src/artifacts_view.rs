@@ -1941,6 +1941,7 @@ pub fn seeking() -> bool {
 /// Scrolls the chat so `id` is wholly in view: at once when it is drawn,
 /// else a page at a time towards it (`direction`) until it is.
 fn bring_into_view(app: &App, id: &str, direction: i32) {
+    wake_tracking();
     let now = std::time::Instant::now();
     let (since_seq, scrolled) = LAST_SCROLL.with(std::cell::Cell::get);
     let scrolled = scrolled.unwrap_or(now - Duration::from_secs(1));
@@ -2508,32 +2509,77 @@ pub fn bind(window: &AppWindow) {
             open(&app, &window, &id);
         }
     });
+    wake_tracking();
     let weak = window.as_weak();
     let timer = slint::Timer::default();
-    // A quarter-second check keeps the tick within 250 ms of the second.
-    timer.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
-        if let Some(window) = weak.upgrade() {
+    // Checks twice a second; only mutates `ArtifactBridge.now` when a countdown
+    // or playing media card is present so idle chats incur zero redraws.
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
+        let (Some(window), Some(app)) = (weak.upgrade(), crate::app()) else { return };
+        if needs_clock(&app) {
             let bridge = window.global::<ArtifactBridge>();
             let now = clock_now();
             if bridge.get_now() != now {
                 bridge.set_now(now);
             }
-            // A selected card scrolled away is no longer selected.
-            if let Some(app) = crate::app() {
-                let cursor = app.artifact_cursor.borrow().clone();
-                if !cursor.is_empty() && selected(&app).is_none() && app.artifact_editing.borrow().is_empty() && !seeking() {
-                    app.artifact_cursor.borrow_mut().clear();
-                    app.refresh(&[Change::Updates]);
-                    crate::commands::show_hints(&app, &window);
-                }
-            }
+        }
+        // A selected card scrolled away is no longer selected.
+        let cursor = app.artifact_cursor.borrow().clone();
+        if !cursor.is_empty() && selected(&app).is_none() && app.artifact_editing.borrow().is_empty() && !seeking() {
+            app.artifact_cursor.borrow_mut().clear();
+            app.refresh(&[Change::Updates]);
+            crate::commands::show_hints(&app, &window);
         }
     });
     CLOCK.with(|clock| *clock.borrow_mut() = Some(timer));
 }
 
+/// How long card-position tracking stays active after the last scroll, resize,
+/// row change, or seek before stopping its 150 ms timers while idle.
+const TRACK_WINDOW: Duration = Duration::from_millis(1500);
+
+/// Enables the 150 ms card-position timers for [`TRACK_WINDOW`] so on-screen
+/// card geometry stays fresh during activity and stops completely while idle.
+pub fn wake_tracking() {
+    if let Some(window) = crate::window() {
+        let bridge = window.global::<ArtifactBridge>();
+        if !bridge.get_tracking_cards() {
+            bridge.set_tracking_cards(true);
+        }
+    }
+    TRACK_STOP.with(|slot| {
+        let timer = slint::Timer::default();
+        timer.start(slint::TimerMode::SingleShot, TRACK_WINDOW, || {
+            if seeking() {
+                wake_tracking();
+                return;
+            }
+            if let Some(window) = crate::window() {
+                window.global::<ArtifactBridge>().set_tracking_cards(false);
+            }
+        });
+        *slot.borrow_mut() = Some(timer);
+    });
+}
+
+/// Whether any open pane currently displays a live countdown or playing media
+/// card that reads `ArtifactBridge.now`.
+fn needs_clock(app: &App) -> bool {
+    let panes = app.pane_state.borrow();
+    panes.iter().any(|pane| {
+        (0..pane.messages.row_count()).any(|i| {
+            pane.messages.row_data(i).is_some_and(|row| {
+                row.artifacts.iter().any(|a| {
+                    a.kind == "countdown" || a.media_started >= 0
+                })
+            })
+        })
+    })
+}
+
 thread_local! {
     static CLOCK: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
+    static TRACK_STOP: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]

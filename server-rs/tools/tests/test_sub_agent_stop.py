@@ -180,3 +180,77 @@ def test_a_watcher_ends_when_its_unreported_helper_is_archived(tmp_path, monkeyp
     ]
     assert called(job_calls)[-1][-1] == "helper r1-helper archived"
     assert stops(calls) == [] and units(calls) == []
+
+
+def test_watcher_uses_bounded_exponential_backoff_and_throttles_heartbeats(tmp_path, monkeypatch):
+    row = {**HELPER, "helper_state": "running"}
+    sub_agent, calls = setup(tmp_path, monkeypatch, **{"r1-helper": row})
+    (sub_agent.DIR / "r1.title").write_text("A helper\n")
+    job_calls = tmp_path / "jobs.jsonl"
+    stub(tmp_path / "bin", "clarp-agent-bg", job_calls, {"the-parent": "job-handle"})
+    sleeps = []
+
+    def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) >= 4:
+            stub(tmp_path / "bin", "clarp-admin", calls, {
+                "r1-helper": {**row, "helper_state": "reported"},
+            })
+
+    assert sub_agent.watch(
+        "r1", "r1-helper", "the-parent",
+        poll_sec=30, backoff_max_sec=180, heartbeat_sec=180,
+        sleep=fake_sleep, wait_event=None,
+    ) == 0
+    assert sleeps == [30.0, 60.0, 120.0, 180.0]
+    # Heartbeat sent once initially and NOT repeated on every tight poll inside heartbeat_sec.
+    heartbeats = [call for call in called(job_calls) if call[2] == "job-heartbeat"]
+    assert len(heartbeats) == 1
+
+
+def test_watcher_wakes_immediately_from_sse_without_polling(tmp_path, monkeypatch):
+    import http.server
+    import threading
+
+    row = {**HELPER, "helper_state": "running"}
+    sub_agent, calls = setup(tmp_path, monkeypatch, **{"r1-helper": row})
+    (sub_agent.DIR / "r1.title").write_text("A helper\n")
+    job_calls = tmp_path / "jobs.jsonl"
+    stub(tmp_path / "bin", "clarp-agent-bg", job_calls, {"the-parent": "job-handle"})
+
+    sse_requests = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            sse_requests.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            stub(tmp_path / "bin", "clarp-admin", calls, {
+                "r1-helper": {**row, "helper_state": "reported"},
+            })
+            frame = json.dumps({
+                "type": "agent-roster",
+                "kind": "helper-state",
+                "session": "r1-helper",
+            })
+            self.wfile.write(f"data: {frame}\n\n".encode())
+            self.wfile.flush()
+
+        def log_message(self, *_args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.setenv("CLARP_HOST_ADDR", f"127.0.0.1:{port}")
+        monkeypatch.setenv("CLARP_TOOL_TOKEN", "test-token")
+        assert sub_agent.watch("r1", "r1-helper", "the-parent", heartbeat_sec=60) == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert sse_requests == ["/events?compact=1"]
+    assert (sub_agent.DIR / "r1.exit").read_text() == "0\n"

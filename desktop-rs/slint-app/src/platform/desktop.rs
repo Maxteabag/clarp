@@ -98,6 +98,11 @@ thread_local! {
     static SERVICES: RefCell<Option<Services>> = const { RefCell::new(None) };
 }
 
+/// Whether the desktop winit window currently has keyboard focus (always false headless).
+pub fn is_focused() -> bool {
+    SERVICES.with(|slot| slot.borrow().as_ref().is_some_and(|s| s.focused))
+}
+
 #[cfg(target_os = "linux")]
 const ICON: &[u8] = include_bytes!("../../../../static/icon.png");
 
@@ -245,6 +250,7 @@ fn watch_window() {
                         services.focused = focused;
                     }
                 });
+                later(crate::motion::sync_now);
                 // After Slint has handed the focus back to what had it.
                 if focused {
                     later(regain_keyboard);
@@ -263,6 +269,7 @@ fn watch_window() {
                 later(move || {
                     if let Some(window) = crate::window() {
                         window.global::<crate::ChatLook>().set_window_shown(shown);
+                        crate::motion::sync_now();
                     }
                 });
             }

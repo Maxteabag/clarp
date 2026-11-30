@@ -332,6 +332,9 @@ impl App {
     /// Once a second: a working row's stamp is its turn's running time, so
     /// only those rows change (`view::start_turn_clock`).
     pub fn tick_turn_stamps(&self) {
+        if !self.chats.iter().any(|chat| chat.busy) {
+            return;
+        }
         let Ok(engine) = self.engine.try_borrow() else { return };
         let roster = engine.roster();
         for index in 0..self.chats.row_count() {
@@ -591,6 +594,10 @@ impl App {
         profile_view::refresh(self, &window, changes);
         publications_view::refresh(self, &window, changes);
         whole.lap("profile");
+        if changes.iter().any(|c| matches!(c, Change::Conversation(_) | Change::Selection | Change::Panes | Change::Updates)) {
+            artifacts_view::wake_tracking();
+        }
+        motion::sync(self, &window);
         whole.done("refresh");
         if self.active_messages().is_some_and(|m| m.row_count() > 0) {
             perf::reached(|s| &mut s.first_chat, "first chat");
@@ -1038,6 +1045,7 @@ fn main() {
     });
     book.on_row_at(|pane, y| app().map_or(0, |app| app.row_at(&pane, y)));
     book.on_frame(|pane, top, top_index, offset, content, viewport, follow, reading, rows, top_y, top_h, bottom, bottom_y, bottom_h| {
+        artifacts_view::wake_tracking();
         if reading {
             scroll_journal::event(&pane, "reader");
         }
@@ -1318,7 +1326,7 @@ fn main() {
     // The window system's window exists once the loop runs: scale it then.
     slint::Timer::single_shot(std::time::Duration::from_millis(50), move || platform::desktop::set_ui_scale(ui_scale));
     platform::diagnostics::start(headless);
-    motion::start();
+    motion::start(headless);
     view::start_turn_clock();
     if let Some(socket) = &socket {
         launch::listen(socket);

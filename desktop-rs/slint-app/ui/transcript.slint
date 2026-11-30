@@ -309,7 +309,7 @@ component DecisionReceipt inherits Rectangle {
     accessible-description: root.receipt.outcome;
     Timer {
         interval: 150ms;
-        running: !root.measuring;
+        running: !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown(root.receipt.key, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     touch := TouchArea {
@@ -435,7 +435,7 @@ component LiveItem inherits Rectangle {
     // Reports where it is, as a card does, so J/K reach it.
     Timer {
         interval: 150ms;
-        running: root.live.expandable && !root.measuring;
+        running: root.live.expandable && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown(root.live.key, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     if root.live.expandable: TouchArea {
@@ -613,7 +613,7 @@ component PromptLine inherits Rectangle {
     accessible-action-default => { ArtifactBridge.open(root.prompt.key); }
     Timer {
         interval: 150ms;
-        running: !root.measuring;
+        running: !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown(root.prompt.key, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     TouchArea {
@@ -1084,7 +1084,7 @@ export component Block inherits VerticalLayout {
         alignment: start;
         Timer {
             interval: 150ms;
-            running: root.block.key != "" && !root.measuring;
+            running: root.block.key != "" && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
             triggered => { ArtifactBridge.card-shown(root.block.key, images.absolute-position.x, images.absolute-position.y, images.width, images.height, root.view-top, root.view-bottom); }
         }
         for picture[index] in root.block.images: Rectangle {
@@ -1715,7 +1715,7 @@ export component Transcript inherits FocusScope {
     // list dropped lapses even when no other card is drawn.
     Timer {
         interval: 150ms;
-        running: true;
+        running: ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown("", 0, 0, 0, 0, 0, 0); }
     }
     // Mirrors the list's height so a streaming row that grows is followed.
