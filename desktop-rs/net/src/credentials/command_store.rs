@@ -160,11 +160,11 @@ mod tests {
 
     #[test]
     fn host_and_placeholders_expand_safely() {
-        let url = "https://elitebook2.tailf14237.ts.net";
-        assert_eq!(host_of(url), "elitebook2.tailf14237.ts.net");
+        let url = "https://host.example.ts.net";
+        assert_eq!(host_of(url), "host.example.ts.net");
         assert_eq!(
-            expand_template("secret-tool lookup --url {url} --host {host}", url, "elitebook2.tailf14237.ts.net").unwrap(),
-            "secret-tool lookup --url https://elitebook2.tailf14237.ts.net --host elitebook2.tailf14237.ts.net"
+            expand_template("secret-tool lookup --url {url} --host {host}", url, "host.example.ts.net").unwrap(),
+            "secret-tool lookup --url https://host.example.ts.net --host host.example.ts.net"
         );
         assert!(expand_template("echo {url}", "https://host;rm -rf /", "host").is_err());
         assert_eq!(expand_template("echo \"$CLARP_SERVER_URL\"", "https://host;rm -rf /", "host").unwrap(), "echo \"$CLARP_SERVER_URL\"");

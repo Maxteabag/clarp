@@ -288,7 +288,15 @@ fn eleven_realtime_preserves_oracle_audio_routing_and_interruptions() {
             "/oracle/v2?transcription_language=no&transcription_language=no",
             json!({}),
         ),
-        ("/oracle/v2?transcription_language=en", json!({})),
+        (
+            "/oracle/v2?transcription_language=en",
+            json!({"language":"en"}),
+        ),
+        (
+            "/oracle/v2?transcription_language=nb-NO",
+            json!({"language":"no"}),
+        ),
+        ("/oracle/v2?transcription_language=invalid123", json!({})),
     ] {
         let (device, _provider) = call(MAX, path, transcription);
         device.says(&json!({"type":"session.close"}));

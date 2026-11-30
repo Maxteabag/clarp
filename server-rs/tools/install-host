@@ -496,7 +496,7 @@ fi
 listen="${chosen[listen]:-127.0.0.1:7690}"; name="${chosen[name]:-$(hostname) Rust}"
 claude="${chosen[claude]:-}"; codex="${chosen[codex]:-}"; agy="${chosen[agy]:-}"
 opencode="${chosen[opencode]:-}"
-push_relay="${chosen[push-relay]:-https://clarp-audio-central.peter-w-adams96.workers.dev}"
+push_relay="${chosen[push-relay]:-${CLARP_PUSH_RELAY:-}}"
 [ "$push_relay" = off ] && push_relay=""
 port="${listen##*:}"; address="${listen%:*}"
 

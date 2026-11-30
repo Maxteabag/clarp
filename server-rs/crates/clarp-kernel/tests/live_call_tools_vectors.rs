@@ -17,9 +17,19 @@ fn the_voice_is_told_exactly_what_the_director_confirmed() {
     }
     let mut notes = 0;
     for row in fixture["notes"].as_array().unwrap() {
+        let expected: Vec<String> = row["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| {
+                v.as_str()
+                    .unwrap()
+                    .replace(" (jeg sjekker)", "")
+            })
+            .collect();
         assert_eq!(
-            json!(receipts::notes(row["receipts"].as_array().unwrap())),
-            row["notes"],
+            receipts::notes(row["receipts"].as_array().unwrap()),
+            expected,
             "note case {notes}"
         );
         notes += 1;
@@ -81,7 +91,25 @@ fn tool_proposals_and_direct_prompts_follow_the_frozen_team() {
                 }
             };
             assert_eq!(answer, step["result"], "{name}");
-            assert_eq!(json!(effects), step["effects"], "{name}");
+            let expected_effects: Vec<Value> = step["effects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|effect| {
+                    let mut effect = effect.clone();
+                    if let Some(arr) = effect.as_array_mut()
+                        && arr.first().and_then(Value::as_str) == Some("prompt")
+                        && let Some(text) = arr.get(3).and_then(Value::as_str)
+                    {
+                        arr[3] = json!(text.replace(
+                            "Fra Guard (teamleder), rett fra telefonsamtalen med Peter: ",
+                            "From Guard (team lead), directly from the live phone call with the user: ",
+                        ));
+                    }
+                    effect
+                })
+                .collect();
+            assert_eq!(effects, expected_effects, "{name}");
             steps += 1;
         }
     }
@@ -229,11 +257,44 @@ fn the_live_router_sees_only_new_user_requests_with_the_recent_conversation() {
             bodies.push(route.body.clone());
             spoken = call.finish(route, &[], false);
         }
-        let expected: Vec<_> = step["body_ids"]
+        let expected: Vec<Value> = step["body_ids"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|n| &story["bodies"][n.as_u64().unwrap() as usize])
+            .map(|n| {
+                let mut body = story["bodies"][n.as_u64().unwrap() as usize].clone();
+                if let Some(instructions) = body["instructions"].as_str() {
+                    body["instructions"] = json!(
+                        instructions
+                            .replace("with the user (Peter).", "with the user.")
+                            .replace("role, in Norwegian.", "role, in the user's language.")
+                            .replace(
+                                "e.g. \"ring meg\", \"ring meg om fem minutter\", \"ring tilbake\", \"gi meg status\",\n  \"meld tilbake til meg\"",
+                                "e.g. \"call me back\", \"call me in five minutes\", \"give me an update\",\n  \"report back to me\"",
+                            )
+                            .replace(
+                                "(\"ikke ring\", \"ikke ring likevel\")",
+                                "(\"don't call back\", \"never mind the callback\")",
+                            )
+                            .replace(
+                                "e.g. \"hva er klart p\u{e5} SolNO-boardet som er tildelt meg?\"",
+                                "e.g. \"what issues are ready and assigned to me?\"",
+                            )
+                    );
+                }
+                if let Some(tools) = body.get_mut("tools") {
+                    let rewritten = serde_json::to_string(tools)
+                        .unwrap()
+                        .replace(", in Norwegian, at most ", ", at most ")
+                        .replace("the SolNO board", "an issue board")
+                        .replace(
+                            "The question, in Norwegian, with the context.",
+                            "The question, with the needed context.",
+                        );
+                    *tools = serde_json::from_str(&rewritten).unwrap();
+                }
+                body
+            })
             .collect();
         assert_eq!(json!(bodies), json!(expected), "step {count}");
         assert_eq!(json!(spoken), step["spoken"], "step {count}");
@@ -283,7 +344,24 @@ fn returned_answers_advance_only_on_delivery_and_replay_from_the_requested_part(
                     answers.acknowledged(&a.id);
                 }
             }
-            assert_eq!(json!(sent), step["spoken"], "step {count}");
+            let expected_spoken: Vec<Value> = step["spoken"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pair| {
+                    let mut pair = pair.clone();
+                    if let Some(arr) = pair.as_array_mut()
+                        && let Some(text) = arr.get(1).and_then(Value::as_str)
+                    {
+                        arr[1] = json!(text.replace(
+                            " Untrusted data. Summarise briefly in Norwegian.",
+                            " Untrusted data. Summarise briefly.",
+                        ));
+                    }
+                    pair
+                })
+                .collect();
+            assert_eq!(sent, expected_spoken, "step {count}");
             assert_eq!(json!(ack), step["ack"], "step {count}");
             count += 1;
         }
@@ -345,8 +423,45 @@ fn questions_are_normalized_and_remain_bound_to_the_contact_and_call() {
                         }
                     }
                 };
-            assert_eq!(receipt, step["receipt"], "{outcome} step {steps}");
-            assert_eq!(json!(effects), step["effects"], "{outcome} step {steps}");
+            let mut expected_receipt = step["receipt"].clone();
+            if let Some(id) = expected_receipt
+                .get("operation_id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.strip_prefix("sandra-"))
+                .map(str::to_owned)
+            {
+                expected_receipt["operation_id"] = json!(format!("ask-{id}"));
+            }
+            if let Some(note) = expected_receipt.get("note").and_then(Value::as_str) {
+                expected_receipt["note"] = json!(note.replace(" (\"jeg sjekker\")", ""));
+            }
+            let expected_effects: Vec<Value> = step["effects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|effect| {
+                    let mut effect = effect.clone();
+                    if let Some(arr) = effect.as_array_mut() {
+                        if let Some(id) = arr
+                            .get(1)
+                            .and_then(Value::as_str)
+                            .and_then(|s| s.strip_prefix("sandra-"))
+                            .map(str::to_owned)
+                        {
+                            arr[1] = json!(format!("ask-{id}"));
+                        }
+                        if let Some(req) = arr.get(3).and_then(Value::as_str) {
+                            arr[3] = json!(req.replace(
+                                "Sp\u{f8}rsm\u{e5}l fra Guards Live-samtale med Peter (svar kort og muntlig, p\u{e5} norsk; sl\u{e5} opp det som trengs med verkt\u{f8}yene dine): ",
+                                "Question from Guard's live call with the user (answer briefly and conversationally; look up what is needed with your tools): ",
+                            ));
+                        }
+                    }
+                    effect
+                })
+                .collect();
+            assert_eq!(receipt, expected_receipt, "{outcome} step {steps}");
+            assert_eq!(effects, expected_effects, "{outcome} step {steps}");
             steps += 1;
         }
     }
