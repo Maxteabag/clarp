@@ -548,7 +548,8 @@ pub fn with_quoted(said: &Said) -> String {
 /// Where a writer writes, and what it says of the session.
 #[derive(Debug, Clone)]
 pub struct Place {
-    /// The target tool's own directory: Claude Code's configuration directory, Codex's home.
+    /// The target tool's own directory: Claude Code's configuration directory, Codex's home,
+    /// the folder of an OpenCode agent's own database (`opencode_store::home`).
     /// [`tool_home`] says where the Host's turns find it.
     pub tool_home: PathBuf,
     /// The directory the agent works in: the tool files its sessions by it.
@@ -1682,10 +1683,17 @@ impl Writer for OpenCodeWriter {
         let file = std::env::temp_dir().join(format!("clarp-carry-{}.json", uuid4()?));
         let body = serde_json::to_vec(&export).map_err(|why| Failed::Translate(why.to_string()))?;
         write_new(&file, &body)?;
+        std::fs::create_dir_all(&place.tool_home)
+            .map_err(|why| Failed::Register(format!("{}: {why}", place.tool_home.display())))?;
         let ran = run_bounded(
             clarp_child::command(&program)
                 .arg("import")
                 .arg(&file)
+                // Into the agent's own database, where its turns find the session.
+                .env(
+                    crate::opencode_store::DB_ENV,
+                    place.tool_home.join("opencode.db"),
+                )
                 .current_dir(if Path::new(&place.cwd).is_dir() {
                     place.cwd.as_str()
                 } else {
@@ -2657,8 +2665,9 @@ mod tests {
         std::fs::write(
             &program,
             format!(
-                "#!/bin/sh\n[ \"$1\" = import ] || exit 2\ncp \"$2\" '{}'\n",
-                kept.display()
+                "#!/bin/sh\n[ \"$1\" = import ] || exit 2\ncp \"$2\" '{}'\necho \"$OPENCODE_DB\" > '{}'\n",
+                kept.display(),
+                home.join("db").display()
             ),
         )
         .unwrap();
@@ -2671,6 +2680,11 @@ mod tests {
         assert!(written.session.starts_with("ses_"));
         assert_eq!(written.session.len(), 4 + 12 + 14);
         assert!(clarp_kernel::native_session_name(&written.session));
+        // Imported into the database of the agent's own OpenCode home.
+        assert_eq!(
+            std::fs::read_to_string(home.join("db")).unwrap().trim(),
+            home.join("opencode.db").display().to_string()
+        );
         let export: Value = serde_json::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap();
         assert_eq!(export["info"]["id"], written.session.as_str());
         assert_eq!(export["info"]["directory"], "/home/someone/work/repo.x");
