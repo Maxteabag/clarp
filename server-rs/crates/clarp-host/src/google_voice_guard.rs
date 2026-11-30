@@ -3,7 +3,6 @@
 use std::ffi::OsStr;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read};
-use std::os::fd::AsRawFd;
 use std::os::unix::{ffi::OsStrExt, fs::OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 
@@ -23,7 +22,7 @@ fn open(path: &Path, directory: bool) -> std::io::Result<File> {
 // All components below an open directory are addressed through that fd,
 // including when a package changes while the Host inventories it.
 fn at(dir: &File) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+    crate::files::fd_path(dir)
 }
 
 fn marker(package: &File, exe: &Value) -> Vec<Vec<u8>> {

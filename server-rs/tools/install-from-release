@@ -30,10 +30,11 @@ main() {
     local base="https://github.com/$repo/releases/download/$release"
     say() { printf 'install-from-release: %s\n' "$*" >&2; }
 
+    local os
     case "$(uname -s)" in
-        Linux) ;;
-        Darwin) say "The Clarp Host does not install on macOS yet; it runs on Linux with systemd."; exit 1 ;;
-        *) say "The Clarp Host installs on Linux with systemd only, and this is $(uname -s)."; exit 1 ;;
+        Linux) os=linux ;;
+        Darwin) os=macos ;;
+        *) say "The Clarp Host installs on Linux and macOS only, and this is $(uname -s)."; exit 1 ;;
     esac
     local arch
     case "$(uname -m)" in
@@ -41,30 +42,37 @@ main() {
         aarch64|arm64) arch=aarch64 ;;
         *) say "There is no build of the Clarp Host for $(uname -m); there are builds for x86_64 and aarch64."; exit 1 ;;
     esac
-    local glibc
-    glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p')"
-    if [ -z "$glibc" ]; then
-        say "The Clarp Host's builds need glibc, and this system's C library is another one (musl, as on Alpine)."
-        exit 1
-    fi
-    # host-release.yml fails a build whose binaries need more than this.
-    if [ "$(printf '%s\n' 2.34 "$glibc" | sort -V | head -1)" != 2.34 ]; then
-        say "The Clarp Host's builds need glibc 2.34 or newer, and this system has $glibc."
-        exit 1
+    if [ "$os" = linux ]; then
+        local glibc
+        glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed -n 's/^glibc //p')"
+        if [ -z "$glibc" ]; then
+            say "The Clarp Host's builds need glibc, and this system's C library is another one (musl, as on Alpine)."
+            exit 1
+        fi
+        # host-release.yml fails a build whose binaries need more than this.
+        if [ "$(printf '%s\n' 2.34 "$glibc" | sort -V | head -1)" != 2.34 ]; then
+            say "The Clarp Host's builds need glibc 2.34 or newer, and this system has $glibc."
+            exit 1
+        fi
     fi
     if [ "$(id -u)" = 0 ]; then
         say "Run this as the user the Host is to run as, not as root: the Host runs its agents as that user."
         exit 1
     fi
-    local missing=() tool
-    for tool in curl tar gzip sha256sum python3 systemctl; do
+    local missing=() tool req_tools
+    if [ "$os" = macos ]; then
+        req_tools=(curl tar gzip shasum python3 launchctl)
+    else
+        req_tools=(curl tar gzip sha256sum python3 systemctl)
+    fi
+    for tool in "${req_tools[@]}"; do
         command -v "$tool" > /dev/null 2>&1 || missing+=("$tool")
     done
     if [ "${#missing[@]}" -gt 0 ]; then
         say "This machine lacks ${missing[*]}, which the install needs. Install them with the system's package manager and run this again."
         exit 1
     fi
-    if ! systemctl --user show-environment > /dev/null 2>&1; then
+    if [ "$os" = linux ] && ! systemctl --user show-environment > /dev/null 2>&1; then
         say "There is no systemd user session here (systemctl --user does not answer), and the Host runs as a systemd user unit. Run this in a login session of the user the Host is for: ssh in as that user, or log in at the machine."
         exit 1
     fi
@@ -78,8 +86,8 @@ main() {
     trap "rm -rf '$work'" EXIT
     mkdir -p "$work/download" "$work/dist" "$work/repo"
 
-    local assets=("clarp-host-$arch-linux.tar.gz" clarp-skills.tar.gz clarp-host-tools.tar.gz) asset
-    say "downloading the newest Host for linux $arch from $base"
+    local assets=("clarp-host-$arch-$os.tar.gz" clarp-skills.tar.gz clarp-host-tools.tar.gz) asset
+    say "downloading the newest Host for $os $arch from $base"
     for asset in SHA256SUMS "${assets[@]}"; do
         if ! curl -fsSL --retry 3 --retry-delay 2 -o "$work/download/$asset" "$base/$asset"; then
             say "could not download $base/$asset"
@@ -97,20 +105,32 @@ main() {
             exit 1
         fi
     done
-    if ! (cd "$work/download" && sha256sum --quiet -c "$sums"); then
+    local sum_ok=0
+    if [ "$os" = macos ]; then
+        (cd "$work/download" && shasum -a 256 -s -c "$sums") && sum_ok=1
+    else
+        (cd "$work/download" && sha256sum --quiet -c "$sums") && sum_ok=1
+    fi
+    if [ "$sum_ok" != 1 ]; then
         say "the downloaded files do not match the release's SHA256SUMS; it may be being replaced: try again in a few minutes"
         exit 1
     fi
 
-    tar -xzf "$work/download/clarp-host-$arch-linux.tar.gz" --no-same-owner -C "$work/dist"
-    tar -xzf "$work/download/clarp-skills.tar.gz" --no-same-owner -C "$work/repo"
-    tar -xzf "$work/download/clarp-host-tools.tar.gz" --no-same-owner -C "$work/repo"
+    if [ "$os" = macos ]; then
+        tar -xzf "$work/download/clarp-host-$arch-$os.tar.gz" -C "$work/dist"
+        tar -xzf "$work/download/clarp-skills.tar.gz" -C "$work/repo"
+        tar -xzf "$work/download/clarp-host-tools.tar.gz" -C "$work/repo"
+    else
+        tar -xzf "$work/download/clarp-host-$arch-$os.tar.gz" --no-same-owner -C "$work/dist"
+        tar -xzf "$work/download/clarp-skills.tar.gz" --no-same-owner -C "$work/repo"
+        tar -xzf "$work/download/clarp-host-tools.tar.gz" --no-same-owner -C "$work/repo"
+    fi
     say "verified; installing the Host built from $(cut -c1-12 "$work/dist/COMMIT")"
 
     # A Host the user installs should not stop when they log out: lingering keeps their user
     # manager, and the Host with it, running. Most systems let a user turn it on for themselves;
     # where one asks for a password, it is left as it is and said.
-    if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != yes ]; then
+    if [ "$os" = linux ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != yes ]; then
         if ! loginctl enable-linger --no-ask-password "$(id -un)" > /dev/null 2>&1; then
             say "note: the Host stops when $(id -un) logs out, because this system does not let a user keep their services running by themselves. An administrator keeps it running with: loginctl enable-linger $(id -un)"
         fi

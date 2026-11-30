@@ -487,6 +487,15 @@ impl Config {
             .map(|name| name.trim().to_string())
             .ok()
             .filter(|name| !name.is_empty())
+            .or_else(|| {
+                std::process::Command::new("hostname")
+                    .output()
+                    .ok()
+                    .filter(|out| out.status.success())
+                    .and_then(|out| String::from_utf8(out.stdout).ok())
+                    .map(|name| name.trim().to_string())
+                    .filter(|name| !name.is_empty())
+            })
             .unwrap_or_else(|| "Clarp Host".to_string());
         let mut default_cwd = home();
         let mut keep_spools = false;
