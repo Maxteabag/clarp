@@ -914,16 +914,38 @@ pub fn agy_sessions(base: &Path, cwd: &str, limit: usize) -> Vec<Value> {
     agy_last(base, &wanted, limit)
 }
 
-/// Native session stores of Grok Build and Muse Code.
+/// Native session stores of Grok Build and Muse Code. Muse Code keeps its own under
+/// its data home (`XDG_DATA_HOME`, else `.local/share` of the user's home), as its binary
+/// reads it, so what is written here is where the tool looks for it; the override names
+/// the store itself, and a Muse run under it is given the data home above it
+/// ([`muse_data_home`]).
 pub fn native_home(tool: clarp_kernel::grok_muse::Tool, home: &Path) -> PathBuf {
     use clarp_kernel::grok_muse::Tool;
-    let (variable, default) = match tool {
-        Tool::Grok => ("CLAUDE_PWA_GROK_HOME", ".grok"),
-        Tool::Muse => ("CLAUDE_PWA_MUSE_HOME", ".local/share/muse"),
+    let named = |variable: &str| {
+        std::env::var_os(variable)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
     };
-    std::env::var_os(variable)
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| home.join(default), PathBuf::from)
+    match tool {
+        Tool::Grok => named("CLAUDE_PWA_GROK_HOME").unwrap_or_else(|| home.join(".grok")),
+        Tool::Muse => named("CLAUDE_PWA_MUSE_HOME").unwrap_or_else(|| {
+            named("XDG_DATA_HOME")
+                .unwrap_or_else(|| home.join(".local/share"))
+                .join("muse")
+        }),
+    }
+}
+
+/// The `XDG_DATA_HOME` a Muse run is given where the store was named outright
+/// (`CLAUDE_PWA_MUSE_HOME`): the directory above it, so the tool keeps its sessions
+/// where this Host writes and reads them. `None` where the tool's own reading already
+/// agrees.
+pub fn muse_data_home() -> Option<PathBuf> {
+    let store = std::env::var_os("CLAUDE_PWA_MUSE_HOME").filter(|v| !v.is_empty())?;
+    PathBuf::from(store)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(Path::to_path_buf)
 }
 
 fn date_dirs(root: &Path, digits: usize) -> impl Iterator<Item = PathBuf> + use<> {

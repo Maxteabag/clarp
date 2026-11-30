@@ -112,14 +112,22 @@ say(type="turn.completed", usage={"input_tokens": 5, "output_tokens": 2})
 "#;
 
 /// A stand-in for Muse Code in `exec` form: says its version, and answers
-/// "Muse heard: <the prompt's last line>".
+/// "Muse heard: <the prompt's last line>" — only for a session it finds in its store
+/// (`CLAUDE_PWA_MUSE_HOME`, through the data home the Host names it) under the id it
+/// is given, as the tool resumes one.
 const MUSE: &str = r#"#!/usr/bin/env python3
-import json, sys
+import json, os, pathlib, sys
 
 if "--version" in sys.argv or "-V" in sys.argv:
     print("Muse Code 1.4.25 (1.4.25-R9361.1)")
     raise SystemExit(0)
 assert sys.argv[1] == "exec", sys.argv
+session = sys.argv[sys.argv.index("--session-id") + 1]
+data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or "no-data-home-named")
+found = list(data.glob(f"muse/sessions/*/*/*/{session}/session.jsonl"))
+if not found:
+    print(f"session {session} not found", file=sys.stderr, flush=True)
+    raise SystemExit(1)
 prompt = sys.stdin.read() if "--prompt-file" in sys.argv else sys.argv[-1]
 text = "Muse heard: " + prompt.strip().splitlines()[-1]
 for kind, payload in (("run.lifecycle.started", {}),
@@ -428,6 +436,19 @@ fn an_agent_moves_to_muse_with_its_conversation() {
 
     let after = row(&host, &session);
     assert_eq!(after["backend"], "muse");
+    // The session the agent goes on with is the one that was written.
+    let written_id = sessions[0]
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        after["backend_session_id"].as_str(),
+        Some(written_id.as_str()),
+        "{after}"
+    );
     assert_eq!(after["conversation_id"], conversation);
     assert!(
         host.conversation(&session)

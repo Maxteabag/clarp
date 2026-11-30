@@ -126,6 +126,15 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
     let model = options[key::MODEL].as_str().map(str::to_owned);
     // Started through the shim, so `muse serve` ends with this lane however the lane ends (#772).
     let mut command = crate::tool_child::command(program);
+    // A store named outright for the Host is named to the tool through its data home,
+    // as an exec turn names it, so the lane resumes the session where it was written.
+    if let Some(store) = std::env::var_os("CLAUDE_PWA_MUSE_HOME").filter(|v| !v.is_empty())
+        && let Some(data) = Path::new(&store)
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        command.env("XDG_DATA_HOME", data);
+    }
     command.args(["serve", "--disable-sandbox", "--trust-workspace"]);
     for setting in options[key::CONFIG].as_array().into_iter().flatten() {
         if let Some(setting) = setting.as_str() {
