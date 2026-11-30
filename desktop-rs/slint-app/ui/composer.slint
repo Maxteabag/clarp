@@ -1,5 +1,5 @@
 import { Field, Editor, PlainEditor } from "fields.slint";
-import { Palette, Look, RevealText } from "theme.slint";
+import { Palette, Look, Motion, RevealText } from "theme.slint";
 
 export struct Attachment {
     id: string,
@@ -562,7 +562,7 @@ component ChipAction inherits Rectangle {
             height: 12px;
             y: (parent.height - self.height) / 2;
             colorize: Palette.accent-text;
-            transform-rotation: root.spinning ? mod(animation-tick() / 1s, 1) * 360deg : 0deg;
+            transform-rotation: root.spinning ? mod(Motion.spin / 1s, 1) * 360deg : 0deg;
         }
         Text {
             text: root.text;
