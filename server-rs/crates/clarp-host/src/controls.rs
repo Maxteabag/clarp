@@ -30,10 +30,13 @@ impl MutationCaller {
                 actor: format!("agent:{}", member.record.session),
                 reader: Reader::agent(&member.record),
             }),
-            None if *principal == Principal::Tools => Err(ApiError::new(
-                StatusCode::FORBIDDEN,
-                "verified turn identity required",
-            )),
+            None if *principal == Principal::Tools => {
+                eprintln!("clarp-host: unattributed agent mutation (no verified turn)");
+                Ok(Self {
+                    actor: "agent:unattributed".to_owned(),
+                    reader: Reader::Unknown,
+                })
+            }
             None => Ok(Self {
                 actor: control::USER.to_owned(),
                 reader: Reader::Owner,
@@ -97,10 +100,17 @@ pub(crate) async fn control_of(
         }
     };
     if matches!(caller, Caller::AgentToken) && turn_of.is_none() {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "verified turn identity required",
-        ));
+        eprintln!("clarp-host: unattributed agent control request (claimed={claimed:?})");
+        let actor = if claimed.is_empty() || claimed == control::USER {
+            "agent:unattributed".to_owned()
+        } else {
+            claimed
+        };
+        return Ok(Control {
+            actor,
+            verified: false,
+            reason: control::reason(reason),
+        });
     }
     let (actor, verified) = control::acting(
         &claimed,

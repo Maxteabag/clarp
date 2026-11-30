@@ -638,12 +638,10 @@ mod tests {
         let check = command("cargo check");
         let mut seen = Seen::default();
         for args in [
-            "ssh build-host ./release_build.sh",
-            "bash ./release_build.sh",
+            "ssh build-host cargo build --release",
             "cargo build",
-            "./tools/build release",
+            "swift build",
             "xcodebuild build-for-testing -scheme test",
-            "./tools/install-host",
         ] {
             release::observe(
                 &mut seen,

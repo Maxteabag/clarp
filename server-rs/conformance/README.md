@@ -10,7 +10,7 @@ What stays, as the record:
 
 | File | What it is |
 |---|---|
-| `golden/`, `golden-again/` | What the Python Host answered, normalized, one file per scenario, recorded twice in the same run. A Host test reads `golden/who-is-there.json` |
+| `golden/` | What the Python Host answered, normalized, one file per scenario. A Host test reads `golden/who-is-there.json` |
 | `intended.txt` | Ids of differences that were meant to be there (the reasoning is in `../docs/differences.md`) |
 | `awaited.txt` | Ids of differences that were owed when the check was retired |
 

@@ -9,12 +9,17 @@
 //! `--agent-terminal SESSION --host URL` is an agent's terminal on its Host,
 //! run in the system terminal without a window (see `agent_terminal.rs`).
 
+// E2E-only test-inspection hooks in runtime modules are exercised under `--features e2e`.
+#![cfg_attr(not(feature = "e2e"), allow(dead_code))]
+
 mod agent_terminal;
 mod catalogue;
 mod chat_menu;
 mod host_down_view;
 mod commands;
+#[cfg(feature = "e2e")]
 mod driver;
+#[cfg(feature = "e2e")]
 mod headless;
 mod keymap;
 mod keymap_view;
@@ -789,14 +794,25 @@ fn main() {
     let shot = arg("--shot");
     let check = arg("--check");
     let headless = e2e_out.is_some() || shot.is_some() || check.is_some() || args.iter().any(|a| a == "--headless");
+    #[cfg(not(feature = "e2e"))]
+    if headless {
+        eprintln!("clarp-slint: --headless/--check/--shot/--e2e-out require building with --features e2e");
+        std::process::exit(2);
+    }
     let options = launch::options(&launch_arguments(&args));
     // Checks run alone; a desktop launch shares one process per desktop.
     let socket = if headless && std::env::var_os("CLARP_TEST_INSTANCE").is_none() { None } else { launch::forward_or_socket(&launch_arguments(&args)) };
-    let (width, height, scale) = headless::size_from_env();
-    if headless && let Err(error) = headless::install(width, height, scale) {
-        eprintln!("clarp-slint: {error}");
-        std::process::exit(1);
-    }
+    #[cfg(feature = "e2e")]
+    let scale = {
+        let (width, height, scale) = headless::size_from_env();
+        if headless && let Err(error) = headless::install(width, height, scale) {
+            eprintln!("clarp-slint: {error}");
+            std::process::exit(1);
+        }
+        scale
+    };
+    #[cfg(not(feature = "e2e"))]
+    let scale = 1.0_f32;
     if options.preview_versions {
         preview_view::run_manager();
     }
@@ -930,6 +946,7 @@ fn main() {
                 let engine = app.engine.borrow();
                 let unsent = engine.conversation(&session).and_then(|c| c.rows().iter().rev().find(|m| m.pending && m.role == "user").map(|m| m.id.clone()));
                 row = unsent.unwrap_or_default().into();
+                #[cfg(feature = "e2e")]
                 if driver::lose_send_row() {
                     row = format!("{row}:not-drawn").into();
                 }
@@ -1338,6 +1355,7 @@ fn main() {
         launch::start(&state, &window, launch::Request::from_options(&options));
     }
     drop(state);
+    #[cfg(feature = "e2e")]
     if let Some(out) = e2e_out {
         driver::start(out);
     } else if let Some(name) = check {
@@ -1354,7 +1372,10 @@ fn main() {
     if let Some(app) = app() {
         app.engine.borrow_mut().shutdown();
     }
+    #[cfg(feature = "e2e")]
     std::process::exit(driver::exit_code());
+    #[cfg(not(feature = "e2e"))]
+    std::process::exit(0);
 }
 
 /// The launch options, without the check harness's own flags.

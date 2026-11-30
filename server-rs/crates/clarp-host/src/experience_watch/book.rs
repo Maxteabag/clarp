@@ -87,6 +87,12 @@ pub(super) struct Owed {
     pub notice: Notice,
     pub to: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempts: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 
 impl Owed {
@@ -224,6 +230,7 @@ impl Book {
                                 notice: Notice::Update(row.id, now),
                                 to,
                                 text: text.clone(),
+                                attempts: 0,
                             });
                         }
                     }
@@ -246,6 +253,7 @@ impl Book {
                         notice: Notice::Clear(row.id),
                         to,
                         text: text.clone(),
+                        attempts: 0,
                     });
                 }
             }
@@ -283,6 +291,7 @@ impl Book {
                     notice: Notice::Open(row.id),
                     to,
                     text: text.clone(),
+                    attempts: 0,
                 });
             }
             self.rows.push(row);
@@ -348,6 +357,7 @@ impl Book {
                 "Experience watch, last 24 h through {}: {opened} opened, {cleared} cleared, {open} still open{detail}. clarp-admin experience --since 24h",
                 clock(now, zone),
             ),
+            attempts: 0,
         });
     }
 

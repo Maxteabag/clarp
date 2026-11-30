@@ -345,7 +345,8 @@ async fn pass(app: &App, settings: &Settings, previous: i64, now: i64) -> Result
     if book.owed.is_empty() {
         return Ok(());
     }
-    for owed in std::mem::take(&mut book.owed) {
+    const MAX_DELIVERY_ATTEMPTS: u32 = 10;
+    for mut owed in std::mem::take(&mut book.owed) {
         if let book::Notice::Summary(day) = &owed.notice
             && book::summary_day(settings, &zone, app.clock.now_ms()).as_ref() != Some(day)
         {
@@ -355,13 +356,20 @@ async fn pass(app: &App, settings: &Settings, previous: i64, now: i64) -> Result
         match deliver(app, &owed.to, id, owed.text.clone()).await {
             Ok(()) => book.told(owed),
             Err(why) => {
-                eprintln!(
-                    "clarp-host: experience-watch could not tell {}: {why}",
-                    owed.to,
-                );
-                // A summary can be retried in its hour using its original text and id.
-                if matches!(owed.notice, book::Notice::Summary(_)) {
+                owed.attempts = owed.attempts.saturating_add(1);
+                if matches!(owed.notice, book::Notice::Summary(_))
+                    || owed.attempts < MAX_DELIVERY_ATTEMPTS
+                {
+                    eprintln!(
+                        "clarp-host: experience-watch could not tell {} (attempt {}): {why}; will retry",
+                        owed.to, owed.attempts,
+                    );
                     book.owed.push(owed);
+                } else {
+                    eprintln!(
+                        "clarp-host: experience-watch giving up telling {} after {} attempts: {why}",
+                        owed.to, owed.attempts,
+                    );
                 }
             }
         }

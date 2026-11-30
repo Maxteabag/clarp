@@ -102,14 +102,9 @@ class RustHost:
         config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
         config = config / "clarp-host" / "config.toml"
         if not config.exists():
-            return None, []
-        try:
-            host = cls(config)
-            return host, host.get("/agents/snapshot")["agents"]
-        except (HostError, KeyError):
-            if not running("clarp-host.service") and running("clarp.service"):
-                return None, []
-            raise
+            raise HostError(f"local Rust Host configuration not found at {config}")
+        host = cls(config)
+        return host, host.get("/agents/snapshot")["agents"]
 
     def inbox(self, agent_id):
         cursor = ""

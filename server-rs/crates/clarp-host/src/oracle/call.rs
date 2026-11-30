@@ -176,7 +176,7 @@ impl Drop for Claimed {
 
 /// What a phone asked its call with, as the Host takes it.
 struct Asked {
-    norwegian_transcription: bool,
+    transcription_language: Option<String>,
     strategy: Strategy,
     /// The Oracle's contact for this call, where there is one.
     contact: String,
@@ -309,9 +309,21 @@ impl Asked {
         if !handoff_id.is_empty() && !phone::handoff_id(handoff_id) {
             return Err("Invalid handoff_id".to_string());
         }
-        let norwegian_transcription = named(query, "transcription_language").as_slice() == ["no"];
+        let transcription_language = match named(query, "transcription_language").as_slice() {
+            [code] => {
+                let normalized = code.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+                let normalized = match normalized.as_str() {
+                    "nb" | "nn" => "no".to_string(),
+                    _ => normalized,
+                };
+                ((2..=3).contains(&normalized.len())
+                    && normalized.bytes().all(|b| b.is_ascii_lowercase()))
+                .then_some(normalized)
+            }
+            _ => None,
+        };
         Ok(Self {
-            norwegian_transcription,
+            transcription_language,
             strategy,
             contact,
             thread_id: named(query, "thread_id")
@@ -403,7 +415,7 @@ async fn reached(
         app,
         key,
         asked.strategy == Strategy::DirectContact,
-        asked.norwegian_transcription,
+        asked.transcription_language.as_deref(),
     )
     .await
     .ok_or(UNAVAILABLE)?;
