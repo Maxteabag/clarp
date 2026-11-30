@@ -43,16 +43,28 @@ import, under the same id, so the first turn resumes it.
    turn ran after the export, and you export again.
 2. **Carry the tool's own session** (per backend):
    - OpenCode and DeepSeek (OpenCode pinned to 1.18.33 by `~/.local/bin/opencode`,
-     which the Host's PATH puts before `/usr/bin`). On the source, export with the
-     pin from a consistent copy of its database:
+     which the Host's PATH puts before `/usr/bin`). Each OpenCode or DeepSeek agent
+     keeps its sessions in a database of its own, `DATA/agents/AGENT_ID/opencode/opencode.db`
+     (`DATA` is the Host's data folder, `~/.local/share/clarp-host/data` by default;
+     `AGENT_ID` is the agent's `agent_id`). An agent that has not run a turn since its
+     Host gained this still has its session only in the shared
+     `~/.local/share/opencode/opencode.db`. On the source, export with the pin from a
+     consistent copy of whichever of the two holds it:
      ```bash
      umask 077; mkdir -p /var/tmp/move/xdg/opencode
-     sqlite3 "file:$HOME/.local/share/opencode/opencode.db?mode=ro" ".backup /var/tmp/move/xdg/opencode/opencode.db"
+     DB=DATA/agents/AGENT_ID/opencode/opencode.db
+     [ -f "$DB" ] || DB=$HOME/.local/share/opencode/opencode.db
+     sqlite3 "file:$DB?mode=ro" ".backup /var/tmp/move/xdg/opencode/opencode.db"
      XDG_DATA_HOME=/var/tmp/move/xdg mise x opencode@1.18.33 -- opencode export SES_ID > /var/tmp/move/session.json
      ```
-     Copy only `session.json` across, then on the target run `opencode import
-     session.json` (the pinned wrapper). Check the row counts:
-     `sqlite3 "file:$HOME/.local/share/opencode/opencode.db?mode=ro" "select count(*) from message where session_id='SES_ID'"`.
+     Copy only `session.json` across. On the target, import it before the agent's
+     first turn there, with the pinned wrapper: into the agent's own database when
+     the target has one for it (`OPENCODE_DB=DATA/agents/AGENT_ID/opencode/opencode.db
+     opencode import session.json`), otherwise plainly (`opencode import
+     session.json`, into the shared one), and the target Host copies the session
+     into the agent's own database at its first turn. Check the row counts in the
+     database you imported into:
+     `sqlite3 "file:$DB?mode=ro" "select count(*) from message where session_id='SES_ID'"`.
      Never use `/usr/bin/opencode` (2.x). It reads only its own `session_v2` table
      and answers "Session not found" for every session Clarp made. Under a
      different `XDG_DATA_HOME`, mise fetches the pin again; that is harmless.

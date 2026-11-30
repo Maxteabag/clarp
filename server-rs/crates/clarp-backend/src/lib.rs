@@ -25,6 +25,7 @@ mod grok_muse;
 pub mod history;
 pub mod limits;
 pub mod opencode;
+pub mod opencode_store;
 pub mod own_provider;
 pub mod past;
 pub mod scripted;
