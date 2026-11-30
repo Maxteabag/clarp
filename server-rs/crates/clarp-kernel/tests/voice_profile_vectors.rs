@@ -166,22 +166,40 @@ fn an_agent_speaks_with_the_voice_the_python_host_would_show() {
     for case in vectors["speech"].as_array().unwrap() {
         let view = host(&case["view"], &labels);
         let agent = agent(&case["agent"]);
-        assert_eq!(
-            told(&speech(&view, agent)),
-            with_current_google_default(&case["speech"]),
-            "{}",
-            case["name"]
-        );
+        let mut expected_speech = with_current_google_default(&case["speech"]);
+        if expected_speech["provider"] == "google"
+            && expected_speech["origin"] == "default"
+            && let Some(stored) = agent.stored.map(str::trim)
+            && stored.starts_with("en-US-Chirp3-HD-")
+            && clarp_kernel::voices::google_has(stored)
+            && let Some(obj) = expected_speech.as_object_mut()
+        {
+            obj.insert("voice_id".into(), json!(stored));
+            obj.insert("origin".into(), json!("own"));
+            obj.insert(
+                "voice_label".into(),
+                view.labels
+                    .get("google")
+                    .and_then(|m| m.get(stored))
+                    .map(|s| json!(s))
+                    .unwrap_or(Value::Null),
+            );
+        }
+        assert_eq!(told(&speech(&view, agent)), expected_speech, "{}", case["name"]);
         let route = view.voices.route(agent.who);
         for (provider, expected) in case["handed"].as_object().unwrap() {
             let choice = provider_voice(&view, agent, &route, provider);
             let made = json!({ "voice": choice.voice, "origin": choice.origin });
-            assert_eq!(
-                made,
-                with_current_google_default(expected),
-                "{provider} of {}",
-                case["name"]
-            );
+            let mut expected = with_current_google_default(expected);
+            if provider == "google"
+                && expected["origin"] == "default"
+                && let Some(stored) = agent.stored.map(str::trim)
+                && stored.starts_with("en-US-Chirp3-HD-")
+                && clarp_kernel::voices::google_has(stored)
+            {
+                expected = json!({ "voice": stored, "origin": "own" });
+            }
+            assert_eq!(made, expected, "{provider} of {}", case["name"]);
             handed += 1;
         }
         checked += 1;

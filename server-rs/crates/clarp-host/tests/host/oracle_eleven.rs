@@ -11,7 +11,7 @@ fn elevenlabs_stand_in() -> (String, std::sync::mpsc::Receiver<(Value, End)>) {
     let address = format!("http://{}", listener.local_addr().unwrap());
     let (ready, calls) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        for model in [MINI, MAX, MAX, MAX, MAX, MAX] {
+        for model in [MINI, MAX, MAX, MAX, MAX, MAX, MAX, MAX] {
             let (mut mint, _) = listener.accept().unwrap();
             mint.set_read_timeout(Some(Duration::from_secs(10)))
                 .unwrap();

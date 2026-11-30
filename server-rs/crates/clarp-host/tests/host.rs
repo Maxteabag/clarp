@@ -38086,7 +38086,7 @@ fn a_live_call_uses_its_frozen_team_and_keeps_what_was_said() {
             &place,
             "guard",
             &guard,
-            json!({"user_call_default":"live","user_call_opening":"Hi.",
+            json!({"display_name":"Guard","user_call_default":"live","user_call_opening":"Hi.",
               "live_tools":{"enabled":true,"stories":["user_call","pump"],"agents":[{"session":member,"name":"Theo","role":"engineer"}],
               "save_transcript":true,"delegate":delegate,"callback":{"kind":"http","url":format!("{director}/callback")},"callback_on_delegation":{"minutes":5}}
             }),

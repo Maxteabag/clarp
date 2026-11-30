@@ -690,6 +690,36 @@ fn any_agent_puts_away_any_agent_and_the_host_keeps_and_logs_who() {
     assert_eq!(code, 1, "{said}");
     assert!(said.contains("no such agent"), "{said}");
 
+    let told_count = |archived: bool| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| {
+                event["type"] == "agent-roster"
+                    && event["kind"] == "archive-changed"
+                    && event["session"] == ben
+                    && event["archived"] == archived
+            })
+            .count()
+    };
+    let told_last = |archived: bool| {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|event| {
+                event["type"] == "agent-roster"
+                    && event["kind"] == "archive-changed"
+                    && event["session"] == ben
+                    && event["archived"] == archived
+            })
+            .cloned()
+    };
+    let archived_before = told_count(true);
+    let restored_before = told_count(false);
+
     // Ada puts Ben away, who is neither she nor her helper; the row and the event say she did.
     let by = json!({ "kind": "agent", "session": ada, "agent_id": ada_id });
     let (code, answer, said) = archive(Some(&ada_turn), &ben, &[]);
@@ -700,21 +730,8 @@ fn any_agent_puts_away_any_agent_and_the_host_keeps_and_logs_who() {
     let put_away = row(&ben);
     assert!(put_away["archived_at"].is_i64(), "{put_away}");
     assert_eq!(put_away["archived_by"], by, "{put_away}");
-    let told = |archived: bool| {
-        events
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|event| {
-                event["type"] == "agent-roster"
-                    && event["kind"] == "archive-changed"
-                    && event["session"] == ben
-                    && event["archived"] == archived
-            })
-            .cloned()
-    };
-    wait_for("the archive event", || told(true).is_some());
-    assert_eq!(told(true).unwrap()["archived_by"], by);
+    wait_for("the archive event", || told_count(true) > archived_before);
+    assert_eq!(told_last(true).unwrap()["archived_by"], by);
 
     // And takes him back: he is no longer away, so no one put him away.
     let (code, _, said) = archive(Some(&ada_turn), &ben, &["--restore"]);
@@ -722,8 +739,8 @@ fn any_agent_puts_away_any_agent_and_the_host_keeps_and_logs_who() {
     let back = row(&ben);
     assert!(back["archived_at"].is_null(), "{back}");
     assert!(back["archived_by"].is_null(), "{back}");
-    wait_for("the restore event", || told(false).is_some());
-    assert!(told(false).unwrap().get("archived_by").is_none());
+    wait_for("the restore event", || told_count(false) > restored_before);
+    assert!(told_last(false).unwrap().get("archived_by").is_none());
 
     // The Host's token from no app (a script, clarp-admin with it) says so.
     assert_eq!(
