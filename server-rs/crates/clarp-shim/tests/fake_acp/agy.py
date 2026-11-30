@@ -17,16 +17,19 @@ here = os.path.dirname(os.path.abspath(__file__))
 
 
 def keep(conversation):
-    # Where agy keeps a conversation: --app-data-dir if passed, else under HOME/.gemini.
+    # Real `agy acp` resolves --app-data-dir relative to --gemini-dir (or HOME/.gemini)
+    # and exits with "must not be absolute" if an absolute path is passed.
+    gemini_dir = None
     app_data = None
     for i, arg in enumerate(sys.argv[1:]):
-        if arg == "--app-data-dir" and i + 2 < len(sys.argv):
+        if arg == "--gemini-dir" and i + 2 < len(sys.argv):
+            gemini_dir = sys.argv[i + 2]
+        elif arg == "--app-data-dir" and i + 2 < len(sys.argv):
             app_data = sys.argv[i + 2]
-            break
-    if app_data:
-        store = os.path.join(app_data, "conversations")
-    else:
-        store = os.path.join(os.environ.get("HOME", here), ".gemini", "antigravity-cli", "conversations")
+    if app_data and os.path.isabs(app_data):
+        sys.exit(f"must not be absolute: {app_data}")
+    base = gemini_dir if gemini_dir else os.path.join(os.environ.get("HOME", here), ".gemini")
+    store = os.path.join(base, app_data or "antigravity-cli", "conversations")
     os.makedirs(store, exist_ok=True)
     open(os.path.join(store, conversation + ".db"), "a").close()
 
@@ -45,6 +48,9 @@ if sys.argv[1:2] != ["acp"]:
             print(json.dumps(sys.argv[1:]), file=out)
         sys.exit("unexpected standalone invocation")
     sys.exit(0)
+for _i, _arg in enumerate(sys.argv[1:]):
+    if _arg == "--app-data-dir" and _i + 2 < len(sys.argv) and os.path.isabs(sys.argv[_i + 2]):
+        sys.exit(f"must not be absolute: {sys.argv[_i + 2]}")
 try:
     with open(os.path.join(here, "scenario")) as said:
         scenario = said.read().strip() or "turn"

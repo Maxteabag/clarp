@@ -1528,9 +1528,8 @@ fn bound_profile_launches_with_isolated_dirs_telemetry_and_adc_env_and_fails_clo
         .filter_map(Value::as_str)
         .collect();
     let home_str = profile_dir.display().to_string();
-    let app_data_str = profile_dir.join("antigravity-cli").display().to_string();
     assert!(argv.windows(2).any(|w| w == ["--gemini-dir", home_str.as_str()]), "{argv:?}");
-    assert!(argv.windows(2).any(|w| w == ["--app-data-dir", app_data_str.as_str()]), "{argv:?}");
+    assert!(argv.windows(2).any(|w| w == ["--app-data-dir", "antigravity-cli"]), "{argv:?}");
     assert!(argv.contains(&"--disable-telemetry"), "{argv:?}");
     assert_eq!(launch["env"]["GEMINI_API_KEY"], Value::Null);
     assert_eq!(launch["env"]["CLARP_AGY_ACP_PROFILE"], Value::Null);
