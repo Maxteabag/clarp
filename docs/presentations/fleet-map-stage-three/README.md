@@ -6,8 +6,8 @@ distinguishable historical routes. The diagram uses synthetic evidence and is
 labeled as a concept. Four proposed Mappy tasks and success criteria are included.
 
 Rebuild self-contained index.html with `python3 build.py`. Publish the HTML and
-sw.js to `/home/peter/Documents/Clarp/fleet-map-stage-three/` for the private URL
-`https://elitebook.tailnet.example.ts.net:12443/stage-three/`. Preserve the existing
+sw.js to `~/Documents/Clarp/fleet-map-stage-three/` for the private URL
+`https://host.example.ts.net:12443/stage-three/`. Preserve the existing
 map, stage-two proposal and change-walkthrough routes.
 
 The optional feedback uses ordinary named fields plus the managed clarpForm
