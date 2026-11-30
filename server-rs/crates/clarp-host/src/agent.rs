@@ -3127,7 +3127,7 @@ impl Worker {
         self.actor = Some(actor);
         self.stall = Stall::default();
         if let (Some(pool), Some(actor)) = (self.setup.pool(), self.actor.as_mut()) {
-            actor.pooled(pool.of(&self.setup.record.agent_id));
+            actor.pooled(pool.of(&self.setup.record.agent_id, None));
             // A turn that waited for an account when the Host last stopped waits on, in
             // the recovery it waited in: the pool asks the selector for it and takes it up.
             if !actor.transit_resume_pending()
@@ -3136,7 +3136,14 @@ impl Worker {
                 let agent = self.setup.record.agent_id.clone();
                 let model = actor.turn_model().unwrap_or_default();
                 let resets = actor.waits_until_reset();
-                pool.carried_turn(since, &agent, turn, &model, resets);
+                pool.carried_turn(
+                    since,
+                    &agent,
+                    turn,
+                    &model,
+                    actor.parked_for_its_plan(),
+                    resets,
+                );
                 self.pooled = Some(turn);
             }
         }
@@ -5422,6 +5429,12 @@ impl Worker {
                     }
                     self.held = Some(order);
                     return;
+                }
+                if let (Some(pool), Some(actor)) = (self.setup.pool(), self.actor.as_mut()) {
+                    actor.pooled(pool.of(
+                        &self.setup.record.agent_id,
+                        Some((order.turn, order.attempt)),
+                    ));
                 }
                 Action::Launch(order)
             }

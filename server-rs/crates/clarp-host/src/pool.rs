@@ -60,11 +60,16 @@ impl Service {
         clock: Arc<dyn Clock + Send + Sync>,
         login_lock: Option<std::path::PathBuf>,
     ) -> Arc<Self> {
+        let pool = if tool == "codex" {
+            Pool::for_codex()
+        } else {
+            Pool::new()
+        };
         Arc::new(Self {
             login_lock,
             tool,
             command,
-            pool: Mutex::new(Pool::new().ending_plans_after(accounts::PLAN_CHECKS_HERE)),
+            pool: Mutex::new(pool.ending_plans_after(accounts::PLAN_CHECKS_HERE)),
             clock,
             fleet: OnceLock::new(),
             selector_most: SELECTOR_MOST,
@@ -140,8 +145,15 @@ impl Service {
         .flatten()
     }
 
-    pub fn available(self: &Arc<Self>, serves: impl Fn(&str) -> bool) {
-        self.told(|pool, now| ((), pool.login_available(serves, now)));
+    pub fn available(self: &Arc<Self>, switched: bool, serves: impl Fn(&str) -> bool) {
+        self.told(|pool, now| {
+            let effects = if self.tool == "codex" {
+                pool.recheck_available(switched, now)
+            } else {
+                pool.login_available(serves, now)
+            };
+            ((), effects)
+        });
     }
 
     /// Gives the pool the way to the agents.
@@ -156,8 +168,11 @@ impl Service {
     }
 
     /// The pool as one agent's turn sees it.
-    pub fn of(self: &Arc<Self>, agent: &str) -> Arc<dyn Pooled> {
+    pub fn of(self: &Arc<Self>, agent: &str, launch: Option<(TurnId, u32)>) -> Arc<dyn Pooled> {
         Arc::new(OfAgent {
+            membership: launch.filter(|_| self.tool == "codex").and_then(|attempt| {
+                crate::logins::codex_membership().map(|membership| (attempt, membership))
+            }),
             service: self.clone(),
             agent: agent.to_string(),
         })
@@ -222,11 +237,11 @@ impl Service {
         agent: &str,
         turn: TurnId,
         model: &str,
+        plan: bool,
         resets_at_ms: Option<i64>,
     ) {
         let trace = turn.0.to_string();
         self.told(|pool, now| {
-            let (_, mut effects) = pool.carried(true, since_ms, &[agent.to_string()], now);
             let starting = Starting {
                 agent,
                 trace: &trace,
@@ -234,11 +249,10 @@ impl Service {
                 holds: true,
                 ends: true,
             };
-            effects.extend(pool.register(starting, now).1);
-            if let Some(at) = resets_at_ms {
-                pool.out_until(agent, &trace, at, now);
-            }
-            ((), effects)
+            (
+                (),
+                pool.carry_turn(starting, since_ms, plan, resets_at_ms, now),
+            )
         });
     }
 
@@ -439,11 +453,19 @@ fn selected(command: &[String], models: &[String], most: Duration) -> Verdict {
 
 /// The pool, as the turn of one agent tells it things.
 struct OfAgent {
+    membership: Option<((TurnId, u32), [u8; 32])>,
     service: Arc<Service>,
     agent: String,
 }
 
 impl Pooled for OfAgent {
+    fn login_changed_since_dispatch(&self, turn: TurnId, attempt: u32) -> bool {
+        self.membership.is_some_and(|(launched, before)| {
+            launched == (turn, attempt)
+                && crate::logins::codex_membership().is_some_and(|now| before != now)
+        })
+    }
+
     fn failed(&self, turn: TurnId, plan: bool, resets_at_ms: Option<i64>, _now_ms: i64) -> bool {
         self.service.failed(&self.agent, turn, plan, resets_at_ms)
     }
