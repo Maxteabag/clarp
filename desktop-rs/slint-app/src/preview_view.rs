@@ -275,6 +275,7 @@ pub fn run_manager() -> ! {
     show();
     // Checks: `--headless` with `CLARP_TEST_SHOT=<png>` saves the window
     // once it has drawn the catalog, then quits.
+    #[cfg(feature = "e2e")]
     if let Some(path) = std::env::var_os("CLARP_TEST_SHOT") {
         let weak = window.as_weak();
         slint::Timer::single_shot(Duration::from_millis(500), move || {

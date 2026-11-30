@@ -8,6 +8,11 @@ description = "The Clarp desktop in Slint (Rust-native UI, no Qt) on clarp-engin
 name = "clarp-slint"
 path = "src/main.rs"
 
+[features]
+default = []
+# Headless software-rendered E2E driver and 43 check modules (only for tests/checks).
+e2e = ["dep:i-slint-backend-testing"]
+
 [dependencies]
 clarp-core = { path = "../core" }
 clarp-net = { path = "../net" }
@@ -33,8 +38,8 @@ slint = { version = "1.18", default-features = false, features = [
     # The window system's own events (focus, input) for desktop presence.
     "unstable-winit-030",
 ] }
-# Element geometry for the checks (the transcript's rows on screen).
-i-slint-backend-testing = { version = "=1.18.1", default-features = false }
+# Element geometry for the checks (the transcript's rows on screen), compiled only with `--features e2e`.
+i-slint-backend-testing = { version = "=1.18.1", default-features = false, optional = true }
 # Wheel and touchpad input with the gesture phases winit sends (the public
 # PointerScrolled event jumps instead of animating like a real wheel).
 i-slint-core = { version = "=1.18.1", default-features = false }
