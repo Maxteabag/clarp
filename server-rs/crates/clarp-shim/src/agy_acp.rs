@@ -324,6 +324,8 @@ struct Turn {
     waiting: Vec<Value>,
     /// The Host has closed the driver's input: no more messages come.
     owner_done: bool,
+    /// Isolated bound profile for this turn, if any (keeps poisoned marks inside the profile).
+    bound_profile: Option<shared::BoundProfile>,
 }
 
 /// How the turn went, in the driver's exit: nought for an answered prompt.
@@ -417,7 +419,12 @@ fn stop_watch(inbound: Sender<Inbound>) -> Result<()> {
     Ok(())
 }
 
-fn command(program: &str, cwd: &Path, read_only: bool) -> Command {
+fn command(
+    program: &str,
+    cwd: &Path,
+    read_only: bool,
+    bound: Option<&shared::BoundProfile>,
+) -> Command {
     let mut command = Command::new(program);
     command
         .arg("acp")
@@ -437,7 +444,10 @@ fn command(program: &str, cwd: &Path, read_only: bool) -> Command {
         .then(|| CA_BUNDLES.iter().find(|path| Path::new(path).is_file()))
         .flatten();
     let over_ssh = std::env::var_os("SSH_CONNECTION").is_some();
-    let given = shared::child_env(shared::profile().as_deref(), bundle.copied(), over_ssh);
+    let given = match bound {
+        Some(bound) => shared::bound_child_env(bound, bundle.copied(), over_ssh),
+        None => shared::child_env(shared::profile().as_deref(), bundle.copied(), over_ssh),
+    };
     command.args(&given.args);
     for variable in given.removed {
         command.env_remove(variable);
@@ -446,6 +456,61 @@ fn command(program: &str, cwd: &Path, read_only: bool) -> Command {
         command.env(variable, value);
     }
     command
+}
+
+/// Fail-closed pre-flight check in the driver before spawning `agy` for a bound profile:
+/// ensures the profile directory and (for ADC) project, location, and valid JSON credentials
+/// file are present so `agy` can never fall back to personal `~/.gemini` or keyring auth.
+fn verify_bound(bound: &shared::BoundProfile) -> std::result::Result<(), String> {
+    let refused = |why: String| Err(format!("provider_mismatch: {why}"));
+    let home = Path::new(&bound.home);
+    if !home.is_absolute() || !home.is_dir() {
+        return refused(format!(
+            "the agent's Antigravity profile directory does not exist ({})",
+            home.display()
+        ));
+    }
+    if let shared::BoundAuth::Adc {
+        gcp_project,
+        gcp_location,
+        credentials_file,
+    } = &bound.auth
+    {
+        if gcp_project.trim().is_empty() {
+            return refused(
+                "the agent's Antigravity bound profile is missing gcp_project".to_string(),
+            );
+        }
+        if gcp_location.trim().is_empty() {
+            return refused(
+                "the agent's Antigravity bound profile is missing gcp_location".to_string(),
+            );
+        }
+        let cred = Path::new(credentials_file);
+        let raw = match std::fs::read_to_string(cred) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return refused(format!(
+                    "the agent's Antigravity credentials_file does not exist ({})",
+                    cred.display()
+                ));
+            }
+            Err(error) => {
+                return refused(format!(
+                    "the agent's Antigravity credentials_file could not be read ({}): {error}",
+                    cred.display()
+                ));
+            }
+        };
+        let parsed = serde_json::from_str::<Value>(&raw);
+        if !matches!(parsed, Ok(Value::Object(_))) {
+            return refused(format!(
+                "the agent's Antigravity credentials_file is not valid JSON ({})",
+                cred.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn notice(text: String) -> io::Result<()> {
@@ -613,9 +678,14 @@ fn bound(session: &str, resumed: bool, uuid: &str) -> Value {
     line
 }
 
-/// Writes the mark of a conversation Antigravity can no longer continue.
-fn mark_poisoned(session: &str) {
-    if let Some(dir) = shared::poisoned_dir()
+/// Writes the mark of a conversation Antigravity can no longer continue. For a bound profile,
+/// marks stay inside the isolated profile directory rather than the machine's shared state.
+fn mark_poisoned(session: &str, bound: Option<&shared::BoundProfile>) {
+    let dir = match bound {
+        Some(bound) => Some(shared::bound_poisoned_dir(Path::new(&bound.home))),
+        None => shared::poisoned_dir(),
+    };
+    if let Some(dir) = dir
         && let Some(mark) = shared::poisoned_mark(&dir, session)
     {
         let _ = std::fs::create_dir_all(&dir);
@@ -828,7 +898,7 @@ fn open(
             // A conversation agy no longer has is not begun anew here, empty: it is marked,
             // and the turn fails, so that the Host continues it with its own record of it.
             Ok(Answer::Error(error)) if gone(&error) => {
-                mark_poisoned(named);
+                mark_poisoned(named, order.bound_profile.as_ref());
                 let said = shared::error_text(&error);
                 return Ok(Err(failed(
                     "session",
@@ -983,6 +1053,24 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
     let mut first = String::new();
     from_host.read_line(&mut first)?;
     let order = Order::from_json(&serde_json::from_str(&first)?);
+    let own_uuids = |order: &Order| -> Vec<String> {
+        Some(order.uuid.trim().to_string())
+            .filter(|uuid| !uuid.is_empty())
+            .into_iter()
+            .collect()
+    };
+    if let Some(why) = &order.bound_error {
+        let _ = failed("provider", &json!({"message": why}));
+        let _ = emit(&steer::settled_line(true, why, &own_uuids(&order)));
+        return Ok(1);
+    }
+    if let Some(bound) = &order.bound_profile
+        && let Err(why) = verify_bound(bound)
+    {
+        let _ = failed("provider", &json!({"message": why}));
+        let _ = emit(&steer::settled_line(true, &why, &own_uuids(&order)));
+        return Ok(1);
+    }
     let owner = inbound.clone();
     let cwd = if order.cwd.trim().is_empty() {
         std::env::current_dir()?
@@ -990,7 +1078,7 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         PathBuf::from(&order.cwd)
     };
     let launched = Instant::now();
-    let mut child = command(program, &cwd, read_only).spawn()?;
+    let mut child = command(program, &cwd, read_only, order.bound_profile.as_ref()).spawn()?;
     let output = child.stdout.take().ok_or("agy's output is missing")?;
     let input = child.stdin.take().ok_or("agy's input is missing")?;
     client::read_into(output, inbound);
@@ -1034,6 +1122,7 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         stopping: None,
         waiting: Vec::new(),
         owner_done: false,
+        bound_profile: order.bound_profile.clone(),
     };
     let mut agent = Agent { child };
     let outcome = run_turn(&mut turn, &order, &cwd.display().to_string());

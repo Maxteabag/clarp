@@ -188,6 +188,60 @@ Limits to know:
   `env_key = "OPENAI_API_KEY"` or another variable the machine already sets for its own
   provider; use the provider's own auth command or a variable of its own.
 
+## An Antigravity (`agy-acp`) agent on an isolated profile and provider of its own
+
+Only on a Rust Host that lists the feature `agy_own_provider` (contract 230) in
+`GET /server-info`; older Hosts ignore `agy_home` and `agy_provider` and run on the
+machine's own Antigravity profile, so check the feature first.
+
+Give the agent a dedicated profile directory (`<agy_home>`) containing a `provider.toml`:
+
+```toml
+provider = "vertex-eu"
+auth_mode = "adc"          # or "profile_login" for isolated OAuth login in --gemini-dir
+gcp_project = "my-project" # required when auth_mode = "adc"
+gcp_location = "eu"        # required when auth_mode = "adc"
+credentials_file = "/path/to/adc.json" # optional; defaults to <agy_home>/adc.json
+disable_telemetry = true   # optional; defaults to true for bound profiles
+```
+
+```bash
+clarp-admin agent create Ada --backend agy-acp --cwd ~/work \
+  --agy-home ~/agy-profiles/ada --agy-provider vertex-eu
+clarp-admin agent provider --session ada-1a2b --agy-home ~/agy-profiles/ada \
+  --agy-provider vertex-eu                  # bind an existing agy-acp agent
+clarp-admin agent provider --session ada-1a2b --clear   # back to the machine's Antigravity
+clarp-admin agent provider --session ada-1a2b --cloud-speech on|off|default
+clarp-admin agent provider --session ada-1a2b --reader ben-3c4d
+```
+
+(The same over HTTP: `agy_home`, `agy_provider`, `cloud_speech` on `POST /agents`, and
+`POST /agent-provider`.) Both halves are given together; the Host refuses half of one, an
+agent not on `agy-acp`, mixing Codex and Antigravity bindings, or a home that is no
+directory (400 `invalid_agy_provider`).
+
+What the Host enforces:
+
+- Before every turn (and terminal launch) it validates `<agy_home>/provider.toml` and, for
+  `auth_mode = "adc"`, that `gcp_project`, `gcp_location`, and the readable JSON
+  `credentials_file` are present. Any missing, corrupt, or mismatched config fails closed
+  immediately with `provider_mismatch` and never falls back to `~/.gemini`, system keyring,
+  or `CLARP_AGY_ACP_PROFILE`.
+- Every turn launches `agy acp` with `--gemini-dir <agy_home>`,
+  `--app-data-dir <agy_home>/antigravity-cli`, `--disable-telemetry` (when enabled),
+  `AGY_ACP_FORCE_FILE_STORAGE=1`, stray Host auth/project/browser variables stripped, and
+  (for `adc`) `AGY_ADC_AUTH=true`, `GOOGLE_APPLICATION_CREDENTIALS`,
+  `GOOGLE_CLOUD_QUOTA_PROJECT`, `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION`
+  injected from the validated profile. Conversations and poisoned markers stay inside
+  `<agy_home>`.
+- Full `bound_privacy` applies identically to bound Codex agents: `cloud_speech` defaults
+  off, Host-local STT only, neutral pushes and lock-screen chips, excluded from Host
+  background LLM calls, cross-agent read/search/message/team withholding (`403
+  bound_conversation` / `words_withheld: true`) except for the owner, itself, agents bound
+  to the same `(agy_home, agy_provider)`, and explicit `--reader` agents, helper inheritance
+  (helpers must be `--backend agy-acp`; another backend is refused with `409 own_provider`),
+  and backend transit is refused (`409 own_provider`) until `--clear`.
+
 ## Move an agent to another backend
 
 On a Rust Host that lists the feature `agent_backend_transit` (contract 158; the

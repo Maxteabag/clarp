@@ -833,6 +833,8 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
         "--voice-id",
         "--codex-home",
         "--codex-provider",
+        "--agy-home",
+        "--agy-provider",
         "--cloud-speech",
     ];
     let usage = |why: &str| {
@@ -842,7 +844,8 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
                 "usage: clarp-admin agent create [-h] [--parent PARENT] [--role {{agent,helper}}] \
                  [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] \
                  [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] \
-                 [--codex-provider CODEX_PROVIDER] [--cloud-speech {{on,off}}] [--test] name\n\
+                 [--codex-provider CODEX_PROVIDER] [--agy-home AGY_HOME] \
+                 [--agy-provider AGY_PROVIDER] [--cloud-speech {{on,off}}] [--test] name\n\
                  clarp-admin agent create: error: {why}"
             ),
         )
@@ -880,8 +883,8 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
     }
     let voice = parsed.option("--voice-id").unwrap_or("{}");
     asked.insert("voice_id".to_string(), json!(voice));
-    // A Codex agent on a model provider of its own: its home is named from where the tool
-    // was called, as a working directory is.
+    // A Codex or Antigravity agent on a model provider of its own: its home is named from where
+    // the tool was called, as a working directory is.
     if let Some(home) = parsed
         .option("--codex-home")
         .filter(|home| !home.is_empty())
@@ -890,6 +893,12 @@ async fn agent_create(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer
     }
     if let Some(provider) = parsed.option("--codex-provider") {
         asked.insert("codex_provider".to_string(), json!(provider));
+    }
+    if let Some(home) = parsed.option("--agy-home").filter(|home| !home.is_empty()) {
+        asked.insert("agy_home".to_string(), json!(named_from(call, home)));
+    }
+    if let Some(provider) = parsed.option("--agy-provider") {
+        asked.insert("agy_provider".to_string(), json!(provider));
     }
     match parsed.option("--cloud-speech") {
         None => {}
@@ -1224,10 +1233,10 @@ async fn agent_transit(app: &App, args: &[String]) -> ToolAnswer {
     }
 }
 
-/// `clarp-admin agent provider --session S [--codex-home DIR --codex-provider NAME | --clear]
-/// [--cloud-speech on|off|default]`: binds a Codex agent to a model provider of its own, or
-/// lets it go, and says whether its words may be spoken in the cloud
-/// ([`roster::bind`]); prints the Host's answer.
+/// `clarp-admin agent provider --session S [--codex-home DIR --codex-provider NAME |
+/// --agy-home DIR --agy-provider NAME | --clear] [--cloud-speech on|off|default]`: binds a
+/// Codex or `agy-acp` agent to a model provider of its own, or lets it go, and says whether its
+/// words may be spoken in the cloud ([`roster::bind`]); prints the Host's answer.
 async fn agent_provider(
     app: &App,
     call: &ToolCall,
@@ -1239,7 +1248,8 @@ async fn agent_provider(
             2,
             format!(
                 "usage: clarp-admin agent provider [-h] --session SESSION \
-                 [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--clear] \
+                 [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] \
+                 [--agy-home AGY_HOME] [--agy-provider AGY_PROVIDER] [--clear] \
                  [--cloud-speech {{on,off,default}}] [--reader READER] \
                  [--no-reader READER]\n\
                  clarp-admin agent provider: error: {why}"
@@ -1250,6 +1260,8 @@ async fn agent_provider(
         "--session",
         "--codex-home",
         "--codex-provider",
+        "--agy-home",
+        "--agy-provider",
         "--cloud-speech",
         "--reader",
         "--no-reader",
@@ -1269,6 +1281,8 @@ async fn agent_provider(
     if parsed.flags.contains("--clear") {
         asked.insert("codex_home".to_string(), Value::Null);
         asked.insert("codex_provider".to_string(), Value::Null);
+        asked.insert("agy_home".to_string(), Value::Null);
+        asked.insert("agy_provider".to_string(), Value::Null);
     } else {
         if let Some(home) = parsed
             .option("--codex-home")
@@ -1278,6 +1292,12 @@ async fn agent_provider(
         }
         if let Some(provider) = parsed.option("--codex-provider") {
             asked.insert("codex_provider".to_string(), json!(provider));
+        }
+        if let Some(home) = parsed.option("--agy-home").filter(|home| !home.is_empty()) {
+            asked.insert("agy_home".to_string(), json!(named_from(call, home)));
+        }
+        if let Some(provider) = parsed.option("--agy-provider") {
+            asked.insert("agy_provider".to_string(), json!(provider));
         }
     }
     match parsed.option("--cloud-speech") {

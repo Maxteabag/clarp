@@ -219,8 +219,11 @@ fn read_of_opencode(named: &str) -> Option<Held> {
 /// with the Host's record of the one before, which is no part of what the user said. The
 /// transcript names no model the conversation ran on.
 fn read_of_agy(named: &str) -> Option<Held> {
-    let base = clarp_backend::agy_acp::native_store();
-    let transcript = std::fs::read_to_string(past::agy_transcript(&base, named)?).ok()?;
+    read_of_agy_in(&clarp_backend::agy_acp::native_store(), named)
+}
+
+fn read_of_agy_in(base: &Path, named: &str) -> Option<Held> {
+    let transcript = std::fs::read_to_string(past::agy_transcript(base, named)?).ok()?;
     let mut turns = history::agy(&transcript);
     for turn in &mut turns {
         if turn["role"] == "user"
@@ -342,6 +345,12 @@ pub(crate) async fn begins(
     }
     if clarp_backend::canonical_id(&tool.to_ascii_lowercase()) == clarp_backend::agy_acp::ID {
         let forks = fork.is_some();
+        // An agent made with an Antigravity profile of its own takes its session up from that profile.
+        if let Some(home) = said("agy_home") {
+            let base = clarp_backend::own_provider::AgyOwnProvider::store_for_home(Path::new(&home));
+            let read = move |named: &str| read_of_agy_in(&base, named);
+            return begins_where_it_ran(app, asked, resume, forks, "Antigravity", read).await;
+        }
         return begins_where_it_ran(app, asked, resume, forks, "Antigravity", read_of_agy).await;
     }
     if !tool.eq_ignore_ascii_case(CLAUDE) {
