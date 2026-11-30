@@ -136,12 +136,21 @@ def _caption_for(captions: list[str], path: pathlib.Path, index: int, multi: boo
 
 
 def _config(base_url: str, token: str) -> tuple[str, str]:
+    token = (
+        token
+        or os.environ.get("CLARP_TOOL_TOKEN", "").strip()
+        or os.environ.get("CLARP_HOST_TOKEN", "").strip()
+    )
+    if not base_url:
+        host_addr = os.environ.get("CLARP_HOST_ADDR", "").strip()
+        if host_addr:
+            base_url = host_addr if "://" in host_addr else f"http://{host_addr}"
     if base_url:
         return base_url, token
-    path = pathlib.Path(os.environ.get(
-        "CLAUDE_PWA_CONFIG",
-        pathlib.Path.home() / ".config" / "clarp" / "config.toml",
-    ))
+    xdg_config = pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or (pathlib.Path.home() / ".config"))
+    rust_cfg = xdg_config / "clarp-host" / "config.toml"
+    explicit = os.environ.get("CLARP_HOST_CONFIG") or os.environ.get("CLAUDE_PWA_CONFIG")
+    path = pathlib.Path(explicit) if explicit else rust_cfg
     data: dict = {}
     try:
         data = tomllib.loads(path.read_text())
@@ -153,7 +162,15 @@ def _config(base_url: str, token: str) -> tuple[str, str]:
         bind = "127.0.0.1"
     if ":" in bind and not bind.startswith("["):
         bind = f"[{bind}]"
-    port = int(server.get("port", 7682))
+    port = int(server.get("port", 7690))
+    if not token:
+        try:
+            tools_data = tomllib.loads((path.parent / "tools.toml").read_text())
+            tools_srv = tools_data.get("server", {}) if isinstance(tools_data, dict) else {}
+            if tools_srv.get("tool_token"):
+                token = str(tools_srv["tool_token"])
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
     return f"http://{bind}:{port}", token or str(server.get("auth_token", ""))
 
 
