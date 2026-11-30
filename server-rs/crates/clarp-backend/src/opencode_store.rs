@@ -99,7 +99,13 @@ pub fn seed(shared: &Path, agent_dir: &Path, session: &str) -> Result<Seeded, St
         }
     };
     leftovers(&part);
-    let placed = make(shared, &part, session).and_then(|sessions| {
+    // Should the agent's rows not be copied, the whole shared database is: a database OpenCode
+    // made anew here would hold none of the agent's conversation.
+    let made = make(shared, &part, session).or_else(|why| {
+        leftovers(&part);
+        whole(shared, &part).map_err(|whole| format!("{why}; and copied whole: {whole}"))
+    });
+    let placed = made.and_then(|sessions| {
         std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o600))
             .map_err(|why| why.to_string())?;
         match std::fs::hard_link(&part, &target) {
@@ -132,6 +138,9 @@ fn make(shared: &Path, part: &Path, session: &str) -> Result<usize, String> {
     let run = |sql: &str| db.execute_batch(sql).map_err(|why| format!("{sql}: {why}"));
     db.execute("ATTACH DATABASE ?1 AS src", [uri(shared)])
         .map_err(|why| format!("{}: {why}", shared.display()))?;
+    // The rows are those of a database that is whole already, copied table by table in an order
+    // its keys do not follow: they are not checked as each table is filled.
+    run("PRAGMA foreign_keys = OFF")?;
     // One transaction: everything is read from one moment of the shared database.
     run("BEGIN")?;
     let schema: Vec<String> = db
@@ -234,6 +243,30 @@ fn make(shared: &Path, part: &Path, session: &str) -> Result<usize, String> {
     Ok(usize::try_from(kept).unwrap_or(0))
 }
 
+/// A copy of the whole shared database at `part`, in WAL mode: what [`seed`] makes when the
+/// agent's rows could not be copied. Says how many sessions it holds.
+fn whole(shared: &Path, part: &Path) -> Result<usize, String> {
+    let db = Connection::open_with_flags(shared, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|why| format!("{}: {why}", shared.display()))?;
+    db.busy_timeout(Duration::from_secs(30))
+        .map_err(|why| why.to_string())?;
+    db.execute("VACUUM INTO ?1", [part.to_string_lossy()])
+        .map_err(|why| format!("copying {}: {why}", shared.display()))?;
+    drop(db);
+    let db = Connection::open(part).map_err(|why| why.to_string())?;
+    let mode: String = db
+        .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+        .map_err(|why| why.to_string())?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        return Err(format!("journal mode {mode}, not WAL"));
+    }
+    db.query_row("SELECT count(*) FROM session", [], |row| {
+        row.get::<_, i64>(0)
+    })
+    .map(|count| usize::try_from(count).unwrap_or(0))
+    .map_err(|why| why.to_string())
+}
+
 /// Each table of the shared database with its columns.
 fn tables(db: &Connection) -> Result<Vec<(String, Vec<String>)>, String> {
     let names: Vec<String> = db
@@ -283,6 +316,9 @@ mod tests {
         let db = Connection::open(&path).unwrap();
         db.execute_batch(
             "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;
+             -- Before the table its key names, as in OpenCode's own database.
+             CREATE TABLE project_directory (project_id TEXT NOT NULL, directory TEXT,
+                FOREIGN KEY (project_id) REFERENCES project(id) ON DELETE CASCADE);
              CREATE TABLE project (id TEXT PRIMARY KEY);
              CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
                 parent_id TEXT, title TEXT NOT NULL,
@@ -301,6 +337,7 @@ mod tests {
              CREATE INDEX message_session ON message (session_id);
              PRAGMA user_version = 7;
              INSERT INTO project VALUES ('p');
+             INSERT INTO project_directory VALUES ('p', '/work');
              INSERT INTO credential VALUES ('c', 'kept');
              INSERT INTO migration VALUES ('m1');
              INSERT INTO session VALUES ('ses_a', 'p', NULL, 'A'), ('ses_a1', 'p', 'ses_a', 'A1'),
@@ -345,11 +382,18 @@ mod tests {
         assert_eq!(ids(&db, "SELECT id FROM part"), ["pa"]);
         assert_eq!(ids(&db, "SELECT id FROM event"), ["ea"]);
         assert_eq!(ids(&db, "SELECT value FROM credential"), ["kept"]);
+        assert_eq!(
+            ids(&db, "SELECT directory FROM project_directory"),
+            ["/work"]
+        );
         assert_eq!(ids(&db, "SELECT id FROM migration"), ["m1"]);
         // As OpenCode keeps it: in WAL mode, its indexes and version with it.
         assert_eq!(ids(&db, "PRAGMA journal_mode"), ["wal"]);
         assert_eq!(
-            ids(&db, "SELECT name FROM sqlite_master WHERE type = 'index'"),
+            ids(
+                &db,
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
+            ),
             ["message_session"]
         );
         let version: i64 = db
