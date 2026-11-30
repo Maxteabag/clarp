@@ -58,6 +58,8 @@ HEARTBEAT_SEC = 90
 PROGRESS_SEC = 20
 PROGRESS_MAX = 200
 POLL_SEC = 30
+WATCH_HEARTBEAT_SEC = 180
+WATCH_BACKOFF_MAX_SEC = 180
 CLARP_BACKENDS = ("claude", "codex", "grok", "agy-acp", "opencode", "deepseek")
 
 
@@ -328,14 +330,100 @@ def fork(a: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _host_sse_config() -> tuple[str, str] | None:
+    """Return `(base_url, bearer_token)` for Host SSE when configured via tool env."""
+    addr = os.environ.get("CLARP_HOST_ADDR", "").strip()
+    url = f"http://{addr}" if addr else os.environ.get("CLARP_SERVER_URL", "").strip()
+    if not url:
+        return None
+    token = (os.environ.get("CLARP_TOOL_TOKEN") or os.environ.get("CLARP_AUTH_TOKEN") or "").strip()
+    return url.rstrip("/"), token
+
+
+def _wait_helper_event(helper: str, timeout_sec: float) -> bool:
+    """Wait on Host SSE `/events?compact=1` for a roster/helper change on `helper`, up to
+    `timeout_sec`. Returns True if an event arrived or the quiet interval elapsed cleanly, or
+    False if SSE could not connect / disconnected early (caller should apply backoff)."""
+    cfg = _host_sse_config()
+    if not cfg:
+        return False
+    import http.client
+    import socket
+    from urllib.parse import urlparse
+
+    base_url, token = cfg
+    parsed = urlparse(base_url)
+    host = parsed.hostname
+    if not host:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    conn_cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    headers = {"Accept": "text/event-stream"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    deadline = time.monotonic() + max(1.0, timeout_sec)
+    conn = None
+    try:
+        conn = conn_cls(host, port, timeout=min(10.0, max(1.0, timeout_sec)))
+        conn.request("GET", "/events?compact=1", headers=headers)
+        resp = conn.getresponse()
+        if resp.status != 200:
+            return False
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return True
+            if resp.fp and hasattr(resp.fp, "raw") and hasattr(resp.fp.raw, "_sock"):
+                resp.fp.raw._sock.settimeout(remaining)
+            elif conn.sock:
+                conn.sock.settimeout(remaining)
+            raw = resp.readline()
+            if not raw:
+                return False
+            if not raw.startswith(b"data:"):
+                continue
+            payload = raw[5:].strip()
+            if not payload:
+                continue
+            try:
+                event = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "agent-roster" and event.get("session") == helper:
+                if event.get("kind") in ("helper-state", "archive-changed", "deleted"):
+                    return True
+    except (TimeoutError, socket.timeout):
+        return True
+    except OSError:
+        return False
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except OSError:
+                pass
+
+
 def watch(name: str, helper: str, parent: str, *, poll_sec: float = POLL_SEC,
-          sleep=time.sleep) -> int:
-    """Hold the sub-agent job until the helper reports, ends, or is archived."""
+          sleep=time.sleep, heartbeat_sec: float = WATCH_HEARTBEAT_SEC,
+          backoff_max_sec: float = WATCH_BACKOFF_MAX_SEC,
+          wait_event=_wait_helper_event) -> int:
+    """Hold the sub-agent job until the helper reports, ends, or is archived.
+
+    Prefers waiting on the Host SSE `/events` stream (waking immediately on helper-state or
+    archive changes and heartbeating at most once per `heartbeat_sec`), falling back to bounded
+    exponential backoff polling when SSE is unavailable.
+    """
     title = (DIR / f"{name}.title").read_text().strip()
     handle = _bg(parent, "job-upsert", f"sub-agent-{name}", "sub-agent", title, helper)
     if handle:
         _bg(parent, "job-active", handle)
     state, misses = "", 0
+    backoff = float(poll_sec)
+    last_beat = 0.0
+    use_sse = sleep is time.sleep and wait_event is not None
     while True:
         try:
             row = _admin("agent", "helper-state", helper)
@@ -351,9 +439,15 @@ def watch(name: str, helper: str, parent: str, *, poll_sec: float = POLL_SEC,
                 print(f"helper {helper} unreachable: {exc}", file=sys.stderr)
         if state in JOB_END:
             break
-        if handle:
+        now = time.monotonic()
+        if handle and (last_beat == 0.0 or (now - last_beat) >= heartbeat_sec):
             _bg(parent, "job-heartbeat", handle)
-        sleep(poll_sec)
+            last_beat = now
+        if use_sse and wait_event(helper, heartbeat_sec):
+            backoff = float(poll_sec)
+            continue
+        sleep(backoff)
+        backoff = min(backoff * 2.0, float(backoff_max_sec))
     ok = JOB_END[state] == "finish"
     if handle:
         if ok:
