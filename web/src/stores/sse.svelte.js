@@ -26,6 +26,7 @@ import {
 } from './audio.svelte.js';
 import { noteQueuedSendDeleted } from './delivery.svelte.js';
 import { noteArtifactUpdated, refreshRenderSpecs } from './artifacts.svelte.js';
+import { refreshUpdates, setDecisionFeatures } from './decisions.svelte.js';
 import {
   PRIMARY, noteHeard, noteOk as noteHostOk, onRecover, reachOf, retry as retryHost, setServingIdentity, suspect,
 } from './reach.svelte.js';
@@ -98,6 +99,7 @@ export async function refreshServerInfo() {
     const info = await r.json();
     const features = (info && info.capabilities && info.capabilities.features) || [];
     setServerFeatures(features);
+    setDecisionFeatures(features);
     // The one Host this app reads (several once it reads the all-Hosts list).
     if (info && (info.server_id || info.name)) {
       app.hosts = [{ id: String(info.server_id || ''), name: String(info.name || '') }];
@@ -167,7 +169,7 @@ export function connectSSE() {
     refreshAgentSnapshot().catch(() => {});
     // Last-Event-ID replays what we missed, but a long gap can outlive the
     // replay window; a delta per loaded chat is cheap and closes it for sure.
-    if (everOpened) { refreshAll(); refreshRenderSpecs(); }
+    if (everOpened) { refreshAll(); refreshRenderSpecs(); refreshUpdates(); }
     everOpened = true;
   };
 
@@ -321,8 +323,12 @@ function handleEvent(ev) {
     handleSseEvent(ev);
 
   } else if (ev.type === SSEType.ARTIFACT_UPDATED) {
-    // A native form was published, changed or answered: its chat's cards read again.
+    // A form or a request was published, changed or answered: its chat's cards read again.
     noteArtifactUpdated(ev);
+    refreshUpdates();
+
+  } else if (ev.type === SSEType.ATTENTION_UPDATED) {
+    refreshUpdates();
 
   } else if (ev.type === SSEType.USER_NOTIFICATION) {
     rememberUserNotification(ev);

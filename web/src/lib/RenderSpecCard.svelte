@@ -6,7 +6,8 @@
   import {
     acceptedSubmission, answeredLine, carrying, matchesIdentity, newSubmissionId, readRenderSpec, refusalMeaning,
   } from '@core/render-spec.js';
-  import { mountForm } from './render-spec-draw.js';
+  import { chosenLabel, mountForm, oneTapOf } from './render-spec-draw.js';
+  import { decisionFeatures, UNDO_MS } from '../stores/decisions.svelte.js';
   import { clog } from './net.js';
   import { t } from '../stores/i18n.svelte.js';
 
@@ -18,6 +19,19 @@
   let shownForm = $state(null);
   let answered = $derived(shownForm ? answeredLine(shownForm.form, shownForm.accepted, t) : '');
   let status = $derived(answered || (row.status === 'completed' ? t('form.answered') : ''));
+  // A one-tap form, once answered, folds to one line with Undo while the Host holds the answer.
+  let folded = $derived(phase === 'form' && shownForm && shownForm.accepted && oneTapOf(shownForm.form)
+    ? chosenLabel(shownForm.form, shownForm.accepted.state) || t('form.answered') : '');
+  let undoUntilMs = $state(0);
+  let now = $state(Date.now());
+  let undoLeft = $derived(Math.max(0, undoUntilMs - now));
+  let undoTimer = 0;
+  $effect(() => {
+    clearTimeout(undoTimer);
+    if (undoUntilMs > Date.now()) undoTimer = setTimeout(() => { now = Date.now(); }, undoUntilMs - Date.now() + 20);
+  });
+  let undoNote = $state('');
+  let undoNoteTimer = 0;
   let host = $state(null);
   let pending = null;
   let controller = null;
@@ -80,6 +94,10 @@
       form = reading.form;
       const accepted = acceptedSubmission(item.submission);
       if (accepted) clearDraft(accepted.version);
+      const held = item.submission && item.submission.undoable === true ? item.submission
+        : (item.undoable === true ? item : null);
+      undoUntilMs = accepted && held ? Number(held.undo_until) || 0 : 0;
+      if (accepted) submissionId = accepted.submissionId;
       const values = accepted ? {} : carrying(form, typed || loadDraft(form.version) || {});
       show({ form, values, accepted, note });
     } catch (e) {
@@ -108,7 +126,9 @@
     if (!form || !controller) return;
     const f = form;
     controller.setSending(true);
-    const body = JSON.stringify({ submission_id: submissionId, version: f.version, answers });
+    const hold = controller.oneTap && decisionFeatures.undo;
+    const sentAt = Date.now();
+    const body = JSON.stringify({ submission_id: submissionId, version: f.version, answers, ...(hold ? { undo_ms: UNDO_MS } : {}) });
     let r;
     try {
       r = await fetch('/artifacts/' + encodeURIComponent(row.artifact_id) + '/submit', {
@@ -126,6 +146,7 @@
     if (r.ok && data && data.accepted === true) {
       clearDraft(f.version);
       clog('renderSpec', `event=receipt outcome=accepted delivery=${data.delivery_status || ''}`);
+      undoUntilMs = hold && data.undoable === true ? Math.min(Number(data.undo_until) || 0, sentAt + UNDO_MS + 1000) : 0;
       show({
         form: f, values: {}, note: '',
         accepted: {
@@ -168,6 +189,30 @@
     }
   }
 
+  // Takes a one-tap answer back while the agent has not started on it; the form opens again
+  // as it was, and the next answer goes under a new id.
+  async function undo() {
+    let r, data = null;
+    try {
+      r = await fetch('/artifacts/' + encodeURIComponent(row.artifact_id) + '/submissions/'
+        + encodeURIComponent(submissionId) + '/undo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      data = await r.json().catch(() => null);
+    } catch (_) {}
+    if (gone) return;
+    if (r && r.ok && data) {
+      clog('renderSpec', `event=undo undone=${data.undone ? 1 : 0}`);
+      undoUntilMs = 0;
+      submissionId = newSubmissionId();
+      load({ typed: {} });
+      return;
+    }
+    const late = r && r.status === 409 && data && data.error === 'too_late';
+    if (late) undoUntilMs = 0;
+    undoNote = late ? t('card.too_late') : t('form.send_failed');
+    clearTimeout(undoNoteTimer);
+    undoNoteTimer = setTimeout(() => { undoNote = ''; }, 2000);
+  }
+
   // Load once per artifact, and again when the Host says it changed (a new version, an answer
   // from another device) while nothing is being sent from here.
   $effect(() => {
@@ -179,15 +224,29 @@
     else load({ typed: controller ? controller.values() : null });
   });
 
-  onDestroy(() => { gone = true; clearTimeout(saveTimer); });
+  onDestroy(() => { gone = true; clearTimeout(saveTimer); clearTimeout(undoTimer); clearTimeout(undoNoteTimer); });
 </script>
 
-<article class="turn rs-artifact" data-artifact-id={row.artifact_id} aria-label={row.title || t('form.kind')}>
+<article class="turn rs-artifact" class:rs-folded={!!folded} data-artifact-id={row.artifact_id} aria-label={row.title || t('form.kind')}>
+  {#if folded}
+    <div class="dc-line" title={row.title || ''}>
+      <span class="dc-line-check" aria-hidden="true">✓</span>
+      <span class="dc-line-text">{t('card.you_chose', { answer: folded })}</span>
+      {#if undoLeft > 0}
+        {#key undoUntilMs}
+          <button type="button" class="dc-undo" style="--dc-undo-ms:{undoLeft}ms"
+                  aria-label={t('card.undo_a11y')} onclick={undo}>{t('card.undo')}</button>
+        {/key}
+      {/if}
+    </div>
+    {#if undoNote}<div class="dc-note" role="status">{undoNote}</div>{/if}
+  {:else}
   <header class="rs-head">
-    <span class="rs-kind">{t('form.kind')}{#if status}<span class="rs-status">{status}</span>{/if}</span>
-    {#if row.title}<h2 class="rs-title">{row.title}</h2>{/if}
+    {#if row.title}<h2 class="rs-title">{row.title}{#if status}<span class="rs-status">{status}</span>{/if}</h2>
+    {:else if status}<span class="rs-status">{status}</span>{/if}
     {#if row.summary}<p class="rs-summary">{row.summary}</p>{/if}
   </header>
+  {/if}
   {#if phase === 'loading'}
     <div class="rs-notice">{t('form.loading')}</div>
   {:else if phase === 'newer'}
@@ -200,5 +259,5 @@
       <button type="button" class="rs-retry start-btn" onclick={() => load()}>{t('form.retry')}</button>
     </div>
   {/if}
-  <div class="rs-form" bind:this={host} hidden={phase !== 'form'}></div>
+  <div class="rs-form" bind:this={host} hidden={phase !== 'form' || !!folded}></div>
 </article>

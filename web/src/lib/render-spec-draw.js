@@ -126,8 +126,13 @@ const DRAW = {
       button.setAttribute('role', 'radio');
       button.disabled = ctx.readOnly;
       button.dataset.rsOption = `${element.id}-${index}`;
-      button.append(el('span', 'rs-option-mark'), el('span', 'rs-option-label', option.label));
-      button.addEventListener('click', () => ctx.set(key, option.value));
+      button.setAttribute('aria-label', t('card.option_a11y', { letter: String.fromCharCode(65 + index), label: option.label }));
+      button.append(el('span', 'rs-option-mark', String.fromCharCode(65 + index)), el('span', 'rs-option-label', option.label));
+      button.addEventListener('click', () => {
+        // A form whose one input is this choice sends on the tap.
+        if (ctx.oneTap && !ctx.readOnly) ctx.tap(key, option.value, button);
+        else ctx.set(key, option.value);
+      });
       list.append(button);
       return [option.value, button];
     });
@@ -199,6 +204,37 @@ const DRAW = {
   },
 };
 
+/**
+ * Whether a form is answered by one tap: a form of buttons only (v2), or one whose only input is
+ * a single choice (headings and text beside it). Answers {kind: 'buttons'} or {kind: 'choice',
+ * key, options}, or null for a form that keeps its Send.
+ */
+export function oneTapOf(form) {
+  if (!form) return null;
+  const bound = [...form.boundKeys];
+  if (form.buttons && form.buttons.length) return bound.length === 0 ? { kind: 'buttons' } : null;
+  if (bound.length !== 1 || !form.fields[bound[0]] || form.fields[bound[0]].kind !== 'choice') return null;
+  const find = element => {
+    if (element.type === 'choice' && element.props.key === bound[0]) return element;
+    for (const child of element.children || []) { const hit = find(child); if (hit) return hit; }
+    return null;
+  };
+  const choice = find(form.root);
+  return choice ? { kind: 'choice', key: bound[0], options: choice.props.options } : null;
+}
+
+/** The label of what a one-tap answer chose: the button's, or the option's. */
+export function chosenLabel(form, state) {
+  const tap = oneTapOf(form);
+  if (!tap || !state) return '';
+  if (tap.kind === 'buttons') {
+    const button = form.buttons.find(b => b.action === state[ACTION_KEY]);
+    return button ? button.label : '';
+  }
+  const at = tap.options.findIndex(o => o.value === state[tap.key]);
+  return at >= 0 ? `${String.fromCharCode(65 + at)} · ${tap.options[at].label}` : '';
+}
+
 /** Whether this build draws a component type. */
 export function draws(type) { return Object.hasOwn(DRAW, type); }
 
@@ -216,6 +252,7 @@ export function mountForm(host, { form, values, accepted = null, onSubmit, onVal
     captions: {},
     fieldNotes: {},
     actions: [],
+    oneTap: !accepted && oneTapOf(form) !== null,
   };
   const buttonForm = form.buttons && form.buttons.length > 0;
   const chosen = accepted ? accepted.state[ACTION_KEY] : null;
@@ -273,6 +310,15 @@ export function mountForm(host, { form, values, accepted = null, onSubmit, onVal
     confirmBar.hidden = true;
     if (action) send(action);
   });
+  ctx.tap = (key, value, button) => {
+    if (sending || closed) return;
+    ctx.values[key] = value;
+    onValuesChanged?.({ ...ctx.values });
+    refresh();
+    button.classList.add('pressed');
+    try { navigator.vibrate?.(8); } catch (_) {}
+    setTimeout(() => { button.classList.remove('pressed'); send(null); }, 150);
+  };
   ctx.press = (props, button) => {
     if (ctx.readOnly || sending || closed || asking) return;
     if (!submission(form, ctx.values, props.action).ready) return;
@@ -288,7 +334,7 @@ export function mountForm(host, { form, values, accepted = null, onSubmit, onVal
     send(props.action);
   };
   footer.append(confirmBar, line);
-  if (!buttonForm) footer.append(submit);
+  if (!buttonForm && !ctx.oneTap) footer.append(submit);
   host.replaceChildren(body, footer);
   host.classList.toggle('rs-answered', ctx.readOnly);
   // Keys typed in the form are the form's: the app's shortcuts (Enter opens the composer,
@@ -325,6 +371,8 @@ export function mountForm(host, { form, values, accepted = null, onSubmit, onVal
     }
     line.textContent = footnote({ form, values: ctx.values, accepted, note, closed, captions: ctx.captions,
       tr: t, formatWhen: ms => formatDateTime(ms) });
+    // A one-tap form has nothing to explain before the tap: only a note from the owner shows.
+    if (ctx.oneTap && !note) line.textContent = '';
     line.hidden = !line.textContent;
   }
 
@@ -341,5 +389,6 @@ export function mountForm(host, { form, values, accepted = null, onSubmit, onVal
     setSending(flag, words = '') { sending = flag; note = words; refresh(); },
     close(words) { sending = false; closed = true; note = words; refresh(); },
     values: () => ({ ...ctx.values }),
+    oneTap: ctx.oneTap,
   };
 }
