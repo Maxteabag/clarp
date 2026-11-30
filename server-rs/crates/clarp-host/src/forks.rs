@@ -257,9 +257,13 @@ async fn child_of(app: &App, parent: &Member, child: &Child, seed: &str) -> Resu
     }
     // The parent's binding to a provider of its own, and its choice of cloud speech, go with
     // the conversation the child starts from.
-    if record.bound() {
+    if record.codex_bound() {
         asked.insert("codex_home".into(), json!(record.codex_home));
         asked.insert("codex_provider".into(), json!(record.codex_provider));
+    }
+    if record.agy_bound() {
+        asked.insert("agy_home".into(), json!(record.agy_home));
+        asked.insert("agy_provider".into(), json!(record.agy_provider));
     }
     if let Some(cloud_speech) = record.cloud_speech {
         asked.insert("cloud_speech".into(), json!(cloud_speech));

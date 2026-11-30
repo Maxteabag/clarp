@@ -489,6 +489,14 @@ pub fn codex_bound(own: own_provider::OwnProvider) -> Arc<dyn Backend> {
     Arc::new(codex::Codex::bound(program, own))
 }
 
+/// Antigravity over ACP for one agent bound to a profile and provider of its own
+/// ([`own_provider::AgyOwnProvider`]): it runs with isolated `--gemini-dir`, `--app-data-dir`,
+/// and validated profile credentials, never falling back to the machine's own profile.
+pub fn agy_acp_bound(own: own_provider::AgyOwnProvider) -> Arc<dyn Backend> {
+    let program = program("agy").unwrap_or_else(|| "agy".to_string());
+    Arc::new(agy_acp::AgyAcp::bound(program, own))
+}
+
 /// The program whose store a backend keeps its conversations in: the one it runs through, else
 /// its own. `None` for no backend of this Host.
 pub fn store_of(id: &str) -> Option<&'static str> {

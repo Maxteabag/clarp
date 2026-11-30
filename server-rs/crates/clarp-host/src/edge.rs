@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 229;
+pub const HOST_CONTRACT: u64 = 230;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -654,6 +654,12 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("hidden_coordination", 120),
     ("coordination_working_state", 124),
     ("agent_moved", 125),
+    // An `agy-acp` agent can be bound to an isolated Antigravity profile and provider of its own
+    // (`agy_home`, `agy_provider` on `POST /agents` and `POST /agent-provider`): its turns run
+    // with isolated `--gemini-dir`, `--app-data-dir`, `--disable-telemetry`, and validated
+    // `provider.toml` credentials, failing closed as `provider_mismatch` and protected by
+    // `bound_privacy`.
+    ("agy_own_provider", 230),
     ("teams", 1),
 ];
 
@@ -2506,8 +2512,10 @@ async fn started_again(
                 .map_or_else(|| had.clone(), |said| said.trim().to_string())
         };
         let to = crate::bound_privacy::Binding {
-            home: said(&request.codex_home, &before.codex_home),
-            provider: said(&request.codex_provider, &before.codex_provider),
+            codex_home: said(&request.codex_home, &before.codex_home),
+            codex_provider: said(&request.codex_provider, &before.codex_provider),
+            agy_home: said(&request.agy_home, &before.agy_home),
+            agy_provider: said(&request.agy_provider, &before.agy_provider),
             cloud_speech: request.cloud_speech.or(before.cloud_speech),
         };
         if crate::bound_privacy::must_ask(&crate::bound_privacy::Reader::Unknown, before, &to) {
@@ -2657,6 +2665,8 @@ pub(crate) async fn make_agent_as(
         mcp_servers: None,
         codex_home: plain("codex_home"),
         codex_provider: plain("codex_provider"),
+        agy_home: plain("agy_home"),
+        agy_provider: plain("agy_provider"),
         cloud_speech: match asked.get("cloud_speech") {
             None | Some(Value::Null) => None,
             Some(Value::Bool(on)) => Some(*on),
@@ -2699,12 +2709,30 @@ pub(crate) async fn make_agent_as(
         .map(clarp_kernel::python::strip)
         .unwrap_or("");
     // An agent bound to a provider of its own runs on that provider's deployments, which no
-    // list of the machine's models has: any name is taken, and with none Codex takes the one
-    // its own configuration names.
-    let bound = request.codex_provider.as_deref().map_or_else(
-        || replacing.as_ref().is_some_and(AgentRecord::bound),
-        |provider| !provider.trim().is_empty(),
-    );
+    // list of the machine's models has: any name is taken, and with none the tool takes its own.
+    let parent_bound = request
+        .parent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_some_and(|s| {
+            app.fleet
+                .directory()
+                .named(s)
+                .is_some_and(|member| member.record.bound())
+        });
+    let bound = if request.codex_provider.is_some() || request.agy_provider.is_some() {
+        request
+            .codex_provider
+            .as_deref()
+            .is_some_and(|provider| !provider.trim().is_empty())
+            || request
+                .agy_provider
+                .as_deref()
+                .is_some_and(|provider| !provider.trim().is_empty())
+    } else {
+        replacing.as_ref().is_some_and(AgentRecord::bound) || parent_bound
+    };
     if !bound
         && !model.is_empty()
         && let Some(detail) = app

@@ -141,8 +141,15 @@ pub struct CreateAgentRequest {
     /// The model provider such an agent runs on, by the name its `config.toml` defines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_provider: Option<String>,
+    /// An `agy-acp` agent's own Antigravity profile directory: an absolute directory whose
+    /// `provider.toml` declares `agy_provider`. Given with `agy_provider`, or neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_home: Option<String>,
+    /// The model provider such an `agy-acp` agent runs on, matching `provider` in `provider.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agy_provider: Option<String>,
     /// Whether what the agent says may be spoken by a speech provider in the cloud.
-    /// Omitted: true, and false for an agent with `codex_provider`.
+    /// Omitted: true, and false for an agent with `codex_provider` or `agy_provider`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_speech: Option<bool>,
 }

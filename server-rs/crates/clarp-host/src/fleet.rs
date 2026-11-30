@@ -247,6 +247,16 @@ pub struct AgentRecord {
     /// The provider such an agent runs on, by the name its `config.toml` defines.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub codex_provider: String,
+    /// The isolated profile directory of an `agy-acp` agent bound to a model provider of its own:
+    /// an absolute directory whose `provider.toml` declares `agy_provider`. Its turns run with
+    /// `--gemini-dir` and `--app-data-dir` inside this directory and never on the machine's own
+    /// Antigravity profile ([`clarp_backend::own_provider::AgyOwnProvider`]).
+    /// Set with `agy_provider`, or neither. Empty: the machine's own Antigravity.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agy_home: String,
+    /// The provider such an `agy-acp` agent runs on, matching `provider` in `provider.toml`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agy_provider: String,
     /// Whether what it says may be spoken by a speech provider in the cloud. `None`: as its
     /// kind has it ([`AgentRecord::speaks_to_cloud`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +327,22 @@ impl ArchivedBy {
     }
 }
 
+/// A validated binding of an agent to a model provider of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentBinding {
+    Codex(clarp_backend::own_provider::OwnProvider),
+    Agy(clarp_backend::own_provider::AgyOwnProvider),
+}
+
+impl AgentBinding {
+    pub fn admits(&self) -> Result<(), String> {
+        match self {
+            Self::Codex(own) => own.admits(),
+            Self::Agy(own) => own.admits(),
+        }
+    }
+}
+
 impl AgentRecord {
     /// The agent's role, as the contract names it.
     pub fn role(&self) -> &str {
@@ -343,17 +369,48 @@ impl AgentRecord {
         self.role = role;
     }
 
-    /// Whether it is bound to a model provider of its own: either half of a binding is set,
-    /// usable or not. What it says and does goes to no model or service of the Host's.
-    pub fn bound(&self) -> bool {
+    /// Whether either half of a Codex own-provider binding is set.
+    pub fn codex_bound(&self) -> bool {
         !self.codex_home.is_empty() || !self.codex_provider.is_empty()
     }
 
-    /// The Codex home and provider it is bound to: `None` for an agent that is not bound, and
+    /// Whether either half of an Antigravity own-provider binding is set.
+    pub fn agy_bound(&self) -> bool {
+        !self.agy_home.is_empty() || !self.agy_provider.is_empty()
+    }
+
+    /// Whether it is bound to a model provider of its own: either half of a binding is set,
+    /// usable or not. What it says and does goes to no model or service of the Host's.
+    pub fn bound(&self) -> bool {
+        self.codex_bound() || self.agy_bound()
+    }
+
+    /// The `(kind, home, provider)` tuple identifying this agent's binding for `bound_privacy`.
+    /// Two agents share a binding iff both are bound to the same tool kind, home, and provider.
+    pub fn bound_identity(&self) -> (&str, &str, &str) {
+        if self.agy_bound() && !self.codex_bound() {
+            (
+                clarp_backend::agy_acp::ID,
+                &self.agy_home,
+                &self.agy_provider,
+            )
+        } else if self.codex_bound() && !self.agy_bound() {
+            ("codex", &self.codex_home, &self.codex_provider)
+        } else {
+            ("", "", "")
+        }
+    }
+
+    /// The bound provider name, whichever tool is bound (empty if unbound or ambiguous).
+    pub fn bound_provider_name(&self) -> &str {
+        self.bound_identity().2
+    }
+
+    /// The home and provider it is bound to: `None` for an agent that is not bound, and
     /// `Err` (why, in the words of a provider mismatch) for one whose binding cannot be used:
-    /// half of one, one that is malformed, or one of an agent not on Codex. Every place that
-    /// starts its tool asks this one question, and starts nothing on an `Err`.
-    pub fn binding(&self) -> Result<Option<clarp_backend::own_provider::OwnProvider>, String> {
+    /// half of one, one that is malformed, mixed Codex/AGY, or mismatched with its backend.
+    /// Every place that starts its tool asks this one question, and starts nothing on an `Err`.
+    pub fn binding(&self) -> Result<Option<AgentBinding>, String> {
         if !self.bound() {
             return Ok(None);
         }
@@ -362,12 +419,41 @@ impl AgentRecord {
                 "the agent's binding to a model provider of its own cannot be used: {why}"
             ))
         };
-        if self.backend != "codex" {
-            return Err(unusable("only a Codex agent can be bound"));
+        if self.codex_bound() && self.agy_bound() {
+            return Err(unusable(
+                "an agent cannot be bound to both Codex and Antigravity providers",
+            ));
         }
-        clarp_backend::own_provider::OwnProvider::new(&self.codex_home, &self.codex_provider)
-            .map(Some)
+        if self.codex_bound() {
+            if self.backend != "codex" {
+                return Err(unusable("only a Codex agent can be bound to codex_home"));
+            }
+            return clarp_backend::own_provider::OwnProvider::new(
+                &self.codex_home,
+                &self.codex_provider,
+            )
+            .map(|own| Some(AgentBinding::Codex(own)))
+            .map_err(|why| unusable(&why));
+        }
+        if self.backend != clarp_backend::agy_acp::ID {
+            return Err(unusable("only an agy-acp agent can be bound to agy_home"));
+        }
+        clarp_backend::own_provider::AgyOwnProvider::new(&self.agy_home, &self.agy_provider)
+            .map(|own| Some(AgentBinding::Agy(own)))
             .map_err(|why| unusable(&why))
+    }
+
+    /// Codex-specific binding view for the Codex lane.
+    pub fn codex_binding(
+        &self,
+    ) -> Result<Option<clarp_backend::own_provider::OwnProvider>, String> {
+        match self.binding()? {
+            Some(AgentBinding::Codex(own)) => Ok(Some(own)),
+            Some(AgentBinding::Agy(_)) => Err(clarp_kernel::failures::provider_mismatch(
+                "the agent's binding is for Antigravity, not Codex",
+            )),
+            None => Ok(None),
+        }
     }
 
     /// Whether what it says may be spoken by a speech provider in the cloud: as it was set,
@@ -417,12 +503,14 @@ pub enum Amend {
     },
     /// The MCP server names this agent's next turn may use.
     McpServers(Vec<String>),
-    /// The Codex home and the provider it is bound to (both empty: none), and whether what it
-    /// says may be spoken by a speech provider in the cloud (`None`: as its kind has it).
+    /// The Codex or Antigravity home and provider it is bound to (all empty: none), and whether
+    /// what it says may be spoken by a speech provider in the cloud (`None`: as its kind has it).
     /// Whoever asks has checked them; its next turn runs with them.
     Provider {
-        home: String,
-        provider: String,
+        codex_home: String,
+        codex_provider: String,
+        agy_home: String,
+        agy_provider: String,
         cloud_speech: Option<bool>,
     },
     /// The agents the owner lets read its words while it is bound (by id, each once).
@@ -2020,12 +2108,13 @@ pub(crate) fn non_empty(text: &str) -> Option<String> {
     Some(text.trim().to_string()).filter(|text| !text.is_empty())
 }
 
-/// The backend an agent runs on. One bound to a provider of its own runs on a Codex of its
-/// own, and never on the machine's: where its binding cannot be used (it names half of one,
-/// or is not a Codex agent) it is not run at all.
+/// The backend an agent runs on. One bound to a provider of its own runs on a bound backend
+/// of its own, and never on the machine's: where its binding cannot be used (it names half of one,
+/// or mismatches its backend) it is not run at all.
 pub(crate) fn backend_of(record: &AgentRecord) -> Result<Arc<dyn clarp_backend::Backend>, String> {
     match record.binding() {
-        Ok(Some(own)) => return Ok(clarp_backend::codex_bound(own)),
+        Ok(Some(AgentBinding::Codex(own))) => return Ok(clarp_backend::codex_bound(own)),
+        Ok(Some(AgentBinding::Agy(own))) => return Ok(clarp_backend::agy_acp_bound(own)),
         Ok(None) => {}
         Err(why) => return Err(format!("agent {}: {why}", record.session)),
     }
@@ -2037,11 +2126,9 @@ pub(crate) fn backend_of(record: &AgentRecord) -> Result<Arc<dyn clarp_backend::
 }
 
 /// Whether a turn of an agent with this binding may start: none, or a usable one whose
-/// home's `config.toml` names and defines its provider. `Err`: the words of a provider
-/// mismatch the turn ends with, started nowhere.
-pub(crate) fn admitted(
-    binding: &Result<Option<clarp_backend::own_provider::OwnProvider>, String>,
-) -> Result<(), String> {
+/// provider configuration validates cleanly. `Err`: the words of a provider mismatch the turn
+/// ends with, started nowhere.
+pub(crate) fn admitted(binding: &Result<Option<AgentBinding>, String>) -> Result<(), String> {
     match binding {
         Ok(None) => Ok(()),
         Ok(Some(own)) => own.admits(),
@@ -2049,17 +2136,55 @@ pub(crate) fn admitted(
     }
 }
 
-/// Whether an agent of this tool may be bound to this Codex home and provider: a Codex agent,
-/// both halves well formed, and a home that is a directory. `Err`: why not, in words for
-/// whoever asked. Its `config.toml` is read when a turn starts, not here: it may be put right
+/// Whether an agent of this tool may be bound to the given Codex or Antigravity home and
+/// provider: matching backend, both halves well formed, not both set at once, and a home that is
+/// a directory. `Err`: `(code, why)` in words for whoever asked. The config file (`config.toml`
+/// or `provider.toml`) is validated fail-closed when a turn starts, not here: it may be put right
 /// after the agent is made.
-pub(crate) fn check_binding(backend: &str, home: &str, provider: &str) -> Result<(), String> {
-    if backend != "codex" {
-        return Err("codex_home and codex_provider are for Codex agents only".into());
+pub(crate) fn check_binding(
+    backend: &str,
+    codex_home: &str,
+    codex_provider: &str,
+    agy_home: &str,
+    agy_provider: &str,
+) -> Result<(), (&'static str, String)> {
+    let has_codex = !codex_home.is_empty() || !codex_provider.is_empty();
+    let has_agy = !agy_home.is_empty() || !agy_provider.is_empty();
+    if has_codex && has_agy {
+        return Err((
+            "invalid_provider",
+            "codex and agy provider bindings cannot be set together".into(),
+        ));
     }
-    let own = clarp_backend::own_provider::OwnProvider::new(home, provider)?;
-    if !own.home.is_dir() {
-        return Err("codex_home is not a directory".into());
+    if has_codex {
+        if backend != "codex" {
+            return Err((
+                "invalid_codex_provider",
+                "codex_home and codex_provider are for Codex agents only".into(),
+            ));
+        }
+        let own = clarp_backend::own_provider::OwnProvider::new(codex_home, codex_provider)
+            .map_err(|why| ("invalid_codex_provider", why))?;
+        if !own.home.is_dir() {
+            return Err((
+                "invalid_codex_provider",
+                "codex_home is not a directory".into(),
+            ));
+        }
+        return Ok(());
+    }
+    if has_agy {
+        if backend != clarp_backend::agy_acp::ID {
+            return Err((
+                "invalid_agy_provider",
+                "agy_home and agy_provider are for agy-acp agents only".into(),
+            ));
+        }
+        let own = clarp_backend::own_provider::AgyOwnProvider::new(agy_home, agy_provider)
+            .map_err(|why| ("invalid_agy_provider", why))?;
+        if !own.home.is_dir() {
+            return Err(("invalid_agy_provider", "agy_home is not a directory".into()));
+        }
     }
     Ok(())
 }
@@ -2070,24 +2195,42 @@ fn bound_as(
     request: &CreateAgentRequest,
     backend: &str,
     before: Option<&AgentRecord>,
-) -> Result<(String, String, Option<bool>), NotMade> {
+) -> Result<(String, String, String, String, Option<bool>), NotMade> {
     let kept = |said: &Option<String>, had: Option<&String>| match said {
         Some(said) => said.trim().to_string(),
         None => had.cloned().unwrap_or_default(),
     };
-    let home = kept(&request.codex_home, before.map(|had| &had.codex_home));
-    let provider = kept(
+    let codex_home = kept(&request.codex_home, before.map(|had| &had.codex_home));
+    let codex_provider = kept(
         &request.codex_provider,
         before.map(|had| &had.codex_provider),
     );
+    let agy_home = kept(&request.agy_home, before.map(|had| &had.agy_home));
+    let agy_provider = kept(&request.agy_provider, before.map(|had| &had.agy_provider));
     let cloud_speech = request
         .cloud_speech
         .or_else(|| before.and_then(|had| had.cloud_speech));
-    if !home.is_empty() || !provider.is_empty() {
-        check_binding(backend, &home, &provider)
-            .map_err(|why| Told::new(400, "invalid_codex_provider", why))?;
+    if !codex_home.is_empty()
+        || !codex_provider.is_empty()
+        || !agy_home.is_empty()
+        || !agy_provider.is_empty()
+    {
+        check_binding(
+            backend,
+            &codex_home,
+            &codex_provider,
+            &agy_home,
+            &agy_provider,
+        )
+        .map_err(|(code, why)| Told::new(400, code, why))?;
     }
-    Ok((home, provider, cloud_speech))
+    Ok((
+        codex_home,
+        codex_provider,
+        agy_home,
+        agy_provider,
+        cloud_speech,
+    ))
 }
 
 fn setup(
@@ -3761,7 +3904,7 @@ impl Fleet {
             Some(&before),
         )?;
         Self::check_creation_effort(&backend, &model, &effort, &file)?;
-        let (codex_home, codex_provider, cloud_speech) =
+        let (codex_home, codex_provider, agy_home, agy_provider, cloud_speech) =
             bound_as(&request, &backend, Some(&before))?;
         let record = AgentRecord {
             persona,
@@ -3771,6 +3914,8 @@ impl Fleet {
             effort,
             codex_home,
             codex_provider,
+            agy_home,
+            agy_provider,
             cloud_speech,
             mcp_servers: request.mcp_servers.or(before.mcp_servers.clone()),
             voice_id,
@@ -4103,26 +4248,51 @@ impl Fleet {
         )?;
         // A helper of an agent bound to a provider of its own is given its words: it is bound
         // as its parent is (as a fork of it is), unless the request binds it itself.
-        let inherits = request.codex_home.is_none() && request.codex_provider.is_none();
-        let (codex_home, codex_provider, cloud_speech) = match parent.filter(|p| p.bound()) {
-            Some(bound) if inherits => {
-                if backend != "codex" {
-                    let why = format!(
-                        "{} is bound to a model provider of its own, and its helpers run on \
-                         Codex on that provider: make it with backend codex.",
-                        bound.persona
-                    );
-                    return Err(Told::new(409, "own_provider", why).into());
+        let inherits = request.codex_home.is_none()
+            && request.codex_provider.is_none()
+            && request.agy_home.is_none()
+            && request.agy_provider.is_none();
+        let (codex_home, codex_provider, agy_home, agy_provider, cloud_speech) =
+            match parent.filter(|p| p.bound()) {
+                Some(bound) if inherits => {
+                    if bound.agy_bound() && !bound.codex_bound() {
+                        if backend != clarp_backend::agy_acp::ID {
+                            let why = format!(
+                                "{} is bound to a model provider of its own, and its helpers run \
+                                 on agy-acp on that provider: make it with backend agy-acp.",
+                                bound.persona
+                            );
+                            return Err(Told::new(409, "own_provider", why).into());
+                        }
+                        let cloud_speech = request.cloud_speech.or(bound.cloud_speech);
+                        (
+                            String::new(),
+                            String::new(),
+                            bound.agy_home.clone(),
+                            bound.agy_provider.clone(),
+                            cloud_speech,
+                        )
+                    } else {
+                        if backend != "codex" {
+                            let why = format!(
+                                "{} is bound to a model provider of its own, and its helpers run \
+                                 on Codex on that provider: make it with backend codex.",
+                                bound.persona
+                            );
+                            return Err(Told::new(409, "own_provider", why).into());
+                        }
+                        let cloud_speech = request.cloud_speech.or(bound.cloud_speech);
+                        (
+                            bound.codex_home.clone(),
+                            bound.codex_provider.clone(),
+                            String::new(),
+                            String::new(),
+                            cloud_speech,
+                        )
+                    }
                 }
-                let cloud_speech = request.cloud_speech.or(bound.cloud_speech);
-                (
-                    bound.codex_home.clone(),
-                    bound.codex_provider.clone(),
-                    cloud_speech,
-                )
-            }
-            _ => bound_as(&request, &backend, None)?,
-        };
+                _ => bound_as(&request, &backend, None)?,
+            };
         let voice_id = self.assigned_voice(
             &file,
             &owner,
@@ -4151,6 +4321,8 @@ impl Fleet {
             mcp_servers: request.mcp_servers,
             codex_home,
             codex_provider,
+            agy_home,
+            agy_provider,
             cloud_speech,
             is_test: request.test.unwrap_or_default(),
             conversation_id: forked.unwrap_or_else(ids::uuid),
@@ -4345,12 +4517,16 @@ impl Fleet {
             }
             Amend::McpServers(names) => record.mcp_servers = Some(names),
             Amend::Provider {
-                home,
-                provider,
+                codex_home,
+                codex_provider,
+                agy_home,
+                agy_provider,
                 cloud_speech,
             } => {
-                record.codex_home = home;
-                record.codex_provider = provider;
+                record.codex_home = codex_home;
+                record.codex_provider = codex_provider;
+                record.agy_home = agy_home;
+                record.agy_provider = agy_provider;
                 record.cloud_speech = cloud_speech;
             }
             Amend::Readers(readers) => record.readers = readers,
