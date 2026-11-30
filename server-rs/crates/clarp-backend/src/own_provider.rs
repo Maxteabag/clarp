@@ -155,7 +155,7 @@ pub const AGY_PROVIDER_CONFIG: &str = "provider.toml";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgyOwnProvider {
     /// The agent's isolated Antigravity profile directory (`--gemini-dir <home>`,
-    /// `--app-data-dir <home>/antigravity-cli`).
+    /// `--app-data-dir antigravity-cli`).
     pub home: PathBuf,
     /// The provider name that `<home>/provider.toml` must match.
     pub provider: String,

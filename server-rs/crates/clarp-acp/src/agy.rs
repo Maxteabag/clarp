@@ -106,7 +106,7 @@ pub enum BoundAuth {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoundProfile {
     /// Absolute path to the agent's isolated Gemini directory (`--gemini-dir <home>`,
-    /// `--app-data-dir <home>/antigravity-cli`).
+    /// `--app-data-dir antigravity-cli`, resolved relative to `--gemini-dir`).
     pub home: String,
     pub auth: BoundAuth,
     /// Pass `--disable-telemetry` to `agy` (default `true` for bound profiles).
@@ -265,12 +265,16 @@ impl Order {
     }
 }
 
+/// Relative subdirectory name `agy` uses under `--gemini-dir` (or `$HOME/.gemini`).
+/// `agy acp --app-data-dir` requires a relative path and rejects absolute paths.
+pub const APP_DATA_DIR_NAME: &str = "antigravity-cli";
+
 /// Where Antigravity keeps what is its own: under the profile directory where one is named,
 /// else under the user's home, as `agy` keeps it.
 pub fn own_dir(home: &Path, profile: Option<&Path>) -> PathBuf {
     match profile {
-        Some(profile) => profile.join("antigravity-cli"),
-        None => home.join(".gemini/antigravity-cli"),
+        Some(profile) => profile.join(APP_DATA_DIR_NAME),
+        None => home.join(".gemini").join(APP_DATA_DIR_NAME),
     }
 }
 
@@ -466,13 +470,11 @@ pub fn bound_child_env(bound: &BoundProfile, ca_bundle: Option<&str>, over_ssh: 
         set.push(("GOOGLE_CLOUD_PROJECT", gcp_project.clone()));
         set.push(("GOOGLE_CLOUD_LOCATION", gcp_location.clone()));
     }
-    let home = Path::new(&bound.home);
-    let app_data = own_dir(Path::new(""), Some(home));
     let mut args = vec![
         "--gemini-dir".to_string(),
         bound.home.clone(),
         "--app-data-dir".to_string(),
-        app_data.display().to_string(),
+        APP_DATA_DIR_NAME.to_string(),
     ];
     if bound.disable_telemetry {
         args.push("--disable-telemetry".to_string());
@@ -540,7 +542,7 @@ mod tests {
                 "--gemini-dir",
                 "/profiles/eu",
                 "--app-data-dir",
-                "/profiles/eu/antigravity-cli",
+                "antigravity-cli",
                 "--disable-telemetry",
             ]
         );
@@ -565,7 +567,7 @@ mod tests {
                 "--gemini-dir",
                 "/profiles/isolated",
                 "--app-data-dir",
-                "/profiles/isolated/antigravity-cli",
+                "antigravity-cli",
             ]
         );
         assert!(
