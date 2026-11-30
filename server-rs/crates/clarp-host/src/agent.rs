@@ -2156,7 +2156,6 @@ pub fn dormant(setup: Setup) -> AgentHandle {
     let (view_tx, view) = watch::channel(Arc::new(View {
         team_activity_ms: setup.record.created_at_ms,
         last_real_message_ms: 0,
-        newest_is_form_answer: false,
         native_goal: None,
         latest_turn_start: 0,
         latest_turn_activity: None,
