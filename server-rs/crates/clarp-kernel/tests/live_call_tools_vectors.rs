@@ -91,25 +91,7 @@ fn tool_proposals_and_direct_prompts_follow_the_frozen_team() {
                 }
             };
             assert_eq!(answer, step["result"], "{name}");
-            let expected_effects: Vec<Value> = step["effects"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|effect| {
-                    let mut effect = effect.clone();
-                    if let Some(arr) = effect.as_array_mut()
-                        && arr.first().and_then(Value::as_str) == Some("prompt")
-                        && let Some(text) = arr.get(3).and_then(Value::as_str)
-                    {
-                        arr[3] = json!(text.replace(
-                            "Fra Guard (teamleder), rett fra telefonsamtalen med Peter: ",
-                            "From Guard (team lead), directly from the live phone call with the user: ",
-                        ));
-                    }
-                    effect
-                })
-                .collect();
-            assert_eq!(effects, expected_effects, "{name}");
+            assert_eq!(json!(effects), step["effects"], "{name}");
             steps += 1;
         }
     }
@@ -261,40 +243,7 @@ fn the_live_router_sees_only_new_user_requests_with_the_recent_conversation() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|n| {
-                let mut body = story["bodies"][n.as_u64().unwrap() as usize].clone();
-                if let Some(instructions) = body["instructions"].as_str() {
-                    body["instructions"] = json!(
-                        instructions
-                            .replace("with the user (Peter).", "with the user.")
-                            .replace("role, in Norwegian.", "role, in the user's language.")
-                            .replace(
-                                "e.g. \"ring meg\", \"ring meg om fem minutter\", \"ring tilbake\", \"gi meg status\",\n  \"meld tilbake til meg\"",
-                                "e.g. \"call me back\", \"call me in five minutes\", \"give me an update\",\n  \"report back to me\"",
-                            )
-                            .replace(
-                                "(\"ikke ring\", \"ikke ring likevel\")",
-                                "(\"don't call back\", \"never mind the callback\")",
-                            )
-                            .replace(
-                                "e.g. \"hva er klart p\u{e5} Example-board som er tildelt meg?\"",
-                                "e.g. \"what issues are ready and assigned to me?\"",
-                            )
-                    );
-                }
-                if let Some(tools) = body.get_mut("tools") {
-                    let rewritten = serde_json::to_string(tools)
-                        .unwrap()
-                        .replace(", in Norwegian, at most ", ", at most ")
-                        .replace("the IssueBoard board", "an issue board")
-                        .replace(
-                            "The question, in Norwegian, with the context.",
-                            "The question, with the needed context.",
-                        );
-                    *tools = serde_json::from_str(&rewritten).unwrap();
-                }
-                body
-            })
+            .map(|n| story["bodies"][n.as_u64().unwrap() as usize].clone())
             .collect();
         assert_eq!(json!(bodies), json!(expected), "step {count}");
         assert_eq!(json!(spoken), step["spoken"], "step {count}");
@@ -450,21 +399,14 @@ fn questions_are_normalized_and_remain_bound_to_the_contact_and_call() {
                 .iter()
                 .map(|effect| {
                     let mut effect = effect.clone();
-                    if let Some(arr) = effect.as_array_mut() {
-                        if let Some(id) = arr
+                    if let Some(arr) = effect.as_array_mut()
+                        && let Some(id) = arr
                             .get(1)
                             .and_then(Value::as_str)
                             .and_then(|s| s.strip_prefix("sandra-"))
                             .map(str::to_owned)
-                        {
-                            arr[1] = json!(format!("ask-{id}"));
-                        }
-                        if let Some(req) = arr.get(3).and_then(Value::as_str) {
-                            arr[3] = json!(req.replace(
-                                "Sp\u{f8}rsm\u{e5}l fra Guards Live-samtale med Peter (svar kort og muntlig, p\u{e5} norsk; sl\u{e5} opp det som trengs med verkt\u{f8}yene dine): ",
-                                "Question from Guard's live call with the user (answer briefly and conversationally; look up what is needed with your tools): ",
-                            ));
-                        }
+                    {
+                        arr[1] = json!(format!("ask-{id}"));
                     }
                     effect
                 })

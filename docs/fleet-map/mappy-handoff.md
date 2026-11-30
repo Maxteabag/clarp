@@ -86,7 +86,7 @@ work. Do not edit the shared codex_runner.py. No schema migration: use bounded J
 stores under xdg data/cache paths until branch schema collisions are resolved.
 
 The live map is a dedicated `clarp-fleet-preview` service on localhost:7699, exposed
-at https://workstation-a.tailnet.example.ts.net:12443/viz?view=flow. Global Clarp uses :7682.
+at https://host.example.ts.net:12443/viz?view=flow. Global Clarp uses :7682.
 Do not deploy this feature branch over the global Clarp installation. For your
 verification, run a separate foreground preview on an available local port (e.g.
 7702) using a COPY of ~/.local/share/clarp-fleet-preview/library.json and the live

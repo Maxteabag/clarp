@@ -6,7 +6,7 @@ stage-three HTML proposal. Nadia delegates to Mappy (`mappy-f66d`, Claude Fable
 
 ## Baseline and intent
 
-Use `/home/user/GIT/clarp-worktrees/mappy-stage-three`, branch
+Use `~/GIT/clarp-worktrees/mappy-stage-three`, branch
 `feat/mappy-stage-three`, created from the integrated feat/fleet-map. This includes
 the deployed 8c38b99 lantern treatment and its review fixes, plus the proposal.
 Your session's original launch cwd may still be an older worktree: use the NEW
@@ -15,7 +15,7 @@ reset or repurpose either of your previous worktrees.
 
 Read AGENTS.md and the fleet-map vision/accepted ADRs, then
 `docs/presentations/fleet-map-stage-three/index.html` and its README. The HTML is
-also available at https://workstation-a.tailnet.example.ts.net:12443/stage-three/.
+also available at https://host.example.ts.net:12443/stage-three/.
 Its four tasks are approved; its illustration is inspiration, not a required
 shape vocabulary or a claim that every pictured relation already exists.
 
