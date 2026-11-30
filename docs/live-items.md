@@ -549,7 +549,7 @@ Each push: `apns-push-type: liveactivity`, topic `<bundle>.push-type.liveactivit
   the app wakes.
 - `persona` is the agent's display name, by the same rule as the app:
   `clarp-memory-expert` and `CLARP-MEMORY-EXPERT` read `Clarp Memory Expert`;
-  `ECIT Rachel` stays as it is.
+  `ACME Rachel` stays as it is.
 - `headline` is never null. A tool reads like the live rows: `Running npm test`,
   `Editing AppModel.swift`, `Reading parser.py`, `Searching tokenize`
   (`Listing`, `Writing`, `Fetching`, `Planning`, `Delegating`, `Calling`), with

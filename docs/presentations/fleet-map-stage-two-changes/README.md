@@ -1,6 +1,6 @@
 # Stage two — shipped changes
 
-Private HTML walkthrough: https://elitebook.tailf14237.ts.net:12443/changes/
+Private HTML walkthrough: https://host.example.ts.net:12443/changes/
 
 `index.html` is self-contained: actual before/after screenshots, a recorded
 thumbnail, inline renderer modules and styles. It can be downloaded and reopened
@@ -18,7 +18,7 @@ defaults to the documented release. Updating the renderer requires updating the
 release description to match. Complete screenshots are converted to JPEG without
 cropping; the generated HTML retains its own copies after captures are removed.
 
-Publish index.html to `/home/peter/Documents/Clarp/fleet-map-stage-two-changes/`.
+Publish index.html to `~/Documents/Clarp/fleet-map-stage-two-changes/`.
 The private Tailscale Serve /changes subpath is separate from /viz and /stage-two.
 Verify with `node scripts/viz_changes_check.mjs URL OUTPUT_DIRECTORY`, then open
 the screenshots for every state. Check the seven illustrative renderings, mobile

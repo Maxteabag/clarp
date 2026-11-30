@@ -6,9 +6,9 @@ comprehension criteria, and optional locally saved/exportable notes. It sends no
 messages, assigns no work and does not change the live map.
 
 Permanent private hosting directory:
-`/home/peter/Documents/Clarp/fleet-map-stage-two/`
+`~/Documents/Clarp/fleet-map-stage-two/`
 
-Presentation: `https://elitebook.tailf14237.ts.net:12443/stage-two/`
+Presentation: `https://host.example.ts.net:12443/stage-two/`
 
 Copy index.html and sw.js to the permanent directory when intentionally publishing
 an update. Keep the existing root proxy on port 12443 intact. The scoped service
