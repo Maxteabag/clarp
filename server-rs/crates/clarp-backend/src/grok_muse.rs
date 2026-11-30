@@ -26,6 +26,13 @@ impl Adapter {
         if self.tool == Tool::Grok {
             env.push(("DISABLE_TELEMETRY".into(), "1".into()));
         }
+        // A store named outright for this Host is named to the tool through its data
+        // home, so a carried session is resumed where it was written.
+        if self.tool == Tool::Muse
+            && let Some(data) = crate::past::muse_data_home()
+        {
+            env.push(("XDG_DATA_HOME".into(), data.to_string_lossy().into_owned()));
+        }
         env
     }
 }

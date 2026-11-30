@@ -1393,11 +1393,24 @@ impl MuseWriter {
             json!({"background_tasks": "keep", "command_id": start,
                    "kind": "session_started", "previous_session_stream": null}),
         )?;
-        // One run for each thing the user said and the answers that followed it.
+        // One run for each thing the user said and the answers that followed it. Things
+        // the user said in a row are one run's prompt, as a run of Muse Code's own
+        // always has its answer before the user speaks again.
         let mut runs: Vec<(String, i64, Vec<&Said>)> = Vec::new();
         for one in spoken(said) {
             match one.role {
-                Role::User => runs.push((one.text.clone(), one.at_ms, Vec::new())),
+                Role::User => {
+                    if let Some((prompt, _, _)) =
+                        runs.last_mut().filter(|(_, _, answers)| answers.is_empty())
+                    {
+                        if !prompt.is_empty() {
+                            prompt.push_str("\n\n");
+                        }
+                        prompt.push_str(&one.text);
+                    } else {
+                        runs.push((one.text.clone(), one.at_ms, Vec::new()));
+                    }
+                }
                 Role::Assistant => {
                     if runs.is_empty() {
                         runs.push((String::new(), one.at_ms, Vec::new()));
@@ -1410,36 +1423,29 @@ impl MuseWriter {
         }
         for (prompt, at_ms, answers) in runs {
             let run = uuid7(at_ms)?;
+            // The run's events are named first, with the id and place of the run record
+            // each will be carried in: a result batch names its own record so.
             let mut source = 0i64;
-            let mut event = |rows: &mut Vec<Value>, at_ms: i64, event: Value| {
+            let mut pending: Vec<(i64, String, i64, Value)> = Vec::new();
+            let mut mint = || -> Result<(String, i64), Failed> {
                 source += 1;
-                record(
-                    rows,
-                    "runtime.session",
-                    1,
-                    at_ms,
-                    None,
-                    json!({"event": event, "kind": "run", "run_id": run,
-                           "source_run_record_id": uuid4()?,
-                           "source_run_record_sequence": source}),
-                )
+                Ok((uuid4()?, source))
             };
-            event(
-                &mut rows,
-                at_ms,
-                json!({"kind": "started", "prompt": prompt}),
-            )?;
+            let (id, at) = mint()?;
+            pending.push((at_ms, id, at, json!({"kind": "started", "prompt": prompt})));
             let hex = uuid4()?.replace('-', "");
             let response = format!("resp_{}", &hex[..24]);
             for answer in answers {
                 if !answer.text.trim().is_empty() {
-                    event(
-                        &mut rows,
+                    let (id, at) = mint()?;
+                    pending.push((
                         answer.at_ms,
+                        id,
+                        at,
                         json!({"kind": "assistant_message_committed",
                                "message_id": uuid4()?, "response_id": response,
                                "text": answer.text}),
-                    )?;
+                    ));
                 }
                 if !answer.tools.is_empty() {
                     let batch = uuid4()?;
@@ -1447,44 +1453,77 @@ impl MuseWriter {
                     let mut results = Vec::new();
                     for (at, used) in answer.tools.iter().enumerate() {
                         let hex = uuid4()?.replace('-', "");
+                        // What is charged for a call is its input cut past `RESULT_MOST`
+                        // ([`Used::input_text`]): what is written is cut the same, and
+                        // stays JSON a reader takes.
+                        let args = used.input_object().to_string();
+                        let args = if args.len() > RESULT_MOST {
+                            json!({"input": cut(&args, RESULT_MOST)}).to_string()
+                        } else {
+                            args
+                        };
                         calls.push(json!({
-                            "args": used.input_object().to_string(),
+                            "args": args,
                             "call_id": format!("call_{hex}"),
                             "id": format!("fc_{hex}"),
                             "name": used.tool_name(),
                         }));
+                        // A result has no field of its own for having failed: its text
+                        // says so, as the model reads it.
+                        let text = if used.failed {
+                            format!("[The tool call failed.]\n{}", used.result())
+                        } else {
+                            used.result()
+                        };
                         results.push(json!({
                             "estimated_prompt_tokens": 0,
-                            "text": used.result(),
+                            "text": text,
                             "tool_call_id": format!("call_{hex}"),
                             "tool_call_index": at,
                         }));
                     }
-                    event(
-                        &mut rows,
+                    let (id, at) = mint()?;
+                    pending.push((
                         answer.at_ms,
+                        id,
+                        at,
                         json!({"kind": "assistant_tool_calls_committed",
                                "message_id": batch, "response_id": response,
                                "tool_calls": calls}),
-                    )?;
+                    ));
                     let last = answer.tools.len() - 1;
-                    let primary = uuid4()?;
-                    event(
-                        &mut rows,
+                    let (id, at) = mint()?;
+                    pending.push((
                         answer.at_ms,
+                        id.clone(),
+                        at,
                         json!({"batch_id": batch, "kind": "tool_result_batch_committed",
-                               "last_primary": {"causation_id": null, "id": primary,
+                               "last_primary": {"causation_id": null, "id": id,
                                                 "recorded_at": answer.at_ms.saturating_mul(1000),
-                                                "sequence": 1, "tool_call_index": last},
+                                                "sequence": at, "tool_call_index": last},
                                "results": results}),
-                    )?;
+                    ));
                 }
             }
-            event(
-                &mut rows,
+            let (id, at) = mint()?;
+            pending.push((
                 at_ms,
+                id,
+                at,
                 json!({"kind": "terminal", "reason": null, "terminal": "completed"}),
-            )?;
+            ));
+            for (at_ms, id, at, event) in pending {
+                record(
+                    &mut rows,
+                    "runtime.session",
+                    1,
+                    at_ms,
+                    None,
+                    json!({"event": event, "kind": "run", "run_id": run,
+                           "source_run_record_id": id,
+                           "source_run_record_sequence": at}),
+                )?;
+            }
         }
         Ok(rows)
     }
@@ -2460,7 +2499,9 @@ mod tests {
 
     #[test]
     fn muse_gets_the_calls_as_its_own_committed_records() {
-        let rows = MuseWriter::rows(&said_with_tools(), &place(Path::new("/x")), "s").unwrap();
+        let mut said = said_with_tools();
+        said[1].tools[0].failed = true;
+        let rows = MuseWriter::rows(&said, &place(Path::new("/x")), "s").unwrap();
         let kinds: Vec<&str> = rows
             .iter()
             .map(|row| row["payload_type"].as_str().unwrap())
@@ -2519,10 +2560,52 @@ mod tests {
         assert_eq!(args["command"], "cat notes.txt");
         // A call and its result name each other, and the batch names the calls' record.
         assert_eq!(events[3]["results"][0]["tool_call_id"], call["call_id"]);
-        assert_eq!(events[3]["results"][0]["text"], "line one\nline two");
+        assert_eq!(
+            events[3]["results"][0]["text"],
+            "[The tool call failed.]\nline one\nline two"
+        );
         assert_eq!(events[3]["batch_id"], events[2]["message_id"]);
+        // Each batch names the record it is carried in, as a session of the tool's own
+        // does: its last result's id and place are that record's source id and place.
+        for at in [3usize, 7] {
+            let row = &rows[4 + at];
+            let primary = &row["payload"]["event"]["last_primary"];
+            assert_eq!(primary["id"], row["payload"]["source_run_record_id"]);
+            assert_eq!(
+                primary["sequence"],
+                row["payload"]["source_run_record_sequence"]
+            );
+            assert_ne!(primary["sequence"], 1, "not the run's first record");
+        }
         let cut_off = &events[7]["results"][0];
         assert!(cut_off["text"].as_str().unwrap().contains("never returned"));
+    }
+
+    #[test]
+    fn muse_is_given_a_big_call_input_cut_as_it_is_charged() {
+        let mut said = said();
+        let mut big = used("big", Some("done"));
+        big.input = json!({"command": "x".repeat(RESULT_MOST * 2)});
+        said[1].tools = vec![big];
+        let rows = MuseWriter::rows(&said, &place(Path::new("/x")), "s").unwrap();
+        let call = rows
+            .iter()
+            .find_map(|row| {
+                row["payload"]["event"]["tool_calls"]
+                    .as_array()
+                    .and_then(|calls| calls.first())
+            })
+            .expect("the call is carried");
+        let args = call["args"].as_str().unwrap();
+        // Cut about as `Said::size` charged it, and still JSON a reader takes.
+        assert!(args.len() <= RESULT_MOST + 128, "{} bytes", args.len());
+        let parsed: Value = serde_json::from_str(args).unwrap();
+        assert!(
+            parsed["input"]
+                .as_str()
+                .unwrap()
+                .contains("more bytes of this were cut")
+        );
     }
 
     #[test]
