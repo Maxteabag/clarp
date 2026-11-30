@@ -201,9 +201,24 @@ pub(super) async fn consider(
             return;
         };
         // The refilled account takes the turns, the way the switcher moves them.
-        let _ = switching::perform(&app, &tool, &account, None).await;
-        let text = banked_reset::told(&tool, &receipt, natural.get(&account).copied(), now);
-        tell(&app, &janitor, &told, &tool, &text, now).await;
+        let (switch_status, switch_body) = switching::perform(&app, &tool, &account, None).await;
+        if switch_status == 200 && switch_body["ok"] == true {
+            let text = banked_reset::told(&tool, &receipt, natural.get(&account).copied(), now);
+            tell(&app, &janitor, &told, &tool, &text, now).await;
+        } else {
+            let reason = switch_body["message"]
+                .as_str()
+                .or_else(|| switch_body["error"].as_str())
+                .or_else(|| switch_body["reason"].as_str())
+                .unwrap_or("unknown switch failure");
+            eprintln!(
+                "clarp-host: {tool} banked reset: redeemed {account}, but switching failed (HTTP {switch_status}): {reason}"
+            );
+            let text = format!(
+                "{tool} banked reset redeemed {account}, but switching to it failed (HTTP {switch_status}): {reason}"
+            );
+            tell(&app, &janitor, &told, &tool, &text, now).await;
+        }
     });
 }
 
@@ -227,17 +242,23 @@ async fn run(
     child
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let Ok(mut process) = child.spawn() else {
-        return banked_reset::receipt(false, "", saved, reconcile_only);
+    let mut process = match child.spawn() {
+        Ok(process) => process,
+        Err(why) => {
+            eprintln!("clarp-host: banked reset command {program:?} failed to spawn: {why}");
+            return banked_reset::receipt(false, "", saved, reconcile_only);
+        }
     };
     let mut request = json!({ "models": models });
     if reconcile_only {
         request["reconcile_only"] = json!(true);
     }
     if let Some(mut stdin) = process.stdin.take() {
-        let _ = stdin.write_all(request.to_string().as_bytes()).await;
+        if let Err(why) = stdin.write_all(request.to_string().as_bytes()).await {
+            eprintln!("clarp-host: banked reset command {program:?} stdin write failed: {why}");
+        }
     }
     let pid = process.id();
     let finished = tokio::time::timeout(
@@ -246,13 +267,32 @@ async fn run(
     )
     .await;
     match finished {
-        Ok(Ok(output)) => banked_reset::receipt(
-            output.status.success(),
-            &String::from_utf8_lossy(&output.stdout),
-            saved,
-            reconcile_only,
-        ),
-        _ => {
+        Ok(Ok(output)) => {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stderr = stderr.trim();
+            if !stderr.is_empty() {
+                let snippet: String = stderr.chars().take(2000).collect();
+                eprintln!(
+                    "clarp-host: banked reset command {program:?} (exit {:?}) stderr: {snippet}",
+                    output.status.code()
+                );
+            }
+            banked_reset::receipt(
+                output.status.success(),
+                &String::from_utf8_lossy(&output.stdout),
+                saved,
+                reconcile_only,
+            )
+        }
+        Ok(Err(why)) => {
+            eprintln!("clarp-host: banked reset command {program:?} wait failed: {why}");
+            banked_reset::receipt(false, "", saved, reconcile_only)
+        }
+        Err(_) => {
+            eprintln!(
+                "clarp-host: banked reset command {program:?} timed out after {}s",
+                banked_reset::TIMEOUT_SECONDS
+            );
             // Whatever it started goes with it.
             if let Some(pid) = pid.and_then(|pid| i32::try_from(pid).ok()) {
                 let _ = nix::sys::signal::killpg(

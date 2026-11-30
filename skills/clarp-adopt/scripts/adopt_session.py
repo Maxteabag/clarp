@@ -41,19 +41,37 @@ class AdoptError(Exception):
 
 def local_connection():
     # The native transcript lives on this machine, so this always talks to the
-    # local Host, never to a remote one other tools may be pointed at.
-    path = Path(os.environ.get('CLAUDE_PWA_CONFIG') or Path(os.environ.get(
-        'CLARP_CONFIG_DIR', Path.home() / '.config/clarp')) / 'config.toml')
+    # local Rust Host, never to a remote one other tools may be pointed at.
+    xdg_config = Path(os.environ.get('XDG_CONFIG_HOME') or (Path.home() / '.config'))
+    explicit = os.environ.get('CLARP_HOST_CONFIG') or os.environ.get('CLAUDE_PWA_CONFIG')
+    if explicit:
+        path = Path(explicit)
+    elif os.environ.get('CLARP_CONFIG_DIR'):
+        path = Path(os.environ['CLARP_CONFIG_DIR']) / 'config.toml'
+    else:
+        path = xdg_config / 'clarp-host' / 'config.toml'
     try:
         server = tomllib.loads(path.read_text()).get('server', {})
     except (OSError, tomllib.TOMLDecodeError) as error:
-        raise AdoptError(f'Cannot read the Clarp configuration at {path}: {error}') from error
+        raise AdoptError(f'Cannot read the Clarp Host configuration at {path}: {error}') from error
     bind = str(server.get('bind_addr') or '127.0.0.1')
     if bind in ('0.0.0.0', '::'):
         bind = '127.0.0.1'
     if ':' in bind and not bind.startswith('['):
         bind = f'[{bind}]'
-    return f"http://{bind}:{int(server.get('port', 7682))}", str(server.get('auth_token') or '')
+    port = int(server.get('port', 7690))
+    token = (
+        os.environ.get('CLARP_TOOL_TOKEN', '').strip()
+        or os.environ.get('CLARP_HOST_TOKEN', '').strip()
+    )
+    if not token:
+        try:
+            tools_srv = tomllib.loads((path.parent / 'tools.toml').read_text()).get('server', {})
+            if tools_srv.get('tool_token'):
+                token = str(tools_srv['tool_token'])
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
+    return f"http://{bind}:{port}", token or str(server.get('auth_token') or '')
 
 
 class Api:
