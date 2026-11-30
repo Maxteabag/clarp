@@ -554,12 +554,12 @@ mod tests {
                 {"id": "gpt-5.5", "label": "GPT-5.5", "default": true}, {"id": "", "label": "skipped"}]},
             "claude": {"label": "Claude", "sort_index": 1, "available": true, "models": [{"id": "opus"}]},
             "grok": {"sort_index": 3, "available": false, "unavailable_reason": "usage_limit", "until_ms": until},
-            "muse": {"label": "Muse", "sort_index": 4, "available": false, "unavailable_reason": "not_supported"},
+            "deepseek": {"label": "DeepSeek", "sort_index": 4, "available": false, "unavailable_reason": "not_supported"},
             "agy": {"label": "Antigravity", "sort_index": 5, "available": false, "unavailable_reason": "signed_out"},
             "hidden": {"hidden": true}}}));
         let backends = options(&answer, &now);
         let ids: Vec<&str> = backends.iter().map(|b| b.id.as_str()).collect();
-        assert_eq!(ids, ["claude", "codex", "grok", "muse", "agy"]);
+        assert_eq!(ids, ["claude", "codex", "grok", "deepseek", "agy"]);
         assert_eq!(backends[0].models[0].label, "opus");
         assert_eq!(backends[1].models.len(), 1);
         assert!(backends[1].models[0].default);

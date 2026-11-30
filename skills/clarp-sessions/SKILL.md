@@ -199,7 +199,7 @@ clarp-admin agent transit --session lena-1a3f --backend codex --model gpt-5.5
 clarp-admin agent transit --session lena-1a3f --backend claude --model opus --effort high
 ```
 
-`--backend` is one of `claude`, `codex`, `agy-acp`, `grok`, `opencode` whose row in
+`--backend` is one of `claude`, `codex`, `agy-acp`, `grok`, `opencode`, `muse` whose row in
 `GET /agent-model-options` says `available: true`; `--model` is an exact ID that
 row lists (`""` for the tool's default). The command waits until the move is
 done or failed and prints its last state. From contract 202 (`agent_backend_transit_queue`),
@@ -218,7 +218,9 @@ agent from its own turn. What is carried is the text
 of the user's and the agent's turns with the
 tools the agent used and what they gave back (feature
 `agent_backend_transit_tools`, contract 161; before it, text only): in the new tool's own form for
-Claude and Codex, as quoted `[Tool call: <name>]` blocks for Grok, Antigravity
+Claude, Codex and Muse Code (`muse`, on a Host with feature
+`agent_backend_transit_muse`, contract 229; an older Host answers `not_supported`
+for it), as quoted `[Tool call: <name>]` blocks for Grok, Antigravity
 and OpenCode. A call's input or result past 8 KB is cut with a line saying how
 much was. Attached files come as their absolute paths, never their content:
 open them with your file tool when you need them. Thinking is not carried. A

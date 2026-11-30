@@ -557,7 +557,7 @@ pub(super) fn backend_row_check(out: String) {
                 "agy": {"label": "Antigravity (legacy)", "sort_index": 3, "available": true,
                     "models": [{"id": "legacy-model", "label": "Legacy model"}]},
                 "agy-acp": {"label": "Antigravity ACP", "sort_index": 3, "available": false, "unavailable_reason": "signed_out", "models": []},
-                "muse": {"label": "Muse", "sort_index": 4, "available": false, "unavailable_reason": "not_supported", "models": []}}});
+                "deepseek": {"label": "DeepSeek", "sort_index": 4, "available": false, "unavailable_reason": "not_supported", "models": []}}});
             let rachel = json!({"session": "rachel", "set": {"backend": "agy", "model": "legacy-model"}});
             check(control("/__control/catalog", &catalog).is_ok() && control("/__control/agent", &rachel).is_ok(), "the Host takes a catalog with availability");
             window.global::<ProfileBridge>().invoke_open_for_pane(app_now().active_id());
@@ -649,7 +649,7 @@ pub(super) fn backend_row_check(out: String) {
             let asked = requests("GET", "/agent-model-options").last().map(|r| r["query"]["session"].clone());
             check(asked == Some(json!("rachel")), &format!("the picker asks the Host for this agent's options: {asked:?}"));
             let labels: Vec<String> = choices.iter().map(|c| c.label.to_string()).collect();
-            check(labels == ["Claude", "Codex", "Antigravity", "Muse"], &format!("in the Host's order: {labels:?}"));
+            check(labels == ["Claude", "Codex", "Antigravity", "DeepSeek"], &format!("in the Host's order: {labels:?}"));
             check(choices.iter().all(|c| !c.current) && choices[1].enabled, "an existing legacy agent does not make ACP current");
             check(choices[2].id == "agy-acp" && !choices[2].enabled && choices[2].detail == "Not signed in",
                 &format!("only ACP represents Antigravity in the picker, with its Host refusal: {:?}", choices[2].detail));

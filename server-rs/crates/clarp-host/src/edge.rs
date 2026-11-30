@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 228;
+pub const HOST_CONTRACT: u64 = 229;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -371,6 +371,10 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("agent_backend_transit_account_wait", 203),
     ("agent_backend_transit_checkpoint", 204),
     ("agent_backend_transit_recorded_checkpoint", 205),
+    // An agent can move to Muse Code (`muse`) with its conversation: the tool's row of
+    // `GET /agent-model-options` says `available` instead of `not_supported`, and the move
+    // writes a session of its own the agent's next turn resumes.
+    ("agent_backend_transit_muse", 229),
     // The `turn` object of a row that closes a turn that did not complete carries `reason`:
     // the Host's sentence of why it ended (issue 729).
     ("turn_end_reason", 162),
