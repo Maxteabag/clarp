@@ -152,7 +152,7 @@ impl Lane {
                     return Err(io::Error::other("Muse serve disconnected"));
                 }
             }
-            if self.stale_login && self.retirable() {
+            if (self.stale_login || self.take_failed) && self.retirable() {
                 return Ok(());
             }
         }
@@ -189,16 +189,25 @@ impl Lane {
     }
 
     /// Takes the session: Muse loads it, and holds its lock, for this lane from now on. Its
-    /// tools run without asking, as exec's `--yolo` runs them.
+    /// tools run without asking, as exec's `--yolo` runs them. A session Muse refuses —
+    /// one written by a move to Muse Code, which no exec turn has run on yet and which
+    /// `serve` cannot settle — ends this lane instead of holding the lock against the
+    /// exec turn that can run it (and whose own start lets a later lane take it).
     fn take(&mut self) -> io::Result<()> {
         if self.loaded {
             return Ok(());
         }
-        let resumed = self.rpc_within(
+        let resumed = match self.rpc_within(
             "session/resume",
             json!({"commandId": self.command()?, "sessionId": self.session, "excludeItems": true}),
             LOAD_LIMIT,
-        )?;
+        ) {
+            Ok(resumed) => resumed,
+            Err(error) => {
+                self.take_failed = true;
+                return Err(error);
+            }
+        };
         self.loaded = true;
         if let Some(model) = resumed["session"]["modelId"].as_str() {
             self.running_model = Some(model.to_owned());
