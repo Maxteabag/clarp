@@ -252,7 +252,7 @@ except OSError as error:
     [ -z "${CLARP_AGENT_BG:-}" ] || return 12
     [ -n "${CLARP_HOST_ADDR:-}${CLARP_SERVER_URL:-}" ] || return 12
     python3 -c '
-import http.client, json, os, socket, sys, time
+import http.client, json, os, socket, sys, threading, time
 from urllib.parse import urlparse
 
 child_pid, target_job, wait_sec = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
@@ -276,6 +276,12 @@ def child_alive():
         except OSError:
             return False
 
+def watch_child():
+    while True:
+        if not child_alive():
+            os._exit(0)
+        time.sleep(0.5)
+
 addr = os.environ.get("CLARP_HOST_ADDR", "").strip()
 base = f"http://{addr}" if addr else os.environ.get("CLARP_SERVER_URL", "").strip()
 if not base:
@@ -290,6 +296,7 @@ cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.H
 headers = {"Accept": "text/event-stream"}
 if token:
     headers["Authorization"] = f"Bearer {token}"
+threading.Thread(target=watch_child, daemon=True).start()
 deadline = time.monotonic() + wait_sec
 conn = None
 try:
@@ -299,18 +306,13 @@ try:
     if resp.status != 200:
         sys.exit(12)
     while True:
-        if not child_alive():
-            sys.exit(0)
         rem = deadline - time.monotonic()
         if rem <= 0:
             sys.exit(11)
         sock = getattr(getattr(resp.fp, "raw", None), "_sock", None) or conn.sock
         if sock is not None:
-            sock.settimeout(min(1.0, rem))
-        try:
-            raw = resp.readline()
-        except (TimeoutError, socket.timeout):
-            continue
+            sock.settimeout(rem)
+        raw = resp.readline()
         if not raw:
             sys.exit(12)
         if not raw.startswith(b"data:"):
@@ -329,6 +331,8 @@ try:
             and ev.get("status") in ("cancelled", "failed", "finished")
         ):
             sys.exit(10)
+except (TimeoutError, socket.timeout):
+    sys.exit(11)
 except OSError:
     sys.exit(12)
 finally:
