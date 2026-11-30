@@ -4785,7 +4785,7 @@ async fn cancel_background_job(
     };
     let owned = job_and_owner(&app, &job_id).await?;
     let is_agent = principal == Principal::Tools;
-    if is_agent {
+    let caller_label = if is_agent {
         let caller = crate::turn_identity::presented(&app, turn_of(&headers)).await?;
         let reader = match &caller {
             Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
@@ -4798,7 +4798,12 @@ async fn cancel_background_job(
         }
         let who = caller.as_ref().map_or("unattributed", |c| c.record.session.as_str());
         eprintln!("clarp-host: agent ({who}) cancelling background job {job_id}");
-    }
+        caller
+            .as_ref()
+            .map_or_else(|| "an agent".to_string(), |c| c.record.session.clone())
+    } else {
+        "the user".to_string()
+    };
     if let Some((member, current)) = &owned
         && current.provider_owned()
     {
@@ -4875,11 +4880,8 @@ async fn cancel_background_job(
             token => token,
         };
         let handle = job.handle();
-        let caller = agent
-            .as_ref()
-            .map_or("the user", |agent| agent.record.session.as_str());
         let text = format!(
-            "{caller} cancelled background job {}: {} (handle {handle}; pid={worker_pid} \
+            "{caller_label} cancelled background job {}: {} (handle {handle}; pid={worker_pid} \
              start_token={token}). Before stopping anything, run `clarp-agent-bg {} job-cancelled \
              {handle}`. Proceed only if it returns 0 and the target process still matches that \
              exact worker identity; otherwise this cleanup was superseded by a newer generation.",

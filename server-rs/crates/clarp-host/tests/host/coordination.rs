@@ -1395,6 +1395,19 @@ fn a_user_can_hide_coordination_globally_or_per_chat_without_rewriting_it() {
     );
     assert_eq!(
         host.get("/log?session=oak&coordination=auto")["coordination"],
+        json!({"visibility":"show","hidden":false,"source":"chat"})
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/agent-coordination",
+            Some(&json!({"session":"oak","visibility":"default"}))
+        )
+        .0,
+        200
+    );
+    assert_eq!(
+        host.get("/log?session=oak&coordination=auto")["coordination"],
         json!({"visibility":"hide","hidden":true,"source":"global"})
     );
     assert_eq!(
