@@ -45,4 +45,4 @@ supporting app. The Host offers it when its owner enables `eleven_realtime_enabl
 under `[oracle]` and the existing ElevenLabs key is present. The choice applies
 to the next call and uses the existing Oracle contact and routing.
 
-When the Host advertises `oracle_eleven_norwegian_transcription`, an app with an explicit Norwegian spoken-language selection can add `transcription_language=no` to that call’s `/oracle/v2` socket URL. Omit it for automatic language detection.
+When the Host advertises `oracle_eleven_norwegian_transcription` (or `oracle_eleven_realtime`), an app with an explicit spoken-language selection can add `transcription_language=<lang>` (any ISO 639-1 / BCP-47 language code, e.g. `no`, `en`, `es`, `de`) to that call’s `/oracle/v2` socket URL. Omit it for automatic language detection.

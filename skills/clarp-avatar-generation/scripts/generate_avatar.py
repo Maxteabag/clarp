@@ -113,7 +113,7 @@ def generate_avatar(name: str, tier: str = "codex", custom_prompt: str = "",
     dur = time.time() - t0
     print(f"[{name}] Generated in {dur:.1f}s. Processing image...")
 
-    out_dir = out_dir or pathlib.Path("/home/user/.cache/clarp/avatar-staging")
+    out_dir = out_dir or (pathlib.Path.home() / ".cache" / "clarp" / "avatar-staging")
     raw_dir = out_dir / "raw"
     dir_512 = out_dir / "512"
     dir_256 = out_dir / "256"
@@ -145,7 +145,8 @@ def generate_avatar(name: str, tier: str = "codex", custom_prompt: str = "",
     print(f"[{name}] Saved 256x256 -> {p256}")
 
     if copy_to_static:
-        static_dir = static_dir or pathlib.Path("/home/user/GIT/clarp/static/avatars")
+        default_static = pathlib.Path(os.environ.get("CLARP_REPO", pathlib.Path(__file__).resolve().parents[3])) / "static" / "avatars"
+        static_dir = static_dir or default_static
         static_dir.mkdir(parents=True, exist_ok=True)
         dest = static_dir / f"{slug}.png"
         shutil.copy2(p512, dest)
@@ -154,16 +155,18 @@ def generate_avatar(name: str, tier: str = "codex", custom_prompt: str = "",
     return True
 
 def main():
+    default_out = pathlib.Path.home() / ".cache" / "clarp" / "avatar-staging"
+    default_static = pathlib.Path(os.environ.get("CLARP_REPO", pathlib.Path(__file__).resolve().parents[3])) / "static" / "avatars"
     parser = argparse.ArgumentParser(description="Generate and downsample Clarp agent avatars.")
     parser.add_argument("--name", required=True, help="Character or contact name")
     parser.add_argument("--tier", default="codex", choices=["claude", "codex", "grok", "gemini", "deepseek", "janitor", "clarp"],
                         help="Character archetype tier")
     parser.add_argument("--prompt", default="", help="Custom prompt override")
     parser.add_argument("--model", default="gpt-image-2.5-sunburst", help="OpenAI image generation model")
-    parser.add_argument("--out-dir", type=pathlib.Path, default=pathlib.Path("/home/user/.cache/clarp/avatar-staging"),
+    parser.add_argument("--out-dir", type=pathlib.Path, default=default_out,
                         help="Output staging directory")
     parser.add_argument("--save-static", action="store_true", help="Copy 512px output to clarp/static/avatars/")
-    parser.add_argument("--static-dir", type=pathlib.Path, default=pathlib.Path("/home/user/GIT/clarp/static/avatars"),
+    parser.add_argument("--static-dir", type=pathlib.Path, default=default_static,
                         help="Clarp static avatars directory")
 
     args = parser.parse_args()

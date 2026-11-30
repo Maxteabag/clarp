@@ -26,7 +26,6 @@ pub(super) fn step(args: &[String]) -> Option<Step> {
         _ => (command, args),
     };
     let action = args.first().map(String::as_str);
-    let host_build = command == "tools/build" || command.ends_with("/tools/build");
     let has = |actions: &[&str]| args.iter().any(|arg| actions.contains(&arg.as_str()));
     Some(match (name(command), action) {
         ("cargo", Some("check")) => Step::Check("cargo check"),
@@ -44,18 +43,7 @@ pub(super) fn step(args: &[String]) -> Option<Step> {
         ("xcodebuild", _) if has(&["test", "test-without-building"]) => {
             Step::Check("xcodebuild test")
         }
-        ("make", Some("test-critical")) => Step::Check("make test-critical"),
-        ("make", Some("test-guards")) => Step::Check("make test-guards"),
-        ("final-pass", _) => Step::Check("final-pass"),
-        ("build", Some("check")) if host_build => Step::Check("tools/build check"),
-        ("build", Some("clippy")) if host_build => Step::Check("tools/build clippy"),
-        ("build", Some("test")) if host_build => Step::Check("tools/build test"),
-        (
-            "cargo" | "swift" | "xcodebuild" | "release_build.sh" | "install-host" | "install.sh"
-            | "ssh",
-            _,
-        ) => Step::Other,
-        ("build", _) if host_build => Step::Other,
+        ("cargo" | "swift" | "xcodebuild" | "ssh", _) => Step::Other,
         _ => return None,
     })
 }

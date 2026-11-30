@@ -266,7 +266,7 @@ disturbing it.
 ```bash
 curl -X POST "$API/agents" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Mike","session":"mike-b71f","cwd":"/home/user/GIT/REPO",
+  -d '{"name":"Mike","session":"mike-b71f","cwd":"/path/to/repo",
        "backend":"claude","model":"claude-opus-5","voice_id":"{...}",
        "avatar_base64":"..."}'
 ```

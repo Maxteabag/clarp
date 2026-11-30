@@ -38233,7 +38233,7 @@ fn a_live_call_uses_its_frozen_team_and_keeps_what_was_said() {
             .any(|note| {
                 note["content"]
                     .as_str()
-                    .is_some_and(|s| s.starts_with("Sandra's own agent's reply (operation sandra-"))
+                    .is_some_and(|s| s.starts_with("Guard's own agent's reply (operation ask-"))
             }),
         "the result identifies the configured contact"
     );

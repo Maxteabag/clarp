@@ -438,7 +438,7 @@ pub fn settings_voices(agents: &[Agent<'_>], current: &str) -> Vec<Value> {
 }
 
 /// Google's voice for every agent without a Google voice of its own.
-pub const GOOGLE_DEFAULT_VOICE: &str = "nb-NO-Chirp3-HD-Kore";
+pub const GOOGLE_DEFAULT_VOICE: &str = "en-US-Chirp3-HD-Kore";
 
 /// A provider of speech as the catalogue names it, and whether its first audio comes before
 /// the whole clip is made. `None`: the catalogue does not list it.
@@ -476,19 +476,33 @@ pub fn shipped_labels()
         .into_iter()
         .flatten()
         .filter_map(Value::as_str);
-    let google = google.map(|voice| {
+    let mut google_named = std::collections::BTreeMap::new();
+    for voice in google {
         let name = voice.rsplit_once('-').map_or(voice, |(_, name)| name);
-        (voice.to_string(), name.to_string())
-    });
-    named.insert("google".to_string(), google.collect());
+        google_named.insert(voice.to_string(), name.to_string());
+        if let Some((_, suffix)) = voice.rsplit_once("-Chirp3-HD-") {
+            google_named.insert(format!("en-US-Chirp3-HD-{suffix}"), name.to_string());
+        }
+    }
+    named.insert("google".to_string(), google_named);
     named
 }
 
 /// Whether an engine has a voice with this id for an agent to be given: for Google, whose
-/// voices are a closed list.
+/// voices are a closed list (accepting both `en-US` and listed locale prefixes for the
+/// shipped Chirp 3 HD voice names).
 pub fn google_has(voice: &str) -> bool {
     let voices = lists()["google"].as_array().into_iter().flatten();
-    voices.filter_map(Value::as_str).any(|known| known == voice)
+    if voices.clone().filter_map(Value::as_str).any(|known| known == voice) {
+        return true;
+    }
+    let Some(suffix) = voice.strip_prefix("en-US-Chirp3-HD-") else {
+        return false;
+    };
+    voices
+        .filter_map(Value::as_str)
+        .filter_map(|known| known.rsplit_once("-Chirp3-HD-").map(|(_, name)| name))
+        .any(|name| name == suffix)
 }
 
 #[cfg(test)]
@@ -510,6 +524,7 @@ mod tests {
             ),
             (6, 30, 36, 41, 29, 30)
         );
+        assert!(google_has(GOOGLE_DEFAULT_VOICE));
         assert!(google_has("nb-NO-Chirp3-HD-Kore") && !google_has("Kore"));
         assert_eq!(in_address("voice one/2"), "voice%20one%2F2");
     }

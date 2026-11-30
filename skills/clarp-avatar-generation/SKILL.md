@@ -88,7 +88,7 @@ Avatars must be rendered crisp across high-DPI displays, mobile screens, and sma
    - `512×512`: High-DPI retina inspection and archive (`DIR_512`). Saved with `Image.Resampling.LANCZOS` and `optimize=True`.
    - `256×256`: Clarp PWA and mobile client delivery (`DIR_256`).
 4. **Static Assets**:
-   - For built-in roster personas, copy 512px output to `/home/user/GIT/clarp/static/avatars/<slug>.png`.
+   - For built-in roster personas, copy 512px output to `<clarp-repo>/static/avatars/<slug>.png`.
 
 ---
 
@@ -115,7 +115,7 @@ python3 ~/config/skills/clarp-avatar-generation/scripts/generate_avatar.py \
 
 ## 5. Live Review Server
 
-Live avatar review runs on port 7685 via `clarp-avatar-review.service`. The HTML dashboard at `/home/user/.cache/clarp/avatar-staging/clarp_contacts_redesign_report.html` displays all cards grouped by tier with interactive regeneration buttons and hot cache-busting previews.
+Live avatar review runs on port 7685 via `clarp-avatar-review.service`. The HTML dashboard at `~/.cache/clarp/avatar-staging/clarp_contacts_redesign_report.html` displays all cards grouped by tier with interactive regeneration buttons and hot cache-busting previews.
 
 ---
 
