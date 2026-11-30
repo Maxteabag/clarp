@@ -21,9 +21,6 @@ import time
 import tomllib
 from pathlib import Path
 
-SHARE = Path(os.environ.get("CLARP_SHARE_DIR", Path.home() / ".local/share/clarp"))
-DB = Path(os.environ.get("CLAUDE_PWA_DB", SHARE / "state.sqlite"))
-CODE_ROOT = Path(os.environ.get("CLARP_CODE_ROOT", SHARE / "current"))
 GUARD = Path(__file__).resolve().with_name("read_only_guard.py")
 _rust_spec = importlib.util.spec_from_file_location("status_fork_rust_host", GUARD.with_name("rust_host.py"))
 rust_host = importlib.util.module_from_spec(_rust_spec)
@@ -36,132 +33,9 @@ DEFAULT_QUESTION = (
     "If unsure, say so.")
 
 
-def _literal(value):
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return str(int(value))
-    if isinstance(value, int):
-        return str(value)
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-def query(sql, *params):
-    """Rows as dicts, read through the sqlite3 CLI in -readonly mode.
-
-    The live database is only ever read through `sqlite3 -readonly` (the Host's
-    standing rule), so values are inlined as quoted SQL literals; `?` must not
-    appear in the SQL text except as a placeholder.
-    """
-    parts = sql.split("?")
-    if len(parts) - 1 != len(params):
-        raise ValueError(f"{len(parts) - 1} placeholders for {len(params)} values")
-    text = parts[0] + "".join(_literal(p) + rest for p, rest in zip(params, parts[1:]))
-    proc = subprocess.run(["sqlite3", "-readonly", "-json", str(DB), text],
-                          capture_output=True, text=True, timeout=30)
-    if proc.returncode != 0:
-        raise RuntimeError(f"sqlite3 -readonly failed ({proc.returncode}): "
-                           f"{proc.stderr.strip()[-300:]}")
-    return json.loads(proc.stdout) if proc.stdout.strip() else []
-
-
-def _clock(ms):
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ms / 1000)) if ms else "-"
-
-
-def live_facts(agent):
-    """Facts that go stale in the agent's own memory, read fresh from Clarp.
-
-    Appended after the question, so the cached conversation prefix is untouched.
-    """
-    aid, now = agent["agent_id"], int(time.time() * 1000)
-    since = now - 12 * 3600 * 1000
-    lines = [f"Now: {_clock(now)} {time.strftime('%Z')} (local time)."]
-    last = query("SELECT max(timestamp) AS t FROM messages WHERE agent_id=?", aid)
-    running = query("SELECT started_at FROM provider_turns WHERE agent_id=? AND exited_at IS NULL "
-                    "ORDER BY started_at DESC LIMIT 1", aid)
-    queued = query("SELECT count(*) AS n, min(enqueued_at) AS oldest FROM queued_turns "
-                   "WHERE agent_id=? AND status='queued'", aid)[0]
-    lines.append(
-        f"You: last message {(last and last[0]['t']) or '-'} (UTC); "
-        + (f"turn running since {_clock(running[0]['started_at'])}" if running
-           else "idle, no turn running")
-        + (f"; {queued['n']} queued message(s), oldest {_clock(queued['oldest'])}"
-           if queued["n"] else ""))
-    helpers = query("SELECT agent_id, session, helper_state, helper_completed_at, created_at "
-                    "FROM agents WHERE parent_agent_id=? AND deleted_at IS NULL", aid)
-    owners = {aid: "you", **{h["agent_id"]: h["session"] for h in helpers}}
-
-    def moment(h):
-        return h["helper_completed_at"] or h["created_at"] or 0
-
-    recent = [h for h in helpers if h["helper_state"] == "running" or moment(h) > since]
-    if recent:
-        lines.append("Your helper agents (running, or finished in the last 12 h):")
-        for h in sorted(recent, key=moment, reverse=True)[:15]:
-            when = (f"finished {_clock(h['helper_completed_at'])}" if h["helper_completed_at"]
-                    else f"created {_clock(h['created_at'])}")
-            lines.append(f"- {h['session']}: {h['helper_state'] or 'unknown'}, {when}")
-    marks = ",".join("?" * len(owners))
-    jobs = query(
-        f"""SELECT agent_id, title, status, started_at, terminal_at, terminal_reason, progress_text
-            FROM background_jobs WHERE agent_id IN ({marks})
-              AND (terminal_at IS NULL OR terminal_at > ?) AND updated_at > ?
-            ORDER BY coalesce(terminal_at, updated_at) DESC LIMIT 25""",
-        *owners, since, since)
-    if jobs:
-        lines.append("Background jobs of you and your helpers (last 12 h):")
-        for j in jobs:
-            when = (f"ended {_clock(j['terminal_at'])}" if j["terminal_at"]
-                    else f"started {_clock(j['started_at'])}")
-            extra = (f"; {j['terminal_reason']}" if j["terminal_reason"]
-                     else (f"; {j['progress_text'][:80]}" if j["progress_text"] else ""))
-            lines.append(f"- [{owners[j['agent_id']]}] {j['title'][:70]}: {j['status']}, {when}{extra}")
-    cards = query(
-        """SELECT d.question, d.status, d.resolved_choice, d.resolved_by, d.resolved_at, a.created_at
-           FROM artifact_decisions d JOIN artifacts a ON a.artifact_id=d.artifact_id
-           WHERE a.agent_id=? AND (d.status='pending' OR d.resolved_at > ?)
-           ORDER BY d.status='pending' DESC, coalesce(d.resolved_at, a.created_at) DESC
-           LIMIT 10""", aid, since)
-    if cards:
-        lines.append("Your cards for the user (pending, or resolved in the last 12 h):")
-        for c in cards:
-            state = (f"PENDING since {_clock(c['created_at'])}" if c["status"] == "pending"
-                     else f"{c['status']} ({c['resolved_choice']} by {c['resolved_by']}) "
-                          f"at {_clock(c['resolved_at'])}")
-            lines.append(f"- {c['question'][:90]}: {state}")
-    return "\n".join(lines)
-
-
 def with_facts(question, facts):
     return (f"{question}\n\nLIVE FACTS read from Clarp just now. They override what you "
             f"remember; where they differ, say so briefly:\n{facts}")
-
-
-def resolve(name):
-    rows = query("""SELECT agent_id, session, persona, backend, cwd, model, effort FROM agents
-                    WHERE lower(session)=lower(?) OR lower(persona)=lower(?)
-                       OR lower(session) LIKE lower(?) || '-%'""", name, name, name)
-    if not rows:
-        raise SystemExit(f"no Clarp agent matches {name!r}")
-    if len(rows) > 1:
-        exact = [r for r in rows if r["session"].lower() == name.lower()]
-        if len(exact) != 1:
-            # Prefer the most recently active match rather than guessing silently.
-            ids = [r["agent_id"] for r in rows]
-            latest = query(f"""SELECT agent_id FROM prompt_admissions
-                               WHERE agent_id IN ({",".join("?" * len(ids))})
-                               ORDER BY observed_at DESC LIMIT 1""", *ids)
-            exact = [r for r in rows if latest and r["agent_id"] == latest[0]["agent_id"]] or exact
-        if len(exact) != 1:
-            raise SystemExit(f"{name!r} is ambiguous: " + ", ".join(r["session"] for r in rows))
-        rows = exact
-    agent = rows[0]
-    head = query("""SELECT backend_session_id FROM conversation_heads WHERE agent_id=?
-                    ORDER BY revision DESC LIMIT 1""", agent["agent_id"])
-    if not head:
-        raise SystemExit(f"{agent['session']}: no native conversation recorded yet")
-    return {**agent, "native_id": head[0]["backend_session_id"]}
 
 
 # Turn-streaming flags that do not shape the model request; everything else in
@@ -170,16 +44,6 @@ def resolve(name):
 # and every fork reloads the whole context.
 _STREAM_FLAGS = {"--include-partial-messages", "--verbose"}
 _STREAM_OPTS = {"--input-format", "--output-format"}
-
-
-def _claude_backend():
-    # A release keeps lib/ at its root; a source checkout keeps it under server/.
-    for root in (CODE_ROOT, CODE_ROOT / "server"):
-        if (root / "lib" / "backend" / "claude.py").is_file():
-            sys.path.insert(0, str(root))
-            break
-    from lib.backend.claude import ClaudeBackend
-    return ClaudeBackend()
 
 
 def launch_dir(saved):
@@ -199,19 +63,6 @@ def launch_dir(saved):
     if not real.is_dir():
         raise Refused(f"the agent's working directory {saved} is not a directory")
     return path, real
-
-
-def clarp_fork_argv(agent, question):
-    """Clarp's own Claude argv for this agent as a read-only fork, and where to run it.
-
-    Raises Refused, before anything is launched, when the guard cannot be guaranteed.
-    """
-    saved, real = launch_dir(agent["cwd"])
-    cmd = _claude_backend().build_cmd(
-        agent["native_id"], model=agent["model"] or "", effort=agent["effort"] or "",
-        persona=agent["persona"] or "", session=agent["session"])
-    version = preflight(cmd[0], real, alias=saved)
-    return fork_argv(cmd, question, version), real
 
 
 # Verified with this skill: PreToolUse JSON deny, exit-2 blocking, --settings precedence.
@@ -411,8 +262,7 @@ def fork_status(agent, question):
                          "by other agents (feature bound_privacy). Its owner can let an agent "
                          "read it: clarp-admin agent provider --session <its session> "
                          "--reader <the agent>."}
-    rust = agent.get("source") == "rust"
-    if agent["backend"] not in ({"claude", "codex"} if rust else {"claude"}):
+    if agent["backend"] not in {"claude", "codex"}:
         return {**agent, "ok": False, "error": f"unsupported fork backend {agent['backend']}"}
     started = time.monotonic()
     env = {k: v for k, v in os.environ.items() if k not in (
@@ -422,12 +272,9 @@ def fork_status(agent, question):
         "CLARP_HOST_TOKEN", "CLARP_PUSH_CREDENTIAL", "CLARP_SOURCE_TOKEN", "CLARP_PEER_TOKEN")}
     codex = agent["backend"] == "codex"
     try:
-        if rust:
-            binary, turn_environment = rust_host.program_for(agent["backend"])
-            env.update(turn_environment)
-            argv, cwd = rust_fork_argv(agent, question, binary, env)
-        else:
-            argv, cwd = clarp_fork_argv(agent, question)
+        binary, turn_environment = rust_host.program_for(agent["backend"])
+        env.update(turn_environment)
+        argv, cwd = rust_fork_argv(agent, question, binary, env)
     except (Refused, rust_host.HostError, OSError, subprocess.SubprocessError) as exc:
         return {**agent, "ok": False, "seconds": 0.0, "error": f"refused, nothing launched: {exc}"}
     try:
@@ -509,14 +356,12 @@ def main(argv=None):
         for name in args.agents:
             agent = rust_host.resolve(name, roster)
             if agent is None:
-                if host is not None and not rust_host.running("clarp.service"):
-                    raise rust_host.HostError(f"no local Rust Host agent matches {name!r}")
-                agent = resolve(name)
+                raise rust_host.HostError(f"no local Rust Host agent matches {name!r}")
             if agent.get("words_withheld"):
                 # Its facts are its words too: the Host refuses them to this turn.
                 agent["facts"] = ""
             elif args.show_facts or not args.no_facts:
-                agent["facts"] = rust_host.live_facts(host, roster, agent) if agent.get("source") == "rust" else live_facts(agent)
+                agent["facts"] = rust_host.live_facts(host, roster, agent)
             else:
                 agent["facts"] = ""
             agents.append(agent)

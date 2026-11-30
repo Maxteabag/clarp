@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -12,18 +13,39 @@ from urllib.parse import quote
 
 
 def api_config() -> tuple[str, dict[str, str]]:
-    config_path = Path.home() / ".config/clarp/config.toml"
-    server = tomllib.loads(config_path.read_text())["server"]
-    host = server.get("bind_addr", "127.0.0.1")
-    if host in {"0.0.0.0", "::"}:
-        host = "127.0.0.1"
-    return (
-        f"http://{host}:{server['port']}",
-        {
-            "Authorization": f"Bearer {server['auth_token']}",
-            "Content-Type": "application/json",
-        },
+    xdg_config = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    explicit = os.environ.get("CLARP_HOST_CONFIG") or os.environ.get("CLAUDE_PWA_CONFIG")
+    config_path = Path(explicit) if explicit else (xdg_config / "clarp-host" / "config.toml")
+    server: dict = {}
+    if config_path.is_file():
+        server = tomllib.loads(config_path.read_text()).get("server", {})
+    host_addr = os.environ.get("CLARP_HOST_ADDR", "").strip()
+    if host_addr:
+        base = host_addr if "://" in host_addr else f"http://{host_addr}"
+    else:
+        host = str(server.get("bind_addr", "127.0.0.1")).strip() or "127.0.0.1"
+        if host in {"0.0.0.0", "::"}:
+            host = "127.0.0.1"
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        port = int(server.get("port", 7690))
+        base = f"http://{host}:{port}"
+    token = (
+        os.environ.get("CLARP_TOOL_TOKEN", "").strip()
+        or os.environ.get("CLARP_HOST_TOKEN", "").strip()
     )
+    if not token:
+        try:
+            tools_srv = tomllib.loads((config_path.parent / "tools.toml").read_text()).get("server", {})
+            if tools_srv.get("tool_token"):
+                token = str(tools_srv["tool_token"])
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
+    token = token or str(server.get("auth_token", ""))
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return base, headers
 
 
 def call(base: str, headers: dict[str, str], method: str, path: str, data=None):
