@@ -2097,11 +2097,19 @@ fn setup(
     record: &AgentRecord,
 ) -> Result<Setup, String> {
     let backend = backend_of(record)?;
+    let dir = works.config.data_dir.join("agents").join(&record.agent_id);
+    // An OpenCode or DeepSeek agent's turns, its kept server and its terminal use an OpenCode
+    // database of the agent's own, never one shared by every agent's server.
+    let opencode_store = (crate::lane::Tool::of(&record.backend)
+        == Some(crate::lane::Tool::OpenCode))
+    .then(|| clarp_backend::opencode_store::env(&dir))
+    .into_iter()
+    .flatten();
     let profile = Profile {
         agent_id: record.agent_id.clone(),
         session: record.session.clone(),
         conversation_id: record.conversation_id.clone(),
-        dir: works.config.data_dir.join("agents").join(&record.agent_id),
+        dir,
         run_dir: works.config.run_dir.clone(),
         cwd: PathBuf::from(&record.cwd),
         model: non_empty(&record.model),
@@ -2124,6 +2132,7 @@ fn setup(
                 "CLARP_SESSION".into(),
                 record.session.clone(),
             )))
+            .chain(opencode_store)
             .collect(),
         stop_grace_ms: STOP_GRACE_MS,
         keep_spools: works.config.keep_spools,

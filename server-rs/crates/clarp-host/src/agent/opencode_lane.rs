@@ -9,7 +9,7 @@
 //! server's start, which costs the same, and runs on it. Once; with no place for a lane, or a
 //! start that fails, it runs on its own server as before.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clarp_actor::ShimOrder;
 
@@ -36,7 +36,41 @@ fn xdg(env: &[(String, String)], name: &str, default: &str) -> PathBuf {
         .unwrap_or_else(|| crate::config::home().join(default))
 }
 
+/// Makes an OpenCode or DeepSeek agent's own OpenCode database, before anything of OpenCode
+/// starts for it (a turn, its lane, a fork, a terminal), from the shared one the agent's servers
+/// used before, with the agent's session `session` in it (`clarp_backend::opencode_store`). Once
+/// it is there, this is a look at one file.
+pub(super) fn store(record: &crate::fleet::AgentRecord, dir: &Path, session: Option<String>) {
+    if Tool::of(&record.backend) != Some(Tool::OpenCode)
+        || clarp_backend::opencode_store::database(dir).exists()
+    {
+        return;
+    }
+    let shared = clarp_backend::history::opencode::database(&crate::config::home());
+    match clarp_backend::opencode_store::seed(&shared, dir, &session.unwrap_or_default()) {
+        Ok(clarp_backend::opencode_store::Seeded::Made { sessions }) => eprintln!(
+            "clarp-host: {}: an OpenCode database of its own, with {sessions} session(s) of the shared one",
+            record.session
+        ),
+        Ok(_) => {}
+        Err(why) => eprintln!(
+            "clarp-host: {}: its OpenCode database was not made from the shared one: {why}",
+            record.session
+        ),
+    }
+}
+
 impl Worker {
+    /// Makes the agent's own OpenCode database before a turn, its lane or a fork starts
+    /// ([`store`]).
+    pub(super) fn opencode_store(&self) {
+        let session = self
+            .actor
+            .as_ref()
+            .and_then(|actor| actor.status().backend_session);
+        store(&self.setup.record, &self.setup.profile.dir, session);
+    }
+
     /// Whether this agent's chat turns may run on its OpenCode lane.
     pub(super) fn opencode_lane(&self) -> bool {
         Tool::of(&self.setup.record.backend) == Some(Tool::OpenCode)

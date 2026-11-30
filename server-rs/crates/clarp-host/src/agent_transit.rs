@@ -196,7 +196,14 @@ pub(crate) fn carry(
     let written = match transit::writer(&change.backend) {
         Some(writer) if !kept.is_empty() => {
             let place = Place {
-                tool_home: transit::tool_home(&change.backend, &crate::config::home()),
+                // An OpenCode agent's session goes into its own OpenCode database.
+                tool_home: if crate::lane::Tool::of(&change.backend)
+                    == Some(crate::lane::Tool::OpenCode)
+                {
+                    clarp_backend::opencode_store::home(&actor.profile().dir)
+                } else {
+                    transit::tool_home(&change.backend, &crate::config::home())
+                },
                 cwd: record.cwd.clone(),
                 now_ms,
                 tool_version: change.tool_version.clone(),

@@ -5048,6 +5048,12 @@ impl Worker {
                     let _ = answer.send(Err(unavailable(&why)));
                     return Ok(());
                 }
+                // Its OpenCode in a terminal finds the agent's own database, as its turns do.
+                opencode_lane::store(
+                    &self.setup.record,
+                    &self.setup.profile.dir,
+                    actor.status().backend_session,
+                );
                 let profile = actor.profile();
                 // A turn of the agent is told the agent's name and where its tools find
                 // their Host: so is its tool in a terminal.
@@ -5457,6 +5463,9 @@ impl Worker {
 
     /// Carries out an action that neither a terminal nor the account pool holds back.
     fn carry_out_now(&mut self, action: Action) {
+        if matches!(action, Action::Launch(_) | Action::Fork(_)) {
+            self.opencode_store();
+        }
         // A turn the owner sent, by himself or through the Oracle, makes this agent's lanes his
         // for a while: they keep their place ahead of the agents' own (the owner's rule of
         // 25 Nov 2026). The while counts again from the turn's end.
