@@ -132,6 +132,12 @@ pub(crate) const MIB: u64 = 1024 * 1024;
 /// The idle time is shared by every tool's lanes. It keeps the name it had when Codex had the
 /// only lane, so an installed config (and `install-host`, which carries it) behaves as before.
 pub(crate) const IDLE_MINUTES: &str = "codex_lane_idle_minutes";
+/// Default idle eviction timeout for Codex app-server lanes when `codex_lane_idle_minutes` is
+/// not explicitly set in `config.toml`: Codex app-servers hold ~250-350 MiB each, so evicting
+/// idle ones after 3 minutes avoids piling up multi-GB swap pressure.
+pub(crate) const CODEX_IDLE_DEFAULT_MINUTES: u64 = 3;
+/// Maximum number of idle Codex lanes kept warm at once in `auto` mode.
+pub(crate) const CODEX_IDLE_MAX: usize = 4;
 /// The cap: the memory all lanes of this Host may hold together, in MiB (the lead's decision of
 /// 24 Nov 2026, issue 761).
 pub(crate) const MEMORY_MB: &str = "lane_memory_mb";
@@ -143,16 +149,15 @@ const MEMORY_MB_DEFAULT: u64 = 2_200;
 /// 25 Nov 2026). Idle Codex lanes measure 83-142 MiB of PSS, so the budget alone would keep
 /// 15-20 of them; the count keeps the eight the owner agreed to.
 pub(crate) const MOST: &str = "codex_lane_most";
-/// How the limits are set: `"auto"` (the default) from the memory the machine has free, or
-/// `"fixed"` by [`MOST`] and [`MEMORY_MB`] as before (the owner's decision of 25 Nov 2026,
-/// issue 792).
+/// How the limits are set: `"auto"` (the default) from the memory the machine has free, bounded
+/// by `ceiling` and any explicitly configured `codex_lane_most` / `lane_memory_mb`, or `"fixed"`
+/// by [`MOST`] and [`MEMORY_MB`] as before.
 pub(crate) const LIMITS: &str = "lane_limits";
 /// In auto: the share of the machine's memory, in percent, kept free of new lanes.
 pub(crate) const RESERVE_PERCENT: &str = "lane_reserve_percent";
 const RESERVE_PERCENT_DEFAULT: u64 = 20;
-/// Once the most lanes in auto, whatever was free. Auto has no count of lanes since the owner's
-/// word of 25 Nov 2026 (many live agents are fine; what counts is the memory, and turns that
-/// start cold): the key is still read and told, and bounds nothing.
+/// Hard maximum count of live lanes in auto mode (bounded further by `codex_lane_most` when
+/// explicitly configured in `config.toml`).
 pub(crate) const CEILING: &str = "lane_ceiling";
 const CEILING_DEFAULT: usize = 24;
 
@@ -248,6 +253,8 @@ pub(crate) struct Room {
     pub budget: u64,
     /// In auto: what the machine must keep free. A lane that leaves gives back what it weighed.
     pub free: Option<Free>,
+    /// Maximum number of idle Codex lanes kept warm at once (in auto mode).
+    pub max_idle_codex: Option<usize>,
 }
 
 impl Room {
@@ -284,14 +291,20 @@ pub(crate) struct Settings {
     /// Each tool's switch, in the order of [`Tool::ALL`].
     chat: [bool; Tool::ALL.len()],
     pub idle_ms: u64,
+    /// Whether `codex_lane_idle_minutes` was explicitly configured in `config.toml`.
+    pub idle_configured: bool,
     /// Live lanes this Host keeps, the one about to start included.
     pub most: usize,
+    /// Whether `codex_lane_most` was explicitly configured in `config.toml`.
+    pub most_configured: bool,
     /// Bytes all lanes of this Host may hold together.
     pub budget: u64,
+    /// Whether `lane_memory_mb` was explicitly configured in `config.toml`.
+    pub budget_configured: bool,
     pub mode: Mode,
     /// In auto: percent of the machine's memory kept free of new lanes.
     pub reserve_percent: u64,
-    /// Read and told; it bounds nothing ([`CEILING`]).
+    /// Hard upper bound on live lanes in auto mode ([`CEILING`]).
     pub ceiling: usize,
 }
 
@@ -301,27 +314,33 @@ impl Settings {
     }
 
     pub(crate) fn of(file: Option<&toml::Table>) -> Self {
-        let number = |key: &str, default: i64| {
+        let positive = |key: &str| {
             file.and_then(|file| file.get(key))
                 .and_then(toml::Value::as_integer)
                 .filter(|n| *n > 0)
-                .unwrap_or(default)
         };
+        let number = |key: &str, default: i64| positive(key).unwrap_or(default);
+        let idle_opt = positive(IDLE_MINUTES);
+        let most_opt = positive(MOST);
+        let budget_opt = positive(MEMORY_MB);
         Self {
             chat: Tool::ALL.map(|tool| {
                 file.and_then(|file| file.get(tool.switch()))
                     .and_then(toml::Value::as_bool)
                     .unwrap_or(false)
             }),
-            idle_ms: u64::try_from(number(IDLE_MINUTES, 15))
+            idle_ms: u64::try_from(idle_opt.unwrap_or(15))
                 .unwrap_or(15)
                 .saturating_mul(60_000),
-            most: usize::try_from(number(MOST, 8)).unwrap_or(8),
-            budget: u64::try_from(number(MEMORY_MB, 0))
-                .ok()
+            idle_configured: idle_opt.is_some(),
+            most: usize::try_from(most_opt.unwrap_or(8)).unwrap_or(8),
+            most_configured: most_opt.is_some(),
+            budget: budget_opt
+                .and_then(|mb| u64::try_from(mb).ok())
                 .filter(|mb| *mb > 0)
                 .unwrap_or(MEMORY_MB_DEFAULT)
                 .saturating_mul(MIB),
+            budget_configured: budget_opt.is_some(),
             mode: file
                 .and_then(|file| file.get(LIMITS))
                 .and_then(toml::Value::as_str)
@@ -341,28 +360,55 @@ impl Settings {
         }
     }
 
+    /// Idle eviction timeout for `tool`: uses the explicitly configured `codex_lane_idle_minutes`
+    /// when present, otherwise 3 minutes for Codex (heavy app-server) and 15 minutes for others.
+    pub(crate) fn idle_ms_for(&self, tool: Tool) -> u64 {
+        if self.idle_configured {
+            self.idle_ms
+        } else if tool == Tool::Codex {
+            CODEX_IDLE_DEFAULT_MINUTES.saturating_mul(60_000)
+        } else {
+            self.idle_ms
+        }
+    }
+
     /// The limits a new lane is started within, the machine's memory read now.
     pub(crate) fn room(&self) -> Room {
         self.room_with(Memory::read())
     }
 
-    /// The limits with the machine's memory as `memory` says. In auto, a machine whose memory
-    /// cannot be read keeps the fixed limits.
+    /// The limits with the machine's memory as `memory` says. In auto, `ceiling` always bounds
+    /// live lane count, explicitly configured `codex_lane_most` and `lane_memory_mb` are enforced
+    /// as hard caps alongside the free-memory reserve, and idle Codex lanes are capped. A machine
+    /// whose memory cannot be read keeps the fixed limits.
     pub(crate) fn room_with(&self, memory: Option<Memory>) -> Room {
         match (self.mode, memory) {
-            // No count: as many lanes as the memory keeps above the reserve.
-            (Mode::Auto, Some(memory)) => Room {
-                most: usize::MAX,
-                budget: u64::MAX,
-                free: Some(Free {
-                    available: memory.available,
-                    reserve: self.reserve_of(memory),
-                }),
-            },
+            (Mode::Auto, Some(memory)) => {
+                let most = if self.most_configured {
+                    self.ceiling.min(self.most)
+                } else {
+                    self.ceiling
+                };
+                let budget = if self.budget_configured {
+                    self.budget
+                } else {
+                    u64::MAX
+                };
+                Room {
+                    most,
+                    budget,
+                    free: Some(Free {
+                        available: memory.available,
+                        reserve: self.reserve_of(memory),
+                    }),
+                    max_idle_codex: Some(CODEX_IDLE_MAX.min(most)),
+                }
+            }
             _ => Room {
                 most: self.most,
                 budget: self.budget,
                 free: None,
+                max_idle_codex: None,
             },
         }
     }
@@ -1236,16 +1282,42 @@ fn make_room(run: &Path, own: &Endpoint, room: Room, needed: bool) -> bool {
     if !fits(would_live, would_hold) && !needed {
         return false;
     }
-    for (_, _, memory, lane) in idle {
+    let mut retired = vec![false; idle.len()];
+    for (idx, (_, _, memory, lane)) in idle.iter().enumerate() {
         if fits(live, held) {
             break;
         }
         if lane.ask::<Status>(&Lifecycle::Retire).is_ok() {
+            retired[idx] = true;
             live -= 1;
-            held = held.saturating_sub(memory);
+            held = held.saturating_sub(*memory);
         }
     }
-    fits(live, held)
+    let ok = fits(live, held);
+    // In auto mode, also trim excess idle Codex lanes beyond `max_idle_codex` (longest idle
+    // first, helper lanes before owner lanes) so idle app-servers don't accumulate in RAM/swap.
+    if (ok || needed)
+        && let Some(cap) = room.max_idle_codex
+    {
+        let remaining_codex: Vec<&Endpoint> = idle
+            .iter()
+            .enumerate()
+            .filter(|(idx, (_, _, _, lane))| !retired[*idx] && lane.tool == Tool::Codex)
+            .map(|(_, (_, _, _, lane))| lane)
+            .collect();
+        if remaining_codex.len() > cap {
+            let mut surplus = remaining_codex.len() - cap;
+            for lane in remaining_codex {
+                if surplus == 0 {
+                    break;
+                }
+                if lane.ask::<Status>(&Lifecycle::Retire).is_ok() {
+                    surplus -= 1;
+                }
+            }
+        }
+    }
+    ok
 }
 
 /// An idle lane that may be asked to leave: whether it is the owner's, how long it has been
@@ -1296,25 +1368,50 @@ fn idle_in_order(run: &Path, skip: &Path, for_owner: bool) -> (usize, u64, u64, 
     (live, held, growing, idle)
 }
 
-/// In auto, with less free than the reserve: idle lanes leave, in the order room is made (the
-/// agents' own, then the owner's, each longest idle first), until what they weighed brings the
-/// machine back above it. A lane that runs work never leaves. How many left. Blocking.
+/// In auto, sheds idle lanes whenever free memory is below the reserve, total live lanes or
+/// bytes exceed the configured limits, or idle Codex lanes exceed [`CODEX_IDLE_MAX`]. Idle lanes
+/// leave in eviction order (the agents' own, then the owner's, each longest idle first). A lane
+/// that runs work never leaves. Returns how many left. Blocking.
 pub(crate) fn shed(run: &Path, settings: &Settings, memory: Option<Memory>) -> usize {
     let Some(memory) = memory.filter(|_| settings.mode == Mode::Auto) else {
         return 0;
     };
+    let room = settings.room_with(Some(memory));
     let reserve = settings.reserve_of(memory);
-    if memory.available >= reserve {
+    let (mut live, mut held, _, idle) = idle_in_order(run, Path::new(""), true);
+    let mut idle_codex = idle
+        .iter()
+        .filter(|(_, _, _, lane)| lane.tool == Tool::Codex)
+        .count();
+    let max_idle_codex = room.max_idle_codex.unwrap_or(usize::MAX);
+    let needs_shed = |live: usize, held: u64, freed: u64, idle_codex: usize| {
+        memory.available.saturating_add(freed) < reserve
+            || live > room.most
+            || held > room.budget
+            || idle_codex > max_idle_codex
+    };
+    if !needs_shed(live, held, 0, idle_codex) {
         return 0;
     }
-    let (_, _, _, idle) = idle_in_order(run, Path::new(""), true);
     let (mut freed, mut left) = (0u64, 0usize);
     for (_, _, weighed, lane) in idle {
-        if memory.available.saturating_add(freed) >= reserve {
+        if !needs_shed(live, held, freed, idle_codex) {
             break;
+        }
+        // If only the idle Codex cap is exceeded, only retire Codex lanes.
+        let only_codex_cap = memory.available.saturating_add(freed) >= reserve
+            && live <= room.most
+            && held <= room.budget;
+        if only_codex_cap && lane.tool != Tool::Codex {
+            continue;
         }
         if lane.ask::<Status>(&Lifecycle::Retire).is_ok() {
             freed = freed.saturating_add(weighed);
+            live = live.saturating_sub(1);
+            held = held.saturating_sub(weighed);
+            if lane.tool == Tool::Codex {
+                idle_codex = idle_codex.saturating_sub(1);
+            }
             left += 1;
         }
     }
