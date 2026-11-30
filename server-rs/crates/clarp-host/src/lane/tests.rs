@@ -27,6 +27,7 @@ const ROOMY: Room = Room {
     most: usize::MAX,
     budget: u64::MAX,
     free: None,
+    max_idle_codex: None,
 };
 
 /// Only the count limits.
@@ -35,6 +36,7 @@ fn counted(most: usize) -> Room {
         most,
         budget: u64::MAX,
         free: None,
+        max_idle_codex: None,
     }
 }
 
@@ -44,6 +46,7 @@ fn in_bytes(budget: u64) -> Room {
         most: usize::MAX,
         budget,
         free: None,
+        max_idle_codex: None,
     }
 }
 
@@ -52,14 +55,20 @@ fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_
     let default = Settings {
         chat: [false, false, false, false],
         idle_ms: 15 * 60_000,
+        idle_configured: false,
         most: 8,
+        most_configured: false,
         budget: 2_200 * MIB,
+        budget_configured: false,
         mode: Mode::Auto,
         reserve_percent: 20,
         ceiling: 24,
     };
     assert_eq!(Settings::of(None), default);
     assert_eq!(of(""), default);
+    // Unconfigured Codex lanes evict after 3 minutes; other tools keep 15 minutes.
+    assert_eq!(default.idle_ms_for(Tool::Codex), 3 * 60_000);
+    assert_eq!(default.idle_ms_for(Tool::Claude), 15 * 60_000);
     assert!(!default.chat(Tool::Codex));
     assert!(!default.chat(Tool::Claude));
     assert!(!default.chat(Tool::Muse));
@@ -72,11 +81,15 @@ fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_
         Settings {
             chat: [true, false, false, false],
             idle_ms: 120_000,
+            idle_configured: true,
             most: 3,
+            most_configured: true,
             budget: 3_000 * MIB,
+            budget_configured: true,
             ..default
         }
     );
+    assert_eq!(set.idle_ms_for(Tool::Codex), 120_000);
     assert!(set.chat(Tool::Codex));
     // Each tool has its own switch.
     let muse = of("muse_chat_lane = true\n");
@@ -91,6 +104,7 @@ fn the_lane_settings_are_off_fifteen_minutes_eight_lanes_and_2200_mb_unless_the_
             most: 3,
             budget: 3_000 * MIB,
             free: None,
+            max_idle_codex: None,
         }
     );
     // Each tool's switch is its own.
@@ -480,6 +494,7 @@ fn a_lane_starts_only_within_both_limits_and_the_tighter_one_decides() {
             most: 8,
             budget: 600 * MIB,
             free: None,
+            max_idle_codex: None,
         },
         false,
     );
@@ -1054,23 +1069,39 @@ fn the_limits_are_auto_from_the_free_memory_unless_the_owner_fixes_them() {
     assert_eq!(memory.total, 16_303_836 * 1024);
     assert_eq!(memory.available, 9_011_696 * 1024);
     assert_eq!(Memory::of("MemTotal: 1 kB\n"), None);
-    // Auto: no count and no budget; a fifth of the machine stays free.
+    // Auto: ceiling always bounds count; a fifth of the machine stays free; idle Codex capped.
     assert_eq!(
         default.room_with(Some(machine(4_000))),
         Room {
-            most: usize::MAX,
+            most: 24,
             budget: u64::MAX,
             free: Some(Free {
                 available: 4_000 * MIB,
                 reserve: 10_240 * MIB / 100 * 20,
             }),
+            max_idle_codex: Some(super::CODEX_IDLE_MAX),
         }
     );
     let tuned = of("lane_reserve_percent = 30\nlane_ceiling = 10\n");
-    // The ceiling is read, and bounds nothing in auto.
+    // The ceiling is read and enforced in auto.
     assert_eq!(tuned.ceiling, 10);
-    assert_eq!(tuned.room_with(Some(machine(4_000))).most, usize::MAX);
+    assert_eq!(tuned.room_with(Some(machine(4_000))).most, 10);
     assert_eq!(tuned.reserve_of(machine(4_000)), 10_240 * MIB / 100 * 30);
+    // Explicitly configured codex_lane_most and lane_memory_mb are enforced in auto too.
+    let auto_capped = of("codex_lane_most = 12\nlane_memory_mb = 3000\n");
+    assert_eq!(auto_capped.mode, Mode::Auto);
+    assert_eq!(
+        auto_capped.room_with(Some(machine(8_000))),
+        Room {
+            most: 12,
+            budget: 3_000 * MIB,
+            free: Some(Free {
+                available: 8_000 * MIB,
+                reserve: 10_240 * MIB / 100 * 20,
+            }),
+            max_idle_codex: Some(super::CODEX_IDLE_MAX),
+        }
+    );
     // Fixed: the count and the budget as before, whatever is free.
     let fixed = of("lane_limits = \"fixed\"\ncodex_lane_most = 12\nlane_memory_mb = 3000\n");
     assert_eq!(fixed.mode, Mode::Fixed);
@@ -1080,6 +1111,7 @@ fn the_limits_are_auto_from_the_free_memory_unless_the_owner_fixes_them() {
             most: 12,
             budget: 3_000 * MIB,
             free: None,
+            max_idle_codex: None,
         }
     );
     // A word the Host does not know is no setting.
@@ -1099,13 +1131,24 @@ fn in_auto_idle_lanes_leave_until_what_is_free_after_the_new_one_stays_above_the
     assert!(retired(&busy).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
 
-    // With plenty free, no count binds: a ceiling of three set by hand sends no idle lane away.
+    // With plenty free, a ceiling of three sends the two longest-idle lanes away so 2 busy + 1 new fit.
     let run = run_dir("auto-ceiling");
     let (idle, busy) = idle_and_busy(&run, 2);
     let own = Endpoint::of(Tool::Codex, &run, "new");
     let room = of("lane_ceiling = 3\n").room_with(Some(machine(9_000)));
     assert!(make_room(&run, &own, room, false));
-    assert!(retired(&idle).is_empty());
+    assert_eq!(retired(&idle), [0, 1]);
+    assert!(retired(&busy).is_empty());
+    std::fs::remove_dir_all(&run).unwrap();
+
+    // Excess idle Codex lanes beyond CODEX_IDLE_MAX (4) are trimmed longest-idle-first even when
+    // free memory is plentiful.
+    let run = run_dir("auto-idle-codex-cap");
+    let (idle, busy) = idle_and_busy(&run, 6);
+    let own = Endpoint::of(Tool::Codex, &run, "new");
+    let room = Settings::of(None).room_with(Some(machine(9_000)));
+    assert!(make_room(&run, &own, room, false));
+    assert_eq!(retired(&idle), [0, 1]);
     assert!(retired(&busy).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
 
@@ -1130,9 +1173,9 @@ fn in_auto_idle_lanes_leave_until_what_is_free_after_the_new_one_stays_above_the
 }
 
 #[test]
-fn auto_starts_a_25th_lane_when_memory_allows() {
-    // Twenty-four lanes run work, each weighed small, and the machine has plenty free. The
-    // ceiling of 24 once refused a 25th; auto now counts the memory alone.
+fn auto_enforces_ceiling_most_and_memory_budget_hard() {
+    // Twenty-four busy lanes hit the default ceiling of 24: a 25th chat lane is refused even
+    // when free memory is plentiful.
     let run = run_dir("auto-25th");
     let busy: Vec<FakeLane> = (0..24u64)
         .map(|at| {
@@ -1146,22 +1189,31 @@ fn auto_starts_a_25th_lane_when_memory_allows() {
     let place = own
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(place, Place::Full);
     assert!(retired(&busy).is_empty());
-    // A ceiling in the owner's file (the live Hosts carry `lane_ceiling = 64`) bounds nothing in
-    // auto: under a ceiling of 3, or of 24, the 25th starts too.
-    for ceiling in [3, 24] {
-        let set = of(&format!("lane_ceiling = {ceiling}\n"));
-        assert_eq!(set.mode, Mode::Auto);
-        assert_eq!(set.ceiling, ceiling);
-        let room = set.room_with(Some(machine(6_000)));
-        assert!(make_room(&run, &own, room, false), "ceiling {ceiling}");
-        assert!(retired(&busy).is_empty(), "ceiling {ceiling}");
-    }
-    // Short of memory, the same 25th does not start: the reserve still binds.
-    let short = Settings::of(None).room_with(Some(machine(2_100)));
-    assert!(!make_room(&run, &own, short, false));
+    // Configured codex_lane_most and lane_memory_mb bind in auto mode too.
+    let capped = of("codex_lane_most = 12\nlane_memory_mb = 3000\n").room_with(Some(machine(6_000)));
+    assert_eq!(capped.most, 12);
+    assert_eq!(capped.budget, 3_000 * MIB);
+    assert!(!make_room(&run, &own, capped, false));
     std::fs::remove_dir_all(&run).unwrap();
+
+    // Configured lane_memory_mb rejects a start once busy lanes consume the budget, even when
+    // machine RAM is abundant.
+    let run_mem = run_dir("auto-mem-cap");
+    let heavy: Vec<FakeLane> = (0..6u64)
+        .map(|at| {
+            let mut said = status("t", "d", 0, true);
+            said["memory_bytes"] = json!(500 * MIB);
+            aged(FakeLane::start(&run_mem, &format!("h{at}"), said))
+        })
+        .collect();
+    let own_mem = Endpoint::of(Tool::Codex, &run_mem, "new");
+    let room_mem =
+        of("codex_lane_most = 12\nlane_memory_mb = 3000\n").room_with(Some(machine(9_000)));
+    assert!(!make_room(&run_mem, &own_mem, room_mem, false));
+    assert!(retired(&heavy).is_empty());
+    std::fs::remove_dir_all(&run_mem).unwrap();
 }
 
 #[test]
