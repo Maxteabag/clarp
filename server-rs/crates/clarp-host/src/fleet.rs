@@ -2318,8 +2318,15 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         }
         match setup(&works, &delegation_desk, &versions, &record) {
             Ok(setup) => {
-                let (agent, thread) = agent::prepare(setup);
-                unopened.push(thread);
+                // Archived agents stay dormant with no OS thread or open log.db until read or
+                // restored on demand.
+                let agent = if record.archived_at_ms.is_some() {
+                    agent::dormant(setup)
+                } else {
+                    let (agent, thread) = agent::prepare(setup);
+                    unopened.push(thread);
+                    agent
+                };
                 members.push(Arc::new(Member { record, agent }));
             }
             // The agent stays in the store, and its names its own; a Host that has its
@@ -4890,7 +4897,11 @@ impl Fleet {
         self.gone.remove(&record.agent_id);
         let member = Arc::new(Member {
             record: record.clone(),
-            agent: agent::spawn(setup),
+            agent: if record.archived_at_ms.is_some() {
+                agent::dormant(setup)
+            } else {
+                agent::spawn(setup)
+            },
         });
         self.members.push(member.clone());
         self.publish();

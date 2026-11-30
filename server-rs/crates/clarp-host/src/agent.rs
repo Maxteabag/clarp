@@ -824,10 +824,27 @@ pub struct TerminalFacts {
     pub run_dir: std::path::PathBuf,
 }
 
-/// The way to an agent's thread.
+/// How long a lazily woken archived agent's thread stays warm after its last request before
+/// retiring back to dormant storage.
+const ARCHIVED_IDLE_RETIRE: Duration = Duration::from_secs(30);
+
+/// Where an agent's mailbox lives: either on a running worker thread, or parked in dormant state
+/// (for archived agents) until a read, write, or restore wakes a worker thread on demand.
+enum ChannelState {
+    Running(mpsc::Sender<Ask>),
+    Dormant(Box<Dormant>),
+    Closed,
+}
+
+struct Dormant {
+    setup: Setup,
+    view_tx: watch::Sender<Arc<View>>,
+}
+
+/// The way to an agent's thread (or its dormant record when archived).
 #[derive(Clone)]
 pub struct AgentHandle {
-    tx: mpsc::Sender<Ask>,
+    slot: Arc<Mutex<ChannelState>>,
     view: watch::Receiver<Arc<View>>,
     close: Arc<CloseState>,
     /// The running turn's last sign of life (its tool's last output, else its start), 0 where
@@ -993,15 +1010,91 @@ impl AgentHandle {
         Some(self.alive.load(Ordering::Relaxed)).filter(|at| *at > 0)
     }
 
+    /// Whether this agent is currently parked in dormant state (no OS worker thread running).
+    pub fn is_dormant(&self) -> bool {
+        matches!(
+            *self.slot.lock().unwrap_or_else(PoisonError::into_inner),
+            ChannelState::Dormant(_)
+        )
+    }
+
+    /// Sends a fire-and-forget notification only if the agent currently has a running thread.
+    /// Dormant archived agents are never woken by fleet-wide broadcasts.
+    fn send_if_running(&self, ask: Ask) {
+        let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if let ChannelState::Running(tx) = &*slot {
+            let _ = tx.send(ask);
+        }
+    }
+
+    /// Sends `ask`, lazily spawning a worker thread first if this agent is currently dormant.
+    /// Caller must hold `self.close` (or have checked it) according to lock order `close -> slot`.
+    fn send_or_wake(&self, ask: Ask) -> Result<(), Unavailable> {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match &*slot {
+            ChannelState::Running(tx) => tx
+                .send(ask)
+                .map_err(|_| Unavailable::new("the agent is closed".into())),
+            ChannelState::Closed => Err(Unavailable::new("the agent is closed".into())),
+            ChannelState::Dormant(_) => {
+                let ChannelState::Dormant(dormant) =
+                    std::mem::replace(&mut *slot, ChannelState::Closed)
+                else {
+                    unreachable!()
+                };
+                let Dormant { setup, view_tx } = *dormant;
+                let (tx, rx) = mpsc::channel();
+                let name = format!("agent-{}", setup.record.session);
+                let retire_at = setup
+                    .record
+                    .archived_at_ms
+                    .map(|_| Instant::now() + ARCHIVED_IDLE_RETIRE);
+                let worker = Worker::new(
+                    setup,
+                    tx.clone(),
+                    view_tx,
+                    self.slot.clone(),
+                    self.close.clone(),
+                    self.alive.clone(),
+                    self.glance.clone(),
+                    self.route.clone(),
+                    true,
+                    retire_at,
+                );
+                match std::thread::Builder::new()
+                    .name(name)
+                    .spawn(move || worker.run(&rx))
+                {
+                    Ok(_) => {
+                        *slot = ChannelState::Running(tx.clone());
+                        tx.send(ask)
+                            .map_err(|_| Unavailable::new("the agent is closed".into()))
+                    }
+                    Err(error) => {
+                        eprintln!("clarp-host: an agent's thread could not be started: {error}");
+                        let Worker { setup, view, .. } = worker;
+                        *slot = ChannelState::Dormant(Box::new(Dormant {
+                            setup,
+                            view_tx: view,
+                        }));
+                        Err(Unavailable::new(format!(
+                            "the agent's thread could not be started: {error}"
+                        )))
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn refresh_telling(&self) {
-        let _ = self.tx.send(Ask::RefreshTelling);
+        self.send_if_running(Ask::RefreshTelling);
     }
 
     pub(crate) fn expire_provider_links(&self, native: &str) {
-        let _ = self.tx.send(Ask::ExpireProviderLinks(native.to_owned()));
+        self.send_if_running(Ask::ExpireProviderLinks(native.to_owned()));
     }
     pub(crate) fn visit_provider(&self, native: &str) {
-        let _ = self.tx.send(Ask::VisitProvider(native.to_owned()));
+        self.send_if_running(Ask::VisitProvider(native.to_owned()));
     }
 
     /// What is read of an agent that is still being opened, read from its glance (issue 935):
@@ -1185,11 +1278,9 @@ impl AgentHandle {
 
     fn enqueue(&self, ask: Ask) -> Result<(), Unavailable> {
         // An ask either enters before Close or is refused, even through an old handle.
-        let state = self.close.lock();
-        Self::check_open(*state)?;
-        self.tx
-            .send(ask)
-            .map_err(|_| Unavailable::new("the agent is closed".into()))
+        let _state = self.close.lock();
+        Self::check_open(*_state)?;
+        self.send_or_wake(ask)
     }
 
     /// Fence admission before committing the tombstone. The fleet is the only caller.
@@ -1785,7 +1876,7 @@ impl AgentHandle {
     }
 
     pub(crate) fn mirror_playback(&self, book: Arc<Receipts>) {
-        let _ = self.enqueue(Ask::MirrorPlayback(book));
+        self.send_if_running(Ask::MirrorPlayback(book));
     }
 
     /// What the agent is doing, as it last said.
@@ -1873,15 +1964,34 @@ impl AgentHandle {
     /// Tells the agent's thread what the agent now is: its name, whether it is muted or put
     /// away, its model. Does not wait; `taken` is done when the thread has it.
     pub fn amended(&self, record: AgentRecord, taken: oneshot::Sender<()>) {
-        let _ = self.tx.send(Ask::Amended {
-            record: Box::new(record),
-            taken,
-        });
+        // Restore (unarchive) wakes a dormant agent; edits to an already-dormant archived agent
+        // update its stored setup in place without spawning an OS thread.
+        if record.archived_at_ms.is_none() {
+            let _ = self.send_or_wake(Ask::Amended {
+                record: Box::new(record),
+                taken,
+            });
+            return;
+        }
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match &mut *slot {
+            ChannelState::Running(tx) => {
+                let _ = tx.send(Ask::Amended {
+                    record: Box::new(record),
+                    taken,
+                });
+            }
+            ChannelState::Dormant(dormant) => {
+                apply_record_to_setup(&mut dormant.setup, record);
+                let _ = taken.send(());
+            }
+            ChannelState::Closed => {}
+        }
     }
 
     /// Tells the agent's thread that the login of its tool has changed. Does not wait.
     pub fn login_changed(&self) {
-        let _ = self.tx.send(Ask::LoginChanged);
+        self.send_if_running(Ask::LoginChanged);
     }
 
     /// What a terminal on the agent's own tool is started with.
@@ -1898,31 +2008,31 @@ impl AgentHandle {
     /// Tells the agent's thread that nothing of its tool may run for a while: the account
     /// is out, and another is about to be put in place. Does not wait.
     pub fn stop_for_an_account(&self) {
-        let _ = self.tx.send(Ask::AccountStop);
+        self.send_if_running(Ask::AccountStop);
     }
 
     /// Tells the agent's thread that its turn, which waited for an account, is taken up.
     /// Does not wait.
     pub fn account_back(&self) {
-        let _ = self.tx.send(Ask::AccountBack);
+        self.send_if_running(Ask::AccountBack);
     }
 
     /// Tells the agent's thread that its turn waits for an account that serves its model,
     /// while the account now active serves the other turns of the tool. Does not wait.
     pub fn account_held(&self) {
-        let _ = self.tx.send(Ask::AccountHeld);
+        self.send_if_running(Ask::AccountHeld);
     }
 
     /// Tells the agent's thread that its turn, which waited for an account whose plan
     /// offers its model, ends: there is none. Does not wait.
     pub fn account_end(&self) {
-        let _ = self.tx.send(Ask::AccountEnd);
+        self.send_if_running(Ask::AccountEnd);
     }
 
     /// Has fields put on an item of what is shown of the agent's turn: the explanation of
     /// a tool's use on its row. Does not wait.
     pub fn explained(&self, item: String, fields: Value) {
-        let _ = self.tx.send(Ask::Explained { item, fields });
+        self.send_if_running(Ask::Explained { item, fields });
     }
 
     /// The fleet is a serial worker. Wait for the principal's mailbox reply before
@@ -1959,10 +2069,25 @@ impl AgentHandle {
     pub fn close(&self, within: Duration) -> bool {
         let mut state = self.close.lock();
         if matches!(*state, Closing::Open | Closing::Preparing) {
+            let running = {
+                let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                match &*slot {
+                    ChannelState::Running(tx) => Some(tx.clone()),
+                    ChannelState::Dormant(_) | ChannelState::Closed => {
+                        *slot = ChannelState::Closed;
+                        None
+                    }
+                }
+            };
+            let Some(tx) = running else {
+                *state = Closing::Closed;
+                self.close.changed.notify_all();
+                return true;
+            };
             *state = Closing::Requested;
             // A failed send drops the reply and takes the lock to mark the thread closed.
             drop(state);
-            let _ = self.tx.send(Ask::Close(CloseReply(self.close.clone())));
+            let _ = tx.send(Ask::Close(CloseReply(self.close.clone())));
             state = self.close.lock();
         }
         let (state, _) = self
@@ -2029,6 +2154,51 @@ impl Unopened {
     }
 }
 
+/// Creates a handle for an archived agent without spawning an OS thread or opening its log.
+/// The first active request (conversation read, send, restore, ...) lazily wakes a worker thread,
+/// which retires back to dormant state once idle if the agent remains archived.
+pub fn dormant(setup: Setup) -> AgentHandle {
+    let (view_tx, view) = watch::channel(Arc::new(View {
+        team_activity_ms: setup.record.created_at_ms,
+        last_real_message_ms: 0,
+        newest_is_form_answer: false,
+        native_goal: None,
+        latest_turn_start: 0,
+        latest_turn_activity: None,
+        stalled_since: None,
+        status: never_ran(),
+        newest: None,
+        visible_previews: Default::default(),
+        working: None,
+        can_leave_note: false,
+        ended: None,
+        finished: None,
+        backend: setup.backend.id(),
+        jobs: Vec::new(),
+        provider_mirrors: BTreeMap::new(),
+        provider_bindings: Vec::new(),
+        books: Arc::default(),
+        speech: Arc::default(),
+        broken: None,
+        owner_waits: Default::default(),
+        glanced: true,
+    }));
+    let glance = Arc::new(GlanceSlot(watch::Sender::new(Glanced::Gone)));
+    let route = Arc::new(tokio::sync::Mutex::new(true));
+    let slot = Arc::new(Mutex::new(ChannelState::Dormant(Box::new(Dormant {
+        setup,
+        view_tx,
+    }))));
+    AgentHandle {
+        slot,
+        view,
+        close: Arc::default(),
+        alive: Arc::new(AtomicI64::new(0)),
+        glance,
+        route,
+    }
+}
+
 /// An agent's handle, and its thread to be started.
 pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
     let (tx, rx) = mpsc::channel();
@@ -2057,74 +2227,31 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
         owner_waits: Default::default(),
         glanced: false,
     }));
-    let now_ms = setup.clock.now_ms();
     let alive = Arc::new(AtomicI64::new(0));
     let glance: Arc<GlanceSlot> = Arc::default();
     let route: Arc<tokio::sync::Mutex<bool>> = Arc::default();
-    let worker = Worker {
-        native: native_goal::Native::default(),
-        claude_bypass: None,
-        codex_bypass: None,
-        exec_turn: None,
-        steer_pending: Vec::new(),
-        muse: muse_lane::State::default(),
-        opencode: opencode_lane::OpenCode::default(),
+    let close: Arc<CloseState> = Arc::default();
+    let slot = Arc::new(Mutex::new(ChannelState::Running(tx.clone())));
+    let retire_at = setup
+        .record
+        .archived_at_ms
+        .map(|_| Instant::now() + ARCHIVED_IDLE_RETIRE);
+    let worker = Worker::new(
         setup,
-        actor: None,
-        tx: tx.clone(),
-        view: view_tx,
-        told: None,
-        passed: Vec::new(),
-        held: None,
-        followups: None,
-        pooled: None,
-        terminals: 0,
-        behind_terminal: None,
-        launches: launcher::Launches::default(),
-        let_go_by_hand: false,
-        queue_edit: None,
-        lane_word: None,
-        takeover_wait: VecDeque::new(),
-        newest: None,
-        listed_preview: None,
-        visible_previews: Default::default(),
-        ended: None,
-        finished: None,
-        transcript_sent: None,
-        transcript_told: None,
-        helper_change_session: None,
-        transcript_due: None,
-        jobs_told: BTreeMap::new(),
-        jobs_alerted: BTreeSet::new(),
-        born_ms: now_ms,
-        helper_rows: Default::default(),
-        helper_source: Some(Default::default()),
-        helper_clock: Default::default(),
-        provider_requested: false,
-        provider_retry_at: None,
-        network_checks: Arc::default(),
-        historical_reading: false,
-        historical_sources: BTreeMap::new(),
-        helper_generation: 0,
-        helper_owner: None,
-        jobs_checked: Instant::now(),
-        goals_looked_at: 0,
-        books: Arc::default(),
-        speech: Arc::default(),
-        playback_to_mirror: None,
-        artifacts_told: BTreeMap::new(),
-        clock_seen: (Instant::now(), now_ms),
-        stall: Stall::default(),
-        alive: alive.clone(),
-        glance: GlanceProducer(glance.clone()),
-        route: route.clone(),
-        glance_read: false,
-        glanced: None,
-    };
-    let handle = AgentHandle {
         tx,
+        view_tx,
+        slot.clone(),
+        close.clone(),
+        alive.clone(),
+        glance.clone(),
+        route.clone(),
+        false,
+        retire_at,
+    );
+    let handle = AgentHandle {
+        slot,
         view,
-        close: Arc::default(),
+        close,
         alive,
         glance,
         route,
@@ -2250,11 +2377,117 @@ struct Worker {
     glance: GlanceProducer,
     /// Where a plain send of the owner's goes, shared with its handle.
     route: Arc<tokio::sync::Mutex<bool>>,
+    /// Shared channel slot with [`AgentHandle`] so an idle archived worker can retire cleanly
+    /// back to dormant state without losing concurrent asks.
+    slot: Arc<Mutex<ChannelState>>,
+    /// Shared close state with [`AgentHandle`], always locked before `slot`.
+    close: Arc<CloseState>,
+    /// When an idle archived worker may retire its OS thread back to dormant state.
+    archived_retire_at: Option<Instant>,
+    /// Clears speech counts whenever this worker leaves (close, retirement, or panic).
+    _speaks_guard: SpeaksGuard,
     /// Whether the agent was read before its first opening.
     glance_read: bool,
     /// What its glance showed, while the clients may hold it: told again where its opening
     /// found it otherwise.
     glanced: Option<Status>,
+}
+
+struct SpeaksGuard {
+    speaks: Speaks,
+    agent_id: String,
+}
+
+impl Drop for SpeaksGuard {
+    fn drop(&mut self) {
+        self.speaks.counted(&self.agent_id, &[]);
+    }
+}
+
+impl Worker {
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        setup: Setup,
+        tx: mpsc::Sender<Ask>,
+        view: watch::Sender<Arc<View>>,
+        slot: Arc<Mutex<ChannelState>>,
+        close: Arc<CloseState>,
+        alive: Arc<AtomicI64>,
+        glance: Arc<GlanceSlot>,
+        route: Arc<tokio::sync::Mutex<bool>>,
+        glance_read: bool,
+        archived_retire_at: Option<Instant>,
+    ) -> Self {
+        let now_ms = setup.clock.now_ms();
+        let speaks_guard = SpeaksGuard {
+            speaks: setup.speaks.clone(),
+            agent_id: setup.record.agent_id.clone(),
+        };
+        Self {
+            native: native_goal::Native::default(),
+            claude_bypass: None,
+            codex_bypass: None,
+            exec_turn: None,
+            steer_pending: Vec::new(),
+            muse: muse_lane::State::default(),
+            opencode: opencode_lane::OpenCode::default(),
+            setup,
+            actor: None,
+            tx,
+            view,
+            told: None,
+            passed: Vec::new(),
+            held: None,
+            followups: None,
+            pooled: None,
+            terminals: 0,
+            behind_terminal: None,
+            launches: launcher::Launches::default(),
+            let_go_by_hand: false,
+            queue_edit: None,
+            lane_word: None,
+            takeover_wait: VecDeque::new(),
+            newest: None,
+            listed_preview: None,
+            visible_previews: Default::default(),
+            ended: None,
+            finished: None,
+            transcript_sent: None,
+            transcript_told: None,
+            helper_change_session: None,
+            transcript_due: None,
+            jobs_told: BTreeMap::new(),
+            jobs_alerted: BTreeSet::new(),
+            born_ms: now_ms,
+            helper_rows: Default::default(),
+            helper_source: Some(Default::default()),
+            helper_clock: Default::default(),
+            provider_requested: false,
+            provider_retry_at: None,
+            network_checks: Arc::default(),
+            historical_reading: false,
+            historical_sources: BTreeMap::new(),
+            helper_generation: 0,
+            helper_owner: None,
+            jobs_checked: Instant::now(),
+            goals_looked_at: 0,
+            books: Arc::default(),
+            speech: Arc::default(),
+            playback_to_mirror: None,
+            artifacts_told: BTreeMap::new(),
+            clock_seen: (Instant::now(), now_ms),
+            stall: Stall::default(),
+            alive,
+            glance: GlanceProducer(glance),
+            route,
+            slot,
+            close,
+            archived_retire_at,
+            _speaks_guard: speaks_guard,
+            glance_read,
+            glanced: None,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -2263,6 +2496,58 @@ struct Stall {
     oldest_user: Option<i64>,
     due: Option<i64>,
     since: Option<i64>,
+}
+
+/// Applies a fleet record amendment onto [`Setup`], shared between live workers and dormant
+/// archived agents. Returns `(reopen_actor, model, effort, told)`.
+fn apply_record_to_setup(
+    setup: &mut Setup,
+    record: AgentRecord,
+) -> (
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<clarp_actor::Told>,
+) {
+    let (model, effort) = (non_empty(&record.model), non_empty(&record.effort));
+    let told = Some(setup.telling.of(&record));
+    setup.profile.model.clone_from(&model);
+    setup.profile.effort.clone_from(&effort);
+    setup.profile.told.clone_from(&told);
+    let was = &setup.record;
+    let another = record.backend != was.backend;
+    let moved = record.cwd != was.cwd || record.conversation_id != was.conversation_id;
+    let rebound = (record.codex_home != was.codex_home
+        || record.codex_provider != was.codex_provider)
+        && !another;
+    let mut reopen = false;
+    if let Some(backend) = clarp_backend::by_id(&record.backend).filter(|_| another) {
+        setup.backend = match crate::fleet::backend_of(&record) {
+            Ok(bound) => bound,
+            Err(why) => {
+                eprintln!("clarp-host: {why}; it starts no turn until it is put right");
+                backend
+            }
+        };
+        reopen = true;
+    }
+    if rebound {
+        match crate::fleet::backend_of(&record) {
+            Ok(backend) => setup.backend = backend,
+            Err(why) => eprintln!("clarp-host: {why}; it starts no turn until it is put right"),
+        }
+        reopen = true;
+    }
+    if moved {
+        setup.profile.cwd = std::path::PathBuf::from(&record.cwd);
+        setup
+            .profile
+            .conversation_id
+            .clone_from(&record.conversation_id);
+        reopen = true;
+    }
+    setup.record = record;
+    (reopen, model, effort, told)
 }
 
 /// The view the owner reads this agent's chat in, by the setting kept with the queue.
@@ -2424,12 +2709,6 @@ fn unavailable(error: &ActorError) -> Unavailable {
     }
 }
 
-impl Drop for Worker {
-    fn drop(&mut self) {
-        self.setup.speaks.counted(&self.setup.record.agent_id, &[]);
-    }
-}
-
 // A burst of 32 messages amortizes a forced timer turn while bounding the
 // number of mailbox handlers that can run ahead of an already-due deadline.
 const MAILBOX_BURST: usize = 32;
@@ -2576,6 +2855,10 @@ impl Worker {
                 let wait = u64::try_from(due.saturating_sub(self.now_ms())).unwrap_or(0);
                 Instant::now().checked_add(Duration::from_millis(wait))
             });
+            let retire_due = self
+                .can_retire_archived()
+                .then_some(self.archived_retire_at)
+                .flatten();
             let due = [
                 helper_due,
                 self.transcript_due,
@@ -2587,6 +2870,7 @@ impl Worker {
                 shown_due,
                 stall_due,
                 folder_due,
+                retire_due,
             ]
             .into_iter()
             .flatten()
@@ -2600,7 +2884,21 @@ impl Worker {
             } else {
                 None
             };
-            let request = queued.map_or_else(|| mailbox.next(rx, due, Instant::now()), Ok);
+            let request = if queued.is_none()
+                && retire_due.is_some_and(|at| at <= Instant::now())
+                && self.can_retire_archived()
+            {
+                match self.try_retire_to_dormant(rx) {
+                    Ok(None) => return,
+                    Ok(Some(pending)) => Ok(pending),
+                    Err(stay) => {
+                        self = stay;
+                        mailbox.next(rx, due, Instant::now())
+                    }
+                }
+            } else {
+                queued.map_or_else(|| mailbox.next(rx, due, Instant::now()), Ok)
+            };
             let ask = match request {
                 Ok(ask) => ask,
                 Err(RecvTimeoutError::Timeout) => {
@@ -2659,9 +2957,11 @@ impl Worker {
                     pool.disowned(&self.setup.record.agent_id);
                 }
                 self.actor = None;
+                *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = ChannelState::Closed;
                 drop(closed);
                 return;
             }
+            let was_amended = matches!(&ask, Ask::Amended { .. });
             // Whatever happened may have left a goal's owner resting, or ended what a goal
             // waits for.
             let speech_before = self
@@ -2678,6 +2978,9 @@ impl Worker {
                 );
                 self.actor = None;
             }
+            if !was_amended && self.setup.record.archived_at_ms.is_some() {
+                self.archived_retire_at = Some(Instant::now() + ARCHIVED_IDLE_RETIRE);
+            }
             self.tell_shown();
             self.steer_when_can();
             if self.playback_to_mirror.is_some()
@@ -2686,6 +2989,81 @@ impl Worker {
                 self.keep_playback_mirror();
             }
         }
+    }
+
+    /// Whether this worker belongs to an archived agent with no live work, so its OS thread and
+    /// SQLite log handle can be released back into [`ChannelState::Dormant`].
+    fn can_retire_archived(&self) -> bool {
+        if self.setup.record.archived_at_ms.is_none()
+            || self.terminals > 0
+            || self.held.is_some()
+            || self.behind_terminal.is_some()
+            || !self.takeover_wait.is_empty()
+            || self.transcript_due.is_some()
+            || self.native.folder_look.is_some()
+            || self.historical_reading
+            || self.playback_to_mirror.is_some()
+        {
+            return false;
+        }
+        let Some(actor) = self.actor.as_ref() else {
+            return false;
+        };
+        let status = actor.status();
+        status.live.is_none()
+            && status.waiting.is_empty()
+            && actor.jobs().active().next().is_none()
+            && actor.retry_at().is_none()
+            && actor.linger_due_at().is_none()
+            && actor.selected_takeover().is_none()
+    }
+
+    /// Atomically parks an idle archived worker back into [`ChannelState::Dormant`], respecting
+    /// the global `close -> slot` lock order and draining any concurrently enqueued request.
+    /// - `Ok(None)`: retired cleanly; caller must return and end the thread.
+    /// - `Ok(Some(ask))`: a concurrent ask arrived in `rx`; caller keeps running and handles it.
+    /// - `Err(self)`: retirement was skipped (closing in progress or slot already closed).
+    fn try_retire_to_dormant(mut self, rx: &mpsc::Receiver<Ask>) -> Result<Option<Ask>, Self> {
+        let close = self.close.clone();
+        let slot_arc = self.slot.clone();
+        let close_state = close.lock();
+        if *close_state != Closing::Open {
+            drop(close_state);
+            return Err(self);
+        }
+        let mut slot = slot_arc.lock().unwrap_or_else(PoisonError::into_inner);
+        match rx.try_recv() {
+            Ok(ask) => {
+                drop(slot);
+                drop(close_state);
+                return Ok(Some(ask));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                drop(slot);
+                drop(close_state);
+                return Ok(None);
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if !matches!(*slot, ChannelState::Running(_)) {
+            drop(slot);
+            drop(close_state);
+            return Err(self);
+        }
+        if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
+            pool.disowned(&self.setup.record.agent_id);
+        }
+        // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
+        // subsequent wake never contends with the closing connection.
+        self.actor = None;
+        let Self { setup, view, .. } = self;
+        *slot = ChannelState::Dormant(Box::new(Dormant {
+            setup,
+            view_tx: view,
+        }));
+        drop(slot);
+        drop(close_state);
+        Ok(None)
     }
 
     /// How the journal names this thread when something holds it long.
@@ -2939,56 +3317,22 @@ impl Worker {
     /// effort it now has, and its tool is told who the agent now is; a turn that runs keeps
     /// what it was started with.
     fn amended(&mut self, record: AgentRecord) {
-        let (model, effort) = (non_empty(&record.model), non_empty(&record.effort));
-        let told = Some(self.setup.telling.of(&record));
-        self.setup.profile.model.clone_from(&model);
-        self.setup.profile.effort.clone_from(&effort);
-        self.setup.profile.told.clone_from(&told);
+        let was_archived = self.setup.record.archived_at_ms.is_some();
+        let now_archived = record.archived_at_ms.is_some();
+        let (reopen, model, effort, told) = apply_record_to_setup(&mut self.setup, record);
         if let Some(actor) = self.actor.as_mut() {
             actor.retune(model, effort);
             actor.retell(told);
         }
-        // Another tool, another directory or a conversation of another name: the agent is
-        // opened again as it now is. Only an agent that has no conversation with the tool it
-        // had is given another, and only one that runs no turn is moved or started again
-        // (who changes it sees to that).
-        let was = &self.setup.record;
-        let another = record.backend != was.backend;
-        let moved = record.cwd != was.cwd || record.conversation_id != was.conversation_id;
-        // Another Codex home or provider is another Codex: the agent is opened again on it.
-        // One whose binding cannot be used is held to the one it had, and not run on the
-        // machine's own Codex.
-        let rebound = (record.codex_home != was.codex_home
-            || record.codex_provider != was.codex_provider)
-            && !another;
-        if let Some(backend) = clarp_backend::by_id(&record.backend).filter(|_| another) {
-            // A binding that cannot be used on the new tool runs nothing: every launch asks the
-            // record's binding first ([`crate::fleet::admitted`]) and refuses on it.
-            self.setup.backend = match crate::fleet::backend_of(&record) {
-                Ok(bound) => bound,
-                Err(why) => {
-                    eprintln!("clarp-host: {why}; it starts no turn until it is put right");
-                    backend
-                }
-            };
+        if reopen {
             self.actor = None;
         }
-        if rebound {
-            match crate::fleet::backend_of(&record) {
-                Ok(backend) => self.setup.backend = backend,
-                Err(why) => eprintln!("clarp-host: {why}; it starts no turn until it is put right"),
-            }
-            self.actor = None;
+        if now_archived && !was_archived {
+            // Freshly archived: retire the worker thread as soon as no active work remains.
+            self.archived_retire_at = Some(Instant::now());
+        } else if !now_archived {
+            self.archived_retire_at = None;
         }
-        if moved {
-            self.setup.profile.cwd = std::path::PathBuf::from(&record.cwd);
-            self.setup
-                .profile
-                .conversation_id
-                .clone_from(&record.conversation_id);
-            self.actor = None;
-        }
-        self.setup.record = record;
     }
 
     fn open(&mut self) -> Result<(), String> {
@@ -7684,7 +8028,7 @@ mod mailbox_tests {
         }));
         (
             AgentHandle {
-                tx,
+                slot: Arc::new(Mutex::new(ChannelState::Running(tx))),
                 view,
                 close: Arc::default(),
                 alive: Arc::default(),
