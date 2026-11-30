@@ -10,10 +10,11 @@
 //! data folder (`auth.json`), shared by every agent as before.
 //!
 //! An agent that had a conversation in the shared database before it had one of its own takes it
-//! along the first time it starts a tool ([`seed`]): a copy of the shared database that keeps only
-//! the agent's session and the sessions started from it.
+//! along the first time it starts a tool ([`seed`]): a database with the shared one's tables, the
+//! rows of the agent's session and of the sessions started from it, and the rows that are of no
+//! session.
 
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::Connection;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -54,20 +55,25 @@ pub fn env(agent_dir: &Path) -> [(String, String); 2] {
 pub enum Seeded {
     /// The agent has its database already.
     There,
-    /// Nothing to take along: no session yet, or no shared database. OpenCode makes the
-    /// agent's database itself at its first start.
+    /// There is no shared database to make it from: OpenCode makes the agent's database itself
+    /// at its first start.
     Nothing,
     /// The agent's database was made from the shared one, with these sessions of it.
     Made { sessions: usize },
 }
 
-/// Makes the agent's database from the shared one (`shared`) when it has none yet and has a
-/// session (`session`) to go on with: a consistent copy of the shared database (`VACUUM INTO`,
-/// which reads while OpenCode's servers write), from which every session but `session` and those
-/// started from it is removed, with everything of theirs. Accounts, logins, projects and
-/// OpenCode's own records of its migrations stay as they are.
+/// Makes the agent's database from the shared one (`shared`) when it has none yet: OpenCode's
+/// tables as the shared database has them, with the rows of the agent's session `session` (none
+/// when it has no session yet) and of the sessions started from it, and every row that is of no
+/// session (logins, projects, OpenCode's record of its migrations and its other own records).
+/// What it reads is one consistent moment of the shared database, read while OpenCode's servers
+/// write it; how long it takes depends on that one session, not on the whole.
 ///
-/// The copy is made beside the agent's database and linked into place only when it is whole, so a
+/// It is made in WAL mode, as OpenCode keeps its database, and with every migration done: two
+/// servers that open it at once (the turn's own and the agent's lane) find nothing to change
+/// in it, where one of them would otherwise find it locked by the other's change.
+///
+/// It is made beside the agent's database and linked into place only when it is whole, so a
 /// server never opens half of one, and of two that seed at once the first stays.
 pub fn seed(shared: &Path, agent_dir: &Path, session: &str) -> Result<Seeded, String> {
     let target = database(agent_dir);
@@ -81,13 +87,19 @@ pub fn seed(shared: &Path, agent_dir: &Path, session: &str) -> Result<Seeded, St
         .mode(0o700)
         .create(&dir)
         .map_err(|why| format!("{}: {why}", dir.display()))?;
-    if session.is_empty() || !shared.is_file() {
+    if !shared.is_file() {
         return Ok(Seeded::Nothing);
     }
     let part = dir.join(format!(".{FILE}.seed-{}", std::process::id()));
-    let _ = std::fs::remove_file(&part);
-    let made = copy(shared, &part).and_then(|()| keep_only(&part, session));
-    let placed = made.and_then(|sessions| {
+    let leftovers = |part: &Path| {
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut name = part.as_os_str().to_owned();
+            name.push(suffix);
+            let _ = std::fs::remove_file(PathBuf::from(name));
+        }
+    };
+    leftovers(&part);
+    let placed = make(shared, &part, session).and_then(|sessions| {
         std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o600))
             .map_err(|why| why.to_string())?;
         match std::fs::hard_link(&part, &target) {
@@ -96,29 +108,56 @@ pub fn seed(shared: &Path, agent_dir: &Path, session: &str) -> Result<Seeded, St
             Err(why) => Err(format!("{}: {why}", target.display())),
         }
     });
-    let _ = std::fs::remove_file(&part);
+    leftovers(&part);
     placed
 }
 
-fn copy(shared: &Path, to: &Path) -> Result<(), String> {
-    let db = Connection::open_with_flags(shared, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|why| format!("{}: {why}", shared.display()))?;
-    db.busy_timeout(Duration::from_secs(30))
-        .map_err(|why| why.to_string())?;
-    db.execute("VACUUM INTO ?1", params![to.to_string_lossy()])
-        .map_err(|why| format!("copying {}: {why}", shared.display()))?;
-    Ok(())
+/// A file's name as SQLite reads it in a URI.
+fn uri(path: &Path) -> String {
+    let mut out = String::from("file:");
+    for byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'%' | b'?' | b'#' => out.push_str(&format!("%{byte:02X}")),
+            _ => out.push(char::from(*byte)),
+        }
+    }
+    out + "?mode=ro"
 }
 
-/// Removes from the copy every session but `session` and those started from it, and everything
-/// of theirs: each table's rows of another session, by its `session_id`, and OpenCode's events of
-/// another session. Says how many sessions are kept.
-fn keep_only(path: &Path, session: &str) -> Result<usize, String> {
-    let db = Connection::open(path).map_err(|why| why.to_string())?;
-    let run = |sql: &str| db.execute_batch(sql).map_err(|why| format!("{sql}: {why}"));
-    run("PRAGMA foreign_keys = ON; CREATE TEMP TABLE keep (id TEXT PRIMARY KEY);")?;
-    db.execute("INSERT INTO keep VALUES (?1)", [session])
+/// Writes the agent's database at `part` (see [`seed`]). Says how many sessions it holds.
+fn make(shared: &Path, part: &Path, session: &str) -> Result<usize, String> {
+    let db = Connection::open(part).map_err(|why| format!("{}: {why}", part.display()))?;
+    db.busy_timeout(Duration::from_secs(30))
         .map_err(|why| why.to_string())?;
+    let run = |sql: &str| db.execute_batch(sql).map_err(|why| format!("{sql}: {why}"));
+    db.execute("ATTACH DATABASE ?1 AS src", [uri(shared)])
+        .map_err(|why| format!("{}: {why}", shared.display()))?;
+    // One transaction: everything is read from one moment of the shared database.
+    run("BEGIN")?;
+    let schema: Vec<String> = db
+        .prepare(
+            "SELECT sql FROM src.sqlite_master WHERE sql IS NOT NULL \
+             AND name NOT LIKE 'sqlite_%' \
+             ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, rowid",
+        )
+        .and_then(|mut statement| {
+            statement
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()
+        })
+        .map_err(|why| why.to_string())?;
+    for sql in &schema {
+        run(sql)?;
+    }
+    let version: i64 = db
+        .query_row("PRAGMA src.user_version", [], |row| row.get(0))
+        .map_err(|why| why.to_string())?;
+    run(&format!("PRAGMA main.user_version = {version}"))?;
+    run("CREATE TEMP TABLE keep (id TEXT PRIMARY KEY)")?;
+    if !session.is_empty() {
+        db.execute("INSERT INTO temp.keep VALUES (?1)", [session])
+            .map_err(|why| why.to_string())?;
+    }
     let tables = tables(&db)?;
     let has = |table: &str, column: &str| {
         tables
@@ -136,8 +175,8 @@ fn keep_only(path: &Path, session: &str) -> Result<usize, String> {
             added += db
                 .execute(
                     &format!(
-                        "INSERT OR IGNORE INTO keep SELECT id FROM \"{table}\" \
-                         WHERE parent_id IN (SELECT id FROM keep)"
+                        "INSERT OR IGNORE INTO temp.keep SELECT id FROM src.\"{table}\" \
+                         WHERE parent_id IN (SELECT id FROM temp.keep)"
                     ),
                     [],
                 )
@@ -148,44 +187,59 @@ fn keep_only(path: &Path, session: &str) -> Result<usize, String> {
         }
     }
     for (table, columns) in &tables {
-        if columns.iter().any(|c| c == "session_id") {
-            run(&format!(
-                "DELETE FROM \"{table}\" WHERE session_id NOT IN (SELECT id FROM keep)"
-            ))?;
-        }
+        let has_column = |column: &str| columns.iter().any(|c| c == column);
+        let kept = "(SELECT id FROM temp.keep)";
+        let rows = if has_column("session_id") {
+            format!("session_id IN {kept}")
+        } else if matches!(table.as_str(), "session" | "session_v2") {
+            format!("id IN {kept}")
+        } else if has_column("aggregate_id") {
+            // OpenCode's events are filed by the session they are of.
+            format!("aggregate_id NOT LIKE 'ses%' OR aggregate_id IN {kept}")
+        } else {
+            "1".to_owned()
+        };
+        run(&format!(
+            "INSERT INTO main.\"{table}\" SELECT * FROM src.\"{table}\" WHERE {rows}"
+        ))?;
     }
-    for table in ["session", "session_v2"] {
-        if has(table, "id") {
-            run(&format!(
-                "DELETE FROM \"{table}\" WHERE id NOT IN (SELECT id FROM keep)"
-            ))?;
-        }
-    }
-    // OpenCode's events are filed by the session they are of.
-    for table in ["event", "event_sequence"] {
-        if has(table, "aggregate_id") {
-            run(&format!(
-                "DELETE FROM \"{table}\" WHERE aggregate_id LIKE 'ses%' \
-                 AND aggregate_id NOT IN (SELECT id FROM keep)"
-            ))?;
-        }
+    let sequence = |schema: &str| -> Result<bool, String> {
+        db.query_row(
+            &format!("SELECT count(*) FROM {schema}.sqlite_master WHERE name = 'sqlite_sequence'"),
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .map(|count| count > 0)
+        .map_err(|why| why.to_string())
+    };
+    if sequence("src")? && sequence("main")? {
+        run("INSERT INTO main.sqlite_sequence SELECT * FROM src.sqlite_sequence")?;
     }
     let kept = if has("session", "id") {
-        db.query_row("SELECT count(*) FROM session", [], |row| {
+        db.query_row("SELECT count(*) FROM main.session", [], |row| {
             row.get::<_, i64>(0)
         })
         .map_err(|why| why.to_string())?
     } else {
         0
     };
-    run("DROP TABLE temp.keep; VACUUM;")?;
+    run("COMMIT; DETACH DATABASE src; DROP TABLE temp.keep;")?;
+    let mode: String = db
+        .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+        .map_err(|why| why.to_string())?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        return Err(format!("journal mode {mode}, not WAL"));
+    }
+    drop(db);
     Ok(usize::try_from(kept).unwrap_or(0))
 }
 
-/// Each table of the database with its columns.
+/// Each table of the shared database with its columns.
 fn tables(db: &Connection) -> Result<Vec<(String, Vec<String>)>, String> {
     let names: Vec<String> = db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .prepare(
+            "SELECT name FROM src.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| row.get(0))?
@@ -196,7 +250,7 @@ fn tables(db: &Connection) -> Result<Vec<(String, Vec<String>)>, String> {
         .into_iter()
         .map(|name| {
             let columns = db
-                .prepare(&format!("PRAGMA table_info(\"{name}\")"))
+                .prepare(&format!("PRAGMA src.table_info(\"{name}\")"))
                 .and_then(|mut statement| {
                     statement
                         .query_map([], |row| row.get::<_, String>(1))?
@@ -244,6 +298,8 @@ mod tests {
                 ON DELETE CASCADE);
              CREATE TABLE credential (id TEXT PRIMARY KEY, value TEXT);
              CREATE TABLE migration (id TEXT PRIMARY KEY);
+             CREATE INDEX message_session ON message (session_id);
+             PRAGMA user_version = 7;
              INSERT INTO project VALUES ('p');
              INSERT INTO credential VALUES ('c', 'kept');
              INSERT INTO migration VALUES ('m1');
@@ -282,14 +338,28 @@ mod tests {
             ids(&db, "SELECT id FROM session ORDER BY id"),
             ["ses_a", "ses_a1"]
         );
-        assert_eq!(ids(&db, "SELECT id FROM message ORDER BY id"), ["ma", "ma1"]);
+        assert_eq!(
+            ids(&db, "SELECT id FROM message ORDER BY id"),
+            ["ma", "ma1"]
+        );
         assert_eq!(ids(&db, "SELECT id FROM part"), ["pa"]);
         assert_eq!(ids(&db, "SELECT id FROM event"), ["ea"]);
         assert_eq!(ids(&db, "SELECT value FROM credential"), ["kept"]);
         assert_eq!(ids(&db, "SELECT id FROM migration"), ["m1"]);
+        // As OpenCode keeps it: in WAL mode, its indexes and version with it.
+        assert_eq!(ids(&db, "PRAGMA journal_mode"), ["wal"]);
+        assert_eq!(
+            ids(&db, "SELECT name FROM sqlite_master WHERE type = 'index'"),
+            ["message_session"]
+        );
+        let version: i64 = db
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 7);
         // The shared database is as it was.
         let before = Connection::open(&shared).unwrap();
         assert_eq!(ids(&before, "SELECT id FROM session").len(), 3);
+        drop((db, before));
         // Once made, it is the agent's: never made again.
         assert_eq!(seed(&shared, &agent, "ses_b").unwrap(), Seeded::There);
         let leftovers: Vec<_> = std::fs::read_dir(home(&agent))
@@ -302,17 +372,27 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_without_a_session_or_a_shared_database_starts_empty() {
-        let dir = scratch("none");
+    fn an_agent_without_a_session_gets_the_tables_and_no_session() {
+        let dir = scratch("fresh");
         let agent = dir.join("agent");
+        // No shared database: OpenCode makes the agent's itself, in the folder made for it.
         assert_eq!(
             seed(&dir.join("missing.db"), &agent, "ses_a").unwrap(),
             Seeded::Nothing
         );
-        let shared = shared(&dir);
-        assert_eq!(seed(&shared, &agent, "").unwrap(), Seeded::Nothing);
         assert!(!database(&agent).exists());
         assert!(home(&agent).is_dir());
+        // A shared database: its tables and migrations, none of its sessions.
+        let shared = shared(&dir);
+        assert_eq!(
+            seed(&shared, &agent, "").unwrap(),
+            Seeded::Made { sessions: 0 }
+        );
+        let db = Connection::open(database(&agent)).unwrap();
+        assert!(ids(&db, "SELECT id FROM session").is_empty());
+        assert!(ids(&db, "SELECT id FROM event").is_empty());
+        assert_eq!(ids(&db, "SELECT id FROM migration"), ["m1"]);
+        assert_eq!(ids(&db, "SELECT id FROM project"), ["p"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -320,8 +400,14 @@ mod tests {
     fn the_turn_and_the_reader_are_told_the_same_place() {
         let agent = Path::new("/data/agents/a1");
         let [(db_key, db), (home_key, dir)] = env(agent);
-        assert_eq!((db_key.as_str(), db.as_str()), (DB_ENV, "/data/agents/a1/opencode/opencode.db"));
-        assert_eq!((home_key.as_str(), dir.as_str()), (HOME_ENV, "/data/agents/a1/opencode"));
+        assert_eq!(
+            (db_key.as_str(), db.as_str()),
+            (DB_ENV, "/data/agents/a1/opencode/opencode.db")
+        );
+        assert_eq!(
+            (home_key.as_str(), dir.as_str()),
+            (HOME_ENV, "/data/agents/a1/opencode")
+        );
         assert_eq!(Path::new(&dir).join(FILE), Path::new(&db));
     }
 }
