@@ -9,7 +9,7 @@ use std::time::Duration;
 use clarp_core::json::{self, Object};
 use clarp_engine::Change;
 use serde_json::Value;
-use slint::{ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 
 use crate::{App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, commands, pump_now};
 use clarp_core::tr;
@@ -142,21 +142,57 @@ fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
     objects(values).filter(|artifact| text(artifact, "type") != "workflow_run")
 }
 
-/// Rebuilds the surface's lists from the engine.
+/// Replaces a window model only when its items differ (avoiding unnecessary
+/// Slint item-tree teardown and full parley relayout of the Updates ScrollView).
+fn replace_if_changed<T: PartialEq + Clone + 'static>(current: ModelRc<T>, next: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    if current.row_count() != next.len() || current.iter().zip(&next).any(|(a, b)| a != *b) {
+        set(model(next));
+    }
+}
+
+/// Drops the hidden Updates surface's item models so off-surface layout passes
+/// (triggered inside `WindowInner::ensure_tree_instantiated`) never re-shape
+/// hundreds of hidden `ArtifactCard`s.
+pub fn clear_if_hidden(window: &AppWindow) {
+    if window.get_surface() == "updates" {
+        return;
+    }
+    if window.get_update_attention().row_count() > 0 {
+        window.set_update_attention(model(Vec::new()));
+    }
+    if window.get_update_jobs().row_count() > 0 {
+        window.set_update_jobs(model(Vec::new()));
+    }
+    if window.get_update_artifacts().row_count() > 0 {
+        window.set_update_artifacts(model(Vec::new()));
+    }
+}
+
+/// Rebuilds the surface's lists from the engine when Updates is visible;
+/// off-surface, only keeps the nav-rail attention badge current.
 pub fn show(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
-    window.set_update_attention(model(objects(engine.attention_items()).map(|i| attention_view(&engine, i)).collect()));
-    window.set_update_jobs(model(objects(engine.background_jobs()).map(|j| job_view(&engine, j)).collect()));
-    window.set_update_artifacts(model(updates_listed(engine.update_artifacts()).map(|a| artifact_view(&engine, a)).collect()));
+    window.set_attention(engine.attention_count() as i32);
+    if window.get_surface() != "updates" {
+        clear_if_hidden(window);
+        return;
+    }
+    let attention: Vec<AttentionView> = objects(engine.attention_items()).map(|i| attention_view(&engine, i)).collect();
+    let jobs: Vec<JobView> = objects(engine.background_jobs()).map(|j| job_view(&engine, j)).collect();
+    let artifacts: Vec<ArtifactView> = updates_listed(engine.update_artifacts()).map(|a| artifact_view(&engine, a)).collect();
+    replace_if_changed(window.get_update_attention(), attention, |m| window.set_update_attention(m));
+    replace_if_changed(window.get_update_jobs(), jobs, |m| window.set_update_jobs(m));
+    replace_if_changed(window.get_update_artifacts(), artifacts, |m| window.set_update_artifacts(m));
     window.set_updates_loading(engine.updates_loading());
     window.set_updates_error(engine.updates_error().into());
-    window.set_attention(engine.attention_count() as i32);
 }
 
 /// Ctrl+2 or the rail: shows the surface, reloads it and keeps it fresh.
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("updates".into());
     app.engine.borrow_mut().load_updates();
+    show(app, window);
+    crate::motion::sync(app, window);
     window.invoke_focus_updates();
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(10), || {
@@ -196,9 +232,12 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     }
     app.engine.borrow_mut().select(session);
     window.set_surface("chats".into());
+    clear_if_hidden(window);
+    crate::teams_view::clear_if_hidden(window);
     pump_now(app);
     app.focus_composer();
     commands::show_hints(app, window);
+    crate::motion::sync(app, window);
 }
 
 /// Ctrl+J / N: the next chat that wants the user.

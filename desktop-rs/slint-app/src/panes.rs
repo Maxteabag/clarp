@@ -791,7 +791,9 @@ impl App {
 
     fn composer(engine: &Engine, view: &mut PaneView, session: &str) {
         let attachments: Vec<Attachment> = engine.attachments(session).iter().map(attachment).collect();
-        view.attachments = ModelRc::new(VecModel::from(attachments));
+        if view.attachments.row_count() != attachments.len() || view.attachments.iter().zip(&attachments).any(|(a, b)| a != *b) {
+            view.attachments = ModelRc::new(VecModel::from(attachments));
+        }
         view.can_send = engine.can_send(session);
         view.queued = crate::view::queued_shown(session, engine.queue_count(session));
         view.quota_notice = engine.quota_notice(session).into();
@@ -811,7 +813,9 @@ impl App {
         view.chip_count = chip.count;
         view.chip_reason = chip.reason.into();
         view.chip_acting = chip.acting;
-        view.waiting = ModelRc::new(VecModel::from(waiting));
+        if view.waiting.row_count() != waiting.len() || view.waiting.iter().zip(&waiting).any(|(a, b)| a != *b) {
+            view.waiting = ModelRc::new(VecModel::from(waiting));
+        }
         view.waiting_refused = if chip.count > 0 {
             clarp_core::queue_line::refusal_line(&engine.turn_queue_refusal(session)).into()
         } else {
@@ -855,6 +859,37 @@ impl App {
         let roster = engine.roster();
         let audience = roster.find(session).map(|a| a.working_audience.as_str()).unwrap_or_default();
         roster.availability(session).and_then(|a| clarp_core::availability::header_line(a, audience, clock)).unwrap_or_default()
+    }
+
+    /// Updates only each pane's Host-down panel state (from the 1 s countdown
+    /// tick) without rebuilding unrelated views or touching panes whose down
+    /// state did not change.
+    pub fn refresh_host_down(&self) {
+        let Ok(engine) = self.engine.try_borrow() else { return };
+        let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
+        for index in 0..panes.len() {
+            let pane = &mut panes[index];
+            let mut next = pane.view.clone();
+            crate::host_down_view::pane(&engine, &mut next, &pane.session);
+            if next.down_shown == pane.view.down_shown
+                && next.read_only_host == pane.view.read_only_host
+                && next.can_send == pane.view.can_send
+                && next.down == pane.view.down
+            {
+                continue;
+            }
+            pane.view.down_shown = next.down_shown;
+            pane.view.read_only_host = next.read_only_host;
+            pane.view.can_send = next.can_send;
+            pane.view.down = next.down;
+            if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
+                row.down_shown = pane.view.down_shown;
+                row.read_only_host = pane.view.read_only_host.clone();
+                row.can_send = pane.view.can_send;
+                row.down = pane.view.down.clone();
+                self.panes.set_row_data(index, row);
+            }
+        }
     }
 
     /// Once a second with the turn clock: a stalled chat's minutes move on,

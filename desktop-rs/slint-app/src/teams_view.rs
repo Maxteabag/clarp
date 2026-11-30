@@ -10,7 +10,7 @@ use std::time::Duration;
 use clarp_core::json::{self, Object};
 use clarp_engine::Change;
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{App, AppWindow, Palette, TeamMemberView, TeamMessageView, TeamView, commands, pump_now};
 use clarp_core::tr;
@@ -82,7 +82,34 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
 }
 
+fn replace_if_changed<T: PartialEq + Clone + 'static>(current: ModelRc<T>, next: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    if current.row_count() != next.len() || current.iter().zip(&next).any(|(a, b)| a != *b) {
+        set(model(next));
+    }
+}
+
+/// Drops the hidden Teams surface's models so off-surface layout passes do not
+/// rebuild hidden team rows on every `Change::Roster`.
+pub fn clear_if_hidden(window: &AppWindow) {
+    if window.get_surface() == "teams" {
+        return;
+    }
+    if window.get_team_list().row_count() > 0 {
+        window.set_team_list(model(Vec::new()));
+    }
+    if window.get_team_members().row_count() > 0 {
+        window.set_team_members(model(Vec::new()));
+    }
+    if window.get_team_messages().row_count() > 0 {
+        window.set_team_messages(model(Vec::new()));
+    }
+}
+
 pub fn show(app: &App, window: &AppWindow) {
+    if window.get_surface() != "teams" {
+        clear_if_hidden(window);
+        return;
+    }
     let engine = app.engine.borrow();
     let selected = engine.selected_team_id().to_owned();
     let faint = window.global::<Palette>().get_faint();
@@ -141,13 +168,13 @@ pub fn show(app: &App, window: &AppWindow) {
             session: text(m, "source_session").into(),
         })
         .collect();
-    window.set_team_list(model(rows));
+    replace_if_changed(window.get_team_list(), rows, |m| window.set_team_list(m));
     window.set_team_selected(if team.is_some() { SharedString::from(selected) } else { SharedString::new() });
     window.set_team_title(title.into());
     window.set_team_subtitle(subtitle.into());
-    window.set_team_members(model(members));
+    replace_if_changed(window.get_team_members(), members, |m| window.set_team_members(m));
     window.set_team_nudging(nudging);
-    window.set_team_messages(model(messages));
+    replace_if_changed(window.get_team_messages(), messages, |m| window.set_team_messages(m));
     window.set_teams_loading(engine.teams_loading());
     window.set_teams_error(engine.teams_error().into());
     window.set_teams_grouped(grouped);
@@ -167,6 +194,8 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("teams".into());
     app.engine.borrow_mut().load_teams();
+    show(app, window);
+    crate::motion::sync(app, window);
     window.invoke_focus_teams();
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_secs(10), || {

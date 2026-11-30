@@ -31,6 +31,26 @@ pub const TICK: Duration = Duration::from_millis(17);
 /// `ChatLook.set_window_shown(true)` resume promptly without 60 Hz wakeups).
 const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
+/// Interval when only `spin` is active (~10 Hz, matching `hand`).
+const SPIN_ONLY_TICK: Duration = Duration::from_millis(102);
+
+/// Interval when only `glow` is active (~20 Hz, matching `hand`).
+const GLOW_ONLY_TICK: Duration = Duration::from_millis(51);
+
+/// Interval while a chat scrolls (`held`): alternates hands every 255 ms so
+/// each moves twice a second apart, without waking at 60 Hz.
+const HELD_TICK: Duration = Duration::from_millis(255);
+
+/// Interval while a real desktop window is unfocused: alternates hands every
+/// 500 ms (1 Hz per hand) instead of spinning at 60 Hz in the background.
+const UNFOCUSED_TICK: Duration = Duration::from_millis(500);
+
+/// Consecutive desktop ticks with zero `WindowEvent::RedrawRequested` before
+/// assuming the surface is compositor-occluded (e.g. inactive Wayland
+/// workspace) or all active spinners are scrolled off-screen, stopping the
+/// timer completely until the next redraw or focus gain.
+const OCCLUDE_AFTER: u8 = 2;
+
 /// Which hand moves on tick `n`: `glow` on every third (51 ms, ~20 a
 /// second), `spin` on every sixth, offset (102 ms, ~10), never both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,8 +69,9 @@ pub fn hand(n: u64) -> Option<Hand> {
     }
 }
 
-/// Which hand moves on tick `n` while a chat scrolls (or the desktop window
-/// is unfocused): each every thirtieth (510 ms), apart.
+/// Which hand moves on tick `n` while a chat scrolls: each every thirtieth
+/// (510 ms), apart.
+#[cfg(test)]
 pub fn held_hand(n: u64) -> Option<Hand> {
     match n % 30 {
         1 => Some(Hand::Glow),
@@ -82,8 +103,55 @@ impl Demand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Cadence {
     Stopped,
-    Fast,
+    Occluded,
     Paused,
+    Unfocused,
+    Held,
+    SpinOnly,
+    GlowOnly,
+    Both,
+}
+
+impl Cadence {
+    fn interval(self) -> Option<Duration> {
+        match self {
+            Cadence::Stopped | Cadence::Occluded => None,
+            Cadence::Paused => Some(PAUSED_CHECK),
+            Cadence::Unfocused => Some(UNFOCUSED_TICK),
+            Cadence::Held => Some(HELD_TICK),
+            Cadence::SpinOnly => Some(SPIN_ONLY_TICK),
+            Cadence::GlowOnly => Some(GLOW_ONLY_TICK),
+            Cadence::Both => Some(TICK),
+        }
+    }
+}
+
+fn target_cadence(
+    demand: Demand,
+    window_shown: bool,
+    reduced_motion: bool,
+    headless: bool,
+    focused: bool,
+    held: bool,
+    unconfirmed: u8,
+) -> Cadence {
+    if !demand.any() {
+        Cadence::Stopped
+    } else if !window_shown || reduced_motion {
+        Cadence::Paused
+    } else if !headless && unconfirmed >= OCCLUDE_AFTER {
+        Cadence::Occluded
+    } else if !headless && !focused {
+        Cadence::Unfocused
+    } else if held {
+        Cadence::Held
+    } else if demand.spin && demand.glow {
+        Cadence::Both
+    } else if demand.glow {
+        Cadence::GlowOnly
+    } else {
+        Cadence::SpinOnly
+    }
 }
 
 thread_local! {
@@ -93,6 +161,9 @@ thread_local! {
     static DEMAND: Cell<Demand> = const { Cell::new(Demand { spin: false, glow: false }) };
     static ORIGIN: Instant = Instant::now();
     static TICKS: Cell<u64> = const { Cell::new(0) };
+    static ALT_HAND: Cell<bool> = const { Cell::new(false) };
+    static UNCONFIRMED_TICKS: Cell<u8> = const { Cell::new(0) };
+    static WAKE_QUEUED: Cell<bool> = const { Cell::new(false) };
     /// Since when the clock has been held.
     static HELD: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -108,14 +179,54 @@ pub fn start(headless: bool) {
     sync_now();
 }
 
+/// Called from `WindowEvent::RedrawRequested` on the real desktop window:
+/// confirms the compositor is drawing frames and wakes an occluded clock.
+pub fn note_redraw() {
+    UNCONFIRMED_TICKS.with(|u| u.set(0));
+    if CADENCE.with(Cell::get) == Cadence::Occluded && !WAKE_QUEUED.with(|w| w.replace(true)) {
+        let _ = slint::invoke_from_event_loop(sync_now);
+    }
+}
+
+/// Called when desktop window focus changes: resets occlusion tracking on
+/// focus gain and adjusts timer cadence immediately.
+pub fn on_focus_changed(focused: bool) {
+    if focused {
+        UNCONFIRMED_TICKS.with(|u| u.set(0));
+    }
+    sync_now();
+}
+
+/// Overlays that can display an animated spinner (`Busy` or `ProcessSpinner`).
+fn overlay_has_spinner(overlay: &str) -> bool {
+    matches!(
+        overlay,
+        "processes"
+            | "profile"
+            | "publications"
+            | "voices"
+            | "orchestrator"
+            | "launch"
+            | "assign"
+            | "queue"
+            | "connection"
+            | "preview-versions"
+    )
+}
+
 /// Recomputes animation demand from the live app & window state and starts,
 /// slows, or stops the timer accordingly. When nothing is animating, the
 /// timer is stopped completely (0 wakeups/sec).
 pub fn sync(app: &crate::App, window: &crate::AppWindow) {
+    WAKE_QUEUED.with(|w| w.set(false));
     let surface = window.get_surface();
-    let mut glow = surface == "overview" && app.chats.iter().any(|c| c.busy);
-    let mut spin = surface != "chats"
-        || !app.overlay.borrow().is_empty()
+    let overlay = app.overlay.borrow().clone();
+    let mut glow = overlay == "overview" && app.chats.iter().any(|c| c.busy);
+    let mut spin = (surface == "updates"
+        && (window.get_updates_loading()
+            || window.get_update_jobs().iter().any(|j| j.active)))
+        || (surface == "teams" && window.get_teams_loading())
+        || overlay_has_spinner(&overlay)
         || window.global::<crate::PlaybackBridge>().get_preparing();
     for view in app.panes.iter() {
         if view.working {
@@ -125,7 +236,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
             spin = true;
         }
     }
-    if !glow {
+    if !glow && surface == "chats" {
         let panes = app.pane_state.borrow();
         glow = panes.iter().any(|pane| {
             (0..pane.messages.row_count()).any(|i| {
@@ -142,15 +253,21 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
             .any(|chat| chat.busy || chat.running_processes > 0);
     }
     let demand = Demand { spin, glow };
-    DEMAND.with(|d| d.set(demand));
+    let prev = DEMAND.with(|d| d.replace(demand));
+    if demand != prev && demand.any() {
+        UNCONFIRMED_TICKS.with(|u| u.set(0));
+    }
     let look = window.global::<crate::ChatLook>();
-    let target = if !demand.any() {
-        Cadence::Stopped
-    } else if !look.get_window_shown() || look.get_reduced_motion() {
-        Cadence::Paused
-    } else {
-        Cadence::Fast
-    };
+    let motion = window.global::<crate::Motion>();
+    let target = target_cadence(
+        demand,
+        look.get_window_shown(),
+        look.get_reduced_motion(),
+        HEADLESS.with(Cell::get),
+        crate::platform::desktop::is_focused(),
+        motion.get_held(),
+        UNCONFIRMED_TICKS.with(Cell::get),
+    );
     set_cadence(target);
 }
 
@@ -167,18 +284,13 @@ fn set_cadence(target: Cadence) {
         return;
     }
     CADENCE.with(|c| c.set(target));
-    TIMER.with(|slot| match target {
-        Cadence::Stopped => {
+    TIMER.with(|slot| match target.interval() {
+        None => {
             slot.borrow_mut().take();
         }
-        Cadence::Fast => {
+        Some(interval) => {
             let timer = slint::Timer::default();
-            timer.start(slint::TimerMode::Repeated, TICK, tick);
-            *slot.borrow_mut() = Some(timer);
-        }
-        Cadence::Paused => {
-            let timer = slint::Timer::default();
-            timer.start(slint::TimerMode::Repeated, PAUSED_CHECK, tick);
+            timer.start(slint::TimerMode::Repeated, interval, tick);
             *slot.borrow_mut() = Some(timer);
         }
     });
@@ -192,20 +304,6 @@ fn tick() {
     }
     let Some(window) = crate::window() else { return };
     let look = window.global::<crate::ChatLook>();
-    if !look.get_window_shown() || look.get_reduced_motion() {
-        set_cadence(Cadence::Paused);
-        return;
-    }
-    if CADENCE.with(Cell::get) != Cadence::Fast {
-        set_cadence(Cadence::Fast);
-    }
-    let n = TICKS.with(|t| {
-        t.set(t.get() + 1);
-        t.get()
-    });
-    if hand(n).is_none() && held_hand(n).is_none() {
-        return;
-    }
     let motion = window.global::<crate::Motion>();
     if motion.get_held() {
         let since = HELD.with(|h| {
@@ -219,16 +317,47 @@ fn tick() {
     } else {
         HELD.with(|h| h.set(None));
     }
-    // Unfocused real desktop windows (e.g. on an inactive Wayland workspace)
-    // throttle animations to held_hand (2 Hz) instead of burning software
-    // renderer CPU at 30 Hz in the background.
-    let throttled =
-        motion.get_held() || (!HEADLESS.with(Cell::get) && !crate::platform::desktop::is_focused());
-    let Some(hand) = (if throttled { held_hand(n) } else { hand(n) }) else {
+    let headless = HEADLESS.with(Cell::get);
+    let target = target_cadence(
+        demand,
+        look.get_window_shown(),
+        look.get_reduced_motion(),
+        headless,
+        crate::platform::desktop::is_focused(),
+        motion.get_held(),
+        UNCONFIRMED_TICKS.with(Cell::get),
+    );
+    if target != CADENCE.with(Cell::get) {
+        set_cadence(target);
+    }
+    let next_hand = match target {
+        Cadence::Stopped | Cadence::Occluded | Cadence::Paused => return,
+        Cadence::SpinOnly => Some(Hand::Spin),
+        Cadence::GlowOnly => Some(Hand::Glow),
+        Cadence::Held | Cadence::Unfocused => {
+            let spin_turn = ALT_HAND.with(|a| {
+                let v = a.get();
+                a.set(!v);
+                v
+            });
+            Some(if spin_turn { Hand::Spin } else { Hand::Glow })
+        }
+        Cadence::Both => {
+            let n = TICKS.with(|t| {
+                t.set(t.get() + 1);
+                t.get()
+            });
+            hand(n)
+        }
+    };
+    let Some(hand) = next_hand else {
         return;
     };
     if !demand.wants(hand) {
         return;
+    }
+    if !headless {
+        UNCONFIRMED_TICKS.with(|u| u.set(u.get().saturating_add(1)));
     }
     let now = ORIGIN.with(Instant::elapsed).as_millis() as i64;
     match hand {
@@ -239,7 +368,7 @@ fn tick() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Demand, Hand, TICK, hand, held_hand};
+    use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, held_hand, target_cadence};
 
     #[test]
     fn while_a_chat_scrolls_each_hand_moves_twice_a_second_apart() {
@@ -272,5 +401,25 @@ mod tests {
         assert!(spin_only.any() && spin_only.wants(Hand::Spin) && !spin_only.wants(Hand::Glow));
         let glow_only = Demand { spin: false, glow: true };
         assert!(glow_only.any() && !glow_only.wants(Hand::Spin) && glow_only.wants(Hand::Glow));
+    }
+
+    #[test]
+    fn cadence_matches_demand_focus_scroll_and_occlusion() {
+        let idle = Demand::default();
+        let spin = Demand { spin: true, glow: false };
+        let glow = Demand { spin: false, glow: true };
+        let both = Demand { spin: true, glow: true };
+        assert_eq!(target_cadence(idle, true, false, false, true, false, 0), Cadence::Stopped);
+        assert_eq!(target_cadence(both, false, false, false, true, false, 0), Cadence::Paused);
+        assert_eq!(target_cadence(both, true, true, false, true, false, 0), Cadence::Paused);
+        assert_eq!(target_cadence(spin, true, false, false, true, false, OCCLUDE_AFTER), Cadence::Occluded);
+        assert_eq!(target_cadence(spin, true, false, false, false, false, 0), Cadence::Unfocused);
+        assert_eq!(target_cadence(both, true, false, false, true, true, 0), Cadence::Held);
+        assert_eq!(target_cadence(spin, true, false, false, true, false, 0), Cadence::SpinOnly);
+        assert_eq!(target_cadence(glow, true, false, false, true, false, 0), Cadence::GlowOnly);
+        assert_eq!(target_cadence(both, true, false, false, true, false, 0), Cadence::Both);
+        // Headless checks ignore desktop focus and occlusion backpressure.
+        assert_eq!(target_cadence(spin, true, false, true, false, false, OCCLUDE_AFTER), Cadence::SpinOnly);
+        assert_eq!(target_cadence(both, true, false, true, false, false, OCCLUDE_AFTER), Cadence::Both);
     }
 }
