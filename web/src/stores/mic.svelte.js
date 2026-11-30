@@ -369,3 +369,75 @@ export function resumeAudioContext() {
   }
 }
 
+
+// ---- one held clip (a card's mic in Updates) ------------------------------------------------
+
+/**
+ * Records while a button is held, for a decision card. The microphone stream, the recorder
+ * settings and /transcribe are the composer's; the clip is not sent as a message. Refused while
+ * the composer's microphone is on. Resolves to {level(), stop(), cancel()} or null: level() is
+ * 0..1 for the button's meter, stop() resolves to the transcript ('' when nothing was heard),
+ * cancel() drops the clip.
+ */
+export async function holdClip() {
+  if (alwaysOn || mic.capturing) return null;
+  try { await ensureMic(); }
+  catch (e) { flash(tr('mic.permission', { error: e.message || e.name }), 4500); return null; }
+  const mime = pickMimeType();
+  let rec;
+  try { rec = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream); }
+  catch (e) { flash(tr('mic.recorder_error', { error: e.message }), 3000); return null; }
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+  const ended = new Promise(resolve => { rec.onstop = resolve; });
+  try { rec.start(Timing.MEDIA_RECORDER_TIMESLICE_MS); }
+  catch (e) { flash(tr('mic.recorder_start_error', { error: e.message }), 3000); return null; }
+  const startedAt = Date.now();
+  tick(660, 0.06);
+  let done = false;
+  const finish = async () => {
+    if (done) return null;
+    done = true;
+    try { rec.state !== 'inactive' && rec.stop(); } catch (_) {}
+    await Promise.race([ended, new Promise(r => setTimeout(r, Timing.CAPTURE_STOP_WATCHDOG_MS))]);
+    tick(440, 0.06);
+    const type = rec.mimeType || mime || 'audio/webm';
+    return { blob: new Blob(chunks, { type }), type, dur: Date.now() - startedAt };
+  };
+  return {
+    level() {
+      if (!analyser) return 0;
+      return Math.max(0, Math.min(1, readEnergy() / 60));
+    },
+    async stop() {
+      const clip = await finish();
+      if (!clip || clip.dur < MIN_UTTER_MS || clip.blob.size < 1024) {
+        if (clip && clip.blob.size === 0 && clip.dur >= MIN_UTTER_MS) teardownMic();
+        return '';
+      }
+      const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), Timing.TRANSCRIBE_TIMEOUT_MS);
+      try {
+        const r = await fetch('/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': clip.type, 'X-Hands-Free': '0' },
+          body: clip.blob,
+          signal: ctrl.signal,
+        });
+        if (!r.ok) {
+          const body = await r.text();
+          flash(tr('mic.stt_status', { status: String(r.status), error: body.slice(0, 80) }), 3500);
+          return null;
+        }
+        const d = await r.json();
+        return ((d && d.text) || '').trim();
+      } catch (err) {
+        flash(tr('mic.stt_failed', { error: err.message }), 3500);
+        return null;
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
+    cancel() { finish(); },
+  };
+}

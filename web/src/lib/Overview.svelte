@@ -2,6 +2,7 @@
   // Responsive mission control for live Chats and saved Contacts. The server's
   // session identity remains authoritative; display names are presentation.
   import ChatChoices from './ChatChoices.svelte';
+  import Updates from './Updates.svelte';
   import {
     AVATAR_PALETTE, agentSnapshot, app, avatarUrl, DEFAULT_ROSTER, flash, isDesktop,
     isUserNotificationUnread, refreshSessions, setSession,
@@ -254,6 +255,8 @@
       {#if actionError}
         <div class="overview-error" role="alert"><span>{actionError}</span><button onclick={() => actionError = ''}>{t('overview.dismiss')}</button></div>
       {/if}
+
+      <Updates {open} />
 
       <div class="overview-board" class:single-column={!visibleChats || !visibleContacts}>
         {#if visibleChats}
