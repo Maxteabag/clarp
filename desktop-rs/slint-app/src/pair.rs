@@ -119,8 +119,8 @@ mod tests {
     fn the_url_and_code_follow_the_flag() {
         assert_eq!(arguments(&args(&["--headless"])), None, "not a pairing launch");
         assert_eq!(
-            arguments(&args(&["--pair", "https://laptopstudio.tailnet.example.ts.net/", " 123456 "])),
-            Some(Ok(("https://laptopstudio.tailnet.example.ts.net".into(), "123456".into())))
+            arguments(&args(&["--pair", "https://clarp.example.ts.net/", " 123456 "])),
+            Some(Ok(("https://clarp.example.ts.net".into(), "123456".into())))
         );
     }
 

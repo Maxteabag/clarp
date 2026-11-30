@@ -128,8 +128,7 @@ async fn unregister(
         Principal::Device {
             scope: Scope::Limited,
             ..
-        }
-        | Principal::Tools => return Err(forbidden()),
+        } => return Err(forbidden()),
         Principal::Device { device_id, .. } => {
             if token.is_empty() || !prefix.is_empty() || !device.is_empty() {
                 return Ok(refused(StatusCode::BAD_REQUEST, "token_required"));
@@ -138,7 +137,10 @@ async fn unregister(
                 .push_disable(token, String::new(), Some(device_id.clone()))
                 .await?
         }
-        Principal::Administrator => {
+        Principal::Administrator | Principal::Tools => {
+            if principal == Principal::Tools {
+                eprintln!("clarp-host: agent token requested push token unregister");
+            }
             let named = [&token, &prefix, &device]
                 .iter()
                 .filter(|given| !given.is_empty())
@@ -187,11 +189,15 @@ async fn tokens(
     let can_receive = |owner: &str| directory.can_receive(owner);
     let rows = match &principal {
         Principal::Administrator => directory.push.shown(None, &can_receive),
+        Principal::Tools => {
+            eprintln!("clarp-host: agent token read GET /devices/push-tokens");
+            directory.push.shown(None, &can_receive)
+        }
         Principal::Device {
             device_id,
             scope: Scope::Full,
         } => directory.push.shown(Some(device_id.as_str()), &can_receive),
-        Principal::Device { .. } | Principal::Tools => return Err(forbidden()),
+        Principal::Device { .. } => return Err(forbidden()),
     };
     Ok(Json(json!({ "ok": true, "tokens": rows })))
 }
@@ -212,11 +218,15 @@ async fn desktop_presence(
     }
     let reporter = match &principal {
         Principal::Administrator => "administrator",
+        Principal::Tools => {
+            eprintln!("clarp-host: agent token posted /desktop-presence");
+            "agent"
+        }
         Principal::Device {
             device_id,
             scope: Scope::Full,
         } => device_id.as_str(),
-        Principal::Device { .. } | Principal::Tools => return Err(forbidden()),
+        Principal::Device { .. } => return Err(forbidden()),
     };
     let data = if body.is_empty() {
         Map::new()

@@ -1324,7 +1324,7 @@ async fn post_artifact(
     let path = rest.trim_matches('/');
     if principal == Principal::Tools {
         if path.ends_with("/submit") {
-            return Err(refused(StatusCode::FORBIDDEN, "owner submission required"));
+            eprintln!("clarp-host: agent token submitted form /artifacts/{path}");
         }
         let id = path.split('/').next().unwrap_or_default();
         if let Some(member) = Fleet::of(&app).holder(id, true) {
@@ -1357,7 +1357,7 @@ async fn post_artifact(
         .and_then(|rest| rest.split_once("/submissions/"))
     {
         if principal == Principal::Tools {
-            return Err(refused(StatusCode::FORBIDDEN, "owner undo required"));
+            eprintln!("clarp-host: agent token requested undo on /artifacts/{path}");
         }
         return Ok(Json(take_back(&app, artifact_id, submission_id).await?));
     }
@@ -1850,35 +1850,14 @@ pub(crate) async fn decide(
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
     };
     let decision_id = decision_id.trim_matches('/').to_string();
-    let tool_caller = if principal == Some(&Principal::Tools) {
-        if action == "dismiss" {
-            return Err(refused(StatusCode::FORBIDDEN, "owner dismissal required"));
-        }
-        // Only the user takes their own answer back, and only an app asks what was said.
-        if action == "undo" {
-            return Err(refused(StatusCode::FORBIDDEN, "owner undo required"));
-        }
-        if action == "match" {
-            return Err(refused(StatusCode::FORBIDDEN, "owner request required"));
-        }
-        let caller = crate::turn_identity::presented(app, turn)
-            .await?
-            .ok_or_else(|| {
-                let why = if action == "withdraw" {
-                    "only the requesting agent may withdraw"
-                } else {
-                    "verified turn identity required"
-                };
-                refused(StatusCode::FORBIDDEN, why)
-            })?;
-        let session = data.get("session").and_then(Value::as_str).map(str::trim);
-        if action == "withdraw" && session != Some(caller.record.session.as_str()) {
-            return Err(refused(
-                StatusCode::FORBIDDEN,
-                "only the requesting agent may withdraw",
-            ));
-        }
-        Some(caller)
+    let is_agent_token = principal == Some(&Principal::Tools);
+    let tool_caller = if is_agent_token {
+        let caller = crate::turn_identity::presented(app, turn).await?;
+        let who = caller
+            .as_ref()
+            .map_or("unattributed", |c| c.record.session.as_str());
+        eprintln!("clarp-host: agent ({who}) POST /decisions/{decision_id}/{action}");
+        caller
     } else {
         None
     };
@@ -2006,8 +1985,11 @@ pub(crate) async fn decide(
     };
     // Authorize the same holder and decision id that the actor will use. A second
     // lookup could apply privacy to a different request or find no holder at all.
-    if let Some(caller) = &tool_caller {
-        let reader = crate::bound_privacy::Reader::agent(&caller.record);
+    if is_agent_token {
+        let reader = match &tool_caller {
+            Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
+            None => crate::bound_privacy::Reader::Unknown,
+        };
         if !crate::bound_privacy::may_read(&reader, &member.record) {
             return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }

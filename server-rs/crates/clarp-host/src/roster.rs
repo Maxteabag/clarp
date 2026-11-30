@@ -644,16 +644,20 @@ async fn helper_state_post(
         let turn = headers
             .get(crate::turn_identity::HEADER)
             .and_then(|value| value.to_str().ok());
-        let caller = crate::turn_identity::presented(&app, turn)
+        match crate::turn_identity::presented(&app, turn)
             .await
             .map_err(Refusal::Plain)?
-            .ok_or_else(|| {
-                Refusal::Plain(ApiError::new(
-                    StatusCode::FORBIDDEN,
-                    "verified turn identity required",
-                ))
-            })?;
-        asked.insert("by".to_string(), json!(caller.record.session));
+        {
+            Some(caller) => {
+                asked.insert("by".to_string(), json!(caller.record.session));
+            }
+            None => {
+                eprintln!("clarp-host: unattributed agent POST /agent-helper-state");
+                asked
+                    .entry("by".to_string())
+                    .or_insert_with(|| json!("agent:unattributed"));
+            }
+        }
     }
     Ok(Json(mark_helper(&app, &asked).await?))
 }

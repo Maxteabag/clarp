@@ -47,7 +47,7 @@ impl Upstream {
         app: &App,
         key: &str,
         direct: bool,
-        norwegian_transcription: bool,
+        transcription_language: Option<&str>,
     ) -> Option<Self> {
         let choice = super::voice_told(app, &app.fleet.directory());
         if choice["provider"] == "elevenlabs" {
@@ -60,7 +60,7 @@ impl Upstream {
                 model,
                 voice,
                 direct,
-                norwegian_transcription,
+                transcription_language,
             )
             .await?;
             return Some(Self {

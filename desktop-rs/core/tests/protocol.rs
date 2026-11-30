@@ -279,8 +279,8 @@ fn report_html_keeps_structure_but_never_fetches_remote_resources() {
 #[test]
 fn ported_urls_become_links_without_changing_visible_text() {
     assert_eq!(
-        markdown_with_explicit_autolinks("Open: https://elitebook.tailnet.example.ts.net:14443/final/"),
-        "Open: <https://elitebook.tailnet.example.ts.net:14443/final/>"
+        markdown_with_explicit_autolinks("Open: https://host.example.ts.net:14443/final/"),
+        "Open: <https://host.example.ts.net:14443/final/>"
     );
     assert!(markdown_with_explicit_autolinks("http://127.0.0.1:8080/x").contains("<http://127.0.0.1:8080/x>"));
     assert!(markdown_with_explicit_autolinks("see https://host:7699 now").contains("<https://host:7699>"));

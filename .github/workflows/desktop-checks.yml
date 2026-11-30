@@ -115,7 +115,7 @@ jobs:
           path.write_text(source.replace(before, 'self.action_offset = Some(offset);'))
           PYCTRL
           set +e
-          cargo test --locked -p clarp-slint --bin clarp-slint driver::scrollbar_checks::settling_tests::delayed_wheel_gets_fresh_settling_and_only_the_real_endpoint_finishes -- --exact > /tmp/wheel-counter-baseline.log 2>&1
+          cargo test --locked -p clarp-slint --features e2e --bin clarp-slint driver::scrollbar_checks::settling_tests::delayed_wheel_gets_fresh_settling_and_only_the_real_endpoint_finishes -- --exact > /tmp/wheel-counter-baseline.log 2>&1
           rc=$?
           set -e
           cat /tmp/wheel-counter-baseline.log
@@ -145,7 +145,7 @@ jobs:
           path.write_text(source.replace(before, 'let _ = last; None'))
           PYCTRL
           set +e
-          cargo test --locked -p clarp-slint --bin clarp-slint driver::scrollbar_checks::settling_tests::exhausted_pass_fails_and_cannot_leak_into_the_next_direction -- --exact > /tmp/pass-budget-baseline.log 2>&1
+          cargo test --locked -p clarp-slint --features e2e --bin clarp-slint driver::scrollbar_checks::settling_tests::exhausted_pass_fails_and_cannot_leak_into_the_next_direction -- --exact > /tmp/pass-budget-baseline.log 2>&1
           rc=$?
           set -e
           cat /tmp/pass-budget-baseline.log
@@ -165,7 +165,7 @@ jobs:
         # test passes.
         run: |
           set -o pipefail
-          cargo test --locked -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint 2>&1 | tee /tmp/cargo-test.log
+          cargo test --locked -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint --features clarp-slint/e2e 2>&1 | tee /tmp/cargo-test.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -195,7 +195,7 @@ jobs:
           mkdir -p /tmp/checks
           git rev-parse HEAD 'HEAD^{tree}' > /tmp/checks/clean-source.txt
           git diff --exit-code -- .
-          cargo build --locked -p clarp-slint
+          cargo build --locked -p clarp-slint --features e2e
           git diff --exit-code -- .
           sha256sum target/debug/clarp-slint | tee /tmp/checks/clean-checks-binary.sha256
       - name: Headless checks
@@ -246,14 +246,17 @@ jobs:
           workspaces: desktop-rs
       - name: Release build
         working-directory: desktop-rs
-        # As desktop.yml publishes it: symbols kept for the stall log.
+        # As desktop.yml publishes it: lean binary without E2E harness, symbols kept for the stall log.
         run: cargo build --release --locked -p clarp-slint && strip --strip-debug -o /tmp/clarp-slint target/release/clarp-slint && ls -l /tmp/clarp-slint
       - uses: actions/upload-artifact@v4
         with:
           name: clarp-slint-x86_64-linux
           path: /tmp/clarp-slint
-      # What animating costs the UI thread, on the release build a person
-      # runs (budget_checks.rs): the table lands in the run's summary.
+      # What animating costs the UI thread, on the release build with the E2E driver enabled (budget_checks.rs):
+      # the table lands in the run's summary.
+      - name: Build release binary with e2e harness for budget and diagnostics checks
+        working-directory: desktop-rs
+        run: cargo build --release --locked -p clarp-slint --features e2e && strip --strip-debug -o /tmp/clarp-slint-e2e target/release/clarp-slint
       - name: Frame budget dependencies
         run: |
           sudo apt-get install -y --no-install-recommends dbus gnome-keyring python3 \
@@ -314,7 +317,7 @@ jobs:
           CLARP_STALL_THRESHOLD_MS: "150"
           CLARP_STALL_LOG: /tmp/budget/stall-stripped.log
         run: |
-          mkdir -p target/stripped && cp /tmp/clarp-slint target/stripped/clarp-slint
+          mkdir -p target/stripped && cp /tmp/clarp-slint-e2e target/stripped/clarp-slint
           status=0
           slint-app/tests/check.sh diagnostics /tmp/budget/diagnostics || status=$?
           if [ -f /tmp/budget/stall-stripped.log ]; then cat /tmp/budget/stall-stripped.log; else echo "no stall log written"; fi
@@ -353,13 +356,13 @@ jobs:
           CLARP_TEST_KEYCHAIN: "1"
         run: |
           set -o pipefail
-          cargo test --locked --no-fail-fast -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint 2>&1 | tee /tmp/cargo-test-macos.log
+          cargo test --locked --no-fail-fast -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint --features clarp-slint/e2e 2>&1 | tee /tmp/cargo-test-macos.log
       - name: Pair against the fake Host
         working-directory: desktop-rs
         env:
           CLARP_TEST_KEYCHAIN: "1"
         run: |
-          cargo build --locked -p clarp-slint
+          cargo build --locked -p clarp-slint --features e2e
           slint-app/tests/check.sh pair /tmp/checks-macos/pair
       - uses: actions/upload-artifact@v4
         if: always()

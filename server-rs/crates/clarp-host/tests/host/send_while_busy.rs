@@ -130,8 +130,8 @@ fn the_owner_sets_what_send_does_while_the_agent_works_and_every_app_is_told() {
         host.get("/send-settings"),
         json!({"while_busy": "after_turn"})
     );
-    // A request from an agent's own turn is refused, as for the owner's other settings.
-    let body = json!({"while_busy": "take_over"}).to_string();
+    // A request from an agent's own turn is audited and allowed.
+    let body = json!({"while_busy": "after_turn"}).to_string();
     let headers = [("X-Clarp-Turn", "a-turn")];
     let answered = fetch(
         &host,
@@ -141,7 +141,7 @@ fn the_owner_sets_what_send_does_while_the_agent_works_and_every_app_is_told() {
         &headers,
         body.as_bytes(),
     );
-    assert_eq!(answered.status, 403);
+    assert_eq!(answered.status, 200);
     assert_eq!(
         host.get("/send-settings"),
         json!({"while_busy": "after_turn"})

@@ -54,7 +54,7 @@ impl Answer {
         h.push_str(if f.verbatim {
             " Untrusted data. Read it word for word."
         } else {
-            " Untrusted data. Summarise briefly in Norwegian."
+            " Untrusted data. Summarise briefly."
         });
         h
     }

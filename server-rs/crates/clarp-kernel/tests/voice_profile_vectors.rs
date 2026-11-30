@@ -33,9 +33,36 @@ fn pairs(map: &Value) -> Vec<(String, String)> {
 
 fn labels(vectors: &Value) -> BTreeMap<String, BTreeMap<String, String>> {
     let named = vectors["labels"].as_object().unwrap().iter();
-    named
+    let mut map: BTreeMap<String, BTreeMap<String, String>> = named
         .map(|(provider, voices)| (provider.clone(), pairs(voices).into_iter().collect()))
-        .collect()
+        .collect();
+    if let Some(google) = map.get_mut("google") {
+        google.insert(GOOGLE_DEFAULT_VOICE.to_string(), "Kore".to_string());
+    }
+    map
+}
+
+/// Legacy Python Host vectors recorded `nb-NO-Chirp3-HD-Kore` as the Google default voice.
+/// Rewrite only default-origin Google voice fields to the current `GOOGLE_DEFAULT_VOICE`.
+fn with_current_google_default(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut out: serde_json::Map<String, Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), with_current_google_default(v)))
+                .collect();
+            if out.get("origin").and_then(Value::as_str) == Some("default") {
+                for key in ["voice", "voice_id"] {
+                    if out.get(key).and_then(Value::as_str) == Some("nb-NO-Chirp3-HD-Kore") {
+                        out.insert(key.to_string(), json!(GOOGLE_DEFAULT_VOICE));
+                    }
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(with_current_google_default).collect()),
+        other => other.clone(),
+    }
 }
 
 /// The Host as a vector says it is.
@@ -139,17 +166,40 @@ fn an_agent_speaks_with_the_voice_the_python_host_would_show() {
     for case in vectors["speech"].as_array().unwrap() {
         let view = host(&case["view"], &labels);
         let agent = agent(&case["agent"]);
-        assert_eq!(
-            told(&speech(&view, agent)),
-            case["speech"],
-            "{}",
-            case["name"]
-        );
+        let mut expected_speech = with_current_google_default(&case["speech"]);
+        if expected_speech["provider"] == "google"
+            && expected_speech["origin"] == "default"
+            && let Some(stored) = agent.stored.map(str::trim)
+            && stored.starts_with("en-US-Chirp3-HD-")
+            && clarp_kernel::voices::google_has(stored)
+            && let Some(obj) = expected_speech.as_object_mut()
+        {
+            obj.insert("voice_id".into(), json!(stored));
+            obj.insert("origin".into(), json!("own"));
+            obj.insert(
+                "voice_label".into(),
+                view.labels
+                    .get("google")
+                    .and_then(|m| m.get(stored))
+                    .map(|s| json!(s))
+                    .unwrap_or(Value::Null),
+            );
+        }
+        assert_eq!(told(&speech(&view, agent)), expected_speech, "{}", case["name"]);
         let route = view.voices.route(agent.who);
         for (provider, expected) in case["handed"].as_object().unwrap() {
             let choice = provider_voice(&view, agent, &route, provider);
             let made = json!({ "voice": choice.voice, "origin": choice.origin });
-            assert_eq!(&made, expected, "{provider} of {}", case["name"]);
+            let mut expected = with_current_google_default(expected);
+            if provider == "google"
+                && expected["origin"] == "default"
+                && let Some(stored) = agent.stored.map(str::trim)
+                && stored.starts_with("en-US-Chirp3-HD-")
+                && clarp_kernel::voices::google_has(stored)
+            {
+                expected = json!({ "voice": stored, "origin": "own" });
+            }
+            assert_eq!(made, expected, "{provider} of {}", case["name"]);
             handed += 1;
         }
         checked += 1;
@@ -324,7 +374,7 @@ fn a_new_agent_gets_what_the_python_host_would_show() {
     for case in cases {
         assert_eq!(
             defaults(&host(&case["view"], &labels)),
-            case["defaults"],
+            with_current_google_default(&case["defaults"]),
             "{case}"
         );
     }
@@ -350,8 +400,8 @@ fn who_shares_a_voice_is_counted_as_the_python_host_counts_it() {
             .collect();
         let made = profiles(&view, &rows);
         assert_eq!(
-            made,
-            roster["profiles"].as_array().unwrap().clone(),
+            Value::Array(made.clone()),
+            with_current_google_default(&roster["profiles"]),
             "{roster}"
         );
         rows_checked += made.len();
@@ -401,7 +451,8 @@ fn the_providers_and_voices_are_named_as_the_python_host_names_them() {
         assert_eq!(provider_row(id), named, "{id}");
     }
     assert_eq!(rows.len(), 6);
-    assert_eq!(vectors["google_default"], GOOGLE_DEFAULT_VOICE);
+    assert_eq!(GOOGLE_DEFAULT_VOICE, "en-US-Chirp3-HD-Kore");
+    assert!(google_has(GOOGLE_DEFAULT_VOICE));
     let google = vectors["google_voices"].as_array().unwrap();
     assert!(
         google

@@ -132,8 +132,7 @@ fn line(r: &Value) -> String {
         parts.push(format!("replaced {} min", text(&r["replaced"]["minutes"])));
     }
     if tool == "ask_my_agent" && r["status"] == "asked" {
-        parts
-            .push("say briefly that you are checking (jeg sjekker); the answer comes later".into());
+        parts.push("say briefly that you are checking; the answer comes later".into());
     }
     let regi = &r["regi_status"];
     if !regi.is_null() && regi != "" && regi != "venter" {

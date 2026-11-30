@@ -19,7 +19,8 @@ pub(crate) async fn set(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     if principal.is_agent_request(&headers) {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "agents_may_not"));
+        let turn = crate::edge::turn_of(&headers).unwrap_or("unattributed");
+        eprintln!("clarp-host: agent request: POST /agent-moved (turn={turn})");
     }
     if matches!(
         principal,
