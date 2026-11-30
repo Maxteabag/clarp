@@ -9,7 +9,7 @@ out=$(realpath -m "$1"); mkdir -p "$out"
 data=/var/tmp/budget-perf.data
 # A release build with frame pointers (target/profiling), so perf can walk
 # the app's and Slint's frames cheaply.
-RUSTFLAGS="-C force-frame-pointers=yes" cargo build --release --locked -p clarp-slint --target-dir target/fp
+RUSTFLAGS="-C force-frame-pointers=yes" cargo build --release --locked -p clarp-slint --features e2e --target-dir target/fp
 mkdir -p target/profiling && cp target/fp/release/clarp-slint target/profiling/clarp-slint
 CLARP_CHECK_PROFILE=profiling CLARP_CHECK_WRAP="perf record -k CLOCK_MONOTONIC -F 999 --call-graph fp -o $data --" \
   slint-app/tests/check.sh frame-budget "$out/run" > "$out/run.log" 2>&1 || echo "the profiled run failed (its numbers are perf-inflated): see run.log"
