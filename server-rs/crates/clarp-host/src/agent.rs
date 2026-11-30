@@ -1072,11 +1072,6 @@ impl AgentHandle {
                     }
                     Err(error) => {
                         eprintln!("clarp-host: an agent's thread could not be started: {error}");
-                        let Worker { setup, view, .. } = worker;
-                        *slot = ChannelState::Dormant(Box::new(Dormant {
-                            setup,
-                            view_tx: view,
-                        }));
                         Err(Unavailable::new(format!(
                             "the agent's thread could not be started: {error}"
                         )))
@@ -2507,7 +2502,7 @@ fn apply_record_to_setup(
     bool,
     Option<String>,
     Option<String>,
-    Option<clarp_actor::Told>,
+    Option<clarp_kernel::told::Told>,
 ) {
     let (model, effort) = (non_empty(&record.model), non_empty(&record.effort));
     let told = Some(setup.telling.of(&record));
@@ -2889,9 +2884,12 @@ impl Worker {
                 && self.can_retire_archived()
             {
                 match self.try_retire_to_dormant(rx) {
-                    Ok(None) => return,
-                    Ok(Some(pending)) => Ok(pending),
-                    Err(stay) => {
+                    Ok(()) => return,
+                    Err((stay, Some(pending))) => {
+                        self = stay;
+                        Ok(pending)
+                    }
+                    Err((stay, None)) => {
                         self = stay;
                         mailbox.next(rx, due, Instant::now())
                     }
@@ -3020,35 +3018,35 @@ impl Worker {
 
     /// Atomically parks an idle archived worker back into [`ChannelState::Dormant`], respecting
     /// the global `close -> slot` lock order and draining any concurrently enqueued request.
-    /// - `Ok(None)`: retired cleanly; caller must return and end the thread.
-    /// - `Ok(Some(ask))`: a concurrent ask arrived in `rx`; caller keeps running and handles it.
-    /// - `Err(self)`: retirement was skipped (closing in progress or slot already closed).
-    fn try_retire_to_dormant(mut self, rx: &mpsc::Receiver<Ask>) -> Result<Option<Ask>, Self> {
+    /// - `Ok(())`: retired cleanly; caller must return and end the thread.
+    /// - `Err((self, Some(ask)))`: a concurrent ask arrived in `rx`; caller keeps running and handles it.
+    /// - `Err((self, None))`: retirement was skipped (closing in progress or slot already closed).
+    fn try_retire_to_dormant(mut self, rx: &mpsc::Receiver<Ask>) -> Result<(), (Self, Option<Ask>)> {
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();
         if *close_state != Closing::Open {
             drop(close_state);
-            return Err(self);
+            return Err((self, None));
         }
         let mut slot = slot_arc.lock().unwrap_or_else(PoisonError::into_inner);
         match rx.try_recv() {
             Ok(ask) => {
                 drop(slot);
                 drop(close_state);
-                return Ok(Some(ask));
+                return Err((self, Some(ask)));
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 drop(slot);
                 drop(close_state);
-                return Ok(None);
+                return Ok(());
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
         if !matches!(*slot, ChannelState::Running(_)) {
             drop(slot);
             drop(close_state);
-            return Err(self);
+            return Err((self, None));
         }
         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
             pool.disowned(&self.setup.record.agent_id);
@@ -3063,7 +3061,7 @@ impl Worker {
         }));
         drop(slot);
         drop(close_state);
-        Ok(None)
+        Ok(())
     }
 
     /// How the journal names this thread when something holds it long.
