@@ -16,12 +16,12 @@ fn put_agent(place: &Place, record: &Value) {
         .unwrap();
 }
 
-fn proc_threads(pid: u32) -> usize {
+fn proc_metric(pid: u32, key: &str) -> usize {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
     status
         .lines()
-        .find_map(|line| line.strip_prefix("Threads:"))
-        .and_then(|rest| rest.trim().parse::<usize>().ok())
+        .find_map(|line| line.strip_prefix(key))
+        .and_then(|rest| rest.split_whitespace().next()?.parse::<usize>().ok())
         .unwrap()
 }
 
@@ -82,13 +82,14 @@ fn archived_agents_spawn_no_threads_at_startup_retire_on_archive_and_wake_lazily
     }
 
     let host = place.start();
-    let pid = host.child.id();
+    let pid = host.process.id();
 
     // Startup must not spawn OS threads for the 60 archived agents.
-    let total_threads = proc_threads(pid);
+    let total_threads = proc_metric(pid, "Threads:");
+    let rss_kb = proc_metric(pid, "VmRSS:");
     let agent_threads = agent_thread_count(pid);
     eprintln!(
-        "archived-dormant: after startup with 60 archived + 2 active: total_threads={total_threads}, agent_threads={agent_threads}"
+        "archived-dormant: after startup with 60 archived + 2 active: total_threads={total_threads}, agent_threads={agent_threads}, rss_kb={rss_kb}"
     );
     assert!(
         agent_threads <= 12,
