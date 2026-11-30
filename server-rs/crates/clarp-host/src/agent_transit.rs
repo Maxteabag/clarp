@@ -46,7 +46,7 @@ use crate::hub::Hub;
 use crate::roster::{Fields, Refusal};
 
 /// The tools an agent can be moved to: those that keep a conversation of their own.
-pub const TARGETS: [&str; 5] = ["claude", "codex", "agy-acp", "grok", "opencode"];
+pub const TARGETS: [&str; 6] = ["claude", "codex", "agy-acp", "grok", "opencode", "muse"];
 
 /// How many changes the Host remembers, the finished ones forgotten first.
 const KEPT: usize = 256;
@@ -1243,9 +1243,14 @@ mod tests {
     fn a_tool_that_cannot_be_moved_to_says_why() {
         let used_up = crate::quota::UsedUp::new();
         let mut row = json!({"installed": true, "models": [{"id": "a"}, {"id": "b"}]});
-        judge("muse", &mut row, &used_up, None);
+        judge("deepseek", &mut row, &used_up, None);
         assert_eq!(row["available"], false);
         assert_eq!(row["unavailable_reason"], "not_supported");
+        // Muse Code can be moved to: installed, with no login of its own to check.
+        let mut row = json!({"installed": true, "models": [{"id": "a"}, {"id": "b"}]});
+        judge("muse", &mut row, &used_up, None);
+        assert_eq!(row["available"], true);
+        assert!(row["unavailable_reason"].is_null());
         let mut row = json!({"installed": false, "models": []});
         judge("agy-acp", &mut row, &used_up, None);
         assert_eq!(row["unavailable_reason"], "not_installed");

@@ -111,11 +111,29 @@ say(type="item.completed", item={"id": "item_0", "type": "agent_message", "text"
 say(type="turn.completed", usage={"input_tokens": 5, "output_tokens": 2})
 "#;
 
+/// A stand-in for Muse Code in `exec` form: says its version, and answers
+/// "Muse heard: <the prompt's last line>".
+const MUSE: &str = r#"#!/usr/bin/env python3
+import json, sys
+
+if "--version" in sys.argv or "-V" in sys.argv:
+    print("Muse Code 1.4.25 (1.4.25-R9361.1)")
+    raise SystemExit(0)
+assert sys.argv[1] == "exec", sys.argv
+prompt = sys.stdin.read() if "--prompt-file" in sys.argv else sys.argv[-1]
+text = "Muse heard: " + prompt.strip().splitlines()[-1]
+for kind, payload in (("run.lifecycle.started", {}),
+                      ("run.output.delta", {"text": text}),
+                      ("run.terminal.completed", {"terminal": "completed", "text": text})):
+    print(json.dumps({"payload_type": kind, "payload": payload}), flush=True)
+"#;
+
 struct Setting {
     place: Place,
     home: std::path::PathBuf,
     claude: std::path::PathBuf,
     codex: std::path::PathBuf,
+    muse: std::path::PathBuf,
 }
 
 impl Setting {
@@ -127,11 +145,14 @@ impl Setting {
         program(&claude, CLAUDE);
         let codex = place.root.join("codex");
         program(&codex, CODEX);
+        let muse = place.root.join("muse");
+        program(&muse, MUSE);
         Self {
             place,
             home,
             claude,
             codex,
+            muse,
         }
     }
 
@@ -140,7 +161,16 @@ impl Setting {
         self.start_with(&[])
     }
 
+    /// As `start`, with Muse Code installed as the stand-in above.
+    fn start_muse(&self) -> Host {
+        self.launch(&[], true)
+    }
+
     fn start_with(&self, args: &[&str]) -> Host {
+        self.launch(args, false)
+    }
+
+    fn launch(&self, args: &[&str], muse: bool) -> Host {
         let claude_dir = self.home.join(".claude");
         let codex_home = self.home.join(".codex");
         std::fs::create_dir_all(&codex_home).unwrap();
@@ -156,14 +186,41 @@ impl Setting {
             r#"{"claudeAiOauth": {"accessToken": "made-up", "expiresAt": 4102444800000}}"#,
         )
         .unwrap();
-        let world = [
+        let muse_home = self.home.join(".local").join("share").join("muse");
+        let mut world = vec![
             ("HOME", self.home.to_str().unwrap()),
             ("CLAUDE_CONFIG_DIR", claude_dir.to_str().unwrap()),
             ("CODEX_HOME", codex_home.to_str().unwrap()),
             ("CLARP_CLAUDE_PROGRAM", self.claude.to_str().unwrap()),
             ("CLARP_CODEX_PROGRAM", self.codex.to_str().unwrap()),
         ];
+        if muse {
+            world.push(("CLARP_MUSE_PROGRAM", self.muse.to_str().unwrap()));
+            world.push(("CLAUDE_PWA_MUSE_HOME", muse_home.to_str().unwrap()));
+        }
         self.place.start_in("", args, &world)
+    }
+
+    /// The Muse Code sessions written in this test's home.
+    fn muse_sessions(&self) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        let mut dirs = vec![
+            self.home
+                .join(".local")
+                .join("share")
+                .join("muse")
+                .join("sessions"),
+        ];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if entry.path().is_dir() {
+                    dirs.push(entry.path());
+                } else if entry.file_name() == "session.jsonl" {
+                    found.push(entry.path());
+                }
+            }
+        }
+        found
     }
 
     fn rollouts(&self) -> Vec<std::path::PathBuf> {
@@ -242,9 +299,9 @@ fn an_agent_moves_to_codex_with_its_conversation_and_keeps_its_name() {
         "{options}"
     );
     assert!(options["providers"]["codex"]["unavailable_reason"].is_null());
-    assert_eq!(options["providers"]["muse"]["available"], false);
+    assert_eq!(options["providers"]["deepseek"]["available"], false);
     assert_eq!(
-        options["providers"]["muse"]["unavailable_reason"],
+        options["providers"]["deepseek"]["unavailable_reason"],
         "not_supported"
     );
     let models = options["providers"]["codex"]["models"].as_array().unwrap();
@@ -333,6 +390,62 @@ fn an_agent_moves_to_codex_with_its_conversation_and_keeps_its_name() {
     let again = row(&host, &session);
     assert_eq!(again["backend"], "codex");
     assert_eq!(again["conversation_id"], conversation);
+}
+
+#[test]
+fn an_agent_moves_to_muse_with_its_conversation() {
+    let setting = Setting::new("agent-transit-muse");
+    let host = setting.start_muse();
+    let made = host.post("/agents", json!({"name": "Mover", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    talked(&host, &session);
+    let conversation = row(&host, &session)["conversation_id"].clone();
+
+    // Muse Code can be chosen where it is installed.
+    let options = host.get(&format!("/agent-model-options?session={session}"));
+    assert_eq!(options["providers"]["muse"]["available"], true, "{options}");
+    assert!(options["providers"]["muse"]["unavailable_reason"].is_null());
+
+    let done = transit(
+        &host,
+        json!({"session": session, "backend": "muse", "model": "",
+               "request_id": "move-muse"}),
+    );
+    assert_eq!(done["phase"], "done", "{done}");
+    assert_eq!(done["backend"], "muse");
+    assert_eq!(done["carried"]["user"], 1, "{done}");
+    assert_eq!(done["carried"]["assistant"], 2, "{done}");
+
+    // The session is where Muse Code keeps its own and holds what was said, with the
+    // tool the agent used and what it gave back in its committed records.
+    let sessions = setting.muse_sessions();
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    let written = std::fs::read_to_string(&sessions[0]).unwrap();
+    assert!(written.contains("Remember the word lantern."), "{written}");
+    assert!(written.contains("Heard: Remember the word lantern."));
+    assert!(written.contains("assistant_tool_calls_committed"));
+    assert!(written.contains("The word in the file is ember."));
+
+    let after = row(&host, &session);
+    assert_eq!(after["backend"], "muse");
+    assert_eq!(after["conversation_id"], conversation);
+    assert!(
+        host.conversation(&session)
+            .iter()
+            .any(|(role, text)| role == "system"
+                && text.starts_with("Now on Muse Code · ")
+                && text.ends_with("The conversation came along.")),
+        "{:?}",
+        host.conversation(&session)
+    );
+
+    // And it answers on the new tool.
+    host.send(&session, "Still there?", "bc-muse");
+    wait_for("its answer on Muse Code", || {
+        host.conversation(&session)
+            .iter()
+            .any(|(_, text)| text == "Muse heard: Still there?")
+    });
 }
 
 fn queue_for_transit(host: &Host, session: &str, id: &str, text: &str) {

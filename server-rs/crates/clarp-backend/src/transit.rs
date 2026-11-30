@@ -6,7 +6,8 @@
 //! format, so that the tool's next turn continues it as one of its own. What is carried is
 //! the text of each turn, in order, with the tools the agent used and what they gave back:
 //! in the target's own form where it has one (Claude's `tool_use` and `tool_result` blocks,
-//! Codex's `function_call` and `function_call_output` items, OpenCode's tool parts), and as
+//! Codex's `function_call` and `function_call_output` items, Muse's committed call and
+//! result records, OpenCode's tool parts), and as
 //! quoted blocks in the text where it has none (Grok, and the record Antigravity and OpenCode
 //! are given at the head of a new session, [`quoted`]). A result longer than [`RESULT_MOST`]
 //! is cut, with a line that says how much was. Attachments are carried as what the user's
@@ -646,6 +647,7 @@ pub fn writer(backend: &str) -> Option<&'static dyn Writer> {
         "claude" => Some(&ClaudeWriter),
         "codex" => Some(&CodexWriter),
         "grok" => Some(&GrokWriter),
+        "muse" => Some(&MuseWriter),
         _ => None,
     }
 }
@@ -662,6 +664,7 @@ pub fn tool_home(backend: &str, home: &Path) -> PathBuf {
         "claude" => from("CLAUDE_CONFIG_DIR", ".claude"),
         "codex" => from("CODEX_HOME", ".codex"),
         "grok" => crate::past::native_home(clarp_kernel::grok_muse::Tool::Grok, home),
+        "muse" => crate::past::native_home(clarp_kernel::grok_muse::Tool::Muse, home),
         _ => home.to_path_buf(),
     }
 }
@@ -1291,6 +1294,228 @@ impl Writer for GrokWriter {
             return Err(failed);
         }
         Ok(written)
+    }
+}
+
+// ---- Muse Code ------------------------------------------------------------------------------
+
+/// Muse Code keeps a session as a file of records,
+/// `<home>/sessions/<year>/<month>/<day>/<id>/session.jsonl`, and resumes it by that id.
+/// The records it reads its conversation back from are the run records: a run begins with
+/// the user's words, then what the agent committed (its text, the calls it made and what
+/// they gave back), then its end. The records before them say where the session runs and
+/// on which provider, as a session Muse Code began itself says.
+pub struct MuseWriter;
+
+impl MuseWriter {
+    /// The records of a session `session` that holds `said`.
+    pub fn rows(said: &[Said], place: &Place, session: &str) -> Result<Vec<Value>, Failed> {
+        let first_ms = said.first().map_or(place.now_ms, |one| one.at_ms);
+        let mut rows: Vec<Value> = Vec::new();
+        let mut sequence = 0i64;
+        let mut at_us = first_ms.saturating_mul(1000).saturating_sub(1);
+        let mut record = |rows: &mut Vec<Value>,
+                          payload_type: &str,
+                          schema: u64,
+                          at_ms: i64,
+                          causation: Option<&str>,
+                          payload: Value|
+         -> Result<i64, Failed> {
+            sequence += 1;
+            at_us = at_us.max(at_ms.saturating_mul(1000)).max(at_us + 1);
+            rows.push(json!({
+                "schema_version": 1,
+                "id": uuid7(at_us.div_euclid(1000))?,
+                "stream": {"kind": "session", "id": session},
+                "sequence": sequence,
+                "recorded_at": at_us,
+                "record_type": "event",
+                "durability": "durable",
+                "causation_id": causation,
+                "payload_type": payload_type,
+                "payload_schema_version": schema,
+                "payload": payload,
+            }));
+            Ok(at_us)
+        };
+        let metadata = json!({
+            "build": {"semver": place.tool_version.clone().unwrap_or_default(), "sha": ""},
+            "provider_id": "meta",
+            "tool_surface_version": "2",
+            "web_search_mode": "client",
+            "workflow_authoring_profile": "v1",
+            "workspace_root": place.cwd,
+        });
+        record(
+            &mut rows,
+            "runtime.session.metadata",
+            1,
+            first_ms,
+            None,
+            json!({"kind": "metadata", "record": metadata}),
+        )?;
+        let tail: String = session
+            .chars()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        record(
+            &mut rows,
+            "runtime.session.route_facts",
+            2,
+            first_ms,
+            None,
+            json!({"kind": "route_facts", "record": {
+                "cwd": place.cwd, "pid": 0, "terminal_title_identity": tail}}),
+        )?;
+        let start = uuid7(first_ms)?;
+        record(
+            &mut rows,
+            "runtime.command_intake.received",
+            2,
+            first_ms,
+            Some(&start),
+            json!({"kind": "command_intake", "record": {
+                "command": {"background_tasks": "keep", "kind": "session_start",
+                            "session_metadata": metadata},
+                "command_id": start, "kind": "received",
+                "session_stream": {"id": session, "kind": "session"}}}),
+        )?;
+        record(
+            &mut rows,
+            "session.started",
+            1,
+            first_ms,
+            Some(&start),
+            json!({"background_tasks": "keep", "command_id": start,
+                   "kind": "session_started", "previous_session_stream": null}),
+        )?;
+        // One run for each thing the user said and the answers that followed it.
+        let mut runs: Vec<(String, i64, Vec<&Said>)> = Vec::new();
+        for one in spoken(said) {
+            match one.role {
+                Role::User => runs.push((one.text.clone(), one.at_ms, Vec::new())),
+                Role::Assistant => {
+                    if runs.is_empty() {
+                        runs.push((String::new(), one.at_ms, Vec::new()));
+                    }
+                    if let Some((_, _, answers)) = runs.last_mut() {
+                        answers.push(one);
+                    }
+                }
+            }
+        }
+        for (prompt, at_ms, answers) in runs {
+            let run = uuid7(at_ms)?;
+            let mut source = 0i64;
+            let mut event = |rows: &mut Vec<Value>, at_ms: i64, event: Value| {
+                source += 1;
+                record(
+                    rows,
+                    "runtime.session",
+                    1,
+                    at_ms,
+                    None,
+                    json!({"event": event, "kind": "run", "run_id": run,
+                           "source_run_record_id": uuid4()?,
+                           "source_run_record_sequence": source}),
+                )
+            };
+            event(
+                &mut rows,
+                at_ms,
+                json!({"kind": "started", "prompt": prompt}),
+            )?;
+            let hex = uuid4()?.replace('-', "");
+            let response = format!("resp_{}", &hex[..24]);
+            for answer in answers {
+                if !answer.text.trim().is_empty() {
+                    event(
+                        &mut rows,
+                        answer.at_ms,
+                        json!({"kind": "assistant_message_committed",
+                               "message_id": uuid4()?, "response_id": response,
+                               "text": answer.text}),
+                    )?;
+                }
+                if !answer.tools.is_empty() {
+                    let batch = uuid4()?;
+                    let mut calls = Vec::new();
+                    let mut results = Vec::new();
+                    for (at, used) in answer.tools.iter().enumerate() {
+                        let hex = uuid4()?.replace('-', "");
+                        calls.push(json!({
+                            "args": used.input_object().to_string(),
+                            "call_id": format!("call_{hex}"),
+                            "id": format!("fc_{hex}"),
+                            "name": used.tool_name(),
+                        }));
+                        results.push(json!({
+                            "estimated_prompt_tokens": 0,
+                            "text": used.result(),
+                            "tool_call_id": format!("call_{hex}"),
+                            "tool_call_index": at,
+                        }));
+                    }
+                    event(
+                        &mut rows,
+                        answer.at_ms,
+                        json!({"kind": "assistant_tool_calls_committed",
+                               "message_id": batch, "response_id": response,
+                               "tool_calls": calls}),
+                    )?;
+                    let last = answer.tools.len() - 1;
+                    let primary = uuid4()?;
+                    event(
+                        &mut rows,
+                        answer.at_ms,
+                        json!({"batch_id": batch, "kind": "tool_result_batch_committed",
+                               "last_primary": {"causation_id": null, "id": primary,
+                                                "recorded_at": answer.at_ms.saturating_mul(1000),
+                                                "sequence": 1, "tool_call_index": last},
+                               "results": results}),
+                    )?;
+                }
+            }
+            event(
+                &mut rows,
+                at_ms,
+                json!({"kind": "terminal", "reason": null, "terminal": "completed"}),
+            )?;
+        }
+        Ok(rows)
+    }
+}
+
+impl Writer for MuseWriter {
+    fn backend(&self) -> &'static str {
+        "muse"
+    }
+
+    fn write(&self, said: &[Said], place: &Place) -> Result<Written, Failed> {
+        let session = uuid4()?;
+        let rows = Self::rows(said, place, &session)?;
+        // Muse Code files a session under the day it began, on the machine's clock.
+        let local = stamp(place.now_ms).to_zoned(jiff::tz::TimeZone::system());
+        let dir = place
+            .tool_home
+            .join("sessions")
+            .join(local.strftime("%Y").to_string())
+            .join(local.strftime("%m").to_string())
+            .join(local.strftime("%d").to_string())
+            .join(&session);
+        let file = dir.join("session.jsonl");
+        write_new(&file, &lines(&rows))?;
+        Ok(Written {
+            session,
+            carried: spoken(said).count(),
+            files: vec![file],
+            dirs: vec![dir],
+            rows: Vec::new(),
+        })
     }
 }
 
@@ -2228,6 +2453,113 @@ mod tests {
         assert_eq!(summary["current_model_id"], "grok-build-2");
         assert_eq!(summary["next_trace_turn"], 2);
         assert!(dir.join("updates.jsonl.lock").is_file());
+        written.undo();
+        assert!(!dir.exists());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn muse_gets_the_calls_as_its_own_committed_records() {
+        let rows = MuseWriter::rows(&said_with_tools(), &place(Path::new("/x")), "s").unwrap();
+        let kinds: Vec<&str> = rows
+            .iter()
+            .map(|row| row["payload_type"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            &kinds[..4],
+            [
+                "runtime.session.metadata",
+                "runtime.session.route_facts",
+                "runtime.command_intake.received",
+                "session.started"
+            ]
+        );
+        assert_eq!(rows[0]["payload"]["record"]["provider_id"], "meta");
+        assert_eq!(
+            rows[1]["payload"]["record"]["cwd"],
+            "/home/someone/work/repo.x"
+        );
+        // Sequences count from one and the moments never go back.
+        for (at, row) in rows.iter().enumerate() {
+            assert_eq!(row["sequence"], at + 1);
+            assert_eq!(row["stream"], json!({"kind": "session", "id": "s"}));
+        }
+        let moments: Vec<i64> = rows
+            .iter()
+            .map(|row| row["recorded_at"].as_i64().unwrap())
+            .collect();
+        assert!(moments.windows(2).all(|pair| pair[0] < pair[1]));
+        let events: Vec<&Value> = rows[4..]
+            .iter()
+            .map(|row| &row["payload"]["event"])
+            .collect();
+        let kinds: Vec<&str> = events
+            .iter()
+            .map(|event| event["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "started",
+                "assistant_message_committed",
+                "assistant_tool_calls_committed",
+                "tool_result_batch_committed",
+                "terminal",
+                "started",
+                "assistant_tool_calls_committed",
+                "tool_result_batch_committed",
+                "terminal"
+            ]
+        );
+        assert_eq!(events[0]["prompt"], "Fix the parser, please.");
+        assert_eq!(events[5]["prompt"], "And the tests?");
+        let call = &events[2]["tool_calls"][0];
+        assert_eq!(call["name"], "Bash");
+        let args: Value = serde_json::from_str(call["args"].as_str().unwrap()).unwrap();
+        assert_eq!(args["command"], "cat notes.txt");
+        // A call and its result name each other, and the batch names the calls' record.
+        assert_eq!(events[3]["results"][0]["tool_call_id"], call["call_id"]);
+        assert_eq!(events[3]["results"][0]["text"], "line one\nline two");
+        assert_eq!(events[3]["batch_id"], events[2]["message_id"]);
+        let cut_off = &events[7]["results"][0];
+        assert!(cut_off["text"].as_str().unwrap().contains("never returned"));
+    }
+
+    #[test]
+    fn a_muse_session_is_filed_by_its_day_and_reads_back_as_the_conversation() {
+        let home = temp("muse");
+        let written = MuseWriter.write(&said_with_tools(), &place(&home)).unwrap();
+        assert_eq!(written.carried, 4);
+        let file = written.files()[0].clone();
+        assert_eq!(file.file_name().unwrap(), "session.jsonl");
+        let dir = file.parent().unwrap().to_path_buf();
+        assert_eq!(dir.file_name().unwrap().to_string_lossy(), written.session);
+        // <home>/sessions/<year>/<month>/<day>/<id>/session.jsonl, as its own store is laid out.
+        let day = dir.parent().unwrap().file_name().unwrap().to_string_lossy();
+        assert_eq!(day.len(), 2);
+        assert!(file.starts_with(home.join("sessions")));
+        // The Host's own reading of a Muse session finds the conversation in it.
+        let log = std::fs::read_to_string(&file).unwrap();
+        let turns = clarp_kernel::grok_muse_history::muse(&log);
+        let spoken: Vec<(&str, &str)> = turns
+            .iter()
+            .map(|turn| {
+                (
+                    turn["role"].as_str().unwrap(),
+                    turn["text"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            spoken,
+            [
+                ("user", "Fix the parser, please."),
+                ("assistant", "Done: the parser reads both shapes now."),
+                ("user", "And the tests?"),
+                ("assistant", "")
+            ]
+        );
+        assert_eq!(turns[1]["tools"].as_array().unwrap().len(), 1);
         written.undo();
         assert!(!dir.exists());
         std::fs::remove_dir_all(home).unwrap();
