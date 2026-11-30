@@ -629,12 +629,18 @@ async fn start_for(
     // provider's deployments, which no catalogue lists.
     let bound = before.bound();
     if bound && backend != before.backend {
+        let message = if before.agy_bound() && !before.codex_bound() {
+            "This agent is bound to a model provider of its own and stays on agy-acp. \
+             Clear its agy_home and agy_provider first."
+        } else {
+            "This agent is bound to a model provider of its own and stays on Codex. \
+             Clear its codex_home and codex_provider first."
+        };
         return Err(told(
             StatusCode::CONFLICT,
             json!({
                 "error": "own_provider",
-                "message": "This agent is bound to a model provider of its own and stays on Codex. \
-                    Clear its codex_home and codex_provider first.",
+                "message": message,
             }),
         ));
     }

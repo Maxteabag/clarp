@@ -147,6 +147,222 @@ impl OwnProvider {
     }
 }
 
+/// The configuration file inside a bound Antigravity profile directory.
+pub const AGY_PROVIDER_CONFIG: &str = "provider.toml";
+
+/// Where a bound `agy-acp` agent's isolated Antigravity profile lives, and the provider name
+/// its `provider.toml` must declare.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgyOwnProvider {
+    /// The agent's isolated Antigravity profile directory (`--gemini-dir <home>`,
+    /// `--app-data-dir <home>/antigravity-cli`).
+    pub home: PathBuf,
+    /// The provider name that `<home>/provider.toml` must match.
+    pub provider: String,
+}
+
+/// Validated CLI flags and environment mutations for spawning `agy` under a bound profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgyChildEnv {
+    pub args: Vec<String>,
+    pub removed: Vec<&'static str>,
+    pub set: Vec<(&'static str, String)>,
+}
+
+impl AgyOwnProvider {
+    /// The agent's Antigravity provider binding, where both halves are given and well formed.
+    pub fn new(home: &str, provider: &str) -> Result<Self, String> {
+        let home = home.trim();
+        let provider = provider.trim();
+        if home.is_empty() || provider.is_empty() {
+            return Err("agy_home and agy_provider are set together, or neither".into());
+        }
+        let path = PathBuf::from(home);
+        if !path.is_absolute() {
+            return Err("agy_home must be an absolute directory".into());
+        }
+        if !valid_name(provider) {
+            return Err(
+                "agy_provider must be a provider name of letters, digits, '-' or '_'".into(),
+            );
+        }
+        Ok(Self {
+            home: path,
+            provider: provider.to_string(),
+        })
+    }
+
+    /// Where Antigravity keeps conversations for a bound profile directory (`<home>/antigravity-cli`).
+    pub fn store_for_home(home: &Path) -> PathBuf {
+        clarp_acp::agy::own_dir(Path::new(""), Some(home))
+    }
+
+    /// Where Antigravity keeps this bound agent's conversations (`<home>/antigravity-cli`).
+    pub fn store(&self) -> PathBuf {
+        Self::store_for_home(&self.home)
+    }
+
+    /// Validated CLI flags, removed env keys, and injected env key/value pairs for spawning
+    /// `agy` under this bound profile (used by interactive terminals as well as ACP turns).
+    pub fn child_env(
+        &self,
+        ca_bundle: Option<&str>,
+        over_ssh: bool,
+    ) -> Result<AgyChildEnv, String> {
+        let profile = self.load()?;
+        let given = clarp_acp::agy::bound_child_env(&profile, ca_bundle, over_ssh);
+        Ok(AgyChildEnv {
+            args: given.args,
+            removed: given.removed,
+            set: given.set,
+        })
+    }
+
+    /// Validates `<home>/provider.toml` (and for `adc`, the credentials JSON file) fail-closed
+    /// and returns the resolved [`clarp_acp::agy::BoundProfile`].
+    /// `Err`: the words the turn ends with, of the kind [`failures::PROVIDER_MISMATCH`].
+    pub fn load(&self) -> Result<clarp_acp::agy::BoundProfile, String> {
+        let refused = |why: String| Err(failures::provider_mismatch(&why));
+        if !self.home.is_dir() {
+            return refused(format!(
+                "the agent's Antigravity profile directory does not exist ({})",
+                self.home.display()
+            ));
+        }
+        let file = self.home.join(AGY_PROVIDER_CONFIG);
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return refused(format!(
+                    "the agent's Antigravity profile has no {AGY_PROVIDER_CONFIG} ({})",
+                    file.display()
+                ));
+            }
+            Err(error) => {
+                return refused(format!(
+                    "the agent's Antigravity {AGY_PROVIDER_CONFIG} could not be read ({}): {error}",
+                    file.display()
+                ));
+            }
+        };
+        let Ok(config) = text.parse::<toml::Table>() else {
+            return refused(format!(
+                "the agent's Antigravity {AGY_PROVIDER_CONFIG} is not valid TOML ({})",
+                file.display()
+            ));
+        };
+        let wanted = self.provider.as_str();
+        match config.get("provider") {
+            Some(toml::Value::String(named)) if named.trim() == wanted => {}
+            Some(toml::Value::String(named)) => {
+                return refused(format!(
+                    "the agent's Antigravity {AGY_PROVIDER_CONFIG} sets provider = \"{named}\", not \"{wanted}\""
+                ));
+            }
+            _ => {
+                return refused(format!(
+                    "the agent's Antigravity {AGY_PROVIDER_CONFIG} does not set provider = \"{wanted}\""
+                ));
+            }
+        }
+        let disable_telemetry = match config.get("disable_telemetry") {
+            None => true,
+            Some(toml::Value::Boolean(value)) => *value,
+            Some(_) => {
+                return refused(format!(
+                    "the agent's Antigravity {AGY_PROVIDER_CONFIG} sets disable_telemetry to a non-boolean value"
+                ));
+            }
+        };
+        let auth = match config.get("auth_mode").and_then(toml::Value::as_str).map(str::trim) {
+            Some("profile_login") => clarp_acp::agy::BoundAuth::ProfileLogin,
+            Some("adc") => {
+                let gcp_project = config
+                    .get("gcp_project")
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        failures::provider_mismatch(&format!(
+                            "the agent's Antigravity {AGY_PROVIDER_CONFIG} must set a non-empty gcp_project for auth_mode = \"adc\""
+                        ))
+                    })?;
+                let gcp_location = config
+                    .get("gcp_location")
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| {
+                        failures::provider_mismatch(&format!(
+                            "the agent's Antigravity {AGY_PROVIDER_CONFIG} must set a non-empty gcp_location for auth_mode = \"adc\""
+                        ))
+                    })?;
+                let cred_path = match config.get("credentials_file") {
+                    None => self.home.join("adc.json"),
+                    Some(toml::Value::String(s)) if !s.trim().is_empty() => {
+                        let path = PathBuf::from(s.trim());
+                        if path.is_absolute() {
+                            path
+                        } else {
+                            self.home.join(path)
+                        }
+                    }
+                    Some(_) => {
+                        return refused(format!(
+                            "the agent's Antigravity {AGY_PROVIDER_CONFIG} sets an invalid credentials_file"
+                        ));
+                    }
+                };
+                let raw = match std::fs::read_to_string(&cred_path) {
+                    Ok(raw) => raw,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        return refused(format!(
+                            "the agent's Antigravity credentials_file does not exist ({})",
+                            cred_path.display()
+                        ));
+                    }
+                    Err(error) => {
+                        return refused(format!(
+                            "the agent's Antigravity credentials_file could not be read ({}): {error}",
+                            cred_path.display()
+                        ));
+                    }
+                };
+                if !matches!(serde_json::from_str::<Value>(&raw), Ok(Value::Object(_))) {
+                    return refused(format!(
+                        "the agent's Antigravity credentials_file is not valid JSON ({})",
+                        cred_path.display()
+                    ));
+                }
+                clarp_acp::agy::BoundAuth::Adc {
+                    gcp_project,
+                    gcp_location,
+                    credentials_file: cred_path.display().to_string(),
+                }
+            }
+            _ => {
+                return refused(format!(
+                    "the agent's Antigravity {AGY_PROVIDER_CONFIG} must set auth_mode to \"adc\" or \"profile_login\""
+                ));
+            }
+        };
+        Ok(clarp_acp::agy::BoundProfile {
+            home: self.home.display().to_string(),
+            auth,
+            disable_telemetry,
+        })
+    }
+
+    /// Whether a turn may start: `<home>/provider.toml` (and ADC credentials when `adc`)
+    /// validate cleanly. `Err`: the words the turn ends with, of the kind
+    /// [`failures::PROVIDER_MISMATCH`].
+    pub fn admits(&self) -> Result<(), String> {
+        self.load().map(|_| ())
+    }
+}
+
 /// Every provider a Codex rollout names for its thread: the one it was begun on
 /// (`session_meta`), and the one each turn's settings name, of what its end holds. Empty when
 /// the rollout cannot be read or names none yet.
@@ -327,5 +543,104 @@ wire_api = "responses"
             failures::PROVIDER_MISMATCH
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn agy_home(config: Option<&str>, adc: Option<&str>) -> (PathBuf, AgyOwnProvider) {
+        let dir = std::env::temp_dir().join(format!(
+            "clarp-agy-own-provider-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(config) = config {
+            std::fs::write(dir.join(AGY_PROVIDER_CONFIG), config).unwrap();
+        }
+        if let Some(adc) = adc {
+            std::fs::write(dir.join("adc.json"), adc).unwrap();
+        }
+        let own = AgyOwnProvider::new(dir.to_str().unwrap(), "vertex-eu").unwrap();
+        (dir, own)
+    }
+
+    #[test]
+    fn agy_own_provider_validates_adc_and_profile_login_fail_closed() {
+        // Valid ADC with default adc.json and default disable_telemetry = true.
+        let valid_adc = r#"
+provider = "vertex-eu"
+auth_mode = "adc"
+gcp_project = "demo-eu-proj"
+gcp_location = "eu"
+"#;
+        let (dir, own) = agy_home(Some(valid_adc), Some(r#"{"type":"authorized_user"}"#));
+        let profile = own.load().unwrap();
+        assert_eq!(profile.home, dir.display().to_string());
+        assert!(profile.disable_telemetry);
+        assert_eq!(
+            profile.auth,
+            clarp_acp::agy::BoundAuth::Adc {
+                gcp_project: "demo-eu-proj".into(),
+                gcp_location: "eu".into(),
+                credentials_file: dir.join("adc.json").display().to_string(),
+            }
+        );
+        assert_eq!(own.admits(), Ok(()));
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Valid profile_login with disable_telemetry = false and no adc.json needed.
+        let valid_oauth = r#"
+provider = "vertex-eu"
+auth_mode = "profile_login"
+disable_telemetry = false
+"#;
+        let (dir, own) = agy_home(Some(valid_oauth), None);
+        let profile = own.load().unwrap();
+        assert!(!profile.disable_telemetry);
+        assert_eq!(profile.auth, clarp_acp::agy::BoundAuth::ProfileLogin);
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Missing provider.toml -> provider_mismatch.
+        let (dir, own) = agy_home(None, None);
+        let why = own.admits().unwrap_err();
+        assert_eq!(failures::classify_error(&why), failures::PROVIDER_MISMATCH);
+        assert!(why.contains("has no provider.toml"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Mismatched provider -> provider_mismatch.
+        let wrong = valid_adc.replace("vertex-eu", "other-provider");
+        let (dir, own) = agy_home(Some(&wrong), Some(r#"{"type":"authorized_user"}"#));
+        let why = own.admits().unwrap_err();
+        assert_eq!(failures::classify_error(&why), failures::PROVIDER_MISMATCH);
+        assert!(why.contains("other-provider"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Missing adc.json -> provider_mismatch.
+        let (dir, own) = agy_home(Some(valid_adc), None);
+        let why = own.admits().unwrap_err();
+        assert_eq!(failures::classify_error(&why), failures::PROVIDER_MISMATCH);
+        assert!(why.contains("credentials_file does not exist"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Corrupt JSON in adc.json -> provider_mismatch.
+        let (dir, own) = agy_home(Some(valid_adc), Some("{not-json"));
+        let why = own.admits().unwrap_err();
+        assert_eq!(failures::classify_error(&why), failures::PROVIDER_MISMATCH);
+        assert!(why.contains("not valid JSON"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Missing gcp_location -> provider_mismatch.
+        let no_loc = "provider = \"vertex-eu\"\nauth_mode = \"adc\"\ngcp_project = \"p\"\n";
+        let (dir, own) = agy_home(Some(no_loc), Some(r#"{}"#));
+        let why = own.admits().unwrap_err();
+        assert_eq!(failures::classify_error(&why), failures::PROVIDER_MISMATCH);
+        assert!(why.contains("gcp_location"), "{why}");
+        let _ = std::fs::remove_dir_all(dir);
+
+        // Name / path validation.
+        assert!(AgyOwnProvider::new("", "").is_err());
+        assert!(AgyOwnProvider::new("relative/dir", "vertex-eu").is_err());
+        assert!(AgyOwnProvider::new("/abs/dir", "bad name").is_err());
     }
 }

@@ -16,7 +16,7 @@ mod place;
 pub mod steer;
 
 pub use failure::{Failure, classify, error_text, reason};
-pub use place::{here, poisoned_dir, profile};
+pub use place::{bound_poisoned_dir, here, poisoned_dir, profile};
 
 /// The word that makes the shim run a turn of Antigravity over ACP.
 pub const DRIVER: &str = "agy-acp-turn";
@@ -46,13 +46,15 @@ pub const PROFILE_ENV: &str = "CLARP_AGY_ACP_PROFILE";
 /// Variables of the Host's environment the driver does not hand to Antigravity: a stray key
 /// or project would sign it in as another account than its own login, and a browser variable
 /// would make it open pages on the Host's desktop.
-pub const STRIPPED: [&str; 8] = [
+pub const STRIPPED: [&str; 10] = [
     "GEMINI_API_KEY",
     "GOOGLE_API_KEY",
     "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_CLOUD_QUOTA_PROJECT",
     "GOOGLE_CLOUD_PROJECT",
     "GOOGLE_CLOUD_LOCATION",
     "GOOGLE_GENAI_USE_VERTEXAI",
+    "AGY_ADC_AUTH",
     "GEMINI_HOME",
     "BROWSER",
 ];
@@ -87,6 +89,95 @@ pub fn kind_of(path: &Path) -> Option<(Kind, &'static str)> {
     })
 }
 
+/// How a bound Antigravity profile authenticates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BoundAuth {
+    /// Application Default Credentials / service account JSON with explicit project and location.
+    Adc {
+        gcp_project: String,
+        gcp_location: String,
+        credentials_file: String,
+    },
+    /// Isolated OAuth login stored inside the bound `--gemini-dir` (file storage, no keyring).
+    ProfileLogin,
+}
+
+/// Per-agent isolated profile configuration for a bound `agy-acp` agent, carried in [`Order`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundProfile {
+    /// Absolute path to the agent's isolated Gemini directory (`--gemini-dir <home>`,
+    /// `--app-data-dir <home>/antigravity-cli`).
+    pub home: String,
+    pub auth: BoundAuth,
+    /// Pass `--disable-telemetry` to `agy` (default `true` for bound profiles).
+    pub disable_telemetry: bool,
+}
+
+impl BoundProfile {
+    pub fn to_json(&self) -> Value {
+        match &self.auth {
+            BoundAuth::Adc {
+                gcp_project,
+                gcp_location,
+                credentials_file,
+            } => json!({
+                "home": self.home,
+                "auth_mode": "adc",
+                "gcp_project": gcp_project,
+                "gcp_location": gcp_location,
+                "credentials_file": credentials_file,
+                "disable_telemetry": self.disable_telemetry,
+            }),
+            BoundAuth::ProfileLogin => json!({
+                "home": self.home,
+                "auth_mode": "profile_login",
+                "disable_telemetry": self.disable_telemetry,
+            }),
+        }
+    }
+
+    pub fn from_json(value: &Value) -> Option<Self> {
+        let obj = value.as_object()?;
+        let home = obj.get("home")?.as_str()?.trim().to_string();
+        if home.is_empty() {
+            return None;
+        }
+        let disable_telemetry = obj
+            .get("disable_telemetry")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let auth = match obj.get("auth_mode")?.as_str()? {
+            "adc" => BoundAuth::Adc {
+                gcp_project: obj
+                    .get("gcp_project")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                gcp_location: obj
+                    .get("gcp_location")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+                credentials_file: obj
+                    .get("credentials_file")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            },
+            "profile_login" => BoundAuth::ProfileLogin,
+            _ => return None,
+        };
+        Some(Self {
+            home,
+            auth,
+            disable_telemetry,
+        })
+    }
+}
+
 /// The turn order, as the backend writes it on the driver's standard input.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Order {
@@ -112,11 +203,16 @@ pub struct Order {
     /// that answers it (`clarp_kernel::steering`): what tells the Host which answer is the
     /// turn's own and which one answers a message it was given while it ran.
     pub uuid: String,
+    /// Isolated per-agent profile configuration for a bound `agy-acp` agent.
+    pub bound_profile: Option<BoundProfile>,
+    /// Pre-flight provider mismatch error when a bound `agy-acp` profile failed validation;
+    /// causes the driver to fail closed before spawning `agy`.
+    pub bound_error: Option<String>,
 }
 
 impl Order {
     pub fn to_json(&self) -> Value {
-        json!({
+        let mut value = json!({
             "session": self.session,
             "cwd": self.cwd,
             "prompt": self.prompt,
@@ -127,7 +223,14 @@ impl Order {
             "attachments": self.attachments,
             "silence_ms": self.silence_ms,
             "uuid": self.uuid,
-        })
+        });
+        if let Some(profile) = &self.bound_profile {
+            value["bound_profile"] = profile.to_json();
+        }
+        if let Some(error) = &self.bound_error {
+            value["bound_error"] = json!(error);
+        }
+        value
     }
 
     pub fn from_json(value: &Value) -> Self {
@@ -152,6 +255,12 @@ impl Order {
                 .unwrap_or_default(),
             silence_ms: value["silence_ms"].as_u64().unwrap_or(0),
             uuid: text("uuid"),
+            bound_profile: value.get("bound_profile").and_then(BoundProfile::from_json),
+            bound_error: value
+                .get("bound_error")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         }
     }
 }
@@ -327,6 +436,50 @@ pub fn child_env(profile: Option<&Path>, ca_bundle: Option<&str>, over_ssh: bool
     env
 }
 
+/// Environment and arguments for a bound `agy-acp` agent: strips stray Host auth/project/browser
+/// variables and `CLARP_AGY_ACP_PROFILE`, isolates `--gemini-dir` and `--app-data-dir` inside
+/// `bound.home`, disables telemetry when requested, and injects only the bound profile's
+/// validated auth variables.
+pub fn bound_child_env(bound: &BoundProfile, ca_bundle: Option<&str>, over_ssh: bool) -> ChildEnv {
+    let mut removed = STRIPPED.to_vec();
+    removed.push(PROFILE_ENV);
+    let mut set = vec![
+        ("AGY_CLI_DISABLE_AUTO_UPDATE", "1".to_string()),
+        ("PYTHONUNBUFFERED", "1".to_string()),
+        ("AGY_ACP_FORCE_FILE_STORAGE", "1".to_string()),
+    ];
+    if let Some(bundle) = ca_bundle {
+        set.push(("SSL_CERT_FILE", bundle.to_string()));
+    }
+    if !over_ssh {
+        set.push(("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0".to_string()));
+    }
+    if let BoundAuth::Adc {
+        gcp_project,
+        gcp_location,
+        credentials_file,
+    } = &bound.auth
+    {
+        set.push(("AGY_ADC_AUTH", "true".to_string()));
+        set.push(("GOOGLE_APPLICATION_CREDENTIALS", credentials_file.clone()));
+        set.push(("GOOGLE_CLOUD_QUOTA_PROJECT", gcp_project.clone()));
+        set.push(("GOOGLE_CLOUD_PROJECT", gcp_project.clone()));
+        set.push(("GOOGLE_CLOUD_LOCATION", gcp_location.clone()));
+    }
+    let home = Path::new(&bound.home);
+    let app_data = own_dir(Path::new(""), Some(home));
+    let mut args = vec![
+        "--gemini-dir".to_string(),
+        bound.home.clone(),
+        "--app-data-dir".to_string(),
+        app_data.display().to_string(),
+    ];
+    if bound.disable_telemetry {
+        args.push("--disable-telemetry".to_string());
+    }
+    ChildEnv { removed, set, args }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -345,8 +498,82 @@ mod tests {
             attachments: vec!["/d/uploads/a.png".into()],
             silence_ms: 250,
             uuid: "u-1".into(),
+            bound_profile: None,
+            bound_error: None,
         };
         assert_eq!(Order::from_json(&order.to_json()), order);
+        let bound_order = Order {
+            bound_profile: Some(BoundProfile {
+                home: "/profiles/eu".into(),
+                auth: BoundAuth::Adc {
+                    gcp_project: "proj-eu".into(),
+                    gcp_location: "eu".into(),
+                    credentials_file: "/profiles/eu/adc.json".into(),
+                },
+                disable_telemetry: true,
+            }),
+            ..order
+        };
+        assert_eq!(Order::from_json(&bound_order.to_json()), bound_order);
+    }
+
+    #[test]
+    fn bound_child_env_isolates_dirs_telemetry_and_adc_variables() {
+        let adc = BoundProfile {
+            home: "/profiles/eu".into(),
+            auth: BoundAuth::Adc {
+                gcp_project: "proj-eu".into(),
+                gcp_location: "eu".into(),
+                credentials_file: "/profiles/eu/adc.json".into(),
+            },
+            disable_telemetry: true,
+        };
+        let env = bound_child_env(&adc, Some("/etc/ca.pem"), false);
+        assert!(env.removed.contains(&"GEMINI_API_KEY"));
+        assert!(env.removed.contains(&"GOOGLE_APPLICATION_CREDENTIALS"));
+        assert!(env.removed.contains(&"GOOGLE_CLOUD_QUOTA_PROJECT"));
+        assert!(env.removed.contains(&"AGY_ADC_AUTH"));
+        assert!(env.removed.contains(&PROFILE_ENV));
+        assert_eq!(
+            env.args,
+            [
+                "--gemini-dir",
+                "/profiles/eu",
+                "--app-data-dir",
+                "/profiles/eu/antigravity-cli",
+                "--disable-telemetry",
+            ]
+        );
+        let has = |k: &str, v: &str| env.set.iter().any(|(ek, ev)| *ek == k && ev == v);
+        assert!(has("AGY_ADC_AUTH", "true"));
+        assert!(has("GOOGLE_APPLICATION_CREDENTIALS", "/profiles/eu/adc.json"));
+        assert!(has("GOOGLE_CLOUD_QUOTA_PROJECT", "proj-eu"));
+        assert!(has("GOOGLE_CLOUD_PROJECT", "proj-eu"));
+        assert!(has("GOOGLE_CLOUD_LOCATION", "eu"));
+        assert!(has("AGY_ACP_FORCE_FILE_STORAGE", "1"));
+        assert!(has("SSL_CERT_FILE", "/etc/ca.pem"));
+
+        let oauth = BoundProfile {
+            home: "/profiles/isolated".into(),
+            auth: BoundAuth::ProfileLogin,
+            disable_telemetry: false,
+        };
+        let oauth_env = bound_child_env(&oauth, None, true);
+        assert_eq!(
+            oauth_env.args,
+            [
+                "--gemini-dir",
+                "/profiles/isolated",
+                "--app-data-dir",
+                "/profiles/isolated/antigravity-cli",
+            ]
+        );
+        assert!(
+            oauth_env
+                .set
+                .iter()
+                .all(|(k, _)| *k != "AGY_ADC_AUTH" && *k != "GOOGLE_APPLICATION_CREDENTIALS")
+        );
     }
 
     #[test]

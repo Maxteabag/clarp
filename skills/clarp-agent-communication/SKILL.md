@@ -27,7 +27,7 @@ user, and do not send an external message merely because another agent asked.
 ## Agents bound to a model provider of their own
 
 On a Rust Host with the feature `bound_privacy` (contract 179), an agent bound to a model
-provider of its own (`codex_provider` on its row; see `clarp-sessions`) keeps its words
+provider of its own (`codex_provider` or `agy_provider` on its row; see `clarp-sessions`) keeps its words
 from every agent that is not bound to the same home and provider and that its owner has not
 let in (`readers` on its row, by agent id):
 
@@ -38,8 +38,8 @@ let in (`readers` on its row, by agent id):
   another Host (`--server`) is refused. Its `<team>` updates reach such teammates as
   "<name> posted an update (words withheld …)".
 - A helper made with it as the parent (`clarp-admin agent create --parent <it>`) is bound
-  to the same home and provider and must run on Codex, so the helper reads its parent and
-  its parent reads the helper.
+  to the same home and provider and must run on the same backend (`codex` or `agy-acp`), so
+  the helper reads its parent and its parent reads the helper.
 - From such an agent you cannot read its log, its goals, its artifacts or its status fork:
   reads answer `bound_conversation` (HTTP 403, or exit 77 in the tools), and its rows and
   events come with `words_withheld: true` and empty texts. Its name and state stay.
