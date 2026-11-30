@@ -588,7 +588,7 @@ impl Prompts<'_> {
             Answer::Error(error) => {
                 let said = shared::error_text(&error);
                 if shared::classify(&said) == Failure::Signature {
-                    mark_poisoned(self.session);
+                    mark_poisoned(self.session, turn.bound_profile.as_ref());
                 }
                 let failure = failed_for("prompt", &error, &tag)?;
                 emit(&steer::settled_line(true, &said, &held.covers))?;

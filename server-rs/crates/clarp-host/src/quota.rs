@@ -99,8 +99,10 @@ fn agy_in_use(directory: &crate::fleet::Directory, now: i64) -> bool {
         .members
         .iter()
         .chain(&directory.janitors)
-        // Antigravity over ACP is the same program and account.
-        .filter(|member| matches!(member.record.backend.as_str(), "agy" | "agy-acp"))
+        // Antigravity over ACP is the same program and account (unless bound to its own profile).
+        .filter(|member| {
+            !member.record.bound() && matches!(member.record.backend.as_str(), "agy" | "agy-acp")
+        })
         .any(|member| {
             let view = member.agent.view();
             view.broken.is_some()

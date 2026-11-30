@@ -2,7 +2,7 @@
 //! of its own where one is named, the store of its conversations, and the marks of the ones it
 //! can no longer continue.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The profile the environment names, when it names one.
 pub fn profile() -> Option<PathBuf> {
@@ -22,6 +22,12 @@ pub fn poisoned_dir() -> Option<PathBuf> {
                 .map(|home| PathBuf::from(home).join(".local/state"))
         })?;
     Some(state.join("clarp/agy-acp/poisoned"))
+}
+
+/// Where conversations that Antigravity can no longer continue are marked for a bound profile:
+/// kept inside the isolated profile directory, never shared with the machine's own state.
+pub fn bound_poisoned_dir(home: &Path) -> PathBuf {
+    home.join(".clarp/poisoned")
 }
 
 /// Where this machine's Antigravity keeps its conversations: the profile's store, or the one

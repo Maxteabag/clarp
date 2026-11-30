@@ -192,8 +192,9 @@ start, and the command exits 1.
    until the helper reports (job finished) or fails or is abandoned (job
    failed). Any Clarp backend works (`claude`, `codex`, `grok`, `agy-acp`,
    `opencode`, `deepseek`), except under an agent bound to a model provider of
-   its own (`codex_provider` on its row): its helpers must be `--backend codex`,
-   and are bound to its home and provider (another backend is refused, 409
+   its own (`codex_provider` or `agy_provider` on its row): its helpers must
+   match its bound backend (`--backend codex` or `--backend agy-acp`), and are
+   bound to its home and provider (another backend is refused, 409
    `own_provider`). `NAME.session` holds the helper's session.
    Its report arrives in your chat as a message from the helper.
 4. **Model with quota.** Sub-agents share your account's quota. If your

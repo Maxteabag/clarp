@@ -81,7 +81,12 @@ impl Lane {
         want: crate::lane::Want,
     ) -> io::Result<Option<Child>> {
         // A lane bound to a provider starts on that provider's configuration or not at all.
-        crate::fleet::admitted(&login.own).map_err(io::Error::other)?;
+        let admitted = match &login.own {
+            Ok(None) => Ok(()),
+            Ok(Some(own)) => own.admits(),
+            Err(why) => Err(why.clone()),
+        };
+        admitted.map_err(io::Error::other)?;
         // Nor in a folder that is gone: the turn it was started for ends at once, as one.
         if let Some(why) = clarp_spool::folder_gone(&profile.cwd) {
             return Err(io::Error::new(io::ErrorKind::NotFound, why));

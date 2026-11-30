@@ -17,8 +17,16 @@ here = os.path.dirname(os.path.abspath(__file__))
 
 
 def keep(conversation):
-    # Where agy keeps a conversation, under its user's home: what the Host looks for.
-    store = os.path.join(os.environ.get("HOME", here), ".gemini", "antigravity-cli", "conversations")
+    # Where agy keeps a conversation: --app-data-dir if passed, else under HOME/.gemini.
+    app_data = None
+    for i, arg in enumerate(sys.argv[1:]):
+        if arg == "--app-data-dir" and i + 2 < len(sys.argv):
+            app_data = sys.argv[i + 2]
+            break
+    if app_data:
+        store = os.path.join(app_data, "conversations")
+    else:
+        store = os.path.join(os.environ.get("HOME", here), ".gemini", "antigravity-cli", "conversations")
     os.makedirs(store, exist_ok=True)
     open(os.path.join(store, conversation + ".db"), "a").close()
 
@@ -45,7 +53,10 @@ except FileNotFoundError:
 log = open(os.path.join(here, "acp.log"), "a")
 with open(os.path.join(here, "argv"), "a") as argv:
     argv.write(json.dumps({"argv": sys.argv[1:], "env": {k: os.environ.get(k) for k in (
-        "GEMINI_API_KEY", "CLARP_AGY_MANAGED_TURN", "AGY_CLI_DISABLE_AUTO_UPDATE", "AGY_ACP_FORCE_FILE_STORAGE", "SSH_CONNECTION")}}) + "\n")
+        "GEMINI_API_KEY", "CLARP_AGY_MANAGED_TURN", "AGY_CLI_DISABLE_AUTO_UPDATE",
+        "AGY_ACP_FORCE_FILE_STORAGE", "SSH_CONNECTION", "AGY_ADC_AUTH",
+        "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_QUOTA_PROJECT",
+        "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "CLARP_AGY_ACP_PROFILE")}}) + "\n")
 
 OPTIONS = [
     {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "gemini-a",
