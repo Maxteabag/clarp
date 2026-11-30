@@ -169,14 +169,13 @@ fn bound_agy_acp_launches_isolated_and_fails_closed_on_invalid_provider_config()
         .filter_map(Value::as_str)
         .collect();
     let home_str = profile_dir.display().to_string();
-    let app_data_str = profile_dir.join("antigravity-cli").display().to_string();
     assert!(
         argv.windows(2).any(|w| w == ["--gemini-dir", home_str.as_str()]),
         "{argv:?}"
     );
     assert!(
         argv.windows(2)
-            .any(|w| w == ["--app-data-dir", app_data_str.as_str()]),
+            .any(|w| w == ["--app-data-dir", "antigravity-cli"]),
         "{argv:?}"
     );
     assert!(argv.contains(&"--disable-telemetry"), "{argv:?}");
