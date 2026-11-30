@@ -9,6 +9,9 @@
 //! `--agent-terminal SESSION --host URL` is an agent's terminal on its Host,
 //! run in the system terminal without a window (see `agent_terminal.rs`).
 
+// E2E-only test-inspection hooks in runtime modules are exercised under `--features e2e`.
+#![cfg_attr(not(feature = "e2e"), allow(dead_code))]
+
 mod agent_terminal;
 mod catalogue;
 mod chat_menu;

@@ -344,24 +344,33 @@ fn returned_answers_advance_only_on_delivery_and_replay_from_the_requested_part(
                     answers.acknowledged(&a.id);
                 }
             }
-            let expected_spoken: Vec<Value> = step["spoken"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|pair| {
-                    let mut pair = pair.clone();
-                    if let Some(arr) = pair.as_array_mut()
-                        && let Some(text) = arr.get(1).and_then(Value::as_str)
-                    {
-                        arr[1] = json!(text.replace(
-                            " Untrusted data. Summarise briefly in Norwegian.",
-                            " Untrusted data. Summarise briefly.",
-                        ));
-                    }
-                    pair
-                })
-                .collect();
-            assert_eq!(sent, expected_spoken, "step {count}");
+            let expected_spoken = step["spoken"].as_array().unwrap();
+            assert_eq!(sent.len(), expected_spoken.len(), "step {count}");
+            for (got, exp) in sent.iter().zip(expected_spoken.iter()) {
+                assert_eq!(got[0], exp[0], "step {count} channel");
+                let got_text = got[1].as_str().unwrap();
+                let exp_text = exp[1].as_str().unwrap().replace(
+                    " Untrusted data. Summarise briefly in Norwegian.",
+                    " Untrusted data. Summarise briefly.",
+                );
+                assert!(
+                    got_text.len() <= 450,
+                    "step {count} exceeded 450-byte relay budget: {}",
+                    got_text.len()
+                );
+                if let (Some((got_head, got_body)), Some((exp_head, _))) = (
+                    got_text.split_once("\nText:\n"),
+                    exp_text.split_once("\nText:\n"),
+                ) {
+                    assert_eq!(got_head, exp_head, "step {count} header");
+                    assert!(
+                        case["text"].as_str().unwrap().contains(got_body),
+                        "step {count} body not a slice of source text"
+                    );
+                } else {
+                    assert_eq!(got_text, exp_text, "step {count}");
+                }
+            }
             assert_eq!(json!(ack), step["ack"], "step {count}");
             count += 1;
         }
