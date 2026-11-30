@@ -90,7 +90,7 @@ thread_local! {
     static TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static CADENCE: Cell<Cadence> = const { Cell::new(Cadence::Stopped) };
     static HEADLESS: Cell<bool> = const { Cell::new(false) };
-    static DEMAND: Cell<Demand> = const { Cell::new(Demand::default()) };
+    static DEMAND: Cell<Demand> = const { Cell::new(Demand { spin: false, glow: false }) };
     static ORIGIN: Instant = Instant::now();
     static TICKS: Cell<u64> = const { Cell::new(0) };
     /// Since when the clock has been held.
@@ -113,27 +113,27 @@ pub fn start(headless: bool) {
 /// timer is stopped completely (0 wakeups/sec).
 pub fn sync(app: &crate::App, window: &crate::AppWindow) {
     let surface = window.get_surface();
-    let panes = app.pane_state.borrow();
     let mut glow = surface == "overview" && app.chats.iter().any(|c| c.busy);
     let mut spin = surface != "chats"
         || !app.overlay.borrow().is_empty()
         || window.global::<crate::PlaybackBridge>().get_preparing();
-    for pane in panes.iter() {
-        if pane.view.working {
+    for view in app.panes.iter() {
+        if view.working {
             glow = true;
         }
-        if pane.view.chip_acting {
+        if view.chip_acting {
             spin = true;
         }
-        if !glow
-            && (0..pane.messages.row_count()).any(|i| {
+    }
+    if !glow {
+        let panes = app.pane_state.borrow();
+        glow = panes.iter().any(|pane| {
+            (0..pane.messages.row_count()).any(|i| {
                 pane.messages
                     .row_data(i)
                     .is_some_and(|row| !row.live.shimmer.is_empty())
             })
-        {
-            glow = true;
-        }
+        });
     }
     if !spin && window.get_sidebar_visible() {
         spin = app
