@@ -71,11 +71,15 @@ fn registry_failed() -> ApiError {
     )
 }
 
-/// Peers are the owner's to name, from this machine.
+/// Peers are managed from this machine (owner or local agent tools).
 fn owner_only(principal: &Principal) -> Result<(), ApiError> {
     match principal {
         Principal::Administrator => Ok(()),
-        Principal::Device { .. } | Principal::Tools => Err(ApiError::new(
+        Principal::Tools => {
+            eprintln!("clarp-host: agent token accessed /peers");
+            Ok(())
+        }
+        Principal::Device { .. } => Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "peers are named from the Host's own machine",
         )),

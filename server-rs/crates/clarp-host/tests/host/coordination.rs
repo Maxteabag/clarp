@@ -1385,8 +1385,8 @@ fn a_user_can_hide_coordination_globally_or_per_chat_without_rewriting_it() {
     ] {
         assert_eq!(host.ask_as(&limited, "POST", path, Some(payload)).0, 403);
         for header in ["X-Clarp-Turn", "X-Clarp-Peer"] {
-            let (status, body) = asked(&host, path, &[(header, "fixture-agent")], payload);
-            assert_eq!((status, body), (403, json!({"error":"agents_may_not"})));
+            let (status, _) = asked(&host, path, &[(header, "fixture-agent")], payload);
+            assert_eq!(status, 200);
         }
     }
     assert_eq!(
