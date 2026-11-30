@@ -137,7 +137,7 @@ pub fn prompted(member: &str, id: &str, outcome: Prompt<'_>) -> Value {
 }
 
 pub fn prompt(name: &str, request: &str) -> String {
-    format!("Fra {name} (teamleder), rett fra telefonsamtalen med Peter: {request}")
+    format!("From {name} (team lead), directly from the live phone call with the user: {request}")
 }
 
 pub struct Question {
@@ -164,11 +164,11 @@ impl Question {
         }
         let [host, phone, call, session] = bound;
         let id = operation(
-            "sandra-",
+            "ask-",
             &[host, phone, call, session, &question.to_lowercase()],
         );
         let request = format!(
-            "Spørsmål fra {name}s Live-samtale med Peter (svar kort og muntlig, på norsk; slå opp det som trengs med verktøyene dine): {question}"
+            "Question from {name}'s live call with the user (answer briefly and conversationally; look up what is needed with your tools): {question}"
         );
         Ok(Self { id, request })
     }
@@ -178,7 +178,7 @@ impl Question {
     }
 
     pub fn asked(&self, row: &Value) -> Value {
-        json!({"tool":"ask_my_agent","status":"asked","operation_id":self.id,"regi_status":Value::Null,"reason":if row["status"]=="failed"{row["error"].clone()}else{Value::Null},"note":"say briefly that you are checking (\"jeg sjekker\"); the answer comes back in parts"})
+        json!({"tool":"ask_my_agent","status":"asked","operation_id":self.id,"regi_status":Value::Null,"reason":if row["status"]=="failed"{row["error"].clone()}else{Value::Null},"note":"say briefly that you are checking; the answer comes back in parts"})
     }
 
     pub fn missing(&self, unknown: bool) -> Value {

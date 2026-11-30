@@ -665,9 +665,14 @@ pub fn tools(profile: &Value, story: &str) -> Option<Value> {
     if !plain_name(contact_session, 64) || sessions.contains(&contact_session) {
         return None;
     }
+    let fallback_contact = profile
+        .get("display_name")
+        .filter(|value| python::truthy(value))
+        .map(|value| format!("{}'s own agent", said(value)))
+        .unwrap_or_else(|| "the agent's own contact".to_string());
     let contact_name = contact
         .and_then(|contact| given(contact, "name"))
-        .map_or_else(|| "Sandra's own agent".to_string(), said);
+        .map_or(fallback_contact, said);
     let mut config = Map::new();
     config.insert("from".to_string(), json!(sender));
     config.insert("agents".to_string(), json!(team));
@@ -717,23 +722,52 @@ pub fn team(config: &Value) -> String {
     named.join(", ")
 }
 
+/// Default BCP-47 language tag when a live-call profile omits `language`.
+pub const DEFAULT_LANGUAGE: &str = "en-US";
+
+fn bcp47_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let Some(primary) = parts.next() else {
+        return false;
+    };
+    if !(2..=3).contains(&primary.len()) || !primary.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    tag.len() <= 35
+        && parts.all(|part| {
+            (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+}
+
+fn call_opening_line(language: Option<&str>) -> String {
+    match language.map(python::strip).filter(|lang| !lang.is_empty()) {
+        Some(lang) => format!("This is a live phone call with the user, spoken in real time (language: {lang})."),
+        None => "This is a live phone call with the user, spoken in real time.".to_string(),
+    }
+}
+
 /// What the voice of a call with tools is told of them.
 pub fn overlay(config: &Value) -> String {
+    overlay_in(config, config["language"].as_str())
+}
+
+/// What the voice of a call with tools is told of them, parameterized by BCP-47 language tag.
+pub fn overlay_in(config: &Value, language: Option<&str>) -> String {
     [
-        "This is a live phone call with the user, spoken in real time, in Norwegian bokm\u{e5}l.",
-        "- The user called you from the Clarp app. There is no event, camera observation or event log in this call.",
-        "- Speak plainly: no <speak> tags or SSML, no markup, no stage directions.",
-        "- Nothing has been played to the user yet. You begin the call with the opening line you are given, once.",
-        "- You DO have real tools in this call, run for you by the Host while you keep talking: you can give work to your",
-        &format!(
+        call_opening_line(language),
+        "- The user called you from the Clarp app. There is no event, camera observation or event log in this call.".to_string(),
+        "- Speak plainly: no <speak> tags or SSML, no markup, no stage directions.".to_string(),
+        "- Nothing has been played to the user yet. You begin the call with the opening line you are given, once.".to_string(),
+        "- You DO have real tools in this call, run for you by the Host while you keep talking: you can give work to your".to_string(),
+        format!(
             "  team ({}), check what a team member is doing, and schedule a call back to the user.",
             team(config)
         ),
-        "- When the user gives the team a task or asks you to do something, say briefly and naturally what you are doing",
-        "  (\"jeg setter Jonas og Noel p\u{e5} det n\u{e5}\") and hand the turn on; the Host carries it out. Never stop talking to wait.",
-        "- Host notes in this call tell you what was actually done. Only claim an action that a Host note confirms or that",
-        "  you are handing on right now; never invent a result, a finding or a finished task.",
-        "- Where a procedure revision is marked withdrawn, never follow it; follow the current revision.",
+        "- When the user gives the team a task or asks you to do something, say briefly and naturally what you are doing".to_string(),
+        "  (\"I'm assigning this to the team now\") and hand the turn on; the Host carries it out. Never stop talking to wait.".to_string(),
+        "- Host notes in this call tell you what was actually done. Only claim an action that a Host note confirms or that".to_string(),
+        "  you are handing on right now; never invent a result, a finding or a finished task.".to_string(),
+        "- Where a procedure revision is marked withdrawn, never follow it; follow the current revision.".to_string(),
     ]
     .join("\n")
 }
@@ -775,7 +809,7 @@ pub fn offered(config: &Value) -> Value {
                 "request": {
                     "type": "string", "maxLength": REQUEST_SIGNS,
                     "description": format!(
-                        "The concrete instruction, in Norwegian, at most {REQUEST_SIGNS} characters."
+                        "The concrete instruction, at most {REQUEST_SIGNS} characters."
                     ),
                 },
             }),
@@ -795,10 +829,10 @@ pub fn offered(config: &Value) -> Value {
         ),
         tool(
             "ask_my_agent",
-            "Ask your own full agent (shell, gh, skills) to find something out or check something, e.g. the SolNO \
+            "Ask your own full agent (shell, gh, skills) to find something out or check something, e.g. an issue \
              board, a repo or a status. Its answer comes back into the call in parts. Use it for questions you \
              cannot answer yourself.",
-            json!({ "question": { "type": "string", "description": "The question, in Norwegian, with the context." } }),
+            json!({ "question": { "type": "string", "description": "The question, with the needed context." } }),
             json!(["question"]),
         ),
         tool(
@@ -933,6 +967,12 @@ pub fn snapshot(
         source @ Value::Object(_) => source.clone(),
         _ => json!({}),
     };
+    let language = profile
+        .get("language")
+        .and_then(Value::as_str)
+        .map(python::strip)
+        .filter(|tag| bcp47_tag(tag))
+        .unwrap_or(DEFAULT_LANGUAGE);
     let mut snapshot = json!({
         "schema": 1, "host_id": host_id,
         "profile": {
@@ -942,7 +982,7 @@ pub fn snapshot(
         },
         "agent": { "agent_id": agent.agent_id, "session": agent.session },
         "story": story, "texts": texts, "event_context": context,
-        "opening_text": context["opening_text"], "language": "nb-NO",
+        "opening_text": context["opening_text"], "language": language,
         "provider": PROVIDER, "voice": VOICE,
     });
     if let Some(tools) = tools(&profile, story) {
@@ -994,8 +1034,7 @@ fn indented(value: &Value, level: usize, out: &mut String) {
 }
 
 /// What the voice of a call about an event is told, beside the profile's own texts.
-const OF_AN_EVENT: [&str; 7] = [
-    "This is a live phone call with the user, spoken in real time, in Norwegian bokm\u{e5}l.",
+const OF_AN_EVENT_RULES: [&str; 6] = [
     "- Speak plainly: no <speak> tags or SSML, no markup, no stage directions.",
     "- Nothing has been played to the user yet. You begin the call with the opening line you are given, once.",
     "- You have no tools in this call: never say that you logged, filed, dispatched or saved anything.",
@@ -1004,8 +1043,7 @@ const OF_AN_EVENT: [&str; 7] = [
     "- Where a procedure revision is marked withdrawn, never follow it; follow the current revision.",
 ];
 /// And the voice of a call the user started.
-const OF_A_USER_CALL: [&str; 7] = [
-    "This is a live phone call with the user, spoken in real time, in Norwegian bokm\u{e5}l.",
+const OF_A_USER_CALL_RULES: [&str; 6] = [
     "- The user called you from the Clarp app. There is no event, camera observation or event log in this call.",
     "- Speak plainly: no <speak> tags or SSML, no markup, no stage directions.",
     "- Nothing has been played to the user yet. You begin the call with the opening line you are given, once.",
@@ -1020,6 +1058,7 @@ const OF_A_USER_CALL: [&str; 7] = [
 pub fn instructions(snapshot: &Value) -> String {
     let context = &snapshot["event_context"];
     let name = snapshot["profile"]["display_name"].as_str().unwrap_or("");
+    let language = snapshot["language"].as_str();
     let mut parts = vec![format!("You are {name}.")];
     if let Some(texts) = snapshot["texts"].as_object() {
         for (key, text) in texts {
@@ -1030,7 +1069,14 @@ pub fn instructions(snapshot: &Value) -> String {
         .get("live_tools")
         .filter(|tools| python::truthy(tools));
     if context["kind"] == USER_CALL {
-        parts.push(tools.map_or_else(|| OF_A_USER_CALL.join("\n"), overlay));
+        parts.push(tools.map_or_else(
+            || {
+                let mut lines = vec![call_opening_line(language)];
+                lines.extend(OF_A_USER_CALL_RULES.iter().map(|line| (*line).to_string()));
+                lines.join("\n")
+            },
+            |tools| overlay_in(tools, language),
+        ));
         return parts.join("\n\n");
     }
     let event = &context["event"];
@@ -1064,14 +1110,21 @@ pub fn instructions(snapshot: &Value) -> String {
         context["source"].as_str().unwrap_or(""),
     ));
     match tools {
-        None => parts.push(OF_AN_EVENT.join("\n")),
+        None => {
+            let mut lines = vec![call_opening_line(language)];
+            lines.extend(OF_AN_EVENT_RULES.iter().map(|line| (*line).to_string()));
+            parts.push(lines.join("\n"));
+        }
         Some(tools) => {
             // With tools the voice is not told that it has none, and is told of them.
-            let kept = OF_AN_EVENT
-                .iter()
-                .filter(|line| !line.contains("no tools") && !line.contains("no delegation"));
-            let mut lines: Vec<String> = kept.map(|line| (*line).to_string()).collect();
-            let of_tools = overlay(tools);
+            let mut lines = vec![call_opening_line(language)];
+            lines.extend(
+                OF_AN_EVENT_RULES
+                    .iter()
+                    .filter(|line| !line.contains("no tools") && !line.contains("no delegation"))
+                    .map(|line| (*line).to_string()),
+            );
+            let of_tools = overlay_in(tools, language);
             lines.extend(of_tools.split('\n').skip(4).map(str::to_string));
             parts.push(lines.join("\n"));
         }
