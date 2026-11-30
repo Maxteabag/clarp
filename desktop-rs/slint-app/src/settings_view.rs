@@ -268,10 +268,13 @@ pub fn show(app: &App, window: &AppWindow) {
 /// Opens the surface on its first actionable row and asks the Host how it is.
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("settings".into());
+    crate::updates_view::clear_if_hidden(window);
+    crate::teams_view::clear_if_hidden(window);
     window.set_settings_query("".into());
     app.engine.borrow_mut().load_host_status();
     app.engine.borrow_mut().load_lane_settings();
     show(app, window);
+    crate::motion::sync(app, window);
     window.invoke_focus_settings();
     watch_pressure();
 }

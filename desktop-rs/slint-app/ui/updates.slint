@@ -170,7 +170,7 @@ export component Updates inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; }
-            if root.loading: Spinner { width: 18px; height: 18px; indeterminate: true; y: 5px; }
+            if root.visible && root.loading: Spinner { width: 18px; height: 18px; indeterminate: true; y: 5px; }
             IconButton {
                 icon: @image-url("icons/refresh.svg");
                 // i18n: Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
