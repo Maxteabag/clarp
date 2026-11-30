@@ -19,12 +19,17 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 /// The clock's tick, about a 60 Hz frame; each hand moves on its own ticks
 /// (`hand`). A 25 ms tick fell between the chat's 16 ms timers and moved
 /// where a send's flight was sampled against its bubble.
 pub const TICK: Duration = Duration::from_millis(17);
+
+/// Slow guard poll used only while an animation is active in state, but the
+/// window is hidden or reduced-motion is enabled (so external toggles like
+/// `ChatLook.set_window_shown(true)` resume promptly without 60 Hz wakeups).
+const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
 /// Which hand moves on tick `n`: `glow` on every third (51 ms, ~20 a
 /// second), `spin` on every sixth, offset (102 ms, ~10), never both.
@@ -44,8 +49,8 @@ pub fn hand(n: u64) -> Option<Hand> {
     }
 }
 
-/// Which hand moves on tick `n` while a chat scrolls: each every thirtieth
-/// (510 ms), apart.
+/// Which hand moves on tick `n` while a chat scrolls (or the desktop window
+/// is unfocused): each every thirtieth (510 ms), apart.
 pub fn held_hand(n: u64) -> Option<Hand> {
     match n % 30 {
         1 => Some(Hand::Glow),
@@ -54,8 +59,38 @@ pub fn held_hand(n: u64) -> Option<Hand> {
     }
 }
 
+/// Which animation hands have at least one active consumer right now.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Demand {
+    pub spin: bool,
+    pub glow: bool,
+}
+
+impl Demand {
+    pub fn any(self) -> bool {
+        self.spin || self.glow
+    }
+
+    pub fn wants(self, hand: Hand) -> bool {
+        match hand {
+            Hand::Spin => self.spin,
+            Hand::Glow => self.glow,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cadence {
+    Stopped,
+    Fast,
+    Paused,
+}
+
 thread_local! {
     static TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    static CADENCE: Cell<Cadence> = const { Cell::new(Cadence::Stopped) };
+    static HEADLESS: Cell<bool> = const { Cell::new(false) };
+    static DEMAND: Cell<Demand> = const { Cell::new(Demand::default()) };
     static ORIGIN: Instant = Instant::now();
     static TICKS: Cell<u64> = const { Cell::new(0) };
     /// Since when the clock has been held.
@@ -66,24 +101,109 @@ thread_local! {
 /// no one to let go.
 const HOLD_AT_MOST: Duration = Duration::from_secs(3);
 
-/// Starts the clock (once the window exists).
-pub fn start() {
-    let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, TICK, tick);
-    TIMER.with(|t| *t.borrow_mut() = Some(timer));
+/// Initializes the clock mode (real desktop vs headless checks). The timer
+/// starts on demand once [`sync`] sees an active spinner or glow consumer.
+pub fn start(headless: bool) {
+    HEADLESS.with(|h| h.set(headless));
+    sync_now();
+}
+
+/// Recomputes animation demand from the live app & window state and starts,
+/// slows, or stops the timer accordingly. When nothing is animating, the
+/// timer is stopped completely (0 wakeups/sec).
+pub fn sync(app: &crate::App, window: &crate::AppWindow) {
+    let surface = window.get_surface();
+    let panes = app.pane_state.borrow();
+    let mut glow = surface == "overview" && app.chats.iter().any(|c| c.busy);
+    let mut spin = surface != "chats"
+        || !app.overlay.borrow().is_empty()
+        || window.global::<crate::PlaybackBridge>().get_preparing();
+    for pane in panes.iter() {
+        if pane.view.working {
+            glow = true;
+        }
+        if pane.view.chip_acting {
+            spin = true;
+        }
+        if !glow
+            && (0..pane.messages.row_count()).any(|i| {
+                pane.messages
+                    .row_data(i)
+                    .is_some_and(|row| !row.live.shimmer.is_empty())
+            })
+        {
+            glow = true;
+        }
+    }
+    if !spin && window.get_sidebar_visible() {
+        spin = app
+            .chats
+            .iter()
+            .any(|chat| chat.busy || chat.running_processes > 0);
+    }
+    let demand = Demand { spin, glow };
+    DEMAND.with(|d| d.set(demand));
+    let look = window.global::<crate::ChatLook>();
+    let target = if !demand.any() {
+        Cadence::Stopped
+    } else if !look.get_window_shown() || look.get_reduced_motion() {
+        Cadence::Paused
+    } else {
+        Cadence::Fast
+    };
+    set_cadence(target);
+}
+
+/// Convenience wrapper for callbacks without `(app, window)` in hand.
+pub fn sync_now() {
+    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+        sync(&app, &window);
+    }
+}
+
+fn set_cadence(target: Cadence) {
+    let current = CADENCE.with(Cell::get);
+    if current == target {
+        return;
+    }
+    CADENCE.with(|c| c.set(target));
+    TIMER.with(|slot| match target {
+        Cadence::Stopped => {
+            slot.borrow_mut().take();
+        }
+        Cadence::Fast => {
+            let timer = slint::Timer::default();
+            timer.start(slint::TimerMode::Repeated, TICK, tick);
+            *slot.borrow_mut() = Some(timer);
+        }
+        Cadence::Paused => {
+            let timer = slint::Timer::default();
+            timer.start(slint::TimerMode::Repeated, PAUSED_CHECK, tick);
+            *slot.borrow_mut() = Some(timer);
+        }
+    });
 }
 
 fn tick() {
-    let n = TICKS.with(|t| {
-        t.set(t.get() + 1);
-        t.get()
-    });
-    if hand(n).is_none() && held_hand(n).is_none() {
+    let demand = DEMAND.with(Cell::get);
+    if !demand.any() {
+        set_cadence(Cadence::Stopped);
         return;
     }
     let Some(window) = crate::window() else { return };
     let look = window.global::<crate::ChatLook>();
     if !look.get_window_shown() || look.get_reduced_motion() {
+        set_cadence(Cadence::Paused);
+        return;
+    }
+    if CADENCE.with(Cell::get) != Cadence::Fast {
+        set_cadence(Cadence::Fast);
+    }
+    let n = TICKS.with(|t| {
+        t.set(t.get() + 1);
+        t.get()
+    });
+    if hand(n).is_none() && held_hand(n).is_none() {
         return;
     }
     let motion = window.global::<crate::Motion>();
@@ -99,7 +219,17 @@ fn tick() {
     } else {
         HELD.with(|h| h.set(None));
     }
-    let Some(hand) = (if motion.get_held() { held_hand(n) } else { hand(n) }) else { return };
+    // Unfocused real desktop windows (e.g. on an inactive Wayland workspace)
+    // throttle animations to held_hand (2 Hz) instead of burning software
+    // renderer CPU at 30 Hz in the background.
+    let throttled =
+        motion.get_held() || (!HEADLESS.with(Cell::get) && !crate::platform::desktop::is_focused());
+    let Some(hand) = (if throttled { held_hand(n) } else { hand(n) }) else {
+        return;
+    };
+    if !demand.wants(hand) {
+        return;
+    }
     let now = ORIGIN.with(Instant::elapsed).as_millis() as i64;
     match hand {
         Hand::Spin => motion.set_spin(now),
@@ -109,7 +239,7 @@ fn tick() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hand, TICK, hand, held_hand};
+    use super::{Demand, Hand, TICK, hand, held_hand};
 
     #[test]
     fn while_a_chat_scrolls_each_hand_moves_twice_a_second_apart() {
@@ -131,5 +261,16 @@ mod tests {
         assert!((55..=60).contains(&spins), "{spins} spins in 6 s");
         assert!((110..=120).contains(&glows), "{glows} glows in 6 s");
         assert_eq!(hands[..6], [Some(Hand::Glow), None, Some(Hand::Spin), Some(Hand::Glow), None, None]);
+    }
+
+    #[test]
+    fn idle_demand_wants_neither_hand_and_split_demand_gates_each_hand() {
+        let idle = Demand::default();
+        assert!(!idle.any());
+        assert!(!idle.wants(Hand::Spin) && !idle.wants(Hand::Glow));
+        let spin_only = Demand { spin: true, glow: false };
+        assert!(spin_only.any() && spin_only.wants(Hand::Spin) && !spin_only.wants(Hand::Glow));
+        let glow_only = Demand { spin: false, glow: true };
+        assert!(glow_only.any() && !glow_only.wants(Hand::Spin) && glow_only.wants(Hand::Glow));
     }
 }
