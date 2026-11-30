@@ -928,12 +928,15 @@ impl Endpoint {
                     signal(group, true);
                 }
                 match &process {
+                    #[cfg(target_os = "linux")]
                     Some(handle) => {
                         let _ = rustix::process::pidfd_send_signal(
                             handle,
                             rustix::process::Signal::KILL,
                         );
                     }
+                    #[cfg(not(target_os = "linux"))]
+                    Some(_) => signal(pid, false),
                     None => signal(pid, false),
                 }
                 let tool = group.map_or_else(
@@ -1639,10 +1642,20 @@ fn handle_on(pid: u32) -> io::Result<Option<std::os::fd::OwnedFd>> {
     let Some(id) = rustix::process::Pid::from_raw(raw) else {
         return Ok(None);
     };
-    match rustix::process::pidfd_open(id, rustix::process::PidfdFlags::empty()) {
-        Ok(handle) => Ok(Some(handle)),
-        Err(error) if error == rustix::io::Errno::SRCH => Err(io::Error::from(error)),
-        Err(_) => Ok(None),
+    #[cfg(target_os = "linux")]
+    {
+        match rustix::process::pidfd_open(id, rustix::process::PidfdFlags::empty()) {
+            Ok(handle) => Ok(Some(handle)),
+            Err(error) if error == rustix::io::Errno::SRCH => Err(io::Error::from(error)),
+            Err(_) => Ok(None),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        match rustix::process::test_kill_process(id) {
+            Err(error) if error == rustix::io::Errno::SRCH => Err(io::Error::from(error)),
+            _ => Ok(None),
+        }
     }
 }
 

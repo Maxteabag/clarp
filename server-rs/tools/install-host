@@ -136,7 +136,32 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 from="$here/dist"; start=0; files_only=0
 skills_from="$here/../skills"; skills_named=0
-declare -A said=()
+# Bash 3.2-compatible key-value helpers (macOS ships /bin/bash 3.2 without declare -A).
+_opt_var() { printf '%s' "$1" | tr '-' '_'; }
+_said_keys=""
+said_set() {
+    local k="$1" v="$2" vn="_said_$(_opt_var "$1")"
+    eval "$vn=\$v"
+    case " $_said_keys " in *" $k "*) ;; *) _said_keys="$_said_keys $k" ;; esac
+}
+said_get() { local vn="_said_$(_opt_var "$1")"; eval "printf '%s' \"\${$vn:-}\""; }
+_chosen_keys=""
+chosen_set() {
+    local k="$1" v="$2" vn="_chosen_$(_opt_var "$1")"
+    eval "$vn=\$v"
+    case " $_chosen_keys " in *" $k "*) ;; *) _chosen_keys="$_chosen_keys $k" ;; esac
+}
+chosen_unset() {
+    local k="$1" vn="_chosen_$(_opt_var "$1")" new="" item
+    unset "$vn"
+    for item in $_chosen_keys; do [ "$item" = "$k" ] || new="$new $item"; done
+    _chosen_keys="$new"
+}
+chosen_get() { local vn="_chosen_$(_opt_var "$1")"; eval "printf '%s' \"\${$vn:-}\""; }
+chosen_dump() {
+    local k
+    for k in $_chosen_keys; do printf '%s=%s\n' "$k" "$(chosen_get "$k")"; done | sort
+}
 said_relays=()
 only=""
 case "${1:-}" in
@@ -148,7 +173,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --from) from="$2"; shift 2 ;;
         --skills-from) skills_from="$2"; skills_named=1; shift 2 ;;
-        --listen|--name|--claude|--codex|--agy|--opencode|--push-relay|--accounts|--whisper|--speech-keys|--push-keys|--transcription-engine|--relay|--relay-config|--seats-tool|--contact-pictures) said["${1#--}"]="$2"; shift 2 ;;
+        --listen|--name|--claude|--codex|--agy|--opencode|--push-relay|--accounts|--whisper|--speech-keys|--push-keys|--transcription-engine|--relay|--relay-config|--seats-tool|--contact-pictures) said_set "${1#--}" "$2"; shift 2 ;;
         --relay-also)
             [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "install-host: --relay-also needs a file or off" >&2; exit 2; }
             said_relays+=("$2"); shift 2 ;;
@@ -165,7 +190,29 @@ fi
 
 share="${XDG_DATA_HOME:-$HOME/.local/share}/clarp-host"
 config="${XDG_CONFIG_HOME:-$HOME/.config}/clarp-host"
-units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+is_macos=0
+[ "$(uname -s)" = Darwin ] && is_macos=1
+if [ "$is_macos" = 1 ]; then
+    units="$HOME/Library/LaunchAgents"
+else
+    units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+fi
+launchd_label="com.maxteabag.clarp-host"
+launchd_plist="$units/$launchd_label.plist"
+verify_sums() {
+    if [ "$is_macos" = 1 ]; then
+        shasum -a 256 -s -c "$@"
+    else
+        sha256sum --quiet -c "$@"
+    fi
+}
+cp_reflink() {
+    if [ "$is_macos" = 1 ]; then
+        cp "$@"
+    else
+        cp --reflink=auto "$@"
+    fi
+}
 
 # The releases kept for a rollback (issue 853). On 25 Nov 2026 a Host crash-looped for 22 minutes
 # after an install, and the two releases it kept both had the fault: there was nothing to go back
@@ -202,7 +249,7 @@ write_current() {
 # whether it ran steady.
 version=$1
 since=$(date +%s)
-since_text=$(date -Is)
+since_text=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 restarts=$(restart_count)
 EOF
     )
@@ -258,7 +305,7 @@ judge_current() {
 # $host_unit's restart count unchanged and no core dump of the unit's in all that time.
 version=$version
 current_since=$(kept_value "$releases/current" since_text)
-judged_at=$(date -Is)
+judged_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 minutes_current=$(((now - since) / 60))
 restarts_at_start=$restarts
 restarts_when_judged=$count
@@ -435,7 +482,7 @@ rollback() {
     for name in bin/clarp-host bin/clarp-shim bin/SHA256SUMS "$host_unit"; do
         [ -f "$kept/$name" ] || { echo "install-host: --rollback: $kept/$name is missing. Nothing was changed." >&2; exit 1; }
     done
-    (cd "$kept/bin" && sha256sum --quiet -c SHA256SUMS) || { echo "install-host: --rollback: the binaries kept in $kept/bin are not the ones that were installed. Nothing was changed." >&2; exit 1; }
+    (cd "$kept/bin" && verify_sums SHA256SUMS) || { echo "install-host: --rollback: the binaries kept in $kept/bin are not the ones that were installed. Nothing was changed." >&2; exit 1; }
     # The release left is not judged: whoever rolls back does not trust it.
     for name in clarp-host clarp-shim; do
         install -m 755 "$kept/bin/$name" "$share/bin/.$name.new"
@@ -474,18 +521,17 @@ esac
 # What this installation was told before, then what it is told now. Only what somebody chose is
 # kept: where nobody chose, the installer's own answer of the day holds.
 kept="$config/install.conf"
-declare -A chosen=()
 extra_relays=()
 if [ -f "$kept" ]; then
     while IFS= read -r line; do
         case "${line%%=*}" in
             relay-also) extra_relays+=("${line#*=}") ;;
-            listen|name|claude|codex|agy|opencode|push-relay|accounts|whisper|speech-keys|push-keys|transcription-engine|relay|relay-config|seats-tool|contact-pictures) chosen["${line%%=*}"]="${line#*=}" ;;
+            listen|name|claude|codex|agy|opencode|push-relay|accounts|whisper|speech-keys|push-keys|transcription-engine|relay|relay-config|seats-tool|contact-pictures) chosen_set "${line%%=*}" "${line#*=}" ;;
         esac
     done < "$kept"
 fi
-for key in "${!said[@]}"; do
-    if [ "${said[$key]}" = default ]; then unset "chosen[$key]"; else chosen[$key]="${said[$key]}"; fi
+for key in $_said_keys; do
+    if [ "$(said_get "$key")" = default ]; then chosen_unset "$key"; else chosen_set "$key" "$(said_get "$key")"; fi
 done
 if [ "${#said_relays[@]}" -gt 0 ]; then
     extra_relays=("${said_relays[@]}")
@@ -493,10 +539,11 @@ if [ "${#said_relays[@]}" -gt 0 ]; then
         extra_relays=()
     fi
 fi
-listen="${chosen[listen]:-127.0.0.1:7690}"; name="${chosen[name]:-$(hostname) Rust}"
-claude="${chosen[claude]:-}"; codex="${chosen[codex]:-}"; agy="${chosen[agy]:-}"
-opencode="${chosen[opencode]:-}"
-push_relay="${chosen[push-relay]:-${CLARP_PUSH_RELAY:-}}"
+listen="$(chosen_get listen)"; [ -n "$listen" ] || listen="127.0.0.1:7690"
+name="$(chosen_get name)"; [ -n "$name" ] || name="$(hostname) Rust"
+claude="$(chosen_get claude)"; codex="$(chosen_get codex)"; agy="$(chosen_get agy)"
+opencode="$(chosen_get opencode)"
+push_relay="$(chosen_get push-relay)"; [ -n "$push_relay" ] || push_relay="${CLARP_PUSH_RELAY:-}"
 [ "$push_relay" = off ] && push_relay=""
 port="${listen##*:}"; address="${listen%:*}"
 
@@ -516,11 +563,16 @@ unit_option() {
 # found before. Without either, a plain one.
 tools_path="$(unit_sets PATH)"
 tools_path="${tools_path#"$share/tools:"}"
-[ -n "$tools_path" ] || tools_path="$(systemctl --user show clarp-runtime.service -p Environment --value 2>/dev/null | tr ' ' '\n' | sed -n 's/^PATH=//p' | head -1)"
-tools_path="${tools_path:-$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin}"
-# Where the Python Host on this machine keeps its tools, when there is one.
-python_share="$(systemctl --user show clarp-runtime.service -p Environment --value 2>/dev/null | tr ' ' '\n' | sed -n 's/^CLARP_SHARE_DIR=//p' | head -1)"
-python_share="${python_share:-$HOME/.local/share/clarp}"
+if [ "$is_macos" = 1 ]; then
+    tools_path="${tools_path:-$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin}"
+    python_share="$HOME/.local/share/clarp"
+else
+    [ -n "$tools_path" ] || tools_path="$(systemctl --user show clarp-runtime.service -p Environment --value 2>/dev/null | tr ' ' '\n' | sed -n 's/^PATH=//p' | head -1)"
+    tools_path="${tools_path:-$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin}"
+    # Where the Python Host on this machine keeps its tools, when there is one.
+    python_share="$(systemctl --user show clarp-runtime.service -p Environment --value 2>/dev/null | tr ' ' '\n' | sed -n 's/^CLARP_SHARE_DIR=//p' | head -1)"
+    python_share="${python_share:-$HOME/.local/share/clarp}"
+fi
 # What of the Python Host's install this Host runs (a toolchain its agents' tools come from, the
 # Python its engine that listens runs in) is copied once to this Host's own place, so that the
 # Python Host's files can go. Where the filesystem lets a copy share its blocks (btrfs, XFS),
@@ -542,7 +594,7 @@ own_copy() {
         fi
         mkdir -p "$share/$kind"
         rm -rf "$to.new"
-        if ! cp -a --reflink=auto "$from" "$to.new" >&2 ||
+        if ! cp_reflink -a "$from" "$to.new" >&2 ||
             ! python3 - "$from" "$to.new/bin" "$to" >&2 <<'PY'
 import os, sys
 old, bin_dir, new = sys.argv[1:4]
@@ -599,7 +651,11 @@ opencode="${opencode:-$(PATH="$tools_path" command -v opencode || true)}"
 # Code that does not take the option would fail every turn, so it is refused here, at the
 # update: one that takes it refuses a wrong value and names the right ones.
 if [ -n "$claude" ]; then
-    said_back="$(timeout 30 "$claude" --thinking-display nonsense --version 2>&1 || true)"
+    if command -v timeout >/dev/null 2>&1; then
+        said_back="$(timeout 30 "$claude" --thinking-display nonsense --version 2>&1 || true)"
+    else
+        said_back="$("$claude" --thinking-display nonsense --version 2>&1 || true)"
+    fi
     case "$said_back" in
         *summarized*) ;;
         *) echo "install-host: $claude does not take --thinking-display, which every Claude turn passes: name a newer Claude Code with --claude" >&2; exit 2 ;;
@@ -607,13 +663,14 @@ if [ -n "$claude" ]; then
 fi
 # The owner's tool that knows the seats of the machine's accounts, where there is one: on the
 # path the agents' tools are found on, or on the path of whoever installs.
-seats_tool="${chosen[seats-tool]:-$(PATH="$tools_path:$PATH" command -v hotseat || true)}"
+seats_tool="$(chosen_get seats-tool)"; [ -n "$seats_tool" ] || seats_tool="$(PATH="$tools_path:$PATH" command -v hotseat || true)"
 [ "$seats_tool" = off ] && seats_tool=""
 if [ -n "$seats_tool" ] && [ ! -x "$seats_tool" ]; then echo "install-host: --seats-tool $seats_tool: not a program" >&2; exit 2; fi
 # What a turn inherits from its Host's unit besides the path, as the Python Host's unit has it:
 # how many files a process may hold open, and how glibc keeps its memory. Without a Python Host,
 # the Python Host's own answers.
 python_unit() {
+    [ "$is_macos" = 1 ] && return 0
     [ "$(systemctl --user show clarp-runtime.service -p LoadState --value 2>/dev/null)" = loaded ] || return 0
     systemctl --user show clarp-runtime.service -p "$1" --value 2>/dev/null
 }
@@ -622,7 +679,7 @@ python_unit() {
 # follows. (The file is only asked whether it names a selector; nothing of it is read out.)
 python_config="$(python_unit Environment | tr ' ' '\n' | sed -n 's/^CLARP_CONFIG_DIR=//p' | head -1)"
 python_config="${python_config:-${XDG_CONFIG_HOME:-$HOME/.config}/clarp}/config.toml"
-accounts="${chosen[accounts]:-}"
+accounts="$(chosen_get accounts)"
 if [ -z "$accounts" ]; then
     if grep -q '^[a-z]*_account_switch_command' "$python_config" 2>/dev/null; then accounts=follow; else accounts=none; fi
 fi
@@ -655,7 +712,7 @@ fi
 # unless another is named. Which model it runs is the one that Host is set to (its name and how
 # its numbers are kept are read from that Host's config, nothing else), loaded from the files
 # this machine has already.
-whisper="${chosen[whisper]:-}"
+whisper="$(chosen_get whisper)"
 [ -n "$whisper" ] && [ "$whisper" != off ] && whisper="$(own_copy "$whisper")"
 if [ -z "$whisper" ]; then
     ran_before="$(unit_option --whisper-python)"
@@ -701,12 +758,12 @@ print(str(w.get("model") or "small.en"), str(w.get("compute") or "int8"))' "$pyt
     done
 fi
 # Where the keys of engines over the network are looked up when a clip is to be heard.
-speech_keys="${chosen[speech-keys]:-}"
+speech_keys="$(chosen_get speech-keys)"
 if [ -z "$speech_keys" ]; then
     if [ -f "$python_config" ]; then speech_keys="$python_config"; else speech_keys=off; fi
 fi
 [ "$speech_keys" = off ] && speech_keys=""
-transcription_engine="${chosen[transcription-engine]:-local}"
+transcription_engine="$(chosen_get transcription-engine)"; [ -n "$transcription_engine" ] || transcription_engine=local
 case "$transcription_engine" in *[!A-Za-z0-9:._-]*|'') echo "install-host: --transcription-engine $transcription_engine: a name" >&2; exit 2 ;; esac
 speech=""
 if [ "$whisper" != off ]; then
@@ -714,7 +771,7 @@ if [ "$whisper" != off ]; then
 fi
 speech="$speech${speech_keys:+ --speech-keys \"$speech_keys\"} --transcription-engine $transcription_engine"
 # Use the owner's push settings on install and update unless an override was saved.
-push_keys="${chosen[push-keys]:-}"
+push_keys="$(chosen_get push-keys)"
 owner_push_config="${XDG_CONFIG_HOME:-$HOME/.config}/clarp/config.toml"
 if [ -z "$push_keys" ] && [ -f "$owner_push_config" ] &&
     grep -Eq '^[[:blank:]]*\[[[:blank:]]*(apns|fcm)[[:blank:]]*\][[:space:]]*(#.*)?$' "$owner_push_config" 2>/dev/null; then
@@ -724,7 +781,7 @@ fi
 if [ -n "$push_keys" ] && [ ! -f "$push_keys" ]; then echo "install-host: --push-keys $push_keys: no such file" >&2; exit 2; fi
 speech="$speech${push_keys:+ --push-keys \"$push_keys\"}"
 # The making of a contact's picture spends: only where this installation was told on.
-contact_pictures="${chosen[contact-pictures]:-off}"
+contact_pictures="$(chosen_get contact-pictures)"; [ -n "$contact_pictures" ] || contact_pictures=off
 case "$contact_pictures" in
     on) speech="$speech --contact-pictures" ;;
     off) ;;
@@ -735,10 +792,15 @@ esac
 relay_name() {
     [ -f "$1" ] || return 0
     python3 - "$1" <<'PY' 2>/dev/null || true
-import json, pathlib, sys, tomllib
+import json, pathlib, re, sys
 path = pathlib.Path(sys.argv[1])
 try:
-    on = tomllib.loads(path.read_text()).get('network', {}).get('relay_enabled') is True
+    text = path.read_text()
+    try:
+        import tomllib
+        on = tomllib.loads(text).get('network', {}).get('relay_enabled') is True
+    except ImportError:
+        on = bool(re.search(r'(?m)^\s*relay_enabled\s*=\s*true\b', text))
     name = json.loads((path.parent / 'relay.json').read_text()).get('host_id', '')
 except Exception:
     sys.exit(0)
@@ -777,11 +839,11 @@ relay_released() {
     exit 2
 }
 own_config="$config/config.toml"
-relay_switch="${chosen[relay]:-off}"
+relay_switch="$(chosen_get relay)"; [ -n "$relay_switch" ] || relay_switch=off
 case "$relay_switch" in on|off) ;; *) echo "install-host: --relay $relay_switch: on or off" >&2; exit 2 ;; esac
 # This Host's own file is written below, at every run. Its relay switch is the installation's;
 # the web origin allow-list and experience watcher settings belong to its owner.
-relay_config="${chosen[relay-config]:-$own_config}"
+relay_config="$(chosen_get relay-config)"; [ -n "$relay_config" ] || relay_config="$own_config"
 [ "$relay_config" = off ] && relay_config=""
 relayed=""; relay_as=""
 if [ -n "$relay_config" ]; then
@@ -795,7 +857,7 @@ if [ -n "$relay_config" ]; then
             fi
         fi
     else
-        if [ -n "${chosen[relay]:-}" ]; then
+        if [ -n "$(chosen_get relay)" ]; then
             echo "install-host: --relay is the switch in this Host's own config; $relay_config has its own. Say --relay default, or leave --relay-config out." >&2
             exit 2
         fi
@@ -824,7 +886,7 @@ for idx in "${!extra_relays[@]}"; do
         echo "install-host: --relay-also $file needs a private relay.json with a valid host_id beside it" >&2
         exit 2
     fi
-    for used_name in "$relay_as" "${extra_names[@]}"; do
+    for used_name in "$relay_as" ${extra_names[@]+"${extra_names[@]}"}; do
         if [ "$name_also" = "$used_name" ]; then
             echo "install-host: duplicate relay name $name_also" >&2
             exit 2
@@ -854,7 +916,7 @@ arenas="$(python_unit Environment | tr ' ' '\n' | sed -n 's/^MALLOC_ARENA_MAX=//
 for binary in clarp-host clarp-shim; do
     [ -x "$from/$binary" ] || { echo "install-host: $from/$binary is not there: build it with server-rs/tools/build release" >&2; exit 1; }
 done
-(cd "$from" && sha256sum --quiet -c SHA256SUMS) || { echo "install-host: the binaries in $from are not the ones that were built" >&2; exit 1; }
+(cd "$from" && verify_sums SHA256SUMS) || { echo "install-host: the binaries in $from are not the ones that were built" >&2; exit 1; }
 
 mkdir -p "$share/bin" "$share/tools" "$share/data" "$share/cache" "$share/logs" "$config" "$units"
 if [ -d "$pictures/avatars" ]; then
@@ -881,8 +943,8 @@ chmod -R go-rwx "$share/data" "$share/cache" "$share/logs"
 (
     umask 077
     {
-        for key in "${!chosen[@]}"; do printf '%s=%s\n' "$key" "${chosen[$key]}"; done | sort
-        for file in "${extra_relays[@]}"; do printf 'relay-also=%s\n' "$file"; done
+        chosen_dump
+        for file in ${extra_relays[@]+"${extra_relays[@]}"}; do printf 'relay-also=%s\n' "$file"; done
     } > "$kept"
 )
 version="$(cut -c1-12 "$from/COMMIT" 2>/dev/null || echo unknown)"
@@ -895,7 +957,7 @@ rm -f "$releases/current"
 rm -rf "$releases/$version/.bin.new"
 mkdir -p "$releases/$version/.bin.new"
 for kept_file in clarp-host clarp-shim SHA256SUMS COMMIT; do
-    if [ -f "$from/$kept_file" ]; then cp --reflink=auto -p "$from/$kept_file" "$releases/$version/.bin.new/"; fi
+    if [ -f "$from/$kept_file" ]; then cp_reflink -p "$from/$kept_file" "$releases/$version/.bin.new/"; fi
 done
 rm -rf "$releases/$version/bin"
 mv "$releases/$version/.bin.new" "$releases/$version/bin"
@@ -1096,19 +1158,26 @@ token="$(sed -n 's/^CLARP_HOST_TOKEN=//p' "$config/env")"
 # by a rename. The install holds the same lock from its read of the file to its own rename, so neither
 # loses the other's change, and a reader sees the old file or the new one, never a part of one. A
 # symbolic link is followed and kept, as the Host does.
-config_file="$(readlink -f "$own_config")"
+config_file="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$own_config")"
 config_new="$(dirname "$config_file")/.$(basename "$config_file").new"
 exec 9<"$(dirname "$config_file")"
-flock 9
+command -v flock >/dev/null 2>&1 && flock 9 || true
 # Keep the owner's public URL, web read origins, experience watcher settings and the agents named for
 # conversation forks (issue 718): an install must not turn a fork off. And the Hotseat switcher's banked-reset
 # settings ([agents] claude_reset_command, codex_reset_command, codex_reset_max_per_day, reset_tell).
-carried_config="$(python3 - "$config_file" <<'PYTHON'
+_read_carried_config() {
+    python3 - "$1" <<'PYTHON'
 from datetime import date, time
 import json
 import re
 import sys
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    try:
+        import tomli as tomllib
+    except ImportError:
+        raise SystemExit(0)
 
 def quoted(text):
     return json.dumps(text, ensure_ascii=False).replace("\x7f", r"\u007f")
@@ -1164,12 +1233,20 @@ if isinstance(agents, dict):
     if kept:
         table("agents", kept)
 PYTHON
-)"
+}
+carried_config="$(_read_carried_config "$config_file")"
 # And the owner's switches of lanes (issues 742 and 761): top-level keys, which the Host reads only
 # before any table, so they are written above [server].
-carried_top="$(python3 - "$config_file" <<'PYTHON'
+_read_carried_top() {
+    python3 - "$1" <<'PYTHON'
 import sys
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    try:
+        import tomli as tomllib
+    except ImportError:
+        raise SystemExit(0)
 
 try:
     with open(sys.argv[1], "rb") as source:
@@ -1194,7 +1271,8 @@ for name, kind in (("codex_chat_lane", bool), ("claude_chat_lane", bool), ("muse
         wanted = {bool: "true or false", int: "a whole number", str: '"auto" or "fixed"'}[kind]
         print(f"install-host: {name} in {sys.argv[1]} is not {wanted}; it is not kept", file=sys.stderr)
 PYTHON
-)"
+}
+carried_top="$(_read_carried_top "$config_file")"
 # What the agents' Clarp tools read to find their Host: this one.
 (umask 077; {
 cat <<EOF
@@ -1242,6 +1320,8 @@ fi
 unset tools_token
 
 # The Host's port, held by systemd while the Host is restarted (issue 935): see start_host.
+socket_written=0
+if [ "$is_macos" = 0 ]; then
 cat > "$units/.$socket_unit.new" <<EOF
 # Written by server-rs/tools/install-host. The port of the Rust Clarp Host, held open while the
 # Host is restarted: what comes in meanwhile waits for the next Host instead of being refused.
@@ -1319,10 +1399,12 @@ cp "$units/$host_unit" "$releases/$version/.$host_unit.new"
 mv -f "$releases/$version/.$host_unit.new" "$releases/$version/$host_unit"
 cp "$units/$socket_unit" "$releases/$version/.$socket_unit.new"
 mv -f "$releases/$version/.$socket_unit.new" "$releases/$version/$socket_unit"
+fi
 steady_version="$(kept_value "$releases/steady" version)"
 keeps_links=0
 [ "$accounts" = select ] && [ -n "$skills" ] && keeps_links=1
-linked_versions=" $(python3 - "$share/data/install.json" "$releases" "$keeps_links" <<'PY' 2> /dev/null || echo '*'
+_read_linked_versions() {
+    python3 - "$share/data/install.json" "$releases" "$keeps_links" 2> /dev/null <<'PY' || echo '*'
 import json, os, sys
 record, releases, keeps = sys.argv[1:4]
 try:
@@ -1331,7 +1413,7 @@ try:
 except (OSError, ValueError, AttributeError):
     linked = None
 if not isinstance(linked, list):
-    # Not known where the links lead: a Host that keeps the tools' skills may need any release.
+    # Not known where the links lead: a Host that keeps the tool skills may need any release.
     print("*" if keeps == "1" else "")
     raise SystemExit
 releases = os.path.realpath(releases)
@@ -1341,7 +1423,8 @@ for path in linked:
         names.append(os.path.basename(os.path.realpath(path)))
 print(" ".join(names))
 PY
-) "
+}
+linked_versions=" $(_read_linked_versions) "
 for old in "$releases"/*/; do
     old="$(basename "$old")"
     case "$old" in "$version"|"$previous"|"$steady_version") continue ;; esac
@@ -1354,7 +1437,8 @@ mv -f "$share/libexec/.install-host.new" "$share/libexec/install-host"
 
 # Only a cut-over machine changes the Python installer's managed shell commands.
 # A Python reinstall writes these same marked wrappers back.
-if [ "$(systemctl --user is-active clarp-runtime.service 2>/dev/null || true)" = inactive ] &&
+if [ "$is_macos" = 0 ] &&
+   [ "$(systemctl --user is-active clarp-runtime.service 2>/dev/null || true)" = inactive ] &&
    [ "$(systemctl --user is-enabled clarp-runtime.service 2>/dev/null || true)" = disabled ]; then
     for bin_dir in "$HOME/.local/bin" "$python_share/bin"; do
         python3 - "$bin_dir" "$share/tools" "$own_config" "${rust_tools[@]}" <<'PYTHON'
@@ -1409,7 +1493,11 @@ PYTHON
     done
 fi
 
-echo "installed: $share/bin/clarp-host ($version), unit $units/clarp-host.service"
+if [ "$is_macos" = 1 ]; then
+    echo "installed: $share/bin/clarp-host ($version), launchd $launchd_plist"
+else
+    echo "installed: $share/bin/clarp-host ($version), unit $units/clarp-host.service"
+fi
 if [ -n "$push_keys" ]; then
     pushes="directly with the owner's APNs/FCM keys"
     if [ -n "$push_relay" ]; then
@@ -1446,7 +1534,7 @@ elif [ -n "$relay_config" ]; then
 else
     echo "the primary connection relay has no configuration file"
 fi
-for name_also in "${extra_names[@]}"; do
+for name_also in ${extra_names[@]+"${extra_names[@]}"}; do
     echo "phones already paired through relay name $name_also can reach this Host there"
 done
 if [ "$contact_pictures" = on ]; then
@@ -1457,6 +1545,76 @@ fi
 [ -s "$kept" ] && echo "kept with the installation: $(tr '\n' ' ' < "$kept")"
 echo "turns run: claude = ${claude:-not found}, codex = ${codex:-not found}, agy = ${agy:-not found}, opencode/deepseek = ${opencode:-not found}"
 echo "the agents' own tools: $tools names in $share/tools"
+if [ "$is_macos" = 1 ]; then
+    cat > "$share/bin/.clarp-host-launch.new" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+umask 0077
+set -a
+[ -f "$config/env" ] && source "$config/env"
+set +a
+export PATH="$tools_path"
+export BASH_ENV="$share/libexec/tools-first.sh"
+${claude:+export CLARP_CLAUDE_PROGRAM="$claude"}
+${codex:+export CLARP_CODEX_PROGRAM="$codex"}
+${agy:+export CLARP_AGY_PROGRAM="$agy"}
+${opencode:+export CLARP_OPENCODE_PROGRAM="$opencode"}
+export CLARP_CONFIG_DIR="$config"
+export CLAUDE_PWA_CONFIG="$config/config.toml"
+export CLARP_SHARE_DIR="$share"
+export CLARP_CACHE_DIR="$share/cache"
+export CLAUDE_PWA_LOG_DIR="$share/logs"
+export CLAUDE_PWA_DB="$share/data/no-python-state.sqlite"
+exec "$share/bin/clarp-host" --data "$share/data" --listen "$listen" --launcher direct --name "$name" --accounts $accounts$ask_usage${seats_tool:+ --seats-tool "$seats_tool"}$skills${push_relay:+ --push-relay $push_relay}$speech$faces$relayed --peers "$config/peers.json" --config "$config"
+EOF
+    chmod 0700 "$share/bin/.clarp-host-launch.new"
+    mv -f "$share/bin/.clarp-host-launch.new" "$share/bin/clarp-host-launch"
+    cat > "$launchd_plist.new" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>$launchd_label</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>$share/bin/clarp-host-launch</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>$share/logs/clarp-host.stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>$share/logs/clarp-host.stderr.log</string>
+</dict>
+</plist>
+EOF
+    mv -f "$launchd_plist.new" "$launchd_plist"
+    if [ "$files_only" = 1 ]; then
+        echo "files only: launchd was not asked"
+        exit 0
+    fi
+    if [ "$start" = 1 ]; then
+        uid="$(id -u)"
+        launchctl bootout "gui/$uid" "$launchd_plist" 2>/dev/null || true
+        launchctl bootstrap "gui/$uid" "$launchd_plist"
+        launchctl kickstart -k "gui/$uid/$launchd_label" 2>/dev/null || true
+        if run="$(host_started "$listen" "$token")"; then
+            echo "running: the Host answers on $listen, its start done (run $run)"
+            [ "$version" = unknown ] || write_current "$version"
+        else
+            echo "install-host: launchd started $launchd_label and the Host did not finish its start on $listen" >&2
+            tail -n 20 "$share/logs/clarp-host.stderr.log" 2>/dev/null >&2 || true
+            exit 1
+        fi
+    else
+        echo "not started: launchctl bootstrap gui/$(id -u) $launchd_plist starts it"
+    fi
+    echo "to pair a phone: CLARP_HOST_TOKEN=\$(sed -n 's/^CLARP_HOST_TOKEN=//p' $config/env) $share/bin/clarp-host pair --url <the address the phone reaches this Host at> --host $listen (or pair --relay, where it is reached through the relay)"
+    exit 0
+fi
 [ "$files_only" = 1 ] && { echo "files only: systemd was not asked"; exit 0; }
 systemctl --user daemon-reload
 if [ "$start" = 1 ]; then

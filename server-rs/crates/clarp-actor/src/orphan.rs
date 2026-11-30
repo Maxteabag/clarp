@@ -4,12 +4,17 @@
 //! survive the shim. Signal its members through pidfds so a recycled numeric PID
 //! cannot receive the signal, then wait until nobody in the old group can read.
 
-use std::io::{self, ErrorKind};
+use std::io;
+#[cfg(target_os = "linux")]
+use std::io::ErrorKind;
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
 use clarp_kernel::steering::InputOwner;
+#[cfg(target_os = "linux")]
 use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Process {
     pid: u32,
@@ -19,6 +24,7 @@ struct Process {
     ended: bool,
 }
 
+#[cfg(target_os = "linux")]
 fn process(pid: u32) -> io::Result<Option<Process>> {
     let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(stat) => stat,
@@ -44,6 +50,7 @@ fn process(pid: u32) -> io::Result<Option<Process>> {
         .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "invalid process stat"))
 }
 
+#[cfg(target_os = "linux")]
 fn start_on_boot(token: &str, boot: &str) -> io::Result<Option<u64>> {
     let (recorded, start) = token
         .split_once(':')
@@ -57,6 +64,7 @@ fn start_on_boot(token: &str, boot: &str) -> io::Result<Option<u64>> {
         .map_err(|_| io::Error::new(ErrorKind::InvalidData, "invalid process start time"))
 }
 
+#[cfg(target_os = "linux")]
 fn kill_exact(member: Process) -> io::Result<()> {
     let pid = i32::try_from(member.pid)
         .ok()
@@ -76,6 +84,7 @@ fn kill_exact(member: Process) -> io::Result<()> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn members(owner: &InputOwner, tool_start: u64) -> io::Result<Vec<Process>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir("/proc")? {
@@ -99,6 +108,7 @@ fn members(owner: &InputOwner, tool_start: u64) -> io::Result<Vec<Process>> {
 }
 
 /// True once the old tool cannot read the pipe. False means the recorded shim still owns it.
+#[cfg(target_os = "linux")]
 pub(super) fn ended(owner: &InputOwner) -> io::Result<bool> {
     if owner.group == 0 || owner.group != owner.tool_pid || owner.shim_pid == 0 {
         return Err(io::Error::new(
@@ -153,7 +163,25 @@ pub(super) fn ended(owner: &InputOwner) -> io::Result<bool> {
     }
 }
 
-#[cfg(test)]
+#[cfg(not(target_os = "linux"))]
+pub(super) fn ended(owner: &InputOwner) -> io::Result<bool> {
+    if let Some(pid) = i32::try_from(owner.shim_pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        && rustix::process::test_kill_process(pid).is_ok()
+    {
+        return Ok(false);
+    }
+    if let Some(group) = i32::try_from(owner.group)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    }
+    Ok(true)
+}
+
+#[cfg(all(test, target_os = "linux"))]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;

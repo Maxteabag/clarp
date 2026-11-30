@@ -290,10 +290,10 @@ pub async fn update(State(app): State<App>, body: Bytes) -> Result<Json<Value>, 
 fn storage_health(path: &Path) -> Value {
     let mut value = json!({});
     if let Ok(stat) = nix::sys::statvfs::statvfs(path) {
-        let size = stat.fragment_size();
+        let size = u64::from(stat.fragment_size());
         if let (Some(available), Some(total)) = (
-            stat.blocks_available().checked_mul(size),
-            stat.blocks().checked_mul(size),
+            u64::from(stat.blocks_available()).checked_mul(size),
+            u64::from(stat.blocks()).checked_mul(size),
         ) {
             value["data_filesystem"] = json!({"available_bytes":available, "total_bytes":total});
         }

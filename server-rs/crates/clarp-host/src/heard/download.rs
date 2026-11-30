@@ -1,6 +1,7 @@
 //! The production download port starts one child through the Host's child launcher.
 use clarp_ports::model_download::{DownloadRequest, DownloadRun, ModelDownloader};
 use nix::sys::signal::{Signal, killpg};
+#[cfg(target_os = "linux")]
 use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
 use nix::unistd::Pid;
 use std::io;
@@ -70,27 +71,49 @@ impl Process {
 
 impl DownloadRun for Process {
     fn try_complete(&mut self) -> io::Result<Option<()>> {
-        let Some(child) = self.0.as_ref() else {
-            return Err(io::Error::other("download already ended"));
-        };
-        let id = Id::Pid(Pid::from_raw(child.id() as i32));
-        match waitid(
-            id,
-            WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT | WaitPidFlag::WNOHANG,
-        ) {
-            Ok(WaitStatus::StillAlive) | Err(nix::errno::Errno::EINTR) => Ok(None),
-            Ok(_) => {
-                let status = self.end()?;
-                if status.success() {
-                    Ok(Some(()))
-                } else {
-                    Err(io::Error::other(format!(
-                        "install_exit_{}",
-                        status.code().unwrap_or(1)
-                    )))
+        #[cfg(target_os = "linux")]
+        {
+            let Some(child) = self.0.as_ref() else {
+                return Err(io::Error::other("download already ended"));
+            };
+            let id = Id::Pid(Pid::from_raw(child.id() as i32));
+            match waitid(
+                id,
+                WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT | WaitPidFlag::WNOHANG,
+            ) {
+                Ok(WaitStatus::StillAlive) | Err(nix::errno::Errno::EINTR) => Ok(None),
+                Ok(_) => {
+                    let status = self.end()?;
+                    if status.success() {
+                        Ok(Some(()))
+                    } else {
+                        Err(io::Error::other(format!(
+                            "install_exit_{}",
+                            status.code().unwrap_or(1)
+                        )))
+                    }
                 }
+                Err(e) => Err(e.into()),
             }
-            Err(e) => Err(e.into()),
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let Some(child) = self.0.as_mut() else {
+                return Err(io::Error::other("download already ended"));
+            };
+            let Some(status) = child.try_wait()? else {
+                return Ok(None);
+            };
+            let _ = killpg(Pid::from_raw(child.id() as i32), Signal::SIGKILL);
+            self.0.take();
+            if status.success() {
+                Ok(Some(()))
+            } else {
+                Err(io::Error::other(format!(
+                    "install_exit_{}",
+                    status.code().unwrap_or(1)
+                )))
+            }
         }
     }
 

@@ -21,10 +21,13 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(target_os = "linux")]
 use rustix::fs::{IFlags, Mode, OFlags};
+#[cfg(target_os = "linux")]
 use rustix::io::Errno;
 
 /// `FS_NOCOMP_FL`: no compression for what is written from now on.
+#[cfg(target_os = "linux")]
 const NO_COMPRESSION: u32 = 0x0000_0400;
 
 /// The folder the search index lives in, in the data folder.
@@ -42,18 +45,21 @@ pub enum Marked {
 }
 
 /// No compression for what is written in this folder from now on.
+#[cfg(target_os = "linux")]
 pub fn no_compression() -> IFlags {
     IFlags::from_bits_retain(NO_COMPRESSION)
 }
 
 /// Sets `flag` on the folder `dir`, and reads it back: a filesystem that answers yes and keeps
 /// nothing does not take it.
+#[cfg(target_os = "linux")]
 pub fn mark(dir: &Path, flag: IFlags) -> Result<Marked, Errno> {
     change(dir, flag, IFlags::empty())
 }
 
 /// The search index's folder: no copy-on-write, with a no-compression flag it inherited taken
 /// off, since btrfs takes not both. Where the filesystem has no such flag, no compression alone.
+#[cfg(target_os = "linux")]
 pub fn mark_search(dir: &Path) -> Result<Marked, Errno> {
     match change(dir, IFlags::NOCOW, no_compression())? {
         Marked::Unsupported => mark(dir, no_compression()),
@@ -62,6 +68,7 @@ pub fn mark_search(dir: &Path) -> Result<Marked, Errno> {
 }
 
 /// Sets `add` on the folder `dir` and takes `clear` off it, and reads it back.
+#[cfg(target_os = "linux")]
 fn change(dir: &Path, add: IFlags, clear: IFlags) -> Result<Marked, Errno> {
     let folder = rustix::fs::open(
         dir,
@@ -101,6 +108,7 @@ fn change(dir: &Path, add: IFlags, clear: IFlags) -> Result<Marked, Errno> {
 }
 
 /// What a filesystem without such flags answers.
+#[cfg(target_os = "linux")]
 fn not_here(why: Errno) -> bool {
     why == Errno::OPNOTSUPP || why == Errno::NOTTY || why == Errno::INVAL
 }
@@ -115,6 +123,7 @@ pub struct Done {
     pub failed: Vec<(PathBuf, String)>,
 }
 
+#[cfg(target_os = "linux")]
 impl Done {
     fn count(&mut self, dir: &Path, marked: Result<Marked, Errno>) {
         match marked {
@@ -129,6 +138,7 @@ impl Done {
 /// Marks the Host's data folders at its start, before anything in them is opened: the data
 /// folder, the agents' folder and each agent's without compression, and the search index's own
 /// folder (made here) without copy-on-write.
+#[cfg(target_os = "linux")]
 pub fn at_start(data: &Path) -> Done {
     let mut done = Done::default();
     let agents = data.join("agents");
@@ -155,6 +165,21 @@ pub fn at_start(data: &Path) -> Done {
     done
 }
 
+/// Non-Linux hosts create the expected data folders without Linux filesystem ioctl flags.
+#[cfg(not(target_os = "linux"))]
+pub fn at_start(data: &Path) -> Done {
+    let mut done = Done::default();
+    let agents = data.join("agents");
+    let search = data.join(SEARCH_FOLDER);
+    for dir in [&agents, &search] {
+        if let Err(why) = std::fs::create_dir_all(dir) {
+            done.failed.push((dir.clone(), why.to_string()));
+        }
+    }
+    done.unsupported = 3;
+    done
+}
+
 /// Says what the start did, where it did anything or failed: nothing on a filesystem that
 /// keeps no such flags.
 pub fn tell(done: &Done) {
@@ -172,7 +197,7 @@ pub fn tell(done: &Done) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;

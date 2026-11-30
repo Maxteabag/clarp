@@ -16,6 +16,7 @@
 use std::ffi::CString;
 use std::process::ExitCode;
 
+#[cfg(target_os = "linux")]
 use nix::sys::signal::Signal;
 
 /// The word that selects this mode.
@@ -24,7 +25,12 @@ pub(crate) const MODE: &str = "tool-child";
 /// The command a lane starts its tool `program` with, through this shim. `/proc/self/exe` names
 /// the shim's own image in the child, also after its file was replaced by an update.
 pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[cfg(target_os = "linux")]
     let mut command = std::process::Command::new("/proc/self/exe");
+    #[cfg(not(target_os = "linux"))]
+    let mut command = std::process::Command::new(
+        std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("clarp-shim")),
+    );
     command
         .arg(MODE)
         .arg(std::process::id().to_string())
@@ -49,6 +55,7 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> ExitCode {
         eprintln!("clarp-shim {MODE}: no program");
         return ExitCode::from(2);
     };
+    #[cfg(target_os = "linux")]
     if let Err(error) = nix::sys::prctl::set_pdeathsig(Signal::SIGKILL) {
         eprintln!("clarp-shim {MODE}: the death signal could not be set: {error}");
         return ExitCode::from(126);

@@ -5,9 +5,8 @@ use clarp_kernel::{live_call::transcript, rings::Joined};
 use serde_json::{Value, json};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 
@@ -65,7 +64,7 @@ fn write_call(
         .read(true)
         .custom_flags(nix::libc::O_DIRECTORY | nix::libc::O_NOFOLLOW)
         .open(root)?;
-    let root = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+    let root = crate::files::fd_path(&directory);
     if let Some(cutoff) =
         days.and_then(|d| SystemTime::now().checked_sub(Duration::from_secs(d * 86400)))
     {
