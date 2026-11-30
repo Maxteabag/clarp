@@ -108,7 +108,7 @@ fn archived_agents_spawn_no_threads_at_startup_retire_on_archive_and_wake_lazily
 
     // Lazy read on one archived agent wakes just that one thread and serves /log cleanly.
     let log = host.get("/log?session=archived-0000&limit=10");
-    assert!(log["messages"].is_array(), "{log}");
+    assert!(log["turns"].is_array(), "{log}");
     assert_eq!(
         agent_thread_count(pid),
         agent_threads + 1,
@@ -137,10 +137,10 @@ fn archived_agents_spawn_no_threads_at_startup_retire_on_archive_and_wake_lazily
     wait_for("restored agent worker thread to wake", || {
         agent_thread_count(pid) == before_archive
     });
-    host.send("active-0000", "restore-msg", "hello after restore");
+    host.send("active-0000", "hello after restore", "restore-msg");
     wait_for("restored agent reply", || {
         let log = host.get("/log?session=active-0000&limit=10");
-        log["messages"]
+        log["turns"]
             .as_array()
             .is_some_and(|rows| rows.iter().any(|r| r["role"] == "assistant"))
     });
