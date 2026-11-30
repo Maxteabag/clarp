@@ -96,11 +96,14 @@ struct Services {
 
 thread_local! {
     static SERVICES: RefCell<Option<Services>> = const { RefCell::new(None) };
+    /// Tracks winit's `WindowEvent::Focused` from startup before `start_now()`
+    /// initializes `SERVICES` 1 s later, so initial focus is never dropped.
+    static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the desktop winit window currently has keyboard focus (always false headless).
 pub fn is_focused() -> bool {
-    SERVICES.with(|slot| slot.borrow().as_ref().is_some_and(|s| s.focused))
+    FOCUSED.with(std::cell::Cell::get)
 }
 
 #[cfg(target_os = "linux")]
@@ -173,6 +176,7 @@ pub(crate) fn rescale(window: &slint::Window, scale: f32) {
 
 fn start_now() {
     let muted = crate::app().is_some_and(|app| app.engine.borrow().muted());
+    let focused = FOCUSED.with(std::cell::Cell::get);
     SERVICES.with(|slot| {
         *slot.borrow_mut() = Some(Services {
             tray: None,
@@ -181,7 +185,7 @@ fn start_now() {
             clock: Instant::now(),
             inputs: (false, false),
             foreground: false,
-            focused: false,
+            focused,
         })
     });
     presence_tick();
@@ -231,6 +235,7 @@ fn watch_window() {
             // thing the loop runs after it ends the frame's clock.
             WindowEvent::RedrawRequested => {
                 crate::perf::redraw_started();
+                crate::motion::note_redraw();
                 // The dashcam keeps what this frame shows: Slint settles the
                 // lists and their change handlers (as it would first thing
                 // in the draw) and the draw shows exactly that.
@@ -245,12 +250,13 @@ fn watch_window() {
             }
             WindowEvent::Focused(focused) => {
                 let focused = *focused;
+                FOCUSED.with(|f| f.set(focused));
                 SERVICES.with(|slot| {
                     if let Some(services) = slot.borrow_mut().as_mut() {
                         services.focused = focused;
                     }
                 });
-                later(crate::motion::sync_now);
+                later(move || crate::motion::on_focus_changed(focused));
                 // After Slint has handed the focus back to what had it.
                 if focused {
                     later(regain_keyboard);
@@ -469,7 +475,7 @@ thread_local! {
 /// The window has the keyboard: a popup about the chat on screen is not
 /// needed (`CLARP_TEST_FOREGROUND` counts as focused).
 pub fn window_focused() -> bool {
-    std::env::var_os("CLARP_TEST_FOREGROUND").is_some() || SERVICES.with(|slot| slot.borrow().as_ref().is_some_and(|s| s.focused))
+    std::env::var_os("CLARP_TEST_FOREGROUND").is_some() || FOCUSED.with(std::cell::Cell::get)
 }
 
 /// A check's own notification daemon on its private bus

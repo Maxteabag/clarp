@@ -9,7 +9,7 @@ use std::time::Duration;
 use clarp_core::i18n::{self, format};
 use clarp_engine::Change;
 use clarp_engine::host_down::{HostDownStatus, HostDownView};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{App, AppWindow, HostDownBridge, HostDownPanel, HostDownRow};
 
@@ -99,6 +99,13 @@ pub fn apply(app: &App, window: &AppWindow, changes: &[Change]) {
     if !changes.iter().any(|c| matches!(c, Change::HostDown | Change::Connection | Change::Roster | Change::ServerInfo | Change::Hosts)) {
         return;
     }
+    sync_bridge(app, window);
+}
+
+/// Syncs `HostDownBridge` from engine state, only mutating Slint models/structs
+/// when their visible values actually changed (avoiding per-second Sidebar
+/// relayouts when `"2 hours ago"` has not moved).
+fn sync_bridge(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
     let down = engine.hosts_down();
     let bridge = window.global::<HostDownBridge>();
@@ -111,7 +118,10 @@ pub fn apply(app: &App, window: &AppWindow, changes: &[Change]) {
             when: ago(view.last_ok_ms.unwrap_or(view.since_ms)).into(),
         })
         .collect();
-    bridge.set_rows(ModelRc::new(VecModel::from(rows)));
+    let current_rows = bridge.get_rows();
+    if current_rows.row_count() != rows.len() || current_rows.iter().zip(&rows).any(|(a, b)| a != *b) {
+        bridge.set_rows(ModelRc::new(VecModel::from(rows)));
+    }
     bridge.set_device_offline(engine.device_offline());
     // The page: the Host opened from the list, else the primary's.
     let wanted = PAGE.with(|p| p.borrow().clone());
@@ -119,9 +129,17 @@ pub fn apply(app: &App, window: &AppWindow, changes: &[Change]) {
     // Nothing to read without the primary and nothing cached: its page
     // takes the chat area (the connection page is for a desktop with no Host).
     let primary = down.iter().find(|v| v.url == engine.base_url() && !v.back_online);
-    bridge.set_full_page(primary.is_some() && engine.roster().agents().is_empty());
+    let full_page = primary.is_some() && engine.roster().agents().is_empty();
+    bridge.set_full_page(full_page);
+    let page_visible = full_page || app.overlay.borrow().as_str() == "host-down";
     match shown {
-        Some(view) => bridge.set_page(panel(view)),
+        Some(view) if page_visible => {
+            let next = panel(view);
+            if bridge.get_page() != next {
+                bridge.set_page(next);
+            }
+        }
+        Some(_) => {}
         None if app.overlay.borrow().as_str() == "host-down" => {
             // Its Host answers again: the page goes once Back online has shown.
             drop(engine);
@@ -148,8 +166,11 @@ fn ticking(on: bool) {
                 {
                     engine.host_down_tick();
                     drop(engine);
-                    app.refresh(&[Change::HostDown]);
                     crate::pump_now(&app);
+                    if let Some(window) = crate::window() {
+                        sync_bridge(&app, &window);
+                        app.refresh_host_down();
+                    }
                 }
             });
             *tick = Some(timer);

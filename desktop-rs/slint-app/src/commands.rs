@@ -639,6 +639,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // Escape on another surface goes back to the chats.
         "escape" if window.get_surface() != "chats" => {
             window.set_surface("chats".into());
+            crate::updates_view::clear_if_hidden(window);
+            crate::teams_view::clear_if_hidden(window);
+            crate::motion::sync(app, window);
             app.focus_composer();
         }
         "escape" => {
@@ -939,6 +942,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         "chats" => {
             window.set_surface("chats".into());
+            crate::updates_view::clear_if_hidden(window);
+            crate::teams_view::clear_if_hidden(window);
+            crate::motion::sync(app, window);
             app.focus_composer();
         }
         _ => return false,
@@ -1395,6 +1401,7 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
     }
     window.set_overlay(name.into());
     show_hints(app, window);
+    crate::motion::sync(app, window);
 }
 
 /// Closes the dialog; the surface under it (the active pane's composer on
@@ -1402,6 +1409,7 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
 pub fn close_overlay(app: &App, window: &AppWindow) {
     let closed = std::mem::take(&mut *app.overlay.borrow_mut());
     window.set_overlay("".into());
+    crate::motion::sync(app, window);
     if closed == "connection" && !window.get_repair_target().is_empty() {
         app.engine.borrow_mut().cancel_peer_repair(&window.get_repair_target());
     }
