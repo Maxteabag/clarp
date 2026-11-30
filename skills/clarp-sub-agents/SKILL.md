@@ -71,7 +71,7 @@ row of the snapshot; for other backends the Host does not show it.
 `--effort` sets a helper's reasoning effort where it is a separate setting
 (Claude, Codex): `clarp-sub-agent start --clarp-agent ... --effort high` passes it
 to the helper's creation (or sets it on a helper it reuses), and `fork --effort`
-applies it to every child. On AGY it is refused: the effort is part of the model id.
+applies it to every child. On AGY (`--backend agy-acp`), pass `--effort` when `/agent-model-options` advertises a separate thinking level for the model (legacy folded model IDs also work; see Antigravity below).
 For a reused helper, the check uses its current backend. The Rust Host
 advertises it in `helper-state` with feature `helper_state_backend` (contract
 152). On older Hosts and the Python Host, the helper's model settings supply
@@ -149,13 +149,13 @@ start, and the command exits 1.
    everything it needs to a file:
    - scope and the files it owns;
    - a WIP commit after every meaningful step, since it may be killed and resumed;
-   - the test gate, chunked with `timeout 500` per chunk;
+   - build verification (and only the final test pass if this helper owns the 100%-done verification step, per Peter's "Tests come once, at the end" rule);
    - the final commit, a report written to a file, and "do not push";
-   - how to wait: never end a turn on a pending external result (a Mac QA
-     run, CI, a build). Wait inside the turn with a bounded watch, or
-     schedule a wake-up (`clarp-admin prompt --to SELF --delay 10m`) before
-     ending it. A turn that ends with "still running, I'll check" stalls:
-     nothing wakes the helper again.
+   - how to wait: never block a foreground turn polling or sleeping on an
+     external result (a Mac QA run, CI, a build). Attach a durable background
+     job (`clarp-background-jobs`) or schedule a wake-up (`clarp-admin prompt
+     --to SELF --delay 10m`) and end the turn cleanly so the helper wakes when
+     the result is ready.
 3. **Launch.**
 
    ```bash
