@@ -2,10 +2,6 @@
 
 ## Why this exists
 
-Clarp exists to give people back their dignity — to free them from the desk,
-from the screen, from the office, and to close the distance between new
-information and the source of their own creativity.
-
 A human body should not be a meat proxy between an idea and the world. We
 should not spend our lives doing repetitive manual work with our thumbs and
 our hands just to make a machine understand us. Clarp is an attempt to
