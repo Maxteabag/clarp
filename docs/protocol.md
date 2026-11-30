@@ -1036,14 +1036,15 @@ reply and its posts reach the user and its text in between does not.
 #### Moving an agent to another backend
 
 Rust Host feature `agent_backend_transit` (issue 720, contract 158). An agent moves to another
-tool (`claude`, `codex`, `agy`, `grok`, `opencode`, and `agy-acp` with feature
-`backend_agy_acp`) and keeps its conversation.
+tool (`claude`, `codex`, `agy`, `grok`, `opencode`, `agy-acp` with feature
+`backend_agy_acp`, and `muse` with feature `agent_backend_transit_muse`, contract 229) and
+keeps its conversation.
 
 **What can be chosen.** `GET /agent-model-options?session=S` carries, on each tool's row
 (`providers.<backend>`), `available` (bool) and, when false, `unavailable_reason`, one of
 `not_installed` (the tool is missing on this Host), `signed_out` (no login file), `usage_limit`
 (with `until_ms` when the Host knows the reset), `not_supported` (a tool an agent cannot be moved
-to: `deepseek`, `muse`) or `error` (with `unavailable_detail`). `until_ms` and
+to: `deepseek`; before contract 229 also `muse`) or `error` (with `unavailable_detail`). `until_ms` and
 `unavailable_detail` are null otherwise. Each model has `default` (bool): the model the tool
 runs when none is named (the owner's configured default where it is listed, else the first).
 When the tool itself listed which models its login runs (the row's `source.kind` is
@@ -1130,10 +1131,11 @@ nothing else changes.
 What is carried: the user's words and the agent's answers of each turn of the current
 conversation (since the agent was last started again), in order, from the Host's own record,
 with the tools the agent used and what they gave back (feature `agent_backend_transit_tools`,
-contract 161; a Host without it carries only the text). Claude, Codex and Grok get a native
-session written where the tool keeps its sessions; the agent's next turn resumes it. Claude
-gets each call as a `tool_use` block and its result as a `tool_result` block, Codex as a
-`function_call` and `function_call_output`, Grok as a quoted block after the answer's text
+contract 161; a Host without it carries only the text). Claude, Codex, Grok and Muse Code get
+a native session written where the tool keeps its sessions; the agent's next turn resumes it.
+Claude gets each call as a `tool_use` block and its result as a `tool_result` block, Codex as a
+`function_call` and `function_call_output`, Muse Code as its committed call and result
+records, Grok as a quoted block after the answer's text
 (`[Tool call: <name>]`, `Input:`, `Result:` with each line quoted, `[End of tool call]`).
 Antigravity (the Host never opens its database) and OpenCode (whose free models refuse turns
 on a session handed to its import) get none: the agent's next turn there begins a new
@@ -1151,7 +1153,7 @@ sessions.
 
 How much is carried (contract 161): about 60% of what the target's model takes in, reckoned at
 three characters a token (Claude 200,000 tokens, or 1,000,000 for a `[1m]` model; Codex
-272,000; Grok 256,000; Antigravity 1,000,000; OpenCode 128,000; a model's `context_tokens` in
+272,000; Grok 256,000; Antigravity 1,000,000; OpenCode and Muse Code 128,000; a model's `context_tokens` in
 the catalogue wins, and for Codex the `model_context_window` its own `config.toml` sets, in the
 active profile or at the top, for the model it runs, or for the tool's default). What does not fit is replaced by one summary at the head of what is
 carried, written by the agent itself just before the move: one more turn on its old tool,
