@@ -6,7 +6,7 @@ Proceed now. This is implementation authorization, not another planning request.
 
 ## Start from the integrated source
 
-Use the NEW worktree `/home/peter/GIT/clarp-worktrees/mappy-stage-two` and branch
+Use the NEW worktree `~/GIT/clarp-worktrees/mappy-stage-two` and branch
 `feat/mappy-stage-two`. It starts from Nadia's integrated feat/fleet-map, including
 40db1ca's corrections and the presentation. Do not build on the old
 feat/mappy-work-objects branch. Keep the old worktree intact. Set your tool working
@@ -15,7 +15,7 @@ directory explicitly to the new worktree and verify pwd before editing.
 Read AGENTS.md, docs/architecture/fleet-map/README.md and accepted ADRs, especially
 0011 and 0012. Read the presentation source at
 `docs/presentations/fleet-map-stage-two/index.html` (or view
-https://elitebook.tailnet.example.ts.net:12443/stage-two/), and its README.
+https://host.example.ts.net:12443/stage-two/), and its README.
 Use the existing durable plan Nadia supplies; don't create a duplicate.
 
 ## Four delivery tasks
