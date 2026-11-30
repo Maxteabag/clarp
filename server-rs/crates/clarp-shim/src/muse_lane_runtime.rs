@@ -182,6 +182,7 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
         followers: Vec::new(),
         retire_reply: None,
         stale_login: false,
+        take_failed: false,
         memory: None,
     };
     let init = lane.server.request(
@@ -247,6 +248,9 @@ struct Lane {
     followers: Vec<UnixStream>,
     retire_reply: Option<UnixStream>,
     stale_login: bool,
+    /// Muse refused the session (`session/resume`): this lane leaves as soon as it may,
+    /// so its serve lets go of the session's lock and the turn can run on exec.
+    take_failed: bool,
     memory: Option<u64>,
 }
 

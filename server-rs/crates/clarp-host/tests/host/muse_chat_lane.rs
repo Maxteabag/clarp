@@ -104,6 +104,13 @@ for line in sys.stdin:
     elif method == "session/resume":
         session = params["sessionId"]
         lock = root / ("lock-" + session)
+        if (root / "refuse-resume").exists():
+            # As Muse on a session it cannot settle: the lock is taken, the resume refused.
+            lock.write_text(str(os.getpid()))
+            note("refused-resume", session)
+            emit({"id": request_id, "error": {"code": -32030,
+                "message": "developer instruction authority is unavailable for this session"}})
+            continue
         if lock.exists():
             emit({"id": request_id, "error": {"code": -32021, "message": "session in use"}})
             continue
@@ -419,4 +426,46 @@ fn a_muse_turn_refused_for_a_changed_login_runs_on_a_lane_under_the_new_one() {
         "exec never met a held session"
     );
     assert_eq!(cold(), before, "no turn started without a lane");
+}
+
+/// A session Muse's `serve` cannot settle (one written by a move to Muse Code, which no
+/// exec turn has run on yet) is refused at `session/resume`, its lock already taken. The
+/// lane leaves instead of holding that lock, and the turn runs on exec — whose own start
+/// is what lets a later lane take the session.
+#[test]
+fn a_session_serve_cannot_settle_runs_on_exec_and_the_lane_lets_go() {
+    let place = Place::new("muse-lane-unsettled");
+    let _lanes = Lanes(place.root.clone());
+    let muse = place.root.join("muse");
+    program(&muse, MUSE);
+    let config = place.root.join("config");
+    std::fs::create_dir_all(config.join("clarp-host")).unwrap();
+    std::fs::write(
+        config.join("clarp-host/config.toml"),
+        "muse_chat_lane = true\ncodex_lane_idle_minutes = 15\n",
+    )
+    .unwrap();
+    std::fs::write(place.root.join("refuse-resume"), "").unwrap();
+    let world = [
+        ("CLARP_MUSE_PROGRAM", muse.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+    ];
+    let host = place.start_in("the-owners-token", &[], &world);
+    let made = host.post(
+        "/agents",
+        json!({"name": "Muse", "session": "muser", "backend": "muse"}),
+    );
+    assert_eq!(made["session"], "muser", "{made}");
+    // The first turn runs on exec, which names the session. The lane starts beside it and
+    // its take is refused; it leaves, and no later exec meets its lock.
+    host.send("muser", "ask-one", "one");
+    answered(&host, "muser", "exec-ask-one");
+    // The second turn is offered to a lane, which cannot take the session either: it runs
+    // on exec, answered, instead of failing on the held session.
+    host.send("muser", "ask-two", "two");
+    answered(&host, "muser", "exec-ask-two");
+    assert_eq!(answers(&host, "muser", "lane-ask-two"), 0);
+    wait_for("a refused resume", || {
+        !noted(&place, "refused-resume").is_empty()
+    });
 }
