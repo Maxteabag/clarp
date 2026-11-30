@@ -36,7 +36,7 @@ const KEEPS: &[&str] = &[
 static RUNNING: StdMutex<Vec<String>> = StdMutex::new(Vec::new());
 
 /// The owner's reset settings of a tool, as this Host's config has them: the command (empty
-/// is off) and the cap per 24 hours (`None`: none; Codex's defaults to 1, 0 is off).
+/// is off) and the optional cap per 24 hours (`None`: uncapped by default; `Some(0)`: off).
 pub(crate) fn settings(tool: &str, file: &toml::Table) -> (Vec<String>, Option<u32>) {
     let agents = file.get("agents").and_then(toml::Value::as_table);
     let field = if tool == "codex" {
@@ -57,12 +57,14 @@ pub(crate) fn settings(tool: &str, file: &toml::Table) -> (Vec<String>, Option<u
             !words.is_empty() && words.len() <= 12 && words.iter().all(|w| !w.is_empty())
         })
         .unwrap_or_default();
-    let cap = (tool == "codex").then(|| {
-        agents
-            .and_then(|agents| agents.get("codex_reset_max_per_day"))
-            .and_then(toml::Value::as_integer)
-            .map_or(1, |cap| u32::try_from(cap.max(0)).unwrap_or(0))
-    });
+    let cap = (tool == "codex")
+        .then(|| {
+            agents
+                .and_then(|agents| agents.get("codex_reset_max_per_day"))
+                .and_then(toml::Value::as_integer)
+                .map(|cap| u32::try_from(cap.max(0)).unwrap_or(0))
+        })
+        .flatten();
     (command, cap)
 }
 
@@ -333,7 +335,15 @@ codex_reset_command = ["/bin/codex-auto-reset"]
         );
         assert_eq!(
             settings("codex", &file),
-            (vec!["/bin/codex-auto-reset".into()], Some(1))
+            (vec!["/bin/codex-auto-reset".into()], None)
+        );
+        let capped: toml::Table =
+            "[agents]\ncodex_reset_command = [\"/bin/codex-auto-reset\"]\ncodex_reset_max_per_day = 2\n"
+                .parse()
+                .unwrap();
+        assert_eq!(
+            settings("codex", &capped),
+            (vec!["/bin/codex-auto-reset".into()], Some(2))
         );
         let off: toml::Table = "[agents]\ncodex_reset_command = []\ncodex_reset_max_per_day = 0\n"
             .parse()
