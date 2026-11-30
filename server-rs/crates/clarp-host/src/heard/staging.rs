@@ -2,10 +2,12 @@
 //! are accepted, so request paths and stored paths never select a removal target.
 use crate::files::{beneath, open};
 use clarp_kernel::heard::inventory;
+#[cfg(target_os = "linux")]
 use nix::fcntl::{RenameFlags, renameat2};
 use nix::sys::statvfs::fstatvfs;
 use std::fs::{DirBuilder, File};
 use std::io;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
@@ -65,9 +67,7 @@ impl Folders {
 
     pub(super) fn free_bytes(&self) -> io::Result<u64> {
         let stats = fstatvfs(&self.root)?;
-        Ok(stats
-            .blocks_available()
-            .saturating_mul(stats.fragment_size()))
+        Ok(u64::from(stats.blocks_available()).saturating_mul(u64::from(stats.fragment_size())))
     }
 
     pub(super) fn path(&self) -> PathBuf {
@@ -75,8 +75,23 @@ impl Folders {
     }
 
     fn rename(&self, from: &str, to: &str) -> io::Result<()> {
-        let fd = Some(self.root.as_raw_fd());
-        renameat2(fd, from, fd, to, RenameFlags::RENAME_NOREPLACE)?;
+        #[cfg(target_os = "linux")]
+        {
+            let fd = Some(self.root.as_raw_fd());
+            renameat2(fd, from, fd, to, RenameFlags::RENAME_NOREPLACE)?;
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let src = beneath(&self.root, from);
+            let dst = beneath(&self.root, to);
+            if dst.exists() {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "destination already exists",
+                ));
+            }
+            std::fs::rename(src, dst)?;
+        }
         self.root.sync_all()
     }
 

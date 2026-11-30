@@ -16,6 +16,7 @@ pub(super) fn of(lock: &Path) -> Option<u32> {
 /// The holder of a flock on the file of device `dev` and inode `ino`, in `/proc/locks` text: a
 /// line `N: FLOCK ADVISORY WRITE <pid> <major>:<minor>:<inode> 0 EOF`, the major and minor in
 /// hexadecimal. A line of a process waiting for the lock (`->`) holds nothing.
+#[cfg(target_os = "linux")]
 fn holding(locks: &str, dev: u64, ino: u64) -> Option<u32> {
     let wanted = (nix::sys::stat::major(dev), nix::sys::stat::minor(dev), ino);
     locks.lines().find_map(|line| {
@@ -30,6 +31,11 @@ fn holding(locks: &str, dev: u64, ino: u64) -> Option<u32> {
         let inode = file.next()?.parse::<u64>().ok()?;
         ((major, minor, inode) == wanted).then_some(pid)
     })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn holding(_locks: &str, _dev: u64, _ino: u64) -> Option<u32> {
+    None
 }
 
 /// Whether `group` is a process group whose leader is still a child of the lane's process
