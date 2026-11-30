@@ -414,44 +414,71 @@ pub(crate) async fn bind(
         return Err(no_such_agent());
     };
     let before = &member.record;
-    let home = optional(asked, "codex_home", "codex_home must be string or null")?
+    let codex_home = optional(asked, "codex_home", "codex_home must be string or null")?
         .unwrap_or_else(|| before.codex_home.clone());
-    let provider = optional(
+    let codex_provider = optional(
         asked,
         "codex_provider",
         "codex_provider must be string or null",
     )?
     .unwrap_or_else(|| before.codex_provider.clone());
+    let agy_home = optional(asked, "agy_home", "agy_home must be string or null")?
+        .unwrap_or_else(|| before.agy_home.clone());
+    let agy_provider = optional(asked, "agy_provider", "agy_provider must be string or null")?
+        .unwrap_or_else(|| before.agy_provider.clone());
     let cloud_speech = match asked.get("cloud_speech") {
         None => before.cloud_speech,
         Some(Value::Null) => None,
         Some(Value::Bool(on)) => Some(*on),
         Some(_) => return Err(bad("cloud_speech must be a boolean or null")),
     };
-    if !home.is_empty() || !provider.is_empty() {
+    if !codex_home.is_empty()
+        || !codex_provider.is_empty()
+        || !agy_home.is_empty()
+        || !agy_provider.is_empty()
+    {
         let backend = before.backend.clone();
-        let (said_home, said_provider) = (home.clone(), provider.clone());
+        let (said_codex_home, said_codex_provider, said_agy_home, said_agy_provider) = (
+            codex_home.clone(),
+            codex_provider.clone(),
+            agy_home.clone(),
+            agy_provider.clone(),
+        );
         let checked = tokio::task::spawn_blocking(move || {
-            crate::fleet::check_binding(&backend, &said_home, &said_provider)
+            crate::fleet::check_binding(
+                &backend,
+                &said_codex_home,
+                &said_codex_provider,
+                &said_agy_home,
+                &said_agy_provider,
+            )
         })
         .await
         .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why.to_string()))?;
-        if let Err(why) = checked {
+        if let Err((code, why)) = checked {
             return Err(Refusal::Told(
                 StatusCode::BAD_REQUEST,
-                json!({"error": "invalid_codex_provider", "message": why}),
+                json!({"error": code, "message": why}),
             ));
         }
     }
     let adding = agents_named(app, asked, "add_readers")?;
     let removing = agents_named(app, asked, "remove_readers")?;
-    let rebinds = ["codex_home", "codex_provider", "cloud_speech"]
-        .iter()
-        .any(|key| asked.contains_key(*key));
+    let rebinds = [
+        "codex_home",
+        "codex_provider",
+        "agy_home",
+        "agy_provider",
+        "cloud_speech",
+    ]
+    .iter()
+    .any(|key| asked.contains_key(*key));
     // A bound agent's binding is the owner's: anyone else asks him on a card (`bound_privacy`).
     let to = crate::bound_privacy::Binding {
-        home,
-        provider,
+        codex_home,
+        codex_provider,
+        agy_home,
+        agy_provider,
         cloud_speech,
     };
     let mut cards = Vec::new();
@@ -461,8 +488,10 @@ pub(crate) async fn bind(
         before.clone()
     } else if rebinds || (adding.is_empty() && removing.is_empty()) {
         let change = Amend::Provider {
-            home: to.home,
-            provider: to.provider,
+            codex_home: to.codex_home,
+            codex_provider: to.codex_provider,
+            agy_home: to.agy_home,
+            agy_provider: to.agy_provider,
             cloud_speech: to.cloud_speech,
         };
         amend(app, &before.agent_id, change).await?
@@ -505,6 +534,8 @@ pub(crate) async fn bind(
         "backend": record.backend,
         "codex_home": record.codex_home,
         "codex_provider": record.codex_provider,
+        "agy_home": record.agy_home,
+        "agy_provider": record.agy_provider,
         "cloud_speech": record.speaks_to_cloud(),
         "readers": readers,
     });

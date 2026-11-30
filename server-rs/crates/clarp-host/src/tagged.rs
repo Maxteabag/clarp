@@ -101,12 +101,14 @@ pub fn tag(caller: &Caller, body: &[u8]) -> String {
         Reader::Owner => digest.update(b"owner"),
         Reader::Agent {
             agent_id,
+            kind,
             home,
             provider,
         } => {
             for part in [
                 b"agent".as_slice(),
                 agent_id.as_bytes(),
+                kind.as_bytes(),
                 home.as_bytes(),
                 provider.as_bytes(),
             ] {
@@ -272,6 +274,7 @@ mod tests {
         let agent = Caller {
             reader: Reader::Agent {
                 agent_id: "a1".into(),
+                kind: String::new(),
                 home: String::new(),
                 provider: String::new(),
             },

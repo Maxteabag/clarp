@@ -86,6 +86,8 @@ struct Program {
     called: String,
     argv: Vec<String>,
     cwd: PathBuf,
+    /// Variables removed from the Host's environment before `env` is applied.
+    env_remove: Vec<&'static str>,
     /// What it is told on top of the Host's environment.
     env: Vec<(String, String)>,
     /// The agent whose tool it is, when it is one's: no turn of it is started meanwhile.
@@ -155,6 +157,9 @@ fn started(program: &Program) -> Option<(pty_process::Pty, tokio::process::Child
     // A machine that names no language is one where a terminal speaks UTF-8.
     if std::env::var_os("LANG").is_none() {
         command = command.env("LANG", "en_US.UTF-8");
+    }
+    for name in &program.env_remove {
+        command = command.env_remove(name);
     }
     for (name, value) in &program.env {
         command = command.env(name, value);
@@ -286,6 +291,7 @@ async fn of_the_host(State(app): State<App>, socket: Socket) -> Response {
         called: "server-home".to_string(),
         argv: vec![shell, "-l".to_string()],
         cwd: crate::config::home(),
+        env_remove: Vec::new(),
         env: Vec::new(),
         _agent: None,
     };
@@ -342,22 +348,38 @@ async fn of_an_agent(
         Err((status, none)) => return line::refused(status, &none),
     };
     let mut env = facts.env;
-    // An agent bound to a model provider of its own is spoken to by hand in its own Codex
-    // home and on its provider, as its turns are, or not at all.
+    let mut env_remove = Vec::new();
+    // An agent bound to a model provider of its own is spoken to by hand in its own home and
+    // on its provider, as its turns are, or not at all.
     let binding = member.record.binding();
     if let Err(why) = crate::fleet::admitted(&binding) {
         return line::refused(StatusCode::CONFLICT, &why);
     }
-    if let Ok(Some(own)) = &binding {
-        let provider = serde_json::Value::String(own.provider.clone());
-        argv.splice(
-            1..1,
-            ["-c".to_string(), format!("model_provider={provider}")],
-        );
-        env.push((
-            clarp_backend::codex::CODEX_HOME.to_string(),
-            own.home.display().to_string(),
-        ));
+    match &binding {
+        Ok(Some(crate::fleet::AgentBinding::Codex(own))) => {
+            let provider = serde_json::Value::String(own.provider.clone());
+            argv.splice(
+                1..1,
+                ["-c".to_string(), format!("model_provider={provider}")],
+            );
+            env.push((
+                clarp_backend::codex::CODEX_HOME.to_string(),
+                own.home.display().to_string(),
+            ));
+        }
+        Ok(Some(crate::fleet::AgentBinding::Agy(own))) => {
+            let over_ssh = std::env::var_os("SSH_CONNECTION").is_some();
+            let given = match own.child_env(None, over_ssh) {
+                Ok(given) => given,
+                Err(why) => return line::refused(StatusCode::CONFLICT, &why),
+            };
+            argv.splice(1..1, given.args);
+            env_remove = given.removed;
+            for (k, v) in given.set {
+                env.push((k.to_string(), v));
+            }
+        }
+        Ok(None) | Err(_) => {}
     }
     // Where the agent works, when that is still there: else the home, as for the Host's
     // own terminal.
@@ -390,6 +412,7 @@ async fn of_an_agent(
         called: session.to_string(),
         argv,
         cwd,
+        env_remove,
         env,
         _agent: Some(lease),
     };
@@ -437,6 +460,7 @@ mod tests {
                                     "printf '%s\n' \"$$\"; exec sleep 60".into(),
                                 ],
                                 cwd: std::env::temp_dir(),
+                                env_remove: Vec::new(),
                                 env: Vec::new(),
                                 _agent: None,
                             },
