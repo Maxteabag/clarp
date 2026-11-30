@@ -74,7 +74,7 @@ export component Teams inherits Rectangle {
             // i18n: Teams page, count beside the title; {n} is how many teams there are
             Text { text: @tr("{n} team" | "{n} teams" % root.teams.length); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            if root.loading: Spinner { width: 18px; height: 18px; y: 18px; indeterminate: true; }
+            if root.visible && root.loading: Spinner { width: 18px; height: 18px; y: 18px; indeterminate: true; }
             Button {
                 text: root.grouped
                     // i18n: Teams page, header button showing the current layout of the team list: teams nested under their parent team (adjective); clicking switches to Flat

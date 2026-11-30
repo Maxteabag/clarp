@@ -95,6 +95,9 @@ pub fn complete(text: &str, mention: &Active, name: &str) -> (String, usize) {
 /// The agent the first `@name` of `text` names (any case; the longest name
 /// when several fit), when it ends at a word boundary.
 pub fn target<'a>(text: &str, candidates: &'a [Candidate]) -> Option<&'a Candidate> {
+    if !text.contains('@') {
+        return None;
+    }
     let mut sorted: Vec<&Candidate> = candidates.iter().filter(|c| !c.name.is_empty()).collect();
     sorted.sort_by_key(|c| std::cmp::Reverse(c.name.len()));
     for (at, _) in text.match_indices('@') {

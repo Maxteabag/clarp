@@ -337,6 +337,11 @@ impl App {
     /// Once a second: a working row's stamp is its turn's running time, so
     /// only those rows change (`view::start_turn_clock`).
     pub fn tick_turn_stamps(&self) {
+        if let Some(window) = self.window.upgrade() {
+            if !window.get_sidebar_visible() || !window.global::<ChatLook>().get_window_shown() {
+                return;
+            }
+        }
         if !self.chats.iter().any(|chat| chat.busy) {
             return;
         }
@@ -511,7 +516,11 @@ impl App {
         window.set_connection(engine.connection_state().into());
         window.set_base_url(engine.base_url().into());
         if changes.iter().any(|c| matches!(c, Change::Hosts | Change::ServerInfo | Change::Endpoint)) {
-            window.set_saved_hosts(saved_host_rows(&engine));
+            let next = saved_host_rows(&engine);
+            let current = window.get_saved_hosts();
+            if current.row_count() != next.row_count() || current.iter().zip(next.iter()).any(|(a, b)| a != b) {
+                window.set_saved_hosts(next);
+            }
         }
         window.set_connecting(matches!(engine.connection_state(), "connecting" | "pairing"));
         window.set_stored_credential(engine.has_stored_credential());
