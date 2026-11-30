@@ -63,17 +63,17 @@ was removed from the repository; git history keeps it.
 
 ## Install
 
-On Linux with systemd and glibc 2.34 or newer, as the user the Host is to run as:
+On Linux (with systemd and glibc 2.34 or newer) or macOS (Apple Silicon and Intel, with launchd), as the user the Host is to run as:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash
 ```
 
 It downloads the newest published build of the Host (the `host-builds` pre-release, built from
-main for x86_64 and aarch64), checks it against its `SHA256SUMS`, and installs and starts it as a
-systemd user unit with the skills of the same commit. It needs a systemd user session, `curl` and
-`python3`, and never uses sudo. Options after `bash -s --` go to `install-host` (for example
-`| bash -s -- --name Studio`); run it again to update. macOS is not supported yet.
+main for Linux `x86_64`/`aarch64` and macOS `aarch64`/`x86_64`), checks it against its `SHA256SUMS`,
+and installs and starts it as a systemd user unit (Linux) or launchd LaunchAgent (macOS) with the
+skills of the same commit. It needs `curl` and `python3`, and never uses sudo. Options after
+`bash -s --` go to `install-host` (for example `| bash -s -- --name Studio`); run it again to update.
 The sums come from the same release as the files, so they guard against a corrupt or torn
 download, not against tampering.
 

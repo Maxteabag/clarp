@@ -52,7 +52,10 @@ use clarp_spool::{Entry, MAX_OUTPUT_CHUNK, Record, ShimEvent, SpoolWriter};
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 use nix::sys::signal::{SigSet, Signal, kill, killpg};
+#[cfg(target_os = "linux")]
 use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
+#[cfg(not(target_os = "linux"))]
+use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
 use nix::unistd::{Pid, setsid};
 
 /// How long a tool gets to end by itself when the shim is told to go.
@@ -1261,8 +1264,14 @@ fn listen(socket: &Path) -> std::io::Result<UnixListener> {
 /// Observe an exited child, keeping its pid reserved until its owner reaps it.
 fn observe_exit(pid: u32) -> Result<std::process::ExitStatus, String> {
     loop {
-        let child = Id::Pid(Pid::from_raw(pid as i32));
-        match waitid(child, WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT) {
+        #[cfg(target_os = "linux")]
+        let res = waitid(
+            Id::Pid(Pid::from_raw(pid as i32)),
+            WaitPidFlag::WEXITED | WaitPidFlag::WNOWAIT,
+        );
+        #[cfg(not(target_os = "linux"))]
+        let res = waitpid(Pid::from_raw(pid as i32), Some(WaitPidFlag::empty()));
+        match res {
             Ok(WaitStatus::Exited(_, code)) => {
                 return Ok(std::process::ExitStatus::from_raw(code << 8));
             }
