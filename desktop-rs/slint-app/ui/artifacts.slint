@@ -1,4 +1,4 @@
-import { Palette, Focus, Look, ChatText } from "theme.slint";
+import { Palette, Focus, Look, ChatLook, ChatText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 
 // One answer a decision or question offers.
@@ -267,7 +267,9 @@ export global ArtifactBridge {
     in-out property <bool> editing;
     callback editing-changed(string, bool);
     // Where a card is (its left, top, width and height) and the chat's
-    // visible band.
+    // visible band. Active only while a chat is scrolling, resizing, updating,
+    // or seeking (artifacts_view::wake_tracking), stopping completely when idle.
+    in-out property <bool> tracking-cards: true;
     callback card-shown(string, length, length, length, length, length, length);
     // The reader scrolled the chat themselves: J/K stop bringing a card
     // into view.
@@ -1326,7 +1328,7 @@ export component ArtifactCard inherits Rectangle {
     in property <length> view-bottom;
     Timer {
         interval: 150ms;
-        running: !root.measuring;
+        running: !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown(root.artifact.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);

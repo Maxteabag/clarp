@@ -688,7 +688,7 @@ pub fn watch(app: &Rc<App>) {
     let stamp = move || std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
     SEEN.with(|s| *s.borrow_mut() = stamp());
     let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(500), move || {
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
         let now = stamp();
         if SEEN.with(|s| *s.borrow() == now) {
             return;

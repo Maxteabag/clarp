@@ -243,17 +243,137 @@ except OSError as error:
   else spawn "$@" >"$log" 2>&1 < /dev/null; fi
   child=$!
   running() { [ -n "$(jobs -rp)" ]; }  # this shell's own job table: reuse-safe
-  stopped=0 beat=$SECONDS
-  # Ownership every 5 s so a cancel takes effect promptly; a heartbeat at
-  # most once a minute (the job times out after ten without one).
+  # Wait for cancellation via Host SSE (/events?compact=1) with 180 s heartbeats, falling back
+  # to bounded exponential backoff (15 -> 30 -> 60 -> 120 s) if SSE is unavailable. Avoids tight
+  # 5 s POST /tools/run polling across dozens of long-lived detached workers.
+  sse_wait() {
+    # Exit codes: 0 = child exited, 10 = SSE saw job terminal/cancelled, 11 = heartbeat due,
+    # 12 = SSE unavailable/disconnected (fall back to backoff).
+    [ -z "${CLARP_AGENT_BG:-}" ] || return 12
+    [ -n "${CLARP_HOST_ADDR:-}${CLARP_SERVER_URL:-}" ] || return 12
+    python3 -c '
+import http.client, json, os, socket, sys, threading, time
+from urllib.parse import urlparse
+
+child_pid, target_job, wait_sec = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
+
+def child_alive():
+    try:
+        with open(f"/proc/{child_pid}/stat", "r", encoding="utf-8", errors="replace") as f:
+            data = f.read()
+        idx = data.rfind(")")
+        if idx != -1:
+            fields = data[idx + 2:].split()
+            if fields and fields[0] == "Z":
+                return False
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        try:
+            os.kill(child_pid, 0)
+            return True
+        except OSError:
+            return False
+
+def watch_child():
+    while True:
+        if not child_alive():
+            os._exit(0)
+        time.sleep(0.5)
+
+addr = os.environ.get("CLARP_HOST_ADDR", "").strip()
+base = f"http://{addr}" if addr else os.environ.get("CLARP_SERVER_URL", "").strip()
+if not base:
+    sys.exit(12)
+token = (os.environ.get("CLARP_TOOL_TOKEN") or os.environ.get("CLARP_AUTH_TOKEN") or "").strip()
+parsed = urlparse(base)
+host = parsed.hostname
+if not host:
+    sys.exit(12)
+port = parsed.port or (443 if parsed.scheme == "https" else 80)
+cls = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+headers = {"Accept": "text/event-stream"}
+if token:
+    headers["Authorization"] = f"Bearer {token}"
+threading.Thread(target=watch_child, daemon=True).start()
+deadline = time.monotonic() + wait_sec
+conn = None
+try:
+    conn = cls(host, port, timeout=5.0)
+    conn.request("GET", "/events?compact=1", headers=headers)
+    resp = conn.getresponse()
+    if resp.status != 200:
+        sys.exit(12)
+    while True:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            sys.exit(11)
+        sock = getattr(getattr(resp.fp, "raw", None), "_sock", None) or conn.sock
+        if sock is not None:
+            sock.settimeout(rem)
+        raw = resp.readline()
+        if not raw:
+            sys.exit(12)
+        if not raw.startswith(b"data:"):
+            continue
+        payload = raw[5:].strip()
+        if not payload:
+            continue
+        try:
+            ev = json.loads(payload)
+        except ValueError:
+            continue
+        if (
+            isinstance(ev, dict)
+            and ev.get("type") == "background-job-updated"
+            and ev.get("job_id") == target_job
+            and ev.get("status") in ("cancelled", "failed", "finished")
+        ):
+            sys.exit(10)
+except (TimeoutError, socket.timeout):
+    sys.exit(11)
+except OSError:
+    sys.exit(12)
+finally:
+    if conn is not None:
+        try:
+            conn.close()
+        except OSError:
+            pass
+' "$child" "$job_id" "$1" 2>/dev/null
+  }
+  stopped=0
+  heartbeat_sec=${CLARP_JOB_HEARTBEAT_SEC:-180}
+  case $heartbeat_sec in ''|*[!0-9]*|0) heartbeat_sec=180 ;; esac
+  poll_sec=${CLARP_JOB_POLL_MIN_SEC:-15}
+  case $poll_sec in ''|*[!0-9]*|0) poll_sec=15 ;; esac
+  poll_max=${CLARP_JOB_POLL_MAX_SEC:-120}
+  case $poll_max in ''|*[!0-9]*|0) poll_max=120 ;; esac
+  backoff=$poll_sec
+  # job-active refreshes the worker heartbeat on clarp-host; checking every 180 s over SSE
+  # (or 15..120 s backoff when SSE is unavailable) stays well inside the 600 s stale timeout.
   while running; do
-    for _ in 1 2 3 4 5; do running || break; sleep 1; done
+    sse_wait "$heartbeat_sec"
+    wait_rc=$?
+    case $wait_rc in
+      0) running || break ;;
+      10|11) backoff=$poll_sec ;;
+      *)
+        waited=0
+        while [ "$waited" -lt "$backoff" ]; do
+          running || break
+          sleep 1
+          waited=$((waited + 1))
+        done
+        backoff=$((backoff * 2))
+        [ "$backoff" -gt "$poll_max" ] && backoff=$poll_max
+        ;;
+    esac
     running || break
     "${BG[@]}" "$session" job-active "$handle" >/dev/null 2>&1
     case $? in
-      0) if [ $((SECONDS - beat)) -ge 60 ]; then
-           "${BG[@]}" "$session" job-heartbeat "$handle" >/dev/null 2>&1 || true; beat=$SECONDS
-         fi ;;
+      0) ;;
       1) stopped=1  # cancelled or superseded: stop our own command
          running && kill -TERM -- "-$child" 2>/dev/null
          for _ in $(seq 10); do running || break; sleep 1; done

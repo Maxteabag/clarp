@@ -1400,6 +1400,7 @@ impl App {
         }
         drop(panes);
         crate::live_view::keep_ticking(running);
+        crate::motion::sync_now();
     }
 
     /// Brings the panes up to date with the engine after `changes`.
