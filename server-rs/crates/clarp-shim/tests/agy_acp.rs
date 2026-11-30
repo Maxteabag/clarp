@@ -46,6 +46,8 @@ impl Place {
             attachments: Vec::new(),
             silence_ms: 0,
             uuid: String::new(),
+            bound_profile: None,
+            bound_error: None,
         }
     }
 
@@ -1486,5 +1488,86 @@ fn a_message_answered_over_a_cancel_never_answered_is_shown_and_nothing_later_is
     assert!(
         answer["result"].as_str().unwrap().ends_with("BANANA"),
         "{answer}"
+    );
+}
+
+#[test]
+fn bound_profile_launches_with_isolated_dirs_telemetry_and_adc_env_and_fails_closed() {
+    let place = Place::new("bound-adc", "turn");
+    let profile_dir = place.dir.join("bound-eu");
+    std::fs::create_dir_all(&profile_dir).unwrap();
+    let adc_file = profile_dir.join("adc.json");
+    std::fs::write(&adc_file, r#"{"type":"authorized_user","client_id":"demo"}"#).unwrap();
+
+    let mut order = place.order("");
+    order.bound_profile = Some(clarp_acp::agy::BoundProfile {
+        home: profile_dir.display().to_string(),
+        auth: clarp_acp::agy::BoundAuth::Adc {
+            gcp_project: "eu-proj".into(),
+            gcp_location: "eu".into(),
+            credentials_file: adc_file.display().to_string(),
+        },
+        disable_telemetry: true,
+    });
+    let child = place.start(
+        &order,
+        &[
+            ("CLARP_AGY_ACP_PROFILE", "/should/be/stripped"),
+            ("GOOGLE_CLOUD_PROJECT", "wrong-proj"),
+        ],
+    );
+    let done = child.wait_with_output().unwrap();
+    assert!(done.status.success(), "{:?}", String::from_utf8_lossy(&done.stderr));
+    let launch: Value =
+        serde_json::from_str(std::fs::read_to_string(place.dir.join("argv")).unwrap().trim())
+            .unwrap();
+    let argv: Vec<&str> = launch["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let home_str = profile_dir.display().to_string();
+    let app_data_str = profile_dir.join("antigravity-cli").display().to_string();
+    assert!(argv.windows(2).any(|w| w == ["--gemini-dir", home_str.as_str()]), "{argv:?}");
+    assert!(argv.windows(2).any(|w| w == ["--app-data-dir", app_data_str.as_str()]), "{argv:?}");
+    assert!(argv.contains(&"--disable-telemetry"), "{argv:?}");
+    assert_eq!(launch["env"]["GEMINI_API_KEY"], Value::Null);
+    assert_eq!(launch["env"]["CLARP_AGY_ACP_PROFILE"], Value::Null);
+    assert_eq!(launch["env"]["AGY_ACP_FORCE_FILE_STORAGE"], "1");
+    assert_eq!(launch["env"]["AGY_ADC_AUTH"], "true");
+    assert_eq!(launch["env"]["GOOGLE_APPLICATION_CREDENTIALS"], adc_file.display().to_string());
+    assert_eq!(launch["env"]["GOOGLE_CLOUD_QUOTA_PROJECT"], "eu-proj");
+    assert_eq!(launch["env"]["GOOGLE_CLOUD_PROJECT"], "eu-proj");
+    assert_eq!(launch["env"]["GOOGLE_CLOUD_LOCATION"], "eu");
+
+    // Fail-closed when credentials_file is missing: fake agy is never spawned.
+    let fail_place = Place::new("bound-adc-fail", "turn");
+    let mut bad_order = fail_place.order("");
+    bad_order.bound_profile = Some(clarp_acp::agy::BoundProfile {
+        home: profile_dir.display().to_string(),
+        auth: clarp_acp::agy::BoundAuth::Adc {
+            gcp_project: "eu-proj".into(),
+            gcp_location: "eu".into(),
+            credentials_file: profile_dir.join("missing.json").display().to_string(),
+        },
+        disable_telemetry: true,
+    });
+    let (out, status) = fail_place.run(&bad_order);
+    assert!(!status.success());
+    assert!(
+        !fail_place.dir.join("argv").exists(),
+        "agy must never spawn when bound credentials are missing"
+    );
+    let failed = driver(&out, "failed");
+    assert_eq!(failed.len(), 1, "{out:?}");
+    assert_eq!(failed[0]["stage"], "provider");
+    assert!(
+        failed[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("provider_mismatch:"),
+        "{:?}",
+        failed[0]
     );
 }

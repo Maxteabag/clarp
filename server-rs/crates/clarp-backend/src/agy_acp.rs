@@ -64,6 +64,9 @@ const STOP_GRACE_MS: u64 = 20_000;
 
 pub struct AgyAcp {
     program: String,
+    /// Present for an `agy-acp` agent bound to an isolated profile of its own
+    /// ([`crate::own_provider::AgyOwnProvider`]).
+    own: Option<crate::own_provider::AgyOwnProvider>,
 }
 
 impl AgyAcp {
@@ -74,7 +77,19 @@ impl AgyAcp {
     pub fn with_program(program: impl Into<String>) -> Self {
         Self {
             program: program.into(),
+            own: None,
         }
+    }
+
+    pub fn bound(program: impl Into<String>, own: crate::own_provider::AgyOwnProvider) -> Self {
+        Self {
+            program: program.into(),
+            own: Some(own),
+        }
+    }
+
+    pub fn own(&self) -> Option<&crate::own_provider::AgyOwnProvider> {
+        self.own.as_ref()
     }
 }
 
@@ -152,6 +167,8 @@ pub fn order(spec: &TurnSpec) -> Order {
             spec.trace_id.as_deref(),
             spec.attempt,
         ),
+        bound_profile: None,
+        bound_error: None,
     }
 }
 
@@ -189,6 +206,13 @@ impl Backend for AgyAcp {
     }
 
     fn launch(&self, spec: &TurnSpec) -> Launch {
+        let mut turn_order = order(spec);
+        if let Some(own) = &self.own {
+            match own.load() {
+                Ok(profile) => turn_order.bound_profile = Some(profile),
+                Err(why) => turn_order.bound_error = Some(why),
+            }
+        }
         Launch {
             prompt_as_file: false,
             before_stop: Some(("SIGUSR1", STOP_GRACE_MS)),
@@ -200,7 +224,7 @@ impl Backend for AgyAcp {
             ],
             // One line: a turn the Host steers keeps the driver's input open after it, for
             // the messages the user sends while it runs (`Backend::steers`).
-            stdin: format!("{}\n", order(spec).to_json()).into_bytes(),
+            stdin: format!("{}\n", turn_order.to_json()).into_bytes(),
         }
     }
 
@@ -210,7 +234,13 @@ impl Backend for AgyAcp {
 
     /// A conversation is kept while Antigravity has it and it has not been marked as one
     /// that cannot be continued (a thinking block without a valid signature in it).
+    /// A bound agent checks only its own isolated profile store and poisoned marks.
     fn keeps(&self, session: &str) -> bool {
+        if let Some(own) = &self.own {
+            let poisoned = shared::poisoned_mark(&shared::bound_poisoned_dir(&own.home), session)
+                .is_some_and(|mark| mark.exists());
+            return !poisoned && crate::past::agy_kept(&own.store(), session);
+        }
         let poisoned = shared::poisoned_dir()
             .and_then(|dir| shared::poisoned_mark(&dir, session))
             .is_some_and(|mark| mark.exists());
@@ -873,17 +903,26 @@ impl AcpInterpreter {
                 StopReason::EndTurn | StopReason::Other(_) => RunOutcome::Completed,
             },
             (Some(Told::Failed { stage, text }), _) => {
-                let tail = self.stderr.text().unwrap_or_default();
-                let mut failure = shared::classify(text);
-                if failure == shared::Failure::Other && !tail.is_empty() {
-                    failure = shared::classify(&format!("{text}\n{tail}"));
-                }
-                if stage == "auth" && failure == shared::Failure::Other {
-                    failure = shared::Failure::SignedOut;
-                }
-                let said = if text.trim().is_empty() { &tail } else { text };
-                RunOutcome::Failed {
-                    reason: shorten(&shared::reason(&failure, said), 600),
+                if stage == "provider"
+                    || clarp_kernel::failures::classify_error(text)
+                        == clarp_kernel::failures::PROVIDER_MISMATCH
+                {
+                    RunOutcome::Failed {
+                        reason: shorten(text, 600),
+                    }
+                } else {
+                    let tail = self.stderr.text().unwrap_or_default();
+                    let mut failure = shared::classify(text);
+                    if failure == shared::Failure::Other && !tail.is_empty() {
+                        failure = shared::classify(&format!("{text}\n{tail}"));
+                    }
+                    if stage == "auth" && failure == shared::Failure::Other {
+                        failure = shared::Failure::SignedOut;
+                    }
+                    let said = if text.trim().is_empty() { &tail } else { text };
+                    RunOutcome::Failed {
+                        reason: shorten(&shared::reason(&failure, said), 600),
+                    }
                 }
             }
             (None, _) if code != Some(0) => RunOutcome::Failed {

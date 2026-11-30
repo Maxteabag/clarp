@@ -2512,7 +2512,9 @@ fn apply_record_to_setup(
     let another = record.backend != was.backend;
     let moved = record.cwd != was.cwd || record.conversation_id != was.conversation_id;
     let rebound = (record.codex_home != was.codex_home
-        || record.codex_provider != was.codex_provider)
+        || record.codex_provider != was.codex_provider
+        || record.agy_home != was.agy_home
+        || record.agy_provider != was.agy_provider)
         && !another;
     let mut reopen = false;
     if let Some(backend) = clarp_backend::by_id(&record.backend).filter(|_| another) {

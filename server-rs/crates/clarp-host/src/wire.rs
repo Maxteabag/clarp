@@ -2608,9 +2608,13 @@ pub(crate) fn own_state(status: &Status) -> (String, Option<&String>) {
 /// either, so that the row of every other agent is the Python Host's, field for field.
 pub(crate) fn own_provider_fields(row: &mut Value, record: &AgentRecord) {
     let bound = record.bound();
-    if bound {
+    if record.codex_bound() {
         row["codex_home"] = json!(record.codex_home);
         row["codex_provider"] = json!(record.codex_provider);
+    }
+    if record.agy_bound() {
+        row["agy_home"] = json!(record.agy_home);
+        row["agy_provider"] = json!(record.agy_provider);
     }
     if bound || record.cloud_speech.is_some() {
         row["cloud_speech"] = json!(record.speaks_to_cloud());

@@ -47,10 +47,11 @@ pub const REFUSED: &str = "bound_conversation";
 pub enum Reader {
     /// The owner: the apps, and the administrator without an agent's turn.
     Owner,
-    /// An agent, by its turn: its id, and the Codex home and provider it is bound to (empty
+    /// An agent, by its turn: its id, and the tool kind, home and provider it is bound to (empty
     /// where it is not).
     Agent {
         agent_id: String,
+        kind: String,
         home: String,
         provider: String,
     },
@@ -63,10 +64,12 @@ pub enum Reader {
 impl Reader {
     /// The reader an agent is.
     pub fn agent(record: &AgentRecord) -> Self {
+        let (kind, home, provider) = record.bound_identity();
         Reader::Agent {
             agent_id: record.agent_id.clone(),
-            home: record.codex_home.clone(),
-            provider: record.codex_provider.clone(),
+            kind: kind.to_string(),
+            home: home.to_string(),
+            provider: provider.to_string(),
         }
     }
 
@@ -84,15 +87,21 @@ pub fn may_read(reader: &Reader, record: &AgentRecord) -> bool {
     if !record.bound() {
         return true;
     }
+    let (rec_kind, rec_home, rec_provider) = record.bound_identity();
     match reader {
         Reader::Owner => true,
         Reader::Agent {
             agent_id,
+            kind,
             home,
             provider,
         } => {
             *agent_id == record.agent_id
-                || (*home == record.codex_home && *provider == record.codex_provider)
+                || (!rec_home.is_empty()
+                    && !rec_provider.is_empty()
+                    && kind == rec_kind
+                    && home == rec_home
+                    && provider == rec_provider)
                 || record.readers.iter().any(|reader| reader == agent_id)
         }
         Reader::Unknown | Reader::Elsewhere => false,
@@ -108,9 +117,14 @@ pub fn read_with(helper: &AgentRecord, maker: &AgentRecord) -> bool {
     if !helper.bound() {
         return true;
     }
+    let (h_kind, h_home, h_provider) = helper.bound_identity();
+    let (m_kind, m_home, m_provider) = maker.bound_identity();
     maker.bound()
-        && helper.codex_home == maker.codex_home
-        && helper.codex_provider == maker.codex_provider
+        && !h_home.is_empty()
+        && !h_provider.is_empty()
+        && h_kind == m_kind
+        && h_home == m_home
+        && h_provider == m_provider
         && maker
             .readers
             .iter()
@@ -356,6 +370,7 @@ fn kept_key(key: &str) -> bool {
             | "view"
             | "audience"
             | "codex_provider"
+            | "agy_provider"
             | "voice_id"
             | "coordination_visibility"
             | "helper_state"
@@ -1045,8 +1060,14 @@ pub enum Change {
     Reader { reader_id: String },
     /// That its binding becomes this one.
     Binding {
+        #[serde(default)]
         home: String,
+        #[serde(default)]
         provider: String,
+        #[serde(default)]
+        agy_home: String,
+        #[serde(default)]
+        agy_provider: String,
         cloud_speech: Option<bool>,
     },
 }
@@ -1054,6 +1075,7 @@ pub enum Change {
 /// The card that asks the owner whether `reader` may read what `bound` says, in the chat of
 /// the agent that asked (its answer is that agent's to read).
 fn reader_card(asker: &AgentRecord, bound: &AgentRecord, reader: &AgentRecord) -> Value {
+    let reader_provider = reader.bound_provider_name();
     json!({
         "session": asker.session,
         "title": format!("Let {} read {}'s conversation?", reader.persona, bound.persona),
@@ -1065,10 +1087,10 @@ fn reader_card(asker: &AgentRecord, bound: &AgentRecord, reader: &AgentRecord) -
             bound.persona,
             bound.persona,
             reader.persona,
-            if reader.codex_provider.is_empty() {
+            if reader_provider.is_empty() {
                 "the machine's own provider".to_string()
             } else {
-                format!("the provider {}", reader.codex_provider)
+                format!("the provider {reader_provider}")
             }
         ),
         "context": "Yes adds it to the agents that may read this agent's conversation, its \
@@ -1221,12 +1243,14 @@ async fn ask_owner(
     Ok(made)
 }
 
-/// A binding a bound agent is asked to change to: its Codex home and provider (both empty to
-/// let it go) and its choice of cloud speech.
+/// A binding a bound agent is asked to change to: its Codex or Antigravity home and provider
+/// (all empty to let it go) and its choice of cloud speech.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding {
-    pub home: String,
-    pub provider: String,
+    pub codex_home: String,
+    pub codex_provider: String,
+    pub agy_home: String,
+    pub agy_provider: String,
     pub cloud_speech: Option<bool>,
 }
 
@@ -1234,10 +1258,19 @@ impl Binding {
     /// The binding an agent has now.
     pub fn of(record: &AgentRecord) -> Self {
         Binding {
-            home: record.codex_home.clone(),
-            provider: record.codex_provider.clone(),
+            codex_home: record.codex_home.clone(),
+            codex_provider: record.codex_provider.clone(),
+            agy_home: record.agy_home.clone(),
+            agy_provider: record.agy_provider.clone(),
             cloud_speech: record.cloud_speech,
         }
+    }
+
+    pub fn is_unbound(&self) -> bool {
+        self.codex_home.is_empty()
+            && self.codex_provider.is_empty()
+            && self.agy_home.is_empty()
+            && self.agy_provider.is_empty()
     }
 }
 
@@ -1261,7 +1294,7 @@ pub async fn ask_binding(
     let why = "Only the owner changes the binding of an agent bound to a provider of its own; \
         an agent asks him from its own turn.";
     let asker = asker_of(app, reader, why)?;
-    let unbinds = to.home.is_empty() && to.provider.is_empty();
+    let unbinds = to.is_unbound();
     let title = if unbinds {
         format!("Unbind {} from its provider?", bound.persona)
     } else {
@@ -1276,12 +1309,19 @@ pub async fn ask_binding(
         format!(
             "{} asks to let {} go from the model provider {}. Its next turn would run on the \
              machine's own provider, with its conversation. Cloud speech: {speech}.",
-            asker.record.persona, bound.persona, bound.codex_provider
+            asker.record.persona,
+            bound.persona,
+            bound.bound_provider_name()
+        )
+    } else if !to.agy_provider.is_empty() || !to.agy_home.is_empty() {
+        format!(
+            "{} asks to run {} on the provider {} in the Antigravity profile {}. Cloud speech: {speech}.",
+            asker.record.persona, bound.persona, to.agy_provider, to.agy_home
         )
     } else {
         format!(
             "{} asks to run {} on the provider {} in the Codex home {}. Cloud speech: {speech}.",
-            asker.record.persona, bound.persona, to.provider, to.home
+            asker.record.persona, bound.persona, to.codex_provider, to.codex_home
         )
     };
     let card = json!({
@@ -1292,14 +1332,21 @@ pub async fn ask_binding(
             Only your own answer counts: one given on your behalf by an agent is not taken.",
     });
     let change = Change::Binding {
-        home: to.home.clone(),
-        provider: to.provider.clone(),
+        home: to.codex_home.clone(),
+        provider: to.codex_provider.clone(),
+        agy_home: to.agy_home.clone(),
+        agy_provider: to.agy_provider.clone(),
         cloud_speech: to.cloud_speech,
     };
     let made = ask_owner(app, &asker, bound, change, card).await?;
     Ok(json!({
-        "binding": {"codex_home": to.home, "codex_provider": to.provider,
-                    "cloud_speech": to.cloud_speech},
+        "binding": {
+            "codex_home": to.codex_home,
+            "codex_provider": to.codex_provider,
+            "agy_home": to.agy_home,
+            "agy_provider": to.agy_provider,
+            "cloud_speech": to.cloud_speech,
+        },
         "artifact_id": made["artifact_id"],
         "decision_id": made["decision"]["decision_id"],
     }))
@@ -1410,13 +1457,30 @@ async fn apply(app: &App, asked: &Asked) {
         Change::Binding {
             home,
             provider,
+            agy_home,
+            agy_provider,
             cloud_speech,
         } => {
-            if !home.is_empty() || !provider.is_empty() {
+            if !home.is_empty()
+                || !provider.is_empty()
+                || !agy_home.is_empty()
+                || !agy_provider.is_empty()
+            {
                 let backend = bound.record.backend.clone();
-                let (home, provider) = (home.clone(), provider.clone());
+                let (codex_home, codex_provider, agy_home, agy_provider) = (
+                    home.clone(),
+                    provider.clone(),
+                    agy_home.clone(),
+                    agy_provider.clone(),
+                );
                 let checked = tokio::task::spawn_blocking(move || {
-                    crate::fleet::check_binding(&backend, &home, &provider)
+                    crate::fleet::check_binding(
+                        &backend,
+                        &codex_home,
+                        &codex_provider,
+                        &agy_home,
+                        &agy_provider,
+                    )
                 })
                 .await;
                 if !matches!(checked, Ok(Ok(_))) {
@@ -1428,8 +1492,10 @@ async fn apply(app: &App, asked: &Asked) {
                 }
             }
             let change = crate::fleet::Amend::Provider {
-                home: home.clone(),
-                provider: provider.clone(),
+                codex_home: home.clone(),
+                codex_provider: provider.clone(),
+                agy_home: agy_home.clone(),
+                agy_provider: agy_provider.clone(),
                 cloud_speech: *cloud_speech,
             };
             if !matches!(
@@ -1479,6 +1545,42 @@ mod tests {
         assert!(may_read(&Reader::agent(&free), &bound));
     }
 
+    #[test]
+    fn bound_privacy_applies_equally_to_bound_agy_acp_agents_and_separates_kinds() {
+        let agy_record = |session: &str, home: &str, provider: &str| AgentRecord {
+            agent_id: format!("id-{session}"),
+            session: session.to_string(),
+            persona: session.to_uppercase(),
+            backend: clarp_backend::agy_acp::ID.to_string(),
+            agy_home: home.to_string(),
+            agy_provider: provider.to_string(),
+            ..AgentRecord::default()
+        };
+        let mut bound_agy = agy_record("eva", "/profiles/eu", "vertex-eu");
+        let twin_agy = agy_record("fay", "/profiles/eu", "vertex-eu");
+        let other_agy = agy_record("gus", "/profiles/us", "vertex-us");
+        let free_agy = agy_record("hal", "", "");
+        let same_path_codex = record("cod", "/profiles/eu", "vertex-eu");
+
+        assert!(bound_agy.bound());
+        assert!(!bound_agy.speaks_to_cloud());
+        assert!(may_read(&Reader::Owner, &bound_agy));
+        assert!(may_read(&Reader::agent(&bound_agy), &bound_agy));
+        assert!(may_read(&Reader::agent(&twin_agy), &bound_agy));
+        assert!(!may_read(&Reader::agent(&other_agy), &bound_agy));
+        assert!(!may_read(&Reader::agent(&free_agy), &bound_agy));
+        assert!(!may_read(&Reader::agent(&same_path_codex), &bound_agy));
+        assert!(!may_read(&Reader::Unknown, &bound_agy));
+        assert!(!may_read(&Reader::Elsewhere, &bound_agy));
+
+        assert!(read_with(&twin_agy, &bound_agy));
+        assert!(!read_with(&other_agy, &bound_agy));
+        assert!(!read_with(&same_path_codex, &bound_agy));
+
+        bound_agy.readers.push(free_agy.agent_id.clone());
+        assert!(may_read(&Reader::agent(&free_agy), &bound_agy));
+    }
+
     /// A helper's words stand in its maker's line only where every reader of the maker reads
     /// the helper too (issue 819).
     #[test]
@@ -1511,8 +1613,10 @@ mod tests {
         let free = record("ben", "", "");
         let twin = record("cid", "/homes/ada", "theirs");
         let unbound = Binding {
-            home: String::new(),
-            provider: String::new(),
+            codex_home: String::new(),
+            codex_provider: String::new(),
+            agy_home: String::new(),
+            agy_provider: String::new(),
             cloud_speech: None,
         };
         let speaking = Binding {
