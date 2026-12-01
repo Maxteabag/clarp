@@ -17,7 +17,7 @@ use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_rendering::{RenderString, RenderText};
 use i_slint_core::item_tree::ItemRc;
 use i_slint_core::item_tree::ParentItemTraversalMode;
-use i_slint_core::items::{Clip, ComplexText, SimpleText, StyledTextItem, TextVerticalAlignment, TextWrap};
+use i_slint_core::items::{Clip, ComplexText, SimpleText, StyledTextItem, TextInput, TextVerticalAlignment, TextWrap};
 use i_slint_core::lengths::LogicalLength;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
@@ -641,6 +641,9 @@ fn sized(item: &ItemRc) -> Option<(String, f32)> {
         let text = text.as_pin_ref();
         (words(&text.text()), text.font_size().get())
     } else if let Some(text) = item.downcast::<ComplexText>() {
+        let text = text.as_pin_ref();
+        (words(&text.text()), text.font_size().get())
+    } else if let Some(text) = item.downcast::<TextInput>() {
         let text = text.as_pin_ref();
         (words(&text.text()), text.font_size().get())
     } else {
