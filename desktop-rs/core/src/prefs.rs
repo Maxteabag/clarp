@@ -101,6 +101,8 @@ pub const SECTIONS: &[&str] = &[TYPOGRAPHY, LAYOUT, CHAT, COLOURS, NOTIFICATIONS
 pub const FONT_OVERRIDES_KEY: &str = "appearance/fontOverrides";
 pub const COLOR_OVERRIDES_KEY: &str = "appearance/colorOverrides";
 pub const THEME_KEY: &str = "appearance/readingTheme";
+pub const INTERACTION_MODE_KEY: &str = "ui/interactionMode";
+pub const VIM_KEY: &str = "keymap/vim";
 
 const fn toggle(default: bool) -> Kind {
     Kind::Toggle { default, inverted: false }
@@ -186,6 +188,12 @@ const SCROLLBARS: &[(&str, &str)] = &[
     ("always", en::tr!("Always")),
     // i18n: Settings > Scrollbar, an option: when scroll bars show
     ("never", en::tr!("Never")),
+];
+const INTERACTION_MODES: &[(&str, &str)] = &[
+    // i18n: Settings > Interaction mode, an option: conventional desktop UI with direct typing
+    ("standard", en::tr!("Standard")),
+    // i18n: Settings > Interaction mode, an option: modal keyboard-driven UI with Esc/Insert navigation
+    ("keyboard", en::tr!("Keyboard focus")),
 ];
 
 macro_rules! color {
@@ -811,15 +819,27 @@ pub static SPECS: &[Spec] = &[
         scope: G,
     },
     Spec {
+        name: "interactionmode",
+        key: INTERACTION_MODE_KEY,
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Standard desktop UI with direct typing and clean controls, or Keyboard focus with modal Esc/Insert navigation and inline shortcut hints
+        label: en::tr!("Interaction mode"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Interaction mode” saying what it does.
+        description: en::tr!("Standard desktop UI with direct typing and clean controls, or Keyboard focus with modal Esc/Insert navigation and inline shortcut hints"),
+        aliases: &["ux mode", "keyboard focus", "standard mode", "conventional", "modal mode", "editing mode"],
+        section: BEHAVIOUR,
+        kind: Kind::Choice { default: "standard", options: INTERACTION_MODES, indexed: false },
+        scope: G,
+    },
+    Spec {
         name: "vim",
-        key: "keymap/vim",
+        key: VIM_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
         label: en::tr!("Vim mode"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Vim mode” saying what it does.
         description: en::tr!("Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"),
         aliases: &["vi", "vim keys", "modal keys", "normal mode", "no ctrl", "leader key", "hjkl"],
         section: BEHAVIOUR,
-        kind: toggle(true),
+        kind: toggle(false),
         scope: G,
     },
     Spec {
@@ -1094,6 +1114,16 @@ pub fn default_value(spec: &Spec, theme: &str) -> Value {
 /// The stored value as it is in the file (before validation), if any.
 pub fn stored(settings: &Settings, spec: &Spec, theme: &str) -> Option<Value> {
     match spec.scope {
+        Scope::Global if spec.name == "interactionmode" => settings.get(spec.key).cloned().or_else(|| {
+            settings.get(VIM_KEY).and_then(Value::as_bool).map(|on| Value::from(if on { "keyboard" } else { "standard" }))
+        }),
+        Scope::Global if spec.name == "vim" => settings.get(spec.key).cloned().or_else(|| {
+            settings.get(INTERACTION_MODE_KEY).and_then(Value::as_str).and_then(|mode| match mode.to_ascii_lowercase().as_str() {
+                "keyboard" => Some(Value::Bool(true)),
+                "standard" => Some(Value::Bool(false)),
+                _ => None,
+            })
+        }),
         Scope::Global => settings.get(spec.key).cloned(),
         Scope::Theme { field } => settings.get(spec.key)?.get(theme)?.get(field).cloned(),
     }
@@ -1233,6 +1263,12 @@ pub fn text_of(settings: &Settings, name: &str) -> String {
     find(name).map(|spec| current(settings, spec, &theme_of(settings))).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
+/// Whether Keyboard focus mode (modal Esc/Insert navigation and inline key
+/// hints) is active. Stays synchronized with `keymap/vim`.
+pub fn keyboard_focus(settings: &Settings) -> bool {
+    choice_of(settings, "interactionmode") == "keyboard"
+}
+
 /// Whether the setting is at its default (nothing stored, or the default).
 pub fn is_default(settings: &Settings, spec: &Spec, theme: &str) -> bool {
     current(settings, spec, theme) == default_value(spec, theme)
@@ -1339,6 +1375,19 @@ pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> R
             } else {
                 settings.set(spec.key, raw);
             }
+            if spec.name == "interactionmode" {
+                if value.as_str() == Some("keyboard") {
+                    settings.set(VIM_KEY, Value::Bool(true));
+                } else {
+                    settings.remove(VIM_KEY);
+                }
+            } else if spec.name == "vim" {
+                if value.as_bool() == Some(true) {
+                    settings.set(INTERACTION_MODE_KEY, Value::from("keyboard"));
+                } else {
+                    settings.remove(INTERACTION_MODE_KEY);
+                }
+            }
         }
         Scope::Theme { field } => {
             let mut all = settings.get(spec.key).and_then(Value::as_object).cloned().unwrap_or_default();
@@ -1361,6 +1410,11 @@ pub fn reset(settings: &mut Settings, spec: &Spec, theme: &str) {
         Scope::Global => {
             if settings.get(spec.key).is_some() {
                 settings.remove(spec.key);
+            }
+            if spec.name == "interactionmode" && settings.get(VIM_KEY).is_some() {
+                settings.remove(VIM_KEY);
+            } else if spec.name == "vim" && settings.get(INTERACTION_MODE_KEY).is_some() {
+                settings.remove(INTERACTION_MODE_KEY);
             }
         }
         Scope::Theme { field } => {

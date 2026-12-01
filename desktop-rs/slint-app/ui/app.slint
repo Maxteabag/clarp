@@ -174,10 +174,10 @@ export component AppWindow inherits Window {
     preferred-width: 1100px;
     preferred-height: 700px;
     background: Palette.window;
-    // The chrome keeps the terminal face and Interface size; the reading
-    // theme styles the transcript and the composer (as in the Qt app), each
-    // text with its own size.
-    default-font-family: "JetBrains Mono";
+    // Interface chrome uses Palette.chrome-family (proportional sans-serif in
+    // Standard mode, JetBrains Mono in Keyboard focus mode); the reading theme
+    // styles the transcript and the composer.
+    default-font-family: Palette.chrome-family;
     default-font-size: ChromeText.body;
     default-font-weight: Look.weight;
 
@@ -534,9 +534,11 @@ export component AppWindow inherits Window {
                 surface: root.surface;
                 attention: root.attention;
                 muted: root.muted;
+                keyboard-focus: Look.keyboard-focus;
                 server-initial: root.server-initial;
                 select-surface(surface) => { root.surface-chosen(surface); }
                 toggle-muted => { root.toggle-muted(); }
+                toggle-interaction-mode => { root.run-command("toggle-interaction-mode"); }
                 open-message-search => { root.run-command("search-messages"); }
                 open-connection => { root.run-command("connection"); }
                 live: root.connection == "live";
@@ -619,6 +621,9 @@ export component AppWindow inherits Window {
                     dismiss-save-warning => { root.dismiss-save-warning(); }
                     resize-split(id, ratio) => { root.resize-split(id, ratio); }
                     balance => { root.balance(); }
+                    new-agent => { root.run-command("new"); }
+                    open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
+                    talk(id) => { root.pane-activated(id); root.run-command("talk"); }
                 }
                 settings := Settings {
                     visible: root.surface == "settings";

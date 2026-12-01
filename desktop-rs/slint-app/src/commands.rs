@@ -98,9 +98,9 @@ fn facts(app: &App, window: &AppWindow) -> Facts {
     }
 }
 
-/// Whether vim mode is on (the setting, on unless turned off).
+/// Whether Keyboard focus (modal Vim) mode is active.
 pub fn vim_on(app: &App) -> bool {
-    app.engine.borrow().settings().boolean(crate::vim_view::SETTING, true)
+    clarp_core::prefs::keyboard_focus(app.engine.borrow().settings())
 }
 
 /// The user's own key bindings, from settings.
@@ -506,6 +506,16 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             let visible = !window.get_shortcuts_visible();
             window.set_shortcuts_visible(visible);
             app.engine.borrow_mut().settings_mut().set("appearance/shortcutsVisible", visible);
+        }
+        "toggle-interaction-mode" => {
+            let next = if vim_on(app) { "standard" } else { "keyboard" };
+            crate::look::set_pref(app, window, "interactionmode", next);
+        }
+        "mode-keyboard" => {
+            crate::look::set_pref(app, window, "interactionmode", "keyboard");
+        }
+        "mode-standard" => {
+            crate::look::set_pref(app, window, "interactionmode", "standard");
         }
         "switcher" => open_switcher(app, window),
         "link-hints" => {

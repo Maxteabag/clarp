@@ -128,6 +128,19 @@ fn monospace(family: &str) -> bool {
     family == "monospace" || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
 }
 
+/// Interface font family: proportional sans-serif in Standard mode, and
+/// JetBrains Mono in Keyboard focus mode or terminal-styled themes.
+pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
+    if keyboard_focus || theme_id == "hacker" {
+        return "JetBrains Mono".to_owned();
+    }
+    ["Inter", "Noto Sans", "Liberation Sans", "sans-serif"]
+        .into_iter()
+        .find(|f| *f == "sans-serif" || installed(f))
+        .unwrap_or("sans-serif")
+        .to_owned()
+}
+
 /// The theme's first installed family (its first choice until the font
 /// list is known).
 pub(crate) fn theme_font(theme: &clarp_core::json::Object) -> String {
@@ -195,6 +208,8 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let own = chosen.is_some_and(|c| !c.family.is_empty()) && font.missing.is_none();
     palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { "JetBrains Mono" }.into());
     palette.set_body_family(font.family.into());
+    let keyboard_focus = window.global::<crate::Look>().get_keyboard_focus();
+    palette.set_chrome_family(chrome_family(id, keyboard_focus).into());
     // A working row's shimmer, per tone.
     let shimmer = |tone: &str| crate::live_view::shimmer_colours(theme, tone).and_then(|(low, high)| Some((color(&low)?, color(&high)?)));
     match (shimmer("accent"), shimmer("mutedText")) {
@@ -297,7 +312,14 @@ pub(crate) fn one_line(text: &str) -> String {
 /// wait in its availability line.
 pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selected: &str, host_offset_ms: i64) -> ChatRow {
     let last = row.preview();
-    let preview = one_line(if !last.is_empty() { &last } else { &row.working_directory });
+    let fallback = if !row.status_text.is_empty() {
+        row.status_text.as_str()
+    } else if row.working_directory.starts_with("/var/tmp") || row.working_directory.starts_with("/tmp") {
+        ""
+    } else {
+        row.working_directory.as_str()
+    };
+    let preview = one_line(if !last.is_empty() { &last } else { fallback });
     let activity = row_activity(row, clarp_core::availability::Clock::now(host_offset_ms));
     let mut chat = ChatRow {
         session: row.session.clone().into(),

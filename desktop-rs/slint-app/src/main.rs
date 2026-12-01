@@ -852,12 +852,15 @@ fn main() {
         settings.get(clarp_core::reading_theme::FONT_OVERRIDES_KEY),
         &clarp_core::reading_theme::normalized_theme_id(&theme),
     );
+    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
+    window.global::<Look>().set_keyboard_focus(keyboard_focus);
     apply_theme(&window, &theme, chosen.as_ref());
     view::load_fonts(theme.clone(), chosen);
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));
     window.set_nav_rail_visible(settings.boolean("appearance/navRail", true));
     window.set_explorer_compact(settings.boolean("explorer/compact", false));
-    window.set_shortcuts_visible(settings.boolean("appearance/shortcutsVisible", true));
+    let shortcuts_visible = settings.get("appearance/shortcutsVisible").and_then(serde_json::Value::as_bool).unwrap_or(keyboard_focus);
+    window.set_shortcuts_visible(shortcuts_visible);
     // The reader's interface scale (1.15 as in the Qt app); checks draw at
     // 1.0 unless CLARP_HEADLESS_SIZE gives a scale.
     let ui_scale = if headless { scale } else { settings.get("appearance/uiScale").and_then(serde_json::Value::as_f64).unwrap_or(1.15) as f32 };

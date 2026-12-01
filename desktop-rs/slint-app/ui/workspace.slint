@@ -237,9 +237,12 @@ export struct WorkspaceTab {
 
 // PaneLeaf.qml + ConversationPane.qml.
 export component Pane inherits Rectangle {
+    property <string> clean-model: root.pane.model == "model not reported" ? "" : root.pane.model;
+    property <string> model-pill: root.join-info(root.clean-model, root.pane.effort);
+    property <string> clean-status: (!Look.keyboard-focus && (root.pane.status == "model not reported" || root.pane.status.starts-with("/var/tmp/") || root.pane.status.starts-with("/tmp/"))) ? "" : root.pane.status;
     // The header's quiet line: what is set, joined by dots, none trailing.
     property <string> header-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
-        root.pane.availability != "" ? root.pane.availability : root.join-info(root.pane.status, root.pane.busy
+        root.pane.availability != "" ? root.pane.availability : root.join-info(root.clean-status, root.pane.busy
             // i18n: chat header, quiet line under the agent's name, shown while the agent works on a turn (lower case, joined to other details by dots)
             ? @tr("working")
             : ""));
@@ -248,7 +251,10 @@ export component Pane inherits Rectangle {
     // cannot answer now shows (#918; Peter, 26 Nov 2026). A pair room and
     // an empty pane keep the frame's title.
     property <bool> agent-header: root.pane.session != "" && !root.pane.pair;
-    property <length> header-height: (root.agent-header ? 38px : 0px) + root.down-height;
+    property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
+    property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
+    property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
+    property <length> header-height: (root.agent-header ? (Look.keyboard-focus ? 38px : 48px) : 0px) + root.down-height;
     // The Host-down panel under the header (and its gap).
     property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
     pure function join-info(a: string, b: string) -> string {
@@ -259,6 +265,9 @@ export component Pane inherits Rectangle {
     min-width: 0px;
     in property <PaneView> pane;
     callback activate();
+    callback new-agent();
+    callback open-terminal();
+    callback talk();
     // Sends the draft; the id of the message's row in this chat, or "" (not
     // sent, or sent to another agent's chat).
     callback send(string, bool) -> string;
@@ -279,7 +288,7 @@ export component Pane inherits Rectangle {
     // The transcript and composer tell the window where the keyboard is and
     // whether the reader follows, for shortcuts and checks.
     callback reported(bool, bool, length, bool, bool, int);
-    background: root.pane.active ? Palette.control : Palette.raised;
+    background: Look.keyboard-focus ? (root.pane.active ? Palette.control : Palette.raised) : Palette.window;
     border-width: 0px;
     border-radius: 3px;
     clip: true;
@@ -562,10 +571,10 @@ export component Pane inherits Rectangle {
             // The pane's chat, found by link hints and the checks.
             accessible-role: list;
             accessible-id: "chat:" + root.pane.id;
-            x: Frame.side;
-            y: Frame.top + root.header-height;
-            width: parent.width - 2 * Frame.side;
-            height: parent.height - Frame.top - Frame.bottom - root.header-height;
+            x: root.pane-side;
+            y: root.pane-top + root.header-height;
+            width: parent.width - 2 * root.pane-side;
+            height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
             pane-id: root.pane.id;
             measure: root.pane.measure;
@@ -581,21 +590,112 @@ export component Pane inherits Rectangle {
             reached-top => { root.load-older(); }
             journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
           }
-          // The agent's header: avatar, name (its profile one click away)
-          // and the quiet line under it: its Host where there are several,
-          // a move, its status, working, or why it cannot answer now. The
-          // folder, model and effort are in its profile (the owner's
-          // rubric: no detail every reader has to read past).
+          // Friendly empty-chat / empty-pane welcome view.
+          if root.pane.messages.length == 0 && !root.pane.down-shown: Rectangle {
+            x: root.pane-side;
+            y: root.pane-top + root.header-height;
+            width: parent.width - 2 * root.pane-side;
+            height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            VerticalLayout {
+                width: Math.min(parent.width - 48px, 420px);
+                height: self.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                spacing: 12px;
+                alignment: center;
+                if root.pane.session != "": HorizontalLayout {
+                    alignment: center;
+                    AgentAvatar {
+                        size: 56px;
+                        portrait: root.pane.portrait;
+                        name: root.pane.name;
+                        initial: root.pane.initial;
+                        symbol: root.pane.symbol;
+                        initial-color: Palette.chrome-text;
+                    }
+                }
+                if root.pane.session == "": HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("icons/clarp.svg");
+                        width: 44px;
+                        height: 44px;
+                        colorize: Palette.accent;
+                    }
+                }
+                Text {
+                    text: root.pane.session != ""
+                        ? root.pane.name
+                        // i18n: empty chat pane welcome heading
+                        : @tr("No chat selected");
+                    color: Palette.chrome-text;
+                    font-size: 18 * Look.unit;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.pane.session != ""
+                        // i18n: empty chat welcome prompt; {} is the agent's name
+                        ? @tr("Start a conversation with {}", root.pane.name)
+                        // i18n: empty chat pane welcome subtitle
+                        : @tr("Pick a conversation from the sidebar or start a new one.");
+                    color: Palette.muted;
+                    font-size: 13 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.pane.session == "": HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: empty-new-row.preferred-width;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+                        accessible-role: button;
+                        accessible-id: "empty-pane-new-chat";
+                        // i18n: empty pane welcome button that starts a new chat
+                        accessible-label: @tr("New chat");
+                        accessible-action-default => { root.new-agent(); }
+                        empty-new-row := HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 18px;
+                            spacing: 8px;
+                            Image {
+                                source: @image-url("icons/plus.svg");
+                                width: 14px;
+                                height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Palette.accent-text;
+                            }
+                            Text {
+                                // i18n: empty pane welcome button label
+                                text: @tr("New chat");
+                                color: Palette.accent-text;
+                                font-size: 13 * Look.unit;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        empty-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+                    }
+                }
+            }
+          }
+          // The agent's header: avatar, name (its profile one click away),
+          // optional model/effort pill and right-aligned action buttons in
+          // Standard mode, and the quiet status line underneath.
           if root.agent-header: Rectangle {
-            x: Frame.side;
-            y: Frame.top;
-            width: parent.width - 2 * Frame.side;
+            x: root.pane-side;
+            y: root.pane-top;
+            width: parent.width - 2 * root.pane-side;
             height: root.header-height - root.down-height;
             background: root.background;
+            property <length> actions-width: Look.keyboard-focus ? 8px : 116px;
             header-avatar := AgentAvatar {
-              x: 8px;
+              x: Look.keyboard-focus ? 8px : 14px;
               y: (parent.height - self.height) / 2;
-              size: 28px;
+              size: Look.keyboard-focus ? 28px : 32px;
               portrait: root.pane.portrait;
               name: root.pane.name;
               initial: root.pane.initial;
@@ -605,12 +705,12 @@ export component Pane inherits Rectangle {
             header-name := Text {
               x: header-avatar.x + header-avatar.width + 10px;
               // Fixed, so the name never moves when the line comes or goes.
-              y: 3px;
-              height: 17px;
-              width: Math.min(self.preferred-width, parent.width - self.x - 8px);
+              y: Look.keyboard-focus ? 3px : (root.header-info != "" ? 6px : (parent.height - self.height) / 2);
+              height: Look.keyboard-focus ? 17px : 20px;
+              width: Math.min(self.preferred-width, Math.max(40px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
               text: root.pane.name;
               color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
-              font-size: 12 * Look.unit;
+              font-size: (Look.keyboard-focus ? 12 : 14) * Look.unit;
               font-weight: 700;
               vertical-alignment: center;
               overflow: elide;
@@ -621,11 +721,37 @@ export component Pane inherits Rectangle {
               accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
               name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
             }
+            model-pill-box := Rectangle {
+              visible: !Look.keyboard-focus && root.model-pill != "";
+              x: header-name.x + header-name.width + 8px;
+              y: header-name.y + (header-name.height - self.height) / 2;
+              width: self.visible ? Math.min(model-pill-text.preferred-width + 16px, Math.max(0px, parent.width - self.x - parent.actions-width)) : 0px;
+              height: 20px;
+              border-radius: 10px;
+              background: model-pill-touch.has-hover ? Palette.hover : Palette.control;
+              border-width: 1px;
+              border-color: Palette.rule;
+              accessible-role: button;
+              accessible-id: "header-model:" + root.pane.id;
+              accessible-label: root.model-pill;
+              accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
+              model-pill-text := Text {
+                x: 8px;
+                width: Math.max(0px, parent.width - 16px);
+                height: parent.height;
+                text: root.model-pill;
+                color: Palette.muted;
+                font-size: 11 * Look.unit;
+                vertical-alignment: center;
+                overflow: elide;
+              }
+              model-pill-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
+            }
             if root.header-info != "": Text {
               x: header-name.x;
-              y: 20px;
+              y: Look.keyboard-focus ? 20px : 26px;
               height: 15px;
-              width: parent.width - self.x - 8px;
+              width: Math.max(0px, parent.width - self.x - parent.actions-width);
               text: root.header-info;
               color: root.pane.availability != "" ? Palette.warning : Palette.muted;
               font-size: 11 * Look.unit;
@@ -635,26 +761,65 @@ export component Pane inherits Rectangle {
               accessible-id: "pane-subtitle:" + root.pane.id;
               accessible-label: root.header-info;
             }
+            if !Look.keyboard-focus: HorizontalLayout {
+              x: parent.width - self.preferred-width - 10px;
+              y: (parent.height - 32px) / 2;
+              height: 32px;
+              spacing: 4px;
+              TipButton {
+                icon: @image-url("icons/terminal.svg");
+                // i18n: chat header, tooltip and accessibility label for opening the agent terminal
+                label: @tr("Open terminal");
+                tip: @tr("Open terminal");
+                tint: Palette.muted;
+                accessible-id: "header-terminal:" + root.pane.id;
+                clicked => { root.open-terminal(); }
+              }
+              TipButton {
+                icon: @image-url("icons/agent.svg");
+                // i18n: chat header, tooltip and accessibility label for opening the agent profile
+                label: @tr("Agent profile");
+                tip: @tr("Agent profile");
+                tint: Palette.muted;
+                accessible-id: "header-profile:" + root.pane.id;
+                clicked => { ProfileBridge.open-for-pane(root.pane.id); }
+              }
+              TipButton {
+                icon: @image-url("icons/more.svg");
+                // i18n: chat header, tooltip and accessibility label for opening the chat menu
+                label: @tr("Chat menu");
+                tip: @tr("Chat menu");
+                tint: ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
+                accessible-id: "chat-menu:" + root.pane.id;
+                clicked => { ChatMenu.opened(root.pane.id); }
+              }
+            }
+            if !Look.keyboard-focus: Rectangle {
+              y: parent.height - 1px;
+              width: parent.width;
+              height: 1px;
+              background: Palette.rule;
+            }
           }
           // The find bar, at the top right of the chat (under its header).
           if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
-            x: parent.width - Frame.side - 8px - self.width;
-            y: Frame.top + root.header-height + 6px;
+            x: parent.width - root.pane-side - 8px - self.width;
+            y: root.pane-top + root.header-height + 6px;
           }
           // The chat's Host does not answer: the calm panel, its saved
           // messages below it.
           down-card := HostDownCard {
             visible: root.down-height > 0;
-            x: Frame.side + 6px;
-            y: Frame.top + root.header-height - root.down-height + 4px;
-            width: parent.width - 2 * Frame.side - 12px;
+            x: root.pane-side + 6px;
+            y: root.pane-top + root.header-height - root.down-height + 4px;
+            width: parent.width - 2 * root.pane-side - 12px;
             panel: root.pane.down;
           }
           // In the composer letters type: Ctrl+H is the way back to the chat.
           // The frame's title carries the keyboard region; an agent's name
           // and line are in its header above, a pair room's or an empty
           // pane's name on the right of the border.
-          PaneFrame {
+          if Look.keyboard-focus: PaneFrame {
             info-name: root.pane.session == ""
                 // i18n: chat pane, title on the frame of an empty pane that shows no chat yet
                 ? @tr("No agent selected")
@@ -667,8 +832,8 @@ export component Pane inherits Rectangle {
             label: @tr("Chat");
             right-room: root.pane.session != "" && !root.pane.pair ? 22px : 0px;
             active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
-          // The chat's "⋯" menu (#653), at the right end of the frame.
-          if root.pane.session != "" && !root.pane.pair: Rectangle {
+          // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
+          if Look.keyboard-focus && root.pane.session != "" && !root.pane.pair: Rectangle {
             x: parent.width - 10px - self.width;
             y: 0;
             width: 20px;
@@ -938,18 +1103,20 @@ export component Pane inherits Rectangle {
           min-width: 0px;
           accessible-role: groupbox;
           accessible-id: "composer-box:" + root.pane.id;
-          // Folded to its "[i] Insert" line until it has the keyboard (or
-          // holds a draft, which stays in view).
-          property <bool> folded: !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
-          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : composer.preferred-height + Frame.top + Frame.bottom;
+          // In Keyboard focus mode, fold to "[i] Insert" until focused or
+          // holding a draft; in Standard mode, keep the rounded composer card
+          // visible and ready to click or type into.
+          property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
+          property <length> card-width: Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px);
+          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 16px);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: true;
           composer := Composer {
-            x: Frame.side;
-            y: Frame.top;
-            width: parent.width - 2 * Frame.side;
-            height: parent.height - Frame.top - Frame.bottom;
+            x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
+            y: Look.keyboard-focus ? Frame.top : 4px;
+            width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
+            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 14px);
             init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
             attachments: root.pane.attachments;
             queued: root.pane.queued;
@@ -969,6 +1136,8 @@ export component Pane inherits Rectangle {
             paste-image => { return root.paste-image(); }
             active: root.pane.session != "";
             agent-name: root.pane.name;
+            meter: root.pane.meter;
+            meter-warn: root.pane.meter-warn;
             pane-id: root.pane.id;
             mentions: root.pane.mentions;
             mention-current: root.pane.mention-current;
@@ -977,12 +1146,13 @@ export component Pane inherits Rectangle {
             stop => { root.stop(); }
             edited(text) => { root.draft-edited(text); }
             attach => { root.attach(); }
+            talk => { root.talk(); }
             remove-attachment(id) => { root.remove-attachment(id); }
             escape => { transcript.focus(); }
             jump-to-latest => { transcript.scroll-to-latest(); }
             queue-requested => { AgentDialogs.queue-open(root.pane.session); }
           }
-          PaneFrame {
+          if Look.keyboard-focus: PaneFrame {
             key: "i";
             // i18n: chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
             label: @tr("Insert");
@@ -1105,13 +1275,20 @@ export component Workspace inherits Rectangle {
     callback dismiss-save-warning();
     callback resize-split(string, float);
     callback balance();
+    callback new-agent();
+    callback open-terminal(string);
+    callback talk(string);
     property <length> gap: Look.pane-gap;
-    property <length> bar-height: root.bar-visible ? 36px : 0px;
+    // In Standard mode, hide the top workspace tab strip while there is only
+    // a single workspace; show it automatically once a second workspace exists,
+    // or always in Keyboard focus mode.
+    property <bool> tabs-shown: root.bar-visible && (Look.keyboard-focus || root.workspaces.length > 1);
+    property <length> bar-height: root.tabs-shown ? 36px : 0px;
     property <length> top: root.bar-height + (root.save-warning != "" ? 40px : 0px);
     property <length> area-height: root.height - root.top;
     background: Palette.window;
 
-    if root.bar-visible: HorizontalLayout {
+    if root.tabs-shown: HorizontalLayout {
         y: 0;
         height: 36px;
         padding: 4px;
@@ -1185,6 +1362,9 @@ export component Workspace inherits Rectangle {
         height: Math.max(1px, Math.round(pane.height * root.area-height / 1px) * 1px - root.gap);
         pane: pane;
         activate => { root.activate(pane.id); }
+        new-agent => { root.new-agent(); }
+        open-terminal => { root.open-terminal(pane.id); }
+        talk => { root.talk(pane.id); }
         send(text, queue) => { return root.send(pane.id, text, queue); }
         stop => { root.stop(pane.id); }
         draft-edited(text) => { root.draft-edited(pane.id, text); }

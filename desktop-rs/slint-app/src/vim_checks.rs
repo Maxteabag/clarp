@@ -88,7 +88,10 @@ pub fn vim_check(out: String) {
             if !open || !report().composer_focused {
                 return false;
             }
-            check(crate::commands::vim_on(app), "vim mode is on by default");
+            check(!crate::commands::vim_on(app), "standard mode is active by default");
+            crate::commands::run(app, window, "mode-keyboard");
+            crate::commands::show_hints(app, window);
+            check(crate::commands::vim_on(app), "switching to Keyboard focus mode enables vim mode");
             check(window.get_vim_mode() == "INSERT", &format!("the composer is Insert: {:?}", window.get_vim_mode()));
             let rich = serde_json::json!({"session": "mike", "count": 40});
             check(control("/__control/rich", &rich).is_ok(), "Mike has a long chat");

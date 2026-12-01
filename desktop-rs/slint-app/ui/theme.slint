@@ -30,6 +30,9 @@ export global Palette {
     in property <color> shimmer-muted-high: #c0bdd0;
     in property <length> body-size: 15px;
     in property <string> body-family: "JetBrains Mono";
+    // Interface labels, sidebar, headers and controls: proportional sans-serif
+    // in Standard mode, JetBrains Mono in Keyboard focus mode or terminal themes.
+    in property <string> chrome-family: "Inter";
     // Code blocks and tool output: the reader's own font when it is
     // monospace, else JetBrains Mono.
     in property <string> code-family: "JetBrains Mono";
@@ -195,6 +198,9 @@ export global Look {
     in property <bool> follow: true;
     // Up/Down's step in the chat.
     in property <length> line-step: 40px;
+    // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
+    // inline key hints, monospace chrome), false for Standard desktop mode.
+    in property <bool> keyboard-focus: false;
     // Changes whenever something that changes a row's height does, so the
     // chat measures its rows again.
     in property <int> generation;
@@ -295,17 +301,18 @@ export component PaneFrame inherits Rectangle {
     callback info-clicked();
     property <color> tone: root.active ? Palette.focus : Palette.border;
     // Thicker when focused, so which pane has the keyboard shows by width
-    // as well as colour.
+    // as well as colour. In Standard mode, keep a calm 1px border without
+    // keyboard-hint title tabs.
     Rectangle {
         x: 0;
-        y: 7px;
+        y: Look.keyboard-focus ? 7px : 0px;
         width: root.width;
-        height: root.height - 7px;
-        border-width: root.active ? Look.focus-border-width : Look.border-width;
-        border-color: root.tone;
+        height: Look.keyboard-focus ? root.height - 7px : root.height;
+        border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? 1px : 1px);
+        border-color: Look.keyboard-focus ? root.tone : Palette.rule;
         border-radius: Look.radius;
     }
-    Rectangle {
+    if Look.keyboard-focus: Rectangle {
         x: 10px;
         y: 0;
         width: title.preferred-width + 8px;
