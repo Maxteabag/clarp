@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wraps a macOS clarp-slint binary in Clarp.app (Info.plist, the icon from
-# src-tauri/icons/icon.icns), signs it ad hoc and zips it for download:
+# desktop-rs/macos/icon.icns), signs it ad hoc and zips it for download:
 #   desktop-rs/tools/macos-bundle.sh BINARY VERSION ZIP
 # Runs on macOS only (plutil, codesign, ditto); CI calls it.
 set -euo pipefail
@@ -13,8 +13,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/clarp-slint"
 chmod 755 "$app/Contents/MacOS/clarp-slint"
 
-# The Tauri shell's macOS icon, the same Clarp mark.
-cp "$root/src-tauri/icons/icon.icns" "$app/Contents/Resources/Clarp.icns"
+# The macOS app icon.
+cp "$root/desktop-rs/macos/icon.icns" "$app/Contents/Resources/Clarp.icns"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
