@@ -17,6 +17,8 @@ import { Updates, AttentionView, JobView, ArtifactView } from "updates.slint";
 import { ReportView } from "report.slint";
 import { ImageView } from "image_view.slint";
 import { BlockView } from "block_view.slint";
+import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem } from "artifact_panel.slint";
+export { ArtifactPanelBridge, PanelArtifactItem }
 import { BlockBridge } from "transcript.slint";
 export { BlockBridge }
 import { Teams, TeamView, TeamMessageView, TeamMemberView, TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
@@ -346,7 +348,7 @@ export component AppWindow inherits Window {
     // What the report is, when it is not a document's body (PLAN...).
     in property <string> report-kind;
     in property <[MessageBlock]> report-blocks;
-    out property <length> report-offset: report-view.offset;
+    out property <length> report-offset: ArtifactPanelBridge.open ? artifact-panel.report-offset : report-view.offset;
     // The enlarged image: its block's pictures, which one, of how many.
     in property <[MessageImage]> image-view-images;
     in property <int> image-view-index;
@@ -358,13 +360,25 @@ export component AppWindow inherits Window {
     in property <MessageBlock> block-view;
     in property <TableRow> block-view-head;
     in property <[TableRow]> block-view-body;
-    public function focus-block-view() { block-viewer.focus-keys(); }
+    public function focus-block-view() {
+        if (ArtifactPanelBridge.open) {
+            artifact-panel.focus-body();
+        } else {
+            block-viewer.focus-keys();
+        }
+    }
     // The report's links (1-9 open them) and its keyboard.
     in property <int> report-links;
     callback report-link(int);
     in property <bool> report-browser;
     callback report-open-browser();
-    public function focus-report() { report-view.focus-body(); }
+    public function focus-report() {
+        if (ArtifactPanelBridge.open) {
+            artifact-panel.focus-body();
+        } else {
+            report-view.focus-body();
+        }
+    }
     in property <[TeamView]> team-list;
     in property <[TeamMessageView]> team-messages;
     in property <[TeamMemberView]> team-members;
@@ -533,9 +547,12 @@ export component AppWindow inherits Window {
             if root.nav-rail-visible: NavRail {
                 surface: root.surface;
                 attention: root.attention;
+                artifacts-open: ArtifactPanelBridge.open;
+                artifacts-count: ArtifactPanelBridge.total-count;
                 muted: root.muted;
                 server-initial: root.server-initial;
                 select-surface(surface) => { root.surface-chosen(surface); }
+                toggle-artifacts => { ArtifactPanelBridge.toggle-panel(); }
                 toggle-muted => { root.toggle-muted(); }
                 open-message-search => { root.run-command("search-messages"); }
                 open-connection => { root.run-command("connection"); }
@@ -736,6 +753,13 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            // Docked right-hand slide-in Artifacts side panel (next to Workspace,
+            // leaving the chat live and interactive while reading artifacts).
+            artifact-panel := ArtifactSidePanel {
+                docked: true;
+                visible: !ArtifactPanelBridge.fullscreen;
+                workspace-width: Math.max(400px, root.width - (root.nav-rail-visible ? 56px : 0px) - sidebar.width);
+            }
         }
         footer := ShortcutBar {
             visible: root.shortcuts-visible;
@@ -875,7 +899,7 @@ export component AppWindow inherits Window {
         }
         // ---- updates and teams
         report-view := ReportView {
-            visible: root.overlay == "report";
+            visible: root.overlay == "report" && !ArtifactPanelBridge.open;
             width: parent.width;
             height: parent.height;
             title: root.report-title;
@@ -900,7 +924,7 @@ export component AppWindow inherits Window {
             done => { root.overlay-closed(); }
         }
         block-viewer := BlockView {
-            visible: root.overlay == "block";
+            visible: root.overlay == "block" && !ArtifactPanelBridge.open;
             width: parent.width;
             height: parent.height;
             block: root.block-view;
@@ -908,6 +932,12 @@ export component AppWindow inherits Window {
             body: root.block-view-body;
             link-clicked(url) => { root.link-clicked(url); }
             done => { root.overlay-closed(); }
+        }
+        if ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen: ArtifactSidePanel {
+            docked: false;
+            workspace-width: parent.width;
+            width: parent.width;
+            height: parent.height;
         }
         team-create := TeamCreateDialog {
             visible: root.overlay == "team-create";

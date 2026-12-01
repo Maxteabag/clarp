@@ -8,6 +8,7 @@ import { AgentAvatar } from "avatar.slint";
 import { KeyHint } from "artifacts.slint";
 import { FindBridge, FindBar } from "find_bar.slint";
 import { HostDownCard, HostDownPanel, HostDownBridge } from "host_down.slint";
+import { ArtifactPanelBridge } from "artifact_panel.slint";
 
 // Typing in one pane shows in the others on the same chat: the text goes
 // here (bumping `set`) for each pane on `session` but `except`, so a key
@@ -217,6 +218,8 @@ export struct PaneView {
     // What the amount counts: px (""), "pages" of the view, or the "row"
     // to bring to the top (vim mode's jumps).
     scroll-kind: string,
+    // Number of artifacts in this chat (shown as a badge on the header's Artifacts button).
+    artifact-count: int,
 }
 
 export struct SplitView {
@@ -607,7 +610,7 @@ export component Pane inherits Rectangle {
               // Fixed, so the name never moves when the line comes or goes.
               y: 3px;
               height: 17px;
-              width: Math.min(self.preferred-width, parent.width - self.x - 8px);
+              width: Math.min(self.preferred-width, Math.max(0px, header-artifacts.x - self.x - 8px));
               text: root.pane.name;
               color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
               font-size: 12 * Look.unit;
@@ -625,7 +628,7 @@ export component Pane inherits Rectangle {
               x: header-name.x;
               y: 20px;
               height: 15px;
-              width: parent.width - self.x - 8px;
+              width: Math.max(0px, header-artifacts.x - self.x - 8px);
               text: root.header-info;
               color: root.pane.availability != "" ? Palette.warning : Palette.muted;
               font-size: 11 * Look.unit;
@@ -634,6 +637,60 @@ export component Pane inherits Rectangle {
               accessible-role: text;
               accessible-id: "pane-subtitle:" + root.pane.id;
               accessible-label: root.header-info;
+            }
+            header-artifacts := Rectangle {
+              x: parent.width - self.width - 8px;
+              y: (parent.height - self.height) / 2;
+              width: header-art-row.preferred-width;
+              height: 24px;
+              border-radius: 5px;
+              border-width: 1px;
+              border-color: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.border : transparent;
+              background: ArtifactPanelBridge.open && root.pane.active ? Palette.accent.with-alpha(0.14) : art-touch.has-hover ? Palette.hover : transparent;
+              accessible-role: button;
+              accessible-id: "pane-artifacts:" + root.pane.id;
+              // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel
+              accessible-label: @tr("Artifacts");
+              accessible-action-default => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
+              header-art-row := HorizontalLayout {
+                padding-left: 7px;
+                padding-right: 7px;
+                spacing: 5px;
+                Image {
+                  y: (parent.height - self.height) / 2;
+                  source: @image-url("icons/artifacts.svg");
+                  width: 13px;
+                  height: 13px;
+                  colorize: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.chrome-text : Palette.muted;
+                }
+                Text {
+                  // i18n: chat header, label of the Artifacts side-panel button
+                  text: @tr("Artifacts");
+                  color: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.chrome-text : Palette.muted;
+                  font-size: 11 * Look.unit;
+                  font-weight: 600;
+                  vertical-alignment: center;
+                }
+                if root.pane.artifact-count > 0: Rectangle {
+                  y: (parent.height - self.height) / 2;
+                  height: 15px;
+                  width: Math.max(15px, art-badge.preferred-width + 8px);
+                  border-radius: 7.5px;
+                  background: Palette.accent;
+                  art-badge := Text {
+                    text: root.pane.artifact-count;
+                    color: Palette.accent-text;
+                    font-size: 9.5 * Look.unit;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                  }
+                }
+              }
+              art-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ArtifactPanelBridge.open-chat-artifacts(root.pane.session); }
+              }
             }
           }
           // The find bar, at the top right of the chat (under its header).
