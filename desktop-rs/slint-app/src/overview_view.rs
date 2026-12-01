@@ -73,7 +73,6 @@ fn fill(app: &App, window: &AppWindow) {
                 busy: row.busy,
                 muted: row.muted,
                 heartbeat: row.heartbeat_enabled,
-                dreaming: row.dreaming_enabled,
                 selected: row.session == selected,
                 schedules: ModelRc::new(VecModel::from(schedules)),
             }
@@ -168,14 +167,6 @@ pub fn wire(window: &AppWindow) {
             done_with_menu(window);
             if let Some(row) = row(app, &session) {
                 app.engine.borrow_mut().set_agent_heartbeat(&session, !row.heartbeat_enabled);
-            }
-        });
-    });
-    bridge.on_dreaming(|session| {
-        with_app(|app, window| {
-            done_with_menu(window);
-            if let Some(row) = row(app, &session) {
-                app.engine.borrow_mut().set_agent_dreaming(&session, !row.dreaming_enabled);
             }
         });
     });

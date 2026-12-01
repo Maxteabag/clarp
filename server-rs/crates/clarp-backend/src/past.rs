@@ -765,7 +765,7 @@ fn directory_of(uri: &str) -> Option<String> {
     Some(unquoted(rest.find('/').map_or("", |at| &rest[at..])))
 }
 
-/// A directory the Host made for work of its own: one question to a tool, a dream
+/// A directory the Host made for work of its own: one question to a tool
 /// (`_clarp_scratch`).
 fn scratch(workspace: &str) -> bool {
     let temp = std::env::temp_dir();

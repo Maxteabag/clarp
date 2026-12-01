@@ -8,7 +8,7 @@ This is the contract between the Clarp server and any client: the PWA in
    implements this layer and nothing here is optional.
 2. **Extension surfaces.** Everything else the server exposes: pairing, push
    notifications, provider sign-in, artifacts, teams, transcription models,
-   heartbeat and dreaming settings, and so on. A client implements the ones
+   heartbeat settings, and so on. A client implements the ones
    its product needs. The native app implements most of them; the PWA
    implements none.
 
@@ -178,7 +178,7 @@ row to read).
       "backend": "claude", "cwd": "/home/me/proj", "model": "", "effort": "",
       "voice_id": "…", "avatar_symbol": "", "avatar_url": "/avatars/<agent_id>?v=<hash>",
       "model_avatar_url": "/static/avatars/models/rachel.opus.png?v=<hash>",
-      "mcp_servers": [], "heartbeat_enabled": false, "dreaming_enabled": false,
+      "mcp_servers": [], "heartbeat_enabled": false,
       "muted": false, "archived_at": null,
 
       "backend_session_id": "…", "conversation_id": "…",
@@ -522,7 +522,7 @@ GET /log?…&include_automated=0&include_tool_details=0
 | *(none of the below)* | **Tail snapshot**: the newest `limit` messages in display order. |
 | `after_revision=N` | **Delta**: every message whose `revision > N`, ascending by revision. Includes messages that changed, not only new ones. |
 | `before=<message_id>` | **Older history**: the `limit` messages older than that message. An older page may hold again a row the newer page had: merge by `id` (rules below). |
-| `include_automated=0` | Hide heartbeat, leader, dreaming, and watcher traffic. |
+| `include_automated=0` | Hide heartbeat, leader, and watcher traffic. |
 | `include_tool_details=0` | Collapse tool cards to one summary card per message; fetch `/message-tool-details?session=&message_id=` on demand. |
 | `coordination=auto\|hide\|show` | Feature `hidden_coordination`: leave coordination between agents out (`hide`), keep it (`show`), or follow the chat's setting (`auto`). Absent: every row, as before. |
 | `view=conversation\|session` | Feature `chat_view`: `conversation` returns only the rows of the conversation view (before the page limit) and echoes `view`; `session`, or absent, returns every row as before. |
@@ -544,7 +544,7 @@ Response:
       "tool_name": null,
       "tools": [ … ],
       "display_cells": [ … ],
-      "origin": "user | agent | heartbeat | leader_tick | dreaming | watcher | schedule",
+      "origin": "user | agent | heartbeat | leader_tick | watcher | schedule",
       "sender_agent_id": null, "sender_name": null, "sender_session": null,
       "reply_to_agent_id": null, "reply_to_name": null, "reply_to_session": null,
       "automation_kind": null,
@@ -1722,7 +1722,7 @@ Rules:
   heartbeat's, and where the cut turn was another agent's that the chat hides
   (audience `agents`), the note's turn is the agents' too. It runs after what already waits, and a
   Stop holds it like other background work. A heartbeat, a leader's tick,
-  dreaming or a watcher come again by themselves and get no such message.
+  or a watcher come again by themselves and get no such message.
   A turn that carries the user's own words (the user's turn, a front desk's
   relay) is not cut: there the rules below hold. Where the owner lets the
   agent answer through a conversation fork (feature `conversation_fork`), the
@@ -2369,7 +2369,7 @@ apply the broadcast, not re-post `/select`, or two clients loop.
   for one agent, so a watcher can poll without the snapshot. The Rust Host
   includes `backend` with feature `helper_state_backend` (contract 152).
 - `DELETE /agents/<session>` — release the agent (soft delete).
-- `POST /agent-mute`, `/agent-archive`, `/agent-heartbeat`, `/agent-dreaming`,
+- `POST /agent-mute`, `/agent-archive`, `/agent-heartbeat`,
   `/agent-voice` — per-agent toggles: `{"session", "<flag>": bool}`.
 - On Rust Hosts with `agent_api_status`, a mute or archive change emits
   `agent-roster` with `kind: "mute-changed"` or `"archive-changed"` and the session.
@@ -2721,7 +2721,7 @@ retired Python Host each surface came from, kept as a record.
 | Artifacts and decisions | `/artifacts`, `/artifacts/<id>`, `/decisions`, `/decisions/<id>/resolve`, `/task-plan` | `artifacts.py`, `task_plans.py` |
 | Portraits and personas | `/agent-portraits`, `/agent-portrait-generation`, `/personas`, `/personas/update`, `/personalities/settings`, `/avatar-settings` | `agent_portraits.py`, `portrait_generation.py`, `personas.py`, `model_avatars.py` |
 | Teams | `/teams`, `/teams/<id>`, `/teams/<id>/members`, `/teams/<id>/messages`, `/team-nudging` | `team_store.py`, `team_leader.py` |
-| Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/dreaming/settings`, `/dreaming/runs`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `dreaming.py`, `herald.py`, `orchestrator.py` |
+| Autonomy | `/heartbeat/settings`, `/agent-heartbeat/status`, `/automation-settings`, `/herald/settings`, `/orchestrator/settings`, `/orchestrator/route-delegation` | `heartbeat.py`, `herald.py`, `orchestrator.py` |
 | Transcription | `/transcription-capabilities`, `/transcription-guidance`, `/transcription-models/install`, `/transcription-models/remove` | `transcription_models.py`, `vocab.py` |
 | Voice providers | `/tts/providers`, `/voice-catalog`, `/voice-preview`, `/cartesia-voices`, `/cartesia-voice-preview` | `voice_catalog.py` |
 | Background jobs and updates | `/background-jobs`, `GET /background-jobs/<job_id>` (see below), `DELETE /background-jobs/<job_id>` (cancel), `/server-update`, `/status`, `/compact`, `/managed-skills`, `/diagnostics/settings` | `background_jobs.py`, `server_update.py`, `managed_skills.py` |
@@ -3527,7 +3527,7 @@ contract 0 and therefore older than any app minimum.
 
 Inside that window, features are negotiated per surface rather than by
 version. `/server-info` also carries `capabilities.features`, the product
-surfaces this Host implements (`teams`, `oracle`, `dreaming`, …,
+surfaces this Host implements (`teams`, `oracle`, `heartbeat`, …,
 `FEATURES` in `server-rs/crates/clarp-host/src/edge.rs`), so a client hides an entry point the Host
 lacks instead of showing a dead toggle; a Host that sends no block hides
 nothing. The same idea drives the per-surface catalogues: backends

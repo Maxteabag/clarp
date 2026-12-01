@@ -29,7 +29,6 @@ export struct OverviewCard {
     busy: bool,
     muted: bool,
     heartbeat: bool,
-    dreaming: bool,
     selected: bool,
     schedules: [OverviewSchedule],
 }
@@ -65,7 +64,6 @@ export global OverviewBridge {
     callback relaunch(string);
     callback voice(string);
     callback heartbeat(string);
-    callback dreaming(string);
     callback push-alerts(string);
     callback archive(string);
     callback release(string);
@@ -217,12 +215,6 @@ component Card inherits Rectangle {
                         ? @tr("Disable heartbeat")
                         // i18n: All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
                         : @tr("Enable heartbeat"); clicked => { OverviewBridge.heartbeat(root.card.session); } }
-                MenuItem {
-                    text: root.card.dreaming
-                        // i18n: All agents overview, agent card menu item (verb phrase): turn off dreaming (the agent reflects on its work while idle)
-                        ? @tr("Disable dreaming")
-                        // i18n: All agents overview, agent card menu item (verb phrase): turn on dreaming (the agent reflects on its work while idle)
-                        : @tr("Enable dreaming"); clicked => { OverviewBridge.dreaming(root.card.session); } }
                 MenuItem {
                     text: root.card.muted
                         // i18n: All agents overview, agent card menu item (verb phrase): turn the agent's phone push notifications back on

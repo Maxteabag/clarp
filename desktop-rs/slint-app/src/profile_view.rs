@@ -217,9 +217,7 @@ pub fn stops(shown: &Shown) -> Vec<Stop> {
     for id in ["model", "effort"] {
         add(id.into(), "model");
     }
-    for id in ["heartbeat", "dreaming"] {
-        add(id.into(), "autonomy");
-    }
+    add("heartbeat".into(), "autonomy");
     if !shown.notify_shown {
         add("push-alerts".into(), "autonomy");
     } else {
@@ -457,7 +455,6 @@ fn enter(window: &AppWindow, id: &str) {
         "backend" if info.backend_enabled => bridge.invoke_open_transit(),
         "history-more" if !info.prompts_loading => bridge.invoke_load_older(),
         "heartbeat" => bridge.invoke_set_heartbeat(!info.heartbeat),
-        "dreaming" => bridge.invoke_set_dreaming(!info.dreaming),
         "push-alerts" => bridge.invoke_set_push_alerts(!info.push_alerts),
         "compact" if !info.compacting => bridge.set_confirm("compact".into()),
         "queue" => bridge.invoke_queue(),
@@ -565,7 +562,6 @@ pub fn hints(app: &App, window: &AppWindow) -> Vec<crate::Hint> {
             // i18n: agent profile, shortcut bar label: loads older prompts (imperative)
             "history-more" if !info.prompts_loading => Some(tr!("Load older")),
             "heartbeat" => Some(on(info.heartbeat)),
-            "dreaming" => Some(on(info.dreaming)),
             "push-alerts" => Some(on(info.push_alerts)),
             "notify-customize" => Some(clarp_core::notify_events::text("notify.settings.customize")),
             // i18n: agent profile, shortcut bar label: shortens the agent's context (imperative verb)
@@ -926,7 +922,6 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
         model_index: model_index as i32,
         effort_index: effort_index as i32,
         heartbeat: flag("heartbeat_enabled"),
-        dreaming: flag("dreaming_enabled"),
         push_alerts: !flag("muted"),
         notify_shown: preset.is_some(),
         notify_preset: preset.map_or(0, |p| p.index() as i32),
@@ -1255,7 +1250,6 @@ pub fn wire(window: &AppWindow) {
         });
     });
     bridge.on_set_heartbeat(|on| with_session(|app, _, session| app.engine.borrow_mut().set_agent_heartbeat(session, on)));
-    bridge.on_set_dreaming(|on| with_session(|app, _, session| app.engine.borrow_mut().set_agent_dreaming(session, on)));
     bridge.on_set_push_alerts(|on| with_session(|app, _, session| app.engine.borrow_mut().set_agent_push_muted(session, !on)));
     bridge.on_set_notify_preset(|index| {
         with_session(|app, window, session| {
