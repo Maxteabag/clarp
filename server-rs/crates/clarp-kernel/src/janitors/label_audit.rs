@@ -114,7 +114,7 @@ pub fn report(
     )
 }
 
-/// A single Jev choice request shares the evidence across all questions.
+/// A single decision-model choice request shares the evidence across all questions.
 pub fn batch(entries: &[Evidence]) -> Option<Value> {
     use std::sync::LazyLock;
     #[allow(clippy::expect_used)]
