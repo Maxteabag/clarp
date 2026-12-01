@@ -128,8 +128,63 @@ async fn publish(
     let member = app
         .member(&session)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown session"))?;
-    let reading = media::read(&blob, &name, &header_text(headers, "content-type"))
-        .map_err(|refused| bad(refused.words()))?;
+    let row = store_asset(
+        &app,
+        &member,
+        blob,
+        &name,
+        &header_text(headers, "content-type"),
+        &caption,
+        &created_by,
+        &moved_id,
+        &moved_at,
+        named_only,
+    )
+    .await?;
+    Ok(Json(answered(
+        row.row(media_manage::used_as(&app.fleet.directory(), &row)),
+    )))
+}
+
+/// Stores raw media bytes for `member` through the Host's gallery store and agent media journal.
+pub(crate) async fn store_bytes(
+    app: &App,
+    member: &Member,
+    blob: Bytes,
+    name: &str,
+    content_type: &str,
+    caption: &str,
+    created_by: &str,
+) -> Result<Image, Denied> {
+    store_asset(
+        app,
+        member,
+        blob,
+        name,
+        content_type,
+        caption,
+        created_by,
+        "",
+        "",
+        false,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn store_asset(
+    app: &App,
+    member: &Member,
+    blob: Bytes,
+    name: &str,
+    content_type: &str,
+    caption: &str,
+    created_by: &str,
+    moved_id: &str,
+    moved_at: &str,
+    named_only: bool,
+) -> Result<Image, Denied> {
+    let reading = media::read(&blob, name, content_type).map_err(|refused| bad(refused.words()))?;
 
     let (sha256, blob) = tokio::task::spawn_blocking(move || {
         let digest = Sha256::digest(&blob)
@@ -148,7 +203,7 @@ async fn publish(
     // Imported files still use the agent's historical idempotency rule.
     let existing = member.agent.view();
     let known = (!moved_id.is_empty())
-        .then(|| existing.books.media.get(&moved_id))
+        .then(|| existing.books.media.get(moved_id))
         .flatten()
         .filter(|asset| named_only || !asset.named_only)
         .cloned();
@@ -156,9 +211,9 @@ async fn publish(
         asset_id: if moved_id.is_empty() {
             format!("asset_{}", ids::secret(18).replace('-', "_"))
         } else {
-            moved_id
+            moved_id.to_owned()
         },
-        session,
+        session: member.record.session.clone(),
         source_name: reading.name,
         sha256,
         extension: reading.extension,
@@ -166,8 +221,8 @@ async fn publish(
         bytes: blob.len() as u64,
         width: reading.width,
         height: reading.height,
-        caption: media::kept_caption(&caption),
-        created_by: media::kept_publisher(&created_by),
+        caption: media::kept_caption(caption),
+        created_by: media::kept_publisher(created_by),
         created_at: moved_at
             .parse::<i64>()
             .ok()
@@ -186,16 +241,13 @@ async fn publish(
     }
     let asset = known.unwrap_or(asset);
     let image = Image::new(asset.clone(), member.record.agent_id.clone());
-    let kept = media_manage::publish(&app, image, blob)
+    let kept = media_manage::publish(app, image, blob)
         .await
         .map_err(|why| media_manage::error(&asset.asset_id, why))?;
-    media_manage::journal(&app, &member, asset.clone())
+    media_manage::journal(app, member, asset.clone())
         .await
         .map_err(ApiError::from)?;
-    let row = Image { asset, ..kept };
-    Ok(Json(answered(
-        row.row(media_manage::used_as(&app.fleet.directory(), &row)),
-    )))
+    Ok(Image { asset, ..kept })
 }
 
 /// What publishing is answered with: the row twice, as the Python Host answers, under
