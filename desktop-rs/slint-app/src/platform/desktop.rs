@@ -107,7 +107,7 @@ pub fn is_focused() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-const ICON: &[u8] = include_bytes!("../../../../static/icon.png");
+const ICON: &[u8] = include_bytes!("../../../assets/icon.png");
 
 fn later(act: impl FnOnce() + Send + 'static) {
     if let Err(error) = slint::invoke_from_event_loop(act) {

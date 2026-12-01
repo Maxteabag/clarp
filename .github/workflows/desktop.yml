@@ -12,8 +12,6 @@ on:
     branches: [main]
     paths:
       - "desktop-rs/**"
-      - "static/icon.png"
-      - "src-tauri/icons/icon.icns"
       - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
@@ -41,7 +39,7 @@ jobs:
         id: source
         # The last commit that changed what the build reads, so a server-only
         # push on top keeps the same name (and clarpd the same binary).
-        run: echo "sha=$(git log -1 --format=%H -- desktop-rs static/icon.png)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git log -1 --format=%H -- desktop-rs)" >> "$GITHUB_OUTPUT"
       - name: Build dependencies
         run: |
           sudo apt-get update
@@ -91,7 +89,7 @@ jobs:
           fetch-depth: 0
       - name: The commit the app is named by
         id: source
-        run: echo "sha=$(git log -1 --format=%H -- desktop-rs static/icon.png src-tauri/icons/icon.icns)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git log -1 --format=%H -- desktop-rs)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
