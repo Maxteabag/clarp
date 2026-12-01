@@ -11,8 +11,7 @@ allowed-tools:
 
 Moves the *work*, not the session. The target gets a rebuilt environment, a
 briefing, and a **dossier of the agent's own prior conversation**; a fresh agent
-continues from there. Proven end-to-end on 2026-09-03 moving Arnold, Mike and OPUS
-from `elitebook` to `xps15`, and OPUS back again the same evening.
+continues from there.
 
 The single biggest mistake is under-transferring context. A summary briefing gets
 the environment right and the *work* wrong: the agent knows which repo it is in
@@ -23,9 +22,7 @@ for step 5.
 ## Between two Rust Hosts: the Host's own import
 
 When both machines run the Rust Host, move the agent itself. Its chat, model and
-memory go with it, and nothing is briefed. Verified on 24 Nov 2026 by moving an
-OpenCode-based agent (backend `deepseek`) from laptopstudio to the EliteBook: its
-first turn there named the last book it had sent, from memory.
+memory go with it, and nothing is briefed.
 
 `clarp-host import` carries what the Host keeps: the agent's row, every
 conversation row, plans and goals with their ledger, its library, files,
@@ -85,12 +82,11 @@ import, under the same id, so the first turn resumes it.
    It answers in sentences: what it brought, that the source is marked moved, and
    that the agent is resumed. If files did not all arrive, run it again with
    `--files`.
-4. **What the agent's work needs on this machine.** Run `python3
-   ~/dotfiles/lib/vault_files.py --check` for skills' key files. A file that is
-   missing and not in `packages/vault-files.txt` goes into the vault and gets its
-   line (the `secrets` skill). Tools the agent installed itself on the source live
-   in the Host's Node toolchain (`npm root -g` in the Host's PATH) and must be
-   installed again here (for example `npm install -g playwright@<the source's version>`).
+4. **What the agent's work needs on this machine.** Verify any API keys, credentials,
+   or skill config files the agent relies on are present on the target host. Tools
+   the agent installed itself on the source live in the Host's Node toolchain
+   (`npm root -g` in the Host's PATH) and must be installed again here (for example
+   `npm install -g playwright@<the source's version>`).
 5. **Verify.** On the target the row shows the same `backend`, `model` and
    `backend_session_id`, with `queue_paused: false`. Send one turn, with no tools,
    asking for something only its history knows. On the source the row shows `moved`.
@@ -364,15 +360,11 @@ A 25 KB inline prompt is fine. Multi-hundred-KB files go on disk with a read ord
 
 ### What under-transferring actually costs
 
-On 2026-09-03 OPUS was moved back to `elitebook` with a briefing that carried the eight
-task-plan item titles and the hard constraints. It resumed work correctly and looked
-fine. It had in fact lost: a five-act demo structure with per-act timings, the user's
-verbatim framing of what the demo was for, the seed specification (six services, planted
-typos in three, a 3/3 ownership split, two API keys surfaced once at generation because
-they are stored hashed), the skill specification, the sub-agent rehearsal rubric, and the
-one open question that decided a whole act. None of that is recoverable from the repo —
-it existed only in the transcript. Three follow-up prompts were needed to repair it, and
-only after the user noticed.
+Moving an agent back to a host with only a briefing that carries task-plan titles
+and hard constraints lets it resume work cleanly on the surface, while silently
+losing nuanced structure, verbatim user framing, seed specifications, rubrics, and
+open design questions that existed only in the transcript. None of that is
+recoverable from the repo — always include the transcript dossier.
 
 The tell: the agent's first reply confirms the *environment* confidently and says nothing
 specific about the *plan*.

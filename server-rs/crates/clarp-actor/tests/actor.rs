@@ -2630,7 +2630,7 @@ fn an_agent_that_arrives_from_another_host_brings_its_conversation_and_goes_on_i
     let now = world.tick();
     let (taken, out) = actor
         .import(
-            "http://elitebook:7682",
+            "http://source-host:7682",
             Some("sess-from-before".to_string()),
             vec![
                 came("u-old", "user", "what we spoke of", 100),

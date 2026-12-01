@@ -4499,7 +4499,7 @@ mod tests {
     fn an_agent_that_arrives_from_another_host_continues_its_tools_session() {
         let mut a = Driven::new();
         a.send(Command::Adopt {
-            from: "http://elitebook:7682".to_string(),
+            from: "http://source-host:7682".to_string(),
             backend_session: Some("sess-9".to_string()),
         })
         .unwrap();
