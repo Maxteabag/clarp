@@ -1,6 +1,6 @@
 ---
 name: clarp-podcast-history
-description: Retrieve saved podcast questions, answers, concept images and plan feedback with the exact episode passage and original source context. Use when asked what Peter said while listening, why he said it, or to use podcast feedback when revising a plan.
+description: Retrieve saved podcast questions, answers, concept images and plan feedback with the exact episode passage and original source context. Use when asked what the user said while listening, why they said it, or to use podcast feedback when revising a plan.
 ---
 
 # Podcast history and contextual feedback
@@ -30,7 +30,7 @@ Before interpreting feedback:
 
 1. Read the user's full recognized text and surrounding assistant turns. Events
    are deltas; concatenate in event order and preserve role changes. Do not quote
-   the assistant as Peter or turn a transcription uncertainty into an exact quote.
+   the assistant as the user or turn a transcription uncertainty into an exact quote.
 2. Read `context`, `episode` and `source`. The playhead is exact as supplied by the
    player; transcript alignment is approximate. `linked_source` identifies what
    was selected for this conversation, not necessarily what originally produced

@@ -193,3 +193,44 @@ async fn a_media_request_times_out_and_a_queued_mutation_is_skipped() {
     writer.ask(|_| Ok(())).await.unwrap();
     assert!(!ran.load(Ordering::SeqCst));
 }
+
+#[test]
+fn stream_target_tracks_mid_stream_tombstones_without_revisiting_the_writer() {
+    let path = std::path::Path::new("gallery-stream-target");
+    let db = MemKeyValue::new().open(path).unwrap();
+    let blobs = MemBlobs::new().open(path).unwrap();
+    let mut store = Store::open(db, blobs).unwrap();
+    let first = image(1, 10, "shared");
+    let second = image(2, 20, "shared");
+    store.publish(first.clone(), b"image").unwrap();
+    store.publish(second.clone(), b"image").unwrap();
+
+    let target_first = store.stream_target(&first.asset.asset_id).unwrap();
+    let target_second = store.stream_target(&second.asset.asset_id).unwrap();
+    assert!(
+        !target_first
+            .tombstones
+            .is_removed(&first.asset.asset_id, target_first.generation)
+    );
+    assert!(
+        !target_second
+            .tombstones
+            .is_removed(&second.asset.asset_id, target_second.generation)
+    );
+
+    store.delete(&first.asset.asset_id, "owner", 30).unwrap();
+    assert!(
+        target_first
+            .tombstones
+            .is_removed(&first.asset.asset_id, target_first.generation)
+    );
+    assert!(
+        !target_second
+            .tombstones
+            .is_removed(&second.asset.asset_id, target_second.generation)
+    );
+    assert_eq!(
+        target_second.blobs.read(&target_second.blob, 0, 5).unwrap(),
+        b"image"
+    );
+}

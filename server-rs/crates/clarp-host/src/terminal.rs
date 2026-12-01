@@ -23,12 +23,14 @@
 //! is open no turn of that agent is started: its launch waits for the terminal to be
 //! closed (`agent.rs`). Other agents go on as they do.
 
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::{Path as Named, State};
-use axum::http::StatusCode;
+use axum::extract::{Path as Named, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use clarp_kernel::python;
@@ -36,6 +38,7 @@ use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::agent::TerminalLease;
 use crate::edge::{ApiError, App};
@@ -43,6 +46,13 @@ use crate::line::{self, ENDED_WELL, Heard, Heartbeat, Line, Socket, Told};
 
 /// How much of what a program printed goes to the client in one message.
 const PRINTED_MOST: usize = 64 * 1024;
+/// How long a resumable terminal keeps its live PTY after an unexpected disconnect
+/// (e.g., iOS lock/wake or Wi-Fi -> 5G switch) before reaping it.
+const RECONNECT_GRACE: Duration = Duration::from_secs(60);
+/// Maximum bytes buffered from a detached PTY for replay on reconnect.
+const REPLAY_BUFFER_BYTES: usize = 64 * 1024;
+/// Maximum length of a client-supplied reconnect token.
+const RECONNECT_TOKEN_MAX: usize = 128;
 /// The size a terminal has until its client says another: its columns and its rows.
 const SIZE: (u16, u16) = (80, 24);
 /// How long a program is given to end when it is asked to, before it is killed.
@@ -268,8 +278,379 @@ async fn serve(mut line: Line, program: Program) {
     eprintln!("clarp-host: the terminal {called} closed terminalClose");
 }
 
+/// Key scoping a resumable terminal session to its route/agent and reconnect token.
+type SessionKey = (String, String);
+
+struct Attach {
+    line: Line,
+    _done: oneshot::Sender<()>,
+}
+
+/// Active resumable terminal sessions keyed by `(scope, reconnect_token)`.
+pub struct Registry {
+    sessions: Mutex<HashMap<SessionKey, mpsc::Sender<Attach>>>,
+    shutdown: watch::Sender<bool>,
+    grace: Duration,
+}
+
+impl Default for Registry {
+    fn default() -> Self {
+        Self::with_grace(RECONNECT_GRACE)
+    }
+}
+
+impl Registry {
+    pub fn with_grace(grace: Duration) -> Self {
+        let (shutdown, _) = watch::channel(false);
+        Self {
+            sessions: Mutex::new(HashMap::new()),
+            shutdown,
+            grace,
+        }
+    }
+
+    /// Look up a live resumable terminal session by `(scope, token)`.
+    fn lookup(&self, key: &SessionKey) -> Option<mpsc::Sender<Attach>> {
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        let tx = sessions.get(key)?;
+        if tx.is_closed() {
+            sessions.remove(key);
+            return None;
+        }
+        Some(tx.clone())
+    }
+
+    fn insert(&self, key: SessionKey, tx: mpsc::Sender<Attach>) {
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        sessions.insert(key, tx);
+    }
+
+    fn remove_if_same(&self, key: &SessionKey, own: &mpsc::Sender<Attach>) {
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        if sessions.get(key).is_some_and(|tx| tx.same_channel(own)) {
+            sessions.remove(key);
+        }
+    }
+
+    fn subscribe_shutdown(&self) -> watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
+    /// End every detached or resumable terminal immediately on Host shutdown.
+    pub fn shutdown(&self) {
+        let _ = self.shutdown.send(true);
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        sessions.clear();
+    }
+}
+
+/// Extract an optional validated reconnect token from `?reconnect=<token>` or
+/// `X-Clarp-Terminal-Reconnect`.
+fn reconnect_token(query: &HashMap<String, String>, headers: &HeaderMap) -> Option<String> {
+    let raw = query
+        .get("reconnect")
+        .map(String::as_str)
+        .or_else(|| {
+            headers
+                .get("x-clarp-terminal-reconnect")
+                .and_then(|v| v.to_str().ok())
+        })
+        .map(str::trim)?;
+    if raw.is_empty()
+        || raw.len() > RECONNECT_TOKEN_MAX
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    Some(raw.to_owned())
+}
+
+/// Whether a text frame explicitly asks to end a resumable terminal immediately.
+fn explicit_close(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|v| v.get("close").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
+fn push_replay(buffer: &mut VecDeque<u8>, bytes: &[u8]) {
+    if bytes.len() >= REPLAY_BUFFER_BYTES {
+        buffer.clear();
+        buffer.extend(&bytes[bytes.len() - REPLAY_BUFFER_BYTES..]);
+        return;
+    }
+    let overflow = (buffer.len() + bytes.len()).saturating_sub(REPLAY_BUFFER_BYTES);
+    if overflow > 0 {
+        buffer.drain(..overflow);
+    }
+    buffer.extend(bytes);
+}
+
+async fn wait_shutdown(shutdown: &mut watch::Receiver<bool>) {
+    if *shutdown.borrow() {
+        return;
+    }
+    loop {
+        if shutdown.changed().await.is_err() || *shutdown.borrow() {
+            return;
+        }
+    }
+}
+
+/// Reattach an incoming socket to an already-live resumable terminal session.
+async fn reattach(line: Line, tx: mpsc::Sender<Attach>) {
+    let (done_tx, done_rx) = oneshot::channel();
+    if tx
+        .send(Attach {
+            line,
+            _done: done_tx,
+        })
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let _ = done_rx.await;
+}
+
+/// Start a new resumable terminal owned by a background task so transient disconnects keep
+/// the PTY alive across the grace window.
+async fn serve_resumable(registry: Arc<Registry>, key: SessionKey, line: Line, program: Program) {
+    // Handle a simultaneous race where another socket registered the same key while we
+    // prepared the program.
+    if let Some(existing) = registry.lookup(&key) {
+        drop(program);
+        reattach(line, existing).await;
+        return;
+    }
+    let (attach_tx, attach_rx) = mpsc::channel(4);
+    let (done_tx, done_rx) = oneshot::channel();
+    registry.insert(key.clone(), attach_tx.clone());
+    tokio::spawn(run_resumable(
+        registry,
+        key,
+        program,
+        Attach {
+            line,
+            _done: done_tx,
+        },
+        attach_rx,
+        attach_tx,
+    ));
+    let _ = done_rx.await;
+}
+
+async fn run_resumable(
+    registry: Arc<Registry>,
+    key: SessionKey,
+    program: Program,
+    initial: Attach,
+    mut attach_rx: mpsc::Receiver<Attach>,
+    own_tx: mpsc::Sender<Attach>,
+) {
+    let called = program.called.clone();
+    let Some((terminal, mut child)) = started(&program) else {
+        eprintln!("clarp-host: the terminal {called} could not be started");
+        registry.remove_if_same(&key, &own_tx);
+        initial
+            .line
+            .tell(Told::Close(ENDED_WELL, String::new()))
+            .await;
+        return;
+    };
+    let pid = child.id().and_then(|pid| i32::try_from(pid).ok());
+    eprintln!(
+        "clarp-host: the terminal {called} started ({}) terminalStart",
+        program.argv.first().map_or("", String::as_str)
+    );
+    let (mut screen, mut keys) = terminal.into_split();
+    let mut buffer: VecDeque<u8> = VecDeque::new();
+    let mut shutdown = registry.subscribe_shutdown();
+    let mut attached: Option<Attach> = Some(initial);
+    let mut printed = vec![0u8; PRINTED_MOST];
+
+    'session: loop {
+        if let Some(mut active) = attached.take() {
+            // Replay any bytes produced while detached before resuming live streaming.
+            while !buffer.is_empty() {
+                let take = buffer.len().min(PRINTED_MOST);
+                let chunk: Vec<u8> = buffer.drain(..take).collect();
+                let sent = tokio::select! {
+                    biased;
+                    () = wait_shutdown(&mut shutdown) => {
+                        let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                        break 'session;
+                    }
+                    next = attach_rx.recv() => {
+                        if let Some(next) = next {
+                            // Put unsent bytes back at the front for the newer client.
+                            for byte in chunk.into_iter().rev() {
+                                buffer.push_front(byte);
+                            }
+                            let _ = active.line.tell(Told::Close(ENDED_WELL, "reattached".into())).await;
+                            drop(active);
+                            attached = Some(next);
+                            continue 'session;
+                        }
+                        break 'session;
+                    }
+                    ok = active.line.tell(Told::Bytes(chunk.clone())) => ok,
+                };
+                if !sent {
+                    for byte in chunk.into_iter().rev() {
+                        buffer.push_front(byte);
+                    }
+                    if active.line.closed_cleanly() {
+                        break 'session;
+                    }
+                    drop(active);
+                    continue 'session;
+                }
+            }
+
+            loop {
+                tokio::select! {
+                    biased;
+                    () = wait_shutdown(&mut shutdown) => {
+                        let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                        break 'session;
+                    }
+                    next = attach_rx.recv() => {
+                        if let Some(next) = next {
+                            let _ = active.line.tell(Told::Close(ENDED_WELL, "reattached".into())).await;
+                            drop(active);
+                            attached = Some(next);
+                            continue 'session;
+                        }
+                        break 'session;
+                    }
+                    read = screen.read(&mut printed) => {
+                        let count = match read {
+                            Ok(0) | Err(_) => {
+                                let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                                break 'session;
+                            }
+                            Ok(count) => count,
+                        };
+                        let chunk = printed[..count].to_vec();
+                        let sent = tokio::select! {
+                            biased;
+                            () = wait_shutdown(&mut shutdown) => {
+                                let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                                break 'session;
+                            }
+                            next = attach_rx.recv() => {
+                                if let Some(next) = next {
+                                    push_replay(&mut buffer, &chunk);
+                                    let _ = active.line.tell(Told::Close(ENDED_WELL, "reattached".into())).await;
+                                    drop(active);
+                                    attached = Some(next);
+                                    continue 'session;
+                                }
+                                break 'session;
+                            }
+                            ok = active.line.tell(Told::Bytes(chunk.clone())) => ok,
+                        };
+                        if !sent {
+                            push_replay(&mut buffer, &chunk);
+                            if active.line.closed_cleanly() {
+                                break 'session;
+                            }
+                            drop(active);
+                            break;
+                        }
+                    }
+                    heard = active.line.heard() => {
+                        match heard {
+                            Some(Heard::Bytes(typed)) => {
+                                let written = tokio::select! {
+                                    biased;
+                                    () = wait_shutdown(&mut shutdown) => {
+                                        let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                                        break 'session;
+                                    }
+                                    res = keys.write_all(&typed) => Some(res.is_ok()),
+                                    () = active.line.gone() => None,
+                                };
+                                match written {
+                                    Some(true) => {}
+                                    Some(false) => {
+                                        let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                                        break 'session;
+                                    }
+                                    None => {
+                                        if active.line.closed_cleanly() {
+                                            break 'session;
+                                        }
+                                        drop(active);
+                                        break;
+                                    }
+                                }
+                            }
+                            Some(Heard::Text(text)) => {
+                                if explicit_close(&text) {
+                                    let _ = active.line.tell(Told::Close(ENDED_WELL, String::new())).await;
+                                    break 'session;
+                                }
+                                let Some((columns, rows)) = resized(&text) else {
+                                    continue;
+                                };
+                                let _ = keys.resize(pty_process::Size::new(rows, columns));
+                                if let Some(pid) = pid {
+                                    let _ = kill(Pid::from_raw(pid), Signal::SIGWINCH);
+                                }
+                            }
+                            None => {
+                                if active.line.closed_cleanly() {
+                                    break 'session;
+                                }
+                                drop(active);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Detached: keep the PTY alive for `registry.grace` and drain output into the
+            // bounded replay buffer so the child never stalls while awaiting reconnect.
+            let deadline = tokio::time::Instant::now() + registry.grace;
+            loop {
+                tokio::select! {
+                    biased;
+                    () = wait_shutdown(&mut shutdown) => break 'session,
+                    incoming = attach_rx.recv() => match incoming {
+                        Some(next) => {
+                            attached = Some(next);
+                            continue 'session;
+                        }
+                        None => break 'session,
+                    },
+                    () = tokio::time::sleep_until(deadline) => break 'session,
+                    read = screen.read(&mut printed) => match read {
+                        Ok(0) | Err(_) => break 'session,
+                        Ok(count) => push_replay(&mut buffer, &printed[..count]),
+                    },
+                }
+            }
+        }
+    }
+
+    registry.remove_if_same(&key, &own_tx);
+    ended(&mut child).await;
+    drop((screen, keys, program));
+    eprintln!("clarp-host: the terminal {called} closed terminalClose");
+}
+
 /// `GET /server-terminal`: a login shell in the home of whoever the Host runs as.
-async fn of_the_host(State(app): State<App>, socket: Socket) -> Response {
+async fn of_the_host(
+    State(app): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    socket: Socket,
+) -> Response {
     // A Host without a token is open to whoever is on its machine, and nobody there has
     // said who they are: no shell is opened for that.
     if app.config.auth_token.is_empty() {
@@ -278,6 +659,15 @@ async fn of_the_host(State(app): State<App>, socket: Socket) -> Response {
     }
     if !socket.asked() {
         return line::refused(StatusCode::UPGRADE_REQUIRED, NO_SOCKET);
+    }
+    let reconnect = reconnect_token(&query, &headers);
+    if let Some(ref token) = reconnect {
+        let key = ("server-home".to_string(), token.clone());
+        if let Some(existing) = app.terminals.lookup(&key) {
+            return socket
+                .with_heartbeat(HEARTBEAT)
+                .open(move |line| reattach(line, existing));
+        }
     }
     let named = std::env::var("SHELL").ok();
     let shell = named
@@ -295,6 +685,13 @@ async fn of_the_host(State(app): State<App>, socket: Socket) -> Response {
         env: Vec::new(),
         _agent: None,
     };
+    if let Some(token) = reconnect {
+        let registry = app.terminals.clone();
+        let key = ("server-home".to_string(), token);
+        return socket
+            .with_heartbeat(HEARTBEAT)
+            .open(move |line| serve_resumable(registry, key, line, program));
+    }
     socket
         .with_heartbeat(HEARTBEAT)
         .open(move |line| serve(line, program))
@@ -323,6 +720,8 @@ fn command_of(tool: &str, tool_session: &str) -> Result<Vec<String>, (StatusCode
 async fn of_an_agent(
     State(app): State<App>,
     Named(named): Named<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
     socket: Socket,
 ) -> Response {
     if !socket.asked() {
@@ -334,6 +733,16 @@ async fn of_an_agent(
     };
     if member.record.is_janitor {
         return line::refused(StatusCode::FORBIDDEN, LOOKED_AT_ONLY);
+    }
+    let reconnect = reconnect_token(&query, &headers);
+    let scope = format!("agent:{}", member.record.agent_id);
+    if let Some(ref token) = reconnect {
+        let key = (scope.clone(), token.clone());
+        if let Some(existing) = app.terminals.lookup(&key) {
+            return socket
+                .with_heartbeat(HEARTBEAT)
+                .open(move |line| reattach(line, existing));
+        }
     }
     let tool = member.record.backend.as_str();
     let facts = match member.agent.terminal_facts().await {
@@ -416,6 +825,13 @@ async fn of_an_agent(
         env,
         _agent: Some(lease),
     };
+    if let Some(token) = reconnect {
+        let registry = app.terminals.clone();
+        let key = (scope, token);
+        return socket
+            .with_heartbeat(HEARTBEAT)
+            .open(move |line| serve_resumable(registry, key, line, program));
+    }
     socket
         .with_heartbeat(HEARTBEAT)
         .open(move |line| serve(line, program))
@@ -518,11 +934,213 @@ mod tests {
             clarp_kernel::socket::terminal_of("muse", "abc").unwrap(),
             ["--yolo", "resume", "abc"]
         );
+        assert!(clarp_backend::program("opencode").is_some());
+        assert_eq!(
+            clarp_kernel::socket::terminal_of("opencode", "").unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            clarp_kernel::socket::terminal_of("opencode", "ses_1").unwrap(),
+            ["--session", "ses_1"]
+        );
+        assert_eq!(
+            clarp_kernel::socket::terminal_of("deepseek", "ses_2").unwrap(),
+            ["--session", "ses_2"]
+        );
         let none = (
             StatusCode::NOT_IMPLEMENTED,
             "no interactive terminal for the scripted backend".to_string(),
         );
         assert_eq!(command_of("scripted", "a-session"), Err(none));
+    }
+
+    #[tokio::test]
+    async fn a_resumable_terminal_survives_unexpected_disconnect_and_replays_buffered_output() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let registry = Arc::new(Registry::with_grace(Duration::from_secs(5)));
+        let reg = registry.clone();
+        let router = Router::new().route(
+            "/terminal",
+            get(
+                move |Query(query): Query<HashMap<String, String>>,
+                      headers: HeaderMap,
+                      socket: Socket| {
+                    let reg = reg.clone();
+                    async move {
+                        let token = reconnect_token(&query, &headers).unwrap();
+                        let key = ("test".to_string(), token);
+                        if let Some(existing) = reg.lookup(&key) {
+                            return socket.open(move |line| reattach(line, existing));
+                        }
+                        let program = Program {
+                            called: "resumable-test".into(),
+                            argv: vec![
+                                "/bin/sh".into(),
+                                "-c".into(),
+                                "printf 'PID=%s\\n' \"$$\"; \
+                                 while IFS= read -r line; do \
+                                   case \"$line\" in \
+                                     delay) (sleep 0.2; printf 'WHILE_DETACHED\\n') & ;; \
+                                     ping) printf 'PONG_PID=%s\\n' \"$$\" ;; \
+                                     bye) exit 0 ;; \
+                                   esac; \
+                                 done"
+                                    .into(),
+                            ],
+                            cwd: std::env::temp_dir(),
+                            env_remove: Vec::new(),
+                            env: Vec::new(),
+                            _agent: None,
+                        };
+                        socket.open(move |line| serve_resumable(reg, key, line, program))
+                    }
+                },
+            ),
+        );
+        let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = door.local_addr().unwrap();
+        let host = tokio::spawn(async move { axum::serve(door, router).await.unwrap() });
+        let url = format!("ws://{address}/terminal?reconnect=tok_1");
+
+        async fn read_until(
+            client: &mut tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+            needle: &str,
+        ) -> String {
+            let mut buf = String::new();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !buf.contains(needle) {
+                    match client.next().await.unwrap().unwrap() {
+                        Message::Binary(b) => buf.push_str(&String::from_utf8_lossy(&b)),
+                        Message::Ping(_) | Message::Pong(_) => {}
+                        other => panic!("unexpected frame waiting for {needle}: {other:?}"),
+                    }
+                }
+            })
+            .await
+            .expect("timed out waiting for output");
+            buf
+        }
+
+        let (mut first, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let banner = read_until(&mut first, "PID=").await;
+        let pid: u32 = banner
+            .split("PID=")
+            .nth(1)
+            .unwrap()
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap();
+        let stamp = crate::process::start_token(pid);
+        assert!(crate::process::is_alive(pid, &stamp));
+
+        // Ask the shell to print something after 200ms, then drop the TCP socket abruptly.
+        first
+            .send(Message::Binary(b"delay\n".to_vec().into()))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(first);
+
+        // Wait until the delayed output was produced while detached; PTY must still be alive.
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        assert!(
+            crate::process::is_alive(pid, &stamp),
+            "PTY must remain alive during reconnect grace window"
+        );
+
+        // Reconnect with the same token: receives buffered output and talks to the same PID!
+        let (mut second, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+        let replayed = read_until(&mut second, "WHILE_DETACHED").await;
+        assert!(replayed.contains("WHILE_DETACHED"), "{replayed}");
+        second
+            .send(Message::Binary(b"ping\n".to_vec().into()))
+            .await
+            .unwrap();
+        let pong = read_until(&mut second, &format!("PONG_PID={pid}")).await;
+        assert!(pong.contains(&format!("PONG_PID={pid}")), "{pong}");
+
+        // Explicit clean close terminates the PTY immediately instead of waiting for grace.
+        second.close(None).await.unwrap();
+        let dead = tokio::time::timeout(Duration::from_secs(2), async {
+            while crate::process::is_alive(pid, &stamp) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(dead.is_ok(), "clean close must reap the PTY immediately");
+        host.abort();
+    }
+
+    #[tokio::test]
+    async fn a_resumable_terminal_reaps_its_pty_when_grace_expires() {
+        use futures_util::StreamExt;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let registry = Arc::new(Registry::with_grace(Duration::from_millis(250)));
+        let reg = registry.clone();
+        let router = Router::new().route(
+            "/terminal",
+            get(
+                move |Query(query): Query<HashMap<String, String>>,
+                      headers: HeaderMap,
+                      socket: Socket| {
+                    let reg = reg.clone();
+                    async move {
+                        let token = reconnect_token(&query, &headers).unwrap();
+                        let key = ("expire".to_string(), token);
+                        let program = Program {
+                            called: "expire-test".into(),
+                            argv: vec![
+                                "/bin/sh".into(),
+                                "-c".into(),
+                                "printf 'PID=%s\\n' \"$$\"; exec sleep 60".into(),
+                            ],
+                            cwd: std::env::temp_dir(),
+                            env_remove: Vec::new(),
+                            env: Vec::new(),
+                            _agent: None,
+                        };
+                        socket.open(move |line| serve_resumable(reg, key, line, program))
+                    }
+                },
+            ),
+        );
+        let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = door.local_addr().unwrap();
+        let host = tokio::spawn(async move { axum::serve(door, router).await.unwrap() });
+        let (mut client, _) =
+            tokio_tungstenite::connect_async(format!("ws://{address}/terminal?reconnect=tok_2"))
+                .await
+                .unwrap();
+
+        let mut banner = String::new();
+        while !banner.contains('\n') {
+            if let Message::Binary(b) = client.next().await.unwrap().unwrap() {
+                banner.push_str(&String::from_utf8_lossy(&b));
+            }
+        }
+        let pid: u32 = banner.trim().strip_prefix("PID=").unwrap().parse().unwrap();
+        let stamp = crate::process::start_token(pid);
+        assert!(crate::process::is_alive(pid, &stamp));
+
+        drop(client);
+        // Alive briefly during grace, then reaped once grace expires.
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert!(crate::process::is_alive(pid, &stamp));
+        let reaped = tokio::time::timeout(Duration::from_secs(3), async {
+            while crate::process::is_alive(pid, &stamp) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(reaped.is_ok(), "PTY must be reaped after grace expiry");
+        host.abort();
     }
 
     #[test]

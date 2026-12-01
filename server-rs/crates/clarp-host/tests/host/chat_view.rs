@@ -150,23 +150,23 @@ fn the_owner_controls_the_optional_text_acknowledgment() {
     );
     assert_eq!(
         host.ask_as(&full, "GET", path, None),
-        (200, json!({"enabled": false}))
+        (200, json!({"enabled": true}))
     );
     let on = json!({"enabled": true});
+    let off = json!({"enabled": false});
     assert_eq!(host.ask_as(&limited, "GET", path, None).0, 403);
     assert_eq!(host.ask_as(&limited, "POST", path, Some(&on)).0, 403);
     assert_eq!(host.ask_as(&tools, "GET", path, None).0, 200);
-    assert_eq!(
-        host.ask_as(&tools, "POST", path, Some(&json!({"enabled": false})))
-            .0,
-        200
-    );
+    assert_eq!(host.ask_as(&tools, "POST", path, Some(&off)).0, 200);
     assert_eq!(
         host.ask_as(&full, "POST", path, Some(&json!({"enabled": "true"})))
             .0,
         400
     );
-    assert_eq!(host.get(path), json!({"enabled": false}));
+    assert_eq!(host.get(path), off);
+    host.kill();
+    let host = place.start_with_token(token);
+    assert_eq!(host.get(path), off);
     assert_eq!(
         host.ask_as(&full, "POST", path, Some(&on)),
         (200, on.clone())

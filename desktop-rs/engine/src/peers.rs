@@ -817,7 +817,7 @@ impl Engine {
         self.peers.merged.as_ref().map(|_| self.peers.artifacts.as_slice())
     }
 
-    /// The quiet line for peers that cannot be reached ("workstation-b
+    /// The quiet line for peers that cannot be reached ("workstation
     /// unreachable"); empty when every Host answers or the option is off.
     /// Only while more than one Host is listed (a single Host keeps the
     /// app's own connection banner), and a Host still connecting is quiet.

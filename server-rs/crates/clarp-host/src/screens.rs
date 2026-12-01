@@ -8,8 +8,7 @@
 //! rings, no picture is made), and a change with a refusal in words.
 //! Nothing here is kept: when one of these is built it leaves this file.
 //!
-//! The answers are the Python Host's own, written down from a fresh one by the conformance
-//! workflow on 16 Nov 2026 (`screens.json`).
+//! The answers match the recorded defaults for a fresh Host.
 
 use std::collections::HashMap;
 

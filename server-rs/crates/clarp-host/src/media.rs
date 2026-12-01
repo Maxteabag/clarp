@@ -17,7 +17,9 @@
 //! the administrator says so, and the same file under the same id is taken once, however
 //! often it comes.
 
+use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path, Query, Request, State};
@@ -41,6 +43,10 @@ use crate::media_manage::{self, Denied};
 /// How much of a file is read and sent at a time: what a response holds in memory, however
 /// large the file is.
 const CHUNK: usize = 256 * 1024;
+/// Published media assets are content-addressed and immutable (a deletion returns 410).
+const IMMUTABLE_CACHE: &str = "private, max-age=31536000, immutable";
+/// Bound `ffprobe` execution so corrupt media never stalls artifact creation.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -273,6 +279,23 @@ fn guarded(mut response: Response) -> Response {
     response
 }
 
+/// Whether an `If-None-Match` header matches this asset's ETag (strong or weak, or `*`).
+fn if_none_match(headers: &HeaderMap, sha256: &str) -> bool {
+    if sha256.is_empty() {
+        return false;
+    }
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|text| text.split(','))
+        .map(str::trim)
+        .any(|candidate| {
+            let candidate = candidate.strip_prefix("W/").unwrap_or(candidate);
+            candidate == "*" || candidate.trim_matches('"') == sha256
+        })
+}
+
 /// `GET /media/<id>`: the file's bytes, or the part of them a `Range` header asks for. A
 /// player asks for a recording in parts.
 async fn content(
@@ -286,11 +309,29 @@ async fn content(
     }
     let id = asset_id.to_owned();
     let key = id.clone();
-    let (image, total) = match app.gallery.ask(move |store| store.content(&key)).await {
+    let target = match app
+        .gallery
+        .ask(move |store| store.stream_target(&key))
+        .await
+    {
         Ok(found) => found,
         Err(crate::gallery::Failure::Refused(Refusal::Unknown)) => return not_found(),
         Err(why) => return media_manage::error(&id, why).into_response(),
     };
+    let sha256 = target.image.asset.sha256.clone();
+    let etag = (!sha256.is_empty()).then(|| format!("\"{sha256}\""));
+    if if_none_match(&headers, &sha256) {
+        let mut response = StatusCode::NOT_MODIFIED.into_response();
+        if let Some(tag) = etag.as_deref().and_then(|v| HeaderValue::from_str(v).ok()) {
+            response.headers_mut().insert(header::ETAG, tag);
+        }
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(IMMUTABLE_CACHE),
+        );
+        return guarded(response);
+    }
+    let total = target.total;
     let (status, first, last) = match media::byte_range(&header_text(&headers, "range"), total) {
         Part::Missing => {
             let range = format!("bytes */{total}");
@@ -305,14 +346,18 @@ async fn content(
     };
     let length = if total == 0 { 0 } else { last - first + 1 };
     let mut said = vec![
-        (header::CONTENT_TYPE, image.asset.mime_type),
+        (header::CONTENT_TYPE, target.image.asset.mime_type.clone()),
         (header::CONTENT_LENGTH, length.to_string()),
+        (header::CACHE_CONTROL, IMMUTABLE_CACHE.to_string()),
     ];
+    if let Some(tag) = etag {
+        said.push((header::ETAG, tag));
+    }
     if status == StatusCode::PARTIAL_CONTENT {
         let range = format!("bytes {first}-{last}/{total}");
         said.push((header::CONTENT_RANGE, range));
     }
-    let mut response = Response::new(gallery_parts(app.gallery, id, first, length));
+    let mut response = Response::new(stream_parts(target, id, first, length));
     *response.status_mut() = status;
     for (name, value) in said {
         if let Ok(value) = HeaderValue::from_str(&value) {
@@ -322,26 +367,156 @@ async fn content(
     guarded(response)
 }
 
-fn gallery_parts(writer: crate::gallery::Writer, id: String, first: u64, length: u64) -> Body {
+/// Stream media bytes directly from `blobs` on the blocking pool so concurrent video/audio
+/// streams and poster fetches never serialize on the single gallery writer thread.
+fn stream_parts(target: crate::gallery::StreamTarget, id: String, first: u64, length: u64) -> Body {
+    let crate::gallery::StreamTarget {
+        blob,
+        blobs,
+        tombstones,
+        generation,
+        ..
+    } = target;
     let parts = stream::unfold((first, length), move |(offset, remaining)| {
-        let writer = writer.clone();
+        let blobs = blobs.clone();
+        let blob = blob.clone();
+        let tombstones = tombstones.clone();
         let id = id.clone();
         async move {
             if remaining == 0 {
                 return None;
             }
+            if tombstones.is_removed(&id, generation) {
+                return Some((
+                    Err(std::io::Error::other(Refusal::Removed(0).words())),
+                    (offset, 0),
+                ));
+            }
             let most = usize::try_from(remaining).map_or(CHUNK, |left| left.min(CHUNK));
-            match writer.ask(move |store| store.read(&id, offset, most)).await {
-                Ok(bytes) if !bytes.is_empty() => {
+            let read = tokio::task::spawn_blocking(move || blobs.read(&blob, offset, most)).await;
+            match read {
+                Ok(Ok(bytes)) if !bytes.is_empty() => {
                     let sent = bytes.len() as u64;
                     Some((Ok(Bytes::from(bytes)), (offset + sent, remaining - sent)))
                 }
-                Ok(_) => Some((Err(std::io::Error::other("incomplete media")), (offset, 0))),
-                Err(why) => Some((Err(std::io::Error::other(why.words())), (offset, 0))),
+                Ok(Ok(_)) => Some((Err(std::io::Error::other("incomplete media")), (offset, 0))),
+                Ok(Err(why)) => Some((Err(std::io::Error::other(why.to_string())), (offset, 0))),
+                Err(_) => Some((
+                    Err(std::io::Error::other("media read cancelled")),
+                    (offset, 0),
+                )),
             }
         }
     });
     Body::from_stream(parts)
+}
+
+/// Best-effort server-side duration probe for audio/video artifacts.
+/// Prefers lightweight `ffprobe` on the on-disk blob file when installed, with a small
+/// pure-Rust WAV header fallback. Never fails artifact creation.
+pub(crate) async fn probe_duration_ms(app: &App, asset: &Asset) -> Option<i64> {
+    let blob = asset.blob();
+    let disk_path = (blob.len() >= 2)
+        .then(|| {
+            app.config
+                .data_dir
+                .join("media")
+                .join(&blob[..2])
+                .join(&blob)
+        })
+        .filter(|path| path.is_file());
+    if let Some(path) = disk_path
+        && let Some(ms) = probe_with_ffprobe(&path).await
+    {
+        return Some(ms);
+    }
+    let blobs = app.blobs.clone();
+    tokio::task::spawn_blocking(move || {
+        let total = blobs.len(&blob).ok()??;
+        let head = blobs.read(&blob, 0, 64 * 1024).ok()?;
+        wav_duration_ms(&head, total)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn probe_with_ffprobe(path: &std::path::Path) -> Option<i64> {
+    let mut cmd = tokio::process::Command::new("ffprobe");
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        "--",
+    ])
+    .arg(path)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+    let output = tokio::time::timeout(PROBE_TIMEOUT, cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    parse_ffprobe_duration_ms(text)
+}
+
+fn parse_ffprobe_duration_ms(output: &str) -> Option<i64> {
+    let line = output.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let seconds: f64 = line.parse().ok()?;
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return None;
+    }
+    let ms = (seconds * 1000.0).round();
+    if !ms.is_finite() || ms < 1.0 || ms > (i64::MAX as f64) {
+        return None;
+    }
+    Some(ms as i64)
+}
+
+/// Minimal RIFF/WAVE duration reader (`fmt ` byte_rate + `data` chunk length).
+fn wav_duration_ms(head: &[u8], total_len: u64) -> Option<i64> {
+    if head.len() < 12 || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut offset = 12usize;
+    let mut byte_rate: Option<u32> = None;
+    let mut data_bytes: Option<u64> = None;
+    while offset + 8 <= head.len() {
+        let id = &head[offset..offset + 4];
+        let size = u32::from_le_bytes(head[offset + 4..offset + 8].try_into().ok()?);
+        let chunk_start = offset + 8;
+        if id == b"fmt " && size >= 16 && chunk_start + 12 <= head.len() {
+            let rate = u32::from_le_bytes(head[chunk_start + 8..chunk_start + 12].try_into().ok()?);
+            if rate > 0 {
+                byte_rate = Some(rate);
+            }
+        } else if id == b"data" {
+            let remaining = total_len.saturating_sub(chunk_start as u64);
+            let declared = u64::from(size);
+            data_bytes = Some(if declared > 0 && declared <= remaining {
+                declared
+            } else {
+                remaining
+            });
+            break;
+        }
+        let step = (size as usize).checked_add(size as usize & 1)?;
+        offset = chunk_start.checked_add(step)?;
+    }
+    let (rate, bytes) = (u64::from(byte_rate?), data_bytes?);
+    if bytes == 0 {
+        return None;
+    }
+    let ms = bytes.saturating_mul(1000).saturating_add(rate / 2) / rate;
+    i64::try_from(ms.max(1)).ok()
 }
 
 /// A file that is kept under a name, as the Python Host sends any file (`_send_file`): all
@@ -411,4 +586,65 @@ fn parts_of(blobs: Arc<dyn Blobs>, name: String, first: u64, length: u64) -> Bod
         }
     });
     Body::from_stream(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn if_none_match_handles_strong_weak_lists_and_wildcard() {
+        let mut headers = HeaderMap::new();
+        assert!(!if_none_match(&headers, "abc123"));
+
+        headers.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_static("\"abc123\""),
+        );
+        assert!(if_none_match(&headers, "abc123"));
+        assert!(!if_none_match(&headers, "other"));
+
+        headers.insert(
+            header::IF_NONE_MATCH,
+            HeaderValue::from_static("\"one\", W/\"abc123\", \"two\""),
+        );
+        assert!(if_none_match(&headers, "abc123"));
+
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("*"));
+        assert!(if_none_match(&headers, "anything"));
+        assert!(!if_none_match(&headers, ""));
+    }
+
+    #[test]
+    fn parse_ffprobe_duration_handles_valid_and_invalid_output() {
+        assert_eq!(parse_ffprobe_duration_ms("12.3456\n"), Some(12_346));
+        assert_eq!(parse_ffprobe_duration_ms("0.0004\n"), None);
+        assert_eq!(parse_ffprobe_duration_ms("0.001\n"), Some(1));
+        assert_eq!(parse_ffprobe_duration_ms("N/A\n"), None);
+        assert_eq!(parse_ffprobe_duration_ms(""), None);
+        assert_eq!(parse_ffprobe_duration_ms("-3.5"), None);
+    }
+
+    #[test]
+    fn wav_duration_fallback_computes_milliseconds_from_pcm_header() {
+        // 16 kHz, mono, 16-bit PCM => byte_rate = 32_000 bytes/sec; 48_000 bytes => 1500 ms.
+        let data_len: u32 = 48_000;
+        let byte_rate: u32 = 32_000;
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+        wav.extend_from_slice(b"WAVE");
+        wav.extend_from_slice(b"fmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&16_000u32.to_le_bytes()); // sample_rate
+        wav.extend_from_slice(&byte_rate.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes()); // block_align
+        wav.extend_from_slice(&16u16.to_le_bytes()); // bits_per_sample
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
+        assert_eq!(wav_duration_ms(&wav, 44 + u64::from(data_len)), Some(1500));
+        assert_eq!(wav_duration_ms(b"not a wav", 9), None);
+    }
 }

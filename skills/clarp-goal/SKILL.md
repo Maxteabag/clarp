@@ -149,7 +149,7 @@ current revision:
 
 ```sh
 clarp-goal subgoal PLAN_ID add \
-  '{"subgoal_id":"phone","title":"Works on Peter's phone","intent":"The original acceptance","criteria":["Real events from his play"]}'
+  '{"subgoal_id":"phone","title":"Works on the user'\''s phone","intent":"The original acceptance","criteria":["Real events from user testing"]}'
 clarp-goal subgoal PLAN_ID update \
   '{"subgoal_id":"phone","expected_revision":1,"fields":{"current_action":"Waiting for build 2741"},"reason":"Install not verified"}'
 clarp-goal ledger PLAN_ID
