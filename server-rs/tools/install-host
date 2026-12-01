@@ -980,7 +980,7 @@ mark_ends='# The mark of another Host'"'"'s hand-over ends here: what this tool 
 unset CLARP_WRAPPER_HANDOVER'
 tools=0
 # The Rust dispatcher answers these. Other generated tools are refusal stubs.
-rust_tools=(clarp-agent-bg clarp-admin clarp-goal clarp-agent-tasks clarp-agent-artifacts)
+rust_tools=(clarp-agent-bg clarp-admin clarp-goal clarp-agent-tasks clarp-agent-artifacts clarp-story)
 for tool in $( { printf '%s\n' "${rust_tools[@]}"; ls "$python_share"/bin 2>/dev/null | grep '^clarp-' || true; } | sort -u); do
     case "$tool" in clarp-sub-agent|clarp-media-publish|clarp-status-fork) continue ;; esac
     cat > "$share/tools/.$tool.new" <<EOF

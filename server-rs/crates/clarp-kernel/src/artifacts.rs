@@ -43,7 +43,7 @@ pub mod voice_match;
 pub use decisions::{Decision, Delivery};
 
 /// The kinds of artifact the contract knows.
-const TYPES: [&str; 15] = [
+const TYPES: [&str; 16] = [
     "countdown",
     "html_form",
     "decision",
@@ -59,6 +59,7 @@ const TYPES: [&str; 15] = [
     "release",
     "directory",
     "workflow_run",
+    "story",
 ];
 const STATUSES: [&str; 7] = [
     "draft",
@@ -121,7 +122,7 @@ const INTEGER_FIELDS: [&str; 9] = [
     "completed_steps",
 ];
 /// The fields of a payload that are shown on the artifact itself, in the order they are.
-const PUBLIC_FIELDS: [&str; 50] = [
+const PUBLIC_FIELDS: [&str; 51] = [
     "target_at",
     "url",
     "thumbnail_url",
@@ -172,6 +173,7 @@ const PUBLIC_FIELDS: [&str; 50] = [
     "completed_steps",
     "read_only",
     "connect_origins",
+    "metadata",
 ];
 
 /// How a call is refused: as a mistake of the caller's, as something the caller may not do,
@@ -792,6 +794,17 @@ fn require_payload(
             Ok(())
         }
         "audio" | "video" | "file" => require_published(kind, payload, published),
+        "story" => {
+            if let Some(url) = payload.get("url").filter(|url| is_true(url)) {
+                safe_url(&text_of(url), "url", true)?;
+            }
+            if let Some(meta) = payload.get("metadata")
+                && !meta.is_object()
+            {
+                return refuse("story artifact metadata must be an object");
+            }
+            Ok(())
+        }
         "html_form" => reports::contract(payload),
         _ => Ok(()),
     }
@@ -897,6 +910,7 @@ fn shown_as_it_is(key: &str, value: &Value) -> bool {
             })
         }),
         "chart" => chart_is_typed(value),
+        "metadata" => value.is_object(),
         key if INTEGER_FIELDS.contains(&key) => value.is_i64() || value.is_u64(),
         _ => value.is_string(),
     }

@@ -128,6 +128,7 @@ pub mod search;
 pub mod seats;
 mod send_settings;
 pub mod start;
+pub mod story_tool;
 mod takeover;
 pub mod teams;
 pub mod telling;
