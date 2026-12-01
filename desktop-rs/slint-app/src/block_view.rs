@@ -24,19 +24,26 @@ pub fn bind(window: &AppWindow) {
             open(&app, &window, block);
         }
     });
+    bridge.on_open_message(|pane, id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::artifact_panel::open_message(&app, &window, &pane, &id);
+        }
+    });
 }
 
-/// Shows `block` over the window, a table's header row apart from the rows
-/// it stays above.
+/// Shows `block` in the right-hand slide-in side panel, keeping `block_view`
+/// properties in sync for keyboard & test compatibility.
 pub fn open(app: &App, window: &AppWindow, block: MessageBlock) {
     let rows: Vec<TableRow> = block.rows.iter().collect();
     let (head, body) = match rows.split_first() {
         Some((head, body)) => (head.clone(), body.to_vec()),
         None => (TableRow::default(), Vec::new()),
     };
-    window.set_block_view_head(head);
-    window.set_block_view_body(ModelRc::new(VecModel::from(body)));
-    window.set_block_view(block);
+    let body_model = ModelRc::new(VecModel::from(body));
+    window.set_block_view_head(head.clone());
+    window.set_block_view_body(body_model.clone());
+    window.set_block_view(block.clone());
+    crate::artifact_panel::show_block(app, window, block, head, body_model);
     crate::commands::open_overlay(app, window, OVERLAY);
     window.invoke_focus_block_view();
 }

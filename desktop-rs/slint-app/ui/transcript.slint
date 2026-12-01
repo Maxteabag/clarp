@@ -37,6 +37,9 @@ export struct MessageBlock {
     key: string,
     styled: styled-text,
     text: string,
+    // True when a prose/quote block has no inline formatting, links, or active
+    // highlights and renders directly as a selectable read-only TextInput.
+    plain: bool,
     level: int,
     rows: [TableRow],
     // A table's columns: the characters each needs (view.rs
@@ -164,6 +167,12 @@ export struct MessageRow {
     // ("" for none, or a reply that is only spoken: #823).
     spoken: string,
     blocks: [MessageBlock],
+    // True when at least one prose/heading/quote block has rich formatting
+    // (showing the inline "Select text" toggle on the hover action bar).
+    has-rich-text: bool,
+    // True for assistant messages that are long or carry code/tables/artifacts
+    // (showing the "Open in side panel" action on the hover bar).
+    can-open-panel: bool,
     stamp: string,
     meta: string,
     // Not yet confirmed by the Host; its "Sending…" shows only once
@@ -676,10 +685,11 @@ component PromptLine inherits Rectangle {
 }
 
 // A code block's and a table's actions: copy (the Rust side puts the text
-// on the clipboard) and open it over the window (block_view.slint).
+// on the clipboard) and open it in the side panel (artifact_panel.slint).
 export global BlockBridge {
     callback copy(string);
     callback open(MessageBlock);
+    callback open-message(string, string);
 }
 
 // An icon button of a block's line and of its viewer: faint, the accent
@@ -751,13 +761,17 @@ export component Block inherits VerticalLayout {
     property <bool> selected: root.block.key != "" && ArtifactBridge.cursor == root.block.key;
     in property <length> body-size;
     in property <brush> body-color;
-    // A click on a code block, or a wide table's expand icon, opens it
-    // over the window (off in a viewer that already fills it).
+    // A click on a code block's header/Expand, or a wide table's expand icon,
+    // opens it in the side panel (off in a viewer that already shows it).
     in property <bool> viewer: true;
+    // Forces prose, headings, and quotes to render as selectable TextInputs
+    // in place (e.g. when toggled on a rich message or in the side panel).
+    in property <bool> selectable: false;
     callback link-clicked(string);
     // A right-click on a code block: the message's own (its work).
     callback secondary-clicked();
-    if root.block.kind == "prose": StyledText {
+    property <bool> direct-prose: !root.measuring && (root.block.plain || root.selectable);
+    if root.block.kind == "prose" && !root.direct-prose: StyledText {
         text: root.block.styled;
         default-color: root.body-color;
         default-font-size: root.body-size;
@@ -765,13 +779,36 @@ export component Block inherits VerticalLayout {
         link-color: Palette.link;
         link-clicked(url) => { root.link-clicked(url); }
     }
-    if root.block.kind == "heading": StyledText {
+    if root.block.kind == "prose" && root.direct-prose: TextInput {
+        text: root.block.text;
+        read-only: true;
+        single-line: false;
+        wrap: word-wrap;
+        font-family: Palette.body-family;
+        font-size: root.body-size;
+        color: root.body-color;
+        selection-background-color: Palette.selection;
+        selection-foreground-color: Palette.selected-text;
+    }
+    if root.block.kind == "heading" && (root.measuring || !root.selectable): StyledText {
         text: root.block.styled;
         default-color: Palette.chrome-text;
         default-font-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
         default-font-family: Palette.body-family;
         link-color: Palette.link;
         link-clicked(url) => { root.link-clicked(url); }
+    }
+    if root.block.kind == "heading" && !root.measuring && root.selectable: TextInput {
+        text: root.block.text;
+        read-only: true;
+        single-line: false;
+        wrap: word-wrap;
+        font-family: Palette.body-family;
+        font-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
+        font-weight: 700;
+        color: Palette.chrome-text;
+        selection-background-color: Palette.selection;
+        selection-foreground-color: Palette.selected-text;
     }
     // A block whose text sits inside a box (code, quote) takes its height
     // from that text at the width it is drawn at. Laid out in a layout, the
@@ -781,8 +818,9 @@ export component Block inherits VerticalLayout {
     // at its preferred width).
     // A code block: a header row over its code, a hairline between them,
     // with its language's name ("Code" when the fence names none) and Copy
-    // and Expand icons, so nothing lies on the code. Expand, or a click on
-    // the block that did not drag, opens it over the window.
+    // and Expand icons, so nothing lies on the code. The code body is a
+    // directly selectable read-only TextInput; Expand or double-clicking
+    // the header opens it in the right-hand side panel.
     if root.block.kind == "code": code-box := Rectangle {
         property <length> line: 30px * ChatText.scale;
         // i18n: chat, code block header, left label when the code names no language (noun: a block of program code)
@@ -801,30 +839,39 @@ export component Block inherits VerticalLayout {
         accessible-role: groupbox;
         accessible-id: root.measuring ? "" : "code-block";
         accessible-label: self.name;
-        open-touch := TouchArea {
+        // Double-clicking the header bar opens the code in the side panel.
+        header-touch := TouchArea {
             enabled: !root.measuring;
-            property <length> start;
-            property <bool> dragged;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: code-box.line;
+            mouse-cursor: root.viewer ? MouseCursor.pointer : MouseCursor.default;
+            double-clicked => {
+                if (root.viewer) {
+                    BlockBridge.open(root.block);
+                }
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                    root.secondary-clicked();
+                }
+            }
+        }
+        // Horizontal wheel scrolling and right-click under the selectable code body.
+        body-scroll := TouchArea {
+            enabled: !root.measuring;
+            x: 0;
+            y: code-box.line + 1px;
+            width: parent.width;
+            height: parent.height - code-box.line - 1px;
             scroll-event(event) => {
                 let dx = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
                 if (dx == 0px || code-box.span == 0px) { return reject; }
                 code-box.offset = Math.clamp(code-box.offset - dx, 0px, code-box.span);
                 accept
             }
-            moved => {
-                if (self.pressed && (Math.abs(self.mouse-x - self.pressed-x) >= 5px || Math.abs(self.mouse-y - self.pressed-y) >= 5px)) {
-                    self.dragged = true;
-                    code-box.offset = Math.clamp(self.start + self.pressed-x - self.mouse-x, 0px, code-box.span);
-                }
-            }
-            mouse-cursor: root.viewer ? MouseCursor.pointer : MouseCursor.default;
-            clicked => {
-                if (root.viewer && !self.dragged && Math.abs(self.mouse-x - self.pressed-x) < 5px && Math.abs(self.mouse-y - self.pressed-y) < 5px) {
-                    BlockBridge.open(root.block);
-                }
-            }
             pointer-event(event) => {
-                if (event.kind == PointerEventKind.down) { self.start = code-box.offset; self.dragged = false; }
                 if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
                     root.secondary-clicked();
                 }
@@ -856,12 +903,14 @@ export component Block inherits VerticalLayout {
             size: 16px * ChatText.scale;
             accessible-id: root.measuring || !root.viewer ? "" : "code-expand";
             icon: @image-url("icons/expand.svg");
-            // i18n: chat, code block header, accessibility label of the icon button that opens the code full screen (verb)
+            // i18n: chat, code block header, accessibility label of the icon button that opens the code in the side panel (verb)
             label: @tr("Expand");
             clicked => { BlockBridge.open(root.block); }
         }
         Rectangle { y: code-box.line; height: 1px; background: Palette.border; }
+        // Lightweight measurement twin (hidden live, visible during measuring).
         code-text := Text {
+            visible: root.measuring;
             x: 12px - code-box.offset;
             y: code-box.line + 10px;
             width: Math.max(parent.width - 24px, self.preferred-width);
@@ -871,6 +920,22 @@ export component Block inherits VerticalLayout {
             font-size: root.body-size * Look.code-scale;
             color: Palette.text;
             wrap: no-wrap;
+        }
+        if !root.measuring: code-input := TextInput {
+            x: 12px - code-box.offset;
+            y: code-box.line + 10px;
+            width: Math.max(parent.width - 24px, code-text.preferred-width);
+            height: parent.height - code-box.line - 20px;
+            text: root.block.text;
+            read-only: true;
+            single-line: false;
+            wrap: no-wrap;
+            font-family: Palette.code-family;
+            font-size: root.body-size * Look.code-scale;
+            color: Palette.text;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
+            accessible-id: "code-input";
         }
         for mark in root.block.code-marks: Rectangle {
             x: code-text.x + prefix.preferred-width - sentinel.preferred-width;
@@ -907,6 +972,7 @@ export component Block inherits VerticalLayout {
         height: quote-text.preferred-height;
         Rectangle { x: 0; width: 3px; height: parent.height; background: Palette.accent; }
         quote-text := StyledText {
+            visible: !root.direct-prose;
             x: 13px;
             width: parent.width - 13px;
             height: parent.height;
@@ -916,6 +982,20 @@ export component Block inherits VerticalLayout {
             default-font-family: Palette.body-family;
             link-color: Palette.link;
             link-clicked(url) => { root.link-clicked(url); }
+        }
+        if root.direct-prose: TextInput {
+            x: 13px;
+            width: parent.width - 13px;
+            height: parent.height;
+            text: root.block.text;
+            read-only: true;
+            single-line: false;
+            wrap: word-wrap;
+            font-family: Palette.body-family;
+            font-size: root.body-size;
+            color: Palette.muted;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
         }
     }
     // A table keeps its text whole: each column is at least as wide as its
@@ -1342,6 +1422,7 @@ component TurnErrorCard inherits Rectangle {
 // tall as it is drawn).
 component TranscriptRow inherits HorizontalLayout {
     in property <MessageRow> message;
+    in property <string> pane-id;
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -1355,6 +1436,17 @@ component TranscriptRow inherits HorizontalLayout {
     // How much of the message is drawn: 0 while a sent message's text flies
     // to it, rising as it fades in (the send animation); 1 otherwise.
     in property <float> reveal: 1;
+    // Inline selection toggle for rich-formatted messages (toggles blocks to
+    // selectable TextInputs right in place inside the transcript).
+    property <bool> inline-select;
+    // Transient checkmark feedback after copying the message.
+    property <bool> copied;
+    Timer {
+        interval: 1.5s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+    property <bool> vim-selected: !root.measuring && VimBridge.mode != "" && VimBridge.cursor != "" && VimBridge.cursor == root.message.id;
     // Where its bubble is drawn, in the window.
     out property <length> bubble-x: bubble.absolute-position.x;
     out property <length> bubble-y: bubble.absolute-position.y;
@@ -1374,11 +1466,10 @@ component TranscriptRow inherits HorizontalLayout {
     property <length> lane: Look.measure > 0px ? Math.min(root.list-width, Look.measure * Look.zoom + 32px) : root.list-width;
     property <length> content-width: Math.min(root.lane - 32px, root.message.author == "user" ? root.list-width * Look.bubble-share : root.lane)
         - 2 * root.inset - root.icon-room;
-    // A reply's hover buttons (copy, select, work) have their own room at
-    // its right, so they never draw over its first line; a sent bubble's
-    // sit outside it, to its left.
+    // Hover actions appear in a subtle floating pill under the message;
+    // Conversation view's Show work icon keeps a slim slot when present.
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "";
-    property <length> icon-room: root.has-icons && root.message.author != "user" ? (root.message.work-key != "" ? 66px : 44px) * ChatText.scale : 0px;
+    property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 24px * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
     // The space round a message's content: its bubble's, sized with its text.
     property <length> inset: (root.message.receipt.key != "" ? 0px : root.message.prompt.key != "" && !root.message.prompt.expanded ? 5px : root.message.author == "user" ? 10px : 2px) * ChatText.scale;
@@ -1400,8 +1491,6 @@ component TranscriptRow inherits HorizontalLayout {
         border-color: Palette.accent;
         border-radius: Look.radius / 3;
         max-width: root.message.author == "user" ? Math.min(root.lane, root.list-width * Look.bubble-share) : root.lane;
-        // Hovering a message offers its copy button (Slint's rich text
-        // cannot be selected: the message's text is copied whole).
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
         // Opened work (#727): each row of the box draws its band, the box's
@@ -1432,7 +1521,7 @@ component TranscriptRow inherits HorizontalLayout {
             }
         }
         // Vim mode's cursor: the row its jumps, search, y and zo act on.
-        if !root.measuring && VimBridge.mode != "" && VimBridge.cursor != "" && VimBridge.cursor == root.message.id: Rectangle {
+        if root.vim-selected: Rectangle {
             x: -10px;
             y: 2px;
             width: 3px;
@@ -1440,23 +1529,10 @@ component TranscriptRow inherits HorizontalLayout {
             border-radius: 1.5px;
             background: Focus.mode == "pane" ? Palette.accent : Palette.faint;
         }
-        if root.has-icons: Rectangle {
-            x: root.icons-left ? -22px * ChatText.scale : parent.width - 20px * ChatText.scale;
-            y: 2px;
-            width: 18px * ChatText.scale;
-            height: 18px * ChatText.scale;
-            opacity: hover.has-hover || copy.has-hover ? 1 : 0;
-            accessible-role: button;
-            // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
-            accessible-label: @tr("Copy message");
-            Image { source: @image-url("icons/copy.svg"); width: 14px * ChatText.scale; height: 14px * ChatText.scale; colorize: Palette.faint; }
-            copy := TouchArea { clicked => { root.copy-message(root.message.id); } }
-        }
-        // Conversation view (#702): Show work on a finished turn's reply,
-        // left of the copy and select buttons; while its work shows, the
-        // mark stays lit and folds it again.
+        // Conversation view (#702): Show work on a finished turn's reply;
+        // always mounted for accessibility, icon drawn when open or hovered.
         if root.message.work-key != "": Rectangle {
-            x: root.icons-left ? -66px * ChatText.scale : parent.width - 64px * ChatText.scale;
+            x: root.icons-left ? -22px * ChatText.scale : parent.width - 20px * ChatText.scale;
             y: 2px;
             width: 18px * ChatText.scale;
             height: 18px * ChatText.scale;
@@ -1475,20 +1551,6 @@ component TranscriptRow inherits HorizontalLayout {
                 colorize: root.message.work-open ? Palette.accent : work-touch.has-hover ? Palette.muted : Palette.faint;
             }
             work-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.open(root.message.work-key); } }
-        }
-        // Next to it: the message as plain text to select from. Its icon is
-        // made only while the message is hovered (no layer per row for a
-        // faded-out icon), its click area always.
-        if root.has-icons: Rectangle {
-            x: root.icons-left ? -44px * ChatText.scale : parent.width - 42px * ChatText.scale;
-            y: 2px;
-            width: 18px * ChatText.scale;
-            height: 18px * ChatText.scale;
-            accessible-role: button;
-            // i18n: chat, accessibility label of a message's select icon (an action: shows the message as plain text to select from)
-            accessible-label: @tr("Select text");
-            if hover.has-hover || select-touch.has-hover: Image { source: @image-url("icons/select-text.svg"); width: 14px * ChatText.scale; height: 14px * ChatText.scale; colorize: Palette.faint; }
-            select-touch := TouchArea { clicked => { root.select-message(root.message.id); } }
         }
         VerticalLayout {
             // A folded prompt is one line in a slim bubble.
@@ -1540,6 +1602,7 @@ component TranscriptRow inherits HorizontalLayout {
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
+                selectable: root.inline-select;
                 body-size: root.message.author == "activity" || root.message.author == "system" ? ChatText.label : ChatText.body;
                 body-color: root.message.author == "activity" || root.message.author == "system" ? Palette.muted : Palette.text;
                 link-clicked(url) => { root.link-clicked(url); }
@@ -1635,6 +1698,107 @@ component TranscriptRow inherits HorizontalLayout {
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "status:" + root.message.id;
                 accessible-label: self.text;
+            }
+        }
+        // Subtle floating hover action bar under the message (zero layout jump).
+        if root.has-icons && !root.measuring: action-bar := Rectangle {
+            property <bool> bar-active: hover.has-hover || bar-touch.has-hover || copy-touch.has-hover || select-touch.has-hover || panel-touch.has-hover || root.inline-select || root.copied || root.vim-selected;
+            visible: self.bar-active;
+            x: root.message.author == "user" ? Math.max(0px, parent.width - self.width) : root.inset;
+            y: parent.height - self.height / 2;
+            width: bar-row.preferred-width;
+            height: 24px * ChatText.scale;
+            border-radius: 6px;
+            background: Palette.raised;
+            border-width: 1px;
+            border-color: Palette.border;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: #00000038;
+            bar-touch := TouchArea { }
+            bar-row := HorizontalLayout {
+                padding-left: 3px;
+                padding-right: 3px;
+                spacing: 2px;
+                alignment: start;
+                // Copy full message text with 1.5s checkmark feedback.
+                Rectangle {
+                    width: 20px * ChatText.scale;
+                    height: 20px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: copy-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "msg-copy:" + root.message.id;
+                    // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
+                    accessible-label: root.copied ? @tr("Copied") : @tr("Copy message");
+                    accessible-action-default => {
+                        root.copy-message(root.message.id);
+                        root.copied = true;
+                    }
+                    Image {
+                        source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
+                        width: 13px * ChatText.scale;
+                        height: 13px * ChatText.scale;
+                        colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    copy-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.copy-message(root.message.id);
+                            root.copied = true;
+                        }
+                    }
+                }
+                // Inline selectable mode toggle for rich-formatted messages.
+                Rectangle {
+                    visible: root.message.has-rich-text || root.inline-select;
+                    width: self.visible ? 20px * ChatText.scale : 0px;
+                    height: 20px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: root.inline-select ? Palette.accent.with-alpha(0.18) : select-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "msg-select:" + root.message.id;
+                    // i18n: chat, accessibility label of a message's inline select toggle (an action: makes rich message text selectable in place)
+                    accessible-label: @tr("Select text");
+                    accessible-checkable: true;
+                    accessible-checked: root.inline-select;
+                    accessible-action-default => { root.inline-select = !root.inline-select; }
+                    Image {
+                        source: @image-url("icons/select-text.svg");
+                        width: 13px * ChatText.scale;
+                        height: 13px * ChatText.scale;
+                        colorize: root.inline-select || select-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    select-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.inline-select = !root.inline-select; }
+                    }
+                }
+                // Open long / code / artifact messages in the right-hand side panel.
+                Rectangle {
+                    visible: root.message.can-open-panel || root.message.artifacts.length > 0;
+                    width: self.visible ? 20px * ChatText.scale : 0px;
+                    height: 20px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: panel-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "msg-panel:" + root.message.id;
+                    // i18n: chat, accessibility label of a message's open-in-side-panel icon
+                    accessible-label: @tr("Open in side panel");
+                    accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
+                    Image {
+                        source: @image-url("icons/expand.svg");
+                        width: 13px * ChatText.scale;
+                        height: 13px * ChatText.scale;
+                        colorize: panel-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    panel-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { BlockBridge.open-message(root.pane-id, root.message.id); }
+                    }
+                }
             }
         }
     }
@@ -1756,6 +1920,7 @@ export component Transcript inherits FocusScope {
         vertical-scrollbar-policy: always-off;
         for row[index] in root.rows: TranscriptRow {
             message: row;
+            pane-id: root.pane-id;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
             property <bool> flying: row.id == root.flight-id && row.id != "";

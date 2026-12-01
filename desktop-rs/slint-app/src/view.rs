@@ -128,6 +128,19 @@ fn monospace(family: &str) -> bool {
     family == "monospace" || FONTS.with(|fonts| fonts.borrow().as_ref().is_some_and(|f| f.list.iter().any(|l| l.monospace && l.name == family)))
 }
 
+/// Interface font family: proportional sans-serif in Standard mode, and
+/// JetBrains Mono in Keyboard focus mode or terminal-styled themes.
+pub(crate) fn chrome_family(theme_id: &str, keyboard_focus: bool) -> String {
+    if keyboard_focus || theme_id == "hacker" {
+        return "JetBrains Mono".to_owned();
+    }
+    ["Inter", "Noto Sans", "Liberation Sans", "sans-serif"]
+        .into_iter()
+        .find(|f| *f == "sans-serif" || installed(f))
+        .unwrap_or("sans-serif")
+        .to_owned()
+}
+
 /// The theme's first installed family (its first choice until the font
 /// list is known).
 pub(crate) fn theme_font(theme: &clarp_core::json::Object) -> String {
@@ -173,11 +186,21 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
         ("danger", &|c| palette.set_danger(c)),
         ("dangerSurface", &|c| palette.set_danger_surface(c)),
         ("link", &|c| palette.set_link(c)),
-        ("selection", &|_| {}),
+        ("selection", &|c| palette.set_selection(c)),
     ];
     // The focused frame's colour: the theme's own, else its accent.
     if let Some(focus) = pick("focus").or_else(|| pick("accent")) {
         palette.set_focus(focus);
+    }
+    // Text selection colours: the theme's own, else a translucent accent wash
+    // over the theme's normal text colour.
+    if pick("selection").is_none() {
+        if let Some(accent) = pick("accent") {
+            palette.set_selection(slint::Color::from_argb_u8(90, accent.red(), accent.green(), accent.blue()));
+        }
+    }
+    if let Some(text) = pick("selectedText").or_else(|| pick("text")) {
+        palette.set_selected_text(text);
     }
     for (key, apply) in pairs {
         match pick(key) {
@@ -195,6 +218,8 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let own = chosen.is_some_and(|c| !c.family.is_empty()) && font.missing.is_none();
     palette.set_code_family(if own && monospace(&font.family) { font.family.as_str() } else { "JetBrains Mono" }.into());
     palette.set_body_family(font.family.into());
+    let keyboard_focus = window.global::<crate::Look>().get_keyboard_focus();
+    palette.set_chrome_family(chrome_family(id, keyboard_focus).into());
     // A working row's shimmer, per tone.
     let shimmer = |tone: &str| crate::live_view::shimmer_colours(theme, tone).and_then(|(low, high)| Some((color(&low)?, color(&high)?)));
     match (shimmer("accent"), shimmer("mutedText")) {
@@ -297,7 +322,14 @@ pub(crate) fn one_line(text: &str) -> String {
 /// wait in its availability line.
 pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selected: &str, host_offset_ms: i64) -> ChatRow {
     let last = row.preview();
-    let preview = one_line(if !last.is_empty() { &last } else { &row.working_directory });
+    let fallback = if !row.status_text.is_empty() {
+        row.status_text.as_str()
+    } else if row.working_directory.starts_with("/var/tmp") || row.working_directory.starts_with("/tmp") {
+        ""
+    } else {
+        row.working_directory.as_str()
+    };
+    let preview = one_line(if !last.is_empty() { &last } else { fallback });
     let activity = row_activity(row, clarp_core::availability::Clock::now(host_offset_ms));
     let mut chat = ChatRow {
         session: row.session.clone().into(),
@@ -415,30 +447,79 @@ fn code_marks(text: &str) -> ModelRc<crate::CodeMark> {
     })
 }
 
+/// True when a prose or quote block has no inline formatting, links, or active
+/// search highlights and can be rendered directly as a selectable TextInput.
+fn is_plain_block(markdown: &str, parsed: &slint::StyledText, literal: bool) -> bool {
+    if HIGHLIGHT.with(|h| h.borrow().is_some()) {
+        return false;
+    }
+    if literal {
+        return clarp_engine::blocks::literal_with_links(markdown).is_none();
+    }
+    if clarp_engine::blocks::linkify(markdown) != markdown {
+        return false;
+    }
+    use i_slint_core::styled_text::get_raw_text;
+    get_raw_text(parsed) == markdown
+}
+
 pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) -> MessageBlock {
     use clarp_engine::blocks::Block;
+    use i_slint_core::styled_text::get_raw_text;
     let empty = || ModelRc::new(VecModel::<TableRow>::default());
     match block {
-        Block::Prose(markdown) => MessageBlock { kind: "prose".into(), styled: styled(markdown, literal), text: SharedString::new(), level: 0, rows: empty(), ..MessageBlock::default() },
-        Block::Heading { level, markdown } => MessageBlock {
-            kind: "heading".into(),
-            styled: styled(&format!("**{markdown}**"), false),
-            text: SharedString::new(),
-            level: i32::from(*level),
-            rows: empty(),
-            ..MessageBlock::default()
-        },
+        Block::Prose(markdown) => {
+            let parsed = styled(markdown, literal);
+            let plain = is_plain_block(markdown, &parsed, literal);
+            let raw = get_raw_text(&parsed).into_owned();
+            MessageBlock {
+                kind: "prose".into(),
+                styled: parsed,
+                text: raw.into(),
+                plain,
+                level: 0,
+                rows: empty(),
+                ..MessageBlock::default()
+            }
+        }
+        Block::Heading { level, markdown } => {
+            let parsed = styled(&format!("**{markdown}**"), false);
+            let raw = get_raw_text(&parsed).into_owned();
+            MessageBlock {
+                kind: "heading".into(),
+                styled: parsed,
+                text: raw.into(),
+                plain: false,
+                level: i32::from(*level),
+                rows: empty(),
+                ..MessageBlock::default()
+            }
+        }
         Block::Code { language, text } => MessageBlock {
             kind: "code".into(),
             code_marks: code_marks(text),
             styled: slint::StyledText::default(),
             text: text.clone().into(),
+            plain: true,
             language: language_name(language).into(),
             level: 0,
             rows: empty(),
             ..MessageBlock::default()
         },
-        Block::Quote(markdown) => MessageBlock { kind: "quote".into(), styled: styled(markdown, false), text: SharedString::new(), level: 0, rows: empty(), ..MessageBlock::default() },
+        Block::Quote(markdown) => {
+            let parsed = styled(markdown, false);
+            let plain = is_plain_block(markdown, &parsed, false);
+            let raw = get_raw_text(&parsed).into_owned();
+            MessageBlock {
+                kind: "quote".into(),
+                styled: parsed,
+                text: raw.into(),
+                plain,
+                level: 0,
+                rows: empty(),
+                ..MessageBlock::default()
+            }
+        }
         Block::Table { rows, source } => {
             let columns = table_columns(rows);
             MessageBlock {
@@ -869,24 +950,29 @@ pub(crate) fn message_row(
     // A group is keyed by its first member (presentation `toggle_group`).
     let group_id = if row.group_label.is_empty() { String::new() } else { m.id.clone() };
     let open = has_activity && (inline || if group_id.is_empty() { expanded.contains(&m.id) } else { row.group_expanded });
+    let literal = author == "user" && prompt.is_none();
+    let mut shown: Vec<crate::MessageBlock> = blocks.iter()
+        .flat_map(|b| crate::artifacts_view::with_images(b, literal, session, image_host))
+        .collect();
+    // Image blocks the keyboard reaches (J/K) and enlarges: not the
+    // web's, which are never fetched.
+    for (index, block) in shown.iter_mut().enumerate() {
+        if block.kind == "images" && slint::Model::iter(&block.images).any(|i| !i.foreign) {
+            block.key = crate::artifacts_view::image_key(&m.id, index).into();
+        }
+    }
+    let has_rich_text = shown.iter().any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
+    let can_open_panel = author == "assistant"
+        && (shown.len() > 1
+            || text.len() > 280
+            || shown.iter().any(|b| matches!(b.kind.as_str(), "code" | "table")));
     MessageRow {
         id: m.id.clone().into(),
         author: author.into(),
         spoken: spoken.into(),
-        blocks: ModelRc::new(VecModel::from({
-            let literal = author == "user" && prompt.is_none();
-            let mut shown: Vec<crate::MessageBlock> = blocks.iter()
-                .flat_map(|b| crate::artifacts_view::with_images(b, literal, session, image_host))
-                .collect();
-            // Image blocks the keyboard reaches (J/K) and enlarges: not the
-            // web's, which are never fetched.
-            for (index, block) in shown.iter_mut().enumerate() {
-                if block.kind == "images" && slint::Model::iter(&block.images).any(|i| !i.foreign) {
-                    block.key = crate::artifacts_view::image_key(&m.id, index).into();
-                }
-            }
-            shown
-        })),
+        blocks: ModelRc::new(VecModel::from(shown)),
+        has_rich_text,
+        can_open_panel,
         stamp: message_stamp(&m.timestamp).into(),
         meta: SharedString::new(),
         pending: m.pending,

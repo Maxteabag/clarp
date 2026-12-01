@@ -62,6 +62,7 @@ mod agent_dialogs_view;
 mod launch_view;
 // ---- profile and overview
 mod artifacts_view;
+mod artifact_panel;
 mod block_view;
 mod form_chart;
 mod form_view;
@@ -610,6 +611,7 @@ impl App {
         whole.lap("profile");
         if changes.iter().any(|c| matches!(c, Change::Conversation(_) | Change::Selection | Change::Panes | Change::Updates)) {
             artifacts_view::wake_tracking();
+            artifact_panel::sync_chat_artifacts(self, &window);
         }
         motion::sync(self, &window);
         whole.done("refresh");
@@ -852,12 +854,15 @@ fn main() {
         settings.get(clarp_core::reading_theme::FONT_OVERRIDES_KEY),
         &clarp_core::reading_theme::normalized_theme_id(&theme),
     );
+    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
+    window.global::<Look>().set_keyboard_focus(keyboard_focus);
     apply_theme(&window, &theme, chosen.as_ref());
     view::load_fonts(theme.clone(), chosen);
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));
     window.set_nav_rail_visible(settings.boolean("appearance/navRail", true));
     window.set_explorer_compact(settings.boolean("explorer/compact", false));
-    window.set_shortcuts_visible(settings.boolean("appearance/shortcutsVisible", true));
+    let shortcuts_visible = settings.get("appearance/shortcutsVisible").and_then(serde_json::Value::as_bool).unwrap_or(keyboard_focus);
+    window.set_shortcuts_visible(shortcuts_visible);
     // The reader's interface scale (1.15 as in the Qt app); checks draw at
     // 1.0 unless CLARP_HEADLESS_SIZE gives a scale.
     let ui_scale = if headless { scale } else { settings.get("appearance/uiScale").and_then(serde_json::Value::as_f64).unwrap_or(1.15) as f32 };
@@ -1313,6 +1318,7 @@ fn main() {
     }));
     window.on_team_action(|action, argument| with_window(|app, window| teams_view::action(app, window, &action, &argument)));
     artifacts_view::bind(&window);
+    artifact_panel::bind(&window);
     block_view::bind(&window);
     form_view::bind(&window);
     window.on_team_created(|name| with_window(|app, window| teams_view::created(app, window, &name)));

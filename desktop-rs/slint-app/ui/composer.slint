@@ -240,6 +240,9 @@ export component Composer inherits FocusScope {
     in property <bool> can-send: true;
     in property <bool> active: true;
     in property <string> agent-name;
+    // Context and quota meter shown quietly in the Standard mode card footer.
+    in property <string> meter;
+    in property <bool> meter-warn;
     // @-mentions: the pane, the agents matching the `@` being typed, the
     // chosen one, and the agent a send goes to ("" for this chat).
     in property <string> pane-id;
@@ -252,6 +255,7 @@ export component Composer inherits FocusScope {
     callback stop();
     callback edited(string);
     callback attach();
+    callback talk();
     callback remove-attachment(string);
     callback cancel-transcription();
     callback escape();
@@ -333,14 +337,20 @@ export component Composer inherits FocusScope {
             }
         }
     }
-    // The [i] Insert frame is the box: the editor sits on the pane itself,
-    // and its actions are keys (the shortcut bar lists them).
+    // In Standard mode, present the composer as a spacious rounded card with
+    // explicit attach, voice and send controls; in Keyboard focus mode, keep
+    // the compact inline layout framed by [i] Insert.
+    Rectangle {
+        border-radius: Look.keyboard-focus ? 0px : 14px;
+        background: Look.keyboard-focus ? transparent : Palette.raised;
+        border-width: Look.keyboard-focus ? 0px : 1px;
+        border-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent : Palette.border);
     VerticalLayout {
-        padding-left: 4px;
-        padding-right: 4px;
-        padding-top: 2px;
-        padding-bottom: 2px;
-        spacing: 6px;
+        padding-left: Look.keyboard-focus ? 4px : 14px;
+        padding-right: Look.keyboard-focus ? 4px : 12px;
+        padding-top: Look.keyboard-focus ? 2px : 10px;
+        padding-bottom: Look.keyboard-focus ? 2px : 8px;
+        spacing: Look.keyboard-focus ? 6px : 8px;
         if root.starting != "": Text {
             // i18n: composer, notice above the editor while an agent starts; {} is the agent's name
             text: @tr("Starting {}…", root.starting);
@@ -468,6 +478,11 @@ export component Composer inherits FocusScope {
         editor := PlainEditor {
             horizontal-stretch: 1;
             text <=> root.draft;
+            placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
+                // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
+                ? @tr("Message {}…", root.agent-name)
+                // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
+                : @tr("Reply…"));
             // The editor wraps to the pane: it never sets the pane's width.
             min-width: 0px;
             enabled: root.active;
@@ -476,7 +491,7 @@ export component Composer inherits FocusScope {
             font-family: Palette.body-family;
             // One line to start; grows with the text up to 240px, then
             // scrolls.
-            height: clamp(self.text-height, Palette.body-size * 1.6, 240px);
+            height: clamp(self.text-height, Look.keyboard-focus ? Palette.body-size * 1.6 : Palette.body-size * 2.0, 240px);
             // i18n: composer, accessibility label of the message editor; {} is the agent's name
             accessible-label: @tr("Message to {}", root.agent-name);
             accessible-id: "composer-editor";
@@ -486,11 +501,9 @@ export component Composer inherits FocusScope {
             }
             cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
         }
-        // While the agent works: Stop, as its key does.
-        if root.busy && root.active: VerticalLayout {
+        // Keyboard focus mode: inline Stop and Send right beside the editor.
+        if Look.keyboard-focus && root.busy && root.active: VerticalLayout {
             alignment: end;
-            // No taller than the editor's one line: a button never makes the
-            // composer taller.
             TipButton {
                 width: self.captioned-width;
                 height: Palette.body-size * 1.6;
@@ -509,11 +522,8 @@ export component Composer inherits FocusScope {
                 clicked => { root.stop(); }
             }
         }
-        // With something to send: Send, as Enter does.
-        if root.sendable && root.active: VerticalLayout {
+        if Look.keyboard-focus && root.sendable && root.active: VerticalLayout {
             alignment: end;
-            // No taller than the editor's one line: a button never makes the
-            // composer taller.
             TipButton {
                 width: Palette.body-size * 1.6;
                 height: Palette.body-size * 1.6;
@@ -531,6 +541,77 @@ export component Composer inherits FocusScope {
             }
         }
         }
+        // Standard mode: clean bottom action bar inside the composer card.
+        if !Look.keyboard-focus && root.active: HorizontalLayout {
+            spacing: 6px;
+            height: 32px;
+            TipButton {
+                icon: @image-url("icons/attach.svg");
+                // i18n: composer, accessibility label and tooltip of the attach file button
+                label: @tr("Attach file");
+                tip: @tr("Attach file");
+                tint: Palette.muted;
+                accessible-id: "composer-attach";
+                clicked => { root.attach(); }
+            }
+            TipButton {
+                icon: @image-url("icons/voice.svg");
+                // i18n: composer, accessibility label and tooltip of the voice dictation button
+                label: root.recording ? @tr("Stop recording") : @tr("Voice input");
+                tip: root.recording ? @tr("Stop recording") : @tr("Voice input");
+                tint: root.recording ? Palette.danger : Palette.muted;
+                accessible-id: "composer-voice";
+                clicked => { root.talk(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.meter != "": Text {
+                text: root.meter;
+                color: root.meter-warn ? Palette.warning : Palette.faint;
+                font-size: 11 * Look.unit;
+                vertical-alignment: center;
+                accessible-id: "composer-meter:" + root.pane-id;
+                accessible-label: root.meter;
+            }
+            if root.busy: TipButton {
+                width: self.captioned-width;
+                height: 32px;
+                border-radius: 16px;
+                icon: @image-url("icons/stop.svg");
+                caption: @tr("Stop");
+                label: @tr("Stop");
+                tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
+                tint: Palette.danger;
+                accessible-id: "composer-stop";
+                clicked => { root.stop(); }
+            }
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: root.sendable ? (send-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent) : Palette.control;
+                accessible-role: button;
+                accessible-id: "composer-send";
+                accessible-label: @tr("Send");
+                accessible-action-default => { if (root.sendable) { root.submit(false); } }
+                Image {
+                    source: @image-url("icons/send.svg");
+                    width: 16px;
+                    height: 16px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    colorize: root.sendable ? Palette.accent-text : Palette.faint;
+                }
+                send-touch := TouchArea {
+                    enabled: root.sendable;
+                    mouse-cursor: root.sendable ? pointer : default;
+                    clicked => { root.submit(false); }
+                    pointer-event(event) => {
+                        if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.open-send-choices(); }
+                    }
+                }
+            }
+        }
+    }
     }
 }
 

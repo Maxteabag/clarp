@@ -39,14 +39,6 @@ fn clipboard() -> String {
     std::env::var_os("CLARP_TEST_CLIPBOARD").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()
 }
 
-/// A left click inside the element, `at` of the way down it.
-fn click_in(id: &str, at: f32) -> bool {
-    let Some(e) = element(id) else { return false };
-    let (origin, size) = (e.absolute_position(), e.size());
-    headless::click(origin.x + size.width / 2.0, origin.y + size.height * at);
-    true
-}
-
 pub(super) fn codeblocks_check(out: String) {
     let theme = std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "paper".to_owned());
     let header = (0..9).map(|i| format!("Column {i}")).collect::<Vec<_>>();
@@ -131,21 +123,7 @@ pub(super) fn codeblocks_check(out: String) {
                 return false;
             }
             check(true, "Escape closes the viewer");
-            check(click_in("code-block", 0.7), "the code is clicked");
-            true
-        })),
-        ("clicked open", Box::new(|_, window, _| {
-            if window.get_overlay() != crate::block_view::OVERLAY {
-                return false;
-            }
-            check(true, "a click on the code opens it over the window");
-            headless::press(slint::platform::Key::Escape);
-            true
-        })),
-        ("closed again", Box::new(|_, window, _| {
-            if !window.get_overlay().is_empty() {
-                return false;
-            }
+            check(element("code-input").is_some(), "the code block renders a directly selectable TextInput");
             check(press("table-expand"), "the table's expand icon is pressed");
             true
         })),

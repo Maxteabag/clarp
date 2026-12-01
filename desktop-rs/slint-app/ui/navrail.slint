@@ -34,12 +34,17 @@ component RailButton inherits Rectangle {
 export component NavRail inherits Rectangle {
     in property <string> surface: "chats";
     in property <int> attention;
+    in property <bool> artifacts-open;
+    in property <int> artifacts-count;
     in property <bool> muted;
+    in property <bool> keyboard-focus;
     in property <string> server-initial;
     callback select-surface(string);
     // The magnifier: message search across chats (Ctrl+Shift+F).
     callback open-message-search();
+    callback toggle-artifacts();
     callback toggle-muted();
+    callback toggle-interaction-mode();
     callback open-connection();
     in property <bool> live: true;
     width: 56px;
@@ -54,6 +59,8 @@ export component NavRail inherits Rectangle {
         RailButton { icon: @image-url("icons/rail-overview.svg"); tip: @tr("All agents"); selected: root.surface == "overview"; clicked => { root.select-surface("overview"); } }
         // i18n: navigation rail, tooltip of the search button (verb phrase): searches every chat; Ctrl+Shift+F is its shortcut, key names left as is
         RailButton { icon: @image-url("icons/rail-search.svg"); tip: @tr("Search messages (Ctrl+Shift+F)"); clicked => { root.open-message-search(); } }
+        // i18n: navigation rail, tooltip of the button that toggles the right-hand Artifacts side panel
+        RailButton { icon: @image-url("icons/artifacts.svg"); tip: @tr("Artifacts"); badge: root.artifacts-count; selected: root.artifacts-open; clicked => { root.toggle-artifacts(); } }
         // i18n: navigation rail, tooltip of the button that shows the updates page (noun, plural: new things that need the user)
         RailButton { icon: @image-url("icons/rail-updates.svg"); tip: @tr("Updates"); badge: root.attention; selected: root.surface == "updates"; clicked => { root.select-surface("updates"); } }
         // i18n: navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
@@ -71,6 +78,17 @@ export component NavRail inherits Rectangle {
                 // i18n: navigation rail, tooltip of the speaker button while spoken replies are on (a state); Ctrl+M toggles it, key names left as is
                 : @tr("Voice replies on (Ctrl+M)");
             clicked => { root.toggle-muted(); }
+        }
+        RailButton {
+            icon: @image-url("icons/terminal.svg");
+            selected: root.keyboard-focus;
+            accessible-id: "rail-interaction-mode";
+            tip: root.keyboard-focus
+                // i18n: navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
+                ? @tr("Keyboard focus mode")
+                // i18n: navigation rail, tooltip of the interaction mode toggle while Standard mode is active
+                : @tr("Standard mode");
+            clicked => { root.toggle-interaction-mode(); }
         }
         // i18n: navigation rail, tooltip of the settings button (noun); Ctrl+, is its shortcut, key names left as is
         RailButton { icon: @image-url("icons/rail-settings.svg"); tip: @tr("Settings (Ctrl+,)"); selected: root.surface == "settings"; clicked => { root.select-surface("settings"); } }

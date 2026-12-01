@@ -309,18 +309,37 @@ fn show_report(app: &App, window: &AppWindow) {
         .unwrap_or_default();
     let html = json::boolean(&report, "isHtml");
     let body = text(&report, "body");
+    let raw_source = body.clone();
     let markdown = if html && !json::boolean(&report, "converted") { html_markdown(&body) } else { body };
     let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&markdown).iter().map(|b| crate::view::message_block(b, false)).collect();
     let found = links(&markdown);
-    window.set_report_links(found.len() as i32);
+    let link_count = found.len() as i32;
+    let title = text(&report, "title");
+    let summary = text(&report, "summary");
+    let kind = text(&report, "kind");
+    let blocks_model = model(blocks);
+    window.set_report_links(link_count);
     REPORT_LINKS.with(|l| *l.borrow_mut() = found);
-    window.set_report_title(text(&report, "title").into());
-    window.set_report_summary(text(&report, "summary").into());
+    window.set_report_title(title.clone().into());
+    window.set_report_summary(summary.clone().into());
     window.set_report_html(html);
     // Its whole page, with pictures and layout, is a key away.
     window.set_report_browser(html);
-    window.set_report_kind(text(&report, "kind").into());
-    window.set_report_blocks(model(blocks));
+    window.set_report_kind(kind.clone().into());
+    window.set_report_blocks(blocks_model.clone());
+    crate::artifact_panel::show_report(
+        app,
+        window,
+        &id,
+        &title,
+        &summary,
+        &kind,
+        html,
+        html,
+        link_count,
+        blocks_model,
+        &raw_source,
+    );
 }
 
 /// False when the viewer cannot show the artifact's body yet: a summary
@@ -345,13 +364,16 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
         // i18n: artifacts gallery footer while it loads
         _ => tr!("Loading…"),
     };
-    window.set_report_title(row.get("title").and_then(Value::as_str).unwrap_or_default().into());
-    window.set_report_summary(said.into());
+    let title = row.get("title").and_then(Value::as_str).unwrap_or_default();
+    let empty_blocks = model(Vec::new());
+    window.set_report_title(title.into());
+    window.set_report_summary(said.clone().into());
     window.set_report_html(false);
     window.set_report_browser(false);
     window.set_report_links(0);
     REPORT_LINKS.with(|l| l.borrow_mut().clear());
-    window.set_report_blocks(model(Vec::new()));
+    window.set_report_blocks(empty_blocks.clone());
+    crate::artifact_panel::show_report(app, window, id, title, &said, "REPORT", false, false, 0, empty_blocks, "");
     false
 }
 

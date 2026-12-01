@@ -983,6 +983,7 @@ impl App {
         let expanded = self.expanded.borrow();
         let stamps = self.prefs.borrow().timestamps;
         let session_artifacts = self.engine.borrow().artifacts_for_session(&pane.session);
+        pane.view.artifact_count = session_artifacts.len() as i32;
         let artifacts = crate::cells_view::artifacts_by_row(&presented, &session_artifacts);
         // A native form's card reads its spec when it is drawn.
         crate::form_view::want(self, &session_artifacts);
