@@ -1010,20 +1010,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clarp-switcher-slint"
-version = "0.1.0"
-dependencies = [
- "clarp-core",
- "clarp-net",
- "image",
- "serde_json",
- "slint",
- "slint-build",
- "tokio",
- "url",
-]
-
-[[package]]
 name = "clipboard-win"
 version = "5.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
