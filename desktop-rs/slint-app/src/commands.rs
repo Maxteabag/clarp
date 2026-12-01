@@ -44,6 +44,24 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
         if !app.switcher.borrow().open && crate::profile_view::keyboard(app, window) {
             return "profile";
         }
+        // Docked right-hand Artifacts side panel keeps the chat live and interactive:
+        // when the user clicks into the composer, sidebar, or search while docked,
+        // those regions keep their own keyboard context.
+        let docked_panel = !app.switcher.borrow().open
+            && matches!(app.overlay.borrow().as_str(), "report" | crate::block_view::OVERLAY)
+            && crate::artifact_panel::is_open(window)
+            && !crate::artifact_panel::is_fullscreen(window);
+        if docked_panel {
+            if window.get_search_focused() {
+                return "search";
+            }
+            if app.active_report().composer_focused || window.global::<crate::ArtifactBridge>().get_editing() {
+                return "composer";
+            }
+            if window.get_sidebar_focused() {
+                return "sidebar";
+            }
+        }
         return "modal";
     }
     match window.get_surface().as_str() {
@@ -623,6 +641,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // The value editor puts the old value back.
         "escape" if matches!(app.overlay.borrow().as_str(), crate::look::EDITOR | crate::look::CONFIRM) => crate::look::cancel_editor(app, window),
         "escape" if !app.overlay.borrow().is_empty() => close_overlay(app, window),
+        "escape" if crate::artifact_panel::is_open(window) => crate::artifact_panel::close(app, window),
         "connection" => {
             window.set_saved_hosts(crate::saved_host_rows(&app.engine.borrow()));
             open_overlay(app, window, "connection");
@@ -1419,6 +1438,7 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
 pub fn close_overlay(app: &App, window: &AppWindow) {
     let closed = std::mem::take(&mut *app.overlay.borrow_mut());
     window.set_overlay("".into());
+    crate::artifact_panel::on_overlay_closed(window, &closed);
     crate::motion::sync(app, window);
     if closed == "connection" && !window.get_repair_target().is_empty() {
         app.engine.borrow_mut().cancel_peer_repair(&window.get_repair_target());
