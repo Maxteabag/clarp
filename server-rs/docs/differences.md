@@ -34,7 +34,7 @@ one of these:
 
 | Not listed here | Why |
 |---|---|
-| `dreaming` | left out by the owner's decision of 18 Nov 2026 |
+| `dreaming` | removed from Clarp (left out by the owner's decision of 18 Nov 2026 and deleted from server and clients) |
 | `managed_skills` on a Host that does not keep the machine's tools | one Host keeps a machine's tools (the lead's ruling of 20 Nov 2026): it is listed by a Host started with `--accounts select` and the tree of skills the install tool ships, and by no other |
 | `backend_auth` | listed only by the Host that keeps its machine's tools (`--accounts select`); every other refuses a sign-in or sign-out from an app |
 
@@ -71,7 +71,6 @@ Host's first day says there what this Host must not say of itself.
 
 | What an app reads | On this Host | A change |
 |---|---|---|
-| Whether an agent dreams (`dreaming_enabled` on its row) | off for every agent | turning it off is done (it is off); turning it on is refused (`POST /agent-dreaming`). Dreaming is left out by the owner's decision of 18 Nov 2026 |
 | The account seats of the machine (`GET /hotseat/status`, `GET /hotseat/desk`, `POST /hotseat/switch`) | A Host with `--accounts select` and an explicit `--seats-tool` can move Claude and Codex seats. The enabled Hotseat Janitor reads quotas on its own cadence and advises or switches according to its mode. Both the Janitor and desk share the pool lock. | In follow or none mode this Host refuses to switch. A bare Host starts no seat tool. As there, any other action under `/hotseat/` is no route (404, `not found`), and the owner's `[hotseat] desk = false` makes the desk's three doors no routes before a body is read and leaves `hotseat_desk` out |
 | Accounts-page harness metadata (Rust contract 147) | The app infers which harnesses share a sign-in and which providers use Hotseat | The expanded backend-auth and model-options rows send `runs_through` (DeepSeek shares OpenCode). Server info sends `capabilities.hotseat_providers` from the installed tools available through the configured Hotseat desk | The provider names are local to each Host and are available even when a Hotseat read fails |
 | Banked Claude and Codex resets on account exhaustion (PR 484) | This Host redeems no banked resets. In either account mode, waiting work stays in the pool on exhaustion. | The Python Host's automatic Hotseat keeper can offer a reset through a configured broker after its filtered and raw readings show exhaustion. For Codex it also requires every saved account's weekly window to be at least 99% used and a readable redemption count below the daily cap. A machine whose logins this Host keeps gets no banked resets until that lane is ported. |
@@ -104,8 +103,8 @@ dispatcher); any other is no route, its plain 404 `not found`, as there.
 | Afterwards | `context_tokens` falls when the next turn's transcript is read | `context_tokens` is what the tool says the conversation holds after it, at once | The tool says it (`compact_metadata.post_tokens`) |
 | What it did (`last_compaction`) | for Claude Code: `after_tokens` `null`, and the detail says the size after is known at the next call | `after_tokens` is the tool's own number where its record says one (`after_is_estimate` false), and the detail says nothing of a next call; the rest as there (`clarp_kernel::compaction`). Where there the wait for the tool ended, here the turn did: one taken back before it began says "stopped before it began", one whose tool said it failed says the words the chat shows of the failure, and one whose tool ended without a word is `unknown` | The same choice as for `context_tokens`: the number is there |
 
-No route for dreaming, which was left out by the owner's decision of
-18 Nov 2026: dreaming's settings and runs (an app asks for them only of a Host that lists `dreaming`).
+No route for dreaming (`POST /agent-dreaming`, dreaming settings and runs),
+which was removed from Clarp (originally left out by the owner's decision of 18 Nov 2026).
 
 ## Compared as what a client may rely on
 

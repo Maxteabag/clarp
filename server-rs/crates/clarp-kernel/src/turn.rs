@@ -76,7 +76,7 @@ pub const TRANSIT_SUMMARY: &str = "transit-summary";
 /// [`Origin::automation_kind`] for an origin by its name.
 pub fn automation_kind(origin: &str) -> &str {
     match origin {
-        "watcher" | "heartbeat" | "leader_tick" | "dreaming" | "janitor" | COMPACTION => origin,
+        "watcher" | "heartbeat" | "leader_tick" | "janitor" | COMPACTION => origin,
         _ => "",
     }
 }
@@ -119,7 +119,7 @@ pub const MADE_WAY: &str = "made-way";
 pub fn left_out_of_chats(origin: &str) -> bool {
     matches!(
         origin,
-        "watcher" | "heartbeat" | "leader_tick" | "dreaming" | COMPACTION | MADE_WAY
+        "watcher" | "heartbeat" | "leader_tick" | COMPACTION | MADE_WAY
     )
 }
 
@@ -128,7 +128,7 @@ pub fn left_out_of_chats(origin: &str) -> bool {
 pub fn silent_when_failed(origin: &str) -> bool {
     matches!(
         origin,
-        "heartbeat" | "leader_tick" | "dreaming" | "janitor" | "watcher" | MADE_WAY
+        "heartbeat" | "leader_tick" | "janitor" | "watcher" | MADE_WAY
     )
 }
 

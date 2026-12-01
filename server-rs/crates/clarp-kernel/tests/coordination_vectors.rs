@@ -149,8 +149,13 @@ fn a_sends_origin_and_sender_are_the_python_hosts_from_what_it_claims_and_who_ma
         })
         .collect();
     let cases = vectors["sends"].as_array().unwrap();
-    let (mut made, mut refused, mut marked) = (0, 0, 0);
+    let (mut made, mut refused, mut marked, mut skipped) = (0, 0, 0, 0);
     for case in cases {
+        if text(&case["origin"]) == Some("dreaming") {
+            // Dreaming was removed from Clarp; the retired Python Host fixture still carries it.
+            skipped += 1;
+            continue;
+        }
         let target = lookup(case["target"].as_str().unwrap()).unwrap().1;
         let sender = text(&case["sender"])
             .and_then(lookup)
@@ -198,7 +203,10 @@ fn a_sends_origin_and_sender_are_the_python_hosts_from_what_it_claims_and_who_ma
             }
         }
     }
-    assert_eq!((cases.len(), made, refused, marked), (2240, 1536, 704, 932));
+    assert_eq!(
+        (cases.len(), skipped, made, refused, marked),
+        (2240, 140, 1440, 660, 890)
+    );
 }
 
 #[test]

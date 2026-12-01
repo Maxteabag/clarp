@@ -95,8 +95,6 @@ pub struct AgentSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heartbeat_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dreaming_enabled: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schedules: Option<Vec<Schedule>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team_ids: Option<Vec<String>>,
