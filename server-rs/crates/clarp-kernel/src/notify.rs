@@ -11,7 +11,7 @@
 use sha1::{Digest, Sha1};
 
 /// The origins of turns that are talk between agents or routine: never told to the user.
-const AGENT_CHATTER: [&str; 4] = ["agent", "schedule", "heartbeat", "dreaming"];
+const AGENT_CHATTER: [&str; 3] = ["agent", "schedule", "heartbeat"];
 /// The origins that may tell the user when automation is treated specially.
 const USER_FACING: [&str; 3] = ["user", "leader_tick", "watcher"];
 /// What a turn can end with that is meant for the user: something said aloud, or a written

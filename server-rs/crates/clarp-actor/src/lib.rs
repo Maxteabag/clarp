@@ -2457,7 +2457,7 @@ impl Actor {
     /// Whether a message from `origin` said to the agent now goes ahead of its live turn
     /// ([`clarp_kernel::agent::Agent::owner_goes_first`]), and if so what the agent is told
     /// after it: a note, behind the owner's message, to take the turn that made way up again.
-    /// A routine wake (a heartbeat, a leader's tick, a watcher, dreaming) comes again by
+    /// A routine wake (a heartbeat, a leader's tick, a watcher) comes again by
     /// itself and leaves none.
     pub fn owner_goes_first(&self, origin: &Origin) -> Result<Option<GoesFirst>, ActorError> {
         let agent = self.recorder.agent();
@@ -2465,10 +2465,7 @@ impl Actor {
             return Ok(None);
         };
         let cut = live.origin();
-        if matches!(
-            cut.name(),
-            "heartbeat" | "leader_tick" | "dreaming" | "watcher"
-        ) {
+        if matches!(cut.name(), "heartbeat" | "leader_tick" | "watcher") {
             return Ok(Some(GoesFirst {
                 note: None,
                 coordination: None,

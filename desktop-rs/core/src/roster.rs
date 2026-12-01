@@ -44,7 +44,6 @@ pub enum Role {
     Focused,
     Muted,
     HeartbeatEnabled,
-    DreamingEnabled,
     Schedules,
     McpServers,
     Unread,
@@ -58,12 +57,12 @@ pub enum Role {
     ProcessCount,
 }
 
-pub const ALL_ROLES: [Role; 36] = [
+pub const ALL_ROLES: [Role; 35] = [
     Role::AgentId, Role::Session, Role::Name, Role::Backend, Role::WorkingDirectory, Role::Model,
     Role::Effort, Role::AvatarUrl, Role::AvatarSymbol, Role::State, Role::StatusText,
     Role::LastMessage, Role::LastCompletedMessage, Role::LastActivity, Role::ConversationId,
     Role::HeadRevision, Role::ContextTokens, Role::ContextWindow, Role::QueueCount, Role::Alive,
-    Role::Busy, Role::Focused, Role::Muted, Role::HeartbeatEnabled, Role::DreamingEnabled,
+    Role::Busy, Role::Focused, Role::Muted, Role::HeartbeatEnabled,
     Role::Schedules, Role::McpServers, Role::Unread, Role::ParentAgentId, Role::AgentRole,
     Role::HelperState, Role::ChildCount, Role::RunningChildren, Role::BackgroundJobCount,
     Role::SubAgentCount, Role::ProcessCount,
@@ -124,7 +123,6 @@ pub struct AgentRow {
     pub focused: bool,
     pub muted: bool,
     pub heartbeat_enabled: bool,
-    pub dreaming_enabled: bool,
     pub schedules: Vec<Value>,
     pub mcp_servers: Vec<Value>,
     pub unread: bool,
@@ -261,7 +259,6 @@ impl Roster {
             focused: agent.focused,
             muted: agent.muted,
             heartbeat_enabled: agent.heartbeat_enabled,
-            dreaming_enabled: agent.dreaming_enabled,
             schedules: agent.schedules.clone(),
             mcp_servers: agent.mcp_servers.clone(),
             unread: agent.unread,

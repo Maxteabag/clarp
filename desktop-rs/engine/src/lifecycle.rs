@@ -617,11 +617,6 @@ impl Engine {
         self.post_agent_setting(session, "/agent-heartbeat", json!({"session": session, "heartbeat_enabled": enabled}));
     }
 
-    pub fn set_agent_dreaming(&mut self, session: &str, enabled: bool) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.set_agent_dreaming(local, enabled));
-        self.post_agent_setting(session, "/agent-dreaming", json!({"session": session, "dreaming_enabled": enabled}));
-    }
-
     pub fn set_agent_push_muted(&mut self, session: &str, muted: bool) {
         on_peer!(self.peer_mut(session), |engine, local| engine.set_agent_push_muted(local, muted));
         self.post_agent_setting(session, "/agent-mute", json!({"session": session, "muted": muted}));

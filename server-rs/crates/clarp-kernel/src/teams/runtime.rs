@@ -78,7 +78,7 @@ pub fn strip_prompt_context(text: &str) -> Option<String> {
 }
 
 pub fn routine(origin: &str) -> bool {
-    matches!(origin, "heartbeat" | LEADER_TICK | "dreaming" | "janitor")
+    matches!(origin, "heartbeat" | LEADER_TICK | "janitor")
 }
 
 pub fn nudge_allowed(teams: &Teams, agent: &str) -> bool {

@@ -498,7 +498,7 @@ fn r7_plain_automatic_sends_wait_and_a_joined_oracle_keeps_the_user_notification
         place.root.join("tool-r7").exists() && host.state(session) == "tool"
     });
 
-    let background = ["automation", "schedule", "watcher", "heartbeat", "dreaming"];
+    let background = ["automation", "schedule", "watcher", "heartbeat"];
     for origin in background.into_iter().chain(["oracle"]) {
         let id = format!("add-{origin}");
         let sent = host.post(
@@ -555,7 +555,7 @@ fn r7_plain_automatic_sends_wait_and_a_joined_oracle_keeps_the_user_notification
         let turns = host.turns(session);
         turns
             .iter()
-            .any(|row| row["role"] == "assistant" && row["text"] == "separate-add-dreaming")
+            .any(|row| row["role"] == "assistant" && row["text"] == "separate-add-heartbeat")
             && host.get(&queue_path)["items"] == json!([])
     });
     let launched = std::fs::read_to_string(&launches).unwrap();
@@ -566,8 +566,7 @@ fn r7_plain_automatic_sends_wait_and_a_joined_oracle_keeps_the_user_notification
             "add-automation",
             "add-schedule",
             "add-watcher",
-            "add-heartbeat",
-            "add-dreaming"
+            "add-heartbeat"
         ]
     );
 }
