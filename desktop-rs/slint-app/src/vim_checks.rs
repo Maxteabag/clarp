@@ -89,7 +89,9 @@ pub fn vim_check(out: String) {
                 return false;
             }
             check(!crate::commands::vim_on(app), "standard mode is active by default");
-            crate::look::set_pref(app, window, "interactionmode", "keyboard");
+            crate::with_window(|app, window| {
+                crate::look::set_pref(app, window, "interactionmode", "keyboard");
+            });
             crate::commands::show_hints(app, window);
             check(crate::commands::vim_on(app), "switching to Keyboard focus mode enables vim mode");
             check(window.get_vim_mode() == "INSERT", &format!("the composer is Insert: {:?}", window.get_vim_mode()));
