@@ -961,6 +961,7 @@ fn reads_about(tool: &str, verb: &str) -> bool {
             verb,
             "list" | "wait" | "form-events" | "report-history" | "attention"
         ),
+        "clarp-story" => matches!(verb, "list" | "delete"),
         _ => false,
     }
 }
@@ -976,9 +977,10 @@ pub fn tool_refused(
     if !reads_about(&call.tool, verb) {
         return None;
     }
-    let goals = call.tool != "clarp-agent-artifacts";
+    let goals = !matches!(call.tool.as_str(), "clarp-agent-artifacts" | "clarp-story");
     let about = call.argv.iter().find_map(|said| {
         let said = said.trim();
+        let said = said.strip_prefix("--session=").unwrap_or(said);
         let maker = (!goals)
             .then(|| crate::library::maker_of(app, said))
             .flatten();

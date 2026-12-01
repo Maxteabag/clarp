@@ -1292,10 +1292,10 @@ async fn made(
     };
     new.source_trace_id =
         crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
-    // Auto-probe duration_ms for audio/video artifacts referencing /media/<asset_id> when
-    // omitted or 0, so clients know exact playback duration before pressing play.
+    // Auto-probe duration_ms for audio/video/video-story artifacts referencing /media/<asset_id>
+    // when omitted or 0, so clients know exact playback duration before pressing play.
     let kind_lower = new.kind.trim().to_lowercase();
-    if matches!(kind_lower.as_str(), "audio" | "video")
+    if matches!(kind_lower.as_str(), "audio" | "video" | "story")
         && let Some(Value::Object(ref mut payload)) = new.payload
     {
         let needs_duration = match payload.get("duration_ms") {
@@ -2234,6 +2234,21 @@ pub(crate) async fn of_session(app: &App, session: &str) -> Value {
         artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
     };
     json!({ "artifacts": all_shown(app, rows, "", render_spec::Access::default()).await })
+}
+
+/// The artifacts of one session filtered by artifact kind.
+pub(crate) async fn of_session_kind(app: &App, session: &str, kind: &str) -> Vec<Value> {
+    let listing = Listing {
+        session: session.trim().to_string(),
+        kind: kind.trim().to_lowercase(),
+        limit: 100,
+        ..Listing::default()
+    };
+    let rows = {
+        let fleet = Fleet::scoped(app, &listing.session, &listing.agent_id);
+        artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
+    };
+    all_shown(app, rows, "", render_spec::Access::default()).await
 }
 
 /// A request to `/artifacts` or `/decisions` that is not a read, whose body holds half of a
