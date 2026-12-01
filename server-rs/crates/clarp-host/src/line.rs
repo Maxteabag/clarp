@@ -22,7 +22,7 @@
 //! that nobody is there any more, also while it waits for something else ([`Line::gone`]).
 
 use std::convert::Infallible;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -87,6 +87,8 @@ pub struct Line {
     /// How many signs of life the client gave: what it said, and what its carrier saw of it
     /// beside (a socket's own asking whether the other end is there).
     signs: Arc<AtomicU64>,
+    /// Set when the client sent an explicit normal WebSocket Close frame (code 1000 or empty).
+    clean_close: Arc<AtomicBool>,
 }
 
 /// The same socket, as whoever carries it has it.
@@ -102,6 +104,7 @@ pub struct Hearer {
     /// The room that is left on the line.
     room: Arc<Semaphore>,
     signs: Arc<AtomicU64>,
+    clean_close: Arc<AtomicBool>,
 }
 
 /// Why a line did not take what a client said.
@@ -118,6 +121,11 @@ impl Hearer {
     /// client go does not take this one for gone.
     pub fn alive(&self) {
         self.signs.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record that the client explicitly closed the WebSocket cleanly.
+    pub fn mark_clean_close(&self) {
+        self.clean_close.store(true, Ordering::Release);
     }
 
     /// Hands the route what its client said. It never waits.
@@ -138,17 +146,30 @@ impl Line {
         let (heard_by, heard) = mpsc::unbounded_channel();
         let (told, told_to) = mpsc::channel(TOLD_MOST);
         let signs = Arc::new(AtomicU64::new(0));
+        let clean_close = Arc::new(AtomicBool::new(false));
         let hearer = Hearer {
             heard: heard_by,
             room: Arc::new(Semaphore::new(WAITING_MOST)),
             signs: signs.clone(),
+            clean_close: clean_close.clone(),
         };
         let carrier = Carrier {
             heard: hearer,
             told: told_to,
         };
-        let line = Self { heard, told, signs };
+        let line = Self {
+            heard,
+            told,
+            signs,
+            clean_close,
+        };
         (line, carrier)
+    }
+
+    /// Whether the client explicitly closed the WebSocket cleanly (normal closure 1000 / empty),
+    /// as opposed to dropping unexpectedly (network switch, suspend, timeout).
+    pub fn closed_cleanly(&self) -> bool {
+        self.clean_close.load(Ordering::Acquire)
     }
 
     /// How many signs of life the client has given so far. A route that lets a client go
@@ -314,7 +335,12 @@ async fn carried_at_the_door(
                         heard.alive();
                         continue;
                     }
-                    Some(Ok(Message::Close(_))) => continue,
+                    Some(Ok(Message::Close(frame))) => {
+                        if frame.as_ref().is_none_or(|f| f.code == ENDED_WELL) {
+                            heard.mark_clean_close();
+                        }
+                        continue;
+                    }
                     // The client is gone: the route learns of it by both ends of its line.
                     Some(Err(_)) | None => return,
                 };

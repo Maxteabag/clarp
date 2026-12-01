@@ -57,6 +57,7 @@ pub(super) async fn serve(
             } else {
                 hub.close_streams();
             }
+            app.terminals.shutdown();
             let _ = stop.send(());
             // Give a healthy disk a short chance to record the stop, concurrently with the
             // drain. A stalled write cannot hold open the event stream or delay exit beyond

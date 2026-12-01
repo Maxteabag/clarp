@@ -541,6 +541,7 @@ async fn serve(config: Config) -> Result<(), String> {
                 .join(clarp_host::search::SEARCH_DB),
             config.data_dir.join(clarp_host::search::SEARCH_DB),
         )),
+        terminals: Arc::default(),
         ears: {
             // The engines that listen. The Host's own loads its model from now on; answers
             // nobody will ask for again are forgotten on the side.
