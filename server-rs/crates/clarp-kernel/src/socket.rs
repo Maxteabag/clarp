@@ -46,6 +46,7 @@ pub fn terminal_of(tool: &str, session: &str) -> Result<Vec<String>, String> {
         // Over ACP it is the same program, and the same conversation.
         "agy" | "agy-acp" => (&["--dangerously-skip-permissions"], "--conversation"),
         "muse" => (&["--yolo"], "resume"),
+        "opencode" | "deepseek" => (&[], "--session"),
         _ => return Err(format!("no interactive terminal for the {tool} backend")),
     };
     let mut started_with: Vec<String> = always.iter().map(|word| (*word).to_string()).collect();

@@ -471,6 +471,7 @@ pub(crate) mod at_the_port {
                 search: Arc::new(crate::search::Desk::new(
                     self.dir.join(crate::search::SEARCH_DB),
                 )),
+                terminals: Arc::default(),
                 ears: Arc::new(crate::heard::Ears::new(&config, &fleet).await.unwrap()),
                 seats: Arc::new(crate::seats::Desk::new("", false)),
                 faces: Arc::new(crate::faces::Faces::new(None)),
