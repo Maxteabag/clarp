@@ -18372,7 +18372,32 @@ fn an_agent_publishes_a_file_with_its_own_tool_and_the_apps_fetch_it() {
         whole.header("content-security-policy"),
         "sandbox; default-src 'none'"
     );
-    assert_eq!(whole.header("cache-control"), "no-store");
+    assert_eq!(
+        whole.header("cache-control"),
+        "private, max-age=31536000, immutable"
+    );
+    use sha2::Digest as _;
+    let digest: String = sha2::Sha256::digest(&png)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let expected_etag = format!("\"{digest}\"");
+    assert_eq!(whole.header("etag"), expected_etag);
+    let cached = fetch(
+        &host,
+        token,
+        "GET",
+        &format!("/media/{id}"),
+        &[("If-None-Match", expected_etag.as_str())],
+        b"",
+    );
+    assert_eq!(cached.status, 304);
+    assert!(cached.body.is_empty());
+    assert_eq!(cached.header("etag"), expected_etag);
+    assert_eq!(
+        cached.header("cache-control"),
+        "private, max-age=31536000, immutable"
+    );
     let text = fetch(&host, token, "GET", &format!("/media/{notes_id}"), &[], b"");
     assert_eq!(
         (
@@ -18481,6 +18506,53 @@ fn an_agent_publishes_a_file_with_its_own_tool_and_the_apps_fetch_it() {
     );
     let library = host.get(&format!("/artifacts?session={maker}"));
     assert_eq!(library["artifacts"][0]["artifact_id"], made["artifact_id"]);
+    // Creating an audio artifact without duration_ms (or with duration_ms=0) auto-probes
+    // duration from the published media asset.
+    let pcm_bytes: u32 = 32_000; // 1.0s at 16kHz 16-bit mono
+    let mut wav = Vec::with_capacity(44 + pcm_bytes as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + pcm_bytes).to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&16_000u32.to_le_bytes());
+    wav.extend_from_slice(&32_000u32.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&pcm_bytes.to_le_bytes());
+    wav.resize(44 + pcm_bytes as usize, 0);
+    let wav_headers = [
+        ("X-Session", maker.as_str()),
+        ("Content-Type", "audio/wav"),
+        ("X-File-Name", "clip.wav"),
+    ];
+    let published_wav = fetch(&host, token, "POST", "/media", &wav_headers, &wav);
+    assert_eq!(published_wav.status, 200, "{}", published_wav.text());
+    let wav_asset: Value = serde_json::from_slice(&published_wav.body).unwrap();
+    let audio_payload = json!({
+        "url": wav_asset["url"],
+        "mime_type": wav_asset["mime_type"],
+        "file_name": wav_asset["file_name"],
+    })
+    .to_string();
+    let (code, out, err) = create(&maker, "audio", &audio_payload);
+    assert_eq!(code, 0, "{out}{err}");
+    let audio_made: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(audio_made["duration_ms"], 1000, "{audio_made}");
+    let zero_payload = json!({
+        "url": wav_asset["url"],
+        "mime_type": wav_asset["mime_type"],
+        "file_name": wav_asset["file_name"],
+        "duration_ms": 0,
+    })
+    .to_string();
+    let (code, out, err) = create(&maker, "audio", &zero_payload);
+    assert_eq!(code, 0, "{out}{err}");
+    let zero_made: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(zero_made["duration_ms"], 1000, "{zero_made}");
     // Notes are no recording; and an agent's artifact names a file of its own, not one
     // another agent published, and not one elsewhere.
     let (code, _, err) = create(&maker, "audio", &payload);
@@ -36763,6 +36835,17 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
     let host = place.start_in(TOKEN, &[], &world);
     assert_eq!(host.get(&path), audit);
     assert_eq!(host.get("/vocab/profiles")["profiles"][0]["profile_id"], pf);
+    let judged_settings = host.get("/judgments/settings");
+    assert_eq!(judged_settings["sites"], json!(["junk", "labels"]));
+    assert_eq!(
+        judged_settings["settings"]["sites"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec!["junk", "labels"]
+    );
     for (body, why) in [
         (json!({"enabled":"true"}), "enabled must be a boolean"),
         (json!({"timeout_ms":"100"}), "timeout_ms must be an integer"),
@@ -36778,6 +36861,10 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
         (
             json!({"sites":{"missing":true}}),
             "unknown judgment site: missing",
+        ),
+        (
+            json!({"sites":{"errors":true}}),
+            "unknown judgment site: errors",
         ),
         (
             json!({"sites":{"junk":"yes"}}),
