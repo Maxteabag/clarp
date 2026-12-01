@@ -162,6 +162,7 @@ async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         "clarp-agent-bg" => agent_bg(app, call).await,
         "clarp-goal" | "clarp-agent-tasks" => goal(app, call).await,
         "clarp-agent-artifacts" => artifact_tool::run(app, call).await,
+        "clarp-story" => crate::story_tool::run(app, call).await,
         "clarp-admin" => match admin_tool::stop_resume_help(&call.argv) {
             Some(answer) => answer,
             None => admin_tool::run(app, call, owner_token).await,
