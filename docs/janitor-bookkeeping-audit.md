@@ -153,7 +153,7 @@ lint, deploy-drift check by `doctor`. No Janitor needed.
   `plugin/hooks/pwa_source_flag.py:218`).
 - `skills/calendar/` and `skills/clarp-switch-agent-host/` exist but are not in
   `skills/manifest.json`, so they are never installed.
-- `clarp-avatar-generation` contains hard-coded `/home/peter/...` paths that
+- `clarp-avatar-generation` contains hard-coded `/home/<user>/...` paths that
   `personal_skills.py:278` would flag as a host-path dependency.
 
 ## 4. What the Janitor framework needs to host this
