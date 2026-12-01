@@ -1249,9 +1249,8 @@ fn cut(text: String, max: usize, trim_before_mark: bool) -> String {
 const NOTIFICATION_PREVIEW_MAX: usize = 180;
 
 /// What an automated check says when it found nothing to do. Nobody is told of those.
-const NOTHING_TO_DO: [&str; 4] = [
+const NOTHING_TO_DO: [&str; 3] = [
     "heartbeat check: no action needed.",
-    "dreaming check: no action needed.",
     "leader check: no action needed.",
     "automated check: no action needed.",
 ];
@@ -1288,7 +1287,7 @@ pub fn visible_preview(text: &str) -> String {
 /// nothing to do.
 pub fn visible_part(text: &str) -> Option<Part> {
     let mut written = text.to_string();
-    for marker in ["HEARTBEAT_OK", "DREAMING_OK", "LEADER_NOOP"] {
+    for marker in ["HEARTBEAT_OK", "LEADER_NOOP"] {
         written = written.replace(marker, "");
     }
     let cleaned = markup::clean_for_display(&written, true);
@@ -1752,7 +1751,6 @@ fn automated_prompt(kind: &str) -> Option<&'static str> {
     match kind {
         "heartbeat" => Some("Automated heartbeat check"),
         "leader_tick" => Some("Automated leader check"),
-        "dreaming" => Some("Automated dreaming run"),
         "watcher" => Some("Automated watcher event"),
         clarp_kernel::turn::GOAL_WAKE => Some("Goal check-in"),
         _ => None,
@@ -1781,7 +1779,6 @@ fn automated_reply(kind: &str, said: &str) -> Option<&'static str> {
     match kind {
         "heartbeat" if said.contains("HEARTBEAT_OK") => Some("Heartbeat check: no action needed."),
         "leader_tick" if said.contains("LEADER_NOOP") => Some("Leader check: no action needed."),
-        "dreaming" if said.contains("DREAMING_OK") => Some("Dreaming check: no action needed."),
         _ => None,
     }
 }
@@ -2527,7 +2524,6 @@ pub fn summary(
         "model_avatar_url": "",
         "mcp_servers": record.mcp_servers.as_deref().unwrap_or_default(),
         "heartbeat_enabled": record.heartbeat_enabled,
-        "dreaming_enabled": false,
         "muted": record.muted,
         // A quiet agent (a janitor) is never unread and never counted among the agents at work.
         "quiet": record.is_quiet(),
@@ -3515,11 +3511,15 @@ mod tests {
         assert_eq!(row.get("archived_by"), Some(&serde_json::Value::Null));
         assert_eq!(
             row.as_object().unwrap().len(),
-            // The Python Host's 55, plus Rust's `transit`, `archived_by` and
-            // `last_message_preview` (contract 219, chat_preview_parts).
-            58,
+            // The Python Host's 55 minus removed `dreaming_enabled`, plus Rust's `transit`,
+            // `archived_by` and `last_message_preview` (contract 219, chat_preview_parts).
+            57,
             "the fields of the snapshot row"
         );
+        let mut legacy_row = row.clone();
+        legacy_row["dreaming_enabled"] = json!(false);
+        let typed_legacy: AgentSummary = serde_json::from_value(legacy_row).unwrap();
+        assert_eq!(typed_legacy.session, "maximus");
         let typed: AgentSummary = serde_json::from_value(row).unwrap();
         assert_eq!(typed.session, "maximus");
     }

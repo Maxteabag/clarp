@@ -1,7 +1,7 @@
 //! What an app's screens ask of a Host that has nothing of the kind yet.
 //!
 //! The phone app asks a Host about fourteen features and calls everything else when its
-//! user opens the screen: whether an agent dreams, its portraits, the vocabulary, the
+//! user opens the screen: its portraits, the vocabulary, the
 //! Oracle. Where this Host has none of that, a missing route is an
 //! error on a screen. So each is answered: a reading with what the Python Host says on its
 //! first day, corrected where that would claim something this Host does not do (nobody
@@ -22,7 +22,6 @@ use serde_json::{Value, json};
 use crate::edge::{ApiError, App};
 
 type Asked = Query<HashMap<String, String>>;
-type Answered = Result<Json<Value>, ApiError>;
 
 /// What a change under a door of which this Host has built a part, or nothing, is answered
 /// with: refused as not built where the Python Host has a route for it, else the plain 404 of
@@ -43,40 +42,6 @@ fn not_built(what: &str) -> ApiError {
 
 fn bad(why: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, why)
-}
-
-// ---- what an agent does by itself: dreaming ---------------------------------------------------
-
-/// Turning something off that is off is done; turning it on is refused in words.
-async fn set_of_agent(app: &App, body: &[u8], field: &str, what: &str) -> Answered {
-    let asked: Value = if body.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_slice(body).unwrap_or(Value::Null)
-    };
-    let Some(asked) = asked.as_object() else {
-        return Err(bad("bad json"));
-    };
-    let session = crate::edge::body_text(asked, "session")?;
-    if session.is_empty() {
-        return Err(bad("session required"));
-    }
-    let Some(enabled) = asked.get(field) else {
-        return Err(bad(&format!("{field} required")));
-    };
-    if app.fleet.directory().named(session).is_none() {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such agent"));
-    }
-    if *enabled == Value::Bool(true) {
-        return Err(not_built(what));
-    }
-    Ok(Json(
-        json!({ "ok": true, "session": session, field: false }),
-    ))
-}
-
-async fn set_dreaming(State(app): State<App>, body: axum::body::Bytes) -> Answered {
-    set_of_agent(&app, &body, "dreaming_enabled", "Dreaming is").await
 }
 
 // ---- how the Host speaks up and judges ---------------------------------------------------------
@@ -211,7 +176,6 @@ pub fn routes() -> Router<App> {
             "/backend-auth/{action}",
             post(crate::logins::sign_in::change),
         )
-        .route("/agent-dreaming", post(set_dreaming))
         .route(
             "/diagnostics/settings",
             get(crate::diagnostics::settings).post(crate::diagnostics::update),

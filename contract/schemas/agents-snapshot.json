@@ -57,7 +57,6 @@
           "working_with": {"type": ["object", "null"], "description": "coordination_working_state: the agent whose message started the running turn ({agent_id, name}), or null."},
           "archived_at": {"type": ["integer", "string", "null"]},
           "heartbeat_enabled": {"type": "boolean"},
-          "dreaming_enabled": {"type": "boolean"},
           "schedules": {
             "type": "array",
             "items": {

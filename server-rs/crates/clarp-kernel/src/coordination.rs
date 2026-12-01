@@ -41,7 +41,7 @@ pub const NOTE_ORIGIN: &str = "note";
 pub const USER_WORD_ORIGINS: [&str; 2] = ["oracle", "user"];
 /// The origins a client may name on a send (`origins.CLIENT_SETTABLE_ORIGINS`): what the Host
 /// stamps itself (a janitor, a leader's tick) nobody may claim.
-pub const CLIENT_SETTABLE_ORIGINS: [&str; 8] = [
+pub const CLIENT_SETTABLE_ORIGINS: [&str; 7] = [
     "user",
     "oracle",
     "agent",
@@ -49,7 +49,6 @@ pub const CLIENT_SETTABLE_ORIGINS: [&str; 8] = [
     "automation",
     "watcher",
     "heartbeat",
-    "dreaming",
 ];
 /// The backends whose turns let their agent leave a note here: the Python Host's
 /// (`turn_identity.IDENTITY_BACKENDS`) and Codex, whose turns carry this Host's token too.

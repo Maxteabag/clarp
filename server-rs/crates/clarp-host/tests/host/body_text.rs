@@ -22,7 +22,6 @@ fn body_fields_read_as_text_reject_truthy_non_text() {
         ("/agent-mute", "session"),
         ("/agent-voice-verbosity", "session"),
         ("/agent-heartbeat", "session"),
-        ("/agent-dreaming", "session"),
         ("/location", "session"),
         ("/location/request", "session"),
         ("/agent-voice", "session"),

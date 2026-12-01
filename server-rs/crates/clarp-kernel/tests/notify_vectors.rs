@@ -50,6 +50,10 @@ fn a_turn_tells_the_user_exactly_when_the_python_host_says_so() {
         };
         let text = |name: &str| fact(name).as_str().unwrap();
         let flag = |name: &str| fact(name).as_bool().unwrap();
+        if text("origin") == "dreaming" {
+            // Dreaming was removed from Clarp; the retired Python Host fixture still carries it.
+            continue;
+        }
         let turn = Completed {
             agent_id: text("agent_id"),
             has_cause: flag("has_cause"),
