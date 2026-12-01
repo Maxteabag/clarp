@@ -1292,6 +1292,50 @@ async fn made(
     };
     new.source_trace_id =
         crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
+    // Auto-probe duration_ms for audio/video artifacts referencing /media/<asset_id> when
+    // omitted or 0, so clients know exact playback duration before pressing play.
+    let kind_lower = new.kind.trim().to_lowercase();
+    if matches!(kind_lower.as_str(), "audio" | "video")
+        && let Some(Value::Object(ref mut payload)) = new.payload
+    {
+        let needs_duration = match payload.get("duration_ms") {
+            None | Some(Value::Null) => true,
+            Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
+            _ => false,
+        };
+        if needs_duration
+            && let Some(asset_id) = payload
+                .get("url")
+                .and_then(Value::as_str)
+                .and_then(|url| url.strip_prefix("/media/"))
+                .filter(|id| {
+                    (1..=180).contains(&id.len())
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+                })
+        {
+            let expected_prefix = if kind_lower == "audio" {
+                "audio/"
+            } else {
+                "video/"
+            };
+            let asset = member
+                .agent
+                .view()
+                .books
+                .media
+                .own(asset_id)
+                .filter(|a| a.mime_type.to_lowercase().starts_with(expected_prefix))
+                .cloned();
+            if let Some(asset) = asset
+                && let Some(duration_ms) = crate::media::probe_duration_ms(app, &asset).await
+                && duration_ms > 0
+            {
+                payload.insert("duration_ms".to_string(), json!(duration_ms));
+            }
+        }
+    }
     let id = new.artifact_id.trim();
     let elsewhere = |has: &dyn Fn(&ArtifactBook) -> bool| {
         !id.is_empty()

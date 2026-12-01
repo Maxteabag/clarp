@@ -1,7 +1,8 @@
 //! One owner of the gallery's mutable records and shared files.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use clarp_kernel::gallery::{Image, Index, Refusal};
@@ -75,10 +76,52 @@ fn hint_key(id: &str, change: &str) -> String {
     format!("{change}/{id}")
 }
 
+/// Monotonic tombstone tracker shared with concurrent media streamers.
+/// Once an asset ID is deleted it is never undeleted; checking `generation`
+/// first makes the common case (no deletion since stream start) a single atomic load.
+#[derive(Clone, Default)]
+pub struct Tombstones {
+    generation: Arc<AtomicU64>,
+    deleted: Arc<RwLock<HashSet<String>>>,
+}
+
+impl Tombstones {
+    pub fn mark(&self, id: &str) {
+        let mut deleted = self.deleted.write().unwrap_or_else(|p| p.into_inner());
+        if deleted.insert(id.to_owned()) {
+            self.generation.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    pub fn is_removed(&self, id: &str, since_generation: u64) -> bool {
+        if self.generation.load(Ordering::Acquire) == since_generation {
+            return false;
+        }
+        let deleted = self.deleted.read().unwrap_or_else(|p| p.into_inner());
+        deleted.contains(id)
+    }
+}
+
+/// Everything a media response needs to stream bytes directly from `blobs`
+/// without contending on the gallery writer thread per chunk.
+pub struct StreamTarget {
+    pub image: Image,
+    pub total: u64,
+    pub blob: String,
+    pub blobs: Arc<dyn Blobs>,
+    pub tombstones: Tombstones,
+    pub generation: u64,
+}
+
 pub struct Store {
     pub index: Index,
     db: Box<dyn KeyValue>,
     blobs: Arc<dyn Blobs>,
+    tombstones: Tombstones,
     pending: BTreeSet<String>,
     due: BTreeSet<String>,
     reclaim: bool,
@@ -87,9 +130,13 @@ pub struct Store {
 impl Store {
     pub fn open(db: Box<dyn KeyValue>, blobs: Arc<dyn Blobs>) -> Result<Self, Failure> {
         let mut index = Index::default();
+        let tombstones = Tombstones::default();
         for (_, raw) in db.list(IMAGES)? {
-            let image = serde_json::from_slice(&raw)
+            let image: Image = serde_json::from_slice(&raw)
                 .map_err(|why| Failure::Store(format!("bad kept media row: {why}")))?;
+            if image.deletion.is_some() {
+                tombstones.mark(&image.asset.asset_id);
+            }
             index.apply(image);
         }
         let pending = db
@@ -101,6 +148,7 @@ impl Store {
             index,
             db,
             blobs,
+            tombstones,
             pending,
             due: BTreeSet::new(),
             reclaim: false,
@@ -132,6 +180,9 @@ impl Store {
             self.db.put_together(&writes)?;
         }
         for image in pending {
+            if image.deletion.is_some() {
+                self.tombstones.mark(&image.asset.asset_id);
+            }
             self.index.apply(image);
         }
         Ok(())
@@ -281,6 +332,7 @@ impl Store {
     pub fn delete(&mut self, id: &str, by: &str, now: i64) -> Result<(Image, bool), Failure> {
         let current = self.index.get(id).ok_or(Refusal::Unknown)?;
         let Some(updated) = current.delete(by, now)? else {
+            self.tombstones.mark(id);
             self.due.insert(current.asset.blob());
             return Ok((current.clone(), false));
         };
@@ -289,6 +341,7 @@ impl Store {
             Self::record(&updated)?,
             (REMOVALS.to_owned(), blob.clone(), Some(Vec::new())),
         ])?;
+        self.tombstones.mark(id);
         self.index.apply(updated.clone());
         self.due.insert(blob.clone());
         self.pending.insert(blob);
@@ -337,6 +390,22 @@ impl Store {
             .len(&image.asset.blob())?
             .ok_or(Refusal::Unknown)?;
         Ok((image.clone(), total))
+    }
+
+    /// Verify the asset once on the gallery writer and hand back its immutable blob handle
+    /// plus a monotonic tombstone handle for direct concurrent chunk streaming.
+    pub fn stream_target(&self, id: &str) -> Result<StreamTarget, Failure> {
+        let (image, total) = self.content(id)?;
+        let blob = image.asset.blob();
+        let generation = self.tombstones.generation();
+        Ok(StreamTarget {
+            image,
+            total,
+            blob,
+            blobs: self.blobs.clone(),
+            tombstones: self.tombstones.clone(),
+            generation,
+        })
     }
 
     /// Gate each streamed chunk on the same record as a content request. A tombstone never
