@@ -262,6 +262,9 @@ export component AppWindow inherits Window {
     out property <bool> sidebar-pointer-in-list: sidebar.pointer-in-list;
     out property <bool> sidebar-list-held: sidebar.pointer-in-list || sidebar.list-has-focus;
     changed sidebar-list-held => { root.list-held(self.sidebar-list-held); }
+    changed overlay => { ArtifactPanelBridge.sync-webview(); }
+    changed switcher-open => { ArtifactPanelBridge.sync-webview(); }
+    changed surface => { ArtifactPanelBridge.sync-webview(); }
     callback toggle-muted();
     callback open-switcher();
     callback link-clicked(string);
@@ -823,6 +826,38 @@ export component AppWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
             shown: HostDownBridge.copied;
+        }
+        if ArtifactPanelBridge.save-toast != "": Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
+            height: 32px;
+            width: save-toast-row.preferred-width + 24px;
+            border-radius: 16px;
+            background: Palette.raised;
+            border-width: 1px;
+            border-color: Palette.success;
+            drop-shadow-blur: 10px;
+            drop-shadow-color: #00000044;
+            save-toast-row := HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                alignment: center;
+                Image {
+                    source: @image-url("icons/check.svg");
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Palette.success;
+                }
+                Text {
+                    text: ArtifactPanelBridge.save-toast;
+                    color: Palette.chrome-text;
+                    font-size: 12 * Look.unit;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
         }
         connection-page := ConnectionPage {
             visible: root.overlay == "connection";

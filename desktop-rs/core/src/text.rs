@@ -668,3 +668,129 @@ pub fn report_for_artifact(artifacts: &[Value], artifact_id: &str, host_origin: 
 pub fn carries_speech(text: &str) -> bool {
     text.to_ascii_lowercase().contains("<speak")
 }
+
+/// Derives a clean, concise artifact title from a Markdown assistant answer.
+pub fn derive_artifact_title(markdown: &str, fallback: &str) -> String {
+    let first = markdown
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("```"))
+        .unwrap_or_default();
+    let stripped = first
+        .trim_start_matches('#')
+        .trim_start_matches(['-', '*', '+', '>'])
+        .trim()
+        .replace("**", "")
+        .replace("__", "")
+        .replace('`', "");
+    let compact: String = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    if compact.is_empty() {
+        return fallback.to_owned();
+    }
+    const MAX: usize = 80;
+    if compact.chars().count() <= MAX {
+        compact
+    } else {
+        let mut out: String = compact.chars().take(MAX - 1).collect();
+        if let Some(space) = out.rfind(' ')
+            && space >= 24
+        {
+            out.truncate(space);
+        }
+        out.push('…');
+        out
+    }
+}
+
+/// Derives a one-line plain summary from a Markdown assistant answer.
+pub fn derive_artifact_summary(markdown: &str) -> String {
+    let mut parts = Vec::new();
+    let mut in_fence = false;
+    for raw in markdown.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || line.is_empty() {
+            continue;
+        }
+        let clean = line
+            .trim_start_matches('#')
+            .trim_start_matches(['-', '*', '+', '>'])
+            .trim()
+            .replace("**", "")
+            .replace("__", "")
+            .replace('`', "");
+        if !clean.is_empty() {
+            parts.push(clean);
+            if parts.iter().map(String::len).sum::<usize>() >= 180 {
+                break;
+            }
+        }
+    }
+    let joined = parts.join(" ");
+    let compact: String = joined.split_whitespace().collect::<Vec<_>>().join(" ");
+    const MAX: usize = 160;
+    if compact.chars().count() <= MAX {
+        compact
+    } else {
+        let mut out: String = compact.chars().take(MAX - 1).collect();
+        if let Some(space) = out.rfind(' ')
+            && space >= 40
+        {
+            out.truncate(space);
+        }
+        out.push('…');
+        out
+    }
+}
+
+/// Builds the `POST /artifacts` request body to save an assistant answer as a
+/// persistent `research` artifact (matching the iOS client payload).
+pub fn save_answer_artifact_payload(session: &str, markdown: &str, fallback_title: &str) -> Value {
+    let title = derive_artifact_title(markdown, fallback_title);
+    let summary = derive_artifact_summary(markdown);
+    serde_json::json!({
+        "session": session,
+        "type": "research",
+        "title": title,
+        "summary": summary,
+        "status": "ready",
+        "payload": {
+            "content": markdown,
+        }
+    })
+}
+
+#[cfg(test)]
+mod save_artifact_tests {
+    use super::*;
+
+    #[test]
+    fn derives_title_and_summary_from_markdown() {
+        let md = "## Architecture Overview\n\nHere is a **clean** summary of the `wry` lifecycle.\n\n```rust\nfn main() {}\n```";
+        assert_eq!(derive_artifact_title(md, "Saved answer"), "Architecture Overview");
+        assert_eq!(
+            derive_artifact_summary(md),
+            "Architecture Overview Here is a clean summary of the wry lifecycle."
+        );
+    }
+
+    #[test]
+    fn falls_back_when_markdown_is_blank() {
+        assert_eq!(derive_artifact_title("   \n\n", "Saved answer"), "Saved answer");
+        assert_eq!(derive_artifact_summary("   \n\n"), "");
+    }
+
+    #[test]
+    fn builds_research_artifact_payload() {
+        let body = save_answer_artifact_payload("neon-fixer", "# Plan\n\nShip it.", "Saved answer");
+        assert_eq!(body["session"], "neon-fixer");
+        assert_eq!(body["type"], "research");
+        assert_eq!(body["title"], "Plan");
+        assert_eq!(body["summary"], "Plan Ship it.");
+        assert_eq!(body["status"], "ready");
+        assert_eq!(body["payload"]["content"], "# Plan\n\nShip it.");
+    }
+}

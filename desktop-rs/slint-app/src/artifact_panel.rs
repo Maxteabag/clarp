@@ -4,17 +4,39 @@
 //! long messages, and the active chat's artifacts list docked alongside the
 //! live chat workspace so the user can keep talking to the agent while reading.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
 
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
-use crate::{App, AppWindow, ArtifactPanelBridge, MessageBlock, PanelArtifactItem, TableRow};
+use crate::panel_webview::{self, MountOutcome, PreviewBounds};
+use crate::{App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem, PlaybackBridge, TableRow};
+
+#[derive(Clone, Default)]
+struct MessageContext {
+    session: String,
+    message_id: String,
+    markdown: String,
+}
 
 thread_local! {
     /// The artifact_id currently displayed in the panel ("" when showing a
     /// code/table block, a message, or the chat artifacts list).
     static CURRENT_ID: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Whether the currently displayed panel item is an HTML / SVG artifact
+    /// eligible for the lazy embedded WebView.
+    static CURRENT_IS_HTML: Cell<bool> = const { Cell::new(false) };
+    /// Context for the chat message currently inspected in the panel (so the
+    /// header "Save as artifact" button can save it).
+    static CURRENT_MESSAGE: RefCell<Option<MessageContext>> = const { RefCell::new(None) };
+    /// Last reported logical preview body bounds from `ArtifactSidePanel`.
+    static PREVIEW_BOUNDS: Cell<PreviewBounds> = const { Cell::new(PreviewBounds { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) };
+    /// One-shot timer to re-sync bounds after the 180 ms slide animation settles.
+    static SETTLE_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    /// Auto-dismiss timer for the "Saved as artifact" toast.
+    static TOAST_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     /// Ordered artifact_ids currently listed in the panel's switcher.
     static LIST_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Session whose artifacts list is currently loaded in the panel.
@@ -84,6 +106,146 @@ pub fn bind(window: &AppWindow) {
             }
         }
     });
+    bridge.on_tab_changed(|_| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            sync_webview(&app, &window);
+        }
+    });
+    bridge.on_fullscreen_changed(|_| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            sync_webview(&app, &window);
+            schedule_bounds_settle();
+        }
+    });
+    bridge.on_bounds_changed(|x, y, width, height| {
+        let bounds = PreviewBounds {
+            x: f64::from(x),
+            y: f64::from(y),
+            width: f64::from(width),
+            height: f64::from(height),
+        };
+        PREVIEW_BOUNDS.with(|b| b.set(bounds));
+        if panel_webview::is_alive() {
+            panel_webview::set_bounds(bounds);
+        } else if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            sync_webview(&app, &window);
+        }
+    });
+    bridge.on_sync_webview(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            sync_webview(&app, &window);
+        }
+    });
+    bridge.on_save_as_artifact(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            save_current_message_as_artifact(&app, &window);
+        }
+    });
+}
+
+fn schedule_bounds_settle() {
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::SingleShot, Duration::from_millis(210), || {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            sync_webview(&app, &window);
+        }
+    });
+    SETTLE_TIMER.with(|t| *t.borrow_mut() = Some(timer));
+}
+
+/// Reconciles the lazy embedded `wry` WebView with the side panel's state,
+/// active tab, `inpanelwebview` setting / interaction mode, and covering
+/// Slint overlays.
+pub fn sync_webview(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let open = bridge.get_open();
+    let is_report_mode = bridge.get_mode() == "report";
+    let is_html = CURRENT_IS_HTML.with(|h| h.get());
+    let artifact_id = CURRENT_ID.with(|c| c.borrow().clone());
+    let enabled = clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings());
+
+    let should_exist = open && is_report_mode && is_html && !artifact_id.is_empty() && enabled;
+    if !should_exist {
+        panel_webview::teardown();
+        bridge.set_webview_active(false);
+        bridge.set_webview_hint(SharedString::new());
+        return;
+    }
+
+    let on_preview_tab = bridge.get_tab() != "source";
+    let overlay = app.overlay.borrow().clone();
+    let covered = panel_webview::is_covered(
+        &overlay,
+        window.get_switcher_open(),
+        window.get_surface().as_str(),
+        window.global::<PlaybackBridge>().get_fullscreen(),
+        window.global::<LinkHints>().get_active(),
+    );
+    let visible = on_preview_tab && !covered;
+
+    let url = if visible || panel_webview::is_alive() {
+        crate::artifacts_view::serve_html_url(app, &artifact_id).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let bounds = PREVIEW_BOUNDS.with(|b| b.get());
+    let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds);
+    match outcome {
+        MountOutcome::Active => {
+            bridge.set_webview_active(true);
+            bridge.set_webview_hint(SharedString::new());
+        }
+        MountOutcome::Hidden | MountOutcome::TornDown => {
+            bridge.set_webview_active(false);
+            bridge.set_webview_hint(SharedString::new());
+        }
+        MountOutcome::Fallback(hint) => {
+            bridge.set_webview_active(false);
+            bridge.set_webview_hint(hint.into());
+        }
+    }
+}
+
+/// Shows a transient confirmation toast (e.g. "Saved as artifact").
+pub fn show_save_toast(window: &AppWindow, text: &str) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_save_toast(text.into());
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::SingleShot, Duration::from_millis(2200), || {
+        if let Some(window) = crate::window() {
+            window.global::<ArtifactPanelBridge>().set_save_toast(SharedString::new());
+        }
+    });
+    TOAST_TIMER.with(|t| *t.borrow_mut() = Some(timer));
+}
+
+/// Saves an assistant message from a chat pane as a persistent `research`
+/// artifact via `POST /artifacts`.
+pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str, message_id: &str) {
+    let session = app.session_of(pane_id);
+    if session.is_empty() {
+        return;
+    }
+    let Some(markdown) = crate::select_text::message_text(app, pane_id, message_id) else {
+        return;
+    };
+    if app.engine.borrow_mut().save_answer_as_artifact(&session, message_id, &markdown) {
+        // i18n: toast shown after saving an assistant answer as an artifact
+        show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
+        crate::pump_now(app);
+    }
+}
+
+fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
+    let ctx = CURRENT_MESSAGE.with(|m| m.borrow().clone());
+    let Some(ctx) = ctx else { return };
+    if app.engine.borrow_mut().save_answer_as_artifact(&ctx.session, &ctx.message_id, &ctx.markdown) {
+        let bridge = window.global::<ArtifactPanelBridge>();
+        bridge.set_saved_artifact(true);
+        // i18n: toast shown after saving an assistant answer as an artifact
+        show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
+        crate::pump_now(app);
+    }
 }
 
 fn kind_badge(artifact: &Value) -> String {
@@ -214,6 +376,8 @@ pub fn open_list(app: &App, window: &AppWindow, session: &str) {
 
 fn show_list(app: &App, window: &AppWindow, session: &str) {
     CURRENT_ID.with(|c| c.borrow_mut().clear());
+    CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let name = if session.is_empty() {
         String::new()
     } else {
@@ -231,9 +395,12 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     bridge.set_copy_text(SharedString::new());
     bridge.set_browser(false);
     bridge.set_links(0);
+    bridge.set_can_save_artifact(false);
+    bridge.set_saved_artifact(false);
     bridge.set_fullscreen(false);
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
+    sync_webview(app, window);
 }
 
 fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
@@ -291,6 +458,11 @@ pub fn show_report(
     raw_source: &str,
 ) {
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
+    CURRENT_IS_HTML.with(|h| h.set(html));
+    let is_message = kind.eq_ignore_ascii_case("message");
+    if !is_message {
+        CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+    }
     let badge = if !kind.is_empty() {
         kind.to_ascii_uppercase()
     } else if html {
@@ -309,9 +481,15 @@ pub fn show_report(
     bridge.set_copy_text(raw_source.into());
     bridge.set_browser(browser);
     bridge.set_links(links);
+    bridge.set_can_save_artifact(is_message);
+    bridge.set_saved_artifact(false);
     bridge.set_blocks(blocks);
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
+    sync_webview(app, window);
+    if html {
+        schedule_bounds_settle();
+    }
 }
 
 /// Displays a code block or table in the right-hand slide-in side panel.
@@ -323,11 +501,15 @@ pub fn show_block(
     body: ModelRc<TableRow>,
 ) {
     CURRENT_ID.with(|c| c.borrow_mut().clear());
+    CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let is_code = block.kind == "code";
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_wrap(true);
     bridge.set_browser(false);
     bridge.set_links(0);
+    bridge.set_can_save_artifact(false);
+    bridge.set_saved_artifact(false);
     if is_code {
         let lang = block.language.as_str();
         let badge = if lang.is_empty() { "CODE".to_owned() } else { lang.to_ascii_uppercase() };
@@ -359,6 +541,7 @@ pub fn show_block(
     }
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
+    sync_webview(app, window);
 }
 
 /// Opens a message (or its primary artifact) in the right-hand slide-in side panel.
@@ -387,6 +570,13 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
         .iter()
         .map(|b| crate::view::message_block(b, false))
         .collect();
+    CURRENT_MESSAGE.with(|m| {
+        *m.borrow_mut() = Some(MessageContext {
+            session: session.clone(),
+            message_id: message_id.to_owned(),
+            markdown: raw.clone(),
+        });
+    });
     show_report(
         app,
         window,
@@ -408,7 +598,14 @@ pub fn close(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_open(false);
     bridge.set_fullscreen(false);
+    bridge.set_can_save_artifact(false);
+    bridge.set_saved_artifact(false);
+    bridge.set_webview_active(false);
+    bridge.set_webview_hint(SharedString::new());
     CURRENT_ID.with(|c| c.borrow_mut().clear());
+    CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+    panel_webview::teardown();
     let overlay = app.overlay.borrow().clone();
     if overlay == "report" || overlay == crate::block_view::OVERLAY {
         crate::commands::close_overlay(app, window);
@@ -421,6 +618,13 @@ pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
         let bridge = window.global::<ArtifactPanelBridge>();
         bridge.set_open(false);
         bridge.set_fullscreen(false);
+        bridge.set_can_save_artifact(false);
+        bridge.set_saved_artifact(false);
+        bridge.set_webview_active(false);
+        bridge.set_webview_hint(SharedString::new());
         CURRENT_ID.with(|c| c.borrow_mut().clear());
+        CURRENT_IS_HTML.with(|h| h.set(false));
+        CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+        panel_webview::teardown();
     }
 }

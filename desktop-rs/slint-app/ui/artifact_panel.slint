@@ -33,6 +33,14 @@ export global ArtifactPanelBridge {
     in property <string> copy-text;
     in property <bool> browser;
     in property <int> links;
+    // Embedded wry WebView state (active when child webview is mounted & visible).
+    in property <bool> webview-active;
+    in property <string> webview-hint;
+    // Quick "Save as artifact" button (shown when inspecting a chat message).
+    in property <bool> can-save-artifact;
+    in-out property <bool> saved-artifact;
+    // Transient confirmation toast shown after saving an answer as an artifact.
+    in property <string> save-toast;
 
     // Chat artifacts list & switcher (1-based index when >= 0)
     in property <[PanelArtifactItem]> items;
@@ -58,6 +66,11 @@ export global ArtifactPanelBridge {
     callback open-link(int);
     callback link-clicked(string);
     callback image-moved(int);
+    callback tab-changed(string);
+    callback fullscreen-changed(bool);
+    callback bounds-changed(float, float, float, float);
+    callback sync-webview();
+    callback save-as-artifact();
 }
 
 // One cell of the panel's sticky-header table.
@@ -125,6 +138,16 @@ export component ArtifactSidePanel inherits Rectangle {
     animate width {
         duration: ChatLook.reduced-motion || root.resizing ? 0ms : 180ms;
         easing: ease-out;
+    }
+    changed width => {
+        if (report-container.visible) {
+            ArtifactPanelBridge.bounds-changed(
+                report-container.absolute-position.x / 1px,
+                report-container.absolute-position.y / 1px,
+                report-container.width / 1px,
+                report-container.height / 1px,
+            );
+        }
     }
     clip: true;
     background: Palette.sunken;
@@ -325,6 +348,16 @@ export component ArtifactSidePanel inherits Rectangle {
                                 // i18n: artifact side panel, copy artifact content
                                 : @tr("Copy");
                     }
+                    // Save chat message as a persistent artifact
+                    if ArtifactPanelBridge.can-save-artifact: BlockIcon {
+                        accessible-id: "artifact-panel-save";
+                        size: 16px;
+                        icon: ArtifactPanelBridge.saved-artifact ? @image-url("icons/check.svg") : @image-url("icons/artifacts.svg");
+                        // i18n: artifact side panel, save current assistant message as an artifact
+                        label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
+                        on: ArtifactPanelBridge.saved-artifact;
+                        clicked => { ArtifactPanelBridge.save-as-artifact(); }
+                    }
                     // Open in browser (for HTML reports/forms)
                     if ArtifactPanelBridge.browser: BlockIcon {
                         accessible-id: "artifact-panel-browser";
@@ -345,7 +378,10 @@ export component ArtifactSidePanel inherits Rectangle {
                             // i18n: artifact side panel, expand panel to fullscreen
                             : @tr("Fullscreen");
                         on: ArtifactPanelBridge.fullscreen;
-                        clicked => { ArtifactPanelBridge.fullscreen = !ArtifactPanelBridge.fullscreen; }
+                        clicked => {
+                            ArtifactPanelBridge.fullscreen = !ArtifactPanelBridge.fullscreen;
+                            ArtifactPanelBridge.fullscreen-changed(ArtifactPanelBridge.fullscreen);
+                        }
                     }
                     // Close button
                     BlockIcon {
@@ -375,13 +411,19 @@ export component ArtifactSidePanel inherits Rectangle {
                                 // i18n: artifact side panel, rendered preview tab
                                 label: @tr("Preview");
                                 active: ArtifactPanelBridge.tab != "source";
-                                clicked => { ArtifactPanelBridge.tab = "preview"; }
+                                clicked => {
+                                    ArtifactPanelBridge.tab = "preview";
+                                    ArtifactPanelBridge.tab-changed("preview");
+                                }
                             }
                             TabPill {
                                 // i18n: artifact side panel, raw source tab
                                 label: @tr("Source");
                                 active: ArtifactPanelBridge.tab == "source";
-                                clicked => { ArtifactPanelBridge.tab = "source"; }
+                                clicked => {
+                                    ArtifactPanelBridge.tab = "source";
+                                    ArtifactPanelBridge.tab-changed("source");
+                                }
                             }
                         }
                     }
@@ -553,34 +595,104 @@ export component ArtifactSidePanel inherits Rectangle {
         }
 
         // 3. Report / Document / Markdown / Plan / Research / Message Preview
-        Rectangle {
+        report-container := Rectangle {
             visible: ArtifactPanelBridge.mode == "report" && !root.show-source-view;
             vertical-stretch: self.visible ? 1 : 0;
             height: self.visible ? self.preferred-height : 0px;
-            if ArtifactPanelBridge.blocks.length == 0 && self.visible: Text {
-                x: 16px;
-                y: 16px;
-                // i18n: artifact side panel, empty report state
-                text: @tr("Nothing to show");
-                color: Palette.muted;
-                font-size: 13 * Look.unit;
+            function emit-bounds() {
+                if (self.visible && root.width > 16px) {
+                    ArtifactPanelBridge.bounds-changed(
+                        self.absolute-position.x / 1px,
+                        self.absolute-position.y / 1px,
+                        self.width / 1px,
+                        self.height / 1px,
+                    );
+                }
             }
-            report-body := ListView {
-                visible: parent.visible;
+            changed width => { self.emit-bounds(); }
+            changed height => { self.emit-bounds(); }
+            changed visible => { self.emit-bounds(); }
+
+            VerticalLayout {
+                visible: !ArtifactPanelBridge.webview-active;
                 width: parent.width;
                 height: parent.height;
-                for block in ArtifactPanelBridge.blocks: VerticalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    Block {
-                        block: block;
-                        body-size: ChatText.body;
-                        body-color: Palette.text;
-                        viewer: false;
-                        selectable: false;
-                        link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
+                spacing: 0px;
+                if ArtifactPanelBridge.webview-hint != "": Rectangle {
+                    vertical-stretch: 0;
+                    height: hint-row.preferred-height;
+                    background: Palette.raised;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    hint-row := HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 10px;
+                        alignment: space-between;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: ArtifactPanelBridge.webview-hint;
+                            color: Palette.muted;
+                            font-size: 11 * Look.unit;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+                        if ArtifactPanelBridge.browser: Rectangle {
+                            height: 24px;
+                            width: open-br-lbl.preferred-width + 16px;
+                            border-radius: 5px;
+                            background: open-br-touch.has-hover ? Palette.hover : Palette.control;
+                            border-width: 1px;
+                            border-color: Palette.border;
+                            accessible-role: button;
+                            // i18n: artifact side panel fallback banner, button to open HTML in system browser
+                            accessible-label: @tr("Open in browser");
+                            accessible-action-default => { ArtifactPanelBridge.open-browser(); }
+                            open-br-lbl := Text {
+                                text: @tr("Open in browser");
+                                color: Palette.chrome-text;
+                                font-size: 11 * Look.unit;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            open-br-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { ArtifactPanelBridge.open-browser(); }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    if ArtifactPanelBridge.blocks.length == 0 && report-container.visible: Text {
+                        x: 16px;
+                        y: 16px;
+                        // i18n: artifact side panel, empty report state
+                        text: @tr("Nothing to show");
+                        color: Palette.muted;
+                        font-size: 13 * Look.unit;
+                    }
+                    report-body := ListView {
+                        visible: report-container.visible && !ArtifactPanelBridge.webview-active;
+                        width: parent.width;
+                        height: parent.height;
+                        for block in ArtifactPanelBridge.blocks: VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            Block {
+                                block: block;
+                                body-size: ChatText.body;
+                                body-color: Palette.text;
+                                viewer: false;
+                                selectable: false;
+                                link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
+                            }
+                        }
                     }
                 }
             }

@@ -9,7 +9,9 @@ name = "clarp-slint"
 path = "src/main.rs"
 
 [features]
-default = []
+default = ["embedded-webview"]
+# Lazy embedded HTML/form preview inside the Artifacts side panel (zero startup cost).
+embedded-webview = ["dep:wry", "dep:raw-window-handle", "dep:gtk"]
 # Headless software-rendered E2E driver and 43 check modules (only for tests/checks).
 e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
 
@@ -46,6 +48,9 @@ i-slint-core = { version = "=1.18.1", default-features = false }
 # The attach dialog: the desktop's file-chooser portal on Linux, the
 # native panel on macOS.
 rfd = { version = "0.17", default-features = false }
+# Lazy embedded HTML/form preview inside the Artifacts side panel (initialized only on demand).
+wry = { version = "0.53", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
 
 # Linux only: the Wayland and X11 window systems, the StatusNotifierItem
 # tray, the clipboard's data-control protocol and the portal file chooser.
@@ -54,6 +59,7 @@ slint = { version = "1.18", default-features = false, features = ["backend-winit
 ksni = { version = "0.3", default-features = false, features = ["tokio"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+gtk = { version = "0.18", optional = true }
 
 # macOS has no fc-list: the font picker scans the system's fonts instead.
 [target.'cfg(target_os = "macos")'.dependencies]

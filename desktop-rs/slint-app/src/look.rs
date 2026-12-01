@@ -227,6 +227,9 @@ fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
     if spec.name == "interactionmode" || spec.name == "vim" {
         crate::vim_view::reset();
     }
+    if spec.name == "inpanelwebview" || spec.name == "interactionmode" || spec.name == "vim" {
+        crate::artifact_panel::sync_webview(app, window);
+    }
     app.refresh(&[Change::Panes, Change::Preferences]);
     crate::pump_now(app);
     refresh_views(app, window);
@@ -798,6 +801,7 @@ pub const CATALOGUED: &[(&str, &str)] = &[
     ("notifysound", "notification-sound"),
     ("doublepress", "double-press"),
     ("interactionmode", "interaction-mode"),
+    ("inpanelwebview", "in-panel-webview"),
     ("fontsize", "font-size"),
 ];
 

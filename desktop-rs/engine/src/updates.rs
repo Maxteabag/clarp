@@ -428,6 +428,22 @@ impl Engine {
         self.api.post_json(&format!("form-submit:{artifact_id}|{submission}|{version}"), &path, body, None);
     }
 
+    /// Saves an assistant answer as a persistent `research` artifact (`POST /artifacts`).
+    /// Returns `true` when the request was dispatched.
+    pub fn save_answer_as_artifact(&mut self, session: &str, message_id: &str, markdown: &str) -> bool {
+        on_peer!(self.peer_mut(session), |engine, local| {
+            return engine.save_answer_as_artifact(local, message_id, markdown);
+        });
+        if session.is_empty() || markdown.trim().is_empty() {
+            return false;
+        }
+        // i18n: fallback title when saving an assistant message as an artifact
+        let fallback = tr!("Saved answer");
+        let body = clarp_core::text::save_answer_artifact_payload(session, markdown, &fallback);
+        self.api.create_artifact(&format!("save-artifact:{session}|{message_id}"), body);
+        true
+    }
+
     /// The user asked (opened Updates, Refresh, an action's reply): all
     /// three lists reload now, past any interval.
     pub fn load_updates(&mut self) {
@@ -746,6 +762,14 @@ impl Engine {
             };
             self.updates.artifact_status.insert(artifact.to_owned(), status);
             self.changes.push(Change::Updates);
+        } else if tag.starts_with("save-artifact:") {
+            if let Some(artifact) = object.get("artifact").cloned()
+                && let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).map(str::to_owned)
+            {
+                self.patch_artifact(&id, Some(artifact));
+            }
+            self.request_list(Feed::Artifacts, true);
+            self.changes.push(Change::Updates);
         } else {
             return false;
         }
@@ -830,6 +854,10 @@ impl Engine {
             let artifact = rest.split('|').next().unwrap_or_default();
             // i18n: card status: the form's answers were not sent; {} is the reason
             self.updates.artifact_status.insert(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
+            self.changes.push(Change::Updates);
+        } else if tag.starts_with("save-artifact:") {
+            // i18n: error banner when saving an assistant message as an artifact failed; {} is the reason
+            self.report_error(&tr!("Could not save artifact: {}", detail));
             self.changes.push(Change::Updates);
         } else {
             return false;

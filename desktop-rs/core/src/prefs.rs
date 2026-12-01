@@ -102,6 +102,7 @@ pub const FONT_OVERRIDES_KEY: &str = "appearance/fontOverrides";
 pub const COLOR_OVERRIDES_KEY: &str = "appearance/colorOverrides";
 pub const THEME_KEY: &str = "appearance/readingTheme";
 pub const INTERACTION_MODE_KEY: &str = "ui/interactionMode";
+pub const IN_PANEL_WEBVIEW_KEY: &str = "ui/inPanelWebView";
 pub const VIM_KEY: &str = "keymap/vim";
 
 const fn toggle(default: bool) -> Kind {
@@ -188,6 +189,14 @@ const SCROLLBARS: &[(&str, &str)] = &[
     ("always", en::tr!("Always")),
     // i18n: Settings > Scrollbar, an option: when scroll bars show
     ("never", en::tr!("Never")),
+];
+const IN_PANEL_WEBVIEW_MODES: &[(&str, &str)] = &[
+    // i18n: Settings > In-panel HTML preview, an option: enabled in Standard mode, disabled in Keyboard focus mode
+    ("auto", en::tr!("Auto (Standard mode)")),
+    // i18n: Settings > In-panel HTML preview, an option: always enabled
+    ("on", en::tr!("On")),
+    // i18n: Settings > In-panel HTML preview, an option: always disabled (open in browser)
+    ("off", en::tr!("Off")),
 ];
 const INTERACTION_MODES: &[(&str, &str)] = &[
     // i18n: Settings > Interaction mode, an option: conventional desktop UI with direct typing
@@ -831,6 +840,18 @@ pub static SPECS: &[Spec] = &[
         scope: G,
     },
     Spec {
+        name: "inpanelwebview",
+        key: IN_PANEL_WEBVIEW_KEY,
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Render HTML reports and interactive forms inside the side panel on demand (Auto enables in Standard mode and disables in Keyboard focus mode)
+        label: en::tr!("In-panel HTML preview"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “In-panel HTML preview” saying what it does.
+        description: en::tr!("Render HTML reports and interactive forms inside the side panel on demand; Auto enables in Standard mode and disables in Keyboard focus mode"),
+        aliases: &["webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
+        section: BEHAVIOUR,
+        kind: Kind::Choice { default: "auto", options: IN_PANEL_WEBVIEW_MODES, indexed: false },
+        scope: G,
+    },
+    Spec {
         name: "vim",
         key: VIM_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
@@ -1267,6 +1288,16 @@ pub fn text_of(settings: &Settings, name: &str) -> String {
 /// hints) is active. Stays synchronized with `keymap/vim`.
 pub fn keyboard_focus(settings: &Settings) -> bool {
     choice_of(settings, "interactionmode") == "keyboard"
+}
+
+/// Whether the lazy embedded WebView inside the Artifacts side panel is
+/// effectively enabled for the current settings and interaction mode.
+pub fn in_panel_webview_enabled(settings: &Settings) -> bool {
+    match choice_of(settings, "inpanelwebview").as_str() {
+        "on" => true,
+        "off" => false,
+        _ => !keyboard_focus(settings),
+    }
 }
 
 /// Whether the setting is at its default (nothing stored, or the default).

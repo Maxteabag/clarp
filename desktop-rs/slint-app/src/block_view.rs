@@ -29,6 +29,11 @@ pub fn bind(window: &AppWindow) {
             crate::artifact_panel::open_message(&app, &window, &pane, &id);
         }
     });
+    bridge.on_save_message_artifact(|pane, id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::artifact_panel::save_message_as_artifact(&app, &window, &pane, &id);
+        }
+    });
 }
 
 /// Shows `block` in the right-hand slide-in side panel, keeping `block_view`

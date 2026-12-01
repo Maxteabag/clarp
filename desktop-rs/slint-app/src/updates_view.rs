@@ -214,6 +214,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     if changes.contains(&Change::Updates) {
         show(app, window);
         crate::artifacts_view::settle_hydration(app);
+        crate::artifact_panel::sync_chat_artifacts(app, window);
         if *app.overlay.borrow() == "report" {
             show_report(app, window);
         }
@@ -307,10 +308,18 @@ fn show_report(app: &App, window: &AppWindow) {
         .or_else(|| crate::artifacts_view::html_report(app, &id))
         .or_else(|| app.engine.borrow().report_for_artifact(&id))
         .unwrap_or_default();
-    let html = json::boolean(&report, "isHtml");
+    let html_flag = json::boolean(&report, "isHtml");
     let body = text(&report, "body");
-    let raw_source = body.clone();
-    let markdown = if html && !json::boolean(&report, "converted") { html_markdown(&body) } else { body };
+    let raw_source = {
+        let raw = text(&report, "rawSource");
+        if raw.is_empty() { body.clone() } else { raw }
+    };
+    let is_svg = {
+        let t = raw_source.trim_start();
+        t.len() >= 4 && t[..4].eq_ignore_ascii_case("<svg")
+    };
+    let html = html_flag || is_svg;
+    let markdown = if html_flag && !json::boolean(&report, "converted") { html_markdown(&body) } else { body };
     let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&markdown).iter().map(|b| crate::view::message_block(b, false)).collect();
     let found = links(&markdown);
     let link_count = found.len() as i32;

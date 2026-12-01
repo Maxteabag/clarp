@@ -1429,6 +1429,7 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
         app.engine.borrow_mut().set_artifact_in_view(None);
     }
     window.set_overlay(name.into());
+    crate::artifact_panel::sync_webview(app, window);
     show_hints(app, window);
     crate::motion::sync(app, window);
 }
@@ -1439,6 +1440,7 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
     let closed = std::mem::take(&mut *app.overlay.borrow_mut());
     window.set_overlay("".into());
     crate::artifact_panel::on_overlay_closed(window, &closed);
+    crate::artifact_panel::sync_webview(app, window);
     crate::motion::sync(app, window);
     if closed == "connection" && !window.get_repair_target().is_empty() {
         app.engine.borrow_mut().cancel_peer_repair(&window.get_repair_target());
