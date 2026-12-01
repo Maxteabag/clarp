@@ -51,7 +51,6 @@ dispatch path finishes updating live provenance.
 - `schedule`
 - `automation`
 - `heartbeat`
-- `dreaming`
 
 Those channels are worker, automation, or team-system traffic. They may remain
 visible as transcript/activity rows, but they must not page or badge the user.

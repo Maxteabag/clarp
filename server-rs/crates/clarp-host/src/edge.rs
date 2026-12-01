@@ -1118,7 +1118,7 @@ pub fn router(app: App) -> Router {
 }
 
 /// The controls of a chat, by their paths: what is asked of an agent a person speaks to.
-const CHAT_CONTROLS: [&str; 24] = [
+const CHAT_CONTROLS: [&str; 23] = [
     "/send",
     "/turn-retry",
     "/stop",
@@ -1132,7 +1132,6 @@ const CHAT_CONTROLS: [&str; 24] = [
     "/agent-provider",
     "/agent-heartbeat",
     "/agent-archive",
-    "/agent-dreaming",
     "/agent-mute",
     "/agent-rename",
     "/agent-assign",
@@ -2446,7 +2445,7 @@ async fn snapshot(
 
 /// What the answer to making an agent says of it: the fields of its row that the Python
 /// Host answers with.
-const MADE_FIELDS: [&str; 21] = [
+const MADE_FIELDS: [&str; 20] = [
     "agent_id",
     "session",
     "persona",
@@ -2458,7 +2457,6 @@ const MADE_FIELDS: [&str; 21] = [
     "avatar_symbol",
     "muted",
     "heartbeat_enabled",
-    "dreaming_enabled",
     "parent_agent_id",
     "role",
     "helper_state",
@@ -2938,8 +2936,8 @@ async fn made_as(app: &App, record: &AgentRecord) -> Value {
             )
         })
         .unwrap_or_default();
-    // Three of them the Python Host answers as it stores them: a number, 0 or 1.
-    let stored = ["muted", "heartbeat_enabled", "dreaming_enabled"];
+    // Two of them the Python Host answers as it stores them: a number, 0 or 1.
+    let stored = ["muted", "heartbeat_enabled"];
     let agent: serde_json::Map<String, Value> = MADE_FIELDS
         .iter()
         .map(|field| {
@@ -4197,8 +4195,7 @@ async fn send_as(
         (true, _) | (false, "agent") => from_agent(),
         (
             false,
-            "oracle" | "schedule" | "automation" | "watcher" | "dreaming" | "heartbeat"
-            | LEADER_TICK,
+            "oracle" | "schedule" | "automation" | "watcher" | "heartbeat" | LEADER_TICK,
         ) => Origin::Trigger {
             name: named.clone(),
         },

@@ -1551,10 +1551,6 @@ msgstr "Dossier"
 msgid "Disable animations and shimmer."
 msgstr "Désactiver les animations et le scintillement."
 
-#. All agents overview, agent card menu item (verb phrase): turn off dreaming (the agent reflects on its work while idle)
-msgid "Disable dreaming"
-msgstr "Désactiver les rêves"
-
 #. All agents overview, agent card menu item (verb phrase): turn off the agent's heartbeat (a regular check-in prompt)
 msgid "Disable heartbeat"
 msgstr "Désactiver la vérification périodique"
@@ -1633,10 +1629,6 @@ msgstr "Affiche toute la fenêtre un cran plus grande, discussions comprises."
 msgid "Draws the whole window one step smaller, the chats included."
 msgstr "Affiche toute la fenêtre un cran plus petite, discussions comprises."
 
-#. agent profile, switch label (noun): the agent reflects on its past work while idle and keeps what it learns
-msgid "Dreaming"
-msgstr "Rêves"
-
 #. decision card, when the answer is due ("Due Nov 26 at 14:05"); {0} is the day, {1} the time
 msgid "Due {0} at {1}"
 msgstr "Échéance : {0} à {1}"
@@ -1693,10 +1685,6 @@ msgstr ""
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
 msgid "Effort"
 msgstr "Effort"
-
-#. All agents overview, agent card menu item (verb phrase): turn on dreaming (the agent reflects on its work while idle)
-msgid "Enable dreaming"
-msgstr "Activer les rêves"
 
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"

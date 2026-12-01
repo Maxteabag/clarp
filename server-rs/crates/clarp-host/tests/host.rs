@@ -21181,7 +21181,7 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
             "/send",
             json!({
                 "session": session, "text": format!("<speak>{words}</speak>"), "client_msg_id": id,
-                "origin": "dreaming", "synthesize_audio": true,
+                "origin": "schedule", "synthesize_audio": true,
             }),
         );
         let mine = format!("u-{id}");
@@ -25159,38 +25159,38 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
         )
     );
 
-    // What an agent does by itself is off, and turning it off is done; turning it on is not.
-    for (path, field) in [("/agent-dreaming", "dreaming_enabled")] {
-        let off = host.post(path, json!({ "session": echo, field: false }));
-        assert_eq!(
-            off,
-            json!({ "ok": true, "session": echo, field: false }),
-            "{path}"
-        );
-        let (status, said) = host.ask("POST", path, Some(&json!({ "session": echo, field: true })));
-        assert_eq!(status, 501, "{path}: {said}");
-        for (body, status, why) in [
-            (json!({ field: false }), 400, "session required".to_string()),
-            (json!({ "session": echo }), 400, format!("{field} required")),
-            (
-                json!({ "session": "nobody", field: false }),
-                404,
-                "no such agent".to_string(),
-            ),
-            (json!([1]), 400, "bad json".to_string()),
-        ] {
-            let (answered, said) = host.ask("POST", path, Some(&body));
-            assert_eq!(
-                (answered, said["error"].as_str()),
-                (status, Some(why.as_str())),
-                "{path} {body}"
-            );
-        }
-    }
-    assert_eq!(
-        host.get("/agents/snapshot")["agents"][0]["dreaming_enabled"],
-        false
+    // Dreaming was removed: `/agent-dreaming` is no route, `/server-info` does not advertise it,
+    // snapshots omit `dreaming_enabled`, and older clients sending `dreaming_enabled` are ignored.
+    let (status, _) = host.ask(
+        "POST",
+        "/agent-dreaming",
+        Some(&json!({ "session": echo, "dreaming_enabled": false })),
     );
+    assert_eq!(status, 404);
+    let info = host.get("/server-info");
+    assert!(
+        !info["capabilities"]["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f == "dreaming")
+    );
+    assert!(
+        host.get("/agents/snapshot")["agents"][0]
+            .get("dreaming_enabled")
+            .is_none()
+    );
+    let (created_status, created) = host.ask(
+        "POST",
+        "/agents",
+        Some(&json!({
+            "name": "LegacyPayload",
+            "backend": "scripted",
+            "dreaming_enabled": true,
+        })),
+    );
+    assert_eq!(created_status, 200, "{created}");
+    assert!(created["agent"].get("dreaming_enabled").is_none());
 }
 
 #[test]

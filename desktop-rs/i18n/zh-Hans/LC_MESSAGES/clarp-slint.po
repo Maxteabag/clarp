@@ -1529,10 +1529,6 @@ msgstr "目录"
 msgid "Disable animations and shimmer."
 msgstr "关闭动画和闪烁效果。"
 
-#. All agents overview, agent card menu item (verb phrase): turn off dreaming (the agent reflects on its work while idle)
-msgid "Disable dreaming"
-msgstr "关闭梦境"
-
 #. All agents overview, agent card menu item (verb phrase): turn off the agent's heartbeat (a regular check-in prompt)
 msgid "Disable heartbeat"
 msgstr "关闭心跳"
@@ -1609,10 +1605,6 @@ msgstr "将整个窗口放大一级，包括聊天。"
 msgid "Draws the whole window one step smaller, the chats included."
 msgstr "将整个窗口缩小一级，包括聊天。"
 
-#. agent profile, switch label (noun): the agent reflects on its past work while idle and keeps what it learns
-msgid "Dreaming"
-msgstr "梦境"
-
 #. decision card, when the answer is due ("Due Nov 26 at 14:05"); {0} is the day, {1} the time
 msgid "Due {0} at {1}"
 msgstr "截止：{0} {1}"
@@ -1668,10 +1660,6 @@ msgstr "正在编辑 {}：保存的更改立即生效"
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
 msgid "Effort"
 msgstr "推理强度"
-
-#. All agents overview, agent card menu item (verb phrase): turn on dreaming (the agent reflects on its work while idle)
-msgid "Enable dreaming"
-msgstr "开启梦境"
 
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"

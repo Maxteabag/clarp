@@ -178,13 +178,14 @@ fn agent_creation_details_returns_the_named_launch_fields() {
     let expected = json!({
         "session":"fixture-with_details", "persona":"Named fixture", "backend":"codex",
         "cwd":cwd, "model":"fixture-model", "effort":"high", "avatar_symbol":"fixture-symbol",
-        "muted":0, "heartbeat_enabled":0, "dreaming_enabled":0, "parent_agent_id":null,
+        "muted":0, "heartbeat_enabled":0, "parent_agent_id":null,
         "role":"agent", "helper_state":null, "alive":true, "latest_state":"spawned",
         "avatar_url":"", "avatar_generation_status":null,
     });
     for (key, value) in expected.as_object().unwrap() {
         assert_eq!(&row[key], value, "{key}");
     }
+    assert!(row.get("dreaming_enabled").is_none());
     assert!(row["agent_id"].as_str().is_some_and(|id| !id.is_empty()));
     assert!(
         row["last_activity"]
