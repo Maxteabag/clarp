@@ -530,13 +530,13 @@ mod tests {
     #[tokio::test]
     async fn a_recipient_of_a_paired_host_goes_through_the_peer_send() {
         assert_eq!(
-            addressed("hazel-74f6@elitebook"),
-            ("hazel-74f6", Some("elitebook"))
+            addressed("helper-01@workstation"),
+            ("helper-01", Some("workstation"))
         );
         assert_eq!(addressed("nori-5aac"), ("nori-5aac", None));
-        assert_eq!(addressed("@elitebook"), ("@elitebook", None));
+        assert_eq!(addressed("@workstation"), ("@workstation", None));
         let went = std::sync::Mutex::new(Vec::new());
-        for to in ["hazel-74f6@elitebook", "nori-5aac"] {
+        for to in ["helper-01@workstation", "nori-5aac"] {
             deliver_by(
                 to,
                 format!("id-{to}"),
@@ -558,11 +558,11 @@ mod tests {
             .unwrap();
         }
         let went = went.into_inner().unwrap();
-        assert_eq!(went[0]["peer"], "elitebook");
+        assert_eq!(went[0]["peer"], "workstation");
         let payload = &went[0]["payload"];
-        assert_eq!(payload["session"], "hazel-74f6");
+        assert_eq!(payload["session"], "helper-01");
         assert_eq!(payload["text"], "Experience watch: x");
-        assert_eq!(payload["client_msg_id"], "id-hazel-74f6@elitebook");
+        assert_eq!(payload["client_msg_id"], "id-helper-01@workstation");
         assert_eq!(payload["force_session"], true);
         assert_eq!(payload["origin"], "agent");
         assert_eq!(payload["sender"], SENDER);

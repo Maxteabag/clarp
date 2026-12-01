@@ -194,10 +194,10 @@ Follow each platform's existing design system and dark mode.
   container/process (server_stopped), unroutable address such as
   `http://100.100.100.1:1` or a blackholed port (timeout → tailscale_off/host_asleep),
   a bogus DNS name (wrong_address), a revoked/garbage token (auth_expired).
-- Never stop, restart or reconfigure Peter's real Hosts (laptopstudio, EliteBook).
+- Never stop, restart or reconfigure live Hosts.
   Pointing an app at an address that simply does not answer is fine.
 - Two-Host case is mandatory: one live Host + one down Host; show that the live
   Host's chats, images and sends keep working while the down Host's chat shows the
   panel with cached messages.
 - Screenshots of each milestone go to the coordinator (clarp-host-down) as file
-  paths under `/home/peter/Shared/Agents/clarp-host-down-d75e88b5/host-down/screens/ (one subfolder per platform)`.
+  paths under `<workspace>/host-down/screens/ (one subfolder per platform)`.

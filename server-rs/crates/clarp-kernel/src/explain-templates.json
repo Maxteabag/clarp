@@ -213,7 +213,7 @@
   },
   "regression": [
     {"activity": {"name": "Bash", "command": "ls -la ~/GIT/clarp"}, "template": "list_directory", "parameters": {"directory": "~/GIT/clarp"}},
-    {"activity": {"name": "Bash", "command": "cd /home/peter/GIT/clarp && ls"}, "template": "list_directory", "parameters": {"directory": "/home/peter/GIT/clarp"}},
+    {"activity": {"name": "Bash", "command": "cd /home/user/projects/clarp && ls"}, "template": "list_directory", "parameters": {"directory": "/home/user/projects/clarp"}},
     {"activity": {"name": "Bash", "command": "ls"}, "template": "list_directory", "parameters": {}},
     {"activity": {"kind": "command", "summary": "rg -n 'AuthorizationFailed' server/"}, "template": "search_text", "parameters": {"pattern": "AuthorizationFailed", "directory": "server/"}},
     {"activity": {"name": "Grep", "input": {"pattern": "TODO", "path": "server/lib"}}, "template": "search_text", "parameters": {"pattern": "TODO", "directory": "server/lib"}},

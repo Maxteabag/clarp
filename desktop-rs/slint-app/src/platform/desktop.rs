@@ -340,7 +340,10 @@ fn apply(reports: Vec<clarp_core::presence::Report>) {
 /// Once a second: is the window in front, and what the engine says.
 fn presence_tick() {
     let inputs = crate::app().map(|app| app.engine.borrow().presence_inputs()).unwrap_or((false, false));
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     let test_foreground = std::env::var_os("CLARP_TEST_FOREGROUND").is_some();
+    #[cfg(not(any(debug_assertions, feature = "e2e")))]
+    let test_foreground = false;
     let reports = SERVICES.with(|slot| {
         let mut slot = slot.borrow_mut();
         let services = slot.as_mut()?;
@@ -475,28 +478,47 @@ thread_local! {
 /// The window has the keyboard: a popup about the chat on screen is not
 /// needed (`CLARP_TEST_FOREGROUND` counts as focused).
 pub fn window_focused() -> bool {
-    std::env::var_os("CLARP_TEST_FOREGROUND").is_some() || FOCUSED.with(std::cell::Cell::get)
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    if std::env::var_os("CLARP_TEST_FOREGROUND").is_some() {
+        return true;
+    }
+    FOCUSED.with(std::cell::Cell::get)
 }
 
 /// A check's own notification daemon on its private bus
 /// (`CLARP_TEST_NOTIFY_DAEMON`): popups go over D-Bus as on a desktop, tray
 /// or not, instead of into `CLARP_TEST_NOTIFY_LOG`.
 pub fn test_daemon() -> bool {
-    std::env::var_os("CLARP_TEST_NOTIFY_DAEMON").is_some()
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    {
+        std::env::var_os("CLARP_TEST_NOTIFY_DAEMON").is_some()
+    }
+    #[cfg(not(any(debug_assertions, feature = "e2e")))]
+    {
+        false
+    }
 }
 
 /// Records what a check asked of the desktop instead of showing it.
 fn test_log(line: serde_json::Value) -> bool {
-    if test_daemon() {
-        return false;
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    {
+        if test_daemon() {
+            return false;
+        }
+        let Some(path) = std::env::var_os("CLARP_TEST_NOTIFY_LOG") else { return false };
+        use std::io::Write;
+        let written = std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| writeln!(f, "{line}"));
+        if let Err(error) = written {
+            eprintln!("clarp-slint: could not record a notification: {error}");
+        }
+        true
     }
-    let Some(path) = std::env::var_os("CLARP_TEST_NOTIFY_LOG") else { return false };
-    use std::io::Write;
-    let written = std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| writeln!(f, "{line}"));
-    if let Err(error) = written {
-        eprintln!("clarp-slint: could not record a notification: {error}");
+    #[cfg(not(any(debug_assertions, feature = "e2e")))]
+    {
+        let _ = line;
+        false
     }
-    true
 }
 
 /// Shows a popup. `sound` asks the desktop for its message sound.
@@ -1014,6 +1036,7 @@ async fn watch_login_session() {
     use futures_util::StreamExt;
     let send = |state: LoginState| later(move || login_state(state));
     // A check's login session ("unlocked" or "locked"), never the machine's.
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Ok(test) = std::env::var("CLARP_TEST_LOGIN") {
         send(LoginState::Session { available: true, unlocked: test == "unlocked" });
         return;

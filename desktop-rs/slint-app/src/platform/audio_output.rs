@@ -249,7 +249,11 @@ pub const SILENT_CLIP_MS: u64 = 150;
 /// How long a silent clip lasts; `CLARP_TEST_SILENT_CLIP_MS` lengthens it
 /// for checks that control playback from outside (MPRIS).
 fn silent_clip_ms() -> u64 {
-    std::env::var("CLARP_TEST_SILENT_CLIP_MS").ok().and_then(|ms| ms.parse().ok()).unwrap_or(SILENT_CLIP_MS)
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    if let Some(ms) = std::env::var("CLARP_TEST_SILENT_CLIP_MS").ok().and_then(|ms| ms.parse().ok()) {
+        return ms;
+    }
+    SILENT_CLIP_MS
 }
 
 impl AudioOutput for Silent {

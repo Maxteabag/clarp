@@ -30,7 +30,10 @@ thread_local! {
 fn launch(manager: bool) -> Launch {
     let home = std::env::var("HOME").unwrap_or_default();
     let helper = clarp_core::preview::helper_path(&home);
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     let fixture = std::env::var_os("CLARP_TEST_PREVIEW_FIXTURE").is_some();
+    #[cfg(not(any(debug_assertions, feature = "e2e")))]
+    let fixture = false;
     let instance_name = std::env::var("CLARP_INSTANCE_NAME").unwrap_or_default();
     // Hashing reads the whole executable (tens of MB): only where the
     // versions can show at all.
