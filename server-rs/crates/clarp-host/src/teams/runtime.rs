@@ -43,7 +43,7 @@ impl clarp_actor::teams::Runtime for TurnTeams {
         self.hub
             .queue_directory()
             .as_deref()
-            .is_some_and(crate::text_turn_ack::enabled)
+            .is_none_or(crate::text_turn_ack::enabled)
     }
 
     fn brief(&self, agent: &str, session: &str, origin: &str) -> Brief {
