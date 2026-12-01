@@ -14,7 +14,7 @@ pub trait Runtime: Send + Sync {
     fn apply(&self, agent: &str, effect: &Effect, at: i64) -> Result<(), String>;
     /// Host setting read when preparing a user-facing text turn, including a fork.
     fn text_turn_ack(&self) -> bool {
-        false
+        true
     }
 }
 

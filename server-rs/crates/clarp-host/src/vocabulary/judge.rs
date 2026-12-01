@@ -6,15 +6,7 @@ use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-const SITES: [&str; 7] = [
-    "errors",
-    "junk",
-    "router",
-    "naming",
-    "watch",
-    "explanations",
-    "labels",
-];
+const SITES: [&str; 2] = ["junk", "labels"];
 const URL: &str = "https://api.typesafe.ai/v1/systemone";
 
 #[derive(Default)]
@@ -189,16 +181,20 @@ pub async fn set(State(app): State<App>, body: Bytes) -> Result<Json<Value>, Api
             let flag = v
                 .as_bool()
                 .ok_or_else(|| bad(&format!("sites.{k} must be a boolean")))?;
-            if k != "junk" && k != "labels" && flag {
-                return Err(ApiError::new(
-                    StatusCode::NOT_IMPLEMENTED,
-                    format!("the {k} judgment site is not built on this Host yet"),
-                ));
-            }
             changes.push((format!("judgments.{k}"), flag.to_string()));
         }
     }
     app.fleet.set(changes).await?;
     app.ears.judge.record(true, false);
     Ok(Json(json!({"ok":true,"settings":status(&app)})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn advertised_sites_only_include_implemented_ones() {
+        assert_eq!(SITES, ["junk", "labels"]);
+    }
 }

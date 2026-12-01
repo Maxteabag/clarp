@@ -1,12 +1,11 @@
 //! The skills this Host keeps installed for its agents' tools (`GET` and `POST
 //! /managed-skills`), and the links it puts in place beside its start.
 //!
-//! The rules are the kernel's (`clarp_kernel::managed_skills`, held to the Python Host); this
-//! module finds what is on the disk, asks the kernel, and does what it says. One Host keeps a
-//! machine's tools (the lead's ruling of 20 Nov 2026): this one only where it was started with
-//! `--accounts select` and a tree of skills (`--skills`). Anywhere else it reads no tool's
-//! folder, answers the list empty, refuses every change in one sentence and writes nothing,
-//! at a request or at its start.
+//! The rules are the kernel's (`clarp_kernel::managed_skills`); this module finds what is on
+//! the disk, asks the kernel, and does what it says. Managed skills are enabled whenever
+//! `--skills <dir>` is configured and exists (unless `--accounts follow` defers to another
+//! Host on the machine). Anywhere else it reads no tool's folder, answers the list empty,
+//! refuses every change in one sentence and writes nothing, at a request or at its start.
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -41,12 +40,17 @@ pub struct Shelf {
 }
 
 impl Shelf {
-    /// The shelf of a Host that keeps the machine's tools; none for any other.
+    /// The shelf of a Host that keeps the machine's tools; enabled whenever `--skills <dir>`
+    /// is configured and exists (unless this Host explicitly follows another Host on the machine).
     pub fn of(config: &Config) -> Option<Self> {
-        if config.accounts != Accounts::Select {
+        if config.accounts == Accounts::Follow {
             return None;
         }
-        let tree = resolve(config.skills.as_deref()?);
+        let raw = config.skills.as_deref()?;
+        if !raw.is_dir() {
+            return None;
+        }
+        let tree = resolve(raw);
         let mut releases = Vec::new();
         if let Some(own) = tree.parent().and_then(Path::parent) {
             releases.push(text(own));
@@ -503,7 +507,7 @@ pub(crate) async fn status(app: &App) -> Result<Vec<Value>, ApiError> {
 
 /// `POST /managed-skills`: a skill switched on or off, where this Host keeps the tools.
 async fn change(State(app): State<App>, body: Bytes) -> Response {
-    if app.config.accounts != Accounts::Select {
+    if app.config.accounts == Accounts::Follow {
         return refused(rules::KEPT_ELSEWHERE, rules::KEPT_ELSEWHERE_WHY);
     }
     let Some(shelf) = Shelf::of(&app.config) else {
@@ -940,7 +944,7 @@ fn settled(before: Option<&[String]>, after: Vec<String>, whole: bool) -> Option
 
 /// Whether this Host keeps the machine's tools' skills: what lists `managed_skills`.
 pub fn keeps(config: &Config) -> bool {
-    config.accounts == Accounts::Select && config.skills.is_some()
+    config.accounts != Accounts::Follow && config.skills.as_deref().is_some_and(Path::is_dir)
 }
 
 pub fn routes() -> Router<App> {

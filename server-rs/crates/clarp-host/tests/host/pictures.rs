@@ -112,9 +112,32 @@ fn the_install_tool_starts_the_host_with_contact_pictures_only_where_it_was_told
         let kept = std::fs::read_to_string(&kept).unwrap_or_default();
         kept.lines().any(|line| line == key)
     };
+    let default_exec = install(&[]);
     assert!(
-        !install(&[]).contains("--contact-pictures"),
+        !default_exec.contains("--contact-pictures"),
         "off where nothing was said"
+    );
+    assert!(
+        !default_exec.contains(" Rust\""),
+        "default host name should be plain hostname without Rust suffix: {default_exec}"
+    );
+    let local_admin = home.join(".local/bin/clarp-admin");
+    assert!(
+        local_admin.is_file(),
+        "fresh install must install ~/.local/bin/clarp-admin"
+    );
+    let wrapper = std::fs::read_to_string(&local_admin).unwrap();
+    assert!(wrapper.contains("# managed-by-clarp"), "{wrapper}");
+    assert!(
+        wrapper.contains("clarp-host/tools/clarp-admin"),
+        "{wrapper}"
+    );
+    // Do not clobber an unrelated non-Clarp binary at ~/.local/bin/clarp-admin.
+    std::fs::write(&local_admin, "#!/bin/sh\necho custom-user-binary\n").unwrap();
+    let _ = install(&[]);
+    assert_eq!(
+        std::fs::read_to_string(&local_admin).unwrap(),
+        "#!/bin/sh\necho custom-user-binary\n"
     );
     // The agents' tools are given a file of their own (#795): this Host and the tools' token,
     // private to the user, and never the administrator's token.

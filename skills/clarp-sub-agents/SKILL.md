@@ -149,7 +149,7 @@ start, and the command exits 1.
    everything it needs to a file:
    - scope and the files it owns;
    - a WIP commit after every meaningful step, since it may be killed and resumed;
-   - build verification (and only the final test pass if this helper owns the 100%-done verification step, per Peter's "Tests come once, at the end" rule);
+   - build verification (and only the final test pass if this helper owns the 100%-done verification step, per the "Tests come once, at the end" rule);
    - the final commit, a report written to a file, and "do not push";
    - how to wait: never block a foreground turn polling or sleeping on an
      external result (a Mac QA run, CI, a build). Attach a durable background

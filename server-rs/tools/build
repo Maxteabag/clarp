@@ -41,13 +41,66 @@
 set -euo pipefail
 
 # Set CLARP_BUILD_HOST (or put the SSH host name in ~/.config/clarp-build/host) to choose the remote build machine.
+# When unset and buildbox-cargo is not installed, fall back cleanly to local cargo so any contributor can build directly.
 HOST="${CLARP_BUILD_HOST:-}"
 if [ -z "$HOST" ] && [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/clarp-build/host" ]; then
     HOST="$(sed -n '/^[[:space:]]*[^#[:space:]]/{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}' "${XDG_CONFIG_HOME:-$HOME/.config}/clarp-build/host")"
 fi
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"           # .../server-rs
 if [ -z "$HOST" ]; then
-    echo "tools/build: set CLARP_BUILD_HOST (or write the SSH host to ${XDG_CONFIG_HOME:-$HOME/.config}/clarp-build/host)" >&2
-    exit 2
+    if command -v buildbox-cargo >/dev/null 2>&1; then
+        echo "tools/build: set CLARP_BUILD_HOST (or write the SSH host to ${XDG_CONFIG_HOME:-$HOME/.config}/clarp-build/host)" >&2
+        exit 2
+    fi
+    cmd="${1:-check}"; shift || true
+    jobs_args=()
+    if [ -n "${CLARP_BUILD_JOBS:-}" ]; then
+        jobs_args=(-j "$CLARP_BUILD_JOBS")
+    fi
+    extra_env=()
+    if [ -n "${CLARP_BUILD_ENV:-}" ]; then
+        # Split whitespace-separated NAME=value pairs into env arguments.
+        read -r -a extra_env <<< "$CLARP_BUILD_ENV"
+    fi
+    cd "$here"
+    case "$cmd" in
+        check)
+            exec env "${extra_env[@]}" cargo check --workspace --all-targets "${jobs_args[@]}" "$@"
+            ;;
+        test)
+            env "${extra_env[@]}" cargo build "${jobs_args[@]}" -p clarp-shim --bins
+            exec env "${extra_env[@]}" cargo test --workspace "${jobs_args[@]}" "$@"
+            ;;
+        clippy)
+            exec env "${extra_env[@]}" cargo clippy --workspace --all-targets --locked --keep-going "${jobs_args[@]}" -- -D warnings
+            ;;
+        fmt)
+            exec cargo fmt --all
+            ;;
+        release)
+            env "${extra_env[@]}" cargo build --release "${jobs_args[@]}" -p clarp-host -p clarp-shim
+            mkdir -p "$here/dist"
+            cp target/release/clarp-host target/release/clarp-shim "$here/dist/"
+            if [ "$(uname -s)" = Darwin ]; then
+                (cd "$here/dist" && shasum -a 256 clarp-host clarp-shim > SHA256SUMS && git -C "$here" rev-parse HEAD > COMMIT)
+            else
+                (cd "$here/dist" && sha256sum clarp-host clarp-shim > SHA256SUMS && git -C "$here" rev-parse HEAD > COMMIT)
+            fi
+            exit 0
+            ;;
+        status)
+            echo "tools/build: local cargo mode (no CLARP_BUILD_HOST configured)"
+            exit 0
+            ;;
+        drop)
+            echo "tools/build: local cargo mode (no remote copy to drop)"
+            exit 0
+            ;;
+        *)
+            echo "usage: build check|test [args]|clippy|fmt|release|status|drop" >&2
+            exit 2
+            ;;
+    esac
 fi
 if command -v buildbox-cargo >/dev/null 2>&1; then
     JOBS="${CLARP_BUILD_JOBS:-12}"
@@ -64,7 +117,6 @@ floor="${CLARP_BUILD_MIN_FREE_BYTES:-25769803776}" # 24 GiB
 # only run when asked this way, for example:
 #   CLARP_BUILD_ENV="CLARP_TEST_CLAUDE=1" server-rs/tools/build test --test host -- --ignored
 EXTRA_ENV="${CLARP_BUILD_ENV:-}"
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"           # .../server-rs
 name="$(basename "$(dirname "$here")")"                            # the worktree's name keys the remote copy
 # The build machine's copies of this version are in .v2, out of the older tools' reach (build-queue.py's ROOT); the
 # copy a checkout built before 26 Nov 2026 stays at legacy until it is dropped.

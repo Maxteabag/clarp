@@ -81,6 +81,16 @@ fn an_agents_tool_is_started_in_a_terminal_with_what_the_python_host_starts_it_w
         let text = |name: &str| row[name].as_str().unwrap();
         let (tool, session) = (text("tool"), text("session"));
         let said = terminal_of(tool, session);
+        if matches!(tool, "opencode" | "deepseek") {
+            let expected = if session.is_empty() {
+                Vec::new()
+            } else {
+                vec!["--session".to_string(), session.to_string()]
+            };
+            assert_eq!(said, Ok(expected), "{row}");
+            opened += 1;
+            continue;
+        }
         if let Some(words) = row["none"].as_str() {
             assert_eq!(said, Err(words.to_string()), "{row}");
             none += 1;
@@ -103,7 +113,7 @@ fn an_agents_tool_is_started_in_a_terminal_with_what_the_python_host_starts_it_w
         assert_eq!(said, Ok(to_strings(&args)), "{row}");
         opened += 1;
     }
-    assert_eq!((terminals.len(), opened, none), (14, 8, 6));
+    assert_eq!((terminals.len(), opened, none), (14, 12, 2));
 }
 
 fn to_strings(words: &[&str]) -> Vec<String> {

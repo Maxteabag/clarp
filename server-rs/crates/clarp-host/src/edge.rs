@@ -754,6 +754,8 @@ pub struct App {
     pub connector: Arc<crate::connector::Connector>,
     /// The index the conversations are searched in (`GET /search`).
     pub search: Arc<crate::search::Desk>,
+    /// Resumable interactive terminal sessions kept across transient disconnects.
+    pub terminals: Arc<crate::terminal::Registry>,
 }
 
 /// What the door keeps count of.
