@@ -357,7 +357,7 @@ mod tests {
     fn the_settings_are_read_as_the_python_host_reads_them() {
         let file: toml::Table = r#"
 [agents]
-claude_reset_command = ["/bin/claude-auto-reset", "--broker", "workstation-b"]
+claude_reset_command = ["/bin/claude-auto-reset", "--broker", "workstation"]
 codex_reset_command = ["/bin/codex-auto-reset"]
 "#
         .parse()
@@ -368,7 +368,7 @@ codex_reset_command = ["/bin/codex-auto-reset"]
                 vec![
                     "/bin/claude-auto-reset".into(),
                     "--broker".into(),
-                    "workstation-b".into()
+                    "workstation".into()
                 ],
                 None
             )

@@ -465,7 +465,11 @@ impl Player {
         }
         // Checks: no sound device (CLARP_AUDIO_OUTPUT=null), or the sound
         // written to a file to measure.
-        if let Some(file) = std::env::var_os("CLARP_TEST_VIDEO_SOUND_FILE") {
+        #[cfg(any(debug_assertions, feature = "e2e"))]
+        let test_video_sound_file = std::env::var_os("CLARP_TEST_VIDEO_SOUND_FILE");
+        #[cfg(not(any(debug_assertions, feature = "e2e")))]
+        let test_video_sound_file: Option<std::ffi::OsString> = None;
+        if let Some(file) = test_video_sound_file {
             set("ao", "pcm");
             set("ao-pcm-file", &file.to_string_lossy());
         } else if std::env::var("CLARP_AUDIO_OUTPUT").is_ok_and(|o| o == "null") {

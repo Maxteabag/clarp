@@ -810,7 +810,11 @@ fn main() {
     }
     let options = launch::options(&launch_arguments(&args));
     // Checks run alone; a desktop launch shares one process per desktop.
-    let socket = if headless && std::env::var_os("CLARP_TEST_INSTANCE").is_none() { None } else { launch::forward_or_socket(&launch_arguments(&args)) };
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    let test_instance = std::env::var_os("CLARP_TEST_INSTANCE").is_some();
+    #[cfg(not(any(debug_assertions, feature = "e2e")))]
+    let test_instance = false;
+    let socket = if headless && !test_instance { None } else { launch::forward_or_socket(&launch_arguments(&args)) };
     #[cfg(feature = "e2e")]
     let scale = {
         let (width, height, scale) = headless::size_from_env();

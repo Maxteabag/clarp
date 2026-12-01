@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end proof on build-vm: a separate disposable Rust Clarp Host (own dirs, port, token, name),
+# End-to-end proof on ${BUILD_HOST:-build-vm}: a separate disposable Rust Clarp Host (own dirs, port, token, name),
 # a gateway in front of it, the desktop engine headless (outage_probe) reading through the gateway.
 # S1: the gateway answers 502 for ~5 s while the Host runs and a turn happens.
 # S2: the Host is stopped as for an update (SIGTERM), the gateway answers 502 for ~44.5 s in all,
