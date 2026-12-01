@@ -753,7 +753,7 @@ pub fn save_answer_artifact_payload(session: &str, markdown: &str, fallback_titl
     let summary = derive_artifact_summary(markdown);
     serde_json::json!({
         "session": session,
-        "type": "research",
+        "type": "document",
         "title": title,
         "summary": summary,
         "status": "ready",
@@ -787,7 +787,7 @@ mod save_artifact_tests {
     fn builds_research_artifact_payload() {
         let body = save_answer_artifact_payload("neon-fixer", "# Plan\n\nShip it.", "Saved answer");
         assert_eq!(body["session"], "neon-fixer");
-        assert_eq!(body["type"], "research");
+        assert_eq!(body["type"], "document");
         assert_eq!(body["title"], "Plan");
         assert_eq!(body["summary"], "Plan Ship it.");
         assert_eq!(body["status"], "ready");
