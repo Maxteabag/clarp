@@ -1022,6 +1022,46 @@ fn keyboard() -> Vec<Setting> {
         .default("standard"),
         Setting::choice(
             e(
+                "in-panel-webview",
+                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Render HTML reports and interactive forms inside the side panel on demand.
+                en::tr!("In-panel HTML preview"),
+                "behaviour",
+                // i18n: Settings page and Ctrl+K, the line under the setting “In-panel HTML preview” saying what it does
+                en::tr!("Render HTML reports and interactive forms inside the side panel on demand (lazy-loaded)."),
+                &["webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
+            ),
+            "BEHAVIOUR",
+            |_| {
+                vec![
+                    Choice::new(
+                        "auto",
+                        // i18n: Settings > In-panel HTML preview, option name
+                        tr!("Auto (Standard mode)"),
+                    )
+                    // i18n: Settings > In-panel HTML preview, description of Auto
+                    .about(tr!("Enabled in Standard mode, disabled in Keyboard focus mode for zero overhead.")),
+                    Choice::new(
+                        "on",
+                        // i18n: Settings > In-panel HTML preview, option name
+                        tr!("On"),
+                    )
+                    // i18n: Settings > In-panel HTML preview, description of On
+                    .about(tr!("Always render HTML reports and forms inside the side panel.")),
+                    Choice::new(
+                        "off",
+                        // i18n: Settings > In-panel HTML preview, option name
+                        tr!("Off"),
+                    )
+                    // i18n: Settings > In-panel HTML preview, description of Off
+                    .about(tr!("Never load an embedded WebView; open HTML reports and forms in the system browser.")),
+                ]
+            },
+            |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "inpanelwebview"),
+            |app, window, value| crate::look::set_pref(app, window, "inpanelwebview", value),
+        )
+        .default("auto"),
+        Setting::choice(
+            e(
                 "double-press",
                 // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How quickly the second press of a double press (Right Right) must follow; opens a list.
                 en::tr!("Double-press window"),

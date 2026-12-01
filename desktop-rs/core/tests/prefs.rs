@@ -350,3 +350,33 @@ fn interaction_mode_defaults_to_standard_and_syncs_with_vim() {
     assert_eq!(prefs::choice_of(&legacy, "interactionmode"), "keyboard");
     assert!(prefs::keyboard_focus(&legacy));
 }
+
+#[test]
+fn in_panel_webview_defaults_to_auto_and_follows_interaction_mode() {
+    let mut settings = Settings::in_memory();
+    assert_eq!(prefs::choice_of(&settings, "inpanelwebview"), "auto");
+    assert!(prefs::in_panel_webview_enabled(&settings));
+
+    // Auto disables embedded WebView in Keyboard focus mode.
+    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    assert!(!prefs::in_panel_webview_enabled(&settings));
+
+    // On enables embedded WebView even in Keyboard focus mode.
+    prefs::set_text(&mut settings, "inpanelwebview", "on").unwrap();
+    assert_eq!(settings.get(prefs::IN_PANEL_WEBVIEW_KEY), Some(&json!("on")));
+    assert!(prefs::in_panel_webview_enabled(&settings));
+
+    // Off disables embedded WebView even in Standard mode.
+    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
+    prefs::set_text(&mut settings, "inpanelwebview", "off").unwrap();
+    assert!(!prefs::in_panel_webview_enabled(&settings));
+
+    // Aliases find the preference.
+    assert_eq!(prefs::find("webview").map(|s| s.name), Some("inpanelwebview"));
+    assert_eq!(prefs::find("htmlpreview").map(|s| s.name), Some("inpanelwebview"));
+
+    // Resetting to auto clears the stored override.
+    prefs::set_text(&mut settings, "inpanelwebview", "auto").unwrap();
+    assert!(settings.get(prefs::IN_PANEL_WEBVIEW_KEY).is_none());
+    assert!(prefs::in_panel_webview_enabled(&settings));
+}

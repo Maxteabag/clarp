@@ -175,6 +175,11 @@ impl ApiClient {
         self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout);
     }
 
+    /// Creates a new artifact on the Host (`POST /artifacts`).
+    pub fn create_artifact(&self, tag: &str, body: Value) {
+        self.post_json(tag, "/artifacts", body, None);
+    }
+
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
         self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None);
     }
