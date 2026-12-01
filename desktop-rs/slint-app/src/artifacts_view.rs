@@ -450,6 +450,7 @@ fn save_and_open(id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join(file);
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
         use std::io::Write;
         let mut log = std::fs::OpenOptions::new().create(true).append(true).open(record).map_err(|e| e.to_string())?;

@@ -22,6 +22,7 @@ fn clipboard() -> &'static Mutex<Option<arboard::Clipboard>> {
 
 #[allow(dead_code)] // for the transcript's copy action
 pub fn copy(text: &str) -> Result<(), String> {
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(path) = std::env::var_os("CLARP_TEST_CLIPBOARD") {
         return std::fs::write(&path, text).map_err(|e| format!("{}: {e}", std::path::Path::new(&path).display()));
     }
@@ -33,6 +34,7 @@ pub fn copy(text: &str) -> Result<(), String> {
 
 /// The clipboard's image as PNG, if it holds one.
 pub fn image_png() -> Option<Vec<u8>> {
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(path) = std::env::var_os("CLARP_TEST_CLIPBOARD") {
         return std::fs::read(&path).ok().filter(|bytes| clarp_core::media::is_png(bytes));
     }

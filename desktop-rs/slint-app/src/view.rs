@@ -228,6 +228,7 @@ pub(crate) fn prompt_open(expanded: &std::collections::HashSet<String>, key: &st
 /// Opens a local file with the desktop's app for it; checks record it to
 /// `CLARP_TEST_OPEN_URL` instead.
 pub(crate) fn open_file(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
         use std::io::Write;
         let mut log = std::fs::OpenOptions::new().create(true).append(true).open(record).map_err(|e| e.to_string())?;
@@ -575,6 +576,7 @@ fn open_url(url: &str, own_window: bool) {
         return;
     }
     // Empty: open for real (the artifact-open check runs a fake browser).
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(path) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
         use std::io::Write;
         let written = std::fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| writeln!(f, "{url}"));
@@ -628,6 +630,7 @@ pub(crate) fn choose_attachment(session: String) {
         }
         pump_now(&app);
     };
+    #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(path) = std::env::var_os("CLARP_TEST_ATTACH_FILE") {
         attach(vec![path.into()]);
         return;

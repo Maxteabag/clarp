@@ -42,6 +42,7 @@ pub type TerminalLauncher = Arc<dyn Fn(&TerminalCommand) -> std::io::Result<()> 
 /// open a real terminal.
 pub fn default_terminal_launcher() -> TerminalLauncher {
     Arc::new(|command: &TerminalCommand| {
+        #[cfg(any(debug_assertions, feature = "e2e"))]
         if let Some(log) = std::env::var_os("CLARP_TEST_TERMINAL_LOG").filter(|path| !path.is_empty()) {
             use std::io::Write;
             let line = json!({"program": command.program, "arguments": command.arguments, "directory": command.directory});
