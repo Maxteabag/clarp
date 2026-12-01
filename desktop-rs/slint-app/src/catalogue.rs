@@ -1251,6 +1251,33 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Records your voice and sends it to the open agent."),
         &["voice", "microphone", "mic", "dictate", "speak", "record", "push to talk"],
     ),
+    e(
+        "toggle-interaction-mode",
+        // i18n: Ctrl+K command palette, a command's name (an action). What it does: Switches between Standard desktop mode and Keyboard focus mode.
+        en::tr!("Toggle interaction mode"),
+        "keyboard",
+        // i18n: Ctrl+K command palette, the line under the command “Toggle interaction mode” saying what it does
+        en::tr!("Switches between Standard desktop mode and Keyboard focus mode."),
+        &["keyboard focus", "standard mode", "vim mode", "modal", "ux mode", "conventional"],
+    ),
+    e(
+        "mode-keyboard",
+        // i18n: Ctrl+K command palette, a command's name (an action). What it does: Enables Keyboard focus mode with modal Esc/Insert navigation, leader keys and shortcut hints.
+        en::tr!("Switch to Keyboard focus mode"),
+        "keyboard",
+        // i18n: Ctrl+K command palette, the line under the command “Switch to Keyboard focus mode” saying what it does
+        en::tr!("Enables modal Esc/Insert navigation, leader keys and inline shortcut hints."),
+        &["keyboard focus", "vim mode", "modal", "esc insert", "keybindings"],
+    ),
+    e(
+        "mode-standard",
+        // i18n: Ctrl+K command palette, a command's name (an action). What it does: Enables Standard desktop mode with direct typing, clean hover controls and proportional typography.
+        en::tr!("Switch to Standard mode"),
+        "keyboard",
+        // i18n: Ctrl+K command palette, the line under the command “Switch to Standard mode” saying what it does
+        en::tr!("Enables conventional desktop controls, direct typing and proportional typography."),
+        &["standard mode", "conventional", "normal mode", "novim", "desktop mode"],
+    ),
 ];
 
 /// A setting's or a command's text.

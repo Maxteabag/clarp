@@ -135,6 +135,7 @@ component Row inherits Rectangle {
         ? root.top-height
         : root.top-height + (root.chat.activity != "" ? 14px : 0px) + (root.chat.done-count > 0 ? 22px : 0px)) + root.stamp-line + 2 * Look.density-pad;
     opacity: root.chat.archived ? 0.65 : 1;
+    border-radius: Look.keyboard-focus ? 0px : 8px;
     background: root.cursor ? Focus.cursor : root.chat.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: list-item;
     // "Rachel on laptopstudio" when the row names its Host (as on iOS).
@@ -475,22 +476,63 @@ export component Sidebar inherits Rectangle {
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
     VerticalLayout {
-        padding-top: 2px + Frame.top;
+        padding-top: Look.keyboard-focus ? (2px + Frame.top) : 10px;
         padding-left: 8px;
         padding-right: 8px;
-        padding-bottom: 8px + Frame.bottom;
+        padding-bottom: Look.keyboard-focus ? (8px + Frame.bottom) : 8px;
         spacing: 8px;
+        if !root.minimal: HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            vertical-stretch: 0;
+            Rectangle {
+                height: 36px;
+                horizontal-stretch: 1;
+                border-radius: Look.keyboard-focus ? 4px : 8px;
+                background: new-touch.has-hover ? Palette.hover : Palette.control;
+                border-width: 1px;
+                border-color: Palette.border;
+                accessible-role: button;
+                accessible-id: "sidebar-new-chat";
+                // i18n: chat list, top button that starts a new chat (noun phrase)
+                accessible-label: @tr("New chat");
+                accessible-action-default => { root.new-agent(); }
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    alignment: root.compact ? center : start;
+                    Image {
+                        source: @image-url("icons/plus.svg");
+                        width: 14px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Palette.accent;
+                    }
+                    if !root.compact: Text {
+                        // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
+                        text: @tr("New chat");
+                        color: Palette.chrome-text;
+                        font-size: 13 * Look.unit;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+            }
+        }
         HorizontalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
+            padding-left: Look.keyboard-focus ? 10px : 4px;
+            padding-right: Look.keyboard-focus ? 10px : 4px;
             vertical-stretch: 0;
             spacing: 6px;
-            visible: root.searching || search.text != "";
+            visible: (!Look.keyboard-focus && !root.minimal && !root.compact) || root.searching || search.text != "";
             height: self.visible ? 34px : 0px;
             Rectangle {
                 height: 34px;
                 horizontal-stretch: 1;
-                opacity: root.explorer-active ? 1 : 0.45;
+                opacity: !Look.keyboard-focus || root.explorer-active ? 1 : 0.45;
                 min-width: 0px;
                 search := Field {
                     width: parent.width;
@@ -498,8 +540,11 @@ export component Sidebar inherits Rectangle {
                     placeholder-text: root.compact
                         // i18n: chat list (narrow sidebar), placeholder of the search field that filters the chats (verb)
                         ? @tr("Search")
+                        : Look.keyboard-focus
                         // i18n: chat list, placeholder of the search field that filters the chats; "/" is the keyboard key that focuses the field, keep it
-                        : @tr("Search agents · /");
+                        ? @tr("Search agents · /")
+                        // i18n: chat list (Standard mode), placeholder of the search field that filters the chats
+                        : @tr("Search chats…");
                     edited => { root.filter-changed(); }
                 }
                 FocusRing { shown: Focus.mode == "search"; }

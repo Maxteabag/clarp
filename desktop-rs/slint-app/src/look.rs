@@ -181,10 +181,17 @@ pub fn apply(app: &App, window: &AppWindow) {
     if reshaped {
         look.set_generation(look.get_generation().wrapping_add(1));
     }
+    let keyboard_focus = prefs::keyboard_focus(settings);
+    look.set_keyboard_focus(keyboard_focus);
+    let theme_id = prefs::theme_of(settings);
+    window.global::<Palette>().set_chrome_family(crate::view::chrome_family(&theme_id, keyboard_focus).into());
     window.set_minimal_ui(flag("minimalui"));
     window.set_nav_rail_visible(flag("navrail"));
     window.set_explorer_compact(flag("compactexplorer"));
-    window.set_shortcuts_visible(flag("shortcutbar"));
+    // In Standard mode the bottom keybinding bar is hidden by default unless
+    // explicitly turned on; in Keyboard focus mode it shows by default.
+    let shortcuts = settings.get("appearance/shortcutsVisible").and_then(Value::as_bool).unwrap_or(keyboard_focus);
+    window.set_shortcuts_visible(shortcuts);
     {
         let mut kept = app.prefs.borrow_mut();
         kept.timestamps = flag("timestamps");
@@ -214,8 +221,11 @@ fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
         crate::avatar_view::apply(app, window);
         crate::avatar_view::remake();
     }
-    if spec.name == "readingtheme" {
+    if spec.name == "readingtheme" || spec.name == "interactionmode" || spec.name == "vim" {
         crate::view::apply_app_theme(app, window);
+    }
+    if spec.name == "interactionmode" || spec.name == "vim" {
+        crate::vim_view::reset();
     }
     app.refresh(&[Change::Panes, Change::Preferences]);
     crate::pump_now(app);
@@ -787,6 +797,7 @@ pub const CATALOGUED: &[(&str, &str)] = &[
     ("notifyreplies", "desktop-notifications"),
     ("notifysound", "notification-sound"),
     ("doublepress", "double-press"),
+    ("interactionmode", "interaction-mode"),
     ("fontsize", "font-size"),
 ];
 

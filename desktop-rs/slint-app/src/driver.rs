@@ -1023,7 +1023,15 @@ fn panes_check(out: String) {
                 return false;
             }
             check(true, "Ctrl+Alt+X closes the active pane");
-            check(window.get_shortcuts_visible(), "the shortcut bar shows by default");
+            check(!window.get_shortcuts_visible(), "the shortcut bar is hidden by default in Standard mode");
+            headless::press_with(&[Key::Control, Key::Shift], "K");
+            true
+        })),
+        ("bar toggled", Box::new(|_, window, _| {
+            if !window.get_shortcuts_visible() {
+                return false;
+            }
+            check(true, "Ctrl+Shift+K shows the shortcut bar");
             headless::press_with(&[Key::Control, Key::Shift], "K");
             true
         })),
@@ -1031,7 +1039,7 @@ fn panes_check(out: String) {
             if window.get_shortcuts_visible() {
                 return false;
             }
-            check(true, "Ctrl+Shift+K hides the shortcut bar");
+            check(true, "Ctrl+Shift+K hides the shortcut bar again");
             headless::press_with(&[Key::Control, Key::Alt], "s");
             true
         })),

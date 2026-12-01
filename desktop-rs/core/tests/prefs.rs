@@ -313,3 +313,40 @@ fn credential_backend_settings_accept_choices_and_optional_commands() {
     // Required text settings (non-empty default) still reject empty text.
     assert!(prefs::set_text(&mut settings, "codefont", "").is_err());
 }
+
+#[test]
+fn interaction_mode_defaults_to_standard_and_syncs_with_vim() {
+    let mut settings = Settings::in_memory();
+    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "standard");
+    assert!(!prefs::flag(&settings, "vim"));
+    assert!(!prefs::keyboard_focus(&settings));
+
+    // Enabling keyboard focus via interactionmode turns on keymap/vim.
+    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "keyboard");
+    assert!(prefs::flag(&settings, "vim"));
+    assert!(prefs::keyboard_focus(&settings));
+    assert_eq!(settings.get(prefs::INTERACTION_MODE_KEY), Some(&json!("keyboard")));
+    assert_eq!(settings.get(prefs::VIM_KEY), Some(&json!(true)));
+
+    // Turning off via :set novim returns to standard and clears both keys.
+    let (name, value) = prefs::split_assignment("novim");
+    prefs::set_text(&mut settings, &name, &value).unwrap();
+    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "standard");
+    assert!(!prefs::flag(&settings, "vim"));
+    assert!(!prefs::keyboard_focus(&settings));
+    assert!(settings.get(prefs::INTERACTION_MODE_KEY).is_none());
+    assert!(settings.get(prefs::VIM_KEY).is_none());
+
+    // Turning on via :set vim switches interactionmode to keyboard.
+    let (name, value) = prefs::split_assignment("vim");
+    prefs::set_text(&mut settings, &name, &value).unwrap();
+    assert_eq!(prefs::choice_of(&settings, "interactionmode"), "keyboard");
+    assert!(prefs::keyboard_focus(&settings));
+
+    // Legacy file with only keymap/vim = true reads as keyboard focus.
+    let mut legacy = Settings::in_memory();
+    legacy.set(prefs::VIM_KEY, true);
+    assert_eq!(prefs::choice_of(&legacy, "interactionmode"), "keyboard");
+    assert!(prefs::keyboard_focus(&legacy));
+}

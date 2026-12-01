@@ -24,7 +24,11 @@ pub fn default_theme_id() -> &'static str {
 
 /// The theme with `id`, or the terminal default.
 pub fn theme(id: &str) -> &'static Object {
-    themes().iter().find(|t| t.get("id").and_then(Value::as_str) == Some(id)).unwrap_or(&themes()[0])
+    themes()
+        .iter()
+        .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+        .or_else(|| themes().iter().find(|t| t.get("id").and_then(Value::as_str) == Some(default_theme_id())))
+        .unwrap_or(&themes()[0])
 }
 
 pub fn normalized_theme_id(id: &str) -> String {
@@ -216,6 +220,14 @@ pub fn local(english: &str) -> String {
 fn catalog_strings() -> Vec<String> {
     use crate::tr;
     vec![
+        // i18n: Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+        tr!("Studio Dark"),
+        // i18n: Settings > Appearance, description of the "Studio Dark" reading theme
+        tr!("Warm charcoal surfaces, crisp off-white sans-serif text, and a warm terracotta accent for calm everyday reading."),
+        // i18n: Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
+        tr!("Studio Light"),
+        // i18n: Settings > Appearance, description of the "Studio Light" reading theme
+        tr!("Warm alabaster surfaces, crisp charcoal sans-serif text, and a terracotta accent for bright rooms."),
         // i18n: Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
         tr!("Terminal"),
         // i18n: Settings > Appearance, description of the "Terminal" reading theme (font and product names stay as they are)

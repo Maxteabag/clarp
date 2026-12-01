@@ -592,7 +592,7 @@ fn appearance() -> Vec<Setting> {
             |app, _, on| preference(app, "appearance/workspaceBar", on, false),
         )
         .default("on"),
-        Setting::stored_toggle(
+        Setting::toggle(
             keyed(e(
                 "shortcut-bar",
                 // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
@@ -603,10 +603,16 @@ fn appearance() -> Vec<Setting> {
                 shown!["keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
             ), &["shortcut-bar"]),
             "APPEARANCE",
-            "appearance/shortcutsVisible",
-            true,
-        )
-        .then(|app, window| window.set_shortcuts_visible(flag(app, "appearance/shortcutsVisible", true))),
+            |app| {
+                let engine = app.engine.borrow();
+                let settings = engine.settings();
+                settings.get("appearance/shortcutsVisible").and_then(Value::as_bool).unwrap_or_else(|| clarp_core::prefs::keyboard_focus(settings))
+            },
+            |app, window, on| {
+                store(app, "appearance/shortcutsVisible", on);
+                window.set_shortcuts_visible(on);
+            },
+        ),
         Setting::stored_toggle(
             e(
                 "minimal-ui",
@@ -980,35 +986,70 @@ fn host() -> Vec<Setting> {
 }
 
 fn keyboard() -> Vec<Setting> {
-    vec![Setting::choice(
-        e(
-            "double-press",
-            // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How quickly the second press of a double press (Right Right) must follow; opens a list.
-            en::tr!("Double-press window"),
-            "keyboard",
-            // i18n: Settings page and Ctrl+K, the line under the setting “Double-press window” saying what it does
-            en::tr!("How quickly the second press of a double press (Right Right) must follow; opens a list."),
-            &["double press", "double tap", "double click", "key timing", "delay", "speed", "milliseconds"],
-        ),
-        "KEYBOARD",
-        |_| {
-            DOUBLE_PRESS
-                .iter()
-                .map(|ms| {
-                    // i18n: Settings > Double-press window, the line beside the usual value (300 ms)
-                    let about = if *ms == 300 { tr!("The usual") } else { String::new() };
-                    Choice::new(ms.to_string(), super::shown_number(*ms as f64, 1.0, "ms")).about(about)
-                })
-                .collect()
-        },
-        |app| {
-            let setting = app.engine.borrow().settings().get("keymap/doublePressMs").and_then(Value::as_i64);
-            crate::keymap::double_press_window(setting).as_millis().to_string()
-        },
-        |app, _, value| match value.parse::<i64>() {
-            Ok(ms) => store(app, "keymap/doublePressMs", ms),
-            Err(error) => eprintln!("clarp-slint: not a double-press window {value}: {error}"),
-        },
-    )
-    .default("300")]
+    vec![
+        Setting::choice(
+            e(
+                "interaction-mode",
+                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Choose between Standard desktop controls and Keyboard focus mode with Esc/Insert navigation.
+                en::tr!("Interaction mode"),
+                "keyboard",
+                // i18n: Settings page and Ctrl+K, the line under the setting “Interaction mode” saying what it does
+                en::tr!("Choose between Standard desktop controls and Keyboard focus mode with modal Esc/Insert navigation."),
+                &["mode", "ux mode", "standard", "keyboard focus", "conventional", "vim", "modal"],
+            ),
+            "KEYBOARD",
+            |_| {
+                vec![
+                    Choice::new(
+                        "standard",
+                        // i18n: Settings > Interaction mode, option name
+                        tr!("Standard"),
+                    )
+                    // i18n: Settings > Interaction mode, description of Standard mode
+                    .about(tr!("Conventional desktop UI with direct typing, clean hover controls, and proportional typography.")),
+                    Choice::new(
+                        "keyboard",
+                        // i18n: Settings > Interaction mode, option name
+                        tr!("Keyboard focus"),
+                    )
+                    // i18n: Settings > Interaction mode, description of Keyboard focus mode
+                    .about(tr!("Modal navigation (Esc / Insert), leader keys, and inline shortcut hints.")),
+                ]
+            },
+            |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "interactionmode"),
+            |app, window, value| crate::look::set_pref(app, window, "interactionmode", value),
+        )
+        .default("standard"),
+        Setting::choice(
+            e(
+                "double-press",
+                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How quickly the second press of a double press (Right Right) must follow; opens a list.
+                en::tr!("Double-press window"),
+                "keyboard",
+                // i18n: Settings page and Ctrl+K, the line under the setting “Double-press window” saying what it does
+                en::tr!("How quickly the second press of a double press (Right Right) must follow; opens a list."),
+                &["double press", "double tap", "double click", "key timing", "delay", "speed", "milliseconds"],
+            ),
+            "KEYBOARD",
+            |_| {
+                DOUBLE_PRESS
+                    .iter()
+                    .map(|ms| {
+                        // i18n: Settings > Double-press window, the line beside the usual value (300 ms)
+                        let about = if *ms == 300 { tr!("The usual") } else { String::new() };
+                        Choice::new(ms.to_string(), super::shown_number(*ms as f64, 1.0, "ms")).about(about)
+                    })
+                    .collect()
+            },
+            |app| {
+                let setting = app.engine.borrow().settings().get("keymap/doublePressMs").and_then(Value::as_i64);
+                crate::keymap::double_press_window(setting).as_millis().to_string()
+            },
+            |app, _, value| match value.parse::<i64>() {
+                Ok(ms) => store(app, "keymap/doublePressMs", ms),
+                Err(error) => eprintln!("clarp-slint: not a double-press window {value}: {error}"),
+            },
+        )
+        .default("300"),
+    ]
 }
