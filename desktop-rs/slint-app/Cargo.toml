@@ -11,7 +11,7 @@ path = "src/main.rs"
 [features]
 default = []
 # Headless software-rendered E2E driver and 43 check modules (only for tests/checks).
-e2e = ["dep:i-slint-backend-testing"]
+e2e = ["dep:i-slint-backend-testing", "clarp-engine/e2e"]
 
 [dependencies]
 clarp-core = { path = "../core" }

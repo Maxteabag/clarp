@@ -52,7 +52,7 @@ channel — no ordering, no liveness coupling.
 ```jsonc
 // renderer → tier 1
 {"ask":"identify", "exe":"pnpm", "raw":"pnpm install --frozen-lockfile",
- "cwd":"/home/user/GIT/clarp",
+ "cwd":"<workspace>/clarp",
  "known_verbs":[…], "known_entities":[…], "known_archetypes":[…]}
 
 // tier 1 → renderer  (matched)
@@ -60,7 +60,7 @@ channel — no ordering, no liveness coupling.
  "confidence":0.94}
 
 // tier 1 → tier 2  (escalation)
-{"ask":"design", "raw":"git commit -m 'fix' (cwd /home/user/GIT/clarp)",
+{"ask":"design", "raw":"git commit -m 'fix' (cwd <workspace>/clarp)",
  "why_novel":"acts on a local checkout; no entity for un-pushed repo state",
  "library":{"archetypes":[…], "entities":[…], "shapes":[…]}}
 

@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 description = "The Clarp desktop's behaviour as plain Rust: Host connection, roster, conversations and commands, for any UI toolkit"
 
+[features]
+default = []
+# Enable E2E test hooks (CLARP_TEST_TERMINAL_LOG) in release builds used by checks.
+e2e = []
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clarp-core = { path = "../core" }

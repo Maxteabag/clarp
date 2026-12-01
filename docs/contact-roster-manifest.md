@@ -4,7 +4,7 @@ This is the reviewed roster recovered from the ALADDIN/Antigravity conversation
 on 2026-09-07. `server/lib/config.py` is the runtime source of truth; each
 avatar is the corresponding `static/avatars/<lowercase-name>.png` asset. Voice
 IDs are Cartesia selection IDs from the recovered assignment record
-(`/home/user/.cache/clarp/avatar-staging/voice_assignments.json`); the IDs
+(`<cache>/clarp/avatar-staging/voice_assignments.json`); the IDs
 explicitly confirmed in the conversation are marked `confirmed` below.
 
 | Contact | Backend | Cartesia voice ID | Image evidence |
