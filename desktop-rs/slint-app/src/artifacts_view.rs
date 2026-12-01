@@ -2146,6 +2146,13 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
     }
     let network = network_grant(&artifact);
     match text(&artifact, "type").as_str() {
+        // When in-panel HTML preview is enabled (Standard mode by default, or
+        // explicitly On), open HTML forms and rich reports inside the right-hand
+        // side panel with a lazy child WebView; otherwise open in the system browser.
+        "html_form" if opens_in_browser(&artifact) && clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings()) => {
+            crate::updates_view::open_report(app, window, id);
+            RETURN_TO_CHAT.with(|r| r.set(true));
+        }
         // A form, and a report with pictures or layout, open in the
         // browser: a report on a bridge-free page that may reach the web
         // over HTTPS (form_server::REPORT_POLICY), a form under its exact
@@ -2278,9 +2285,77 @@ fn opens_in_browser(artifact: &Value) -> bool {
     rich
 }
 
+/// Serves an HTML form, HTML report, or standalone SVG artifact on the local
+/// loopback `form_server` and returns its URL (never exposing Host auth tokens).
+pub fn serve_html_url(app: &App, id: &str) -> Option<String> {
+    let artifact = artifact(app, id)?;
+    let kind = text(&artifact, "type");
+    if kind == "html_form" && !clarp_core::artifact_summary::complete(&artifact) {
+        return None;
+    }
+    let content = artifact.get("content").and_then(Value::as_str).unwrap_or_default();
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let is_svg = trimmed.len() >= 4 && trimmed[..4].eq_ignore_ascii_case("<svg");
+    let is_html = match kind.as_str() {
+        "html_form" => true,
+        "document" | "research" | "file" => is_svg || clarp_core::text::looks_like_html_report(trimmed),
+        _ => is_svg,
+    };
+    if !is_html {
+        return None;
+    }
+    let interactive = kind == "html_form" && !is_report(&artifact);
+    let version = artifact.get("version").cloned().unwrap_or(Value::Null);
+    let network = if interactive { network_grant(&artifact) } else { Value::Null };
+    let events = if !interactive {
+        None
+    } else {
+        let mut engine = app.engine.borrow_mut();
+        if !engine.form_events_supported() {
+            None
+        } else {
+            match engine.open_form_events(id, &version) {
+                Ok(key) => Some(crate::form_server::Events {
+                    store: engine.form_event_store(),
+                    key,
+                    origin: engine.form_event_origin(),
+                }),
+                Err(error) => {
+                    eprintln!("clarp-slint: the form's event log is unavailable: {error}");
+                    // i18n: form card status: the form's event recording failed; {} is the error
+                    engine.set_artifact_status(id, &tr!("Event log: {}", error));
+                    None
+                }
+            }
+        }
+    };
+    let owner_origin = app.engine.borrow().form_event_origin();
+    let wrapped;
+    let body = if is_svg && !interactive {
+        wrapped = format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;padding:12px;display:flex;align-items:center;justify-content:center;min-height:100vh;box-sizing:border-box;background:#ffffff;}}svg{{max-width:100%;height:auto;}}</style></head><body>{trimmed}</body></html>"
+        );
+        wrapped.as_str()
+    } else {
+        content
+    };
+    match crate::form_server::serve(id, version, body, events, &network, interactive, &owner_origin) {
+        Ok(url) => Some(url),
+        Err(error) => {
+            eprintln!("clarp-slint: {error}");
+            // i18n: artifact card status: the form or report did not open; {} is the reason
+            app.engine.borrow_mut().set_artifact_problem(id, &tr!("Not opened: {}", error));
+            None
+        }
+    }
+}
+
 /// An HTML report's whole page in a new browser window, whatever O does
 /// with it: a read-only html_form, or a document or research written in
-/// HTML, on the bridge-free report page. A form opens as it always does.
+/// HTML, on the bridge-free report page. A form opens with its events and grants.
 pub fn open_in_browser(app: &App, id: &str) -> bool {
     let Some(artifact) = artifact(app, id) else { return false };
     let kind = text(&artifact, "type");
@@ -2289,40 +2364,14 @@ pub fn open_in_browser(app: &App, id: &str) -> bool {
         app.refresh(&[Change::Updates]);
         return true;
     }
-    let content = artifact.get("content").and_then(Value::as_str).unwrap_or_default();
-    let html = match kind.as_str() {
-        "html_form" => true,
-        "document" | "research" => clarp_core::text::looks_like_html_report(content),
-        _ => false,
-    };
-    if !html || content.trim().is_empty() {
+    let Some(url) = serve_html_url(app, id) else {
         eprintln!("clarp-slint: {id} ({kind}) has no HTML page to open");
         return false;
-    }
-    let interactive = kind == "html_form" && !is_report(&artifact);
-    let version = artifact.get("version").cloned().unwrap_or(Value::Null);
-    let owner_origin = app.engine.borrow().form_event_origin();
-    // A form's events and grants come with its own open.
-    if interactive {
-        if let Some(window) = crate::window() {
-            open(app, &window, id);
-        }
-        return true;
-    }
-    match crate::form_server::serve(id, version, content, None, &Value::Null, false, &owner_origin) {
-        Ok(url) => {
-            eprintln!("clarp-slint: opening the report {id} in the browser (pid {})", std::process::id());
-            crate::view::open_page(&url);
-            watch_window(id);
-            true
-        }
-        Err(error) => {
-            eprintln!("clarp-slint: {error}");
-            // i18n: artifact card status: the form or report did not open; {} is the reason
-            app.engine.borrow_mut().set_artifact_problem(id, &tr!("Not opened: {}", error));
-            false
-        }
-    }
+    };
+    eprintln!("clarp-slint: opening {id} in the browser (pid {})", std::process::id());
+    crate::view::open_page(&url);
+    watch_window(id);
+    true
 }
 
 /// B, or Ctrl+K's "Open in browser": the report on screen in Clarp's
@@ -2421,7 +2470,16 @@ pub fn html_report(app: &App, id: &str) -> Option<clarp_core::json::Object> {
         return None;
     }
     let body = crate::updates_view::html_markdown(content);
-    serde_json::json!({"artifact_id": id, "title": text(&artifact, "title"), "summary": text(&artifact, "summary"), "type": "html_form", "isHtml": true, "converted": true, "body": body})
+    serde_json::json!({
+        "artifact_id": id,
+        "title": text(&artifact, "title"),
+        "summary": text(&artifact, "summary"),
+        "type": "html_form",
+        "isHtml": true,
+        "converted": true,
+        "body": body,
+        "rawSource": content,
+    })
         .as_object()
         .cloned()
 }

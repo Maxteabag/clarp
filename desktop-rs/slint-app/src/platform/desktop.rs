@@ -227,9 +227,21 @@ fn watch_window() {
             // The monitor changed: keep the reader's scale on top of it.
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 let monitor = *scale_factor as f32;
-                if let Err(error) = slint::invoke_from_event_loop(move || monitor_scale_changed(monitor)) {
+                if let Err(error) = slint::invoke_from_event_loop(move || {
+                    monitor_scale_changed(monitor);
+                    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+                        crate::artifact_panel::sync_webview(&app, &window);
+                    }
+                }) {
                     eprintln!("clarp-slint: dropped a scale change: {error}");
                 }
+            }
+            WindowEvent::Resized(_) => {
+                later(|| {
+                    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+                        crate::artifact_panel::sync_webview(&app, &window);
+                    }
+                });
             }
             // A frame: Slint draws it as soon as this returns; the first
             // thing the loop runs after it ends the frame's clock.
