@@ -49,9 +49,8 @@ Tailscale-specific.
 | `server-rs/` | The Host, in Rust. Start with [server-rs/REBUILD.md](server-rs/REBUILD.md) |
 | `contract/` | Wire schemas, fixtures and catalogs the Host and the clients share |
 | `skills/` | The skills the Host links for its agents |
-| `web/`, `static/` | The web app (deprecated, kept working) and its built assets |
+| `static/` | Agent and janitor avatar images served by the Host |
 | `desktop-rs/` | The Rust desktop app |
-| `src-tauri/` | The Tauri desktop shell |
 | `docs/` | The protocol ([docs/protocol.md](docs/protocol.md)) and design notes |
 
 The Host was first written in Python (`server/`). That Host is retired and
@@ -83,7 +82,7 @@ server-rs/tools/install-host --start  # installs them with a systemd user unit
 The comment at the top of `server-rs/tools/install-host` lists its options (where it listens, the
 CLIs it runs, speech, push relay, skills). It installs into
 `~/.local/share/clarp-host/` and `~/.config/clarp-host/`, and copies the
-repository's `skills/` and the web app's pictures with it.
+repository's `skills/` and avatar images with it.
 
 ## Security model
 

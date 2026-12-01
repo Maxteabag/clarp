@@ -1689,7 +1689,11 @@ EOF
     else
         echo "not started: launchctl bootstrap gui/$(id -u) $launchd_plist starts it"
     fi
-    echo "to pair a phone: clarp-admin pair create --url <the address the phone reaches this Host at> (or clarp-admin pair create --relay)"
+    echo "to pair a phone:"
+    echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && clarp-admin pair create"
+    echo "    (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
+    echo "  Same Wi-Fi (LAN):        clarp-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
+    echo "  Relay:                   clarp-admin pair create --relay"
     exit 0
 fi
 [ "$files_only" = 1 ] && { echo "files only: systemd was not asked"; exit 0; }
@@ -1733,4 +1737,8 @@ print(" ".join(parts))' 2>/dev/null || echo "its start could not be read")
 else
     echo "not started: systemctl --user enable --now clarp-host.socket clarp-host.service starts it"
 fi
-echo "to pair a phone: clarp-admin pair create --url <the address the phone reaches this Host at> (or clarp-admin pair create --relay)"
+echo "to pair a phone:"
+echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && clarp-admin pair create"
+echo "    (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
+echo "  Same Wi-Fi (LAN):        clarp-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
+echo "  Relay:                   clarp-admin pair create --relay"

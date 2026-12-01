@@ -182,7 +182,7 @@ pub fn site_enabled(app: &crate::edge::App) -> bool {
     let dir = app.fleet.directory();
     dir.setting("judgments.enabled") == Some("true")
         && dir.setting("judgments.labels") == Some("true")
-        && app.ears.key("typesafe").is_some()
+        && judge::resolve(app).is_some()
 }
 
 const DIAGNOSTIC: &str = "label-judgment-diagnostic";
@@ -228,7 +228,7 @@ pub async fn judge_labels(
     if !site_enabled(app) {
         return None;
     }
-    let key = app.ears.key("typesafe")?;
+    let resolved = judge::resolve(app)?;
     let breaker = &app.ears.judge;
     let began = std::time::Instant::now();
     let clipped = |v: &Value, n| {
@@ -245,7 +245,7 @@ pub async fn judge_labels(
         row["error"] = json!("breaker open");
         None
     } else {
-        match judge::post(judge::endpoint(app), key, body, JUDGE_SECONDS * 1000).await {
+        match judge::evaluate_batch(app, &resolved, body, JUDGE_SECONDS * 1000).await {
             Ok(response) => {
                 let result = findings(entries, &response["answers"]);
                 breaker.record(result.is_some(), false);
@@ -584,7 +584,7 @@ async fn active_pass(
             "",
         )
     } else {
-        let why = "Jev did not answer; nothing reported";
+        let why = "Decision model did not answer; nothing reported";
         ("failed", adaptive::FAILED, why.to_owned(), Value::Null, why)
     };
     lane.record(bounds, (activity, &summary), now);

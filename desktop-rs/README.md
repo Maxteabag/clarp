@@ -7,11 +7,7 @@ The native Clarp desktop client: a Rust app with a Slint UI, no Qt.
 | `core` | protocol types, reducers, conversation sync, settings, launch options |
 | `net` | HTTP/SSE client for the Host and keyring credentials |
 | `engine` | UI-neutral app state and commands on top of `core`/`net` |
-| `switcher-slint` | the quick switcher's ranking |
 | `slint-app` | the window (`clarp-slint`): Slint views over `engine` plus the desktop platform (audio, tray, MPRIS, notifications) |
-
-`SLINT_PARITY.md` maps every part of the former QML UI to its Slint
-implementation and the check that verifies it.
 
 ## Settings
 
