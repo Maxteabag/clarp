@@ -880,38 +880,48 @@ fn a_host_that_does_not_keep_the_tools_reads_and_writes_none_of_their_skills() {
         "error": "This Host does not keep this machine's tools; the change to a skill is made on the Host that does.",
         "code": "skills_kept_elsewhere",
     });
-    // Beside a Host that keeps the tools, and with no mode at all: a start writes nothing into
+    // Beside another Host that keeps the tools (`--accounts follow`): a start writes nothing into
     // a tool's folder, the list is empty, and every change is refused in one sentence.
-    for accounts in [Some("follow"), None] {
-        let host = machine.start(&place, accounts);
-        assert_eq!(machine.snapshot(), before, "{accounts:?}: the start wrote");
+    let host = machine.start(&place, Some("follow"));
+    assert_eq!(machine.snapshot(), before, "follow: the start wrote");
+    assert_eq!(host.get("/managed-skills"), json!({ "skills": [] }));
+    for body in [
+        json!({ "skill_id": "opt2", "enabled": true }),
+        json!({ "skill_id": "core1", "enabled": false }),
+        json!({ "skill_id": "mine", "enabled": true }),
+        json!({}),
+        json!([1]),
+    ] {
         assert_eq!(
-            host.get("/managed-skills"),
-            json!({ "skills": [] }),
-            "{accounts:?}"
+            host.ask("POST", "/managed-skills", Some(&body)),
+            (409, refused.clone()),
+            "follow {body}"
         );
-        for body in [
-            json!({ "skill_id": "opt2", "enabled": true }),
-            json!({ "skill_id": "core1", "enabled": false }),
-            json!({ "skill_id": "mine", "enabled": true }),
-            json!({}),
-            json!([1]),
-        ] {
-            assert_eq!(
-                host.ask("POST", "/managed-skills", Some(&body)),
-                (409, refused.clone()),
-                "{accounts:?} {body}"
-            );
-        }
-        let features = host.get("/server-info")["contract"]["features"].clone();
-        assert!(
-            features.get("managed_skills").is_none(),
-            "{accounts:?}: {features}"
-        );
-        host.kill();
-        assert_eq!(machine.snapshot(), before, "{accounts:?}: a change wrote");
     }
+    let features = host.get("/server-info")["contract"]["features"].clone();
+    assert!(features.get("managed_skills").is_none(), "{features}");
+    host.kill();
+    assert_eq!(machine.snapshot(), before, "follow: a change wrote");
+
+    // A Host started without `--accounts` (the default `none`) and with an existing `--skills`
+    // directory enables managed skills out of the box.
+    let host = machine.start(&place, None);
+    wait_for("default host skills reconciled", || reconciled(&host) > 0);
+    assert_eq!(
+        host.get("/server-info")["contract"]["features"]["managed_skills"],
+        1
+    );
+    assert!(
+        !host.get("/managed-skills")["skills"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    host.kill();
+    let _ = std::fs::remove_file(place.root.join("data/install.json"));
+
     // A Host alone on its machine that was installed without a tree of skills keeps none.
+    let after_default = machine.snapshot();
     let host = place.start_in(
         "fixture",
         &["--accounts", "select"],
@@ -936,7 +946,7 @@ fn a_host_that_does_not_keep_the_tools_reads_and_writes_none_of_their_skills() {
             .is_none()
     );
     host.kill();
-    assert_eq!(machine.snapshot(), before);
+    assert_eq!(machine.snapshot(), after_default);
     assert!(!place.root.join("data/install.json").exists());
 }
 

@@ -17,7 +17,7 @@
 #   --listen       where the Host listens (default 127.0.0.1:7690). Keep it on the loopback and put
 #                  whatever the phone reaches in front of it: the Host's own token is only taken
 #                  from the loopback
-#   --name         what the apps call this Host (default: "<hostname> Rust")
+#   --name         what the apps call this Host (default: "<hostname>")
 #   --claude, --codex, --agy, --opencode   the programs to run for a turn. Default: the ones this Host ran before
 #                  (read from its unit); at a first install, the ones the Python Host on this
 #                  machine runs (read from its unit, clarp-runtime.service), so that an agent
@@ -540,7 +540,7 @@ if [ "${#said_relays[@]}" -gt 0 ]; then
     fi
 fi
 listen="$(chosen_get listen)"; [ -n "$listen" ] || listen="127.0.0.1:7690"
-name="$(chosen_get name)"; [ -n "$name" ] || name="$(hostname) Rust"
+name="$(chosen_get name)"; [ -n "$name" ] || name="$(hostname)"
 claude="$(chosen_get claude)"; codex="$(chosen_get codex)"; agy="$(chosen_get agy)"
 opencode="$(chosen_get opencode)"
 push_relay="$(chosen_get push-relay)"; [ -n "$push_relay" ] || push_relay="${CLARP_PUSH_RELAY:-}"
@@ -1402,7 +1402,7 @@ mv -f "$releases/$version/.$socket_unit.new" "$releases/$version/$socket_unit"
 fi
 steady_version="$(kept_value "$releases/steady" version)"
 keeps_links=0
-[ "$accounts" = select ] && [ -n "$skills" ] && keeps_links=1
+[ "$accounts" != follow ] && [ -n "$skills" ] && keeps_links=1
 _read_linked_versions() {
     python3 - "$share/data/install.json" "$releases" "$keeps_links" 2> /dev/null <<'PY' || echo '*'
 import json, os, sys
@@ -1491,6 +1491,83 @@ exec {shlex.quote(str(target))} "$@"
         replacement.unlink(missing_ok=True)
 PYTHON
     done
+fi
+
+# Install ~/.local/bin/clarp-admin on fresh installs (and keep Clarp-managed wrappers updated)
+# so `clarp-admin pair create` works right out of the box without clobbering any unrelated binary.
+if [ "$is_macos" = 1 ] || ! python_runs; then
+    mkdir -p "$HOME/.local/bin"
+    python3 - "$HOME/.local/bin" "$share/tools/clarp-admin" "$own_config" <<'PYTHON'
+from pathlib import Path
+import os
+import shlex
+import sys
+import tempfile
+
+bin_dir = Path(sys.argv[1])
+target = Path(sys.argv[2])
+config = shlex.quote(sys.argv[3])
+path = bin_dir / "clarp-admin"
+if not target.is_file() or not os.access(target, os.X_OK):
+    raise SystemExit(0)
+
+should_write = False
+if not path.exists() and not path.is_symlink():
+    should_write = True
+elif path.is_symlink():
+    try:
+        if path.resolve() == target.resolve():
+            should_write = True
+    except OSError:
+        pass
+elif path.is_file():
+    try:
+        with path.open("rb") as old:
+            old.readline()
+            second = old.readline().rstrip(b"\n")
+            if second in (b"# managed-by-clarp", b"# Written by install-host: user CLI wrapper for clarp-admin."):
+                should_write = True
+    except OSError:
+        pass
+
+if not should_write:
+    print(
+        f"install-host: leaving existing non-Clarp {path} untouched; run {target} directly if needed",
+        file=sys.stderr,
+    )
+    raise SystemExit(0)
+
+wrong_host = shlex.quote("clarp-admin: this turn belongs to another Clarp Host")
+with tempfile.NamedTemporaryFile(mode="w", dir=bin_dir, prefix=".clarp-admin.", delete=False) as temporary:
+    temporary.write(f"""#!/bin/sh
+# managed-by-clarp
+if [ -n "${{CLARP_HOST_ADDR:-}}" ]; then
+    if [ "${{CLARP_WRAPPER_HANDOVER+x}}" != x ]; then
+        case "${{CLARP_SHARE_DIR:-}}" in
+            /*)
+                tool="$CLARP_SHARE_DIR/tools/clarp-admin"
+                if [ -f "$tool" ] && [ -x "$tool" ]; then
+                    if {{ [ "$tool" -ef "$0" ]; [ "$?" -eq 1 ]; }} 2>/dev/null; then
+                        export CLARP_WRAPPER_HANDOVER=1
+                        exec "$tool" "$@"
+                    fi
+                fi
+                ;;
+        esac
+    fi
+    printf '%s\\n' {wrong_host} >&2
+    exit 69
+fi
+export CLAUDE_PWA_CONFIG={config}
+exec {shlex.quote(str(target))} "$@"
+""")
+replacement = Path(temporary.name)
+try:
+    replacement.chmod(0o755)
+    replacement.replace(path)
+finally:
+    replacement.unlink(missing_ok=True)
+PYTHON
 fi
 
 if [ "$is_macos" = 1 ]; then
@@ -1612,7 +1689,7 @@ EOF
     else
         echo "not started: launchctl bootstrap gui/$(id -u) $launchd_plist starts it"
     fi
-    echo "to pair a phone: CLARP_HOST_TOKEN=\$(sed -n 's/^CLARP_HOST_TOKEN=//p' $config/env) $share/bin/clarp-host pair --url <the address the phone reaches this Host at> --host $listen (or pair --relay, where it is reached through the relay)"
+    echo "to pair a phone: clarp-admin pair create --url <the address the phone reaches this Host at> (or clarp-admin pair create --relay)"
     exit 0
 fi
 [ "$files_only" = 1 ] && { echo "files only: systemd was not asked"; exit 0; }
@@ -1656,4 +1733,4 @@ print(" ".join(parts))' 2>/dev/null || echo "its start could not be read")
 else
     echo "not started: systemctl --user enable --now clarp-host.socket clarp-host.service starts it"
 fi
-echo "to pair a phone: CLARP_HOST_TOKEN=\$(sed -n 's/^CLARP_HOST_TOKEN=//p' $config/env) $share/bin/clarp-host pair --url <the address the phone reaches this Host at> --host $listen (or pair --relay, where it is reached through the relay)"
+echo "to pair a phone: clarp-admin pair create --url <the address the phone reaches this Host at> (or clarp-admin pair create --relay)"

@@ -94,17 +94,17 @@ Avatars must be rendered crisp across high-DPI displays, mobile screens, and sma
 
 ## 4. Helper Script
 
-A CLI script is provided in `scripts/generate_avatar.py`:
+A CLI script is provided in `scripts/generate_avatar.py` (relative to this skill directory):
 
 ```bash
-# Generate an avatar for an existing tier
-python3 ~/config/skills/clarp-avatar-generation/scripts/generate_avatar.py \
+# Generate an avatar for an existing tier (run from this skill directory)
+python3 scripts/generate_avatar.py \
   --name "Axel" \
   --tier codex \
   --save-static
 
 # Generate a custom archetype avatar
-python3 ~/config/skills/clarp-avatar-generation/scripts/generate_avatar.py \
+python3 scripts/generate_avatar.py \
   --name "Claude Default" \
   --tier claude \
   --prompt "A photorealistic candid 35mm photograph of..." \
@@ -150,4 +150,4 @@ config.toml, which is the owner's token.
 4. Verify: `GET /agents/snapshot` shows `avatar_url` `/avatars/<agent_id>?v=...`, and fetching it returns the file you published.
 
 If the `openai` module is missing, run the generator with `uv run -q --with openai python ...`.
-The key is in `rbw get env-OPENAI_API_KEY`.
+Set `OPENAI_API_KEY` in your environment before running the generator.
