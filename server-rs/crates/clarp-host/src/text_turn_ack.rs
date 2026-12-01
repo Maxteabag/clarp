@@ -13,7 +13,7 @@ use crate::fleet::Directory;
 const KEY: &str = "text_turn_ack.enabled";
 
 pub(crate) fn enabled(directory: &Directory) -> bool {
-    directory.setting(KEY) == Some("true")
+    directory.setting(KEY) != Some("false")
 }
 
 /// The source of the user's words, before voice routing or reply playback is chosen.
