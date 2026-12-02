@@ -825,6 +825,7 @@ export component Pane inherits Rectangle {
               height: 32px;
               spacing: 4px;
               TipButton {
+                tip-below: true;
                 icon: @image-url("icons/terminal.svg");
                 // i18n: chat header, tooltip and accessibility label for opening the agent terminal
                 label: @tr("Open terminal");
@@ -834,6 +835,7 @@ export component Pane inherits Rectangle {
                 clicked => { root.open-terminal(); }
               }
               TipButton {
+                tip-below: true;
                 icon: @image-url("icons/agent.svg");
                 // i18n: chat header, tooltip and accessibility label for opening the agent profile
                 label: @tr("Agent profile");
@@ -843,6 +845,7 @@ export component Pane inherits Rectangle {
                 clicked => { ProfileBridge.open-for-pane(root.pane.id); }
               }
               TipButton {
+                tip-below: true;
                 icon: @image-url("icons/more.svg");
                 // i18n: chat header, tooltip and accessibility label for opening the chat menu
                 label: @tr("Chat menu");

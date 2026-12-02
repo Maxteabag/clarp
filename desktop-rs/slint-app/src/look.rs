@@ -183,6 +183,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     }
     let keyboard_focus = prefs::keyboard_focus(settings);
     look.set_keyboard_focus(keyboard_focus);
+    look.set_show_attention_numbers(prefs::show_attention_numbers(settings));
     let theme_id = prefs::theme_of(settings);
     window.global::<Palette>().set_chrome_family(crate::view::chrome_family(&theme_id, keyboard_focus).into());
     window.set_minimal_ui(flag("minimalui"));
@@ -802,6 +803,7 @@ pub const CATALOGUED: &[(&str, &str)] = &[
     ("doublepress", "double-press"),
     ("interactionmode", "interaction-mode"),
     ("inpanelwebview", "in-panel-webview"),
+    ("attentionnumbers", "attention-numbers"),
     ("fontsize", "font-size"),
 ];
 

@@ -98,6 +98,16 @@ pub fn tracing() -> bool {
     *ON.get_or_init(|| std::env::var("CLARP_KEY_TRACE").is_ok_and(|v| v == "1"))
 }
 
+/// True when the currently focused Slint item is a `TextInput` with a non-empty
+/// text selection (so `Ctrl+C` copies the selection rather than triggering a
+/// window shortcut like `stop-agent`).
+pub fn focused_text_has_selection(window: &slint::Window) -> bool {
+    let inner = i_slint_core::window::WindowInner::from_pub(window);
+    let Some(item) = inner.focus_item.borrow().upgrade() else { return false };
+    item.downcast::<i_slint_core::items::TextInput>()
+        .is_some_and(|input| input.as_pin_ref().has_selection())
+}
+
 /// What has the keyboard, for the trace: where it is in the window, what it
 /// says it is (a text field with its words), and the nearest element
 /// around it that has a name.

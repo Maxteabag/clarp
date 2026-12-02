@@ -447,20 +447,16 @@ fn code_marks(text: &str) -> ModelRc<crate::CodeMark> {
     })
 }
 
-/// True when a prose or quote block has no inline formatting, links, or active
-/// search highlights and can be rendered directly as a selectable TextInput.
-fn is_plain_block(markdown: &str, parsed: &slint::StyledText, literal: bool) -> bool {
+/// True when a prose, heading, or quote block has no clickable links or active
+/// search highlights and can render directly as a selectable read-only TextInput.
+fn is_plain_block(markdown: &str, literal: bool) -> bool {
     if HIGHLIGHT.with(|h| h.borrow().is_some()) {
         return false;
     }
     if literal {
         return clarp_engine::blocks::literal_with_links(markdown).is_none();
     }
-    if clarp_engine::blocks::linkify(markdown) != markdown {
-        return false;
-    }
-    use i_slint_core::styled_text::get_raw_text;
-    get_raw_text(parsed) == markdown
+    clarp_engine::blocks::linkify(markdown) == markdown && !markdown.contains("](")
 }
 
 pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) -> MessageBlock {
@@ -470,7 +466,7 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
     match block {
         Block::Prose(markdown) => {
             let parsed = styled(markdown, literal);
-            let plain = is_plain_block(markdown, &parsed, literal);
+            let plain = is_plain_block(markdown, literal);
             let raw = get_raw_text(&parsed).into_owned();
             MessageBlock {
                 kind: "prose".into(),
@@ -484,12 +480,13 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
         }
         Block::Heading { level, markdown } => {
             let parsed = styled(&format!("**{markdown}**"), false);
+            let plain = is_plain_block(markdown, false);
             let raw = get_raw_text(&parsed).into_owned();
             MessageBlock {
                 kind: "heading".into(),
                 styled: parsed,
                 text: raw.into(),
-                plain: false,
+                plain,
                 level: i32::from(*level),
                 rows: empty(),
                 ..MessageBlock::default()
@@ -508,7 +505,7 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
         },
         Block::Quote(markdown) => {
             let parsed = styled(markdown, false);
-            let plain = is_plain_block(markdown, &parsed, false);
+            let plain = is_plain_block(markdown, false);
             let raw = get_raw_text(&parsed).into_owned();
             MessageBlock {
                 kind: "quote".into(),

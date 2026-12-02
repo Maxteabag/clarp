@@ -203,6 +203,8 @@ export global Look {
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
+    // Settings → Attention queue numbers: show Ctrl+J order numbers in sidebar.
+    in property <bool> show-attention-numbers: false;
     // Changes whenever something that changes a row's height does, so the
     // chat measures its rows again.
     in property <int> generation;

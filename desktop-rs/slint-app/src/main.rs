@@ -832,6 +832,29 @@ fn main() {
     if options.preview_versions {
         preview_view::run_manager();
     }
+    // On Linux, wry's child WebView (WebKitGTK) embeds into X11 windows and
+    // cannot embed into a raw winit Wayland surface. In winit 0.30, X11 is
+    // chosen when WAYLAND_DISPLAY is unset; temporarily clear it across
+    // AppWindow::new() when in-panel HTML preview is enabled and X11/XWayland
+    // (DISPLAY) is available (unless the user explicitly requested Wayland).
+    #[cfg(all(target_os = "linux", feature = "embedded-webview"))]
+    let saved_wayland_display = if !headless
+        && clarp_core::prefs::in_panel_webview_enabled(&terminal_settings)
+        && std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+        && std::env::var("WINIT_UNIX_BACKEND").ok().as_deref() != Some("wayland")
+    {
+        let prev = std::env::var_os("WAYLAND_DISPLAY");
+        // SAFETY: called once on the main thread before Slint/winit spawns any threads.
+        unsafe {
+            std::env::remove_var("WAYLAND_DISPLAY");
+            if std::env::var_os("GDK_BACKEND").is_none() {
+                std::env::set_var("GDK_BACKEND", "x11");
+            }
+        }
+        prev
+    } else {
+        None
+    };
     let window = match AppWindow::new() {
         Ok(window) => window,
         Err(error) => {
@@ -839,6 +862,14 @@ fn main() {
             std::process::exit(1);
         }
     };
+    #[cfg(all(target_os = "linux", feature = "embedded-webview"))]
+    if let Some(prev) = saved_wayland_display {
+        // Restore WAYLAND_DISPLAY for clipboard / desktop integration; GTK
+        // stays on X11 via GDK_BACKEND=x11.
+        unsafe {
+            std::env::set_var("WAYLAND_DISPLAY", prev);
+        }
+    }
     // The fallback walk is for the window on screen; headless checks skip it.
     if !headless {
         font_warm::start(window.window());
@@ -857,6 +888,7 @@ fn main() {
     );
     let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     window.global::<Look>().set_keyboard_focus(keyboard_focus);
+    window.global::<Look>().set_show_attention_numbers(clarp_core::prefs::show_attention_numbers(&settings));
     apply_theme(&window, &theme, chosen.as_ref());
     view::load_fonts(theme.clone(), chosen);
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));

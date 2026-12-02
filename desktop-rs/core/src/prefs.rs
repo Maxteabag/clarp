@@ -103,6 +103,7 @@ pub const COLOR_OVERRIDES_KEY: &str = "appearance/colorOverrides";
 pub const THEME_KEY: &str = "appearance/readingTheme";
 pub const INTERACTION_MODE_KEY: &str = "ui/interactionMode";
 pub const IN_PANEL_WEBVIEW_KEY: &str = "ui/inPanelWebView";
+pub const ATTENTION_NUMBERS_KEY: &str = "ui/attentionNumbers";
 pub const VIM_KEY: &str = "keymap/vim";
 
 const fn toggle(default: bool) -> Kind {
@@ -196,6 +197,14 @@ const IN_PANEL_WEBVIEW_MODES: &[(&str, &str)] = &[
     // i18n: Settings > In-panel HTML preview, an option: always enabled
     ("on", en::tr!("On")),
     // i18n: Settings > In-panel HTML preview, an option: always disabled (open in browser)
+    ("off", en::tr!("Off")),
+];
+const ATTENTION_NUMBERS_MODES: &[(&str, &str)] = &[
+    // i18n: Settings > Attention queue numbers, an option: shown in Keyboard focus mode, hidden in Standard mode
+    ("auto", en::tr!("Auto (Keyboard focus)")),
+    // i18n: Settings > Attention queue numbers, an option: always shown in both modes
+    ("on", en::tr!("On")),
+    // i18n: Settings > Attention queue numbers, an option: always hidden in both modes
     ("off", en::tr!("Off")),
 ];
 const INTERACTION_MODES: &[(&str, &str)] = &[
@@ -852,6 +861,18 @@ pub static SPECS: &[Spec] = &[
         scope: G,
     },
     Spec {
+        name: "attentionnumbers",
+        key: ATTENTION_NUMBERS_KEY,
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show Ctrl+J attention queue order numbers next to chats in the sidebar
+        label: en::tr!("Attention queue numbers"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Attention queue numbers” saying what it does.
+        description: en::tr!("Show Ctrl+J attention order numbers in the sidebar; Auto hides them in Standard mode and shows them in Keyboard focus mode"),
+        aliases: &["queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
+        section: LAYOUT,
+        kind: Kind::Choice { default: "auto", options: ATTENTION_NUMBERS_MODES, indexed: false },
+        scope: G,
+    },
+    Spec {
         name: "vim",
         key: VIM_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action
@@ -1297,6 +1318,16 @@ pub fn in_panel_webview_enabled(settings: &Settings) -> bool {
         "on" => true,
         "off" => false,
         _ => !keyboard_focus(settings),
+    }
+}
+
+/// Whether the Ctrl+J attention queue order numbers (1, 2, 3…) show in the
+/// sidebar for the current settings and interaction mode.
+pub fn show_attention_numbers(settings: &Settings) -> bool {
+    match choice_of(settings, "attentionnumbers").as_str() {
+        "on" => true,
+        "off" => false,
+        _ => keyboard_focus(settings),
     }
 }
 
