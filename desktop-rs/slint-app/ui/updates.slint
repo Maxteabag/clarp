@@ -55,7 +55,7 @@ export component IconButton inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: Look.keyboard-focus ? 3px : 7px;
-    background: touch.has-hover && root.enabled ? Palette.hover : transparent;
+    background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -69,6 +69,19 @@ export component IconButton inherits Rectangle {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
+    }
+    if touch.has-hover && root.label != "": Rectangle {
+        x: parent.width - self.width;
+        y: parent.height + 6px;
+        width: tip-lbl.preferred-width + 14px;
+        height: 24px;
+        border-radius: Look.r-chip;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000038;
+        tip-lbl := Text { text: root.label; color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
 

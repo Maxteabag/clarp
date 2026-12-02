@@ -91,10 +91,9 @@ export component RenameAgentDialog inherits Modal {
         HorizontalLayout {
             spacing: 8px;
             alignment: end;
-            IconButton {
-                icon: @image-url("icons/rail-close.svg");
-                // i18n: Rename contact dialog, label of the icon button that closes the dialog without renaming (verb)
-                label: @tr("Cancel");
+            // i18n: Rename contact dialog, cancel button (verb)
+            TextButton {
+                text: @tr("Cancel");
                 clicked => { AgentDialogs.cancel(); }
             }
             TextButton {
@@ -123,6 +122,7 @@ component Radio inherits Rectangle {
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
@@ -234,10 +234,9 @@ export component AssignAgentDialog inherits Modal {
             HorizontalLayout {
                 spacing: 8px;
                 alignment: end;
-                IconButton {
-                    icon: @image-url("icons/rail-close.svg");
-                    // i18n: Assign contact dialog, label of the icon button that closes the dialog without assigning (verb)
-                    label: @tr("Cancel");
+                // i18n: Assign contact dialog, cancel button (verb)
+                TextButton {
+                    text: @tr("Cancel");
                     enabled: !AgentDialogs.submitting;
                     clicked => { AgentDialogs.cancel(); }
                 }
@@ -283,7 +282,7 @@ component QueueRow inherits Rectangle {
             Text {
                 text: root.item.stamp;
                 color: Palette.faint;
-                font-size: 9 * Look.unit;
+                font-size: 10 * Look.unit;
                 overflow: elide;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
@@ -334,12 +333,12 @@ export component QueueDialog inherits Modal {
                 spacing: 2px;
                 horizontal-stretch: 1;
                 Text {
-                    // i18n: Queued messages dialog, title at the top, written in capitals (noun: the messages waiting to be sent to the agent)
-                    text: @tr("QUEUED MESSAGES");
+                    // i18n: Queued messages dialog, title at the top (noun: the messages waiting to be sent to the agent)
+                    text: Look.keyboard-focus ? @tr("QUEUED MESSAGES") : @tr("Queued messages");
                     color: Palette.text;
-                    font-size: 14 * Look.unit;
+                    font-size: Look.keyboard-focus ? 14 * Look.unit : 16 * Look.unit;
                     font-weight: 600;
-                    letter-spacing: 1.2px;
+                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
                 }
                 Text {
                     text: AgentDialogs.queue-paused

@@ -10,6 +10,7 @@ export component Field inherits Rectangle {
     in property <bool> enabled <=> inner.enabled;
     in property <bool> read-only <=> inner.read-only;
     in property <bool> clearable: false;
+    in property <bool> search-icon: false;
     in property <length> font-size: 13 * Look.unit;
     out property <bool> has-focus: inner.has-focus;
     callback accepted();
@@ -36,10 +37,19 @@ export component Field inherits Rectangle {
         mouse-cursor: MouseCursor.text;
         clicked => { inner.focus(); }
     }
+    if root.search-icon: Image {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        source: @image-url("icons/rail-search.svg");
+        colorize: inner.has-focus ? Palette.accent : Palette.muted;
+        accessible-role: none;
+    }
     Rectangle {
-        x: 11px;
+        x: root.search-icon ? 30px : 11px;
         y: 0px;
-        width: Math.max(0px, parent.width - 22px - (root.show-clear ? 24px : 0px));
+        width: Math.max(0px, parent.width - (root.search-icon ? 41px : 22px) - (root.show-clear ? 24px : 0px));
         height: parent.height;
         clip: true;
         if root.text == "" && inner.preedit-text == "": Text {

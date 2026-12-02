@@ -1174,6 +1174,11 @@ fn main() {
             settings_view::searched(&app, &window, &text);
         }
     });
+    window.on_settings_category_chosen(|cat| {
+        if let (Some(app), Some(window)) = (app(), crate::window()) {
+            settings_view::category_chosen(&app, &window, &cat);
+        }
+    });
     window.on_setting_reset(|id, section| with_window(|app, window| settings_view::reset(app, window, &id, section)));
     window.on_surface_chosen(|surface| {
         if let (Some(app), Some(window)) = (app(), crate::window())
@@ -1190,6 +1195,9 @@ fn main() {
         }
     });
     window.on_keymap_clicked(|action| with_window(|app, window| keymap_view::clicked(app, window, &action)));
+    window.on_keymap_rebind(|action| with_window(|app, window| keymap_view::rebind(app, window, &action)));
+    window.on_keymap_context_step(|delta| with_window(|app, window| keymap_view::step_context(app, window, delta)));
+    window.on_keymap_filter_edited(|text| with_window(|app, window| keymap_view::set_filter(app, window, &text)));
     window.on_keymap_import(|text| with_window(|app, window| commands::keymap_import(app, window, &text)));
     window.on_keymap_export(|| with_window(|app, window| commands::keymap_export(app, window)));
     window.on_keymap_reset(|| with_window(|app, window| commands::keymap_import(app, window, &keymap::export(&keymap::Overrides::new()))));

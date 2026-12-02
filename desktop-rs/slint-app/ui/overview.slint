@@ -87,21 +87,21 @@ component MenuItem inherits Rectangle {
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
-    Text { x: 10 * Look.unit; text: root.text; color: root.danger ? Palette.danger : Palette.text; font-size: 12 * Look.unit; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    Text { x: 10 * Look.unit; text: root.text; color: root.danger ? Palette.danger : Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 component Card inherits Rectangle {
     in property <OverviewCard> card;
-    border-radius: Look.keyboard-focus ? 2px : 10px;
+    border-radius: Look.r-card;
     border-width: 1px;
     border-color: root.card.selected ? Palette.accent : Palette.rule;
     background: root.card.selected ? Palette.control : Palette.window;
     VerticalLayout {
-        padding: 9px;
-        spacing: 7px;
+        padding: 12px;
+        spacing: 8px;
         HorizontalLayout {
-            spacing: 9px;
+            spacing: 10px;
             avatar := AvatarActivity {
                 y: (parent.height - self.height) / 2;
                 portrait: root.card.portrait;
@@ -116,7 +116,13 @@ component Card inherits Rectangle {
                 spacing: 2px;
                 horizontal-stretch: 1;
                 alignment: center;
-                Text { text: root.card.name; color: Palette.text; font-family: "JetBrains Mono"; font-size: 13 * Look.unit; font-weight: 600; }
+                Text {
+                    text: root.card.name;
+                    color: Palette.text;
+                    font-family: Look.keyboard-focus ? "JetBrains Mono" : Palette.chrome-family;
+                    font-size: 13.5 * Look.unit;
+                    font-weight: 600;
+                }
                 Rectangle {
                     height: preview.preferred-height;
                     ActivitySweep {
@@ -135,7 +141,18 @@ component Card inherits Rectangle {
                     }
                 }
             }
-            StatusPill { status: root.card.state; }
+            StatusPill { y: (parent.height - self.height) / 2; status: root.card.state; }
+            // i18n: All agents overview, agent card, button (verb): open the agent's chat
+            TextButton { y: (parent.height - self.height) / 2; text: @tr("Open"); clicked => { OverviewBridge.open(root.card.session); } }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/more.svg");
+                // i18n: All agents overview, agent card, tooltip of the ··· menu button (noun phrase: actions for this agent)
+                tip: @tr("Agent actions");
+                clicked => {
+                    OverviewBridge.menu = OverviewBridge.menu == root.card.session ? "" : root.card.session;
+                }
+            }
         }
         HorizontalLayout {
             spacing: 8px;
@@ -162,7 +179,7 @@ component Card inherits Rectangle {
             Text { text: @tr("SCHEDULED TASKS"); color: Palette.muted; font-size: 11 * Look.unit; font-weight: 600; letter-spacing: 1 * Look.unit; }
             for schedule in root.card.schedules: Rectangle {
                 height: 48px;
-                border-radius: 2px;
+                border-radius: Look.r-control;
                 background: Palette.window;
                 border-width: 1px;
                 border-color: Palette.control;
@@ -190,32 +207,18 @@ component Card inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
-            spacing: 5px;
-            // i18n: All agents overview, agent card, button (verb): open the agent's chat
-            TextButton { text: @tr("Open"); clicked => { OverviewBridge.open(root.card.session); } }
-            Rectangle { horizontal-stretch: 1; }
-            IconButton {
-                icon: @image-url("icons/more.svg");
-                // i18n: All agents overview, agent card, tooltip of the ··· menu button (noun phrase: actions for this agent)
-                tip: @tr("Agent actions");
-                clicked => {
-                    OverviewBridge.menu = OverviewBridge.menu == root.card.session ? "" : root.card.session;
-                }
-            }
-        }
         // The card's "···" menu, opened in place.
         if OverviewBridge.menu == root.card.session: Rectangle {
-            border-radius: 2px;
+            border-radius: Look.r-control;
             border-width: 1px;
             border-color: Palette.border;
             background: Palette.window;
             VerticalLayout {
-                padding: 3px;
+                padding: 4px;
                 // i18n: All agents overview, agent card menu item (verb): restart the agent
-                MenuItem { text: @tr("Relaunch"); clicked => { OverviewBridge.relaunch(root.card.session); } }
-                // i18n: All agents overview, agent card menu item (noun): pick the voice the agent speaks with
-                MenuItem { text: @tr("Voice"); clicked => { OverviewBridge.voice(root.card.session); } }
+                MenuItem { text: @tr("Relaunch…"); clicked => { OverviewBridge.relaunch(root.card.session); } }
+                // i18n: All agents overview, agent card menu item (verb phrase): pick the voice the agent speaks with
+                MenuItem { text: @tr("Choose voice…"); clicked => { OverviewBridge.voice(root.card.session); } }
                 Rectangle { height: 1px; background: Palette.rule; }
                 MenuItem {
                     text: root.card.heartbeat
@@ -269,14 +272,21 @@ export component AgentOverview inherits Modal {
                     font-weight: 600;
                     letter-spacing: Look.keyboard-focus ? 1.5 * Look.unit : 0px;
                 }
-                // i18n: All agents overview, line beside the title; {n} is how many agents are running (adjective)
-                Text { text: @tr("{n} active" | "{n} active" % (OverviewBridge.total-count > 0 ? OverviewBridge.total-count : OverviewBridge.cards.length)); color: Palette.muted; font-size: 11.5 * Look.unit; }
+                // i18n: All agents overview, line beside the title; {n} is how many agents are running or matching the search
+                Text {
+                    text: OverviewBridge.query != ""
+                        ? @tr("{n} matching" | "{n} matching" % (OverviewBridge.total-count > 0 ? OverviewBridge.total-count : OverviewBridge.cards.length))
+                        : @tr("{n} active" | "{n} active" % (OverviewBridge.total-count > 0 ? OverviewBridge.total-count : OverviewBridge.cards.length));
+                    color: Palette.muted;
+                    font-size: 11.5 * Look.unit;
+                }
             }
             Field {
                 horizontal-stretch: 1;
                 max-width: 340px;
                 height: 34px;
                 y: (parent.height - self.height) / 2;
+                search-icon: true;
                 clearable: true;
                 text <=> OverviewBridge.query;
                 // i18n: All agents overview, search input placeholder
@@ -288,8 +298,8 @@ export component AgentOverview inherits Modal {
             IconTextButton {
                 y: (parent.height - self.height) / 2;
                 icon: @image-url("icons/plus.svg");
-                // i18n: All agents overview, button: create a new agent
-                text: @tr("New agent");
+                // i18n: All agents overview, button: create a new chat
+                text: @tr("New chat");
                 primary: true;
                 clicked => { OverviewBridge.new-agent(); }
             }
@@ -325,20 +335,20 @@ export component AgentOverview inherits Modal {
             }
         }
         if OverviewBridge.archived.length > 0: VerticalLayout {
-            height: 88px;
+            height: 102px;
             spacing: 6px;
             // i18n: All agents overview, heading over archived agents (adjective used as a noun; written in capitals where the script has them)
-            Text { text: @tr("ARCHIVED"); color: Palette.muted; font-size: 12 * Look.unit; font-weight: 600; letter-spacing: 1.2 * Look.unit; }
+            Text { text: @tr("ARCHIVED"); color: Palette.muted; font-size: 11.5 * Look.unit; font-weight: 600; letter-spacing: 1.2 * Look.unit; }
             ScrollView {
                 vertical-stretch: 1;
                 content-width: archived-row.preferred-width;
                 content-height: self.visible-height;
                 archived-row := HorizontalLayout {
-                    height: parent.height;
+                    height: Math.max(48px, parent.height - 14px);
                     spacing: 8px;
                     for item in OverviewBridge.archived: Rectangle {
                         width: 250px;
-                        border-radius: 2px;
+                        border-radius: Look.r-control;
                         background: Palette.raised;
                         border-width: 1px;
                         border-color: Palette.border;
@@ -349,8 +359,8 @@ export component AgentOverview inherits Modal {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 spacing: 1px;
-                                Text { text: item.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 500; }
-                                Text { text: item.preview; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
+                                Text { text: item.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 500; overflow: elide; }
+                                if item.preview != "": Text { text: item.preview; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
                             }
                             // i18n: All agents overview, archived agent row, tooltip (verb): bring the agent back from the archive
                             IconButton { y: (parent.height - self.height) / 2; icon: @image-url("icons/restore.svg"); tip: @tr("Restore"); clicked => { OverviewBridge.restore(item.session); } }
@@ -360,20 +370,20 @@ export component AgentOverview inherits Modal {
             }
         }
         if OverviewBridge.contacts.length > 0: VerticalLayout {
-            height: 126px;
+            height: 138px;
             spacing: 7px;
             // i18n: All agents overview, heading over contacts that can be started as agents (written in capitals where the script has them)
-            Text { text: @tr("READY CONTACTS"); color: Palette.muted; font-size: 12 * Look.unit; font-weight: 600; letter-spacing: 1.2 * Look.unit; }
+            Text { text: @tr("READY CONTACTS"); color: Palette.muted; font-size: 11.5 * Look.unit; font-weight: 600; letter-spacing: 1.2 * Look.unit; }
             ScrollView {
                 vertical-stretch: 1;
                 content-width: contact-row.preferred-width;
                 content-height: self.visible-height;
                 contact-row := HorizontalLayout {
-                    height: parent.height;
+                    height: Math.max(64px, parent.height - 14px);
                     spacing: 8px;
                     for contact in OverviewBridge.contacts: Rectangle {
                         width: 280px;
-                        border-radius: 2px;
+                        border-radius: Look.r-control;
                         background: Palette.raised;
                         border-width: 1px;
                         border-color: Palette.border;
@@ -385,7 +395,7 @@ export component AgentOverview inherits Modal {
                                 Rectangle {
                                     width: 36px;
                                     height: 36px;
-                                    border-radius: 2px;
+                                    border-radius: Look.r-chip;
                                     background: Palette.border;
                                     Text { font-size: ChromeText.body; text: contact.initial; color: Palette.text; font-weight: 600; }
                                 }

@@ -1,4 +1,4 @@
-import { TextEdit } from "std-widgets.slint";
+import { ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "agent_controls.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
@@ -53,17 +53,21 @@ export component KeymapEditor inherits Modal {
     in property <string> status;
     in property <string> error;
     in-out property <string> profile;
-    out property <bool> json-focused: json.has-focus;
+    out property <bool> json-focused: json.has-focus || search-box.has-focus;
+    property <bool> show-json: false;
     callback clicked(string);
+    callback rebind(string);
+    callback context-step(int);
+    callback filter-edited(string);
     callback import-profile(string);
     callback export-profile();
     callback reset();
     callback done();
-    public function open() { list.focus(); }
+    public function open() { root.show-json = false; search-box.text = ""; list.focus(); }
     public function focus-list() { list.focus(); }
-    public function focus-json() { json.focus(); }
-    card-width: 760px;
-    card-height: 640px;
+    public function focus-json() { root.show-json = true; json.focus(); }
+    card-width: 780px;
+    card-height: 660px;
     dismissed => { root.done(); }
     // Holds the keyboard while no field has it (the window reads the keys).
     list := FocusScope { width: 0; height: 0; }
@@ -73,76 +77,184 @@ export component KeymapEditor inherits Modal {
         HorizontalLayout {
             spacing: 12px;
             // i18n: Key bindings editor, title (noun, plural: which keys do what)
-            Text { text: @tr("Key bindings"); color: Palette.text; font-size: 20 * Look.unit; }
+            Text { text: @tr("Key bindings"); color: Palette.text; font-size: ChromeText.title; font-weight: 600; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
-            Text {
-                text: "‹ " + root.context + " ›";
-                color: Palette.accent;
-                font-size: 14 * Look.unit;
-                font-weight: 700;
-                vertical-alignment: center;
-                // i18n: Key bindings editor, accessibility label of the switcher at the top right; {} is the place the shown keys work in (chat, list, settings …)
-                accessible-label: @tr("Context {}", root.context);
+            // Clickable context stepper (‹ Everywhere ›)
+            Rectangle {
+                height: 30px;
+                min-width: ctx-row.preferred-width;
+                border-radius: Look.r-control;
+                background: Palette.control;
+                border-width: 1px;
+                border-color: Palette.border;
+                ctx-row := HorizontalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        width: 28px;
+                        border-top-left-radius: Look.r-control;
+                        border-bottom-left-radius: Look.r-control;
+                        background: ctx-prev.pressed ? Palette.border : ctx-prev.has-hover ? Palette.hover : transparent;
+                        accessible-role: button;
+                        // i18n: Key bindings editor, button that steps to the previous context
+                        accessible-label: @tr("Previous context");
+                        accessible-action-default => { root.context-step(-1); }
+                        Text { text: "‹"; color: Palette.chrome-text; font-size: 14 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        ctx-prev := TouchArea { mouse-cursor: pointer; clicked => { root.context-step(-1); } }
+                    }
+                    Rectangle {
+                        min-width: ctx-label.preferred-width + 16px;
+                        ctx-label := Text {
+                            text: root.context;
+                            color: Palette.accent;
+                            font-size: 13 * Look.unit;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            // i18n: Key bindings editor, accessibility label of the switcher at the top right; {} is the place the shown keys work in (chat, list, settings …)
+                            accessible-label: @tr("Context {}", root.context);
+                        }
+                    }
+                    Rectangle {
+                        width: 28px;
+                        border-top-right-radius: Look.r-control;
+                        border-bottom-right-radius: Look.r-control;
+                        background: ctx-next.pressed ? Palette.border : ctx-next.has-hover ? Palette.hover : transparent;
+                        accessible-role: button;
+                        // i18n: Key bindings editor, button that steps to the next context
+                        accessible-label: @tr("Next context");
+                        accessible-action-default => { root.context-step(1); }
+                        Text { text: "›"; color: Palette.chrome-text; font-size: 14 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        ctx-next := TouchArea { mouse-cursor: pointer; clicked => { root.context-step(1); } }
+                    }
+                }
             }
         }
-        if root.filter != "" || root.count != "": HorizontalLayout {
-            spacing: 12px;
-            Rectangle { horizontal-stretch: 1; }
-            Text { text: root.filter != "" ? root.filter + "  " + root.count : root.count; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+        HorizontalLayout {
+            spacing: 10px;
+            search-box := Field {
+                horizontal-stretch: 1;
+                height: 34px;
+                search-icon: true;
+                clearable: true;
+                // i18n: Key bindings editor, search field placeholder
+                placeholder-text: @tr("Filter actions…");
+                // i18n: Key bindings editor, search field accessibility label
+                accessible-label: @tr("Filter key bindings");
+                edited(text) => { root.filter-edited(text); }
+                accepted => { list.focus(); }
+            }
+            if root.count != "": Text {
+                text: root.count;
+                color: Palette.muted;
+                font-size: 11.5 * Look.unit;
+                vertical-alignment: center;
+            }
         }
         Rectangle {
             vertical-stretch: 1;
-            min-height: 200px;
+            min-height: 240px;
             background: Palette.window;
             border-width: 1px;
             border-color: Palette.rule;
-            border-radius: Look.keyboard-focus ? 3px : 10px;
+            border-radius: Look.r-card;
             clip: true;
-            VerticalLayout {
-                padding: 4px;
-                alignment: start;
+            ListView {
+                width: parent.width;
+                height: parent.height;
                 for row in root.rows: Rectangle {
-                    height: 30px;
-                    border-radius: Look.keyboard-focus ? 3px : 6px;
-                    background: row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
-                    accessible-role: list-item;
-                    // i18n: Key bindings editor, accessibility label of a row; {0} is the action, {1} its keys (only the colon is text)
-                    accessible-label: @tr("{0}: {1}", row.label, row.keys);
-                    area := TouchArea { clicked => { root.clicked(row.action); } }
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        spacing: 12px;
-                        Text {
-                            font-size: ChromeText.body;
-                            text: row.label;
-                            color: row.current ? Palette.text : Palette.muted;
-                            font-weight: row.current ? 600 : 400;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 1;
+                    height: 36px;
+                    Rectangle {
+                        x: 6px;
+                        y: 2px;
+                        width: parent.width - 12px;
+                        height: 32px;
+                        border-radius: Look.r-chip;
+                        background: row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
+                        accessible-role: list-item;
+                        // i18n: Key bindings editor, accessibility label of a row; {0} is the action, {1} its keys (only the colon is text)
+                        accessible-label: @tr("{0}: {1}", row.label, row.keys);
+                        area := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.rebind(row.action); list.focus(); }
                         }
-                        Text {
-                            text: row.keys;
-                            color: row.custom ? Palette.accent : Palette.text;
-                            font-family: "JetBrains Mono";
-                            font-size: 12 * Look.unit;
-                            font-weight: row.custom ? 700 : 400;
-                            vertical-alignment: center;
-                            horizontal-alignment: right;
-                            overflow: elide;
-                            horizontal-stretch: 1;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 12px;
+                            Text {
+                                font-size: ChromeText.label;
+                                text: row.label;
+                                color: row.current || area.has-hover ? Palette.text : Palette.muted;
+                                font-weight: row.current ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if area.has-hover: Text {
+                                // i18n: Key bindings editor, subtle hover hint on an action row
+                                text: @tr("Click to rebind");
+                                color: Palette.faint;
+                                font-size: 11 * Look.unit;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: row.keys;
+                                color: row.custom ? Palette.accent : Palette.text;
+                                font-family: "JetBrains Mono";
+                                font-size: 12 * Look.unit;
+                                font-weight: row.custom ? 700 : 400;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
                         }
                     }
                 }
             }
         }
-        if root.status != "": Text { font-size: ChromeText.body; text: root.status; color: Palette.text; wrap: word-wrap; }
-        if root.error != "": Text { font-size: ChromeText.body; text: root.error; color: Palette.danger; wrap: word-wrap; }
-        // i18n: Key bindings editor, label over the text box holding the key profile as JSON (JSON left as is)
-        Text { text: @tr("Profile JSON"); color: Palette.muted; font-size: 11 * Look.unit; }
+        if root.status != "": Rectangle {
+            height: 32px;
+            border-radius: Look.r-chip;
+            background: Palette.accent.with-alpha(0.12);
+            border-width: 1px;
+            border-color: Palette.accent.with-alpha(0.35);
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text { font-size: ChromeText.detail; text: root.status; color: Palette.text; vertical-alignment: center; overflow: elide; }
+            }
+        }
+        if root.error != "": Text { font-size: ChromeText.detail; text: root.error; color: Palette.danger; wrap: word-wrap; }
+        // Collapsible Profile JSON disclosure (keeps bindings list spacious by default).
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Rectangle {
+                height: 26px;
+                width: json-toggle-row.preferred-width + 12px;
+                border-radius: Look.r-chip;
+                background: json-toggle.has-hover ? Palette.hover : transparent;
+                accessible-role: button;
+                // i18n: Key bindings editor, disclosure button that shows or hides the raw Profile JSON editor
+                accessible-label: @tr("Profile JSON");
+                accessible-action-default => { root.show-json = !root.show-json; }
+                json-toggle-row := HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 5px;
+                    Text { text: root.show-json ? "▾" : "▸"; color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+                    // i18n: Key bindings editor, disclosure label over the text box holding the key profile as JSON (JSON left as is)
+                    Text { text: @tr("Profile JSON (import / export)"); color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+                }
+                json-toggle := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.show-json = !root.show-json; }
+                }
+            }
+        }
         json := Editor {
-            height: 110px;
+            visible: root.show-json;
+            height: root.show-json ? 110px : 0px;
             text <=> root.profile;
             font-family: "JetBrains Mono";
             // i18n: Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
@@ -151,11 +263,11 @@ export component KeymapEditor inherits Modal {
         HorizontalLayout {
             spacing: 8px;
             // i18n: Key bindings editor, button (verb): use the JSON in the box as the key profile
-            TextButton { text: @tr("Import"); clicked => { root.import-profile(root.profile); } }
+            if root.show-json: TextButton { text: @tr("Import"); clicked => { root.import-profile(root.profile); } }
             // i18n: Key bindings editor, button (verb): put the current key profile into the box as JSON
-            TextButton { text: @tr("Export"); clicked => { root.export-profile(); } }
+            if root.show-json: TextButton { text: @tr("Export"); clicked => { root.export-profile(); } }
             // i18n: Key bindings editor, button (verb phrase): put every key back to its default
-            TextButton { text: @tr("Reset defaults"); clicked => { root.reset(); } }
+            TextButton { text: @tr("Reset defaults"); danger: true; clicked => { root.reset(); } }
             Rectangle { horizontal-stretch: 1; }
             // i18n: Key bindings editor, main button (finish and close; OS-standard "Done")
             TextButton { text: @tr("Done"); primary: true; clicked => { root.done(); } }
@@ -246,6 +358,7 @@ export component ConnectionPage inherits Modal {
             TextButton {
                 // i18n: Connection page, saved Host row, button (verb): forget this saved Host
                 text: @tr("Remove");
+                danger: true;
                 enabled: !host.current;
                 clicked => { root.remove(host.url); }
             }
@@ -317,6 +430,7 @@ export component ConnectionPage inherits Modal {
             if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: TextButton {
                 // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
                 text: @tr("Forget device token");
+                danger: true;
                 enabled: !root.connecting;
                 clicked => { token.text = ""; code.text = ""; root.forget(); }
             }

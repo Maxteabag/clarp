@@ -166,6 +166,7 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     let theme = clarp_core::reading_theme::theme(id);
     let pick = |key: &str| theme.get(key).and_then(|v| v.as_str()).and_then(color);
     let palette = window.global::<Palette>();
+    palette.set_light(theme.get("light").and_then(|v| v.as_bool()).unwrap_or(false));
     let pairs: [(&str, &dyn Fn(slint::Color)); 20] = [
         ("window", &|c| palette.set_window(c)),
         ("raised", &|c| palette.set_raised(c)),

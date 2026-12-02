@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
+import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton } from "agent_controls.slint";
 
@@ -39,8 +39,10 @@ export component Settings inherits Rectangle {
     callback adjusted(string, int);
     callback moved(int);
     callback searched(string);
+    callback category-chosen(string);
     callback close();
     in property <string> query;
+    in property <string> category: "all";
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
     public function focus-list() { keys.focus(); }
@@ -127,6 +129,7 @@ export component Settings inherits Rectangle {
             }
             search := Field {
                 height: 36px;
+                search-icon: true;
                 clearable: true;
                 font-size: 13 * Look.unit;
                 // i18n: Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
@@ -136,6 +139,45 @@ export component Settings inherits Rectangle {
                 // i18n: Settings page, accessibility label of the search field (verb phrase: search the settings)
                 accessible-label: @tr("Search settings");
                 edited(text) => { root.searched(text); }
+            }
+            if !Look.keyboard-focus && root.query == "": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for cat in [
+                    { id: "all", label: @tr("All") },
+                    { id: "chats", label: @tr("Chats") },
+                    { id: "appearance", label: @tr("Appearance") },
+                    { id: "reading", label: @tr("Reading") },
+                    { id: "audio", label: @tr("Audio & Alerts") },
+                    { id: "keyboard", label: @tr("Keyboard") },
+                    { id: "host", label: @tr("Host & About") },
+                ]: Rectangle {
+                    property <bool> selected: root.category == cat.id || (root.category == "" && cat.id == "all");
+                    height: 28px;
+                    width: cat-lbl.preferred-width + 20px;
+                    border-radius: Look.r-chip;
+                    border-width: 1px;
+                    border-color: self.selected ? Palette.accent : Palette.border;
+                    background: self.selected ? Palette.accent.with-alpha(0.16)
+                        : cat-touch.pressed ? Palette.border
+                        : cat-touch.has-hover ? Palette.hover : Palette.control;
+                    accessible-role: tab;
+                    accessible-label: cat.label;
+                    accessible-item-selected: self.selected;
+                    accessible-action-default => { root.category-chosen(cat.id); }
+                    cat-lbl := Text {
+                        text: cat.label;
+                        color: parent.selected ? Palette.accent : Palette.chrome-text;
+                        font-size: 12 * Look.unit;
+                        font-weight: parent.selected ? 600 : 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    cat-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.category-chosen(cat.id); }
+                    }
+                }
             }
             if root.query != "" && root.rows.length == 0: Text {
                 // i18n: Settings page, empty state when no setting matches the search
@@ -248,8 +290,12 @@ export component Settings inherits Rectangle {
                                     width: 28px;
                                     height: 26px;
                                     y: (parent.height - self.height) / 2;
-                                    border-radius: Look.keyboard-focus ? 2px : 6px;
-                                    background: prev-touch.has-hover ? Palette.hover : transparent;
+                                    border-radius: Look.r-chip;
+                                    background: prev-touch.pressed ? Palette.border : prev-touch.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    // i18n: Settings stepper, accessibility label for stepping backward; {} is the setting label
+                                    accessible-label: @tr("Previous {}", row.label);
+                                    accessible-action-default => { root.moved(index); root.adjusted(row.id, -1); }
                                     Text { text: "‹"; color: prev-touch.has-hover ? Palette.text : Palette.muted; font-size: 15 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     prev-touch := TouchArea {
                                         mouse-cursor: pointer;
@@ -269,8 +315,12 @@ export component Settings inherits Rectangle {
                                     width: 28px;
                                     height: 26px;
                                     y: (parent.height - self.height) / 2;
-                                    border-radius: Look.keyboard-focus ? 2px : 6px;
-                                    background: next-touch.has-hover ? Palette.hover : transparent;
+                                    border-radius: Look.r-chip;
+                                    background: next-touch.pressed ? Palette.border : next-touch.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    // i18n: Settings stepper, accessibility label for stepping forward; {} is the setting label
+                                    accessible-label: @tr("Next {}", row.label);
+                                    accessible-action-default => { root.moved(index); root.adjusted(row.id, 1); }
                                     Text { text: "›"; color: next-touch.has-hover ? Palette.text : Palette.muted; font-size: 15 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     next-touch := TouchArea {
                                         mouse-cursor: pointer;
@@ -337,7 +387,7 @@ export component Settings inherits Rectangle {
                                 border-radius: 7px;
                                 x: row.on ? parent.width - self.width - 3px : 3px;
                                 background: row.on ? Palette.accent-text : Palette.muted;
-                                animate x { duration: 120ms; easing: ease-out; }
+                                animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
                             }
                         }
                     }

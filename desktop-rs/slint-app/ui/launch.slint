@@ -50,7 +50,7 @@ export component IconButton inherits Rectangle {
     width: 30px;
     height: 30px;
     border-radius: Look.keyboard-focus ? 3px : 7px;
-    background: touch.has-hover && root.enabled ? Palette.hover : transparent;
+    background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -140,7 +140,7 @@ export component LinkButton inherits Rectangle {
     border-radius: Look.keyboard-focus ? 3px : 8px;
     border-width: 1px;
     border-color: touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
-    background: touch.has-hover && root.enabled ? Palette.hover : Palette.control;
+    background: touch.pressed && root.enabled ? Palette.border : touch.has-hover && root.enabled ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -264,10 +264,10 @@ component Card inherits Rectangle {
     callback clicked();
     callback double-clicked();
     height: 58px;
-    border-radius: Look.keyboard-focus ? 3px : 10px;
+    border-radius: Look.r-card;
     border-width: 1px;
-    border-color: root.selected ? Palette.accent : Palette.rule;
-    background: root.selected ? Palette.accent.with-alpha(0.09) : touch.has-hover ? Palette.hover : Palette.window;
+    border-color: root.selected ? Palette.accent.with-alpha(0.4) : Palette.rule;
+    background: root.selected ? Palette.accent.with-alpha(0.13) : touch.has-hover ? Palette.hover : Palette.window;
     accessible-role: list-item;
     accessible-label: root.card.name;
     accessible-item-selected: root.selected;
@@ -436,8 +436,8 @@ export component NewSessionHub inherits Modal {
             HorizontalLayout {
                 vertical-stretch: 0;
                 spacing: 10px;
-                // i18n: New Session dialog, title (noun: a new agent session to start)
-                Text { text: @tr("New Session"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                // i18n: New Session dialog, title (noun: a new chat to start)
+                Text { text: @tr("New chat"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
                 if Look.keyboard-focus: Text { text: @tr("enter start · esc cancel"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; }
@@ -516,7 +516,7 @@ export component NewSessionHub inherits Modal {
                             // i18n: New Session dialog, button beside the model summary while its editor is open (verb-like: finish editing the model and effort)
                             ? @tr("Done")
                             // i18n: New Session dialog, button beside the model summary (verb: open the model and effort editor)
-                            : @tr("Edit");
+                            : @tr("Edit…");
                         clicked => { LaunchHub.toggle-edit-model(); }
                     }
                 }
@@ -595,7 +595,7 @@ export component NewSessionHub inherits Modal {
                             // i18n: New Session dialog, button while the new-contact name field shows (an action: go back to picking an existing contact)
                             ? @tr("Choose a contact")
                             // i18n: New Session dialog, button above the contact cards (an action: create a new contact by typing a name)
-                            : @tr("New contact");
+                            : @tr("New contact…");
                         clicked => { LaunchHub.toggle-new-contact(); }
                     }
                 }
@@ -614,6 +614,7 @@ export component NewSessionHub inherits Modal {
                 if !LaunchHub.new-contact: Field {
                     // i18n: New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
                     placeholder-text: @tr("Search contacts");
+                    search-icon: true;
                     clearable: true;
                     text <=> LaunchHub.query;
                     // i18n: New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
@@ -860,13 +861,13 @@ export component StartAgentDialog inherits Modal {
                     for past[index] in StartAgent.past-sessions: Rectangle {
                         height: 42px;
                         background: index == StartAgent.past-current ? Palette.border : touch.has-hover ? Palette.hover : transparent;
-                        touch := TouchArea { clicked => { StartAgent.past-chosen(index); } }
+                        touch := TouchArea { mouse-cursor: pointer; clicked => { StartAgent.past-chosen(index); } }
                         VerticalLayout {
                             padding-left: 8px;
                             padding-right: 8px;
                             alignment: center;
                             Text { text: past.title; color: Palette.text; font-size: 11 * Look.unit; overflow: elide; }
-                            Text { text: past.cwd; color: Palette.muted; font-size: 9 * Look.unit; overflow: elide; }
+                            Text { text: past.cwd; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
                         }
                     }
                 }

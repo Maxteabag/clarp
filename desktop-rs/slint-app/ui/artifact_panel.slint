@@ -398,7 +398,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     if ArtifactPanelBridge.browser: BlockIcon {
                         accessible-id: "artifact-panel-browser";
                         size: 16px;
-                        icon: @image-url("icons/route.svg");
+                        icon: @image-url("icons/external-link.svg");
                         // i18n: artifact side panel, open in web browser
                         label: @tr("Open in browser");
                         clicked => { ArtifactPanelBridge.open-browser(); }
@@ -407,7 +407,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     if ArtifactPanelBridge.can-open-external: BlockIcon {
                         accessible-id: "artifact-panel-external";
                         size: 16px;
-                        icon: @image-url("icons/route.svg");
+                        icon: @image-url("icons/external-link.svg");
                         // i18n: artifact side panel, open file in system application
                         label: @tr("Open in external app");
                         clicked => { ArtifactPanelBridge.open-external(); }
@@ -498,7 +498,8 @@ export component ArtifactSidePanel inherits Rectangle {
                                 prev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(-1); } }
                             }
                             Text {
-                                text: (ArtifactPanelBridge.current-index + 1) + " / " + ArtifactPanelBridge.total-count;
+                                // i18n: artifact side panel, pager label showing active artifact index and total count
+                                text: @tr("Artifact {} / {}", ArtifactPanelBridge.current-index + 1, ArtifactPanelBridge.total-count);
                                 color: Palette.muted;
                                 font-size: 11.5 * Look.unit;
                                 vertical-alignment: center;
@@ -908,10 +909,10 @@ export component ArtifactSidePanel inherits Rectangle {
                             Rectangle {
                                 width: page-w;
                                 height: page-h;
-                                background: #ffffff;
+                                background: Palette.light ? #ffffff : #f2efe9;
                                 border-width: 1px;
                                 border-color: Palette.border;
-                                border-radius: 3px;
+                                border-radius: Look.r-chip;
                                 clip: true;
                                 Image {
                                     width: parent.width;
@@ -922,7 +923,8 @@ export component ArtifactSidePanel inherits Rectangle {
                             }
                         }
                         Text {
-                            text: page.number + " / " + Math.max(page.number, ArtifactPanelBridge.pdf-page-count);
+                            // i18n: inline PDF viewer, page counter beneath each page
+                            text: @tr("Page {} of {}", page.number, Math.max(page.number, ArtifactPanelBridge.pdf-page-count));
                             color: Palette.muted;
                             font-size: 11 * Look.unit;
                             horizontal-alignment: center;
@@ -932,18 +934,22 @@ export component ArtifactSidePanel inherits Rectangle {
                         alignment: center;
                         spacing: 10px;
                         Text {
-                            text: ArtifactPanelBridge.pdf-pages.length + " / " + ArtifactPanelBridge.pdf-page-count;
+                            text: @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
                             color: Palette.muted;
                             font-size: 11 * Look.unit;
                             vertical-alignment: center;
                         }
                         Rectangle {
-                            height: 26px;
-                            width: ext-more-lbl.preferred-width + 18px;
-                            border-radius: 5px;
-                            background: ext-more-touch.has-hover ? Palette.hover : Palette.control;
+                            height: 28px;
+                            width: ext-more-lbl.preferred-width + 20px;
+                            border-radius: Look.r-chip;
+                            background: ext-more-touch.pressed ? Palette.border : ext-more-touch.has-hover ? Palette.hover : Palette.control;
                             border-width: 1px;
                             border-color: Palette.border;
+                            accessible-role: button;
+                            // i18n: inline PDF viewer, button opening full PDF in external viewer
+                            accessible-label: @tr("Open in external app");
+                            accessible-action-default => { ArtifactPanelBridge.open-external(); }
                             ext-more-lbl := Text {
                                 text: @tr("Open in external app");
                                 color: Palette.chrome-text;
