@@ -68,7 +68,8 @@ component ChatMenuItem inherits Rectangle {
     in property <string> id;
     in property <image> icon;
     callback clicked();
-    height: 26px;
+    height: Look.keyboard-focus ? 26px : 30px;
+    border-radius: Look.keyboard-focus ? 0px : 6px;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-id: root.id;
@@ -79,12 +80,12 @@ component ChatMenuItem inherits Rectangle {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 8px;
-        if root.icon.width > 0: Image { source: root.icon; width: 12 * Look.unit; height: 12 * Look.unit; colorize: Palette.muted; y: (parent.height - self.height) / 2; }
-        Text { text: root.text; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.icon.width > 0: Image { source: root.icon; width: 13 * Look.unit; height: 13 * Look.unit; colorize: Palette.muted; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: Palette.text; font-size: 12.5 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
         if root.value != "": Text { text: root.value + "  ›"; color: Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
-        if root.key != "": Text { text: root.key; color: Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+        if root.key != "": Text { text: root.key; color: Palette.faint; font-family: Palette.code-family; font-size: 11 * Look.unit; vertical-alignment: center; }
     }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // One pane of the workspace: where it sits (fractions of the workspace),
@@ -962,18 +963,22 @@ export component Pane inherits Rectangle {
             }
           }
           if ChatMenu.open == root.pane.id: Rectangle {
-            x: parent.width - self.width - 10px;
-            y: 16px;
-            width: 280px;
+            x: parent.width - self.width - 12px;
+            y: Look.keyboard-focus ? 16px : root.pane-top + root.header-height + 4px;
+            width: 288px;
             height: menu-list.preferred-height;
-            border-radius: 2px;
+            border-radius: Look.keyboard-focus ? 2px : 10px;
             border-width: 1px;
             border-color: Palette.border;
-            background: Palette.window;
+            background: Palette.raised;
+            drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
+            drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
+            drop-shadow-color: #00000038;
             // Clicks inside stay inside.
             TouchArea { }
             menu-list := VerticalLayout {
-                padding: 3px;
+                padding: Look.keyboard-focus ? 3px : 5px;
+                spacing: Look.keyboard-focus ? 0px : 2px;
                 // Words in this chat: the find bar (Ctrl+F).
                 if ChatMenu.submenu == "": ChatMenuItem {
                     id: "chat-menu-search";
