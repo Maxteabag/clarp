@@ -121,14 +121,23 @@ fn fill(app: &App, window: &AppWindow) {
         .map(|row| OverviewArchived {
             session: row.session.as_str().into(),
             name: row.name.as_str().into(),
-            preview: { let last = row.preview(); if last.is_empty() { row.session.as_str().into() } else { last.into() } },
+            preview: {
+                let last = row.preview();
+                if !last.is_empty() && last != row.name {
+                    last.into()
+                } else if row.session != row.name {
+                    row.session.as_str().into()
+                } else {
+                    SharedString::new()
+                }
+            },
         })
         .collect();
     bridge.set_archived(ModelRc::new(VecModel::from(archived)));
     let starting = engine.starting_contact();
     let detail = format!("{} · {}", engine.quick_start_backend(), engine.last_working_directory());
     let contacts: Vec<OverviewContact> = engine
-        .matching_contacts("")
+        .matching_contacts(&needle)
         .iter()
         .map(|c| {
             let name = text(c, "name");

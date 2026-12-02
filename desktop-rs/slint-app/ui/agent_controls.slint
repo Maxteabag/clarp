@@ -1,4 +1,4 @@
-import { Palette, Look, Motion } from "theme.slint";
+import { Palette, Look, Motion, ChatLook } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
 // A square icon button with a tooltip-style accessible label.
@@ -30,6 +30,25 @@ export component IconButton inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
+    if touch.has-hover && root.tip != "": Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height + 6px;
+        width: icon-tip.preferred-width + 14px;
+        height: 24px;
+        border-radius: Look.r-chip;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000038;
+        icon-tip := Text {
+            text: root.tip;
+            color: Palette.text;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 }
 
 // A pill button with an icon and a short label.
@@ -50,9 +69,9 @@ export component IconTextButton inherits Rectangle {
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     background: !root.enabled ? Palette.sunken
-        : root.primary ? (touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
-        : root.danger ? (touch.has-hover ? Palette.danger-surface : Palette.control)
-        : touch.has-hover ? Palette.hover : Palette.control;
+        : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
+        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
+        : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-label: root.tip;
     accessible-enabled: root.enabled;
@@ -106,9 +125,9 @@ export component TextButton inherits Rectangle {
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     background: !root.enabled ? (root.primary ? Palette.accent.with-alpha(0.35) : Palette.sunken)
-        : root.primary ? (touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
-        : root.danger ? (touch.has-hover ? Palette.danger-surface : Palette.control)
-        : touch.has-hover ? Palette.hover : Palette.control;
+        : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
+        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
+        : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -330,7 +349,7 @@ export component ToggleRow inherits HorizontalLayout {
         background: root.checked ? Palette.accent : Palette.control;
         border-width: 1px;
         border-color: root.checked ? Palette.accent : Palette.border;
-        accessible-role: checkbox;
+        accessible-role: switch;
         accessible-label: root.label;
         accessible-checked: root.checked;
         accessible-action-default => { root.toggled(!root.checked); }
@@ -341,7 +360,7 @@ export component ToggleRow inherits HorizontalLayout {
             height: 14px;
             border-radius: 7px;
             background: root.checked ? Palette.accent-text : Palette.muted;
-            animate x { duration: 120ms; easing: ease-out; }
+            animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
         }
         TouchArea {
             mouse-cursor: pointer;

@@ -73,6 +73,7 @@ export component FontPicker inherits Rectangle {
             }
             search := Field {
                 height: 36px;
+                search-icon: true;
                 clearable: true;
                 font-size: 13.5 * Look.unit;
                 // i18n: font picker, placeholder of the search field at the top
@@ -122,7 +123,11 @@ export component FontPicker inherits Rectangle {
                             height: 24px;
                             y: 2px;
                             border-radius: 5px;
-                            background: sz-down.has-hover ? Palette.hover : transparent;
+                            background: sz-down.pressed ? Palette.border : sz-down.has-hover ? Palette.hover : transparent;
+                            accessible-role: button;
+                            // i18n: font picker, button that decreases the font size
+                            accessible-label: @tr("Decrease font size");
+                            accessible-action-default => { FontBridge.act("smaller"); }
                             Text { text: "−"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; }
                             sz-down := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("smaller"); } }
                         }
@@ -132,7 +137,11 @@ export component FontPicker inherits Rectangle {
                             height: 24px;
                             y: 2px;
                             border-radius: 5px;
-                            background: sz-up.has-hover ? Palette.hover : transparent;
+                            background: sz-up.pressed ? Palette.border : sz-up.has-hover ? Palette.hover : transparent;
+                            accessible-role: button;
+                            // i18n: font picker, button that increases the font size
+                            accessible-label: @tr("Increase font size");
+                            accessible-action-default => { FontBridge.act("larger"); }
                             Text { text: "+"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; }
                             sz-up := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("larger"); } }
                         }
@@ -156,6 +165,7 @@ export component FontPicker inherits Rectangle {
                     accessible-role: list-item;
                     accessible-label: font.name;
                     touch := TouchArea {
+                        mouse-cursor: pointer;
                         clicked => { FontBridge.moved(index); }
                         double-clicked => { FontBridge.moved(index); FontBridge.act("choose"); }
                     }
@@ -209,7 +219,7 @@ export component FontPicker inherits Rectangle {
     property <int> current: FontBridge.current;
     changed current => {
         if (root.current >= 0) {
-            list.content-y = Math.min(Math.max(list.content-y, -root.current * 34px), list.visible-height - (root.current + 1) * 34px);
+            list.content-y = Math.min(Math.max(list.content-y, -root.current * 36px), list.visible-height - (root.current + 1) * 36px);
         }
     }
 }

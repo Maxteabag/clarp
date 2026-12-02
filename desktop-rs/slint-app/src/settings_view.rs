@@ -189,17 +189,37 @@ fn narrator_level_description(english: &str) -> String {
     }
 }
 
+fn section_in_category(section: &str, category: &str) -> bool {
+    match category {
+        "" | "all" => true,
+        "chats" => matches!(section, "CHATS" | "AGENT IDENTITY" | "BEHAVIOUR" | "EXPERIMENTS" | "STARTUP"),
+        "appearance" => matches!(section, "APPEARANCE" | "COLOURS"),
+        "reading" => matches!(section, "TYPOGRAPHY" | "LAYOUT"),
+        "audio" => matches!(section, "VOICE & AUDIO" | "NOTIFICATIONS"),
+        "keyboard" => matches!(section, "KEYBOARD"),
+        "host" => matches!(section, "HOST" | "KEPT PROCESSES" | "HOST STATUS" | "ALL SETTINGS" | "ABOUT" | "SETTINGS FILE"),
+        _ => true,
+    }
+}
+
 /// The page: each section's registered settings, then its information.
 pub fn rows(app: &App) -> Vec<SettingRow> {
+    rows_for_category(app, "all")
+}
+
+fn rows_for_category(app: &App, category: &str) -> Vec<SettingRow> {
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
     // The settings file's problems, an export's or import's result.
     let notices = crate::look::notices();
-    if !notices.is_empty() {
+    if !notices.is_empty() && section_in_category("SETTINGS FILE", category) {
         rows.push(section("SETTINGS FILE"));
         rows.extend(notices.iter().map(|line| info(line, "")));
     }
     for name in crate::catalogue::sections() {
+        if !section_in_category(name, category) {
+            continue;
+        }
         let mut part: Vec<SettingRow> = settings.iter().filter(|s| s.section == name && s.is_shown(app)).map(|s| row(app, s)).collect();
         part.extend(information(app, name));
         if !part.is_empty() {
@@ -258,7 +278,9 @@ pub fn show(app: &App, window: &AppWindow) {
         return;
     }
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
-    let rows = filter(rows(app), &window.get_settings_query());
+    let query = window.get_settings_query();
+    let category = if query.trim().is_empty() { window.get_settings_category().to_string() } else { "all".to_owned() };
+    let rows = filter(rows_for_category(app, &category), &query);
     let current = rows
         .iter()
         .position(|r| !before.is_empty() && r.id == before.as_str())
@@ -274,6 +296,7 @@ pub fn open(app: &App, window: &AppWindow) {
     crate::updates_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     window.set_settings_query("".into());
+    window.set_settings_category("all".into());
     app.engine.borrow_mut().load_host_status();
     app.engine.borrow_mut().load_lane_settings();
     show(app, window);
@@ -324,6 +347,13 @@ fn watch_pressure() {
     PRESSURE_READ.with(|t| *t.borrow_mut() = Some(timer));
 }
 
+/// Category pill clicked in Standard mode.
+pub fn category_chosen(app: &App, window: &AppWindow, category: &str) {
+    window.set_settings_category(category.into());
+    window.set_setting_current(-1);
+    show(app, window);
+}
+
 /// The search typed (`/` from the list).
 pub fn searched(app: &App, window: &AppWindow, query: &str) {
     window.set_settings_query(query.into());
@@ -341,6 +371,7 @@ pub fn to_results(app: &App, window: &AppWindow) {
 /// Escape in the search: it empties and the whole page comes back.
 pub fn cancel_search(app: &App, window: &AppWindow) {
     window.set_settings_query("".into());
+    window.set_settings_category("all".into());
     show(app, window);
     window.invoke_focus_settings();
 }

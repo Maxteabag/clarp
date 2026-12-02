@@ -298,7 +298,7 @@ export component Pane inherits Rectangle {
     border-radius: 3px;
     clip: true;
     opacity: root.pane.active ? 1 : 0.76;
-    animate opacity { duration: 120ms; }
+    animate opacity { duration: ChatLook.reduced-motion ? 0ms : 120ms; }
 
     function report() {
         root.reported(transcript.follow, transcript.at-end, transcript.offset, transcript.has-focus, composer.editor-focused, transcript.top-row);
@@ -702,7 +702,8 @@ export component Pane inherits Rectangle {
               x: 8px;
               y: (parent.height - self.height) / 2;
               tip-below: true;
-              icon: @image-url("icons/rail-chats.svg");
+              tip-start: true;
+              icon: @image-url("icons/sidebar.svg");
               // i18n: chat header, tooltip and accessibility label for toggling the sidebar
               label: @tr("Toggle sidebar");
               tip: @tr("Toggle sidebar");
@@ -796,8 +797,8 @@ export component Pane inherits Rectangle {
               x: parent.width - parent.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px);
               y: (parent.height - self.height) / 2;
               width: header-art-row.preferred-width;
-              height: 24px;
-              border-radius: 5px;
+              height: 26px;
+              border-radius: Look.r-chip;
               border-width: 1px;
               border-color: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.border : transparent;
               background: ArtifactPanelBridge.open && root.pane.active ? Palette.accent.with-alpha(0.14) : art-touch.has-hover ? Palette.hover : transparent;
@@ -827,14 +828,14 @@ export component Pane inherits Rectangle {
                 }
                 if root.pane.artifact-count > 0: Rectangle {
                   y: (parent.height - self.height) / 2;
-                  height: 15px;
-                  width: Math.max(15px, art-badge.preferred-width + 8px);
-                  border-radius: 7.5px;
+                  height: 16px;
+                  width: Math.max(16px, art-badge.preferred-width + 8px);
+                  border-radius: 8px;
                   background: Palette.accent;
                   art-badge := Text {
                     text: root.pane.artifact-count;
                     color: Palette.accent-text;
-                    font-size: 9.5 * Look.unit;
+                    font-size: 10 * Look.unit;
                     font-weight: 700;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -924,8 +925,8 @@ export component Pane inherits Rectangle {
           if Look.keyboard-focus && root.pane.session != "" && !root.pane.pair: Rectangle {
             x: parent.width - 10px - self.width;
             y: 0;
-            width: 20px;
-            height: 14px;
+            width: 24px;
+            height: 24px;
             background: root.background;
             accessible-role: button;
             accessible-id: "chat-menu:" + root.pane.id;
@@ -1065,7 +1066,6 @@ export component Pane inherits Rectangle {
                     id: "chat-menu-artifacts";
                     // i18n: chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
                     text: @tr("Artifacts");
-                    icon: @image-url("icons/artifacts.svg");
                     clicked => { ChatMenu.artifacts(); }
                 }
                 if ChatMenu.submenu == "coordination": VerticalLayout {
@@ -1417,7 +1417,7 @@ export component Workspace inherits Rectangle {
                 color: tab.active ? Palette.text : Palette.muted;
                 font-size: 12 * Look.unit;
             }
-            tab-touch := TouchArea { clicked => { root.switch-workspace(tab.id); } }
+            tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.switch-workspace(tab.id); } }
         }
         if root.workspaces.length < 8: Rectangle {
             width: 28px;
@@ -1432,7 +1432,7 @@ export component Workspace inherits Rectangle {
                 height: 14px;
                 colorize: Palette.muted;
             }
-            plus-touch := TouchArea { clicked => { root.create-workspace(); } }
+            plus-touch := TouchArea { mouse-cursor: pointer; clicked => { root.create-workspace(); } }
         }
     }
     if root.save-warning != "": HorizontalLayout {
@@ -1455,7 +1455,7 @@ export component Workspace inherits Rectangle {
             Text { text: root.save-warning-keep-key; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
             // i18n: workspace, warning row after the layout could not be saved, words after the key that keeps the current pane layout (an action)
             Text { text: @tr("Keep this layout"); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
-            TouchArea { clicked => { root.save-layout-instead(); } }
+            TouchArea { mouse-cursor: pointer; clicked => { root.save-layout-instead(); } }
         }
         HorizontalLayout {
             spacing: 4px;
@@ -1463,7 +1463,7 @@ export component Workspace inherits Rectangle {
             Text { text: root.save-warning-dismiss-key; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
             // i18n: workspace, warning row after the layout could not be saved, words after the key that closes the warning (verb: dismiss)
             Text { text: @tr("Dismiss"); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
-            TouchArea { clicked => { root.dismiss-save-warning(); } }
+            TouchArea { mouse-cursor: pointer; clicked => { root.dismiss-save-warning(); } }
         }
     }
     for pane in root.panes: Pane {

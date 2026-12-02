@@ -72,7 +72,7 @@ component Chip inherits Rectangle {
         color: root.on ? Palette.accent-text : Palette.chrome-text;
         font-size: 12 * Look.unit;
     }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // One entry row ("Agent conversations", "Archived") that swaps the list.
@@ -84,7 +84,7 @@ component ListSwitch inherits Rectangle {
     callback clicked();
     height: 36px;
     background: touch.has-hover ? Palette.hover : transparent;
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 12px;
@@ -143,7 +143,7 @@ component Row inherits Rectangle {
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on laptopstudio")
         ? @tr("{0} on {1}", root.chat.name, root.chat.host)
         : root.chat.name;
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     stamp-footer := Text {
         visible: root.separate-stamp;
         x: 10px;
@@ -582,6 +582,7 @@ export component Sidebar inherits Rectangle {
                 search := Field {
                     width: parent.width;
                     height: parent.height;
+                    search-icon: true;
                     clearable: true;
                     placeholder-text: root.compact
                         // i18n: chat list (narrow sidebar), placeholder of the search field that filters the chats (verb)
@@ -856,15 +857,15 @@ export component Sidebar inherits Rectangle {
                     }
                     if root.attention > 0: Rectangle {
                         x: parent.width / 2 + 4px;
-                        y: 4px;
-                        width: 14px;
-                        height: 14px;
-                        border-radius: 7px;
+                        y: 3px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 8px;
                         background: Palette.accent;
                         Text {
                             text: root.attention > 9 ? "9+" : root.attention;
                             color: Palette.accent-text;
-                            font-size: 9 * Look.unit;
+                            font-size: 10 * Look.unit;
                             font-weight: 700;
                         }
                     }

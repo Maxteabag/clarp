@@ -1,7 +1,7 @@
 import { ListView, Spinner } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton, SelectBox } from "agent_controls.slint";
-import { Palette, Look } from "theme.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 import { IconButton } from "updates.slint";
 
@@ -65,12 +65,12 @@ export component Teams inherits Rectangle {
             padding-right: 12px;
             spacing: 9px;
             Text {
-                // i18n: Teams page, title at the top (noun), written in capitals where the script has them
-                text: @tr("TEAMS");
+                // i18n: Teams page, title at the top (noun)
+                text: Look.keyboard-focus ? @tr("TEAMS") : @tr("Teams");
                 color: Palette.text;
-                font-size: 17 * Look.unit;
+                font-size: Look.keyboard-focus ? 17 * Look.unit : ChromeText.title;
                 font-weight: 600;
-                letter-spacing: 1.5px;
+                letter-spacing: Look.keyboard-focus ? 1.5px : 0px;
                 vertical-alignment: center;
             }
             // i18n: Teams page, count beside the title; {n} is how many teams there are
@@ -136,13 +136,13 @@ export component Teams inherits Rectangle {
                         y: 4px;
                         width: parent.width - 16px;
                         height: 62px;
-                        border-radius: 3px;
+                        border-radius: Look.r-control;
                         background: team.selected ? Palette.border : touch.has-hover ? Palette.control : transparent;
                         border-width: team.selected ? 1px : 0px;
                         border-color: Palette.muted;
                         accessible-role: list-item;
                         accessible-label: team.name;
-                        touch := TouchArea { clicked => { root.select(team.id); } }
+                        touch := TouchArea { mouse-cursor: pointer; clicked => { root.select(team.id); } }
                         HorizontalLayout {
                             padding-left: 8px + Math.min(team.depth, 5) * 14px;
                             padding-right: 8px;
@@ -151,7 +151,7 @@ export component Teams inherits Rectangle {
                                 width: 34px;
                                 height: 34px;
                                 y: 14px;
-                                border-radius: 3px;
+                                border-radius: Look.r-control;
                                 background: team.colour;
                                 Text { text: team.initial; color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; }
                             }
@@ -164,7 +164,7 @@ export component Teams inherits Rectangle {
                                     if team.unread > 0: Rectangle {
                                         width: 18px;
                                         height: 16px;
-                                        border-radius: 3px;
+                                        border-radius: Look.r-chip;
                                         background: Palette.chrome-text;
                                         Text { text: team.unread; color: Palette.window; font-size: 11 * Look.unit; }
                                     }
@@ -233,18 +233,18 @@ export component Teams inherits Rectangle {
                             spacing: 6px;
                             alignment: start;
                             for member in root.members: Rectangle {
-                                y: 8px;
-                                height: 25px;
-                                border-radius: 3px;
+                                y: 6px;
+                                height: 28px;
+                                border-radius: Look.r-chip;
                                 background: Palette.border;
                                 HorizontalLayout {
-                                    padding-left: 8px;
+                                    padding-left: 9px;
                                     padding-right: 2px;
                                     spacing: 2px;
-                                    Text { text: member.name; color: Palette.text; font-size: 11 * Look.unit; vertical-alignment: center; }
+                                    Text { text: member.name; color: Palette.text; font-size: 11.5 * Look.unit; vertical-alignment: center; }
                                     IconButton {
-                                        y: 3px;
-                                        size: 19px;
+                                        y: 2px;
+                                        size: 24px;
                                         icon: @image-url("icons/rail-close.svg");
                                         // i18n: Teams page, member chip, small close button tooltip and accessibility label (an action); {} is the agent's name
                                         label: @tr("Remove member {}", member.name);
@@ -253,10 +253,10 @@ export component Teams inherits Rectangle {
                                 }
                             }
                             Rectangle {
-                                y: 8px;
-                                height: 25px;
+                                y: 6px;
+                                height: 28px;
                                 width: add.preferred-width + 16px;
-                                border-radius: 3px;
+                                border-radius: Look.r-chip;
                                 border-width: 1px;
                                 border-color: Palette.border;
                                 background: add-touch.has-hover ? Palette.hover : transparent;
@@ -265,7 +265,7 @@ export component Teams inherits Rectangle {
                                 accessible-label: @tr("Add team member");
                                 // i18n: Teams page, small button after the member chips: adds an agent to the team; keep it short, the + means add
                                 add := Text { text: @tr("+ member"); color: Palette.chrome-text; font-size: 11 * Look.unit; }
-                                add-touch := TouchArea { clicked => { root.add-member(); } }
+                                add-touch := TouchArea { mouse-cursor: pointer; clicked => { root.add-member(); } }
                             }
                         }
                     }
@@ -332,12 +332,12 @@ export component TeamCreateDialog inherits Modal {
             accepted => { root.create(self.text); }
         }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: 8px;
             alignment: end;
-            // i18n: Team dialog, close icon button tooltip (verb): closes the dialog without changes
-            IconButton { icon: @image-url("icons/rail-close.svg"); label: @tr("Cancel"); clicked => { root.done(); } }
-            // i18n: Create team dialog, check icon button tooltip (verb): creates the team
-            IconButton { icon: @image-url("icons/check.svg"); tint: Palette.accent; label: @tr("Create"); clicked => { root.create(name.text); } }
+            // i18n: Team dialog, cancel button (verb): closes the dialog without changes
+            TextButton { text: @tr("Cancel"); clicked => { root.done(); } }
+            // i18n: Create team dialog, primary button (verb): creates the team
+            TextButton { text: @tr("Create team"); primary: true; clicked => { root.create(name.text); } }
         }
     }
 }
@@ -380,12 +380,12 @@ export component TeamEditDialog inherits Modal {
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: 8px;
             alignment: end;
-            // i18n: Team dialog, close icon button tooltip (verb): closes the dialog without changes
-            IconButton { icon: @image-url("icons/rail-close.svg"); label: @tr("Cancel"); clicked => { root.done(); } }
-            // i18n: Edit team dialog, check icon button tooltip (verb): saves the changes
-            IconButton { icon: @image-url("icons/check.svg"); tint: Palette.accent; label: @tr("Save"); clicked => { root.save(name.text, colour.text, root.leader-index); } }
+            // i18n: Team dialog, cancel button (verb): closes the dialog without changes
+            TextButton { text: @tr("Cancel"); clicked => { root.done(); } }
+            // i18n: Edit team dialog, primary button (verb): saves the changes
+            TextButton { text: @tr("Save"); primary: true; clicked => { root.save(name.text, colour.text, root.leader-index); } }
         }
     }
 }
@@ -410,12 +410,12 @@ export component TeamMemberDialog inherits Modal {
         // i18n: Add team member dialog, accessibility label of the agent picker (noun)
         SelectBox { model: root.agents; current-index <=> root.agent-index; accessible-label: @tr("Agent"); }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: 8px;
             alignment: end;
-            // i18n: Team dialog, close icon button tooltip (verb): closes the dialog without changes
-            IconButton { icon: @image-url("icons/rail-close.svg"); label: @tr("Cancel"); clicked => { root.done(); } }
-            // i18n: Add team member dialog, check icon button tooltip (verb): adds the chosen agent to the team
-            IconButton { icon: @image-url("icons/check.svg"); tint: Palette.accent; label: @tr("Add"); clicked => { root.add(root.agent-index); } }
+            // i18n: Team dialog, cancel button (verb): closes the dialog without changes
+            TextButton { text: @tr("Cancel"); clicked => { root.done(); } }
+            // i18n: Add team member dialog, primary button (verb): adds the chosen agent to the team
+            TextButton { text: @tr("Add"); primary: true; clicked => { root.add(root.agent-index); } }
         }
     }
 }
@@ -438,12 +438,12 @@ export component TeamDeleteDialog inherits Modal {
         Text { text: @tr("This removes the team and its history."); color: Palette.chrome-text; font-size: 13 * Look.unit; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: 8px;
             alignment: end;
-            // i18n: Team dialog, close icon button tooltip (verb): closes the dialog without changes
-            IconButton { icon: @image-url("icons/rail-close.svg"); label: @tr("Cancel"); clicked => { root.done(); } }
-            // i18n: Delete team dialog, red delete icon button tooltip (an action); {} is the team's name
-            IconButton { icon: @image-url("icons/delete.svg"); tint: Palette.danger; label: @tr("Delete {}", root.team); clicked => { root.confirm(); } }
+            // i18n: Team dialog, cancel button (verb): closes the dialog without changes
+            TextButton { text: @tr("Cancel"); primary: true; clicked => { root.done(); } }
+            // i18n: Delete team dialog, destructive delete button
+            TextButton { text: @tr("Delete team"); danger: true; clicked => { root.confirm(); } }
         }
     }
 }

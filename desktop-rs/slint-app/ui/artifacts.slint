@@ -306,6 +306,20 @@ export global ArtifactLook {
     // iOS app's: blue, green, orange, purple, red, teal, yellow, pink,
     // indigo, brown, mint, cyan.
     public pure function chart-color(index: int) -> color {
+        if (Palette.light) {
+            if (index == 0) { return #007aff; }
+            if (index == 1) { return #248a3d; }
+            if (index == 2) { return #c93400; }
+            if (index == 3) { return #8944ab; }
+            if (index == 4) { return #d70015; }
+            if (index == 5) { return #0071a4; }
+            if (index == 6) { return #b25000; }
+            if (index == 7) { return #d30f45; }
+            if (index == 8) { return #3634a3; }
+            if (index == 9) { return #7f6545; }
+            if (index == 10) { return #0c817b; }
+            return #0066a1;
+        }
         if (index == 0) { return #0a84ff; }
         if (index == 1) { return #30d158; }
         if (index == 2) { return #ff9f0a; }
@@ -1018,7 +1032,7 @@ component FormButtonView inherits Rectangle {
             // i18n: form card in the chat, text of a pressed button while its answer is being sent to the agent (in progress)
             ? @tr("Sending…")
             : root.leaf.text);
-        color: !root.lit ? Palette.faint : root.leaf.style == "secondary" ? Palette.text : Palette.window;
+        color: !root.lit ? Palette.faint : root.leaf.style == "secondary" ? Palette.text : Palette.accent-text;
         font-size: ChatText.detail;
         font-weight: 600;
         horizontal-alignment: center;
@@ -1198,7 +1212,7 @@ export component FormConfirmDialog inherits Modal {
                 accessible-label: @tr("Cancel");
                 accessible-action-default => { ArtifactBridge.form-confirm-answer(false); }
                 // i18n: form confirmation dialog, button that closes the question without sending the answer (verb)
-                cancel-label := Text { text: @tr("Cancel"); color: Palette.text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                cancel-label := Text { text: @tr("Cancel"); color: Palette.text; font-size: 12 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
                 cancel-area := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.form-confirm-answer(false); } }
             }
             Rectangle {
@@ -1210,7 +1224,7 @@ export component FormConfirmDialog inherits Modal {
                 accessible-role: button;
                 accessible-label: ArtifactBridge.confirm-ok;
                 accessible-action-default => { ArtifactBridge.form-confirm-answer(true); }
-                ok-label := Text { text: ArtifactBridge.confirm-ok; color: Palette.window; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                ok-label := Text { text: ArtifactBridge.confirm-ok; color: Palette.accent-text; font-size: 12 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 ok-area := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.form-confirm-answer(true); } }
             }
         }
@@ -1300,7 +1314,7 @@ component FormBody inherits VerticalLayout {
                     // i18n: form card in the chat, text of the form's send button while the answers are being sent to the agent (in progress)
                     ? @tr("Sending…")
                     : root.artifact.spec-send;
-                color: root.artifact.spec-can-send && !root.artifact.spec-sending ? Palette.window : Palette.faint;
+                color: root.artifact.spec-can-send && !root.artifact.spec-sending ? Palette.accent-text : Palette.faint;
                 font-size: ChatText.detail;
                 font-weight: 600;
                 horizontal-alignment: center;
