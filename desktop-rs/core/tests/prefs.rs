@@ -380,3 +380,27 @@ fn in_panel_webview_defaults_to_auto_and_follows_interaction_mode() {
     assert!(settings.get(prefs::IN_PANEL_WEBVIEW_KEY).is_none());
     assert!(prefs::in_panel_webview_enabled(&settings));
 }
+
+#[test]
+fn attention_numbers_defaults_to_auto_and_can_be_overridden_in_both_modes() {
+    let mut settings = Settings::in_memory();
+    assert_eq!(prefs::choice_of(&settings, "attentionnumbers"), "auto");
+    // Auto hides Ctrl+J order numbers in Standard mode.
+    assert!(!prefs::show_attention_numbers(&settings));
+
+    // Auto shows them in Keyboard focus mode.
+    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    assert!(prefs::show_attention_numbers(&settings));
+
+    // Off hides them even in Keyboard focus mode.
+    prefs::set_text(&mut settings, "attentionnumbers", "off").unwrap();
+    assert!(!prefs::show_attention_numbers(&settings));
+
+    // On shows them even in Standard mode.
+    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
+    prefs::set_text(&mut settings, "attentionnumbers", "on").unwrap();
+    assert!(prefs::show_attention_numbers(&settings));
+
+    // Aliases find the preference.
+    assert_eq!(prefs::find("queuenumbers").map(|s| s.name), Some("attentionnumbers"));
+}

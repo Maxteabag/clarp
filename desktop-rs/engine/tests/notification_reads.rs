@@ -147,4 +147,14 @@ fn bounded_notification_reads() {
     conflict["server_instance_id"] = "fake-host-2".into();
     deliver(&mut d, &primary, &[conflict]);
     assert!(unread(&d, "@fake-host-2/mike"));
+
+    // Opening a chat locally must immediately clear its unread dot even when
+    // stale-epoch or positionless unread entries were retained.
+    assert!(unread(&d, "mike"));
+    d.engine.select("mike");
+    d.engine.pump();
+    assert!(!unread(&d, "mike"), "opening a chat clears stale-epoch and positionless unreads");
+    d.engine.select("@fake-host-2/mike");
+    d.engine.pump();
+    assert!(!unread(&d, "@fake-host-2/mike"), "opening a peer chat clears its unread dot immediately");
 }

@@ -1062,6 +1062,46 @@ fn keyboard() -> Vec<Setting> {
         .default("auto"),
         Setting::choice(
             e(
+                "attention-numbers",
+                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Show Ctrl+J attention queue order numbers in the sidebar.
+                en::tr!("Attention queue numbers"),
+                "layout",
+                // i18n: Settings page and Ctrl+K, the line under the setting “Attention queue numbers” saying what it does
+                en::tr!("Show Ctrl+J attention order numbers next to chats in the sidebar."),
+                &["queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
+            ),
+            "APPEARANCE",
+            |_| {
+                vec![
+                    Choice::new(
+                        "auto",
+                        // i18n: Settings > Attention queue numbers, option name
+                        tr!("Auto (Keyboard focus)"),
+                    )
+                    // i18n: Settings > Attention queue numbers, description of Auto
+                    .about(tr!("Hidden in Standard mode, shown in Keyboard focus mode.")),
+                    Choice::new(
+                        "on",
+                        // i18n: Settings > Attention queue numbers, option name
+                        tr!("On"),
+                    )
+                    // i18n: Settings > Attention queue numbers, description of On
+                    .about(tr!("Always show Ctrl+J order numbers in the sidebar.")),
+                    Choice::new(
+                        "off",
+                        // i18n: Settings > Attention queue numbers, option name
+                        tr!("Off"),
+                    )
+                    // i18n: Settings > Attention queue numbers, description of Off
+                    .about(tr!("Never show Ctrl+J order numbers in the sidebar.")),
+                ]
+            },
+            |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "attentionnumbers"),
+            |app, window, value| crate::look::set_pref(app, window, "attentionnumbers", value),
+        )
+        .default("auto"),
+        Setting::choice(
+            e(
                 "double-press",
                 // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How quickly the second press of a double press (Right Right) must follow; opens a list.
                 en::tr!("Double-press window"),

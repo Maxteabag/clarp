@@ -167,9 +167,9 @@ component Row inherits Rectangle {
             name: root.chat.name;
             initial: root.chat.initial;
             initial-color: Palette.chrome-text;
-            // Working, or next in the attention queue.
-            ringed: root.chat.busy || root.chat.queue > 0;
-            ring-color: root.chat.queue > 0 ? Palette.accent : Palette.success;
+            // Working, or next in the attention queue (when queue numbers are enabled).
+            ringed: root.chat.busy || (Look.show-attention-numbers && root.chat.queue > 0);
+            ring-color: Look.show-attention-numbers && root.chat.queue > 0 ? Palette.accent : Palette.success;
         }
         VerticalLayout {
             padding-top: (root.compact ? (root.top-height - 20px) / 2 : 8px) + Look.density-pad;
@@ -177,7 +177,7 @@ component Row inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 // The attention queue: 1 is where Ctrl+J goes next.
-                if root.chat.queue > 0: Rectangle {
+                if Look.show-attention-numbers && root.chat.queue > 0: Rectangle {
                     width: Math.max(16px, number.preferred-width + 8px);
                     height: 16px;
                     y: (parent.height - self.height) / 2;

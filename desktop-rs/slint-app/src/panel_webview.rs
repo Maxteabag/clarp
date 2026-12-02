@@ -133,6 +133,18 @@ mod imp {
         timer
     }
 
+    #[cfg(target_os = "linux")]
+    fn flush_gtk() {
+        if GTK_READY.with(|g| g.get()) {
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
+            if let Some(display) = gtk::gdk::Display::default() {
+                display.flush();
+            }
+        }
+    }
+
     pub fn is_alive() -> bool {
         LIVE.with(|l| l.borrow().is_some())
     }
@@ -142,6 +154,8 @@ mod imp {
             if let Some(live) = l.borrow_mut().take() {
                 let _ = live.webview.set_visible(false);
                 drop(live);
+                #[cfg(target_os = "linux")]
+                flush_gtk();
             }
         });
     }
@@ -185,6 +199,7 @@ mod imp {
                         live.visible = false;
                         #[cfg(target_os = "linux")]
                         {
+                            flush_gtk();
                             live.gtk_pump = None;
                         }
                     }

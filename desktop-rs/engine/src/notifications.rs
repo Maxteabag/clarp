@@ -508,6 +508,23 @@ impl Engine {
             && event.get("server_instance_id").is_none_or(|id| id.as_str() == Some(self.server_id.as_str()))
     }
 
+    /// Clears local unread state for a chat the user just opened on this Host
+    /// (including stale entries from earlier Host epochs or positionless
+    /// notifications that an authoritative boundary cannot match).
+    pub(crate) fn clear_local_unread(&mut self, session: &str) {
+        if session.is_empty() {
+            return;
+        }
+        let mut changed = self.notifications.unread.remove(session).is_some();
+        if self.roster.find(session).is_some_and(|a| a.unread) {
+            self.mutate_roster(|r| r.clear_unread(session));
+            changed = true;
+        }
+        if changed {
+            self.save_notification_reads();
+        }
+    }
+
     pub(crate) fn chat_read_event(&mut self, session: &str, event: &Object) {
         let host = self.server_id.clone();
         if !self.notifications.offered || session.is_empty() || !self.notification_host_matches(event) {

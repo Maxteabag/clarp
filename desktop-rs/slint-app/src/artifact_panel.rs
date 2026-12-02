@@ -316,8 +316,8 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let mut ids = Vec::with_capacity(artifacts.len());
     let mut items = Vec::with_capacity(artifacts.len());
     let mut current_index: i32 = -1;
-    // Newest first
-    for (idx, a) in artifacts.iter().rev().enumerate() {
+    // Newest first (`artifacts_for_session` is already ordered newest-first).
+    for (idx, a) in artifacts.iter().enumerate() {
         let id = a.get("artifact_id").and_then(Value::as_str).unwrap_or_default().to_owned();
         if id.is_empty() {
             continue;
