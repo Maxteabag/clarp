@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
+import { IconButton } from "agent_controls.slint";
 
 // One line of the settings surface: a section title, a switch, a choice
 // that steps through values, an action, or read-only information.
@@ -38,6 +39,7 @@ export component Settings inherits Rectangle {
     callback adjusted(string, int);
     callback moved(int);
     callback searched(string);
+    callback close();
     in property <string> query;
     // Backspace: this row's setting; Shift+Backspace: its section.
     callback reset(string, bool);
@@ -114,9 +116,18 @@ export component Settings inherits Rectangle {
                     font-size: 11 * Look.unit;
                     vertical-alignment: center;
                 }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/close.svg");
+                    // i18n: Settings page, close button that returns to chats
+                    tip: @tr("Back to chats");
+                    clicked => { root.close(); }
+                }
             }
             search := Field {
                 height: 36px;
+                clearable: true;
                 font-size: 13 * Look.unit;
                 // i18n: Settings page, placeholder of the search field; / is the key that focuses it; "hide, theme, voice" are example words to search for, translate them as the setting names are translated
                 placeholder-text: Look.keyboard-focus
@@ -234,12 +245,12 @@ export component Settings inherits Rectangle {
                                 padding-right: 2px;
                                 spacing: 2px;
                                 Rectangle {
-                                    width: 24px;
+                                    width: 28px;
                                     height: 26px;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.keyboard-focus ? 2px : 6px;
                                     background: prev-touch.has-hover ? Palette.hover : transparent;
-                                    Text { text: "‹"; color: Palette.muted; font-size: 14 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "‹"; color: prev-touch.has-hover ? Palette.text : Palette.muted; font-size: 15 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     prev-touch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.moved(index); root.adjusted(row.id, -1); }
@@ -255,12 +266,12 @@ export component Settings inherits Rectangle {
                                     vertical-alignment: center;
                                 }
                                 Rectangle {
-                                    width: 24px;
+                                    width: 28px;
                                     height: 26px;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.keyboard-focus ? 2px : 6px;
                                     background: next-touch.has-hover ? Palette.hover : transparent;
-                                    Text { text: "›"; color: Palette.muted; font-size: 14 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "›"; color: next-touch.has-hover ? Palette.text : Palette.muted; font-size: 15 * Look.unit; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     next-touch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.moved(index); root.adjusted(row.id, 1); }
@@ -271,26 +282,42 @@ export component Settings inherits Rectangle {
                         if row.kind == "color" || row.kind == "text": Rectangle {
                             y: (parent.height - self.height) / 2;
                             height: 28px;
-                            width: val-text.preferred-width + 18px;
+                            width: Math.max(80px, val-text.preferred-width + 20px);
                             border-radius: Look.keyboard-focus ? 3px : 7px;
                             background: Palette.control;
                             border-width: 1px;
                             border-color: Palette.border;
                             val-text := Text {
                                 font-size: 12 * Look.unit;
-                                text: row.detail;
-                                color: Palette.text;
+                                text: row.detail != "" ? row.detail : "—";
+                                color: row.detail != "" ? Palette.text : Palette.faint;
                                 font-family: row.kind == "color" ? Palette.code-family : Palette.body-family;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                         }
-                        if row.kind == "info" || row.kind == "action": Text {
+                        if row.kind == "info": Text {
                             text: row.detail;
                             color: Palette.muted;
                             font-size: 12.5 * Look.unit;
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+                        if row.kind == "action": HorizontalLayout {
+                            spacing: 6px;
+                            if row.detail != "": Text {
+                                text: row.detail;
+                                color: Palette.chrome-text;
+                                font-size: 12.5 * Look.unit;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "›";
+                                color: Palette.muted;
+                                font-size: 16 * Look.unit;
+                                vertical-alignment: center;
+                            }
                         }
                         if row.kind == "toggle": Rectangle {
                             width: 36px;

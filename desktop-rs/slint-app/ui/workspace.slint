@@ -272,6 +272,7 @@ export component Pane inherits Rectangle {
     callback new-agent();
     callback open-terminal();
     callback talk();
+    callback toggle-sidebar();
     // Sends the draft; the id of the message's row in this chat, or "" (not
     // sent, or sent to another agent's chat).
     callback send(string, bool) -> string;
@@ -697,8 +698,33 @@ export component Pane inherits Rectangle {
             background: root.background;
             property <length> right-icons-width: Look.keyboard-focus ? 8px : 116px;
             property <length> actions-width: self.right-icons-width + header-artifacts.width + 12px;
+            if !Look.keyboard-focus: TipButton {
+              x: 8px;
+              y: (parent.height - self.height) / 2;
+              tip-below: true;
+              icon: @image-url("icons/rail-chats.svg");
+              // i18n: chat header, tooltip and accessibility label for toggling the sidebar
+              label: @tr("Toggle sidebar");
+              tip: @tr("Toggle sidebar");
+              tint: Palette.muted;
+              accessible-id: "header-sidebar-toggle:" + root.pane.id;
+              clicked => { root.toggle-sidebar(); }
+            }
+            header-profile-hit := Rectangle {
+              x: Look.keyboard-focus ? 6px : 42px;
+              y: (parent.height - self.height) / 2;
+              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(44px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
+              height: 38px;
+              border-radius: 8px;
+              background: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover) ? Palette.hover : transparent;
+              profile-area := TouchArea {
+                enabled: !Look.keyboard-focus;
+                mouse-cursor: pointer;
+                clicked => { ProfileBridge.open-for-pane(root.pane.id); }
+              }
+            }
             header-avatar := AgentAvatar {
-              x: Look.keyboard-focus ? 8px : 14px;
+              x: Look.keyboard-focus ? 8px : 46px;
               y: (parent.height - self.height) / 2;
               size: Look.keyboard-focus ? 28px : 32px;
               portrait: root.pane.portrait;
@@ -850,7 +876,7 @@ export component Pane inherits Rectangle {
                 icon: @image-url("icons/more.svg");
                 // i18n: chat header, tooltip and accessibility label for opening the chat menu
                 label: @tr("Chat menu");
-                tip: @tr("Chat menu");
+                tip: ChatMenu.open == root.pane.id ? "" : @tr("Chat menu");
                 tint: ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
                 accessible-id: "chat-menu:" + root.pane.id;
                 clicked => { ChatMenu.opened(root.pane.id); }
@@ -962,6 +988,18 @@ export component Pane inherits Rectangle {
                 accessible-label: @tr("New messages below");
             }
           }
+          // Transparent full-pane dismiss backdrop so clicking outside the ...
+          // chat menu closes it immediately and never clicks through to the chat.
+          if ChatMenu.open == root.pane.id: TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                ChatMenu.open = "";
+                ChatMenu.submenu = "";
+            }
+          }
           if ChatMenu.open == root.pane.id: Rectangle {
             x: parent.width - self.width - 12px;
             y: Look.keyboard-focus ? 16px : root.pane-top + root.header-height + 4px;
@@ -979,6 +1017,13 @@ export component Pane inherits Rectangle {
             menu-list := VerticalLayout {
                 padding: Look.keyboard-focus ? 3px : 5px;
                 spacing: Look.keyboard-focus ? 0px : 2px;
+                if ChatMenu.submenu != "": ChatMenuItem {
+                    id: "chat-menu-back";
+                    // i18n: chat's ⋯ submenu, back item that returns to the main chat menu
+                    text: "‹  " + @tr("Back");
+                    clicked => { ChatMenu.submenu = ""; }
+                }
+                if ChatMenu.submenu != "": Rectangle { height: 1px; background: Palette.rule; }
                 // Words in this chat: the find bar (Ctrl+F).
                 if ChatMenu.submenu == "": ChatMenuItem {
                     id: "chat-menu-search";
@@ -1344,6 +1389,7 @@ export component Workspace inherits Rectangle {
     callback new-agent();
     callback open-terminal(string);
     callback talk(string);
+    callback toggle-sidebar();
     property <length> gap: Look.pane-gap;
     // In Standard mode, hide the top workspace tab strip while there is only
     // a single workspace; show it automatically once a second workspace exists,
@@ -1431,6 +1477,7 @@ export component Workspace inherits Rectangle {
         new-agent => { root.new-agent(); }
         open-terminal => { root.open-terminal(pane.id); }
         talk => { root.talk(pane.id); }
+        toggle-sidebar => { root.toggle-sidebar(); }
         send(text, queue) => { return root.send(pane.id, text, queue); }
         stop => { root.stop(pane.id); }
         draft-edited(text) => { root.draft-edited(pane.id, text); }

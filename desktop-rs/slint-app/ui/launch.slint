@@ -209,6 +209,7 @@ export global LaunchHub {
     callback directory-move(int);
     callback directory-complete();
     callback directory-chosen(int);
+    callback cancel-directory();
     callback confirm();
     callback cancel();
     callback open-connection();
@@ -321,9 +322,20 @@ component Card inherits Rectangle {
 // LaunchDirectoryPicker.qml: type to find a Host launch folder; Up/Down
 // move, Tab completes the highlighted folder, Enter chooses.
 component DirectoryPicker inherits VerticalLayout {
-    spacing: 12px;
+    spacing: 10px;
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 8px;
+        // i18n: New Session dialog, directory picker heading
+        Caption { text: @tr("CHOOSE DIRECTORY"); horizontal-stretch: 1; }
+        // i18n: New Session dialog, directory picker cancel button
+        TextButton { text: @tr("Cancel"); clicked => { LaunchHub.cancel-directory(); } }
+        // i18n: New Session dialog, directory picker apply/use folder button
+        TextButton { text: @tr("Use folder"); primary: true; clicked => { LaunchHub.directory-chosen(-1); } }
+    }
     search := Field {
         placeholder-text: "~";
+        clearable: true;
         text <=> LaunchHub.directory-text;
         // i18n: New Session dialog, accessibility label of the field where the user types the folder the agent starts in (noun)
         accessible-label: @tr("Launch directory");
@@ -436,12 +448,6 @@ export component NewSessionHub inherits Modal {
                     label: @tr("Cancel · Esc");
                     clicked => { LaunchHub.cancel(); }
                 }
-                TextButton {
-                    text: LaunchHub.confirm-label;
-                    primary: true;
-                    enabled: LaunchHub.can-confirm;
-                    clicked => { LaunchHub.confirm(); }
-                }
             }
             if !LaunchHub.connected: HorizontalLayout {
                 spacing: 12px;
@@ -516,22 +522,35 @@ export component NewSessionHub inherits Modal {
                 }
                 if LaunchHub.editing-model: HorizontalLayout {
                     spacing: 10px;
-                    SelectBox {
+                    VerticalLayout {
                         horizontal-stretch: 1;
-                        model: LaunchHub.model-labels;
-                        current-index <=> LaunchHub.model-index;
-                        // i18n: New Session dialog, accessibility label of the drop-down that picks the AI model (noun)
-                        accessible-label: @tr("Model");
-                        selected => { LaunchHub.model-chosen(self.current-index); }
+                        spacing: 4px;
+                        // i18n: New Session dialog, label above the model selector
+                        Text { text: @tr("Model"); color: Palette.muted; font-size: 11 * Look.unit; }
+                        SelectBox {
+                            horizontal-stretch: 1;
+                            model: LaunchHub.model-labels;
+                            current-index <=> LaunchHub.model-index;
+                            // i18n: New Session dialog, accessibility label of the drop-down that picks the AI model (noun)
+                            accessible-label: @tr("Model");
+                            selected => { LaunchHub.model-chosen(self.current-index); }
+                        }
                     }
-                    SelectBox {
+                    VerticalLayout {
                         width: 200px;
                         horizontal-stretch: 0;
-                        model: LaunchHub.effort-labels;
-                        current-index <=> LaunchHub.effort-index;
-                        // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
-                        accessible-label: @tr("Effort");
-                        selected => { LaunchHub.effort-chosen(self.current-index); }
+                        spacing: 4px;
+                        // i18n: New Session dialog, label above the reasoning effort selector
+                        Text { text: @tr("Effort"); color: Palette.muted; font-size: 11 * Look.unit; }
+                        SelectBox {
+                            width: 200px;
+                            horizontal-stretch: 0;
+                            model: LaunchHub.effort-labels;
+                            current-index <=> LaunchHub.effort-index;
+                            // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
+                            accessible-label: @tr("Effort");
+                            selected => { LaunchHub.effort-chosen(self.current-index); }
+                        }
                     }
                 }
             }
@@ -563,8 +582,8 @@ export component NewSessionHub inherits Modal {
                     Caption { text: @tr("CONTACT"); }
                     if Look.keyboard-focus: KeyTag { text: "↑↓"; }
                     Rectangle { horizontal-stretch: 1; }
-                    if Look.keyboard-focus: KeyTag { text: "ctrl+t"; }
-                    CheckPill {
+                    if Look.keyboard-focus && !LaunchHub.new-contact: KeyTag { text: "ctrl+t"; }
+                    if !LaunchHub.new-contact: CheckPill {
                         // i18n: New Session dialog, checkbox above the contact cards: also list contacts that already have a chat
                         text: @tr("Show all");
                         checked: LaunchHub.show-all;
@@ -595,6 +614,7 @@ export component NewSessionHub inherits Modal {
                 if !LaunchHub.new-contact: Field {
                     // i18n: New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
                     placeholder-text: @tr("Search contacts");
+                    clearable: true;
                     text <=> LaunchHub.query;
                     // i18n: New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
                     accessible-label: @tr("Search contacts");
@@ -635,6 +655,19 @@ export component NewSessionHub inherits Modal {
                 text: LaunchHub.error;
                 color: Palette.warning;
                 wrap: word-wrap;
+            }
+            if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 8px;
+                alignment: end;
+                // i18n: New Session dialog, footer cancel button
+                TextButton { text: @tr("Cancel"); clicked => { LaunchHub.cancel(); } }
+                TextButton {
+                    text: LaunchHub.confirm-label;
+                    primary: true;
+                    enabled: LaunchHub.can-confirm;
+                    clicked => { LaunchHub.confirm(); }
+                }
             }
         }
     }

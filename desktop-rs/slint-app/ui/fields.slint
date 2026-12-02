@@ -9,6 +9,7 @@ export component Field inherits Rectangle {
     in property <InputType> input-type <=> inner.input-type;
     in property <bool> enabled <=> inner.enabled;
     in property <bool> read-only <=> inner.read-only;
+    in property <bool> clearable: false;
     in property <length> font-size: 13 * Look.unit;
     out property <bool> has-focus: inner.has-focus;
     callback accepted();
@@ -16,6 +17,7 @@ export component Field inherits Rectangle {
     public function select-all() { inner.select-all(); }
     // The cursor after the last character (an offset past the end is the end).
     public function cursor-to-end() { inner.set-selection-offsets(1000000, 1000000); }
+    property <bool> show-clear: root.clearable && root.enabled && !root.read-only && root.text != "";
     forward-focus: inner;
     accessible-role: none;
     border-radius: Look.keyboard-focus ? 4px : 8px;
@@ -37,7 +39,7 @@ export component Field inherits Rectangle {
     Rectangle {
         x: 11px;
         y: 0px;
-        width: Math.max(0px, parent.width - 22px);
+        width: Math.max(0px, parent.width - 22px - (root.show-clear ? 24px : 0px));
         height: parent.height;
         clip: true;
         if root.text == "" && inner.preedit-text == "": Text {
@@ -68,6 +70,36 @@ export component Field inherits Rectangle {
             accessible-placeholder-text: root.placeholder-text;
             accepted => { root.accepted(); }
             edited => { root.edited(self.text); }
+        }
+    }
+    if root.show-clear: Rectangle {
+        x: parent.width - self.width - 7px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: clear-touch.has-hover ? Palette.hover : transparent;
+        accessible-role: button;
+        // i18n: text input clear button accessibility label
+        accessible-label: @tr("Clear");
+        accessible-action-default => {
+            inner.text = "";
+            root.edited("");
+            inner.focus();
+        }
+        Image {
+            source: @image-url("icons/close.svg");
+            width: 12px;
+            height: 12px;
+            colorize: clear-touch.has-hover ? Palette.text : Palette.muted;
+        }
+        clear-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                inner.text = "";
+                root.edited("");
+                inner.focus();
+            }
         }
     }
 }

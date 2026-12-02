@@ -979,6 +979,12 @@ pub fn wire(window: &AppWindow) {
             directory_chosen(app, window, &path);
         }
     }));
+    globals.on_cancel_directory(|| with_window(|app, window| {
+        DIRECTORY_TIMER.with(slint::Timer::stop);
+        hub(|s| s.choosing_directory = false);
+        focus(window, "search");
+        show(app, window);
+    }));
     globals.on_confirm(|| with_window(|app, window| confirm(app, window)));
     globals.on_cancel(|| with_window(|app, window| close_hub(app, window)));
     globals.on_open_connection(|| with_window(|app, window| {

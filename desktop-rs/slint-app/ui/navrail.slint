@@ -8,11 +8,11 @@ component RailButton inherits Rectangle {
     callback clicked();
     width: 48px;
     height: 44px;
-    border-radius: 6px;
+    border-radius: 8px;
     background: root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.tip;
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     Image {
         source: root.icon;
         width: 20px;
@@ -28,6 +28,25 @@ component RailButton inherits Rectangle {
         background: Palette.accent;
         Text { text: root.badge; color: Palette.accent-text; font-size: 10 * Look.unit; }
     }
+    if touch.has-hover && root.tip != "": Rectangle {
+        x: parent.width + 8px;
+        y: (parent.height - self.height) / 2;
+        width: rail-tip.preferred-width + 16px;
+        height: 26px;
+        border-radius: 6px;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000038;
+        rail-tip := Text {
+            text: root.tip;
+            color: Palette.text;
+            font-size: 11.5 * Look.unit;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
 }
 
 // The left rail (NavRail.qml): surfaces, voice, settings and the Host.
@@ -40,6 +59,7 @@ export component NavRail inherits Rectangle {
     in property <bool> keyboard-focus;
     in property <string> server-initial;
     callback select-surface(string);
+    callback new-agent();
     // The magnifier: message search across chats (Ctrl+Shift+F).
     callback open-message-search();
     callback toggle-artifacts();
@@ -53,6 +73,45 @@ export component NavRail inherits Rectangle {
         padding: 4px;
         spacing: 4px;
         alignment: start;
+        Rectangle {
+            width: 48px;
+            height: 44px;
+            border-radius: 8px;
+            background: rail-new-touch.has-hover ? Palette.accent.with-alpha(0.24) : Palette.accent.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Palette.accent.with-alpha(0.35);
+            accessible-role: button;
+            accessible-id: "rail-new-chat";
+            // i18n: navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
+            accessible-label: @tr("New chat (Ctrl+N)");
+            accessible-action-default => { root.new-agent(); }
+            Image {
+                source: @image-url("icons/plus.svg");
+                width: 18px;
+                height: 18px;
+                colorize: Palette.accent;
+            }
+            rail-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+            if rail-new-touch.has-hover: Rectangle {
+                x: parent.width + 8px;
+                y: (parent.height - self.height) / 2;
+                width: rail-new-tip.preferred-width + 16px;
+                height: 26px;
+                border-radius: 6px;
+                background: Palette.raised;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: #00000038;
+                rail-new-tip := Text {
+                    text: @tr("New chat");
+                    color: Palette.text;
+                    font-size: 11.5 * Look.unit;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
         // i18n: navigation rail on the left, tooltip of the button that shows the chat list (noun, plural)
         RailButton { icon: @image-url("icons/rail-chats.svg"); tip: @tr("Chats"); selected: root.surface == "chats"; clicked => { root.select-surface("chats"); } }
         // i18n: navigation rail, tooltip of the button that shows every agent at once (the overview)
@@ -95,18 +154,39 @@ export component NavRail inherits Rectangle {
         Rectangle {
             width: 48px;
             height: 44px;
+            border-radius: 8px;
+            background: host-touch.has-hover ? Palette.hover : transparent;
             Rectangle {
                 width: 30px;
                 height: 30px;
                 border-radius: 15px;
-                border-width: 1px;
+                border-width: 1.5px;
                 border-color: root.live ? Palette.success : Palette.warning;
-                Text { text: root.server-initial; color: Palette.chrome-text; font-size: 13 * Look.unit; }
+                Text { text: root.server-initial; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 600; }
             }
             accessible-role: button;
             // i18n: navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
             accessible-label: @tr("Host connection");
-            TouchArea { clicked => { root.open-connection(); } }
+            host-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-connection(); } }
+            if host-touch.has-hover: Rectangle {
+                x: parent.width + 8px;
+                y: (parent.height - self.height) / 2;
+                width: host-tip.preferred-width + 16px;
+                height: 26px;
+                border-radius: 6px;
+                background: Palette.raised;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: #00000038;
+                host-tip := Text {
+                    text: @tr("Host connection");
+                    color: Palette.text;
+                    font-size: 11.5 * Look.unit;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
     }
 }
