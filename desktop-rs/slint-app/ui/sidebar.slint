@@ -408,12 +408,16 @@ export component Sidebar inherits Rectangle {
     callback fold-toggled(string);
     callback hide();
     callback new-agent();
+    callback open-surface(string);
     // Where `session` is in the list shown ("chats", "rooms" or "archived"),
     // or -1.
     pure callback row-index(string, string) -> int;
-    // Minimal UI hides the hide button (Ctrl+B still works).
+    // Minimal UI hides triage chips/archive (Standard mode still keeps + New chat).
     in property <bool> minimal;
     in property <bool> compact;
+    in property <bool> nav-rail-visible;
+    in property <string> surface: "chats";
+    in property <int> attention;
     // The search shows only while in use: / opens it, and leaving it empty
     // hides it again.
     property <bool> searching;
@@ -481,38 +485,39 @@ export component Sidebar inherits Rectangle {
         padding-right: 8px;
         padding-bottom: Look.keyboard-focus ? (8px + Frame.bottom) : 8px;
         spacing: 8px;
-        if !root.minimal: HorizontalLayout {
+        if !Look.keyboard-focus || !root.minimal: HorizontalLayout {
             padding-left: 4px;
             padding-right: 4px;
+            spacing: 6px;
             vertical-stretch: 0;
             Rectangle {
                 height: 36px;
                 horizontal-stretch: 1;
-                border-radius: Look.keyboard-focus ? 4px : 8px;
-                background: new-touch.has-hover ? Palette.hover : Palette.control;
+                border-radius: Look.keyboard-focus ? 4px : 9px;
+                background: new-touch.has-hover ? Palette.accent.with-alpha(0.22) : Palette.accent.with-alpha(0.13);
                 border-width: 1px;
-                border-color: Palette.border;
+                border-color: new-touch.has-hover ? Palette.accent.with-alpha(0.6) : Palette.accent.with-alpha(0.35);
                 accessible-role: button;
                 accessible-id: "sidebar-new-chat";
                 // i18n: chat list, top button that starts a new chat (noun phrase)
                 accessible-label: @tr("New chat");
                 accessible-action-default => { root.new-agent(); }
                 HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
-                    alignment: root.compact ? center : start;
+                    padding-left: 11px;
+                    padding-right: 11px;
+                    spacing: 7px;
+                    alignment: root.width < 135px ? center : start;
                     Image {
                         source: @image-url("icons/plus.svg");
-                        width: 14px;
-                        height: 14px;
+                        width: 15px;
+                        height: 15px;
                         y: (parent.height - self.height) / 2;
                         colorize: Palette.accent;
                     }
-                    if !root.compact: Text {
+                    if root.width >= 135px: Text {
                         // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
                         text: @tr("New chat");
-                        color: Palette.chrome-text;
+                        color: Palette.text;
                         font-size: 13 * Look.unit;
                         font-weight: 600;
                         vertical-alignment: center;
@@ -520,6 +525,46 @@ export component Sidebar inherits Rectangle {
                     }
                 }
                 new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+            }
+            if !Look.keyboard-focus && (root.minimal || root.compact): Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 9px;
+                background: root.searching || search.text != "" ? Palette.accent.with-alpha(0.16)
+                    : filter-touch.has-hover ? Palette.hover : Palette.control;
+                border-width: 1px;
+                border-color: root.searching || search.text != "" ? Palette.accent : Palette.border;
+                accessible-role: button;
+                accessible-id: "sidebar-filter-toggle";
+                // i18n: chat list, icon button beside New chat that toggles the chat filter box
+                accessible-label: @tr("Filter chats");
+                accessible-action-default => {
+                    if (root.searching || search.text != "") {
+                        root.clear-search();
+                        root.searching = false;
+                        list.focus();
+                    } else {
+                        root.focus-search();
+                    }
+                }
+                Image {
+                    source: @image-url("icons/rail-search.svg");
+                    width: 15px;
+                    height: 15px;
+                    colorize: root.searching || search.text != "" ? Palette.accent : Palette.muted;
+                }
+                filter-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if (root.searching || search.text != "") {
+                            root.clear-search();
+                            root.searching = false;
+                            list.focus();
+                        } else {
+                            root.focus-search();
+                        }
+                    }
+                }
             }
         }
         HorizontalLayout {
@@ -537,6 +582,7 @@ export component Sidebar inherits Rectangle {
                 search := Field {
                     width: parent.width;
                     height: parent.height;
+                    clearable: true;
                     placeholder-text: root.compact
                         // i18n: chat list (narrow sidebar), placeholder of the search field that filters the chats (verb)
                         ? @tr("Search")
@@ -551,6 +597,36 @@ export component Sidebar inherits Rectangle {
             }
             // Hide sidebar and New agent are keys (Ctrl+B, Ctrl+N) in the
             // shortcut bar, not buttons.
+        }
+        // In Minimal UI, clicking the filter icon (or viewing Rooms/Archived)
+        // reveals a compact 3-tab switcher so mouse users can reach Agent
+        // conversations (Rooms) and Archived chats in 1 click without cluttering
+        // the default minimal view.
+        if root.minimal && (root.searching || search.text != "" || root.showing-pairs || root.showing-archive): HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 4px;
+            vertical-stretch: 0;
+            height: 26px;
+            Chip {
+                // i18n: chat list compact view switcher: regular chats
+                label: @tr("Chats");
+                on: !root.showing-pairs && !root.showing-archive;
+                clicked => { root.showing-pairs = false; root.showing-archive = false; }
+            }
+            Chip {
+                // i18n: chat list compact view switcher: agent-to-agent conversations
+                label: @tr("Rooms");
+                count: root.rooms.length;
+                on: root.showing-pairs;
+                clicked => { root.showing-pairs = true; root.showing-archive = false; }
+            }
+            Chip {
+                // i18n: chat list compact view switcher: archived chats
+                label: @tr("Archived");
+                on: root.showing-archive;
+                clicked => { root.showing-archive = true; root.showing-pairs = false; }
+            }
         }
         // Minimal UI keeps the list alone: scope, rooms and the archive stay
         // in Ctrl+K.
@@ -717,6 +793,166 @@ export component Sidebar inherits Rectangle {
             label: @tr("Back to chats");
             count: root.archived.length;
             clicked => { root.showing-archive = false; }
+        }
+        // When the left navigation rail is hidden in Standard mode, keep
+        // one-click access to Overview, Updates, Teams, and Settings
+        // in a quiet footer strip with crisp hover tooltips.
+        if !Look.keyboard-focus && !root.nav-rail-visible: VerticalLayout {
+            vertical-stretch: 0;
+            spacing: 6px;
+            padding-left: 4px;
+            padding-right: 4px;
+            Rectangle { height: 1px; background: Palette.rule; }
+            HorizontalLayout {
+                height: 34px;
+                spacing: 4px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 8px;
+                    background: root.surface == "overview" ? Palette.control : foot-overview.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "sidebar-overview";
+                    // i18n: sidebar footer, button that shows all agents overview
+                    accessible-label: @tr("All agents");
+                    accessible-action-default => { root.open-surface(root.surface == "overview" ? "chats" : "overview"); }
+                    Image {
+                        source: @image-url("icons/rail-overview.svg");
+                        width: 17px;
+                        height: 17px;
+                        colorize: root.surface == "overview" ? Palette.accent : foot-overview.has-hover ? Palette.text : Palette.muted;
+                    }
+                    foot-overview := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-surface(root.surface == "overview" ? "chats" : "overview"); }
+                    }
+                    if foot-overview.has-hover: Rectangle {
+                        x: 0px;
+                        y: -30px;
+                        width: tip-ov.preferred-width + 14px;
+                        height: 24px;
+                        border-radius: 6px;
+                        background: Palette.raised;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 10px;
+                        drop-shadow-color: #00000038;
+                        tip-ov := Text { text: @tr("All agents"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 8px;
+                    background: root.surface == "updates" ? Palette.control : foot-updates.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "sidebar-updates";
+                    // i18n: sidebar footer, button that opens the updates page
+                    accessible-label: @tr("Updates");
+                    accessible-action-default => { root.open-surface(root.surface == "updates" ? "chats" : "updates"); }
+                    Image {
+                        source: @image-url("icons/rail-updates.svg");
+                        width: 17px;
+                        height: 17px;
+                        colorize: root.surface == "updates" ? Palette.accent : foot-updates.has-hover ? Palette.text : Palette.muted;
+                    }
+                    if root.attention > 0: Rectangle {
+                        x: parent.width / 2 + 4px;
+                        y: 4px;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 7px;
+                        background: Palette.accent;
+                        Text {
+                            text: root.attention > 9 ? "9+" : root.attention;
+                            color: Palette.accent-text;
+                            font-size: 9 * Look.unit;
+                            font-weight: 700;
+                        }
+                    }
+                    foot-updates := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-surface(root.surface == "updates" ? "chats" : "updates"); }
+                    }
+                    if foot-updates.has-hover: Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: -30px;
+                        width: tip-up.preferred-width + 14px;
+                        height: 24px;
+                        border-radius: 6px;
+                        background: Palette.raised;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 10px;
+                        drop-shadow-color: #00000038;
+                        tip-up := Text { text: @tr("Updates"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 8px;
+                    background: root.surface == "teams" ? Palette.control : foot-teams.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "sidebar-teams";
+                    // i18n: sidebar footer, button that opens the teams page
+                    accessible-label: @tr("Teams");
+                    accessible-action-default => { root.open-surface(root.surface == "teams" ? "chats" : "teams"); }
+                    Image {
+                        source: @image-url("icons/rail-teams.svg");
+                        width: 17px;
+                        height: 17px;
+                        colorize: root.surface == "teams" ? Palette.accent : foot-teams.has-hover ? Palette.text : Palette.muted;
+                    }
+                    foot-teams := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-surface(root.surface == "teams" ? "chats" : "teams"); }
+                    }
+                    if foot-teams.has-hover: Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: -30px;
+                        width: tip-tm.preferred-width + 14px;
+                        height: 24px;
+                        border-radius: 6px;
+                        background: Palette.raised;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 10px;
+                        drop-shadow-color: #00000038;
+                        tip-tm := Text { text: @tr("Teams"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 8px;
+                    background: root.surface == "settings" ? Palette.control : foot-settings.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "sidebar-settings";
+                    // i18n: sidebar footer, button that opens Settings
+                    accessible-label: @tr("Settings");
+                    accessible-action-default => { root.open-surface(root.surface == "settings" ? "chats" : "settings"); }
+                    Image {
+                        source: @image-url("icons/rail-settings.svg");
+                        width: 17px;
+                        height: 17px;
+                        colorize: root.surface == "settings" ? Palette.accent : foot-settings.has-hover ? Palette.text : Palette.muted;
+                    }
+                    foot-settings := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-surface(root.surface == "settings" ? "chats" : "settings"); }
+                    }
+                    if foot-settings.has-hover: Rectangle {
+                        x: parent.width - self.width;
+                        y: -30px;
+                        width: tip-st.preferred-width + 14px;
+                        height: 24px;
+                        border-radius: 6px;
+                        background: Palette.raised;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 10px;
+                        drop-shadow-color: #00000038;
+                        tip-st := Text { text: @tr("Settings"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
         }
     }
     // Level with the panes' frames (their pane pads 2px).

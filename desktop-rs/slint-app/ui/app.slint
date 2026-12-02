@@ -556,6 +556,7 @@ export component AppWindow inherits Window {
                 keyboard-focus: Look.keyboard-focus;
                 server-initial: root.server-initial;
                 select-surface(surface) => { root.surface-chosen(surface); }
+                new-agent => { root.run-command("new"); }
                 toggle-artifacts => { ArtifactPanelBridge.toggle-panel(); }
                 toggle-muted => { root.toggle-muted(); }
                 toggle-interaction-mode => { root.run-command("toggle-interaction-mode"); }
@@ -578,8 +579,12 @@ export component AppWindow inherits Window {
                 cursor: root.sidebar-cursor;
                 minimal: root.minimal-ui;
                 compact: root.explorer-compact;
+                nav-rail-visible: root.nav-rail-visible;
+                surface: root.surface;
+                attention: root.attention;
                 hide => { root.run-command("sidebar"); }
                 new-agent => { root.run-command("new"); }
+                open-surface(surface) => { root.surface-chosen(surface); }
                 chosen(session) => { root.chat-chosen(session); }
                 processes(session, x, y) => { root.show-processes(session, x, y); }
                 filter-changed => { root.filter-changed(); }
@@ -644,6 +649,7 @@ export component AppWindow inherits Window {
                     new-agent => { root.run-command("new"); }
                     open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
                     talk(id) => { root.pane-activated(id); root.run-command("talk"); }
+                    toggle-sidebar => { root.run-command("sidebar"); }
                 }
                 settings := Settings {
                     visible: root.surface == "settings";
@@ -657,6 +663,7 @@ export component AppWindow inherits Window {
                     query: root.settings-query;
                     searched(text) => { root.settings-searched(text); }
                     reset(id, section) => { root.setting-reset(id, section); }
+                    close => { root.surface-chosen("chats"); }
                 }
                 // ---- updates and teams
                 updates := Updates {
@@ -674,6 +681,7 @@ export component AppWindow inherits Window {
                     job-output(id) => { root.job-output(id); }
                     open-report(id) => { root.open-report(id); }
                     open-chat(session) => { root.open-chat(session); }
+                    close => { root.surface-chosen("chats"); }
                 }
                 // The only Host does not answer and nothing is cached: its
                 // page takes the chat area.
@@ -706,6 +714,7 @@ export component AppWindow inherits Window {
                     add-member => { root.team-action("add-member", ""); }
                     remove-member(id) => { root.team-action("remove-member", id); }
                     open-chat(session) => { root.open-chat(session); }
+                    close => { root.surface-chosen("chats"); }
                 }
                 FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "teams"; }
                     // The error banner floats over the top of the surfaces:

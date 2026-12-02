@@ -1569,16 +1569,18 @@ component TranscriptRow inherits HorizontalLayout {
             }
             work-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.open(root.message.work-key); } }
         }
-        // Quiet hover copy icon tucked cleanly outside the left of a user bubble
+        // Quiet copy icon tucked cleanly outside the left of a user bubble
         // when no timestamp row is shown inside, keeping user bubbles tight and symmetric.
+        // Shown at calm low opacity in Standard mode so mouse-only users always see it.
         if root.message.author == "user" && root.has-icons && !root.measuring && root.message.stamp == "": user-copy := Rectangle {
-            property <bool> active: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
+            property <bool> active: !Look.keyboard-focus || hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
+            property <bool> bright: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
             x: -26px * ChatText.scale;
             y: (parent.height - self.height) / 2;
             width: 22px * ChatText.scale;
             height: 22px * ChatText.scale;
             border-radius: 6px;
-            opacity: self.active ? 1 : 0;
+            opacity: self.bright ? 1 : !Look.keyboard-focus ? 0.38 : 0;
             background: user-copy-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
             accessible-id: "msg-copy:" + root.message.id;
@@ -1755,10 +1757,12 @@ component TranscriptRow inherits HorizontalLayout {
                     accessible-id: root.measuring ? "" : "status:" + root.message.id;
                     accessible-label: self.text;
                 }
-                // Quiet inline message actions on hover (no floating popup overlapping text).
+                // Quiet inline message actions below replies (always subtly visible in
+                // Standard mode so mouse-only users can 1-click Copy / Side-panel / Save).
                 if root.has-icons && !root.measuring: action-strip := HorizontalLayout {
-                    property <bool> active: hover.has-hover || copy-touch.has-hover || panel-touch.has-hover || save-touch.has-hover || root.copied || root.saved-artifact || root.vim-selected;
-                    opacity: self.active ? 1 : 0;
+                    property <bool> bright: hover.has-hover || copy-touch.has-hover || panel-touch.has-hover || save-touch.has-hover || root.copied || root.saved-artifact || root.vim-selected;
+                    property <bool> active: !Look.keyboard-focus || self.bright;
+                    opacity: self.bright ? 1 : !Look.keyboard-focus ? 0.48 : 0;
                     spacing: 2px;
                     // Copy full message text with 1.5s checkmark feedback.
                     Rectangle {

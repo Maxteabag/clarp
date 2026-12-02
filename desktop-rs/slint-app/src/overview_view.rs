@@ -1,6 +1,7 @@
 //! The agent overview (AgentOverview.qml): a card per agent with its
 //! actions, archived agents to restore and idle contacts to start.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use clarp_engine::Change;
@@ -9,15 +10,24 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{App, AppWindow, OverviewArchived, OverviewBridge, OverviewCard, OverviewContact, OverviewSchedule, commands, pump_now};
 
+const INITIAL_CARD_LIMIT: usize = 40;
+const ARCHIVED_LIMIT: usize = 50;
+
+thread_local! {
+    static CARD_LIMIT: Cell<usize> = const { Cell::new(INITIAL_CARD_LIMIT) };
+}
+
 fn text(value: &Value, key: &str) -> String {
     value.get(key).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
 
 /// Opens the overview (Ctrl+Shift+O, the rail's button, the switcher).
 pub fn open(app: &Rc<App>, window: &AppWindow) {
+    CARD_LIMIT.with(|l| l.set(INITIAL_CARD_LIMIT));
     let bridge = window.global::<OverviewBridge>();
     bridge.set_menu("".into());
     bridge.set_confirm_release("".into());
+    bridge.set_query("".into());
     crate::profile_view::show(app, window, "overview");
     fill(app, window);
 }
@@ -34,11 +44,27 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool)
 
 fn fill(app: &App, window: &AppWindow) {
     let bridge = window.global::<OverviewBridge>();
+    let needle = bridge.get_query().trim().to_ascii_lowercase();
     let rows = app.engine.borrow().roster().rows();
+    let total_active = rows.len();
     let selected = app.engine.borrow().selected_session().to_owned();
     let card = crate::avatar_view::sizes(app).card;
-    let cards: Vec<OverviewCard> = rows
+    let limit = CARD_LIMIT.with(Cell::get);
+    let matching: Vec<_> = rows
         .iter()
+        .filter(|row| {
+            needle.is_empty()
+                || row.name.to_ascii_lowercase().contains(&needle)
+                || row.session.to_ascii_lowercase().contains(&needle)
+                || row.backend.to_ascii_lowercase().contains(&needle)
+                || row.model.to_ascii_lowercase().contains(&needle)
+        })
+        .collect();
+    let total_matching = matching.len();
+    let shown_count = total_matching.min(limit);
+    let cards: Vec<OverviewCard> = matching
+        .into_iter()
+        .take(shown_count)
         .map(|row| {
             let schedules: Vec<OverviewSchedule> = row
                 .schedules
@@ -78,12 +104,20 @@ fn fill(app: &App, window: &AppWindow) {
             }
         })
         .collect();
+    bridge.set_total_count(if needle.is_empty() { total_active as i32 } else { total_matching as i32 });
+    bridge.set_has_more(total_matching > shown_count);
     bridge.set_cards(ModelRc::new(VecModel::from(cards)));
     let engine = app.engine.borrow();
     let archived: Vec<OverviewArchived> = engine
         .archived()
         .rows()
         .iter()
+        .filter(|row| {
+            needle.is_empty()
+                || row.name.to_ascii_lowercase().contains(&needle)
+                || row.session.to_ascii_lowercase().contains(&needle)
+        })
+        .take(ARCHIVED_LIMIT)
         .map(|row| OverviewArchived {
             session: row.session.as_str().into(),
             name: row.name.as_str().into(),
@@ -115,7 +149,9 @@ fn with_app(act: impl FnOnce(&Rc<App>, &AppWindow)) {
     if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
         act(&app, &window);
         pump_now(&app);
-        fill(&app, &window);
+        if *app.overlay.borrow() == "overview" {
+            fill(&app, &window);
+        }
     }
 }
 
@@ -208,4 +244,16 @@ pub fn wire(window: &AppWindow) {
         });
     });
     bridge.on_schedule(|id, on| with_app(|app, _| app.engine.borrow_mut().set_schedule_enabled(&id, on)));
+    bridge.on_search_edited(|_| {
+        CARD_LIMIT.with(|l| l.set(INITIAL_CARD_LIMIT));
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            fill(&app, &window);
+        }
+    });
+    bridge.on_show_more(|| {
+        CARD_LIMIT.with(|l| l.set(l.get().saturating_add(60)));
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            fill(&app, &window);
+        }
+    });
 }

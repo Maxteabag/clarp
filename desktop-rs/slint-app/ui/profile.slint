@@ -688,10 +688,13 @@ export component AgentProfile inherits Modal {
                                 }
                             }
                         }
-                        if root.info.notify-preset < 2 && !ProfileBridge.notify-customize: Spot {
+                        if root.info.notify-preset < 2: Spot {
                             spot: "notify-customize";
-                            // i18n: contact profile, button (verb): shows a notification choice per event
-                            TextButton { text: @tr("notify.settings.customize" => "Customize"); clicked => { ProfileBridge.notify-customize = true; } }
+                            // i18n: contact profile, button (verb): toggles per-event notification choices
+                            TextButton {
+                                text: ProfileBridge.notify-customize ? @tr("Hide") : @tr("notify.settings.customize" => "Customize");
+                                clicked => { ProfileBridge.notify-customize = !ProfileBridge.notify-customize; }
+                            }
                         }
                     }
                     if root.info.notify-shown && root.info.notify-preset != 2 && (ProfileBridge.notify-customize || root.info.notify-preset == 3): VerticalLayout {

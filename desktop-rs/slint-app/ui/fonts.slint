@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Field } from "fields.slint";
+import { IconButton, TextButton } from "agent_controls.slint";
 import { Palette, Focus, FocusRing, Look } from "theme.slint";
 
 // One installed family, drawn in itself.
@@ -56,12 +57,24 @@ export component FontPicker inherits Rectangle {
         clip: true;
         TouchArea { }
         VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
-            Text { text: FontBridge.title; color: Palette.chrome-text; font-size: 14 * Look.unit; font-weight: 700; }
+            padding: 14px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: FontBridge.title; color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                IconButton {
+                    size: 28px;
+                    icon-size: 14px;
+                    icon: @image-url("icons/close.svg");
+                    // i18n: font picker, close button
+                    tip: @tr("Close");
+                    clicked => { FontBridge.act("cancel"); }
+                }
+            }
             search := Field {
-                height: 38px;
-                font-size: 14 * Look.unit;
+                height: 36px;
+                clearable: true;
+                font-size: 13.5 * Look.unit;
                 // i18n: font picker, placeholder of the search field at the top
                 placeholder-text: @tr("Type to find a font");
                 edited(text) => { FontBridge.edited(text); }
@@ -70,17 +83,18 @@ export component FontPicker inherits Rectangle {
                 spacing: 8px;
                 mono := TouchArea {
                     width: mono-row.preferred-width;
+                    mouse-cursor: pointer;
                     clicked => { FontBridge.act("monospace"); }
                     mono-row := HorizontalLayout {
                         spacing: 6px;
                         Rectangle {
-                            width: 14px;
-                            height: 14px;
+                            width: 15px;
+                            height: 15px;
                             y: (parent.height - self.height) / 2;
-                            border-radius: 2px;
-                            border-width: 1px;
+                            border-radius: 4px;
+                            border-width: 1.5px;
                             border-color: FontBridge.monospace-only ? Palette.accent : Palette.border;
-                            background: FontBridge.monospace-only ? Palette.accent : transparent;
+                            background: FontBridge.monospace-only ? Palette.accent : Palette.control;
                             accessible-role: checkbox;
                             accessible-checked: FontBridge.monospace-only;
                             // i18n: font picker, accessibility label of the checkbox that lists only fixed-width (monospace) fonts
@@ -92,7 +106,38 @@ export component FontPicker inherits Rectangle {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: FontBridge.size-text; color: Palette.muted; font-size: 12 * Look.unit; vertical-alignment: center; }
+                Rectangle {
+                    height: 28px;
+                    width: size-row.preferred-width;
+                    border-radius: 7px;
+                    background: Palette.control;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    size-row := HorizontalLayout {
+                        padding-left: 2px;
+                        padding-right: 2px;
+                        spacing: 2px;
+                        Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            y: 2px;
+                            border-radius: 5px;
+                            background: sz-down.has-hover ? Palette.hover : transparent;
+                            Text { text: "−"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; }
+                            sz-down := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("smaller"); } }
+                        }
+                        Text { text: FontBridge.size-text; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; horizontal-alignment: center; min-width: 44px; }
+                        Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            y: 2px;
+                            border-radius: 5px;
+                            background: sz-up.has-hover ? Palette.hover : transparent;
+                            Text { text: "+"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; }
+                            sz-up := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("larger"); } }
+                        }
+                    }
+                }
             }
             if FontBridge.note != "": Text { text: FontBridge.note; color: Palette.warning; font-size: 12 * Look.unit; wrap: word-wrap; }
             if FontBridge.fonts.length == 0: Text {
@@ -133,15 +178,28 @@ export component FontPicker inherits Rectangle {
                     }
                 }
             }
-            // Every action with its key; a click runs it.
+            // Mouse-friendly footer buttons in Standard mode; keyboard action list in Keyboard focus mode.
             Rectangle { height: 1px; background: Palette.rule; }
-            for entry in FontBridge.actions: action := TouchArea {
-                height: 22px;
-                clicked => { FontBridge.act(entry.action); }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: entry.keys; color: Palette.accent; font-size: 12 * Look.unit; width: 76 * Look.unit; vertical-alignment: center; }
-                    Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: 12 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            if !Look.keyboard-focus: HorizontalLayout {
+                spacing: 8px;
+                // i18n: font picker, reset button
+                TextButton { text: @tr("Reset"); clicked => { FontBridge.act("reset"); } }
+                Rectangle { horizontal-stretch: 1; }
+                // i18n: font picker, cancel button
+                TextButton { text: @tr("Cancel"); clicked => { FontBridge.act("cancel"); } }
+                // i18n: font picker, apply/done button
+                TextButton { text: @tr("Apply"); primary: true; clicked => { FontBridge.act("choose"); } }
+            }
+            if Look.keyboard-focus: VerticalLayout {
+                spacing: 2px;
+                for entry in FontBridge.actions: action := TouchArea {
+                    height: 22px;
+                    clicked => { FontBridge.act(entry.action); }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: entry.keys; color: Palette.accent; font-size: 12 * Look.unit; width: 76 * Look.unit; vertical-alignment: center; }
+                        Text { text: entry.label; color: action.has-hover ? Palette.text : Palette.chrome-text; font-size: 12 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
                 }
             }
         }
