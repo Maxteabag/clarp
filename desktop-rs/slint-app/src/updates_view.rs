@@ -214,8 +214,9 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     if changes.contains(&Change::Updates) {
         show(app, window);
         crate::artifacts_view::settle_hydration(app);
+        crate::artifact_panel::settle_inline_fetches(app, window);
         crate::artifact_panel::sync_chat_artifacts(app, window);
-        if *app.overlay.borrow() == "report" {
+        if *app.overlay.borrow() == "report" && !REPORT.with(|r| r.borrow().is_empty()) {
             show_report(app, window);
         }
         commands::show_hints(app, window);
@@ -286,6 +287,13 @@ fn links(markdown: &str) -> Vec<String> {
 /// The report the viewer shows (or showed last).
 pub fn current_report() -> String {
     REPORT.with(|r| r.borrow().clone())
+}
+
+/// Clears the active report id when the side panel switches to a non-report
+/// item (PDF, image, list, code block) or closes, so `Change::Updates` never
+/// clobbers the panel with an earlier report.
+pub fn clear_current_report() {
+    REPORT.with(|r| r.borrow_mut().clear());
 }
 
 /// 1-9 in the report: opens its link.

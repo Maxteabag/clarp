@@ -1,10 +1,13 @@
 //! Right-hand slide-in Artifacts side panel (`artifact_panel.slint`).
 //!
-//! Opens reports, documents, plans, research, code blocks, tables, images,
-//! long messages, and the active chat's artifacts list docked alongside the
-//! live chat workspace so the user can keep talking to the agent while reading.
+//! Opens reports, documents, plans, research, HTML forms/reports, inline PDFs,
+//! images, code blocks, tables, long messages, and the active chat's artifacts
+//! list docked alongside the live chat workspace so the user can keep talking
+//! to the agent while reading.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -12,13 +15,78 @@ use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
-use crate::{App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem, PlaybackBridge, TableRow};
+use crate::{
+    App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, MessageImage, PanelArtifactItem,
+    PdfPageItem, PlaybackBridge, TableRow,
+};
+
+const MAX_INLINE_PDF_PAGES: usize = 40;
+const PDF_PAGE_MAX_SIDE: u32 = 2048;
 
 #[derive(Clone, Default)]
 struct MessageContext {
     session: String,
     message_id: String,
     markdown: String,
+}
+
+#[derive(Clone)]
+struct CachedPdfPage {
+    number: i32,
+    image: slint::Image,
+    width: f32,
+    height: f32,
+}
+
+#[derive(Clone)]
+enum PdfCacheEntry {
+    Loading,
+    Rendering {
+        cached_path: Option<PathBuf>,
+    },
+    Ready {
+        pages: Vec<CachedPdfPage>,
+        total_pages: i32,
+        truncated: bool,
+        cached_path: Option<PathBuf>,
+    },
+    Failed {
+        error: String,
+        cached_path: Option<PathBuf>,
+    },
+}
+
+struct RenderedPdfPage {
+    number: i32,
+    pixels: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
+    width: f32,
+    height: f32,
+}
+
+struct RenderedPdf {
+    pages: Vec<RenderedPdfPage>,
+    total_pages: i32,
+    truncated: bool,
+    cached_path: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+struct PendingInlineFetch {
+    artifact_id: String,
+    purpose: &'static str,
+    file_name: String,
+    cache_key: String,
+}
+
+/// How an artifact item should open when selected inside `ArtifactSidePanel`
+/// (from the Artifacts list or via Next/Prev stepping). Every route stays
+/// inline inside the side panel and never auto-spawns an external window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PanelRoute {
+    Report,
+    Pdf,
+    ImageFile,
+    Summary,
 }
 
 thread_local! {
@@ -28,6 +96,9 @@ thread_local! {
     /// Whether the currently displayed panel item is an HTML / SVG artifact
     /// eligible for the lazy embedded WebView.
     static CURRENT_IS_HTML: Cell<bool> = const { Cell::new(false) };
+    /// Cached local path for the currently displayed PDF/file artifact, used
+    /// only when the user explicitly clicks "Open in external app".
+    static CURRENT_EXTERNAL_PATH: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// Context for the chat message currently inspected in the panel (so the
     /// header "Save as artifact" button can save it).
     static CURRENT_MESSAGE: RefCell<Option<MessageContext>> = const { RefCell::new(None) };
@@ -41,6 +112,12 @@ thread_local! {
     static LIST_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Session whose artifacts list is currently loaded in the panel.
     static LIST_SESSION: RefCell<String> = const { RefCell::new(String::new()) };
+    /// In-memory cache of rasterized PDFs keyed by `artifact_id + url`.
+    static PDF_CACHE: RefCell<HashMap<String, PdfCacheEntry>> = RefCell::default();
+    /// In-memory cache of decoded image file artifacts keyed by `artifact_id + url`.
+    static IMAGE_FILE_CACHE: RefCell<HashMap<String, slint::Image>> = RefCell::default();
+    /// In-flight inline fetches for PDFs and image files (`purpose` is `"panel-pdf"` or `"panel-image"`).
+    static PENDING_INLINE_FETCHES: RefCell<Vec<PendingInlineFetch>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn is_open(window: &AppWindow) -> bool {
@@ -50,6 +127,78 @@ pub fn is_open(window: &AppWindow) -> bool {
 pub fn is_fullscreen(window: &AppWindow) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.get_open() && bridge.get_fullscreen()
+}
+
+/// True when `artifact` is a PDF `file` artifact that should render inline in
+/// `ArtifactSidePanel` rather than spawning a separate external window.
+pub fn is_pdf_artifact(artifact: &Value) -> bool {
+    if artifact.get("type").and_then(Value::as_str) != Some("file") {
+        return false;
+    }
+    let mime = artifact
+        .get("mime_type")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if mime == "application/pdf" || mime.ends_with("/pdf") {
+        return true;
+    }
+    for key in ["file_name", "url", "title"] {
+        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
+            let trimmed = s.split('?').next().unwrap_or(s).trim();
+            if trimmed.len() >= 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case(".pdf") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// True when `artifact` is a raster image `file` artifact (PNG/JPEG/WebP/GIF/BMP).
+pub fn is_image_file_artifact(artifact: &Value) -> bool {
+    if artifact.get("type").and_then(Value::as_str) != Some("file") {
+        return false;
+    }
+    let mime = artifact
+        .get("mime_type")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if mime.starts_with("image/") && mime != "image/svg+xml" {
+        return true;
+    }
+    for key in ["file_name", "url"] {
+        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
+            let clean = s.split('?').next().unwrap_or(s).to_ascii_lowercase();
+            if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
+                .iter()
+                .any(|ext| clean.ends_with(ext))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Pure routing decision for opening an artifact inside `ArtifactSidePanel`.
+pub(crate) fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRoute {
+    let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
+    if is_pdf_artifact(artifact) {
+        return PanelRoute::Pdf;
+    }
+    if is_image_file_artifact(artifact) {
+        return PanelRoute::ImageFile;
+    }
+    if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
+        || kind == "html_form"
+        || artifact
+            .as_object()
+            .is_some_and(clarp_core::text::artifact_is_viewable_report)
+    {
+        return PanelRoute::Report;
+    }
+    PanelRoute::Summary
 }
 
 pub fn bind(window: &AppWindow) {
@@ -90,6 +239,11 @@ pub fn bind(window: &AppWindow) {
             window.invoke_report_open_browser();
         }
     });
+    bridge.on_open_external(|| {
+        if let Some(app) = crate::app() {
+            open_current_external(&app);
+        }
+    });
     bridge.on_open_link(|index| {
         crate::updates_view::open_report_link(index);
     });
@@ -125,10 +279,12 @@ pub fn bind(window: &AppWindow) {
             height: f64::from(height),
         };
         PREVIEW_BOUNDS.with(|b| b.set(bounds));
-        if panel_webview::is_alive() {
-            panel_webview::set_bounds(bounds);
-        } else if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            sync_webview(&app, &window);
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if panel_webview::is_alive() {
+                panel_webview::set_bounds(&window, bounds);
+            } else {
+                sync_webview(&app, &window);
+            }
         }
     });
     bridge.on_sync_webview(|| {
@@ -151,6 +307,14 @@ fn schedule_bounds_settle() {
         }
     });
     SETTLE_TIMER.with(|t| *t.borrow_mut() = Some(timer));
+}
+
+fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
+    bridge.set_pdf_pages(ModelRc::new(VecModel::from(Vec::<PdfPageItem>::new())));
+    bridge.set_pdf_page_count(0);
+    bridge.set_pdf_status(SharedString::new());
+    bridge.set_pdf_error(SharedString::new());
+    bridge.set_pdf_truncated(false);
 }
 
 /// Reconciles the lazy embedded `wry` WebView with the side panel's state,
@@ -219,7 +383,7 @@ pub fn show_save_toast(window: &AppWindow, text: &str) {
     TOAST_TIMER.with(|t| *t.borrow_mut() = Some(timer));
 }
 
-/// Saves an assistant message from a chat pane as a persistent `research`
+/// Saves an assistant message from a chat pane as a persistent `document`
 /// artifact via `POST /artifacts`.
 pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str, message_id: &str) {
     let session = app.session_of(pane_id);
@@ -248,7 +412,27 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
     }
 }
 
+fn open_current_external(app: &App) {
+    let cached = CURRENT_EXTERNAL_PATH.with(|p| p.borrow().clone());
+    if let Some(path) = cached.filter(|p| p.exists()) {
+        if let Err(err) = crate::artifacts_view::open_cached_file_externally(&path) {
+            eprintln!("clarp-slint: could not open cached artifact externally: {err}");
+        }
+        return;
+    }
+    let id = CURRENT_ID.with(|c| c.borrow().clone());
+    if !id.is_empty() {
+        crate::artifacts_view::open_artifact_externally(app, &id);
+    }
+}
+
 fn kind_badge(artifact: &Value) -> String {
+    if is_pdf_artifact(artifact) {
+        return "PDF".into();
+    }
+    if is_image_file_artifact(artifact) {
+        return "IMAGE".into();
+    }
     let raw = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
     match raw {
         "html_form" => {
@@ -303,6 +487,16 @@ fn artifact_stamp(artifact: &Value) -> String {
         .unwrap_or_default()
 }
 
+fn format_file_size(bytes: i64) -> String {
+    if bytes >= 1 << 20 {
+        format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
+    } else if bytes > 0 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        String::new()
+    }
+}
+
 /// Refreshes the side panel's chat-artifacts list and switcher counts for the
 /// active session.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
@@ -322,12 +516,20 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
         if id.is_empty() {
             continue;
         }
-        let title = a
-            .get("title")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&id)
-            .to_owned();
+        let title = if a.get("type").and_then(Value::as_str) == Some("file") {
+            a.get("file_name")
+                .or_else(|| a.get("title"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_owned()
+        } else {
+            a.get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_owned()
+        };
         let active = !current.is_empty() && id == current;
         if active {
             current_index = idx as i32;
@@ -375,8 +577,10 @@ pub fn open_list(app: &App, window: &AppWindow, session: &str) {
 }
 
 fn show_list(app: &App, window: &AppWindow, session: &str) {
+    crate::updates_view::clear_current_report();
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let name = if session.is_empty() {
         String::new()
@@ -394,33 +598,26 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     bridge.set_source_text(SharedString::new());
     bridge.set_copy_text(SharedString::new());
     bridge.set_browser(false);
+    bridge.set_can_open_external(false);
     bridge.set_links(0);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
     bridge.set_fullscreen(false);
+    clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
     sync_webview(app, window);
 }
 
 fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
-    let artifact = app
-        .engine
-        .borrow()
-        .update_artifacts()
-        .iter()
-        .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
-        .cloned();
+    let artifact = app.engine.borrow().artifact_by_id(id);
     let Some(artifact) = artifact else { return };
-    let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
-    let is_viewable = matches!(kind, "plan" | "code_change" | "data" | "release")
-        && crate::artifacts_view::detail(app, id).is_some()
-        || artifact.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
-        || (kind == "html_form" && crate::artifacts_view::html_report(app, id).is_some());
-    if is_viewable {
-        crate::updates_view::open_report(app, window, id);
-    } else {
-        crate::artifacts_view::open(app, window, id);
+    let has_detail = crate::artifacts_view::detail(app, id).is_some();
+    match panel_route_for_artifact(&artifact, has_detail) {
+        PanelRoute::Pdf => open_pdf(app, window, id),
+        PanelRoute::ImageFile => open_image_file(app, window, id),
+        PanelRoute::Report => crate::updates_view::open_report(app, window, id),
+        PanelRoute::Summary => show_inline_summary(app, window, &artifact),
     }
 }
 
@@ -441,6 +638,655 @@ fn step_item(app: &App, window: &AppWindow, delta: i32) {
     }
 }
 
+/// Displays a PDF file artifact inline inside `ArtifactSidePanel` without
+/// spawning any external window.
+pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
+    let Some(artifact) = app.engine.borrow().artifact_by_id(artifact_id) else {
+        return;
+    };
+    crate::updates_view::clear_current_report();
+    panel_webview::teardown();
+    CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
+    CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+
+    if *app.overlay.borrow() != "report" {
+        crate::commands::open_overlay(app, window, "report");
+    }
+
+    let file_name = artifact
+        .get("file_name")
+        .or_else(|| artifact.get("title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("document.pdf")
+        .to_owned();
+    let url = artifact
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let size = artifact
+        .get("size_bytes")
+        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+        .unwrap_or(0);
+    let summary = artifact_summary(&artifact);
+    let subtitle = ["PDF".to_owned(), format_file_size(size), summary]
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let host_path = (url.starts_with('/') && !url.starts_with("//")).then_some(url.as_str());
+
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_mode("pdf".into());
+    bridge.set_tab("preview".into());
+    bridge.set_kind("PDF".into());
+    bridge.set_title(file_name.clone().into());
+    bridge.set_subtitle(subtitle.into());
+    bridge.set_has_source(false);
+    bridge.set_source_text(SharedString::new());
+    bridge.set_copy_text(SharedString::new());
+    bridge.set_browser(false);
+    bridge.set_can_open_external(host_path.is_some());
+    bridge.set_links(0);
+    bridge.set_can_save_artifact(false);
+    bridge.set_saved_artifact(false);
+    bridge.set_webview_active(false);
+    bridge.set_webview_hint(SharedString::new());
+    clear_pdf_bridge(&bridge);
+
+    let cache_key = format!("{artifact_id}\0{url}");
+    let cached = PDF_CACHE.with(|c| c.borrow().get(&cache_key).cloned());
+    match cached {
+        Some(PdfCacheEntry::Ready {
+            pages,
+            total_pages,
+            truncated,
+            cached_path,
+        }) => {
+            CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path);
+            apply_pdf_pages(&bridge, &pages, total_pages, truncated);
+        }
+        Some(PdfCacheEntry::Failed { error, cached_path }) => {
+            CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path);
+            bridge.set_pdf_error(error.into());
+        }
+        Some(PdfCacheEntry::Rendering { cached_path }) => {
+            CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path);
+            bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
+        }
+        Some(PdfCacheEntry::Loading) => {
+            CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
+            bridge.set_pdf_status(clarp_core::tr!("Loading PDF…").into());
+        }
+        None => {
+            CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
+            if let Some(path) = host_path {
+                PDF_CACHE.with(|c| c.borrow_mut().insert(cache_key.clone(), PdfCacheEntry::Loading));
+                bridge.set_pdf_status(clarp_core::tr!("Loading PDF…").into());
+                let already_fetching = PENDING_INLINE_FETCHES.with(|f| {
+                    f.borrow()
+                        .iter()
+                        .any(|p| p.artifact_id == artifact_id && p.purpose == "panel-pdf")
+                });
+                if !already_fetching {
+                    PENDING_INLINE_FETCHES.with(|f| {
+                        f.borrow_mut().push(PendingInlineFetch {
+                            artifact_id: artifact_id.to_owned(),
+                            purpose: "panel-pdf",
+                            file_name,
+                            cache_key,
+                        });
+                    });
+                    app.engine.borrow_mut().fetch_artifact_bytes(artifact_id, "panel-pdf", path);
+                }
+            } else {
+                bridge.set_pdf_error(clarp_core::tr!("PDF file is not available from this Host.").into());
+            }
+        }
+    }
+
+    sync_chat_artifacts(app, window);
+    bridge.set_open(true);
+    sync_webview(app, window);
+    window.invoke_focus_report();
+}
+
+fn apply_pdf_pages(
+    bridge: &ArtifactPanelBridge<'_>,
+    pages: &[CachedPdfPage],
+    total_pages: i32,
+    truncated: bool,
+) {
+    let items: Vec<PdfPageItem> = pages
+        .iter()
+        .map(|p| PdfPageItem {
+            number: p.number,
+            image: p.image.clone(),
+            width: p.width,
+            height: p.height,
+        })
+        .collect();
+    bridge.set_pdf_pages(ModelRc::new(VecModel::from(items)));
+    bridge.set_pdf_page_count(total_pages);
+    bridge.set_pdf_truncated(truncated);
+    bridge.set_pdf_status(SharedString::new());
+    bridge.set_pdf_error(SharedString::new());
+}
+
+fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
+    let Some(artifact) = app.engine.borrow().artifact_by_id(artifact_id) else {
+        return;
+    };
+    crate::updates_view::clear_current_report();
+    panel_webview::teardown();
+    CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
+    CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
+    CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+
+    if *app.overlay.borrow() != "report" {
+        crate::commands::open_overlay(app, window, "report");
+    }
+
+    let file_name = artifact
+        .get("file_name")
+        .or_else(|| artifact.get("title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("image")
+        .to_owned();
+    let url = artifact
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let host_path = (url.starts_with('/') && !url.starts_with("//")).then_some(url.as_str());
+    let cache_key = format!("{artifact_id}\0{url}");
+
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_mode("image".into());
+    bridge.set_tab("preview".into());
+    bridge.set_kind("IMAGE".into());
+    bridge.set_title(file_name.clone().into());
+    bridge.set_subtitle(artifact_summary(&artifact).into());
+    bridge.set_has_source(false);
+    bridge.set_source_text(SharedString::new());
+    bridge.set_copy_text(SharedString::new());
+    bridge.set_browser(false);
+    bridge.set_can_open_external(host_path.is_some());
+    bridge.set_links(0);
+    bridge.set_can_save_artifact(false);
+    bridge.set_saved_artifact(false);
+    bridge.set_webview_active(false);
+    bridge.set_webview_hint(SharedString::new());
+    clear_pdf_bridge(&bridge);
+
+    if let Some(img) = IMAGE_FILE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
+        let entry = MessageImage {
+            url: url.into(),
+            alt: file_name.into(),
+            image: img,
+            loaded: true,
+            ..MessageImage::default()
+        };
+        bridge.set_images(ModelRc::new(VecModel::from(vec![entry])));
+        bridge.set_image_index(0);
+    } else {
+        bridge.set_images(ModelRc::new(VecModel::from(Vec::<MessageImage>::new())));
+        bridge.set_image_index(0);
+        if let Some(path) = host_path {
+            let already = PENDING_INLINE_FETCHES.with(|f| {
+                f.borrow()
+                    .iter()
+                    .any(|p| p.artifact_id == artifact_id && p.purpose == "panel-image")
+            });
+            if !already {
+                PENDING_INLINE_FETCHES.with(|f| {
+                    f.borrow_mut().push(PendingInlineFetch {
+                        artifact_id: artifact_id.to_owned(),
+                        purpose: "panel-image",
+                        file_name,
+                        cache_key,
+                    });
+                });
+                app.engine.borrow_mut().fetch_artifact_bytes(artifact_id, "panel-image", path);
+            }
+        }
+    }
+
+    sync_chat_artifacts(app, window);
+    bridge.set_open(true);
+    sync_webview(app, window);
+}
+
+fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Value) {
+    crate::updates_view::clear_current_report();
+    panel_webview::teardown();
+    let id = artifact
+        .get("artifact_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let title = artifact
+        .get("file_name")
+        .or_else(|| artifact.get("title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id);
+    let badge = kind_badge(artifact);
+    let summary = artifact_summary(artifact);
+    let size = artifact
+        .get("size_bytes")
+        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+        .unwrap_or(0);
+    let mime = artifact.get("mime_type").and_then(Value::as_str).unwrap_or_default();
+    let mut lines = Vec::new();
+    if !summary.is_empty() {
+        lines.push(summary.clone());
+    }
+    let meta: Vec<String> = [
+        (!mime.is_empty()).then(|| format!("**Type:** `{mime}`")),
+        (size > 0).then(|| format!("**Size:** {}", format_file_size(size))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !meta.is_empty() {
+        lines.push(meta.join(" · "));
+    }
+    let can_external = matches!(
+        artifact.get("type").and_then(Value::as_str).unwrap_or_default(),
+        "file" | "video" | "directory" | "workflow_run"
+    );
+    if can_external {
+        lines.push(clarp_core::tr!("Use the header button to open this artifact in an external application."));
+    }
+    let markdown = lines.join("\n\n");
+    let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&markdown)
+        .iter()
+        .map(|b| crate::view::message_block(b, false))
+        .collect();
+    if *app.overlay.borrow() != "report" {
+        crate::commands::open_overlay(app, window, "report");
+    }
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
+    show_report(
+        app,
+        window,
+        id,
+        title,
+        &summary,
+        &badge,
+        false,
+        false,
+        0,
+        ModelRc::new(VecModel::from(blocks)),
+        "",
+    );
+    window.global::<ArtifactPanelBridge>().set_can_open_external(can_external);
+}
+
+/// Polls completed inline panel downloads (PDFs and image files) when
+/// `Change::Updates` arrives, rendering them off the UI thread so nothing
+/// ever launches an external window automatically.
+pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
+    let pending: Vec<PendingInlineFetch> = PENDING_INLINE_FETCHES.with(|f| f.borrow().clone());
+    if pending.is_empty() {
+        return;
+    }
+    for req in pending {
+        let Some(result) = app
+            .engine
+            .borrow_mut()
+            .take_artifact_bytes(&req.artifact_id, req.purpose)
+        else {
+            continue;
+        };
+        PENDING_INLINE_FETCHES.with(|f| {
+            f.borrow_mut()
+                .retain(|p| !(p.artifact_id == req.artifact_id && p.purpose == req.purpose));
+        });
+        match (req.purpose, result) {
+            ("panel-pdf", Ok(bytes)) => {
+                let cached_path = write_cached_pdf(&req.artifact_id, &req.file_name, &bytes).ok();
+                PDF_CACHE.with(|c| {
+                    c.borrow_mut().insert(
+                        req.cache_key.clone(),
+                        PdfCacheEntry::Rendering {
+                            cached_path: cached_path.clone(),
+                        },
+                    );
+                });
+                if CURRENT_ID.with(|id| id.borrow().as_str() == req.artifact_id) {
+                    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path.clone());
+                    let bridge = window.global::<ArtifactPanelBridge>();
+                    if bridge.get_mode() == "pdf" {
+                        bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
+                    }
+                }
+                let id_for_task = req.artifact_id.clone();
+                let key_for_task = req.cache_key.clone();
+                let path_for_task = cached_path.clone();
+                crate::platform::runtime::handle().spawn_blocking(move || {
+                    let rendered = render_pdf_pages(&bytes, path_for_task.as_deref());
+                    let _ = slint::invoke_from_event_loop(move || {
+                        finish_pdf_render(id_for_task, key_for_task, rendered, path_for_task);
+                    });
+                });
+            }
+            ("panel-pdf", Err(err)) => {
+                let msg = clarp_core::tr!("Couldn't download PDF: {}", err);
+                PDF_CACHE.with(|c| {
+                    c.borrow_mut().insert(
+                        req.cache_key.clone(),
+                        PdfCacheEntry::Failed {
+                            error: msg.clone(),
+                            cached_path: None,
+                        },
+                    );
+                });
+                if CURRENT_ID.with(|id| id.borrow().as_str() == req.artifact_id) {
+                    let bridge = window.global::<ArtifactPanelBridge>();
+                    if bridge.get_mode() == "pdf" {
+                        bridge.set_pdf_status(SharedString::new());
+                        bridge.set_pdf_error(msg.into());
+                    }
+                }
+            }
+            ("panel-image", Ok(bytes)) => {
+                let id_for_task = req.artifact_id.clone();
+                let key_for_task = req.cache_key.clone();
+                let name_for_task = req.file_name.clone();
+                crate::platform::runtime::handle().spawn_blocking(move || {
+                    let decoded = decode_image_buffer(&bytes, PDF_PAGE_MAX_SIDE);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Ok(pixels) = decoded {
+                            let img = slint::Image::from_rgba8(pixels);
+                            IMAGE_FILE_CACHE.with(|c| {
+                                c.borrow_mut().insert(key_for_task, img.clone());
+                            });
+                            if CURRENT_ID.with(|id| id.borrow().as_str() == id_for_task)
+                                && let Some(window) = crate::window()
+                            {
+                                let bridge = window.global::<ArtifactPanelBridge>();
+                                if bridge.get_mode() == "image" {
+                                    let entry = MessageImage {
+                                        alt: name_for_task.into(),
+                                        image: img,
+                                        loaded: true,
+                                        ..MessageImage::default()
+                                    };
+                                    bridge.set_images(ModelRc::new(VecModel::from(vec![entry])));
+                                    bridge.set_image_index(0);
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            ("panel-image", Err(err)) => {
+                eprintln!("clarp-slint: couldn't download image {}: {err}", req.artifact_id);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn finish_pdf_render(
+    artifact_id: String,
+    cache_key: String,
+    rendered: Result<RenderedPdf, String>,
+    fallback_path: Option<PathBuf>,
+) {
+    match rendered {
+        Ok(pdf) => {
+            let pages: Vec<CachedPdfPage> = pdf
+                .pages
+                .into_iter()
+                .map(|p| CachedPdfPage {
+                    number: p.number,
+                    image: slint::Image::from_rgba8(p.pixels),
+                    width: p.width,
+                    height: p.height,
+                })
+                .collect();
+            let entry = PdfCacheEntry::Ready {
+                pages: pages.clone(),
+                total_pages: pdf.total_pages,
+                truncated: pdf.truncated,
+                cached_path: pdf.cached_path.clone().or(fallback_path),
+            };
+            let ext_path = match &entry {
+                PdfCacheEntry::Ready { cached_path, .. } => cached_path.clone(),
+                _ => None,
+            };
+            PDF_CACHE.with(|c| c.borrow_mut().insert(cache_key, entry));
+            if CURRENT_ID.with(|id| id.borrow().as_str() == artifact_id)
+                && let Some(window) = crate::window()
+            {
+                let bridge = window.global::<ArtifactPanelBridge>();
+                if bridge.get_open() && bridge.get_mode() == "pdf" {
+                    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = ext_path);
+                    apply_pdf_pages(&bridge, &pages, pdf.total_pages, pdf.truncated);
+                }
+            }
+        }
+        Err(err) => {
+            PDF_CACHE.with(|c| {
+                c.borrow_mut().insert(
+                    cache_key,
+                    PdfCacheEntry::Failed {
+                        error: err.clone(),
+                        cached_path: fallback_path.clone(),
+                    },
+                );
+            });
+            if CURRENT_ID.with(|id| id.borrow().as_str() == artifact_id)
+                && let Some(window) = crate::window()
+            {
+                let bridge = window.global::<ArtifactPanelBridge>();
+                if bridge.get_open() && bridge.get_mode() == "pdf" {
+                    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = fallback_path);
+                    bridge.set_pdf_status(SharedString::new());
+                    bridge.set_pdf_error(err.into());
+                }
+            }
+        }
+    }
+}
+
+fn sanitize_path_part(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+fn write_cached_pdf(artifact_id: &str, file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
+    let safe_id = sanitize_path_part(artifact_id);
+    let file = Path::new(file_name)
+        .file_name()
+        .map(|n| sanitize_path_part(&n.to_string_lossy()))
+        .filter(|n| !n.is_empty() && n != "." && n != "..")
+        .unwrap_or_else(|| "document.pdf".into());
+    let folder = root.join("artifacts").join(safe_id);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.join(file);
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+struct TempDirGuard(PathBuf);
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn natural_page_number(path: &Path) -> usize {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.rsplit(['-', '_']).next())
+        .and_then(|n| n.parse::<usize>().ok())
+        .unwrap_or(usize::MAX)
+}
+
+fn decode_image_buffer(
+    bytes: &[u8],
+    max_side: u32,
+) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    let decoded = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let decoded = if decoded.width().max(decoded.height()) > max_side {
+        decoded.thumbnail(max_side, max_side)
+    } else {
+        decoded
+    };
+    let rgba = decoded.into_rgba8();
+    Ok(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        rgba.as_raw(),
+        rgba.width(),
+        rgba.height(),
+    ))
+}
+
+fn query_pdf_page_count(pdf_path: &Path) -> Option<i32> {
+    let output = std::process::Command::new("pdfinfo").arg(pdf_path).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("Pages:") {
+            if let Ok(n) = rest.trim().parse::<i32>() {
+                return Some(n);
+            }
+        }
+    }
+    None
+}
+
+fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<RenderedPdf, String> {
+    if !bytes.starts_with(b"%PDF") {
+        return Err("File is not a valid PDF document.".into());
+    }
+    let work_dir = std::env::temp_dir().join(format!("clarp-pdf-render-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("Could not prepare PDF workspace: {e}"))?;
+    let _guard = TempDirGuard(work_dir.clone());
+
+    let owned_pdf;
+    let pdf_path = match cached_path {
+        Some(p) if p.exists() => p,
+        _ => {
+            owned_pdf = work_dir.join("input.pdf");
+            std::fs::write(&owned_pdf, bytes).map_err(|e| format!("Could not write PDF buffer: {e}"))?;
+            owned_pdf.as_path()
+        }
+    };
+
+    let prefix = work_dir.join("page");
+    let last = MAX_INLINE_PDF_PAGES.to_string();
+    let mut rendered_ok = false;
+    let mut last_err = String::new();
+
+    // 1. Poppler pdftoppm (fast, crisp, installed on Arch/Ubuntu/Homebrew)
+    match std::process::Command::new("pdftoppm")
+        .args(["-png", "-r", "150", "-f", "1", "-l", &last])
+        .arg(pdf_path)
+        .arg(&prefix)
+        .output()
+    {
+        Ok(out) if out.status.success() => rendered_ok = true,
+        Ok(out) => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        Err(e) => last_err = e.to_string(),
+    }
+
+    // 2. Fallback: pdftocairo
+    if !rendered_ok {
+        match std::process::Command::new("pdftocairo")
+            .args(["-png", "-r", "150", "-f", "1", "-l", &last])
+            .arg(pdf_path)
+            .arg(&prefix)
+            .output()
+        {
+            Ok(out) if out.status.success() => rendered_ok = true,
+            Ok(out) if last_err.is_empty() => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            _ => {}
+        }
+    }
+
+    // 3. Fallback: Ghostscript
+    if !rendered_ok {
+        let gs_out = format!("-sOutputFile={}/page-%04d.png", work_dir.display());
+        match std::process::Command::new("gs")
+            .args([
+                "-q",
+                "-dNOPAUSE",
+                "-dBATCH",
+                "-sDEVICE=png16m",
+                "-r150",
+                "-dFirstPage=1",
+                &format!("-dLastPage={last}"),
+                &gs_out,
+            ])
+            .arg(pdf_path)
+            .output()
+        {
+            Ok(out) if out.status.success() => {}
+            Ok(out) if last_err.is_empty() => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            _ => {}
+        }
+    }
+
+    let mut pngs: Vec<PathBuf> = std::fs::read_dir(&work_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("png"))
+        .collect();
+    pngs.sort_by_key(|p| natural_page_number(p));
+
+    if pngs.is_empty() {
+        let detail = if last_err.is_empty() {
+            "No PDF renderer (pdftoppm/pdftocairo/gs) produced pages".to_owned()
+        } else {
+            last_err
+        };
+        return Err(format!("Inline PDF preview unavailable: {detail}"));
+    }
+
+    let mut pages = Vec::with_capacity(pngs.len());
+    for (idx, png_path) in pngs.iter().enumerate() {
+        let png_bytes = std::fs::read(png_path).map_err(|e| e.to_string())?;
+        let pixels = decode_image_buffer(&png_bytes, PDF_PAGE_MAX_SIDE)?;
+        let width = pixels.width() as f32;
+        let height = pixels.height() as f32;
+        pages.push(RenderedPdfPage {
+            number: (idx + 1) as i32,
+            pixels,
+            width,
+            height,
+        });
+    }
+
+    let known_total = query_pdf_page_count(pdf_path).unwrap_or(pages.len() as i32);
+    let total_pages = known_total.max(pages.len() as i32);
+    let truncated = (pages.len() as i32) < total_pages;
+
+    Ok(RenderedPdf {
+        pages,
+        total_pages,
+        truncated,
+        cached_path: cached_path.map(Path::to_path_buf),
+    })
+}
+
 /// Displays a report / document / plan / research / HTML summary in the
 /// right-hand slide-in side panel.
 #[allow(clippy::too_many_arguments)]
@@ -459,6 +1305,7 @@ pub fn show_report(
 ) {
     CURRENT_ID.with(|c| *c.borrow_mut() = artifact_id.to_owned());
     CURRENT_IS_HTML.with(|h| h.set(html));
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     let is_message = kind.eq_ignore_ascii_case("message");
     if !is_message {
         CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
@@ -480,10 +1327,12 @@ pub fn show_report(
     bridge.set_source_text(raw_source.into());
     bridge.set_copy_text(raw_source.into());
     bridge.set_browser(browser);
+    bridge.set_can_open_external(false);
     bridge.set_links(links);
     bridge.set_can_save_artifact(is_message);
     bridge.set_saved_artifact(false);
     bridge.set_blocks(blocks);
+    clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
     sync_webview(app, window);
@@ -500,16 +1349,20 @@ pub fn show_block(
     head: TableRow,
     body: ModelRc<TableRow>,
 ) {
+    crate::updates_view::clear_current_report();
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let is_code = block.kind == "code";
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_wrap(true);
     bridge.set_browser(false);
+    bridge.set_can_open_external(false);
     bridge.set_links(0);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
+    clear_pdf_bridge(&bridge);
     if is_code {
         let lang = block.language.as_str();
         let badge = if lang.is_empty() { "CODE".to_owned() } else { lang.to_ascii_uppercase() };
@@ -554,7 +1407,8 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
     let session_artifacts = app.engine.borrow().artifacts_for_session(&session);
     if let Some(art) = session_artifacts.iter().find(|a| {
         a.get("message_id").and_then(Value::as_str) == Some(message_id)
-            && (a.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
+            && (is_pdf_artifact(a)
+                || a.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report)
                 || matches!(a.get("type").and_then(Value::as_str), Some("plan" | "code_change" | "data" | "release" | "html_form")))
     }) {
         if let Some(id) = art.get("artifact_id").and_then(Value::as_str) {
@@ -595,15 +1449,19 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
 
 /// Closes the side panel and clears `"report"` / `"block"` overlay if active.
 pub fn close(app: &App, window: &AppWindow) {
+    crate::updates_view::clear_current_report();
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_open(false);
     bridge.set_fullscreen(false);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
+    bridge.set_can_open_external(false);
     bridge.set_webview_active(false);
     bridge.set_webview_hint(SharedString::new());
+    clear_pdf_bridge(&bridge);
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     panel_webview::teardown();
     let overlay = app.overlay.borrow().clone();
@@ -615,16 +1473,80 @@ pub fn close(app: &App, window: &AppWindow) {
 /// Called from `commands::close_overlay` when `"report"` or `"block"` closes.
 pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
     if closed == "report" || closed == crate::block_view::OVERLAY {
+        crate::updates_view::clear_current_report();
         let bridge = window.global::<ArtifactPanelBridge>();
         bridge.set_open(false);
         bridge.set_fullscreen(false);
         bridge.set_can_save_artifact(false);
         bridge.set_saved_artifact(false);
+        bridge.set_can_open_external(false);
         bridge.set_webview_active(false);
         bridge.set_webview_hint(SharedString::new());
+        clear_pdf_bridge(&bridge);
         CURRENT_ID.with(|c| c.borrow_mut().clear());
         CURRENT_IS_HTML.with(|h| h.set(false));
+        CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
         CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
         panel_webview::teardown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn detects_pdf_and_image_file_artifacts() {
+        let pdf_mime = json!({"type": "file", "mime_type": "application/pdf", "file_name": "brief"});
+        let pdf_ext = json!({"type": "file", "file_name": "Report.PDF", "url": "/media/1"});
+        let csv = json!({"type": "file", "mime_type": "text/csv", "file_name": "data.csv"});
+        let html = json!({"type": "html_form", "title": "form.pdf"});
+        let png = json!({"type": "file", "mime_type": "image/png", "file_name": "shot.png"});
+        let svg = json!({"type": "file", "mime_type": "image/svg+xml", "file_name": "diagram.svg"});
+
+        assert!(is_pdf_artifact(&pdf_mime));
+        assert!(is_pdf_artifact(&pdf_ext));
+        assert!(!is_pdf_artifact(&csv));
+        assert!(!is_pdf_artifact(&html));
+        assert!(is_image_file_artifact(&png));
+        assert!(!is_image_file_artifact(&svg));
+        assert!(!is_image_file_artifact(&pdf_mime));
+        assert_eq!(kind_badge(&pdf_mime), "PDF");
+        assert_eq!(kind_badge(&png), "IMAGE");
+    }
+
+    #[test]
+    fn panel_routing_keeps_every_artifact_inline_without_external_spawn() {
+        let pdf = json!({"type": "file", "mime_type": "application/pdf", "file_name": "brief.pdf", "url": "/media/p"});
+        let img = json!({"type": "file", "mime_type": "image/jpeg", "file_name": "photo.jpg", "url": "/media/i"});
+        let html = json!({"type": "html_form", "read_only": true, "content": "<html><body>Hi</body></html>"});
+        let doc = json!({"type": "document", "content": "# Hello"});
+        let bin = json!({"type": "file", "mime_type": "application/zip", "file_name": "bundle.zip"});
+
+        assert_eq!(panel_route_for_artifact(&pdf, false), PanelRoute::Pdf);
+        assert_eq!(panel_route_for_artifact(&img, false), PanelRoute::ImageFile);
+        assert_eq!(panel_route_for_artifact(&html, false), PanelRoute::Report);
+        assert_eq!(panel_route_for_artifact(&doc, false), PanelRoute::Report);
+        assert_eq!(panel_route_for_artifact(&bin, false), PanelRoute::Summary);
+    }
+
+    #[test]
+    fn natural_page_numbers_sort_numerically() {
+        let mut paths = vec![
+            PathBuf::from("/tmp/page-10.png"),
+            PathBuf::from("/tmp/page-2.png"),
+            PathBuf::from("/tmp/page-1.png"),
+            PathBuf::from("/tmp/page-11.png"),
+        ];
+        paths.sort_by_key(|p| natural_page_number(p));
+        let names: Vec<&str> = paths.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, vec!["page-1.png", "page-2.png", "page-10.png", "page-11.png"]);
+    }
+
+    #[test]
+    fn invalid_pdf_bytes_return_clean_inline_error() {
+        let err = render_pdf_pages(b"not a pdf", None).err().expect("invalid bytes should fail cleanly");
+        assert!(err.contains("not a valid PDF"), "unexpected error: {err}");
     }
 }
