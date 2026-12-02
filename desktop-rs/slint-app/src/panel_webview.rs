@@ -24,8 +24,8 @@ use slint::ComponentHandle;
 
 use crate::AppWindow;
 
-/// Logical pixel rectangle of the side panel's preview body in window
-/// coordinates.
+/// Logical pixel rectangle of the side panel's preview body in Slint window
+/// coordinates (scaled by `window.window().scale_factor()`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PreviewBounds {
     pub x: f64,
@@ -46,6 +46,60 @@ impl PreviewBounds {
             || (self.width - other.width).abs() >= 1.0
             || (self.height - other.height).abs() >= 1.0
     }
+}
+
+/// Physical pixel rectangle inside the native host window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PhysicalBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PhysicalBounds {
+    pub fn is_usable(self) -> bool {
+        self.width >= 16 && self.height >= 16
+    }
+}
+
+/// Converts Slint logical preview bounds into exact physical pixels inside the
+/// native host window, accounting for both monitor DPI and `uiScale` via
+/// `scale_factor`, and clamping to the window's physical size so the child
+/// surface never bleeds outside the window.
+pub fn to_physical_bounds(
+    bounds: PreviewBounds,
+    scale_factor: f64,
+    window_width: u32,
+    window_height: u32,
+) -> PhysicalBounds {
+    if !bounds.is_usable() {
+        return PhysicalBounds::default();
+    }
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    };
+    let mut x = (bounds.x.max(0.0) * scale).round() as i32;
+    let mut y = (bounds.y.max(0.0) * scale).round() as i32;
+    let mut width = (bounds.width.max(1.0) * scale).round().max(1.0) as u32;
+    let mut height = (bounds.height.max(1.0) * scale).round().max(1.0) as u32;
+
+    if window_width > 0 {
+        let max_x = window_width.saturating_sub(1) as i32;
+        x = x.clamp(0, max_x);
+        let avail_w = window_width.saturating_sub(x as u32);
+        width = width.min(avail_w);
+    }
+    if window_height > 0 {
+        let max_y = window_height.saturating_sub(1) as i32;
+        y = y.clamp(0, max_y);
+        let avail_h = window_height.saturating_sub(y as u32);
+        height = height.min(avail_h);
+    }
+
+    PhysicalBounds { x, y, width, height }
 }
 
 /// Result of reconciling the embedded WebView with the current panel state.
@@ -69,13 +123,13 @@ mod imp {
     use super::*;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::winit_030::WinitWindowAccessor;
-    use wry::dpi::{LogicalPosition, LogicalSize};
+    use wry::dpi::{PhysicalPosition, PhysicalSize};
     use wry::{Rect, WebView, WebViewBuilder};
 
     struct LiveWebView {
         webview: WebView,
         url: String,
-        bounds: PreviewBounds,
+        phys: PhysicalBounds,
         visible: bool,
         #[cfg(target_os = "linux")]
         gtk_pump: Option<slint::Timer>,
@@ -87,10 +141,17 @@ mod imp {
         static GTK_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
 
-    fn to_rect(bounds: PreviewBounds) -> Rect {
+    fn window_physical_bounds(window: &AppWindow, bounds: PreviewBounds) -> PhysicalBounds {
+        let slint_win = window.window();
+        let scale = f64::from(slint_win.scale_factor());
+        let size = slint_win.size();
+        to_physical_bounds(bounds, scale, size.width, size.height)
+    }
+
+    fn to_rect(phys: PhysicalBounds) -> Rect {
         Rect {
-            position: LogicalPosition::new(bounds.x.max(0.0), bounds.y.max(0.0)).into(),
-            size: LogicalSize::new(bounds.width.max(1.0), bounds.height.max(1.0)).into(),
+            position: PhysicalPosition::new(phys.x, phys.y).into(),
+            size: PhysicalSize::new(phys.width.max(1), phys.height.max(1)).into(),
         }
     }
 
@@ -117,6 +178,17 @@ mod imp {
         use gtk::prelude::ObjectExt;
         if GTK_READY.with(|g| g.get()) {
             return Ok(());
+        }
+        // WebKitGTK's DMABUF renderer inside a foreign X11 child window on
+        // Wayland/XWayland compositors (such as Hyprland) can freeze its
+        // viewport at the initial width and leave the rest of the ARGB child
+        // window transparent. Disable DMABUF unless explicitly overridden.
+        if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+            // SAFETY: called lazily on the main thread before WebKitGTK spawns
+            // its web process.
+            unsafe {
+                std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
         }
         // Restrict GTK to X11 before initialization so a Wayland environment
         // (`GDK_BACKEND=wayland,x11,*` + `WAYLAND_DISPLAY`) can never cause
@@ -156,6 +228,89 @@ mod imp {
         }
     }
 
+    /// Forces the foreign X11 container window and GTK widget hierarchy to an
+    /// opaque background so an ARGB winit parent never shows desktop wallpaper
+    /// through unpainted regions of the child window, and forwards bare Escape
+    /// presses to close the side panel even when the webview holds focus.
+    #[cfg(target_os = "linux")]
+    fn configure_linux_surface(webview: &WebView) {
+        use gtk::prelude::{BinExt, Cast, CssProviderExt, StyleContextExt, WidgetExt};
+        use wry::WebViewExtUnix;
+
+        let wk = webview.webview();
+        let provider = gtk::CssProvider::new();
+        let _ = provider.load_from_data(b"window, box { background-color: #ffffff; background-image: none; }");
+        if let Some(toplevel) = wk.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok()) {
+            toplevel.set_app_paintable(false);
+            toplevel.style_context().add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            if let Some(child) = toplevel.child() {
+                child.style_context().add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+        }
+        wk.connect_key_press_event(|_, event| {
+            let mods = event.state().intersects(
+                gtk::gdk::ModifierType::CONTROL_MASK
+                    | gtk::gdk::ModifierType::MOD1_MASK
+                    | gtk::gdk::ModifierType::SUPER_MASK,
+            );
+            if !mods && event.keyval() == gtk::gdk::keys::constants::Escape {
+                let _ = slint::invoke_from_event_loop(|| {
+                    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+                        if crate::artifact_panel::is_open(&window) {
+                            crate::artifact_panel::close(&app, &window);
+                        }
+                    }
+                });
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+
+    /// Synchronizes the X11 child window, GTK toplevel, container box, and
+    /// WebKitWebView to `phys` in one step. `wry`'s stock X11 `set_bounds`
+    /// resizes the foreign `GdkWindow` without updating `GtkWindow`'s default
+    /// size or `WebKitWebView`'s size request, allowing GTK to snap the webview
+    /// back to its initial width inside a larger transparent X11 window.
+    #[cfg(target_os = "linux")]
+    fn apply_bounds(webview: &WebView, phys: PhysicalBounds) -> Result<(), String> {
+        use gtk::prelude::{BinExt, Cast, GtkWindowExt, WidgetExt};
+        use wry::WebViewExtUnix;
+
+        let wk = webview.webview();
+        let gtk_scale = i32::max(1, wk.scale_factor());
+        let gx = phys.x / gtk_scale;
+        let gy = phys.y / gtk_scale;
+        let gw = ((phys.width as i32) / gtk_scale).max(1);
+        let gh = ((phys.height as i32) / gtk_scale).max(1);
+
+        wk.set_size_request(gw, gh);
+        if let Some(toplevel) = wk.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok()) {
+            toplevel.set_default_size(gw, gh);
+            toplevel.resize(gw, gh);
+            if let Some(gdk_win) = toplevel.window() {
+                gdk_win.move_resize(gx, gy, gw, gh);
+            }
+            let alloc = gtk::Allocation::new(0, 0, gw, gh);
+            toplevel.size_allocate(&alloc);
+            if let Some(child) = toplevel.child() {
+                child.size_allocate(&alloc);
+            }
+            wk.size_allocate(&alloc);
+            toplevel.queue_resize();
+            toplevel.queue_draw();
+        } else {
+            webview.set_bounds(to_rect(phys)).map_err(|e| e.to_string())?;
+        }
+        flush_gtk();
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn apply_bounds(webview: &WebView, phys: PhysicalBounds) -> Result<(), String> {
+        webview.set_bounds(to_rect(phys)).map_err(|e| e.to_string())
+    }
+
     pub fn is_alive() -> bool {
         LIVE.with(|l| l.borrow().is_some())
     }
@@ -171,17 +326,18 @@ mod imp {
         });
     }
 
-    pub fn set_bounds(bounds: PreviewBounds) {
-        if !bounds.is_usable() {
+    pub fn set_bounds(window: &AppWindow, bounds: PreviewBounds) {
+        let phys = window_physical_bounds(window, bounds);
+        if !phys.is_usable() {
             return;
         }
         LIVE.with(|l| {
             if let Some(live) = l.borrow_mut().as_mut() {
-                if bounds.differs_from(live.bounds) {
-                    if let Err(error) = live.webview.set_bounds(to_rect(bounds)) {
+                if phys != live.phys {
+                    if let Err(error) = apply_bounds(&live.webview, phys) {
                         eprintln!("clarp-slint: webview set_bounds failed: {error}");
                     } else {
-                        live.bounds = bounds;
+                        live.phys = phys;
                     }
                 }
             }
@@ -200,9 +356,11 @@ mod imp {
             return MountOutcome::TornDown;
         }
 
+        let phys = window_physical_bounds(window, bounds);
+
         // Hide without spawning when on Source tab, covered by an overlay,
         // or before the panel has measurable geometry.
-        if !visible || !bounds.is_usable() {
+        if !visible || !phys.is_usable() {
             LIVE.with(|l| {
                 if let Some(live) = l.borrow_mut().as_mut() {
                     if live.visible {
@@ -232,19 +390,20 @@ mod imp {
                     live.url = url.to_owned();
                 }
             }
-            if bounds.differs_from(live.bounds) {
-                if let Err(error) = live.webview.set_bounds(to_rect(bounds)) {
-                    eprintln!("clarp-slint: webview set_bounds failed: {error}");
-                } else {
-                    live.bounds = bounds;
-                }
-            }
-            if !live.visible {
+            let became_visible = !live.visible;
+            if became_visible {
                 let _ = live.webview.set_visible(true);
                 live.visible = true;
                 #[cfg(target_os = "linux")]
                 if live.gtk_pump.is_none() {
                     live.gtk_pump = Some(start_gtk_pump());
+                }
+            }
+            if phys != live.phys || became_visible {
+                if let Err(error) = apply_bounds(&live.webview, phys) {
+                    eprintln!("clarp-slint: webview set_bounds failed: {error}");
+                } else {
+                    live.phys = phys;
                 }
             }
             true
@@ -268,7 +427,10 @@ mod imp {
             window.window().with_winit_window(|w| {
                 WebViewBuilder::new()
                     .with_url(url)
-                    .with_bounds(to_rect(bounds))
+                    .with_bounds(to_rect(phys))
+                    .with_transparent(false)
+                    .with_background_color((255, 255, 255, 255))
+                    .with_focused(false)
                     .with_visible(true)
                     .build_as_child(w)
             })
@@ -277,12 +439,15 @@ mod imp {
         match built {
             Ok(Some(Ok(webview))) => {
                 #[cfg(target_os = "linux")]
+                configure_linux_surface(&webview);
+                let _ = apply_bounds(&webview, phys);
+                #[cfg(target_os = "linux")]
                 let gtk_pump = Some(start_gtk_pump());
                 LIVE.with(|l| {
                     *l.borrow_mut() = Some(LiveWebView {
                         webview,
                         url: url.to_owned(),
-                        bounds,
+                        phys,
                         visible: true,
                         #[cfg(target_os = "linux")]
                         gtk_pump,
@@ -313,7 +478,7 @@ mod imp {
 
     pub fn teardown() {}
 
-    pub fn set_bounds(_bounds: PreviewBounds) {}
+    pub fn set_bounds(_window: &AppWindow, _bounds: PreviewBounds) {}
 
     pub fn sync(
         _window: &AppWindow,
@@ -361,6 +526,35 @@ mod tests {
         assert!(a.is_usable());
         assert!(!a.differs_from(b));
         assert!(a.differs_from(c));
+    }
+
+    #[test]
+    fn physical_bounds_scales_logical_coords_by_ui_and_dpi_scale() {
+        // 1440x900 window at default uiScale = 1.15 -> logical 1252.17 x 782.61
+        let docked = PreviewBounds { x: 776.0, y: 87.0, width: 476.0, height: 696.0 };
+        let phys = to_physical_bounds(docked, 1.15, 1440, 900);
+        assert_eq!(phys, PhysicalBounds { x: 892, y: 100, width: 547, height: 800 });
+
+        // Fullscreen at uiScale = 1.15 fills the exact physical width and clamps height cleanly.
+        let full = PreviewBounds { x: 0.0, y: 87.0, width: 1252.2, height: 695.7 };
+        let phys_full = to_physical_bounds(full, 1.15, 1440, 900);
+        assert_eq!(phys_full, PhysicalBounds { x: 0, y: 100, width: 1440, height: 800 });
+
+        // HiDPI 1.5x monitor * 1.15 uiScale = 1.725 on 1920x1200.
+        let hidpi = PreviewBounds { x: 0.0, y: 80.0, width: 1113.04, height: 615.65 };
+        let phys_hidpi = to_physical_bounds(hidpi, 1.725, 1920, 1200);
+        assert_eq!(phys_hidpi, PhysicalBounds { x: 0, y: 138, width: 1920, height: 1062 });
+    }
+
+    #[test]
+    fn physical_bounds_rejects_unusable_and_clamps_overflow() {
+        assert_eq!(to_physical_bounds(PreviewBounds::default(), 1.15, 1440, 900), PhysicalBounds::default());
+        let overflow = PreviewBounds { x: 1000.0, y: 700.0, width: 800.0, height: 500.0 };
+        let phys = to_physical_bounds(overflow, 1.15, 1440, 900);
+        assert_eq!(phys.x, 1150);
+        assert_eq!(phys.y, 805);
+        assert_eq!(phys.x as u32 + phys.width, 1440);
+        assert_eq!(phys.y as u32 + phys.height, 900);
     }
 
     #[test]
