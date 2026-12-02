@@ -320,7 +320,12 @@ fn show_report(app: &App, window: &AppWindow) {
     };
     let html = html_flag || is_svg;
     let markdown = if html_flag && !json::boolean(&report, "converted") { html_markdown(&body) } else { body };
-    let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&markdown).iter().map(|b| crate::view::message_block(b, false)).collect();
+    let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
+        clarp_engine::blocks::blocks(&markdown)
+            .iter()
+            .map(|b| crate::view::message_block(b, false))
+            .collect(),
+    );
     let found = links(&markdown);
     let link_count = found.len() as i32;
     let title = text(&report, "title");

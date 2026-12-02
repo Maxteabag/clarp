@@ -566,10 +566,12 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
         return;
     };
     let title = app.engine.borrow().chat_name(&session);
-    let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&raw)
-        .iter()
-        .map(|b| crate::view::message_block(b, false))
-        .collect();
+    let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
+        clarp_engine::blocks::blocks(&raw)
+            .iter()
+            .map(|b| crate::view::message_block(b, false))
+            .collect(),
+    );
     CURRENT_MESSAGE.with(|m| {
         *m.borrow_mut() = Some(MessageContext {
             session: session.clone(),
