@@ -32,6 +32,16 @@ pub fn copy(text: &str) -> Result<(), String> {
     clipboard.set_text(text).map_err(|e| e.to_string())
 }
 
+/// The clipboard's plain text, if it holds any.
+pub fn text() -> Option<String> {
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    if let Some(path) = std::env::var_os("CLARP_TEST_CLIPBOARD") {
+        return std::fs::read_to_string(&path).ok();
+    }
+    let mut guard = clipboard().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.as_mut()?.get_text().ok()
+}
+
 /// The clipboard's image as PNG, if it holds one.
 pub fn image_png() -> Option<Vec<u8>> {
     #[cfg(any(debug_assertions, feature = "e2e"))]
