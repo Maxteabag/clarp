@@ -1,5 +1,5 @@
-import { Button } from "std-widgets.slint";
 import { Palette, Look, ChatLook, Motion } from "theme.slint";
+import { IconButton, TextButton } from "agent_controls.slint";
 
 export struct ProcessJob {
     id: string,
@@ -229,14 +229,18 @@ export component ProcessPopover inherits Rectangle {
     keys := FocusScope { }
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
-        width: root.mode == "output" ? Math.min(620px, root.width - 32px) : 360px;
+        width: root.mode == "output" ? Math.min(640px, root.width - 32px) : 420px;
         height: body.preferred-height;
         x: root.centered ? (root.width - self.width) / 2 : Math.max(8px, Math.min(root.anchor-x - self.width, root.width - self.width - 8px));
         y: root.centered ? Math.max(8px, (root.height - self.height) / 3) : Math.max(8px, Math.min(root.anchor-y + 4px, root.height - self.height - 8px));
         background: Palette.raised;
         border-width: 1px;
         border-color: Palette.border;
-        border-radius: 3px;
+        border-radius: Look.keyboard-focus ? 3px : 12px;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : 24px;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 8px;
+        drop-shadow-color: #00000038;
+        clip: true;
         accessible-role: list;
         accessible-id: "processes-panel";
         accessible-label: root.mode == "output" ? root.output-title
@@ -246,18 +250,29 @@ export component ProcessPopover inherits Rectangle {
         TouchArea { }
         body := VerticalLayout {
             HorizontalLayout {
-                padding: 10px;
-                padding-bottom: 6px;
+                padding-left: 14px;
+                padding-right: 10px;
+                padding-top: 10px;
+                padding-bottom: 10px;
                 spacing: 8px;
                 Text {
                     text: root.mode == "output" ? root.output-title : root.name;
                     color: Palette.text;
-                    font-size: 12 * Look.unit;
+                    font-size: 13.5 * Look.unit;
                     font-weight: 600;
                     overflow: elide;
+                    vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
-                Text { text: root.mode == "output" ? root.output-owner : root.count; color: Palette.muted; font-size: 11 * Look.unit; }
+                Text { text: root.mode == "output" ? root.output-owner : root.count; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+                IconButton {
+                    size: 26px;
+                    icon-size: 14px;
+                    icon: @image-url("icons/close.svg");
+                    // i18n: process list popover, close button
+                    tip: @tr("Close");
+                    clicked => { root.dismissed(); }
+                }
             }
             Rectangle { height: 1px; background: Palette.rule; }
             if root.mode == "list": VerticalLayout {
@@ -338,8 +353,8 @@ export component ProcessPopover inherits Rectangle {
                     }
                 }
                 if root.note != "": HorizontalLayout {
-                    padding: 10px;
-                    Text { text: root.note; color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
+                    padding: 16px;
+                    Text { text: root.note; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
                 }
             }
             if root.mode == "output": VerticalLayout {
@@ -386,21 +401,21 @@ export component ProcessPopover inherits Rectangle {
                 accessible-id: "process-confirm";
                 accessible-label: root.confirm;
                 HorizontalLayout {
-                    padding: 10px;
+                    padding: 12px;
                     spacing: 8px;
-                    Text { text: root.confirm; color: Palette.text; font-size: 12 * Look.unit; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                    Text { text: root.confirm; color: Palette.text; font-size: 12.5 * Look.unit; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
                     // i18n: process list popover, button in the stop confirmation (an action): cancels the stop and lets the job or sub-agent go on
-                    Button { text: @tr("Keep running"); clicked => { root.answered(false); } }
+                    TextButton { text: @tr("Keep running"); clicked => { root.answered(false); } }
                     // i18n: process list popover, button in the stop confirmation (verb): stops the job or sub-agent
-                    Button { text: @tr("Stop"); primary: true; clicked => { root.answered(true); } }
+                    TextButton { text: @tr("Stop"); danger: true; clicked => { root.answered(true); } }
                 }
             }
-            Rectangle { height: 1px; background: Palette.rule; }
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                padding-top: 5px;
-                padding-bottom: 6px;
+            if Look.keyboard-focus: Rectangle { height: 1px; background: Palette.rule; }
+            if Look.keyboard-focus: HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 6px;
+                padding-bottom: 7px;
                 Text {
                     text: root.hint;
                     color: Palette.faint;

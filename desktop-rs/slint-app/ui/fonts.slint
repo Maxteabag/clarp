@@ -46,12 +46,14 @@ export component FontPicker inherits Rectangle {
         height: root.height - 48px;
         x: root.width - self.width - 24px;
         y: 24px;
-        border-radius: 3px;
+        border-radius: Look.keyboard-focus ? 3px : 14px;
         background: Palette.raised;
         border-width: 1px;
         border-color: Palette.border;
-        drop-shadow-blur: 16px;
-        drop-shadow-color: #00000060;
+        drop-shadow-blur: Look.keyboard-focus ? 16px : 32px;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 10px;
+        drop-shadow-color: #00000040;
+        clip: true;
         TouchArea { }
         VerticalLayout {
             padding: 12px;
@@ -103,8 +105,8 @@ export component FontPicker inherits Rectangle {
             list := ListView {
                 vertical-stretch: 1;
                 for font[index] in FontBridge.fonts: Rectangle {
-                    height: 34px;
-                    border-radius: 3px;
+                    height: 36px;
+                    border-radius: Look.keyboard-focus ? 3px : 8px;
                     background: index == FontBridge.current ? Focus.cursor : touch.has-hover ? Palette.hover : transparent;
                     accessible-role: list-item;
                     accessible-label: font.name;

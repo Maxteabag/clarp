@@ -268,10 +268,11 @@ export global VimBridge {
 
 // The focus style: a ring over the region the keyboard is in. Place it last
 // in the region so it draws on top (it fills its parent unless placed); it
-// takes no input.
+// takes no input. Shown only in Keyboard focus mode; Standard mode uses
+// quiet elevation and subtle borders.
 export component FocusRing inherits Rectangle {
     in property <bool> shown;
-    border-width: root.shown ? Math.max(1px, Look.focus-border-width - 0.5px) : 0px;
+    border-width: root.shown && Look.keyboard-focus ? Math.max(1px, Look.focus-border-width - 0.5px) : 0px;
     border-color: Palette.focus;
     border-radius: Look.radius;
 }

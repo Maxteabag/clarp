@@ -1,46 +1,74 @@
-// The std text inputs without Fluent's accent underline: the FocusRing is
-// the one focus style. Each wraps the std widget in a rounded clip and makes
-// it 2px taller, so the underline (its bottom 2px) falls outside.
-import { LineEdit, TextEdit, Palette as WidgetPalette } from "std-widgets.slint";
-import { Palette } from "theme.slint";
+// Theme-native text inputs: match the active reading theme instead of
+// Fluent's high-contrast white LineEdit chrome, with crisp focus borders.
+import { TextEdit, Palette as WidgetPalette } from "std-widgets.slint";
+import { Palette, Look } from "theme.slint";
 
 export component Field inherits Rectangle {
     in-out property <string> text <=> inner.text;
-    in property <string> placeholder-text <=> inner.placeholder-text;
+    in property <string> placeholder-text;
     in property <InputType> input-type <=> inner.input-type;
     in property <bool> enabled <=> inner.enabled;
     in property <bool> read-only <=> inner.read-only;
-    in property <length> font-size <=> inner.font-size;
+    in property <length> font-size: 13 * Look.unit;
     out property <bool> has-focus: inner.has-focus;
-    callback accepted <=> inner.accepted;
-    callback edited <=> inner.edited;
+    callback accepted();
+    callback edited(string);
     public function select-all() { inner.select-all(); }
     // The cursor after the last character (an offset past the end is the end).
     public function cursor-to-end() { inner.set-selection-offsets(1000000, 1000000); }
     forward-focus: inner;
     accessible-role: none;
-    border-radius: 4px;
+    border-radius: Look.keyboard-focus ? 4px : 8px;
+    background: root.enabled ? Palette.control : Palette.sunken;
+    border-width: 1px;
+    border-color: inner.has-focus ? Palette.accent : Palette.border;
     clip: true;
-    min-height: inner.min-height - 2px;
-    preferred-height: inner.preferred-height - 2px;
-    min-width: inner.min-width;
-    preferred-width: inner.preferred-width;
+    min-height: 34px;
+    preferred-height: 36px;
+    min-width: 80px;
+    preferred-width: 200px;
     horizontal-stretch: 1;
     vertical-stretch: 0;
-    inner := LineEdit {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height + 2px;
-        accessible-label: root.accessible-label;
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { inner.focus(); }
     }
-    // The bottom edge the clip took with the underline.
     Rectangle {
-        x: 4px;
-        y: parent.height - 1px;
-        width: parent.width - 8px;
-        height: 1px;
-        background: WidgetPalette.border;
+        x: 11px;
+        y: 0px;
+        width: Math.max(0px, parent.width - 22px);
+        height: parent.height;
+        clip: true;
+        if root.text == "" && inner.preedit-text == "": Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            vertical-alignment: center;
+            text: root.placeholder-text;
+            font-size: root.font-size;
+            color: Palette.faint;
+            overflow: elide;
+            accessible-role: none;
+        }
+        inner := TextInput {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            single-line: true;
+            vertical-alignment: center;
+            font-size: root.font-size;
+            color: root.enabled ? Palette.text : Palette.faint;
+            selection-background-color: Palette.accent.with-alpha(0.35);
+            selection-foreground-color: Palette.text;
+            accessible-role: text-input;
+            accessible-label: root.accessible-label;
+            accessible-placeholder-text: root.placeholder-text;
+            accepted => { root.accepted(); }
+            edited => { root.edited(self.text); }
+        }
     }
 }
 
@@ -55,7 +83,9 @@ export component Editor inherits Rectangle {
     callback edited <=> inner.edited;
     forward-focus: inner;
     accessible-role: none;
-    border-radius: 4px;
+    border-radius: Look.keyboard-focus ? 4px : 8px;
+    border-width: 1px;
+    border-color: inner.has-focus ? Palette.accent : Palette.border;
     clip: true;
     min-height: inner.min-height - 2px;
     preferred-height: inner.preferred-height - 2px;
@@ -67,14 +97,6 @@ export component Editor inherits Rectangle {
         width: parent.width;
         height: parent.height + 2px;
         accessible-label: root.accessible-label;
-    }
-    // The bottom edge the clip took with the underline.
-    Rectangle {
-        x: 4px;
-        y: parent.height - 1px;
-        width: parent.width - 8px;
-        height: 1px;
-        background: WidgetPalette.border;
     }
 }
 

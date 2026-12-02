@@ -1,5 +1,6 @@
-import { Button, CheckBox, ComboBox, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
+import { TextButton, SelectBox } from "agent_controls.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 
@@ -48,7 +49,7 @@ export component IconButton inherits Rectangle {
     callback clicked();
     width: 30px;
     height: 30px;
-    border-radius: 3px;
+    border-radius: Look.keyboard-focus ? 3px : 7px;
     background: touch.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -61,6 +62,7 @@ export component IconButton inherits Rectangle {
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
@@ -69,12 +71,12 @@ export component IconButton inherits Rectangle {
 export component Caption inherits Text {
     color: Palette.muted;
     font-size: 11 * Look.unit;
+    font-weight: 600;
     letter-spacing: 0.8px;
     vertical-alignment: center;
 }
 
-// The key that drives a section, beside its caption (the hub is keyboard
-// first: every control has one).
+// The key that drives a section, beside its caption (Keyboard focus mode only).
 component KeyTag inherits Text {
     color: Palette.accent;
     font-size: 10 * Look.unit;
@@ -82,27 +84,75 @@ component KeyTag inherits Text {
     vertical-alignment: center;
 }
 
+// A compact theme-native checkbox pill.
+component CheckPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled();
+    height: 30px;
+    width: row.preferred-width;
+    border-radius: Look.keyboard-focus ? 3px : 8px;
+    background: touch.has-hover ? Palette.hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(); }
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 7px;
+        alignment: center;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: root.checked ? Palette.accent : Palette.border;
+            background: root.checked ? Palette.accent : Palette.control;
+            if root.checked: Image {
+                source: @image-url("icons/check.svg");
+                width: 11px;
+                height: 11px;
+                colorize: Palette.accent-text;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Palette.chrome-text;
+            font-size: 12 * Look.unit;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
 // A text action that toggles or opens something inline.
 export component LinkButton inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
     callback clicked();
-    height: 26px;
+    height: 30px;
     min-width: label.preferred-width + 20px;
-    border-radius: 3px;
+    border-radius: Look.keyboard-focus ? 3px : 8px;
     border-width: 1px;
-    border-color: Palette.border;
+    border-color: touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
     background: touch.has-hover && root.enabled ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     label := Text {
         text: root.text;
-        color: root.enabled ? Palette.text : Palette.faint;
+        color: root.enabled ? Palette.chrome-text : Palette.faint;
         font-size: 12 * Look.unit;
+        font-weight: 500;
     }
     touch := TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
@@ -168,38 +218,41 @@ component ProviderMark inherits Rectangle {
     in property <ProviderChip> chip;
     in property <bool> selected;
     callback clicked();
-    height: 40px;
-    width: mark-row.preferred-width + 22px;
-    border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Palette.accent : Palette.border;
-    background: root.selected ? Palette.raised : touch.has-hover ? Palette.hover : transparent;
+    height: 38px;
+    border-radius: Look.keyboard-focus ? 3px : 9px;
+    border-width: root.selected ? 1.5px : 1px;
+    border-color: root.selected ? Palette.accent : Palette.rule;
+    background: root.selected ? Palette.accent.with-alpha(0.1) : touch.has-hover ? Palette.hover : Palette.window;
     accessible-role: button;
     accessible-label: root.chip.label;
     accessible-checked: root.selected;
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     mark-row := HorizontalLayout {
-        padding-left: 11px;
-        padding-right: 11px;
+        padding-left: 10px;
+        padding-right: 10px;
         spacing: 8px;
-        alignment: center;
+        alignment: start;
         Rectangle {
             width: 24px;
             height: 24px;
-            y: 8px;
+            y: (parent.height - self.height) / 2;
             border-radius: 12px;
             background: root.selected ? Palette.accent : Palette.control;
             Text {
                 text: root.chip.initial;
                 color: root.selected ? Palette.accent-text : Palette.text;
-                font-size: 12 * Look.unit;
+                font-size: 11.5 * Look.unit;
                 font-weight: 700;
             }
         }
         Text {
             text: root.chip.label;
-            color: root.selected ? Palette.text : Palette.muted;
-            font-size: 13 * Look.unit;
+            color: root.selected ? Palette.text : Palette.chrome-text;
+            font-size: 12.5 * Look.unit;
+            font-weight: root.selected ? 600 : 400;
             vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
         }
     }
 }
@@ -209,55 +262,58 @@ component Card inherits Rectangle {
     in property <bool> selected;
     callback clicked();
     callback double-clicked();
-    height: 56px;
+    height: 58px;
+    border-radius: Look.keyboard-focus ? 3px : 10px;
     border-width: 1px;
     border-color: root.selected ? Palette.accent : Palette.rule;
-    background: root.selected ? Palette.raised : touch.has-hover ? Palette.hover : transparent;
+    background: root.selected ? Palette.accent.with-alpha(0.09) : touch.has-hover ? Palette.hover : Palette.window;
     accessible-role: list-item;
     accessible-label: root.card.name;
     accessible-item-selected: root.selected;
     touch := TouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
         double-clicked => { root.double-clicked(); }
     }
     HorizontalLayout {
-        padding-left: 10px;
+        padding-left: 12px;
         padding-right: 12px;
         spacing: 12px;
         Rectangle {
             width: 36px;
             height: 36px;
-            y: 10px;
+            y: (parent.height - self.height) / 2;
             border-radius: 18px;
             background: Palette.control;
             border-width: 1px;
             border-color: Palette.border;
-            Text { text: root.card.initial; color: Palette.text; font-size: 15 * Look.unit; font-weight: 600; }
+            Text { text: root.card.initial; color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; }
         }
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            spacing: 1px;
-            Text { text: root.card.name; color: Palette.text; font-size: 14 * Look.unit; font-weight: 500; overflow: elide; }
+            spacing: 2px;
+            Text { text: root.card.name; color: Palette.text; font-size: 13.5 * Look.unit; font-weight: 500; overflow: elide; }
             if root.card.subtitle != "": Text { text: root.card.subtitle; color: Palette.muted; font-size: 11 * Look.unit; overflow: elide; }
         }
         if root.card.in-chat: Rectangle {
             width: in-chat.preferred-width + 14px;
-            height: 20px;
-            y: 18px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 11px;
             background: Palette.control;
             border-width: 1px;
             border-color: Palette.border;
             // i18n: New Session dialog, small tag on a contact card: this contact already has an open chat
-            in-chat := Text { text: @tr("In chat"); color: Palette.muted; font-size: 11 * Look.unit; }
+            in-chat := Text { text: @tr("In chat"); color: Palette.muted; font-size: 10.5 * Look.unit; font-weight: 500; }
         }
         if root.selected: Rectangle {
             width: 22px;
             height: 22px;
-            y: 17px;
+            y: (parent.height - self.height) / 2;
             border-radius: 11px;
             background: Palette.accent;
-            Text { text: "✓"; color: Palette.accent-text; font-size: 13 * Look.unit; font-weight: 700; }
+            Text { text: "✓"; color: Palette.accent-text; font-size: 12.5 * Look.unit; font-weight: 700; }
         }
     }
 }
@@ -363,22 +419,24 @@ export component NewSessionHub inherits Modal {
             reject
         }
         VerticalLayout {
-            padding: 18px;
-            spacing: 12px;
+            padding: 20px;
+            spacing: 14px;
             HorizontalLayout {
+                vertical-stretch: 0;
                 spacing: 10px;
                 // i18n: New Session dialog, title (noun: a new agent session to start)
                 Text { text: @tr("New Session"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
-                Text { text: @tr("enter start · esc cancel"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; }
+                if Look.keyboard-focus: Text { text: @tr("enter start · esc cancel"); color: Palette.faint; font-size: 11 * Look.unit; vertical-alignment: center; }
                 IconButton {
+                    y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/rail-close.svg");
                     // i18n: New Session dialog, accessibility label and tooltip of the close button (verb: cancel); Esc is the key name and stays untranslated
                     label: @tr("Cancel · Esc");
                     clicked => { LaunchHub.cancel(); }
                 }
-                Button {
+                TextButton {
                     text: LaunchHub.confirm-label;
                     primary: true;
                     enabled: LaunchHub.can-confirm;
@@ -397,21 +455,32 @@ export component NewSessionHub inherits Modal {
                     horizontal-stretch: 1;
                 }
                 // i18n: New Session dialog, button that opens the Host connection settings (noun); Host is the product noun and stays untranslated
-                Button { text: @tr("Host connection…"); clicked => { LaunchHub.open-connection(); } }
+                TextButton { text: @tr("Host connection…"); clicked => { LaunchHub.open-connection(); } }
             }
             if LaunchHub.connected: VerticalLayout {
-                spacing: 6px;
+                vertical-stretch: 0;
+                spacing: 8px;
                 HorizontalLayout {
+                    vertical-stretch: 0;
                     spacing: 10px;
                     alignment: start;
                     // i18n: New Session dialog, section caption above the backend choices (noun: the agent CLI that runs the agent), written in capitals where the script has them
                     Caption { text: @tr("BACKEND"); }
-                    KeyTag { text: "ctrl+← →"; }
+                    if Look.keyboard-focus: KeyTag { text: "ctrl+← →"; }
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
+                Rectangle {
+                    vertical-stretch: 0;
+                    property <int> cols: 4;
+                    property <length> gap: 8px;
+                    property <length> cell-h: 38px;
+                    property <length> cell-w: (self.width - (self.cols - 1) * self.gap) / self.cols;
+                    property <int> row-count: Math.max(1, Math.ceil(LaunchHub.providers.length / self.cols));
+                    height: self.row-count * self.cell-h + (self.row-count - 1) * self.gap;
                     for chip[index] in LaunchHub.providers: ProviderMark {
+                        x: Math.mod(index, parent.cols) * (parent.cell-w + parent.gap);
+                        y: Math.floor(index / parent.cols) * (parent.cell-h + parent.gap);
+                        width: parent.cell-w;
+                        height: parent.cell-h;
                         chip: chip;
                         selected: index == LaunchHub.provider-index;
                         clicked => { LaunchHub.choose-provider(index); }
@@ -419,14 +488,15 @@ export component NewSessionHub inherits Modal {
                 }
             }
             if LaunchHub.connected: VerticalLayout {
+                vertical-stretch: 0;
                 spacing: 6px;
                 HorizontalLayout {
                     spacing: 10px;
                     // i18n: New Session dialog, section caption above the AI model summary (noun), written in capitals where the script has them
                     Caption { text: @tr("MODEL"); }
-                    KeyTag { text: "ctrl+m"; }
+                    if Look.keyboard-focus: KeyTag { text: "ctrl+m"; }
                     Text {
-                        font-size: ChromeText.body;
+                        font-size: 13 * Look.unit;
                         text: LaunchHub.model-summary;
                         color: Palette.text;
                         overflow: elide;
@@ -434,7 +504,7 @@ export component NewSessionHub inherits Modal {
                         horizontal-stretch: 1;
                     }
                     // i18n: New Session dialog, key hint: ctrl+e changes the reasoning effort; "effort" is the noun (how hard the model thinks), ctrl+e is the key and stays untranslated; lower case is intended
-                    KeyTag { text: @tr("effort ctrl+e"); }
+                    if Look.keyboard-focus: KeyTag { text: @tr("effort ctrl+e"); }
                     LinkButton {
                         text: LaunchHub.editing-model
                             // i18n: New Session dialog, button beside the model summary while its editor is open (verb-like: finish editing the model and effort)
@@ -446,7 +516,7 @@ export component NewSessionHub inherits Modal {
                 }
                 if LaunchHub.editing-model: HorizontalLayout {
                     spacing: 10px;
-                    ComboBox {
+                    SelectBox {
                         horizontal-stretch: 1;
                         model: LaunchHub.model-labels;
                         current-index <=> LaunchHub.model-index;
@@ -454,8 +524,9 @@ export component NewSessionHub inherits Modal {
                         accessible-label: @tr("Model");
                         selected => { LaunchHub.model-chosen(self.current-index); }
                     }
-                    ComboBox {
+                    SelectBox {
                         width: 200px;
+                        horizontal-stretch: 0;
                         model: LaunchHub.effort-labels;
                         current-index <=> LaunchHub.effort-index;
                         // i18n: New Session dialog, accessibility label of the drop-down that picks the reasoning effort (noun: how hard the model thinks)
@@ -465,12 +536,14 @@ export component NewSessionHub inherits Modal {
                 }
             }
             if LaunchHub.connected && !LaunchHub.choosing-directory: HorizontalLayout {
+                vertical-stretch: 0;
                 spacing: 10px;
                 // i18n: New Session dialog, section caption above the folder the agent starts in (noun), written in capitals where the script has them
                 Caption { text: @tr("DIRECTORY"); }
-                KeyTag { text: "ctrl+d"; }
+                if Look.keyboard-focus: KeyTag { text: "ctrl+d"; }
                 Text {
-                    font-size: ChromeText.body;
+                    font-size: 12.5 * Look.unit;
+                    font-family: Palette.code-family;
                     text: LaunchHub.directory;
                     color: Palette.muted;
                     overflow: elide;
@@ -482,24 +555,23 @@ export component NewSessionHub inherits Modal {
             }
             if LaunchHub.connected && LaunchHub.choosing-directory: DirectoryPicker { vertical-stretch: 1; }
             if LaunchHub.connected && !LaunchHub.choosing-directory: VerticalLayout {
-                spacing: 6px;
+                spacing: 8px;
                 vertical-stretch: 1;
                 HorizontalLayout {
                     spacing: 10px;
                     // i18n: New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
                     Caption { text: @tr("CONTACT"); }
-                    KeyTag { text: "↑↓"; }
+                    if Look.keyboard-focus: KeyTag { text: "↑↓"; }
                     Rectangle { horizontal-stretch: 1; }
-                    KeyTag { text: "ctrl+t"; }
-                    CheckBox {
+                    if Look.keyboard-focus: KeyTag { text: "ctrl+t"; }
+                    CheckPill {
                         // i18n: New Session dialog, checkbox above the contact cards: also list contacts that already have a chat
                         text: @tr("Show all");
                         checked: LaunchHub.show-all;
                         toggled => { LaunchHub.toggle-show-all(); }
                     }
-                    KeyTag { text: "ctrl+n"; }
+                    if Look.keyboard-focus: KeyTag { text: "ctrl+n"; }
                     LinkButton {
-                        y: 3px;
                         text: LaunchHub.new-contact
                             // i18n: New Session dialog, button while the new-contact name field shows (an action: go back to picking an existing contact)
                             ? @tr("Choose a contact")
@@ -692,7 +764,7 @@ export component StartAgentDialog inherits Modal {
                     horizontal-stretch: 1;
                     // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
                     Label { text: @tr("Backend"); }
-                    ComboBox {
+                    SelectBox {
                         model: StartAgent.backend-labels;
                         current-index <=> StartAgent.backend-index;
                         // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
@@ -705,7 +777,7 @@ export component StartAgentDialog inherits Modal {
                     horizontal-stretch: 1;
                     // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
                     Label { text: @tr("Effort"); }
-                    ComboBox {
+                    SelectBox {
                         model: StartAgent.effort-labels;
                         current-index <=> StartAgent.effort-index;
                         // i18n: Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
@@ -716,7 +788,7 @@ export component StartAgentDialog inherits Modal {
             }
             // i18n: Start agent dialog, label above the drop-down that picks the AI model (noun)
             Label { text: @tr("Model"); }
-            ComboBox {
+            SelectBox {
                 model: StartAgent.model-labels;
                 current-index <=> StartAgent.model-index;
                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
@@ -730,7 +802,7 @@ export component StartAgentDialog inherits Modal {
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
-                    for server[index] in StartAgent.mcp-servers: CheckBox {
+                    for server[index] in StartAgent.mcp-servers: CheckPill {
                         text: server.name;
                         checked: server.on;
                         toggled => { StartAgent.mcp-toggled(index); }
@@ -780,7 +852,7 @@ export component StartAgentDialog inherits Modal {
                     label: @tr("Cancel");
                     clicked => { StartAgent.cancel(); }
                 }
-                Button {
+                TextButton {
                     text: StartAgent.relaunch
                         // i18n: Start agent dialog, main button when an existing agent is started again (verb)
                         ? @tr("Relaunch")

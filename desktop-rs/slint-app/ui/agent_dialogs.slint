@@ -1,5 +1,6 @@
-import { Button, ComboBox, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
+import { TextButton, SelectBox } from "agent_controls.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 import { IconButton } from "launch.slint";
@@ -96,12 +97,12 @@ export component RenameAgentDialog inherits Modal {
                 label: @tr("Cancel");
                 clicked => { AgentDialogs.cancel(); }
             }
-            Button {
+            TextButton {
                 text: AgentDialogs.submitting
                     // i18n: Rename contact dialog, primary button text while the rename is being saved (in progress)
                     ? @tr("Renaming…")
                     // i18n: Rename contact dialog, primary button (verb: rename the contact); "Enter" is the keyboard key that does the same, keep it as the key's name
-                    : @tr("Rename · Enter");
+                    : Look.keyboard-focus ? @tr("Rename · Enter") : @tr("Rename");
                 primary: true;
                 enabled: !AgentDialogs.submitting && AgentDialogs.connected && AgentDialogs.rename-name != "";
                 clicked => { AgentDialogs.rename-submit(); }
@@ -191,7 +192,7 @@ export component AssignAgentDialog inherits Modal {
                 enabled: !AgentDialogs.submitting;
                 clicked => { AgentDialogs.assign-mode-chosen("choose"); }
             }
-            if AgentDialogs.assign-mode == "choose" && AgentDialogs.assign-contacts.length > 0: ComboBox {
+            if AgentDialogs.assign-mode == "choose" && AgentDialogs.assign-contacts.length > 0: SelectBox {
                 model: AgentDialogs.assign-contacts;
                 current-index <=> AgentDialogs.assign-contact;
                 enabled: !AgentDialogs.submitting;
@@ -240,7 +241,7 @@ export component AssignAgentDialog inherits Modal {
                     enabled: !AgentDialogs.submitting;
                     clicked => { AgentDialogs.cancel(); }
                 }
-                Button {
+                TextButton {
                     text: AgentDialogs.submitting
                         // i18n: Assign contact dialog, primary button text while the contact is being assigned (in progress)
                         ? @tr("Assigning…")
@@ -261,10 +262,10 @@ export component AssignAgentDialog inherits Modal {
 component QueueRow inherits Rectangle {
     in property <QueuedTurn> item;
     in property <bool> loading;
-    border-radius: 3px;
-    background: Palette.control;
+    border-radius: Look.keyboard-focus ? 3px : 10px;
+    background: Palette.window;
     border-width: 1px;
-    border-color: Palette.border;
+    border-color: Palette.rule;
     height: body.preferred-height;
     body := VerticalLayout {
         padding: 9px;
