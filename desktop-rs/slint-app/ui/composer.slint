@@ -305,10 +305,13 @@ export component Composer inherits FocusScope {
         width: 300px;
         close-policy: close-on-click-outside;
         Rectangle {
-            background: Palette.window;
-            border-radius: 3px;
+            background: Palette.raised;
+            border-radius: Look.keyboard-focus ? 3px : 10px;
             border-width: 1px;
             border-color: Palette.border;
+            drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
+            drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
+            drop-shadow-color: #00000038;
             accessible-role: list;
             // i18n: composer, accessibility label of the menu of other ways to send (right-click on Send during a turn): send this typed message
             accessible-label: @tr("Send this message");
@@ -322,10 +325,11 @@ export component Composer inherits FocusScope {
                     reject
                 }
                 VerticalLayout {
-                    padding: 3px;
+                    padding: Look.keyboard-focus ? 3px : 5px;
+                    spacing: Look.keyboard-focus ? 0px : 2px;
                     for option[index] in SendChoice.options: Rectangle {
                         height: 40px;
-                        border-radius: 2px;
+                        border-radius: Look.keyboard-focus ? 2px : 6px;
                         background: index == root.choice ? Palette.hover : option-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "send-choice:" + option.value;

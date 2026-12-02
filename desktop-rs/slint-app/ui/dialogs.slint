@@ -1,5 +1,6 @@
-import { Button, TextEdit } from "std-widgets.slint";
+import { TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
+import { TextButton } from "agent_controls.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
 
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
@@ -8,17 +9,21 @@ export component Modal inherits Rectangle {
     in property <length> card-width: 560px;
     in property <length> card-height: 420px;
     callback dismissed();
-    background: #00000080;
+    background: #00000066;
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
         width: Math.min(root.card-width, root.width - 40px);
         height: Math.min(root.card-height, root.height - 40px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
-        border-radius: 3px;
-        background: Palette.control;
+        border-radius: Look.keyboard-focus ? 3px : 14px;
+        background: Palette.raised;
         border-width: 1px;
-        border-color: Palette.faint;
+        border-color: Palette.border;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : 32px;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 10px;
+        drop-shadow-color: #00000038;
+        clip: true;
         // Clicks on the card stay on it.
         TouchArea { }
         @children
@@ -88,16 +93,17 @@ export component KeymapEditor inherits Modal {
         Rectangle {
             vertical-stretch: 1;
             min-height: 200px;
+            background: Palette.window;
             border-width: 1px;
-            border-color: Palette.faint;
-            border-radius: 3px;
+            border-color: Palette.rule;
+            border-radius: Look.keyboard-focus ? 3px : 10px;
             clip: true;
             VerticalLayout {
                 padding: 4px;
                 alignment: start;
                 for row in root.rows: Rectangle {
                     height: 30px;
-                    border-radius: 3px;
+                    border-radius: Look.keyboard-focus ? 3px : 6px;
                     background: row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
                     accessible-role: list-item;
                     // i18n: Key bindings editor, accessibility label of a row; {0} is the action, {1} its keys (only the colon is text)
@@ -145,14 +151,14 @@ export component KeymapEditor inherits Modal {
         HorizontalLayout {
             spacing: 8px;
             // i18n: Key bindings editor, button (verb): use the JSON in the box as the key profile
-            Button { text: @tr("Import"); clicked => { root.import-profile(root.profile); } }
+            TextButton { text: @tr("Import"); clicked => { root.import-profile(root.profile); } }
             // i18n: Key bindings editor, button (verb): put the current key profile into the box as JSON
-            Button { text: @tr("Export"); clicked => { root.export-profile(); } }
+            TextButton { text: @tr("Export"); clicked => { root.export-profile(); } }
             // i18n: Key bindings editor, button (verb phrase): put every key back to its default
-            Button { text: @tr("Reset defaults"); clicked => { root.reset(); } }
+            TextButton { text: @tr("Reset defaults"); clicked => { root.reset(); } }
             Rectangle { horizontal-stretch: 1; }
             // i18n: Key bindings editor, main button (finish and close; OS-standard "Done")
-            Button { text: @tr("Done"); primary: true; clicked => { root.done(); } }
+            TextButton { text: @tr("Done"); primary: true; clicked => { root.done(); } }
         }
     }
 }
@@ -231,13 +237,13 @@ export component ConnectionPage inherits Modal {
                 }
                 Text { text: host.url; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
             }
-            if !host.current || root.switch-from != "": Button {
+            if !host.current || root.switch-from != "": TextButton {
                 // i18n: Connection page, saved Host row, button (verb): connect to this Host
                 text: @tr("Connect");
                 enabled: !root.connecting;
                 clicked => { if (root.switch-from != "") { root.switch-content(host.url); } else { root.connect(host.url, ""); } }
             }
-            Button {
+            TextButton {
                 // i18n: Connection page, saved Host row, button (verb): forget this saved Host
                 text: @tr("Remove");
                 enabled: !host.current;
@@ -269,7 +275,7 @@ export component ConnectionPage inherits Modal {
                 accessible-label: @tr("Pairing code");
                 accepted => { root.submit(true); }
             }
-            Button {
+            TextButton {
                 // i18n: Connection page, button (verb): pair with the Host using the one-time code
                 text: @tr("Pair");
                 enabled: code.text != "" && !root.connecting;
@@ -307,14 +313,14 @@ export component ConnectionPage inherits Modal {
             }
             Rectangle { horizontal-stretch: 1; }
             // i18n: Connection page, button (verb): close the page without connecting
-            if root.can-cancel: Button { text: @tr("Cancel"); clicked => { root.cancel(); } }
-            if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: Button {
+            if root.can-cancel: TextButton { text: @tr("Cancel"); clicked => { root.cancel(); } }
+            if root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url: TextButton {
                 // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
                 text: @tr("Forget device token");
                 enabled: !root.connecting;
                 clicked => { token.text = ""; code.text = ""; root.forget(); }
             }
-            Button {
+            TextButton {
                 // i18n: Connection page, main button while connecting (a state)
                 text: root.connecting ? @tr("Connecting…")
                     // i18n: Connection page, main button (verb): connect to the Host with the address and token above
@@ -373,26 +379,26 @@ export component SelectTextPage inherits Modal {
                 vertical-alignment: center;
             }
             copy-button := Rectangle {
-                width: 28px;
-                height: 28px;
-                border-radius: 4px;
+                width: 30px;
+                height: 30px;
+                border-radius: Look.keyboard-focus ? 4px : 7px;
                 background: copy-touch.has-hover ? Palette.hover : transparent;
                 accessible-role: button;
                 // i18n: Select text page (a message as plain text to select from), accessibility label of the copy button (verb phrase: copy the whole text)
                 accessible-label: @tr("Copy all");
                 Image { source: @image-url("icons/copy.svg"); width: 16px; height: 16px; colorize: Palette.muted; }
-                copy-touch := TouchArea { clicked => { root.copy-all(); } }
+                copy-touch := TouchArea { mouse-cursor: pointer; clicked => { root.copy-all(); } }
             }
             close-button := Rectangle {
-                width: 28px;
-                height: 28px;
-                border-radius: 4px;
+                width: 30px;
+                height: 30px;
+                border-radius: Look.keyboard-focus ? 4px : 7px;
                 background: close-touch.has-hover ? Palette.hover : transparent;
                 accessible-role: button;
                 // i18n: Select text page, accessibility label of the close button (verb)
                 accessible-label: @tr("Close");
                 Image { source: @image-url("icons/close.svg"); width: 16px; height: 16px; colorize: Palette.muted; }
-                close-touch := TouchArea { clicked => { root.close(); } }
+                close-touch := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
             }
         }
         Text {

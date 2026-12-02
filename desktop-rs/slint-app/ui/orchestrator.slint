@@ -1,8 +1,8 @@
 import { Palette, Look } from "theme.slint";
-import { ComboBox, Slider, SpinBox, Switch } from "std-widgets.slint";
+import { Slider, SpinBox } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { Modal } from "dialogs.slint";
-import { IconButton, Busy } from "agent_controls.slint";
+import { IconButton, TextButton, SelectBox, ToggleRow, Busy } from "agent_controls.slint";
 
 // The orchestrator dialog's fields (set from the Host's settings when they
 // load) and commands.
@@ -46,39 +46,28 @@ export component OrchestratorDialog inherits Modal {
     card-width: 590px;
     card-height: 600px;
     dismissed => { OrchestratorBridge.close(); }
-    // The panel's own surface (Theme.raised), under the card's contents.
-    Rectangle {
-        x: 1px;
-        y: 1px;
-        width: Math.min(root.card-width, root.width - 40px) - 2px;
-        height: Math.min(root.card-height, root.height - 40px) - 2px;
-        border-radius: 3px;
-        background: Palette.raised;
-    }
     VerticalLayout {
-        padding: 28px;
-        spacing: 11px;
+        padding: 24px;
+        spacing: 12px;
         HorizontalLayout {
             spacing: 8px;
             // i18n: Orchestrator dialog, title (noun, translated as a descriptive word, not kept as a name: a model that routes requests to agents)
-            Text { text: @tr("Orchestrator"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+            Text { text: @tr("Orchestrator"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
             if OrchestratorBridge.loading: Busy { reduced-motion: OrchestratorBridge.reduced-motion; }
             // i18n: Orchestrator dialog, tooltip of the close button at the top (verb)
             IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); clicked => { OrchestratorBridge.close(); } }
         }
-        HorizontalLayout {
-            spacing: 8px;
-            // i18n: Orchestrator dialog, accessibility label of the switch that turns AI routing on (noun: an AI model picks which agent gets a request)
-            Switch { checked <=> OrchestratorBridge.enabled; accessible-label: @tr("AI routing"); }
+        ToggleRow {
             // i18n: Orchestrator dialog, label beside the switch that turns AI routing on (noun)
-            Text { text: @tr("AI routing"); color: Palette.chrome-text; font-size: 12 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+            label: @tr("AI routing");
+            checked: OrchestratorBridge.enabled;
+            toggled(on) => { OrchestratorBridge.enabled = on; }
         }
-        HorizontalLayout {
-            spacing: 8px;
-            // i18n: Orchestrator dialog, accessibility label of the switch: use AI routing only when name matching finds no agent
-            Switch { checked <=> OrchestratorBridge.fallback-only; accessible-label: @tr("Fallback only"); }
+        ToggleRow {
             // i18n: Orchestrator dialog, label beside the switch: use AI routing only when name matching finds no agent
-            Text { text: @tr("Fallback only"); color: Palette.chrome-text; font-size: 12 * Look.unit; vertical-alignment: center; horizontal-stretch: 1; }
+            label: @tr("Fallback only");
+            checked: OrchestratorBridge.fallback-only;
+            toggled(on) => { OrchestratorBridge.fallback-only = on; }
         }
         Text {
             // i18n: Orchestrator dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
@@ -102,7 +91,7 @@ export component OrchestratorDialog inherits Modal {
                 // i18n: Orchestrator dialog, label over the list of AI providers (noun)
                 Text { text: @tr("Provider"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
                 // i18n: Orchestrator dialog, accessibility label of the AI provider list (noun)
-                ComboBox { model: OrchestratorBridge.providers; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
+                SelectBox { model: OrchestratorBridge.providers; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
             }
             VerticalLayout {
                 spacing: 4px;
@@ -110,7 +99,7 @@ export component OrchestratorDialog inherits Modal {
                 // i18n: Orchestrator dialog, label over the reasoning effort list (noun: how hard the model thinks)
                 Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
                 // i18n: Orchestrator dialog, accessibility label of the reasoning effort list (noun)
-                ComboBox { model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
+                SelectBox { model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
             }
         }
         // i18n: Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
@@ -137,24 +126,26 @@ export component OrchestratorDialog inherits Modal {
             }
         }
         if OrchestratorBridge.last-decision != "": Rectangle {
-            border-radius: 2px;
+            border-radius: Look.keyboard-focus ? 2px : 8px;
             background: Palette.window;
+            border-width: 1px;
+            border-color: Palette.rule;
             VerticalLayout {
-                padding: 9px;
+                padding: 10px;
                 // i18n: Orchestrator dialog, line at the bottom; {} is what the routing model decided last (which agent it picked and why)
-                Text { text: @tr("Last decision: {}", OrchestratorBridge.last-decision); color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
+                Text { text: @tr("Last decision: {}", OrchestratorBridge.last-decision); color: Palette.muted; font-size: 11.5 * Look.unit; wrap: word-wrap; }
             }
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
-            spacing: 6px;
+            spacing: 8px;
             alignment: end;
-            // i18n: Orchestrator dialog, tooltip of the button that closes without saving (verb)
-            IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Cancel"); clicked => { OrchestratorBridge.close(); } }
-            IconButton {
-                icon: @image-url("icons/save.svg");
-                // i18n: Orchestrator dialog, tooltip of the save button (verb)
-                tip: @tr("Save");
+            // i18n: Orchestrator dialog, button that closes without saving (verb)
+            TextButton { text: @tr("Cancel"); clicked => { OrchestratorBridge.close(); } }
+            TextButton {
+                // i18n: Orchestrator dialog, save button (verb)
+                text: @tr("Save");
+                primary: true;
                 enabled: OrchestratorBridge.loaded && !OrchestratorBridge.loading;
                 clicked => { OrchestratorBridge.save(); }
             }
