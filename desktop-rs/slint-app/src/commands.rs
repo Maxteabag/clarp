@@ -357,18 +357,31 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     // On macOS Cmd and the Control key are both Ctrl here.
     let control = held.shortcut_control();
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return false };
+    // Universal copy/paste before keymap lookup:
+    // - Ctrl+C, Ctrl+Shift+C, and Ctrl+Insert (Omarchy/Hyprland Universal Copy
+    //   Super+C) copy any focused TextInput selection directly to BOTH the
+    //   Wayland/OS clipboard (arboard) and Slint's backend clipboard.
+    // - Shift+Insert (Omarchy/Hyprland Universal Paste Super+V) pastes from
+    //   the Wayland/OS clipboard into any focused editable TextInput.
+    // - Ctrl+V syncs the Wayland/OS clipboard into Slint's clipboard first.
+    let is_insert = text == slint::SharedString::from(slint::platform::Key::Insert).as_str();
+    let is_copy_chord = control && !alt && (text.eq_ignore_ascii_case("c") || is_insert);
+    if is_copy_chord && crate::platform::keyboard::copy_focused_selection(window.window()) {
+        return true;
+    }
+    if shift && !control && !alt && is_insert && crate::platform::keyboard::paste_into_focused_text(window.window()) {
+        return true;
+    }
+    if control && !alt && !shift && text.eq_ignore_ascii_case("v") {
+        crate::platform::keyboard::sync_clipboard_for_paste(window.window());
+    }
     let Some(chord) = keymap::chord(text, control, alt, shift) else { return false };
     // Cmd+C, Cmd+V, Cmd+Q... on a Mac are the text field's and the system's.
     if crate::platform::keyboard::left_to_the_system(&chord, held) {
         return false;
     }
-    // If any focused TextInput (chat prose, code block, side-panel source,
-    // composer) has selected text, Ctrl+C must copy it rather than triggering
-    // stop-agent. In Standard mode, Ctrl+C on an idle agent also passes through.
-    if chord == "Ctrl+C"
-        && (crate::platform::keyboard::focused_text_has_selection(window.window())
-            || (!vim_on(&app) && !facts(&app, &window).busy))
-    {
+    // In Standard mode, Ctrl+C on an idle agent passes through instead of firing stop-agent.
+    if chord == "Ctrl+C" && !vim_on(&app) && !facts(&app, &window).busy {
         return false;
     }
     let state = context(&app, &window);

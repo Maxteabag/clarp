@@ -88,6 +88,10 @@ export component PlainEditor inherits Rectangle {
     in property <length> font-size <=> input.font-size;
     in property <string> font-family <=> input.font-family;
     in property <TextWrap> wrap <=> input.wrap;
+    // Vertically center single-line text and placeholder inside the pill
+    // (Standard mode) and apply clean top/bottom inset for multiline text.
+    in property <bool> center-single-line: false;
+    in property <length> vertical-pad: 0px;
     out property <bool> has-focus: input.has-focus;
     // The text's own height: the composer grows with it.
     out property <length> text-height: input.preferred-height;
@@ -102,9 +106,15 @@ export component PlainEditor inherits Rectangle {
     accessible-placeholder-text: root.placeholder-text;
     clip: true;
     scroll := Flickable {
+        x: 0px;
+        y: root.vertical-pad;
+        width: root.width;
+        height: max(0px, root.height - 2 * root.vertical-pad);
         content-width: self.width;
         content-height: max(self.height, input.preferred-height);
         input := TextInput {
+            x: 0px;
+            y: root.center-single-line && self.preferred-height < scroll.height ? (scroll.height - self.preferred-height) / 2 : 0px;
             width: scroll.width;
             single-line: false;
             wrap: word-wrap;
@@ -125,10 +135,11 @@ export component PlainEditor inherits Rectangle {
         }
     }
     if root.text == "" && input.preedit-text == "": Text {
-        x: 0;
-        y: 0;
+        x: 0px;
+        y: root.center-single-line ? 0px : root.vertical-pad;
         width: root.width;
-        vertical-alignment: top;
+        height: root.center-single-line ? root.height : max(0px, root.height - 2 * root.vertical-pad);
+        vertical-alignment: root.center-single-line ? center : top;
         text: root.placeholder-text;
         font-size: input.font-size;
         font-family: input.font-family;

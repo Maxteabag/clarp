@@ -114,10 +114,21 @@ mod imp {
 
     #[cfg(target_os = "linux")]
     fn ensure_gtk() -> Result<(), String> {
+        use gtk::prelude::ObjectExt;
         if GTK_READY.with(|g| g.get()) {
             return Ok(());
         }
+        // Restrict GTK to X11 before initialization so a Wayland environment
+        // (`GDK_BACKEND=wayland,x11,*` + `WAYLAND_DISPLAY`) can never cause
+        // GTK to open a Wayland display while winit holds an X11 window.
+        gtk::gdk::set_allowed_backends("x11");
         gtk::init().map_err(|e| e.to_string())?;
+        let display = gtk::gdk::Display::default()
+            .ok_or_else(|| "GTK initialized without a default display".to_owned())?;
+        let display_type = display.type_().name();
+        if !display_type.contains("X11") {
+            return Err(format!("GTK display backend is {display_type}, not X11"));
+        }
         GTK_READY.with(|g| g.set(true));
         Ok(())
     }
@@ -253,18 +264,18 @@ mod imp {
             return MountOutcome::Fallback(UNAVAILABLE_HINT);
         }
 
-        let built = window
-            .window()
-            .with_winit_window(|w| {
+        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            window.window().with_winit_window(|w| {
                 WebViewBuilder::new()
                     .with_url(url)
                     .with_bounds(to_rect(bounds))
                     .with_visible(true)
                     .build_as_child(w)
-            });
+            })
+        }));
 
         match built {
-            Some(Ok(webview)) => {
+            Ok(Some(Ok(webview))) => {
                 #[cfg(target_os = "linux")]
                 let gtk_pump = Some(start_gtk_pump());
                 LIVE.with(|l| {
@@ -279,11 +290,15 @@ mod imp {
                 });
                 MountOutcome::Active
             }
-            Some(Err(error)) => {
+            Ok(Some(Err(error))) => {
                 eprintln!("clarp-slint: embedded webview unavailable: {error}");
                 MountOutcome::Fallback(UNAVAILABLE_HINT)
             }
-            None => MountOutcome::Fallback(UNAVAILABLE_HINT),
+            Ok(None) => MountOutcome::Fallback(UNAVAILABLE_HINT),
+            Err(_) => {
+                eprintln!("clarp-slint: embedded webview panicked while mounting; falling back to summary");
+                MountOutcome::Fallback(UNAVAILABLE_HINT)
+            }
         }
     }
 }

@@ -847,9 +847,11 @@ fn main() {
         // SAFETY: called once on the main thread before Slint/winit spawns any threads.
         unsafe {
             std::env::remove_var("WAYLAND_DISPLAY");
-            if std::env::var_os("GDK_BACKEND").is_none() {
-                std::env::set_var("GDK_BACKEND", "x11");
-            }
+            // Unconditionally force GTK onto X11: Wayland compositors like
+            // Hyprland/Omarchy commonly export `GDK_BACKEND=wayland,x11,*`,
+            // which would initialize GTK on Wayland once WAYLAND_DISPLAY is
+            // restored and crash wry's X11 child WebView mount.
+            std::env::set_var("GDK_BACKEND", "x11");
         }
         prev
     } else {

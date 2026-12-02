@@ -98,14 +98,76 @@ pub fn tracing() -> bool {
     *ON.get_or_init(|| std::env::var("CLARP_KEY_TRACE").is_ok_and(|v| v == "1"))
 }
 
+/// Returns the currently selected substring from a focused Slint `TextInput`,
+/// if any.
+pub fn focused_selected_text(window: &slint::Window) -> Option<String> {
+    let inner = i_slint_core::window::WindowInner::from_pub(window);
+    let item = inner.focus_item.borrow().upgrade()?;
+    let input = item.downcast::<i_slint_core::items::TextInput>()?;
+    let pin = input.as_pin_ref();
+    let (anchor, cursor) = pin.selection_anchor_and_cursor();
+    if anchor == cursor {
+        return None;
+    }
+    let text = pin.text();
+    text.get(anchor..cursor).map(str::to_owned)
+}
+
 /// True when the currently focused Slint item is a `TextInput` with a non-empty
 /// text selection (so `Ctrl+C` copies the selection rather than triggering a
 /// window shortcut like `stop-agent`).
 pub fn focused_text_has_selection(window: &slint::Window) -> bool {
+    focused_selected_text(window).is_some()
+}
+
+/// Copies the active `TextInput` selection to BOTH the OS/Wayland clipboard
+/// (`platform::clipboard`, via `arboard` with `wayland-data-control`) AND
+/// Slint's backend clipboard (so pasting works across XWayland and Wayland
+/// apps as well as inside the same Slint window). Returns true when a
+/// selection was copied.
+pub fn copy_focused_selection(window: &slint::Window) -> bool {
+    let Some(selected) = focused_selected_text(window) else {
+        return false;
+    };
+    let _ = crate::platform::clipboard::copy(&selected);
     let inner = i_slint_core::window::WindowInner::from_pub(window);
-    let Some(item) = inner.focus_item.borrow().upgrade() else { return false };
-    item.downcast::<i_slint_core::items::TextInput>()
-        .is_some_and(|input| input.as_pin_ref().has_selection())
+    inner
+        .context()
+        .platform()
+        .set_clipboard_text(&selected, i_slint_core::platform::Clipboard::DefaultClipboard);
+    true
+}
+
+/// Syncs text from the OS/Wayland clipboard (`platform::clipboard`) into
+/// Slint's backend clipboard before a paste so `Ctrl+V` inside an XWayland
+/// window receives text copied in native Wayland apps.
+pub fn sync_clipboard_for_paste(window: &slint::Window) {
+    if let Some(text) = crate::platform::clipboard::text() {
+        let inner = i_slint_core::window::WindowInner::from_pub(window);
+        inner
+            .context()
+            .platform()
+            .set_clipboard_text(&text, i_slint_core::platform::Clipboard::DefaultClipboard);
+    }
+}
+
+/// Pastes from the OS/Wayland clipboard directly into a focused editable
+/// `TextInput` (used for `Shift+Insert` / Omarchy Universal Paste `Super+V`).
+pub fn paste_into_focused_text(window: &slint::Window) -> bool {
+    let inner = i_slint_core::window::WindowInner::from_pub(window);
+    let Some(item) = inner.focus_item.borrow().upgrade() else {
+        return false;
+    };
+    let Some(input) = item.downcast::<i_slint_core::items::TextInput>() else {
+        return false;
+    };
+    let pin = input.as_pin_ref();
+    if pin.read_only() {
+        return false;
+    }
+    sync_clipboard_for_paste(window);
+    pin.paste(&inner.window_adapter(), &item);
+    true
 }
 
 /// What has the keyboard, for the trace: where it is in the window, what it
