@@ -122,7 +122,7 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
         Err(error) => return Err(error),
     }
     let (send, input) = mpsc::sync_channel(64);
-    let _listener = Socket::control(path, send.clone(), Input::control)?;
+    let listener = Socket::control(path, send.clone(), Input::control)?;
     let login = Login::read(&mut options, account)?;
     // Started through the shim's `tool-child`, so Codex ends with the lane's process.
     let (server, frames) =
@@ -205,6 +205,8 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
     // The locks witness the app-server's real lifetime, including shutdown: the lane's
     // fields drop in order, the app-server before the thread's lock.
     drop(lane);
+    // Dropping the listener unlinks the socket path, which the next owner will reuse.
+    drop(listener);
     drop(lock);
     if let Some((mut stream, state)) = retired {
         let _ = write(&mut stream, &json!({"ok": true, "state": state}));
