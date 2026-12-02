@@ -1,5 +1,6 @@
 // The reading theme's colours (set from Rust per theme), like Theme.qml.
 export global Palette {
+    in property <bool> light: false;
     in property <color> window: #1a1b26;
     in property <color> raised: #20212e;
     in property <color> sunken: #12131a;
@@ -203,6 +204,12 @@ export global Look {
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
+    // Semantic corner radii: crisp rounded hierarchy in Standard mode,
+    // tight geometric radii in Keyboard focus mode.
+    out property <length> r-panel: self.keyboard-focus ? 3px : 14px;
+    out property <length> r-card: self.keyboard-focus ? 3px : 10px;
+    out property <length> r-control: self.keyboard-focus ? 3px : 8px;
+    out property <length> r-chip: self.keyboard-focus ? 2px : 6px;
     // Settings → Attention queue numbers: show Ctrl+J order numbers in sidebar.
     in property <bool> show-attention-numbers: false;
     // Changes whenever something that changes a row's height does, so the
@@ -240,8 +247,8 @@ export global ChatText {
     out property <length> note: Palette.body-size * Look.zoom * 11 / 15;
     // A receipt's or card's kind line (10).
     out property <length> caption: Palette.body-size * Look.zoom * 10 / 15;
-    // A card's smallest label (9).
-    out property <length> tiny: Palette.body-size * Look.zoom * 9 / 15;
+    // A card's smallest label (10pt floor for macOS/desktop legibility).
+    out property <length> tiny: Palette.body-size * Look.zoom * 10 / 15;
 }
 
 // The chrome's own text (explorer, tabs, panels, Ctrl+K, settings, the
@@ -249,7 +256,12 @@ export global ChatText {
 // is the chat's reading text and the composer's alone. The window's default
 // size, so a chrome text without its own size takes it too.
 export global ChromeText {
+    out property <length> title: 20 * Look.unit;
+    out property <length> heading: 16 * Look.unit;
     out property <length> body: 15 * Look.unit;
+    out property <length> label: 13 * Look.unit;
+    out property <length> detail: 12 * Look.unit;
+    out property <length> caption: 10.5 * Look.unit;
 }
 
 // Where the keyboard is: the keyboard map's state (commands::context), set

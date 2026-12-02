@@ -126,6 +126,7 @@ export component Switcher inherits Rectangle {
                 spacing: 6px;
                 search := Field {
                     height: 40px;
+                    search-icon: true;
                     clearable: true;
                     accessible-label: root.placeholder;
                     font-size: 14 * Look.unit;
@@ -261,7 +262,7 @@ export component Switcher inherits Rectangle {
                         }
                         // Over the row's content, so a click anywhere on it (a message
                         // row's styled snippet included) chooses the row.
-                        touch := TouchArea { clicked => { root.chosen(index); } }
+                        touch := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(index); } }
                     }
                 }
                 if root.note != "": Text {

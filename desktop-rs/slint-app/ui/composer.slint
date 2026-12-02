@@ -85,8 +85,8 @@ export component TipButton inherits Rectangle {
     callback context();
     width: 32px;
     height: 32px;
-    border-radius: 3px;
-    background: touch.has-hover && root.enabled ? Palette.hover : transparent;
+    border-radius: Look.r-chip;
+    background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -136,7 +136,7 @@ component Chip inherits Rectangle {
     in property <Attachment> item;
     callback remove();
     height: 24px;
-    border-radius: 3px;
+    border-radius: Look.r-chip;
     background: Palette.control;
     border-width: 1px;
     border-color: Palette.border;
@@ -389,12 +389,24 @@ export component Composer inherits FocusScope {
                 overflow: elide;
                 horizontal-stretch: 1;
             }
-            Text {
+            Rectangle {
+                height: 24px;
+                width: cancel-tx.preferred-width + 10px;
+                border-radius: Look.r-chip;
+                background: cancel-tx-touch.has-hover ? Palette.hover : transparent;
+                accessible-role: button;
                 // i18n: composer, link beside the transcribing notice (an action: cancel the transcription)
-                text: @tr("Cancel");
-                color: Palette.link;
-                font-size: 12 * Look.unit;
-                TouchArea { clicked => { root.cancel-transcription(); } }
+                accessible-label: @tr("Cancel transcription");
+                accessible-action-default => { root.cancel-transcription(); }
+                cancel-tx := Text {
+                    // i18n: composer, link beside the transcribing notice (an action: cancel the transcription)
+                    text: @tr("Cancel");
+                    color: Palette.link;
+                    font-size: 12 * Look.unit;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                cancel-tx-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel-transcription(); } }
             }
         }
         if root.quota-notice != "": Text {
@@ -448,7 +460,7 @@ export component Composer inherits FocusScope {
                 accessible-role: list-item;
                 accessible-id: "mention:" + row.session;
                 accessible-label: row.name;
-                touch := TouchArea { clicked => { MentionBridge.accept(root.pane-id, index); } }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.accept(root.pane-id, index); } }
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
@@ -590,7 +602,9 @@ export component Composer inherits FocusScope {
                     width: 32px;
                     height: 32px;
                     border-radius: 16px;
-                    background: root.sendable ? (send-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent) : Palette.control;
+                    background: root.sendable
+                        ? (send-touch.pressed ? Palette.accent.darker(0.14) : send-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent)
+                        : Palette.control;
                     accessible-role: button;
                     accessible-id: "composer-send";
                     accessible-label: @tr("Send");
@@ -609,6 +623,26 @@ export component Composer inherits FocusScope {
                         clicked => { root.submit(false); }
                         pointer-event(event) => {
                             if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.open-send-choices(); }
+                        }
+                    }
+                    if send-touch.has-hover && root.sendable: Rectangle {
+                        width: send-tip.preferred-width + 14px;
+                        height: 24px;
+                        x: parent.width - self.width;
+                        y: -self.height - 6px;
+                        border-radius: Look.r-chip;
+                        background: Palette.raised;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        drop-shadow-blur: 8px;
+                        drop-shadow-color: #00000038;
+                        send-tip := Text {
+                            // i18n: composer, hover tooltip on the Standard-mode Send button
+                            text: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
+                            color: Palette.text;
+                            font-size: 11 * Look.unit;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
                         }
                     }
                 }

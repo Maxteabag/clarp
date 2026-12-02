@@ -1110,7 +1110,7 @@ export component Block inherits VerticalLayout {
             }
             Rectangle {
                 visible: table-box.wide;
-                height: table-box.wide ? 17px : 0px;
+                height: table-box.wide ? 24px : 0px;
                 min-width: 0px;
                 accessible-role: AccessibleRole.button;
                 accessible-id: "table-scroll";
@@ -1377,7 +1377,7 @@ component TurnErrorCard inherits Rectangle {
             accessible-label: self.text;
         }
         if root.card.detail != "" || root.card.meta != "": Rectangle {
-            height: 18px * ChatText.scale;
+            height: 24px * ChatText.scale;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "error-details:" + root.card.id;
             // i18n: chat, failed-turn card, accessibility label of the disclosure (noun): opens the provider's raw error text
@@ -1478,19 +1478,21 @@ component TranscriptRow inherits HorizontalLayout {
     // whose text wraps prefers the width it is drawn at: measured at
     // its one-line width, its height came out lines short and the
     // next row was drawn over it.
-    // The measure (Settings → Line length) narrows every row's lane.
+    // The measure (Settings → Line length) narrows and centers every row's lane,
+    // aligning transcript prose, bubbles, and disclosures with the centered composer.
     property <length> lane: Look.measure > 0px ? Math.min(root.list-width, Look.measure * Look.zoom + 32px) : root.list-width;
-    property <length> content-width: Math.min(root.lane - 32px, root.message.author == "user" ? root.list-width * Look.bubble-share : root.lane)
+    property <length> gutter: Math.max(16px, (root.list-width - root.lane) / 2 + 16px);
+    property <length> content-width: Math.min(root.lane - 32px, root.message.author == "user" ? (root.lane - 32px) * Look.bubble-share : root.lane - 32px)
         - 2 * root.inset - root.icon-room;
     // Hover actions appear in a subtle floating pill under the message;
     // Conversation view's Show work icon keeps a slim slot when present.
     property <bool> has-icons: root.message.author != "activity" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "";
-    property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 24px * ChatText.scale : 0px;
+    property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 28px * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
     // The space round a message's content: its bubble's, sized with its text.
     property <length> inset: (root.message.receipt.key != "" ? 0px : root.message.prompt.key != "" && !root.message.prompt.expanded ? 5px : root.message.author == "user" ? 10px : 2px) * ChatText.scale;
-    padding-left: 16px;
-    padding-right: 16px;
+    padding-left: root.gutter;
+    padding-right: root.gutter;
     padding-top: Look.message-spacing * Look.zoom / 2;
     padding-bottom: Look.message-spacing * Look.zoom / 2;
     alignment: root.message.author == "user" ? end : stretch;
@@ -1549,10 +1551,10 @@ component TranscriptRow inherits HorizontalLayout {
         // Conversation view (#702): Show work on a finished turn's reply;
         // always mounted for accessibility, icon drawn when open or hovered.
         if root.message.work-key != "": Rectangle {
-            x: root.icons-left ? -22px * ChatText.scale : parent.width - 20px * ChatText.scale;
-            y: 2px;
-            width: 18px * ChatText.scale;
-            height: 18px * ChatText.scale;
+            x: root.icons-left ? -28px * ChatText.scale : parent.width - 26px * ChatText.scale;
+            y: 0px;
+            width: 24px * ChatText.scale;
+            height: 24px * ChatText.scale;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "work:" + root.message.id;
             accessible-label: root.message.work-open
@@ -1757,19 +1759,19 @@ component TranscriptRow inherits HorizontalLayout {
                     accessible-id: root.measuring ? "" : "status:" + root.message.id;
                     accessible-label: self.text;
                 }
-                // Quiet inline message actions below replies (always subtly visible in
+                // Quiet inline message actions below replies (always legible in
                 // Standard mode so mouse-only users can 1-click Copy / Side-panel / Save).
                 if root.has-icons && !root.measuring: action-strip := HorizontalLayout {
                     property <bool> bright: hover.has-hover || copy-touch.has-hover || panel-touch.has-hover || save-touch.has-hover || root.copied || root.saved-artifact || root.vim-selected;
                     property <bool> active: !Look.keyboard-focus || self.bright;
-                    opacity: self.bright ? 1 : !Look.keyboard-focus ? 0.48 : 0;
-                    spacing: 2px;
+                    opacity: self.bright ? 1 : !Look.keyboard-focus ? 0.80 : 0;
+                    spacing: 4px;
                     // Copy full message text with 1.5s checkmark feedback.
                     Rectangle {
-                        width: 20px * ChatText.scale;
-                        height: 20px * ChatText.scale;
-                        border-radius: 4px;
-                        background: copy-touch.has-hover ? Palette.hover : transparent;
+                        width: 26px * ChatText.scale;
+                        height: 26px * ChatText.scale;
+                        border-radius: Look.r-chip;
+                        background: copy-touch.pressed ? Palette.control : copy-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "msg-copy:" + root.message.id;
                         // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
@@ -1780,9 +1782,9 @@ component TranscriptRow inherits HorizontalLayout {
                         }
                         Image {
                             source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
-                            width: 13px * ChatText.scale;
-                            height: 13px * ChatText.scale;
-                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.faint;
+                            width: 14px * ChatText.scale;
+                            height: 14px * ChatText.scale;
+                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.muted;
                         }
                         copy-touch := TouchArea {
                             enabled: action-strip.active;
@@ -1796,10 +1798,10 @@ component TranscriptRow inherits HorizontalLayout {
                     // Open long / code / artifact messages in the right-hand side panel.
                     Rectangle {
                         visible: root.message.can-open-panel || root.message.artifacts.length > 0;
-                        width: self.visible ? 20px * ChatText.scale : 0px;
-                        height: 20px * ChatText.scale;
-                        border-radius: 4px;
-                        background: panel-touch.has-hover ? Palette.hover : transparent;
+                        width: self.visible ? 26px * ChatText.scale : 0px;
+                        height: 26px * ChatText.scale;
+                        border-radius: Look.r-chip;
+                        background: panel-touch.pressed ? Palette.control : panel-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "msg-panel:" + root.message.id;
                         // i18n: chat, accessibility label of a message's open-in-side-panel icon
@@ -1807,9 +1809,9 @@ component TranscriptRow inherits HorizontalLayout {
                         accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
                         Image {
                             source: @image-url("icons/expand.svg");
-                            width: 13px * ChatText.scale;
-                            height: 13px * ChatText.scale;
-                            colorize: panel-touch.has-hover ? Palette.accent : Palette.faint;
+                            width: 14px * ChatText.scale;
+                            height: 14px * ChatText.scale;
+                            colorize: panel-touch.has-hover ? Palette.accent : Palette.muted;
                         }
                         panel-touch := TouchArea {
                             enabled: action-strip.active && parent.visible;
@@ -1820,10 +1822,10 @@ component TranscriptRow inherits HorizontalLayout {
                     // Quick "Save as artifact" action on assistant answers.
                     Rectangle {
                         visible: root.message.author != "user";
-                        width: self.visible ? 20px * ChatText.scale : 0px;
-                        height: 20px * ChatText.scale;
-                        border-radius: 4px;
-                        background: save-touch.has-hover ? Palette.hover : transparent;
+                        width: self.visible ? 26px * ChatText.scale : 0px;
+                        height: 26px * ChatText.scale;
+                        border-radius: Look.r-chip;
+                        background: save-touch.pressed ? Palette.control : save-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "msg-save-artifact:" + root.message.id;
                         // i18n: chat, accessibility label of an assistant message's save-as-artifact icon
@@ -1834,9 +1836,9 @@ component TranscriptRow inherits HorizontalLayout {
                         }
                         Image {
                             source: root.saved-artifact ? @image-url("icons/check.svg") : @image-url("icons/artifacts.svg");
-                            width: 13px * ChatText.scale;
-                            height: 13px * ChatText.scale;
-                            colorize: root.saved-artifact ? Palette.success : save-touch.has-hover ? Palette.accent : Palette.faint;
+                            width: 14px * ChatText.scale;
+                            height: 14px * ChatText.scale;
+                            colorize: root.saved-artifact ? Palette.success : save-touch.has-hover ? Palette.accent : Palette.muted;
                         }
                         save-touch := TouchArea {
                             enabled: action-strip.active && parent.visible;
@@ -2141,7 +2143,7 @@ export component Transcript inherits FocusScope {
             y: (parent.height - self.height) * root.scroll-place;
             border-radius: self.width / 2;
             background: root.dragging ? Palette.muted : Palette.faint;
-            animate width { duration: 150ms; easing: ease-out; }
+            animate width { duration: ChatLook.reduced-motion ? 0ms : 150ms; easing: ease-out; }
         }
         bar := TouchArea {
             pointer-event(event) => {

@@ -141,11 +141,22 @@ pub fn apply(app: &App, window: &AppWindow) {
     look.set_paragraph_spacing(n("paragraphspacing"));
     look.set_heading_scale(n("headingscale") / 100.0);
     // Characters to pixels: about 0.6 em a character in a monospace face,
-    // 0.5 in a proportional one (as readability.rs measures).
+    // 0.5 in a proportional one (as readability.rs measures). In Standard mode,
+    // when Line length has not been explicitly configured, default to an 820px
+    // centered reading column matching the composer width (0 explicitly stays
+    // full width).
     let body = window.global::<Palette>().get_body_size();
     let family = window.global::<Palette>().get_body_family().to_string();
     let advance = if family.contains("Mono") || family == "monospace" { 0.6 } else { 0.5 };
-    look.set_measure(n("measure") * body * advance);
+    let raw_measure = n("measure");
+    let measure_px = if raw_measure > 0.0 {
+        raw_measure * body * advance
+    } else if !prefs::keyboard_focus(settings) && settings.get("typography/measure").is_none() {
+        820.0
+    } else {
+        0.0
+    };
+    look.set_measure(measure_px);
     look.set_weight(choice("fontweight").parse().unwrap_or(400));
     look.set_density_pad(match choice("density").as_str() {
         "compact" => -4.0,
@@ -549,19 +560,21 @@ pub fn confirm_first(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         engine.chat_name(engine.selected_session())
     };
     let editor = window.global::<PrefEditor>();
-    let (title, message) = if action == "stop-agent" {
+    let (title, message, verb, danger) = if action == "stop-agent" {
         // i18n: confirmation title before stopping an agent's turn; {} is the agent's name
         let title = tr!("Stop {}?", name);
         // i18n: confirmation message before stopping an agent's turn
-        (title, tr!("It stops what it is doing now; the chat stays."))
+        (title, tr!("It stops what it is doing now; the chat stays."), tr!("Stop"), true)
     } else {
         // i18n: confirmation title before releasing an agent (ending its session, freeing its contact); {} is the agent's name
         let title = tr!("Release {}?", name);
         // i18n: confirmation message before releasing an agent
-        (title, tr!("The agent's session ends and its contact is free again."))
+        (title, tr!("The agent's session ends and its contact is free again."), tr!("Release"), true)
     };
     editor.set_confirm_title(title.into());
     editor.set_confirm_message(message.into());
+    editor.set_confirm_verb(verb.into());
+    editor.set_confirm_danger(danger);
     CONFIRMING.with(|c| *c.borrow_mut() = action.to_owned());
     crate::commands::open_overlay(app, window, CONFIRM);
     editor.set_confirm_request(editor.get_confirm_request() + 1);

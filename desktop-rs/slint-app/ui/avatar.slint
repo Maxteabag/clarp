@@ -131,7 +131,8 @@ export component StatusPill inherits Rectangle {
         : root.status;
     property <bool> quiet: root.status == "live" || root.status == "done" || root.status == "idle" || root.status == "spawned";
     property <color> tone: root.status == "thinking" || root.status == "tool" || root.status == "compacting" ? Palette.success
-        : root.status == "waiting" || root.status == "interrupted" || root.status == "error" ? Palette.danger
+        : root.status == "waiting" || root.status == "interrupted" ? Palette.warning
+        : root.status == "error" ? Palette.danger
         : Palette.faint;
     visible: !root.quiet;
     width: root.quiet ? 0px : pill-row.preferred-width;

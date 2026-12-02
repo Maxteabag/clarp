@@ -321,9 +321,11 @@ export component AppWindow inherits Window {
     callback setting-changed(string, int);
     // The settings page's search (`/`), with the switcher's matcher.
     in-out property <string> settings-query;
+    in-out property <string> settings-category: "all";
     out property <bool> settings-search-focused: settings.search-focused;
     public function focus-settings-search() { settings.focus-search(); }
     callback settings-searched(string);
+    callback settings-category-chosen(string);
     // Backspace on a settings row: its setting, or (true) its section.
     callback setting-reset(string, bool);
     callback surface-chosen(string);
@@ -452,6 +454,9 @@ export component AppWindow inherits Window {
     in-out property <string> keymap-profile;
     out property <bool> keymap-json-focused: keymap.json-focused;
     callback keymap-clicked(string);
+    callback keymap-rebind(string);
+    callback keymap-context-step(int);
+    callback keymap-filter-edited(string);
     callback keymap-import(string);
     callback keymap-export();
     callback keymap-reset();
@@ -661,7 +666,9 @@ export component AppWindow inherits Window {
                     activated(id) => { root.setting-changed(id, 0); }
                     adjusted(id, delta) => { root.setting-changed(id, delta); }
                     query: root.settings-query;
+                    category: root.settings-category;
                     searched(text) => { root.settings-searched(text); }
+                    category-chosen(cat) => { root.settings-category-chosen(cat); }
                     reset(id, section) => { root.setting-reset(id, section); }
                     close => { root.surface-chosen("chats"); }
                 }
@@ -764,7 +771,7 @@ export component AppWindow inherits Window {
                                     height: 16px;
                                     colorize: Palette.danger;
                                 }
-                                TouchArea { clicked => { root.dismiss-error(); } }
+                                TouchArea { mouse-cursor: pointer; clicked => { root.dismiss-error(); } }
                             }
                         }
                     }
@@ -941,6 +948,9 @@ export component AppWindow inherits Window {
             error: root.keymap-error;
             profile <=> root.keymap-profile;
             clicked(action) => { root.keymap-clicked(action); }
+            rebind(action) => { root.keymap-rebind(action); }
+            context-step(delta) => { root.keymap-context-step(delta); }
+            filter-edited(text) => { root.keymap-filter-edited(text); }
             import-profile(text) => { root.keymap-import(text); }
             export-profile => { root.keymap-export(); }
             reset => { root.keymap-reset(); }

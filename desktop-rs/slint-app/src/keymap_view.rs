@@ -84,12 +84,9 @@ pub fn render(app: &App, window: &AppWindow) {
         let actions = filtered(&editor.filter);
         editor.current = editor.current.min(actions.len().saturating_sub(1));
         let context = context_of(&editor);
-        let start = editor.current.saturating_sub(VISIBLE / 2).min(actions.len().saturating_sub(VISIBLE));
         let rows: Vec<KeymapRow> = actions
             .iter()
             .enumerate()
-            .skip(start)
-            .take(VISIBLE)
             .map(|(index, (action, label))| {
                 let keys = keymap::keys_in(context, action, &overrides);
                 KeymapRow {
@@ -372,6 +369,62 @@ pub fn clicked(app: &App, window: &AppWindow, action: &str) {
         if let Some(index) = filtered(&editor.filter).iter().position(|(a, _)| *a == action) {
             editor.current = index;
         }
+    });
+    render(app, window);
+}
+
+/// Clicking a row starts capturing a new key for that action in the active context.
+pub fn rebind(app: &App, window: &AppWindow, action: &str) {
+    STATE.with(|s| {
+        let mut editor = s.borrow_mut();
+        let list = filtered(&editor.filter);
+        if let Some(index) = list.iter().position(|(a, _)| *a == action) {
+            editor.current = index;
+            editor.capturing = true;
+            editor.captured = None;
+            editor.clash = None;
+            editor.deleting = false;
+            editor.error.clear();
+            let context = context_of(&editor);
+            editor.status = tr!("Press a key for {0} in {1}", label(action), keymap::context_name(context));
+        }
+    });
+    render(app, window);
+}
+
+/// Steps the active context backward (-1) or forward (+1) from mouse controls.
+pub fn step_context(app: &App, window: &AppWindow, delta: i32) {
+    STATE.with(|s| {
+        let mut editor = s.borrow_mut();
+        editor.capturing = false;
+        editor.captured = None;
+        editor.clash = None;
+        editor.deleting = false;
+        editor.status.clear();
+        editor.error.clear();
+        let len = CONTEXTS.len();
+        editor.context = if delta < 0 {
+            (editor.context + len - 1) % len
+        } else {
+            (editor.context + 1) % len
+        };
+    });
+    render(app, window);
+}
+
+/// Filters the bindings list from the visible search box.
+pub fn set_filter(app: &App, window: &AppWindow, text: &str) {
+    STATE.with(|s| {
+        let mut editor = s.borrow_mut();
+        editor.filter = text.trim().to_owned();
+        editor.filtering = false;
+        editor.current = 0;
+        editor.capturing = false;
+        editor.captured = None;
+        editor.clash = None;
+        editor.deleting = false;
+        editor.status.clear();
+        editor.error.clear();
     });
     render(app, window);
 }

@@ -104,6 +104,21 @@ fn initial(name: &str) -> SharedString {
     name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into()
 }
 
+/// Distinct 2-letter monograms for backend chips so Claude ("Cl") and Codex ("Cx")
+/// never collide on an identical "C" badge.
+fn backend_monogram(id: &str, label: &str) -> SharedString {
+    match id {
+        "claude" => "Cl".into(),
+        "codex" => "Cx".into(),
+        "agy-acp" | "antigravity" => "Ag".into(),
+        "grok" => "Gk".into(),
+        "opencode" => "Oc".into(),
+        "deepseek" => "Ds".into(),
+        "muse-code" | "muse" => "Mc".into(),
+        _ => initial(label),
+    }
+}
+
 /// `{id, label}` choices as ids and labels, without the catalog's own
 /// default row: the hub puts "Server default" first instead.
 fn choices(values: &[Value]) -> Vec<(String, String)> {
@@ -527,7 +542,14 @@ fn show(app: &App, window: &AppWindow) {
         let offered = providers(&engine);
         globals.set_connected(engine.connected());
         globals.set_providers(model(
-            offered.iter().map(|(id, label)| ProviderChip { id: id.into(), label: label.into(), initial: initial(label) }).collect(),
+            offered
+                .iter()
+                .map(|(id, label)| ProviderChip {
+                    id: id.into(),
+                    label: label.into(),
+                    initial: backend_monogram(id, label),
+                })
+                .collect(),
         ));
         globals.set_provider_index(provider_index(&engine, s).map_or(-1, |index| index as i32));
         let models = choices(&engine.models_for_backend(&s.backend));
@@ -583,10 +605,14 @@ fn show(app: &App, window: &AppWindow) {
                 // i18n: New Session dialog, confirm button: open the contact's existing chat (imperative)
                 tr!("Open chat")
             } else {
-                // i18n: New Session dialog, confirm button: start a new agent session (imperative)
-                tr!("Create session")
+                // i18n: New Session dialog, confirm button: start a new chat (imperative)
+                tr!("Create chat")
             };
-            format!("{label} · Enter")
+            if clarp_core::prefs::keyboard_focus(engine.settings()) {
+                format!("{label} · Enter")
+            } else {
+                label
+            }
         };
         globals.set_confirm_label(label.into());
         globals.set_can_confirm(can_confirm(&engine, s));
