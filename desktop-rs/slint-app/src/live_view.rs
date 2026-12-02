@@ -315,6 +315,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
     let letters: Vec<SharedString> = if tone.is_empty() { Vec::new() } else { title.chars().map(|c| c.to_string().into()).collect() };
     let has_rich_text = blocks.iter().any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
     let can_open_panel = message && (blocks.len() > 1 || blocks.iter().any(|b| matches!(b.kind.as_str(), "code" | "table")));
+    let blocks = crate::view::coalesce_plain_prose(blocks);
     MessageRow {
         id: entry.key.clone().into(),
         author: if message { "assistant" } else { "live" }.into(),

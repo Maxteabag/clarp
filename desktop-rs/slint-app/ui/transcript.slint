@@ -772,7 +772,16 @@ export component Block inherits VerticalLayout {
     // A right-click on a code block: the message's own (its work).
     callback secondary-clicked();
     property <bool> direct-prose: !root.measuring && (root.block.plain || root.selectable);
-    if root.block.kind == "prose" && !root.direct-prose: StyledText {
+    // Measure plain coalesced prose with Text (matching TextInput's line
+    // breaks and height) without instantiating off-screen TextInputs.
+    if root.block.kind == "prose" && root.measuring && root.block.plain: Text {
+        text: root.block.text;
+        wrap: word-wrap;
+        font-family: Palette.body-family;
+        font-size: root.body-size;
+        color: root.body-color;
+    }
+    if root.block.kind == "prose" && !root.direct-prose && !(root.measuring && root.block.plain): StyledText {
         text: root.block.styled;
         default-color: root.body-color;
         default-font-size: root.body-size;

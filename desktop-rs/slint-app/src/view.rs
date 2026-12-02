@@ -459,6 +459,55 @@ fn is_plain_block(markdown: &str, literal: bool) -> bool {
     clarp_engine::blocks::linkify(markdown) == markdown && !markdown.contains("](")
 }
 
+/// True when `line` starts with a bullet or numbered list marker.
+fn is_list_item_text(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    if trimmed.starts_with("• ")
+        || trimmed.starts_with("◦ ")
+        || trimmed.starts_with("▪ ")
+        || trimmed.starts_with("- ")
+        || trimmed.starts_with("* ")
+    {
+        return true;
+    }
+    let digits = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0 && trimmed[digits..].starts_with(". ")
+}
+
+/// Merges consecutive plain selectable prose blocks into a single multi-line
+/// `MessageBlock` so mouse drag-selection flows smoothly across paragraphs and
+/// list items instead of stopping at each block boundary.
+pub(crate) fn coalesce_plain_prose(blocks: Vec<MessageBlock>) -> Vec<MessageBlock> {
+    let mut out: Vec<MessageBlock> = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if block.kind == "prose" && block.plain {
+            if let Some(prev) = out.last_mut() {
+                if prev.kind == "prose" && prev.plain {
+                    let prev_last = prev
+                        .text
+                        .lines()
+                        .rev()
+                        .find(|l| !l.trim().is_empty())
+                        .unwrap_or("");
+                    let sep = if is_list_item_text(prev_last) && is_list_item_text(block.text.as_str()) {
+                        "\n"
+                    } else {
+                        "\n\n"
+                    };
+                    let mut combined = String::with_capacity(prev.text.len() + sep.len() + block.text.len());
+                    combined.push_str(prev.text.as_str());
+                    combined.push_str(sep);
+                    combined.push_str(block.text.as_str());
+                    prev.text = combined.into();
+                    continue;
+                }
+            }
+        }
+        out.push(block);
+    }
+    out
+}
+
 pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) -> MessageBlock {
     use clarp_engine::blocks::Block;
     use i_slint_core::styled_text::get_raw_text;
@@ -948,9 +997,11 @@ pub(crate) fn message_row(
     let group_id = if row.group_label.is_empty() { String::new() } else { m.id.clone() };
     let open = has_activity && (inline || if group_id.is_empty() { expanded.contains(&m.id) } else { row.group_expanded });
     let literal = author == "user" && prompt.is_none();
-    let mut shown: Vec<crate::MessageBlock> = blocks.iter()
+    let raw_shown: Vec<crate::MessageBlock> = blocks.iter()
         .flat_map(|b| crate::artifacts_view::with_images(b, literal, session, image_host))
         .collect();
+    let raw_block_count = raw_shown.len();
+    let mut shown = coalesce_plain_prose(raw_shown);
     // Image blocks the keyboard reaches (J/K) and enlarges: not the
     // web's, which are never fetched.
     for (index, block) in shown.iter_mut().enumerate() {
@@ -960,7 +1011,7 @@ pub(crate) fn message_row(
     }
     let has_rich_text = shown.iter().any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
     let can_open_panel = author == "assistant"
-        && (shown.len() > 1
+        && (raw_block_count > 1
             || text.len() > 280
             || shown.iter().any(|b| matches!(b.kind.as_str(), "code" | "table")));
     MessageRow {
@@ -1322,15 +1373,12 @@ mod tests {
         assert!(!closed.prompt.expanded, "folded by default");
         let open = super::message_row(&rows[0], false, &["a2a:u7".to_owned()].into_iter().collect(), "", None);
         assert!(open.prompt.expanded);
-        // A paragraph and a list are blocks of their own, so the chat's
-        // paragraph spacing falls between them.
-        assert_eq!(block_kinds(&open), ["heading", "prose", "prose"], "opened, the whole message as Markdown");
-        let markdown: Vec<_> = clarp_engine::blocks::blocks("## Build plan\n\nRun `cargo test` first.\n\n- then report")
-            .iter()
-            .map(|b| super::message_block(b, false).styled)
-            .collect();
-        let shown: Vec<_> = slint::Model::iter(&open.blocks).map(|b| b.styled).collect();
-        assert_eq!(shown, markdown, "styled as a reply is, not kept literal as the user's own words");
+        // Consecutive plain prose/list blocks coalesce into one selectable block
+        // while still rendering Markdown (headings, bullets, inline code stripped).
+        assert_eq!(block_kinds(&open), ["heading", "prose"], "opened, the whole message as Markdown");
+        let blocks: Vec<_> = slint::Model::iter(&open.blocks).collect();
+        assert_eq!(blocks[0].text.as_str(), "Build plan");
+        assert!(blocks[1].text.contains("Run cargo test first.\n\n• then report"), "rendered as Markdown, not literal: {:?}", blocks[1].text);
     }
 
     /// The user's own words and the agent's replies are not folded.
@@ -1381,7 +1429,8 @@ mod tests {
         assert_eq!(cache.built, 2, "a ticking elapsed time builds it again");
         let message = Entry { key: "live:cl:m".into(), kind: Kind::Message, text: "First.\n\nSecond".into(), rev: 3, ..Entry::default() };
         let row = cache.live_row(&message);
-        assert_eq!(slint::Model::row_count(&row.blocks), 2);
+        assert_eq!(slint::Model::row_count(&row.blocks), 1);
+        assert_eq!(slint::Model::row_data(&row.blocks, 0).unwrap().text.as_str(), "First.\n\nSecond");
         cache.keep_live(&["live:cl:m"].into_iter().collect());
         cache.live_row(&ticked);
         assert_eq!(cache.built, 4, "a dropped row is built afresh");
@@ -1408,6 +1457,27 @@ mod tests {
     }
 
     /// A reply that was only spoken markup shows nothing, not its tags.
+    #[test]
+    fn coalesce_plain_prose_merges_paragraphs_and_lists_without_merging_links_or_code() {
+        let md = "First line.\n\nSecond line:\n- Bullet one\n- Bullet two\n\nClosing line.\n\n```rs\nlet x = 1;\n```\n\nSee https://example.com here.\n\nAfter link.";
+        let raw: Vec<_> = clarp_engine::blocks::blocks(md)
+            .iter()
+            .map(|b| super::message_block(b, false))
+            .collect();
+        let merged = super::coalesce_plain_prose(raw);
+        assert_eq!(merged.len(), 4, "plain prose+bullets, code, link prose, plain prose");
+        assert_eq!(merged[0].kind, "prose");
+        assert!(merged[0].plain);
+        assert!(merged[0].text.contains("First line.\n\nSecond line:"));
+        assert!(merged[0].text.contains("• Bullet one\n• Bullet two"));
+        assert!(merged[0].text.contains("\n\nClosing line."));
+        assert_eq!(merged[1].kind, "code");
+        assert_eq!(merged[2].kind, "prose");
+        assert!(!merged[2].plain);
+        assert_eq!(merged[3].kind, "prose");
+        assert!(merged[3].plain);
+    }
+
     #[test]
     fn a_reply_of_voice_markup_only_shows_no_tags() {
         let messages = [Message::from_json(serde_json::json!({"id": "a1", "role": "assistant", "text": "<speak><vox>um</vox> <break time=\"350ms\"/></speak>", "tools": [{"name": "Read"}]}).as_object().unwrap())];
