@@ -52,6 +52,7 @@ export component Teams inherits Rectangle {
     callback add-member();
     callback remove-member(string);
     callback open-chat(string);
+    callback close();
     background: Palette.window;
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
@@ -101,6 +102,13 @@ export component Teams inherits Rectangle {
                 // i18n: Teams page, header icon button tooltip and accessibility label: reloads the team list (an action)
                 label: @tr("Refresh teams");
                 clicked => { root.refresh(); }
+            }
+            IconButton {
+                y: 13px;
+                icon: @image-url("icons/close.svg");
+                // i18n: Teams page, close button that returns to chats
+                label: @tr("Back to chats");
+                clicked => { root.close(); }
             }
         }
         Rectangle { height: 1px; background: Palette.border; }

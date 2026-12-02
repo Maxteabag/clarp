@@ -19,6 +19,9 @@ fn section(name: &str) -> SettingRow {
 fn info(label: &str, detail: &str) -> SettingRow {
     SettingRow { kind: "info".into(), id: String::new().into(), label: label.into(), detail: detail.into(), ..SettingRow::default() }
 }
+fn action(id: &str, label: &str, detail: &str) -> SettingRow {
+    SettingRow { kind: "action".into(), id: id.into(), label: label.into(), detail: detail.into(), ..SettingRow::default() }
+}
 
 /// A registered setting as a row: its label, description and value.
 fn row(app: &App, setting: &crate::catalogue::Setting) -> SettingRow {
@@ -119,10 +122,10 @@ fn information(app: &App, section: &str) -> Vec<SettingRow> {
             let overrides = crate::commands::overrides_of(&engine);
             let key = |action: &str| crate::keymap::shown("pane", action, &overrides).unwrap_or_default();
             vec![
-                // i18n: Settings > Keyboard, information row label (noun): the key that opens the key-binding editor; the value is the key
-                info(&tr!("Key bindings"), &key("edit-keymap")),
-                // i18n: Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
-                info(&tr!("Command palette"), &key("switcher")),
+                // i18n: Settings > Keyboard, action row label (noun): opens the key-binding editor; the value is its shortcut
+                action("edit-keymap", &tr!("Key bindings"), &key("edit-keymap")),
+                // i18n: Settings > Keyboard, action row label (noun): opens the command palette (Ctrl+K); the value is its shortcut
+                action("switcher", &tr!("Command palette"), &key("switcher")),
                 // i18n: Settings > Keyboard, information row label (noun): the key that opens Settings; the value is the key
                 info(&tr!("Settings"), &key("settings")),
                 info(
@@ -368,6 +371,11 @@ pub fn pick(app: &Rc<App>, window: &AppWindow, id: &str, value: &str) {
 
 /// Space/Enter (delta 1) or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    if matches!(id, "edit-keymap" | "switcher") {
+        crate::commands::run(app, window, id);
+        crate::pump_now(app);
+        return;
+    }
     let Some(setting) = crate::catalogue::setting(id) else {
         eprintln!("clarp-slint: unknown setting {id}");
         return;

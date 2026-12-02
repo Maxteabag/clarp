@@ -609,9 +609,23 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     sync_webview(app, window);
 }
 
+fn find_artifact(app: &App, id: &str) -> Option<Value> {
+    let engine = app.engine.borrow();
+    if let Some(a) = engine.artifact_by_id(id) {
+        return Some(a);
+    }
+    let session = app.active_session();
+    if session.is_empty() {
+        return None;
+    }
+    engine
+        .artifacts_for_session(&session)
+        .into_iter()
+        .find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id))
+}
+
 fn open_artifact_item(app: &App, window: &AppWindow, id: &str) {
-    let artifact = app.engine.borrow().artifact_by_id(id);
-    let Some(artifact) = artifact else { return };
+    let Some(artifact) = find_artifact(app, id) else { return };
     let has_detail = crate::artifacts_view::detail(app, id).is_some();
     match panel_route_for_artifact(&artifact, has_detail) {
         PanelRoute::Pdf => open_pdf(app, window, id),
@@ -641,7 +655,7 @@ fn step_item(app: &App, window: &AppWindow, delta: i32) {
 /// Displays a PDF file artifact inline inside `ArtifactSidePanel` without
 /// spawning any external window.
 pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
-    let Some(artifact) = app.engine.borrow().artifact_by_id(artifact_id) else {
+    let Some(artifact) = find_artifact(app, artifact_id) else {
         return;
     };
     crate::updates_view::clear_current_report();
@@ -776,7 +790,7 @@ fn apply_pdf_pages(
 }
 
 fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
-    let Some(artifact) = app.engine.borrow().artifact_by_id(artifact_id) else {
+    let Some(artifact) = find_artifact(app, artifact_id) else {
         return;
     };
     crate::updates_view::clear_current_report();

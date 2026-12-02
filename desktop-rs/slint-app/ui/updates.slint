@@ -144,6 +144,7 @@ export component Updates inherits Rectangle {
     callback job-output(string);
     callback open-report(string);
     callback open-chat(string);
+    callback close();
     background: Palette.window;
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
@@ -181,6 +182,12 @@ export component Updates inherits Rectangle {
                 // i18n: Updates page, refresh button (verb phrase); Ctrl+R is its shortcut, key names left as is
                 label: @tr("Refresh updates (Ctrl+R)");
                 clicked => { root.refresh(); }
+            }
+            IconButton {
+                icon: @image-url("icons/close.svg");
+                // i18n: Updates page, close button that returns to chats
+                label: @tr("Back to chats");
+                clicked => { root.close(); }
             }
         }
         if root.error != "": Rectangle {

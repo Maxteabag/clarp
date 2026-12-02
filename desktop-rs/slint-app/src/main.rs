@@ -971,6 +971,13 @@ fn main() {
     });
     window.on_chat_chosen(|session| {
         if let Some(app) = app() {
+            if let Some(window) = crate::window() {
+                if window.get_surface() != "chats" {
+                    window.set_surface("chats".into());
+                    updates_view::clear_if_hidden(&window);
+                    teams_view::clear_if_hidden(&window);
+                }
+            }
             app.engine.borrow_mut().select(&session);
             pump_now(&app);
         }
