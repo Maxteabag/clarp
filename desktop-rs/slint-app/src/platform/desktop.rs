@@ -145,6 +145,9 @@ fn apply_scale() {
     let scale = MONITOR_SCALE.with(|s| s.get()) * UI_SCALE.with(|s| s.get());
     rescale(window.window(), scale);
     crate::avatar_view::remake();
+    if let Some(app) = crate::app() {
+        crate::artifact_panel::sync_webview(&app, &window);
+    }
 }
 
 /// The window moved to a monitor of another scale (an external display

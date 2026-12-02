@@ -12,13 +12,21 @@ export struct PanelArtifactItem {
     active: bool,
 }
 
+// One rasterized page of a PDF artifact shown inline inside the side panel.
+export struct PdfPageItem {
+    number: int,
+    image: image,
+    width: float,
+    height: float,
+}
+
 // State and callbacks for the right-hand slide-in Artifacts side panel.
 export global ArtifactPanelBridge {
     in-out property <bool> open;
     in-out property <bool> fullscreen;
     // Preferred docked width (px), dragged by the user via the left sash.
     in-out property <length> panel-width: 480px;
-    // "list", "report", "code", "table", "image"
+    // "list", "report", "code", "table", "image", "pdf"
     in-out property <string> mode: "list";
     // "preview" or "source"
     in-out property <string> tab: "preview";
@@ -32,6 +40,7 @@ export global ArtifactPanelBridge {
     in property <string> source-text;
     in property <string> copy-text;
     in property <bool> browser;
+    in property <bool> can-open-external;
     in property <int> links;
     // Embedded wry WebView state (active when child webview is mounted & visible).
     in property <bool> webview-active;
@@ -54,6 +63,11 @@ export global ArtifactPanelBridge {
     in property <[TableRow]> table-body;
     in property <[MessageImage]> images;
     in property <int> image-index;
+    in property <[PdfPageItem]> pdf-pages;
+    in property <int> pdf-page-count;
+    in property <string> pdf-status;
+    in property <string> pdf-error;
+    in property <bool> pdf-truncated;
 
     // Actions
     callback close();
@@ -63,6 +77,7 @@ export global ArtifactPanelBridge {
     callback step-item(int);
     callback show-list();
     callback open-browser();
+    callback open-external();
     callback open-link(int);
     callback link-clicked(string);
     callback image-moved(int);
@@ -133,6 +148,9 @@ export component ArtifactSidePanel inherits Rectangle {
     property <length> target-width: ArtifactPanelBridge.open
         ? (root.docked ? Math.clamp(ArtifactPanelBridge.panel-width, root.min-panel, root.max-panel) : root.workspace-width)
         : 0px;
+    // True once the slide-open animation has settled (or when fullscreen / dragging
+    // the resize sash), so an embedded WebView never spawns mid-slide at a narrow width.
+    property <bool> panel-settled: !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
     width: root.target-width;
     animate width {
@@ -140,13 +158,16 @@ export component ArtifactSidePanel inherits Rectangle {
         easing: ease-out;
     }
     changed width => {
-        if (report-container.visible) {
-            ArtifactPanelBridge.bounds-changed(
-                report-container.absolute-position.x / 1px,
-                report-container.absolute-position.y / 1px,
-                report-container.width / 1px,
-                report-container.height / 1px,
-            );
+        report-container.emit-bounds();
+    }
+    changed visible => {
+        if (self.visible) {
+            report-container.emit-bounds();
+        }
+    }
+    changed panel-settled => {
+        if (self.panel-settled) {
+            report-container.emit-bounds();
         }
     }
     clip: true;
@@ -366,6 +387,15 @@ export component ArtifactSidePanel inherits Rectangle {
                         // i18n: artifact side panel, open in web browser
                         label: @tr("Open in browser");
                         clicked => { ArtifactPanelBridge.open-browser(); }
+                    }
+                    // Open in external app (explicit user action for PDF/files)
+                    if ArtifactPanelBridge.can-open-external: BlockIcon {
+                        accessible-id: "artifact-panel-external";
+                        size: 16px;
+                        icon: @image-url("icons/route.svg");
+                        // i18n: artifact side panel, open file in system application
+                        label: @tr("Open in external app");
+                        clicked => { ArtifactPanelBridge.open-external(); }
                     }
                     // Fullscreen toggle
                     BlockIcon {
@@ -601,7 +631,7 @@ export component ArtifactSidePanel inherits Rectangle {
             min-height: 0px;
             max-height: self.visible ? 100000px : 0px;
             function emit-bounds() {
-                if (self.visible && root.width > 16px && self.width > 16px && self.height > 16px) {
+                if (root.visible && self.visible && root.width > 16px && self.width > 16px && self.height > 16px && root.panel-settled) {
                     ArtifactPanelBridge.bounds-changed(
                         self.absolute-position.x / 1px,
                         self.absolute-position.y / 1px,
@@ -777,6 +807,143 @@ export component ArtifactSidePanel inherits Rectangle {
                 font-size: 12 * Look.unit;
                 wrap: word-wrap;
                 horizontal-alignment: center;
+            }
+        }
+
+        // 6. Inline PDF Preview (rasterized pages rendered natively in Slint)
+        if ArtifactPanelBridge.mode == "pdf" && !root.show-source-view: Rectangle {
+            vertical-stretch: 1;
+            background: Palette.sunken;
+            clip: true;
+
+            if ArtifactPanelBridge.pdf-status != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
+                alignment: center;
+                padding: 24px;
+                spacing: 8px;
+                Text {
+                    text: ArtifactPanelBridge.pdf-status;
+                    color: Palette.chrome-text;
+                    font-size: 13 * Look.unit;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                if ArtifactPanelBridge.subtitle != "": Text {
+                    text: ArtifactPanelBridge.subtitle;
+                    color: Palette.muted;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if ArtifactPanelBridge.pdf-error != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
+                alignment: center;
+                padding: 24px;
+                spacing: 12px;
+                Text {
+                    text: ArtifactPanelBridge.pdf-error;
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+                if ArtifactPanelBridge.can-open-external: HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 28px;
+                        width: ext-err-lbl.preferred-width + 20px;
+                        border-radius: 6px;
+                        background: ext-err-touch.has-hover ? Palette.hover : Palette.control;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        accessible-role: button;
+                        accessible-label: @tr("Open in external app");
+                        accessible-action-default => { ArtifactPanelBridge.open-external(); }
+                        ext-err-lbl := Text {
+                            text: @tr("Open in external app");
+                            color: Palette.chrome-text;
+                            font-size: 12 * Look.unit;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        ext-err-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { ArtifactPanelBridge.open-external(); }
+                        }
+                    }
+                }
+            }
+
+            if ArtifactPanelBridge.pdf-pages.length > 0: pdf-scroll := ScrollView {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    width: pdf-scroll.visible-width;
+                    padding: 16px;
+                    spacing: 16px;
+                    alignment: start;
+                    for page in ArtifactPanelBridge.pdf-pages: VerticalLayout {
+                        spacing: 6px;
+                        alignment: center;
+                        property <length> page-w: Math.min(Math.max(220px, pdf-scroll.visible-width - 32px), 1060px);
+                        property <length> page-h: self.page-w * (Math.max(1.0, page.height) / Math.max(1.0, page.width));
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: page-w;
+                                height: page-h;
+                                background: #ffffff;
+                                border-width: 1px;
+                                border-color: Palette.border;
+                                border-radius: 3px;
+                                clip: true;
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: page.image;
+                                    image-fit: contain;
+                                }
+                            }
+                        }
+                        Text {
+                            text: page.number + " / " + Math.max(page.number, ArtifactPanelBridge.pdf-page-count);
+                            color: Palette.muted;
+                            font-size: 11 * Look.unit;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if ArtifactPanelBridge.pdf-truncated: HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        Text {
+                            text: ArtifactPanelBridge.pdf-pages.length + " / " + ArtifactPanelBridge.pdf-page-count;
+                            color: Palette.muted;
+                            font-size: 11 * Look.unit;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            height: 26px;
+                            width: ext-more-lbl.preferred-width + 18px;
+                            border-radius: 5px;
+                            background: ext-more-touch.has-hover ? Palette.hover : Palette.control;
+                            border-width: 1px;
+                            border-color: Palette.border;
+                            ext-more-lbl := Text {
+                                text: @tr("Open in external app");
+                                color: Palette.chrome-text;
+                                font-size: 11 * Look.unit;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            ext-more-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { ArtifactPanelBridge.open-external(); }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -460,6 +460,34 @@ fn save_and_open(id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens an already-cached local artifact file in the system's external app.
+/// Only called on explicit user request (never during Next/Prev navigation).
+pub(crate) fn open_cached_file_externally(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
+        use std::io::Write;
+        let mut log = std::fs::OpenOptions::new().create(true).append(true).open(record).map_err(|e| e.to_string())?;
+        return writeln!(log, "file://{}", path.display()).map_err(|e| e.to_string());
+    }
+    crate::platform::opener::open(&path.to_string_lossy(), false);
+    Ok(())
+}
+
+/// Explicitly opens a file/video/directory/workflow artifact outside the side
+/// panel when the user clicks "Open in external app".
+pub(crate) fn open_artifact_externally(app: &App, id: &str) {
+    let Some(artifact) = artifact(app, id) else { return };
+    match text(&artifact, "type").as_str() {
+        "file" => download(app, &artifact, "file"),
+        "video" => download(app, &artifact, "video"),
+        "directory" => open_directory(app, &artifact),
+        "workflow_run" => crate::open_link(&text(&artifact, "run_url")),
+        _ => {
+            let _ = open_in_browser(app, id);
+        }
+    }
+}
+
 /// Downloads an artifact's file from the Host to open it.
 fn download(app: &App, artifact: &Value, purpose: &str) {
     let id = text(artifact, "artifact_id");
@@ -2195,6 +2223,12 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
         // chat's keyboard on it.
         "decision" | "question" => app.focus_transcript(),
         "video" => download(app, &artifact, "video"),
+        "file" if crate::artifact_panel::is_pdf_artifact(&artifact)
+            && clarp_core::prefs::in_panel_webview_enabled(app.engine.borrow().settings()) =>
+        {
+            crate::artifact_panel::open_pdf(app, window, id);
+            RETURN_TO_CHAT.with(|r| r.set(true));
+        }
         "file" => download(app, &artifact, "file"),
         "directory" => open_directory(app, &artifact),
         "workflow_run" => crate::open_link(&text(&artifact, "run_url")),
