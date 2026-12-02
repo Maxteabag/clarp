@@ -1365,6 +1365,9 @@ impl Engine {
             self.with_conversation(&left, |c| c.set_voice_error(""));
         }
         // /select causes a Host focus event with the authoritative read boundary.
+        // Also clear local unread immediately so opening a chat always clears
+        // stale-epoch or positionless unread badges right away.
+        self.clear_local_unread(session);
         if changed {
             self.ensure_conversation(session);
             self.changes.push(Change::Selection);

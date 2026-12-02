@@ -362,6 +362,15 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     if crate::platform::keyboard::left_to_the_system(&chord, held) {
         return false;
     }
+    // If any focused TextInput (chat prose, code block, side-panel source,
+    // composer) has selected text, Ctrl+C must copy it rather than triggering
+    // stop-agent. In Standard mode, Ctrl+C on an idle agent also passes through.
+    if chord == "Ctrl+C"
+        && (crate::platform::keyboard::focused_text_has_selection(window.window())
+            || (!vim_on(&app) && !facts(&app, &window).busy))
+    {
+        return false;
+    }
     let state = context(&app, &window);
     if state == "find" {
         if crate::find_view::key(&app, &window, &chord) {

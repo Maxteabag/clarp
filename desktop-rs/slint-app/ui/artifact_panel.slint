@@ -598,9 +598,10 @@ export component ArtifactSidePanel inherits Rectangle {
         report-container := Rectangle {
             visible: ArtifactPanelBridge.mode == "report" && !root.show-source-view;
             vertical-stretch: self.visible ? 1 : 0;
-            height: self.visible ? self.preferred-height : 0px;
+            min-height: 0px;
+            max-height: self.visible ? 100000px : 0px;
             function emit-bounds() {
-                if (self.visible && root.width > 16px) {
+                if (self.visible && root.width > 16px && self.width > 16px && self.height > 16px) {
                     ArtifactPanelBridge.bounds-changed(
                         self.absolute-position.x / 1px,
                         self.absolute-position.y / 1px,
@@ -611,6 +612,8 @@ export component ArtifactSidePanel inherits Rectangle {
             }
             changed width => { self.emit-bounds(); }
             changed height => { self.emit-bounds(); }
+            changed x => { self.emit-bounds(); }
+            changed y => { self.emit-bounds(); }
             changed visible => { self.emit-bounds(); }
 
             VerticalLayout {
