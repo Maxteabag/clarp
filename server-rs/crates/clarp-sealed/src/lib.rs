@@ -200,6 +200,8 @@ pub const ABSENT: &[(&str, &str)] = &[
     // Message search's ten minutes before a working agent is read, and its minute between pages.
     ("CLARP_SEARCH_BUSY_MS", "switch"),
     ("CLARP_SEARCH_SLOW_MS", "switch"),
+    // Idle active-agent retirement window override (defaults to 300s).
+    ("CLARP_ACTIVE_IDLE_RETIRE_SECS", "switch"),
     ("CLARP_TEST_CLOCK_OFFSET_FILE", "switch"),
     // Each commit to an agent's log waits this long, as on a disk under pressure (issue 831).
     ("CLARP_TEST_APPEND_DELAY_MS", "switch"),

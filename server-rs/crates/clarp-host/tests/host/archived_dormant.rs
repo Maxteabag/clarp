@@ -193,7 +193,7 @@ fn idle_active_agents_retire_after_window_and_wake_transparently() {
     });
 
     // Listing active agents serves from the cached View without waking dormant threads.
-    let list = host.get("/agents");
+    let list = host.get("/agents/snapshot");
     let count = list["agents"]
         .as_array()
         .map(|agents| {
@@ -211,7 +211,7 @@ fn idle_active_agents_retire_after_window_and_wake_transparently() {
     assert_eq!(
         idle_agent_thread_count(pid),
         0,
-        "GET /agents must not wake dormant idle active agents"
+        "GET /agents/snapshot must not wake dormant idle active agents"
     );
 
     // Sending a message transparently wakes the dormant active agent and runs the turn.
