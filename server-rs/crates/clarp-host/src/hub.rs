@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
+use axum::body::Bytes;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
@@ -39,13 +40,15 @@ pub struct PreviewMeta {
     pub agent_id: String,
 }
 
-/// An event as it was sent: its number, and its JSON, written once for everyone.
+/// An event as it was sent: its number, its JSON, and its pre-framed SSE wire bytes, written
+/// once for every connected subscriber.
 #[derive(Debug)]
 pub struct Published {
     pub id: u64,
     pub id_str: Arc<str>,
     pub at_ms: i64,
     pub json: Arc<str>,
+    pub sse_frame: Bytes,
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
     pub has_rows_from: bool,
@@ -62,6 +65,51 @@ fn format_id_str(id: u64) -> Arc<str> {
     } else {
         Arc::from(id.to_string())
     }
+}
+
+/// Formats an SSE event frame (`data: ...\n[id: ...\n]\n`) once into shared `Bytes`.
+pub(crate) fn format_sse_frame(data: &str, id: &str) -> Bytes {
+    let id_extra = if id.is_empty() { 0 } else { 4 + id.len() + 1 };
+    if !data.bytes().any(|b| b == b'\n' || b == b'\r') {
+        let mut buf = Vec::with_capacity(6 + data.len() + 1 + id_extra + 1);
+        buf.extend_from_slice(b"data: ");
+        buf.extend_from_slice(data.as_bytes());
+        buf.push(b'\n');
+        if !id.is_empty() {
+            buf.extend_from_slice(b"id: ");
+            buf.extend_from_slice(id.as_bytes());
+            buf.push(b'\n');
+        }
+        buf.push(b'\n');
+        return Bytes::from(buf);
+    }
+    let mut buf = Vec::with_capacity(6 + data.len() + 16 + id_extra);
+    let mut rest = data;
+    loop {
+        if let Some(pos) = rest.find(['\r', '\n']) {
+            let (line, tail) = rest.split_at(pos);
+            buf.extend_from_slice(b"data: ");
+            buf.extend_from_slice(line.as_bytes());
+            buf.push(b'\n');
+            rest = if let Some(after) = tail.strip_prefix("\r\n") {
+                after
+            } else {
+                &tail[1..]
+            };
+        } else {
+            buf.extend_from_slice(b"data: ");
+            buf.extend_from_slice(rest.as_bytes());
+            buf.push(b'\n');
+            break;
+        }
+    }
+    if !id.is_empty() {
+        buf.extend_from_slice(b"id: ");
+        buf.extend_from_slice(id.as_bytes());
+        buf.push(b'\n');
+    }
+    buf.push(b'\n');
+    Bytes::from(buf)
 }
 
 fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
@@ -86,11 +134,15 @@ fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
 impl Published {
     pub fn from_value(id: u64, at_ms: i64, event: &Value) -> Self {
         let (preview, is_ring, has_rows_from) = extract_meta(event);
+        let id_str = format_id_str(id);
+        let json = event.to_string();
+        let sse_frame = format_sse_frame(&json, &id_str);
         Self {
             id,
-            id_str: format_id_str(id),
+            id_str,
             at_ms,
-            json: Arc::from(event.to_string()),
+            json: Arc::from(json),
+            sse_frame,
             preview,
             is_ring,
             has_rows_from,
@@ -128,13 +180,16 @@ pub struct Shown {
     pub agent_id: String,
     /// The event whole, for a connection that follows this agent.
     pub whole: String,
+    pub whole_frame: Bytes,
     /// The same with only what a list of agents shows of it: the status line and the turn.
     /// `None` when it has nothing of that: a connection that does not follow the agent is
     /// sent nothing then.
     pub summary: Option<String>,
+    pub summary_frame: Option<Bytes>,
     /// The same with its `turn` ops alone: what a stream that shows previews is sent of a chat
     /// it does not show whole (feature `events_chat_previews`). `None` when it has none.
     pub turns: Option<String>,
+    pub turns_frame: Option<Bytes>,
 }
 
 impl Shown {
@@ -149,6 +204,16 @@ impl Shown {
         }
     }
 
+    /// Pre-framed SSE bytes for [`Self::for_one`], zero-allocation per subscriber.
+    pub fn for_one_frame(&self, wanted: &HashSet<String>) -> Option<Bytes> {
+        let named = |name: &String| !name.is_empty() && wanted.contains(name);
+        if wanted.contains("*") || named(&self.session) || named(&self.agent_id) {
+            Some(self.whole_frame.clone())
+        } else {
+            self.summary_frame.clone()
+        }
+    }
+
     /// What a stream that shows previews is sent of it: all of it where it shows the chat
     /// whole, else its `turn` ops alone; its status lines go into the chat's preview.
     pub fn for_previews(&self, whole: bool) -> Option<&str> {
@@ -156,6 +221,15 @@ impl Shown {
             Some(&self.whole)
         } else {
             self.turns.as_deref()
+        }
+    }
+
+    /// Pre-framed SSE bytes for [`Self::for_previews`], zero-allocation per subscriber.
+    pub fn for_previews_frame(&self, whole: bool) -> Option<Bytes> {
+        if whole {
+            Some(self.whole_frame.clone())
+        } else {
+            self.turns_frame.clone()
         }
     }
 }
@@ -564,11 +638,14 @@ impl Hub {
             }
             let _ = write!(json, "\"event_id\":{id}}}");
         }
+        let id_str = format_id_str(id);
+        let sse_frame = format_sse_frame(&json, &id_str);
         let published = Arc::new(Published {
             id,
-            id_str: format_id_str(id),
+            id_str,
             at_ms: now_ms,
             json: Arc::from(json),
+            sse_frame,
             preview,
             is_ring,
             has_rows_from,
@@ -631,6 +708,7 @@ impl Hub {
         }
         event["server_now_ms"] = json!(now_ms);
         let whole = event.to_string();
+        let whole_frame = format_sse_frame(&whole, "");
         let of_all: Vec<Value> = event["ops"]
             .as_array()
             .into_iter()
@@ -638,26 +716,41 @@ impl Hub {
             .filter(|op| matches!(op["op"].as_str(), Some("status" | "turn")))
             .cloned()
             .collect();
-        let turn_ops: Vec<Value> = of_all
-            .iter()
-            .filter(|op| op["op"] == "turn")
-            .cloned()
-            .collect();
+        let all_turns = !of_all.is_empty() && of_all.iter().all(|op| op["op"] == "turn");
+        let turn_ops: Vec<Value> = if all_turns {
+            Vec::new()
+        } else {
+            of_all
+                .iter()
+                .filter(|op| op["op"] == "turn")
+                .cloned()
+                .collect()
+        };
         let summary = (!of_all.is_empty()).then(|| {
             event["ops"] = Value::Array(of_all);
             event.to_string()
         });
-        let turns = (!turn_ops.is_empty()).then(|| {
-            event["ops"] = Value::Array(turn_ops);
-            event.to_string()
-        });
+        let summary_frame = summary.as_deref().map(|s| format_sse_frame(s, ""));
+        let (turns, turns_frame) = if all_turns {
+            (summary.clone(), summary_frame.clone())
+        } else {
+            let turns = (!turn_ops.is_empty()).then(|| {
+                event["ops"] = Value::Array(turn_ops);
+                event.to_string()
+            });
+            let turns_frame = turns.as_deref().map(|s| format_sse_frame(s, ""));
+            (turns, turns_frame)
+        };
         let text = |name: &str| event[name].as_str().unwrap_or("").to_string();
         let _ = self.shown.send(Arc::new(Shown {
             session: text("session"),
             agent_id: text("agent_id"),
             whole,
+            whole_frame,
             summary,
+            summary_frame,
             turns,
+            turns_frame,
         }));
     }
 
@@ -1179,6 +1272,22 @@ mod tests {
         assert!(
             later.publish(roster("after a restart"), 1_700_000_001_000) > new,
             "a hub started a second later numbers above the one before it"
+        );
+    }
+
+    #[test]
+    fn sse_frame_formatting_handles_single_and_multiline_payloads() {
+        assert_eq!(
+            &format_sse_frame("{\"ok\":true}", "")[..],
+            b"data: {\"ok\":true}\n\n"
+        );
+        assert_eq!(
+            &format_sse_frame("{\"ok\":true}", "42")[..],
+            b"data: {\"ok\":true}\nid: 42\n\n"
+        );
+        assert_eq!(
+            &format_sse_frame("a\nb\r\nc", "7")[..],
+            b"data: a\ndata: b\ndata: c\nid: 7\n\n"
         );
     }
 }

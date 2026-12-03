@@ -50,6 +50,7 @@ impl Default for Options {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Carried {
     pub json: Arc<str>,
+    pub sse_frame: axum::body::Bytes,
     /// The chat the event is of.
     pub session: String,
     pub visibility: Option<String>,
@@ -233,6 +234,7 @@ mod tests {
     fn carried(json: &str) -> Option<Carried> {
         Some(Carried {
             json: Arc::from(json),
+            sse_frame: crate::hub::format_sse_frame(json, ""),
             session: "s".into(),
             visibility: Some("show".into()),
         })
