@@ -100,6 +100,7 @@ impl Record {
 /// The writing end. One process holds it: the shim.
 pub struct SpoolWriter {
     file: File,
+    buf: Vec<u8>,
 }
 
 impl SpoolWriter {
@@ -113,7 +114,10 @@ impl SpoolWriter {
             .create_new(true)
             .append(true)
             .open(path)?;
-        Ok(Self { file })
+        Ok(Self {
+            file,
+            buf: Vec::with_capacity(512),
+        })
     }
 
     /// Opens the spool for appending, creating it and its directory when they are not there.
@@ -122,14 +126,18 @@ impl SpoolWriter {
             std::fs::create_dir_all(dir)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;
-        Ok(Self { file })
+        Ok(Self {
+            file,
+            buf: Vec::with_capacity(512),
+        })
     }
 
     /// Appends one record as one line, in one write.
     pub fn append(&mut self, record: &Record) -> io::Result<()> {
-        let mut line = serde_json::to_vec(record).map_err(io::Error::other)?;
-        line.push(b'\n');
-        self.file.write_all(&line)
+        self.buf.clear();
+        serde_json::to_writer(&mut self.buf, record).map_err(io::Error::other)?;
+        self.buf.push(b'\n');
+        self.file.write_all(&self.buf)
     }
 
     /// Commit a marker only if no byte has arrived after a fence. The single spool writer
@@ -213,9 +221,16 @@ impl SpoolReader {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(found),
             Err(error) => return Err(error),
         };
-        let mut reader = BufReader::new(file);
+        let len = file.metadata()?.len();
+        if len <= from {
+            return Ok(found);
+        }
+        let buf_cap = usize::try_from(len.saturating_sub(from))
+            .unwrap_or(64 * 1024)
+            .clamp(256, 64 * 1024);
+        let mut reader = BufReader::with_capacity(buf_cap, file);
         reader.seek(SeekFrom::Start(from))?;
-        let mut line = Vec::new();
+        let mut line = Vec::with_capacity(1024);
         let mut lines = 0usize;
         while found.next_offset < until && lines < max_lines {
             line.clear();

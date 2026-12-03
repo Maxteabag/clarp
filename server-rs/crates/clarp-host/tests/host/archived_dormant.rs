@@ -145,3 +145,86 @@ fn archived_agents_spawn_no_threads_at_startup_retire_on_archive_and_wake_lazily
             .is_some_and(|rows| rows.iter().any(|r| r["role"] == "assistant"))
     });
 }
+
+fn idle_agent_thread_count(pid: u32) -> usize {
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            std::fs::read_to_string(entry.path().join("comm"))
+                .map(|comm| comm.starts_with("agent-idle-"))
+                .unwrap_or(false)
+        })
+        .count()
+}
+
+#[test]
+fn idle_active_agents_retire_after_window_and_wake_transparently() {
+    let place = Place::new("active-idle-retire");
+    drop(place.start());
+    let work = place.root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    for i in 0..4 {
+        let id = format!("idle-{i:04}");
+        let session = format!("idle-{i:04}");
+        put_agent(
+            &place,
+            &json!({
+                "agent_id": id,
+                "session": session,
+                "persona": format!("Idle {i}"),
+                "backend": "scripted",
+                "cwd": work,
+                "conversation_id": format!("conv-{id}"),
+                "created_at_ms": 1_000 + i,
+            }),
+        );
+    }
+
+    let host = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid = host.process.id();
+
+    // Once idle past the 1s window, all 4 idle active agents retire their OS threads.
+    wait_for("idle active agents to retire", || {
+        idle_agent_thread_count(pid) == 0
+    });
+
+    // Listing active agents serves from the cached View without waking dormant threads.
+    let list = host.get("/agents/snapshot");
+    let count = list["agents"]
+        .as_array()
+        .map(|agents| {
+            agents
+                .iter()
+                .filter(|a| {
+                    a["session"]
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("idle-"))
+                })
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(count, 4, "{list}");
+    assert_eq!(
+        idle_agent_thread_count(pid),
+        0,
+        "GET /agents/snapshot must not wake dormant idle active agents"
+    );
+
+    // Sending a message transparently wakes the dormant active agent and runs the turn.
+    host.send("idle-0000", "hello after idle retire", "wake-msg");
+    wait_for("woken active agent reply", || {
+        let log = host.get("/log?session=idle-0000&limit=10");
+        log["turns"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["role"] == "assistant"))
+    });
+
+    // After completing the turn and idling past the window, the thread retires again.
+    wait_for("woken active agent to retire again", || {
+        idle_agent_thread_count(pid) == 0
+    });
+}

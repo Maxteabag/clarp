@@ -828,6 +828,30 @@ pub struct TerminalFacts {
 /// retiring back to dormant storage.
 const ARCHIVED_IDLE_RETIRE: Duration = Duration::from_secs(30);
 
+/// How long an idle active agent's thread stays warm after its last request before retiring
+/// back to dormant storage when it has no running turn, queue, jobs, speech, or pending timers.
+const ACTIVE_IDLE_RETIRE: Duration = Duration::from_secs(300);
+
+/// Active idle retirement window, overridden by `CLARP_ACTIVE_IDLE_RETIRE_SECS` (`0` disables).
+fn active_idle_retire() -> Option<Duration> {
+    match std::env::var("CLARP_ACTIVE_IDLE_RETIRE_SECS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+    {
+        Some(0) => None,
+        Some(secs) => Some(Duration::from_secs(secs)),
+        None => Some(ACTIVE_IDLE_RETIRE),
+    }
+}
+
+fn idle_retire_for(record: &AgentRecord) -> Option<Instant> {
+    if record.archived_at_ms.is_some() {
+        Some(Instant::now() + ARCHIVED_IDLE_RETIRE)
+    } else {
+        active_idle_retire().map(|window| Instant::now() + window)
+    }
+}
+
 /// Where an agent's mailbox lives: either on a running worker thread, or parked in dormant state
 /// (for archived agents) until a read, write, or restore wakes a worker thread on demand.
 enum ChannelState {
@@ -839,6 +863,9 @@ enum ChannelState {
 struct Dormant {
     setup: Setup,
     view_tx: watch::Sender<Arc<View>>,
+    /// Replayed journal and book state captured when an active idle worker retired so its next
+    /// wake at the same `last_seq()` opens in <2ms without replaying `log.db`.
+    books: Option<clarp_actor::BooksSnapshot>,
 }
 
 /// The way to an agent's thread (or its dormant record when archived).
@@ -883,9 +910,13 @@ impl Default for GlanceSlot {
 }
 
 impl GlanceSlot {
-    fn set(&self, glance: Option<Arc<Glance>>) {
-        self.0
+    fn set(&self, glance: Option<Arc<Glance>>) -> bool {
+        let previous = self
+            .0
             .send_replace(glance.map_or(Glanced::Gone, Glanced::Ready));
+        let had_ready = matches!(previous, Glanced::Ready(_));
+        drop(previous);
+        had_ready
     }
 
     /// The glance once it is decided: `None` where there is none to read.
@@ -907,8 +938,8 @@ impl GlanceSlot {
 struct GlanceProducer(Arc<GlanceSlot>);
 
 impl GlanceProducer {
-    fn set(&self, glance: Option<Arc<Glance>>) {
-        self.0.set(glance);
+    fn set(&self, glance: Option<Arc<Glance>>) -> bool {
+        self.0.set(glance)
     }
 }
 
@@ -1042,14 +1073,15 @@ impl AgentHandle {
                 else {
                     unreachable!()
                 };
-                let Dormant { setup, view_tx } = *dormant;
+                let Dormant {
+                    setup,
+                    view_tx,
+                    books,
+                } = *dormant;
                 let (tx, rx) = mpsc::channel();
                 let name = format!("agent-{}", setup.record.session);
-                let retire_at = setup
-                    .record
-                    .archived_at_ms
-                    .map(|_| Instant::now() + ARCHIVED_IDLE_RETIRE);
-                let worker = Worker::new(
+                let retire_at = idle_retire_for(&setup.record);
+                let mut worker = Worker::new(
                     setup,
                     tx.clone(),
                     view_tx,
@@ -1061,6 +1093,7 @@ impl AgentHandle {
                     true,
                     retire_at,
                 );
+                worker.glanced_books = books;
                 match std::thread::Builder::new()
                     .name(name)
                     .spawn(move || worker.run(&rx))
@@ -1977,7 +2010,10 @@ impl AgentHandle {
                 });
             }
             ChannelState::Dormant(dormant) => {
-                apply_record_to_setup(&mut dormant.setup, record);
+                let (reopen, _, _, _) = apply_record_to_setup(&mut dormant.setup, record);
+                if reopen {
+                    dormant.books = None;
+                }
                 let _ = taken.send(());
             }
             ChannelState::Closed => {}
@@ -2182,6 +2218,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
     let slot = Arc::new(Mutex::new(ChannelState::Dormant(Box::new(Dormant {
         setup,
         view_tx,
+        books: None,
     }))));
     AgentHandle {
         slot,
@@ -2226,10 +2263,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
     let route: Arc<tokio::sync::Mutex<bool>> = Arc::default();
     let close: Arc<CloseState> = Arc::default();
     let slot = Arc::new(Mutex::new(ChannelState::Running(tx.clone())));
-    let retire_at = setup
-        .record
-        .archived_at_ms
-        .map(|_| Instant::now() + ARCHIVED_IDLE_RETIRE);
+    let retire_at = idle_retire_for(&setup.record);
     let worker = Worker::new(
         setup,
         tx,
@@ -2376,8 +2410,8 @@ struct Worker {
     slot: Arc<Mutex<ChannelState>>,
     /// Shared close state with [`AgentHandle`], always locked before `slot`.
     close: Arc<CloseState>,
-    /// When an idle archived worker may retire its OS thread back to dormant state.
-    archived_retire_at: Option<Instant>,
+    /// When an idle worker (archived or active) may retire its OS thread back to dormant state.
+    idle_retire_at: Option<Instant>,
     /// Clears speech counts whenever this worker leaves (close, retirement, or panic).
     _speaks_guard: SpeaksGuard,
     /// Whether the agent was read before its first opening.
@@ -2413,7 +2447,7 @@ impl Worker {
         glance: Arc<GlanceSlot>,
         route: Arc<tokio::sync::Mutex<bool>>,
         glance_read: bool,
-        archived_retire_at: Option<Instant>,
+        idle_retire_at: Option<Instant>,
     ) -> Self {
         let now_ms = setup.clock.now_ms();
         let speaks_guard = SpeaksGuard {
@@ -2479,7 +2513,7 @@ impl Worker {
             route,
             slot,
             close,
-            archived_retire_at,
+            idle_retire_at,
             _speaks_guard: speaks_guard,
             glance_read,
             glanced: None,
@@ -2855,9 +2889,19 @@ impl Worker {
                 let wait = u64::try_from(due.saturating_sub(self.now_ms())).unwrap_or(0);
                 Instant::now().checked_add(Duration::from_millis(wait))
             });
+            let has_active_timers = helper_due.is_some()
+                || self.transcript_due.is_some()
+                || jobs_due.is_some()
+                || goals_due.is_some()
+                || requests_due.is_some()
+                || retry_due.is_some()
+                || linger_due.is_some()
+                || shown_due.is_some()
+                || stall_due.is_some()
+                || folder_due.is_some();
             let retire_due = self
-                .can_retire_archived()
-                .then_some(self.archived_retire_at)
+                .can_retire_idle(has_active_timers)
+                .then_some(self.idle_retire_at)
                 .flatten();
             let due = [
                 helper_due,
@@ -2886,7 +2930,7 @@ impl Worker {
             };
             let request = if queued.is_none()
                 && retire_due.is_some_and(|at| at <= Instant::now())
-                && self.can_retire_archived()
+                && self.can_retire_idle(has_active_timers)
             {
                 match self.try_retire_to_dormant(rx) {
                     Ok(()) => return,
@@ -2981,8 +3025,8 @@ impl Worker {
                 );
                 self.actor = None;
             }
-            if !was_amended && self.setup.record.archived_at_ms.is_some() {
-                self.archived_retire_at = Some(Instant::now() + ARCHIVED_IDLE_RETIRE);
+            if !was_amended {
+                self.idle_retire_at = idle_retire_for(&self.setup.record);
             }
             self.tell_shown();
             self.steer_when_can();
@@ -2994,16 +3038,26 @@ impl Worker {
         }
     }
 
-    /// Whether this worker belongs to an archived agent with no live work, so its OS thread and
+    /// Whether this worker has no live work or pending timers, so its OS thread and
     /// SQLite log handle can be released back into [`ChannelState::Dormant`].
-    fn can_retire_archived(&self) -> bool {
-        if self.setup.record.archived_at_ms.is_none()
-            || self.terminals > 0
+    fn can_retire_idle(&self, has_active_timers: bool) -> bool {
+        let is_archived = self.setup.record.archived_at_ms.is_some();
+        if !is_archived
+            && (active_idle_retire().is_none()
+                || has_active_timers
+                || !self.steer_pending.is_empty()
+                || self.followups.is_some()
+                || self.pooled.is_some())
+        {
+            return false;
+        }
+        if self.terminals > 0
             || self.held.is_some()
             || self.behind_terminal.is_some()
             || !self.takeover_wait.is_empty()
             || self.transcript_due.is_some()
-            || self.native.folder_look.is_some()
+            || self.native.is_busy()
+            || self.muse.is_busy()
             || self.historical_reading
             || self.playback_to_mirror.is_some()
         {
@@ -3019,6 +3073,8 @@ impl Worker {
             && actor.retry_at().is_none()
             && actor.linger_due_at().is_none()
             && actor.selected_takeover().is_none()
+            && !actor.fork_runs()
+            && (is_archived || actor.speech().next().is_none())
     }
 
     /// Atomically parks an idle archived worker back into [`ChannelState::Dormant`], respecting
@@ -3030,6 +3086,11 @@ impl Worker {
         mut self,
         rx: &mpsc::Receiver<Ask>,
     ) -> Result<(), (Self, Option<Ask>)> {
+        // Prune obsolete historical spool cursors before taking the retirement locks (no disk I/O
+        // under locks) so `log.db` stays compact and `last_seq()` remains unchanged.
+        if let Some(actor) = self.actor.as_mut() {
+            let _ = actor.prune_obsolete_cursors();
+        }
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();
@@ -3059,6 +3120,13 @@ impl Worker {
         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
             pool.disowned(&self.setup.record.agent_id);
         }
+        // Keep a lightweight BooksSnapshot for active agents so waking them is instantaneous
+        // (<2ms, zero log replay); archived agents release all memory.
+        let books = if self.setup.record.archived_at_ms.is_none() {
+            self.actor.as_ref().map(Actor::snapshot_books)
+        } else {
+            None
+        };
         // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
         // subsequent wake never contends with the closing connection.
         self.actor = None;
@@ -3066,6 +3134,7 @@ impl Worker {
         *slot = ChannelState::Dormant(Box::new(Dormant {
             setup,
             view_tx: view,
+            books,
         }));
         drop(slot);
         drop(close_state);
@@ -3336,9 +3405,9 @@ impl Worker {
         }
         if now_archived && !was_archived {
             // Freshly archived: retire the worker thread as soon as no active work remains.
-            self.archived_retire_at = Some(Instant::now());
+            self.idle_retire_at = Some(Instant::now());
         } else if !now_archived {
-            self.archived_retire_at = None;
+            self.idle_retire_at = idle_retire_for(&self.setup.record);
         }
     }
 
@@ -3562,7 +3631,15 @@ impl Worker {
         drop(open);
         self.publish_view();
         // Its own view is out: what is asked of it is answered by it from now on.
-        self.glance.set(None);
+        // Closing the overlapping read-only glance connection leaves its FD parked in SQLite's
+        // POSIX pending-close queue until the writer releases its inode lock once.
+        let closed_glance = self.glance.set(None);
+        if let Some(actor) = self.actor.as_mut() {
+            if closed_glance {
+                let _ = actor.reclaim_pending_fds();
+            }
+            let _ = actor.prune_obsolete_cursors();
+        }
         // Only now is what was kept let go: until its own view was out, a reader was answered
         // from its glance and what was kept, and a send it took is in its log, its queue or both
         // only from here. Kept a moment longer is had once at a next opening; let go sooner, a

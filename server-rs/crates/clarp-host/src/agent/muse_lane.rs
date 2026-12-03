@@ -42,6 +42,12 @@ pub(super) struct State {
     waiting: Option<Box<ShimOrder>>,
 }
 
+impl State {
+    pub(super) fn is_busy(&self) -> bool {
+        self.taking || self.waiting.is_some()
+    }
+}
+
 /// What an exec turn of a Muse agent does about the agent's lane, carried to the turn's thread.
 pub(super) struct Beside {
     lane: Lane,

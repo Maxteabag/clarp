@@ -334,9 +334,47 @@ pub fn follow(socket: &Path, tell: &dyn Fn(Told)) {
         if asked {
             // Everything the shim sends on this connection is a hint, its reply included.
             let mut hints = [0u8; 4096];
-            while matches!(shim.read(&mut hints), Ok(read) if read > 0) {
+            'follow: loop {
+                let _ = shim.set_read_timeout(None);
+                match shim.read(&mut hints) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
                 tell(Told::SpoolChanged);
-                std::thread::sleep(STRIDE);
+                // Coalesce further hints arriving within STRIDE while reacting to EOF
+                // immediately instead of sleeping through the stride after shim exit.
+                let deadline = std::time::Instant::now() + STRIDE;
+                let mut saw_more = false;
+                loop {
+                    let Some(remaining) =
+                        deadline.checked_duration_since(std::time::Instant::now())
+                    else {
+                        break;
+                    };
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    let _ = shim.set_read_timeout(Some(remaining));
+                    match shim.read(&mut hints) {
+                        Ok(0) => break 'follow,
+                        Ok(_) => saw_more = true,
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                            ) =>
+                        {
+                            break;
+                        }
+                        Err(_) => break 'follow,
+                    }
+                }
+                if saw_more {
+                    tell(Told::SpoolChanged);
+                }
             }
         }
     }

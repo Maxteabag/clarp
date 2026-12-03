@@ -53,6 +53,17 @@ impl Native {
     pub(super) fn goal(&self) -> Option<Goal> {
         self.record.as_ref().and_then(|record| record.goal.clone())
     }
+
+    pub(super) fn is_busy(&self) -> bool {
+        self.pending.is_some()
+            || self.claimed.is_some()
+            || self.watching
+            || self.retiring
+            || self.reconciling
+            || self.mutation
+            || self.after_retire.is_some()
+            || self.folder_look.is_some()
+    }
 }
 
 impl Worker {
