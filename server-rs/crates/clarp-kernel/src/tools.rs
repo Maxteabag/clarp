@@ -95,11 +95,16 @@ fn first<'a>(input: &'a Value, fields: &[&str]) -> Option<&'a Value> {
 /// A text without the space around it, and cut where it is longer than `limit`.
 fn truncate(text: &str, limit: usize) -> String {
     let text = text.trim();
-    if text.chars().count() <= limit {
-        return text.to_string();
+    match text.char_indices().nth(limit) {
+        None => text.to_string(),
+        Some((end, _)) => {
+            let cut = text[..end].trim_end();
+            let mut out = String::with_capacity(cut.len() + 3);
+            out.push_str(cut);
+            out.push_str("...");
+            out
+        }
     }
-    let cut: String = text.chars().take(limit).collect();
-    format!("{}...", cut.trim_end())
 }
 
 /// The last two parts of a path: enough to know a file by.
@@ -583,17 +588,25 @@ pub fn headline(name: &str, category: &str, label: &str) -> String {
 // (`_apply_tool_result`). The apps draw a card from these fields. Held to the Python Host by
 // the `cards` and `results` of `tests/fixtures/tool-vectors.json`.
 
+fn clip_str(text: &str, most: usize) -> String {
+    match text.char_indices().nth(most) {
+        None => text.to_string(),
+        Some((end, _)) => {
+            let mut out = String::with_capacity(end + '…'.len_utf8());
+            out.push_str(&text[..end]);
+            out.push('…');
+            out
+        }
+    }
+}
+
 /// A text of what a tool was given, cut to `most` signs with an ellipsis. What is no text
 /// is nothing.
 fn clipped(value: Option<&Value>, most: usize) -> String {
     let Some(text) = value.and_then(Value::as_str) else {
         return String::new();
     };
-    if text.chars().count() <= most {
-        return text.to_string();
-    }
-    let cut: String = text.chars().take(most).collect();
-    format!("{cut}…")
+    clip_str(text, most)
 }
 
 /// A value as Python writes it into a text: a text as it is, anything else as it is shown.
@@ -625,12 +638,15 @@ fn whole(value: Option<&Value>) -> Value {
             let text = text.trim();
             let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
             // Digits, with single underscores between them, as Python reads a whole number.
-            let groups: Vec<&str> = digits.split('_').collect();
-            let plain =
-                |group: &&str| !group.is_empty() && group.bytes().all(|b| b.is_ascii_digit());
-            match groups.iter().all(plain) {
-                true => text.replace('_', "").parse::<i64>().ok(),
-                false => None,
+            let valid = digits
+                .split('_')
+                .all(|group| !group.is_empty() && group.bytes().all(|b| b.is_ascii_digit()));
+            if !valid {
+                None
+            } else if digits.contains('_') {
+                text.replace('_', "").parse::<i64>().ok()
+            } else {
+                text.parse::<i64>().ok()
             }
         }
         _ => None,
@@ -643,8 +659,7 @@ fn whole(value: Option<&Value>) -> Value {
 pub fn card(name: &str, input: &Value, id: &str) -> Value {
     let nothing = serde_json::Map::new();
     let given = input.as_object().unwrap_or(&nothing);
-    let asked = Value::Object(given.clone());
-    let words = summarize(name, &asked);
+    let words = summarize(name, input);
     let raw = |field: &str, otherwise: Value| given.get(field).cloned().unwrap_or(otherwise);
     let mut card = serde_json::json!({
         "name": name, "summary": words.summary, "action": words.action,
@@ -712,8 +727,11 @@ pub fn card(name: &str, input: &Value, id: &str) -> Value {
                 .iter()
                 .filter(|(_, value)| !value.is_array() && !value.is_object())
                 .map(|(key, value)| {
-                    let text = Value::from(written(value));
-                    (key.clone(), Value::from(clipped(Some(&text), 200)))
+                    let clipped = match value {
+                        Value::String(text) => clip_str(text, 200),
+                        other => clip_str(&crate::python::repr(other), 200),
+                    };
+                    (key.clone(), Value::from(clipped))
                 });
             card["input"] = Value::Object(plain.collect());
         }
@@ -752,8 +770,8 @@ pub fn result_parts(content: &Value) -> String {
 /// other, cut to 300 signs.
 pub fn result_text(content: &Value) -> String {
     match content {
-        Value::String(_) => clipped(Some(content), 300),
-        Value::Array(_) => clipped(Some(&Value::from(result_parts(content))), 300),
+        Value::String(text) => clip_str(text, 300),
+        Value::Array(_) => clip_str(&result_parts(content), 300),
         _ => String::new(),
     }
 }
