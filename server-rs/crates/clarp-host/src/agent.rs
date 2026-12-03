@@ -828,6 +828,30 @@ pub struct TerminalFacts {
 /// retiring back to dormant storage.
 const ARCHIVED_IDLE_RETIRE: Duration = Duration::from_secs(30);
 
+/// How long an idle active agent's thread stays warm after its last request before retiring
+/// back to dormant storage when it has no running turn, queue, jobs, speech, or pending timers.
+const ACTIVE_IDLE_RETIRE: Duration = Duration::from_secs(300);
+
+/// Active idle retirement window, overridden by `CLARP_ACTIVE_IDLE_RETIRE_SECS` (`0` disables).
+fn active_idle_retire() -> Option<Duration> {
+    match std::env::var("CLARP_ACTIVE_IDLE_RETIRE_SECS")
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+    {
+        Some(0) => None,
+        Some(secs) => Some(Duration::from_secs(secs)),
+        None => Some(ACTIVE_IDLE_RETIRE),
+    }
+}
+
+fn idle_retire_for(record: &AgentRecord) -> Option<Instant> {
+    if record.archived_at_ms.is_some() {
+        Some(Instant::now() + ARCHIVED_IDLE_RETIRE)
+    } else {
+        active_idle_retire().map(|window| Instant::now() + window)
+    }
+}
+
 /// Where an agent's mailbox lives: either on a running worker thread, or parked in dormant state
 /// (for archived agents) until a read, write, or restore wakes a worker thread on demand.
 enum ChannelState {
@@ -1045,10 +1069,7 @@ impl AgentHandle {
                 let Dormant { setup, view_tx } = *dormant;
                 let (tx, rx) = mpsc::channel();
                 let name = format!("agent-{}", setup.record.session);
-                let retire_at = setup
-                    .record
-                    .archived_at_ms
-                    .map(|_| Instant::now() + ARCHIVED_IDLE_RETIRE);
+                let retire_at = idle_retire_for(&setup.record);
                 let worker = Worker::new(
                     setup,
                     tx.clone(),
@@ -2226,10 +2247,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
     let route: Arc<tokio::sync::Mutex<bool>> = Arc::default();
     let close: Arc<CloseState> = Arc::default();
     let slot = Arc::new(Mutex::new(ChannelState::Running(tx.clone())));
-    let retire_at = setup
-        .record
-        .archived_at_ms
-        .map(|_| Instant::now() + ARCHIVED_IDLE_RETIRE);
+    let retire_at = idle_retire_for(&setup.record);
     let worker = Worker::new(
         setup,
         tx,
@@ -2376,8 +2394,8 @@ struct Worker {
     slot: Arc<Mutex<ChannelState>>,
     /// Shared close state with [`AgentHandle`], always locked before `slot`.
     close: Arc<CloseState>,
-    /// When an idle archived worker may retire its OS thread back to dormant state.
-    archived_retire_at: Option<Instant>,
+    /// When an idle worker (archived or active) may retire its OS thread back to dormant state.
+    idle_retire_at: Option<Instant>,
     /// Clears speech counts whenever this worker leaves (close, retirement, or panic).
     _speaks_guard: SpeaksGuard,
     /// Whether the agent was read before its first opening.
@@ -2413,7 +2431,7 @@ impl Worker {
         glance: Arc<GlanceSlot>,
         route: Arc<tokio::sync::Mutex<bool>>,
         glance_read: bool,
-        archived_retire_at: Option<Instant>,
+        idle_retire_at: Option<Instant>,
     ) -> Self {
         let now_ms = setup.clock.now_ms();
         let speaks_guard = SpeaksGuard {
@@ -2479,7 +2497,7 @@ impl Worker {
             route,
             slot,
             close,
-            archived_retire_at,
+            idle_retire_at,
             _speaks_guard: speaks_guard,
             glance_read,
             glanced: None,
@@ -2855,9 +2873,19 @@ impl Worker {
                 let wait = u64::try_from(due.saturating_sub(self.now_ms())).unwrap_or(0);
                 Instant::now().checked_add(Duration::from_millis(wait))
             });
+            let has_active_timers = helper_due.is_some()
+                || self.transcript_due.is_some()
+                || jobs_due.is_some()
+                || goals_due.is_some()
+                || requests_due.is_some()
+                || retry_due.is_some()
+                || linger_due.is_some()
+                || shown_due.is_some()
+                || stall_due.is_some()
+                || folder_due.is_some();
             let retire_due = self
-                .can_retire_archived()
-                .then_some(self.archived_retire_at)
+                .can_retire_idle(has_active_timers)
+                .then_some(self.idle_retire_at)
                 .flatten();
             let due = [
                 helper_due,
@@ -2886,7 +2914,7 @@ impl Worker {
             };
             let request = if queued.is_none()
                 && retire_due.is_some_and(|at| at <= Instant::now())
-                && self.can_retire_archived()
+                && self.can_retire_idle(has_active_timers)
             {
                 match self.try_retire_to_dormant(rx) {
                     Ok(()) => return,
@@ -2981,8 +3009,8 @@ impl Worker {
                 );
                 self.actor = None;
             }
-            if !was_amended && self.setup.record.archived_at_ms.is_some() {
-                self.archived_retire_at = Some(Instant::now() + ARCHIVED_IDLE_RETIRE);
+            if !was_amended {
+                self.idle_retire_at = idle_retire_for(&self.setup.record);
             }
             self.tell_shown();
             self.steer_when_can();
@@ -2994,16 +3022,26 @@ impl Worker {
         }
     }
 
-    /// Whether this worker belongs to an archived agent with no live work, so its OS thread and
+    /// Whether this worker has no live work or pending timers, so its OS thread and
     /// SQLite log handle can be released back into [`ChannelState::Dormant`].
-    fn can_retire_archived(&self) -> bool {
-        if self.setup.record.archived_at_ms.is_none()
-            || self.terminals > 0
+    fn can_retire_idle(&self, has_active_timers: bool) -> bool {
+        let is_archived = self.setup.record.archived_at_ms.is_some();
+        if !is_archived
+            && (active_idle_retire().is_none()
+                || has_active_timers
+                || !self.steer_pending.is_empty()
+                || self.followups.is_some()
+                || self.pooled.is_some())
+        {
+            return false;
+        }
+        if self.terminals > 0
             || self.held.is_some()
             || self.behind_terminal.is_some()
             || !self.takeover_wait.is_empty()
             || self.transcript_due.is_some()
-            || self.native.folder_look.is_some()
+            || self.native.is_busy()
+            || self.muse.is_busy()
             || self.historical_reading
             || self.playback_to_mirror.is_some()
         {
@@ -3019,6 +3057,8 @@ impl Worker {
             && actor.retry_at().is_none()
             && actor.linger_due_at().is_none()
             && actor.selected_takeover().is_none()
+            && !actor.fork_runs()
+            && (is_archived || actor.speech().next().is_none())
     }
 
     /// Atomically parks an idle archived worker back into [`ChannelState::Dormant`], respecting
@@ -3336,9 +3376,9 @@ impl Worker {
         }
         if now_archived && !was_archived {
             // Freshly archived: retire the worker thread as soon as no active work remains.
-            self.archived_retire_at = Some(Instant::now());
+            self.idle_retire_at = Some(Instant::now());
         } else if !now_archived {
-            self.archived_retire_at = None;
+            self.idle_retire_at = idle_retire_for(&self.setup.record);
         }
     }
 
