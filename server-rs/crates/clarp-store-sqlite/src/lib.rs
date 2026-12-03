@@ -49,8 +49,8 @@ const LOG_WRITER_PRAGMAS: &str = "
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-2048;
-PRAGMA mmap_size=67108864;
+PRAGMA cache_size=-512;
+PRAGMA mmap_size=16777216;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=4194304;
 PRAGMA wal_autocheckpoint=2000;
@@ -58,8 +58,8 @@ PRAGMA wal_autocheckpoint=2000;
 
 const LOG_READER_PRAGMAS: &str = "
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-2048;
-PRAGMA mmap_size=67108864;
+PRAGMA cache_size=-256;
+PRAGMA mmap_size=16777216;
 PRAGMA temp_store=MEMORY;
 ";
 
@@ -168,6 +168,7 @@ impl LogEngine for SqliteEngine {
             codecs,
             file: agent_dir.join(LOG_FILE),
             has_v2_indexes: true,
+            read_only: false,
             cached_last_seq: Some(last_seq as Seq),
         }))
     }
@@ -196,8 +197,9 @@ impl LogEngine for SqliteEngine {
         .map_err(storage)?;
         conn.execute_batch(LOG_READER_PRAGMAS).map_err(storage)?;
         conn.execute_batch("BEGIN DEFERRED").map_err(storage)?;
-        // The first read takes the moment every later read of this connection sees.
-        let _: i64 = conn
+        // The first read takes the moment every later read of this connection sees;
+        // because this snapshot transaction never advances, `last_seq` stays fixed for its lifetime.
+        let last_seq: i64 = conn
             .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
             .map_err(storage)?;
         let mode: String = conn
@@ -223,7 +225,8 @@ impl LogEngine for SqliteEngine {
             codecs,
             file,
             has_v2_indexes: version >= SCHEMA_VERSION,
-            cached_last_seq: None,
+            read_only: true,
+            cached_last_seq: Some(last_seq as Seq),
         }))
     }
 }
@@ -235,7 +238,9 @@ struct SqliteLog {
     file: PathBuf,
     /// Whether this database has the schema v2 covering and partial indexes.
     has_v2_indexes: bool,
-    /// Cached `MAX(seq)` for the sole writer connection; `None` for read-only snapshot connections.
+    /// True for read-only snapshot connections opened by `read_committed`.
+    read_only: bool,
+    /// Cached `MAX(seq)` for the sole writer connection or a frozen read-only snapshot.
     cached_last_seq: Option<Seq>,
 }
 
@@ -314,7 +319,7 @@ fn as_position(seq: Seq) -> i64 {
 
 impl AgentLog for SqliteLog {
     fn append(&mut self, items: &[NewItem]) -> Result<Seq, LogError> {
-        if items.is_empty() {
+        if items.is_empty() && !self.read_only {
             return self.last_seq();
         }
         let began = Instant::now();
@@ -356,7 +361,7 @@ impl AgentLog for SqliteLog {
         }
         let committing = Instant::now();
         transaction.commit().map_err(storage)?;
-        if cached.is_some() {
+        if !self.read_only && cached.is_some() {
             self.cached_last_seq = Some(seq as Seq);
         }
         let commit_elapsed = committing.elapsed();
@@ -498,7 +503,7 @@ impl AgentLog for SqliteLog {
 
     fn prune_kind(&mut self, kind: u16, keep_latest: usize) -> Result<usize, LogError> {
         const PRUNE_BATCH_LIMIT: i64 = 5_000;
-        if self.cached_last_seq.is_none() || keep_latest == 0 {
+        if self.read_only || keep_latest == 0 {
             return Ok(0);
         }
         let kind_i64 = i64::from(kind);
@@ -534,12 +539,12 @@ impl AgentLog for SqliteLog {
     }
 
     fn prune_seqs(&mut self, seqs: &[Seq]) -> Result<usize, LogError> {
+        if self.read_only || seqs.is_empty() {
+            return Ok(0);
+        }
         let Some(max_seq) = self.cached_last_seq else {
             return Ok(0);
         };
-        if seqs.is_empty() {
-            return Ok(0);
-        }
         let conn = self.conn_mut()?;
         let tx = conn.transaction().map_err(storage)?;
         let mut removed = 0usize;
@@ -563,7 +568,7 @@ impl AgentLog for SqliteLog {
     }
 
     fn reclaim_pending_fds(&mut self) -> Result<(), LogError> {
-        if self.cached_last_seq.is_none() {
+        if self.read_only {
             return Ok(());
         }
         // Dropping the writer drops SQLite's POSIX inode lock count to 0 so SQLite immediately
