@@ -88,6 +88,9 @@ struct Walk {
     /// The turn is in a helper's chat: a message another agent began it with is conversation
     /// by itself, as the user's is ([`super::in_conversation_view`]).
     helper: bool,
+    /// When set, this walk has already read all rows strictly before `settled`, so ended turns
+    /// skip redundant `walk.advance` log scans on subsequent reads.
+    settled: Option<Seq>,
 }
 
 impl Walk {
@@ -374,8 +377,9 @@ pub(super) fn find_anchors(
     Ok(walk.anchors(end))
 }
 
-/// How many turns' walks the actor keeps.
-const KEPT: usize = 32;
+/// How many turns' walks the actor keeps. Sized well above a `limit=500` conversation page so
+/// repeated `/log?view=conversation` reads never thrash settled turns out of the cache.
+const KEPT: usize = 2048;
 
 /// The walks of the newest turns, kept by the actor between reads: a read of a running turn
 /// walks only what was written since the last one.
@@ -402,8 +406,14 @@ impl AnchorCache {
         self.reads.set(read);
         let mut walks = self.walks.borrow_mut();
         if !walks.contains_key(&key) {
-            let (walk, walked) = Walk::start(log, turn, end.unwrap_or(Seq::MAX), helper)?;
+            let (mut walk, walked) = Walk::start(log, turn, end.unwrap_or(Seq::MAX), helper)?;
             self.walked.set(self.walked.get() + walked);
+            if end.is_some() {
+                // `Walk::start` already read every row strictly before `end`; mark settled so
+                // ended turns never run a redundant `walk.advance` scan.
+                walk.settled = end;
+                walk.seen = HashSet::new();
+            }
             // The walk read longest ago goes: the running turn is read with every page.
             while walks.len() >= KEPT {
                 let Some(oldest) = walks
@@ -421,11 +431,14 @@ impl AnchorCache {
             return Ok(TurnAnchors::default());
         };
         *last = read;
-        let walked = walk.advance(log, turn, end)?;
-        self.walked.set(self.walked.get() + walked);
-        if end.is_some() {
-            // An ended turn is walked no further: which rows it has seen no longer matters.
-            walk.seen = HashSet::new();
+        if end.is_none() || walk.settled != end {
+            let walked = walk.advance(log, turn, end)?;
+            self.walked.set(self.walked.get() + walked);
+            if end.is_some() {
+                // An ended turn is walked no further: which rows it has seen no longer matters.
+                walk.settled = end;
+                walk.seen = HashSet::new();
+            }
         }
         Ok(walk.anchors(end))
     }
@@ -773,6 +786,41 @@ mod tests {
         };
         let kept = tail(recorder.log(), &[], span, 20, Which::chat(true)).unwrap();
         assert_eq!(fresh.entries, kept.entries);
+    }
+
+    #[test]
+    fn many_ended_turns_stay_cached_without_rewalking() {
+        let mut recorder = open();
+        for n in 0..45 {
+            let msg_id = format!("u-{n}");
+            let reply_id = format!("r-{n}");
+            let turn = accept(&mut recorder, &msg_id, 100 + n * 10);
+            recorder
+                .handle(Command::TurnStarted { turn }, 101 + n * 10)
+                .unwrap();
+            say(&mut recorder, turn, &reply_id, &[], &[]);
+            end(&mut recorder, turn, &reply_id);
+        }
+        let cache = AnchorCache::default();
+        let cached_read = |recorder: &Recorder| {
+            let span = Span {
+                anchor_cache: Some(&cache),
+                ..span(recorder)
+            };
+            tail(recorder.log(), &[], span, 100, Which::chat(true)).unwrap()
+        };
+        let first = cached_read(&recorder);
+        let walked_after_first = cache.walked();
+        assert!(walked_after_first > 0);
+        let second = cached_read(&recorder);
+        assert_eq!(
+            cache.walked(),
+            walked_after_first,
+            "second read across 45 ended turns must not thrash or re-walk"
+        );
+        let fresh = tail(recorder.log(), &[], span(&recorder), 100, Which::chat(true)).unwrap();
+        assert_eq!(first.entries, fresh.entries);
+        assert_eq!(second.entries, fresh.entries);
     }
 
     #[test]
