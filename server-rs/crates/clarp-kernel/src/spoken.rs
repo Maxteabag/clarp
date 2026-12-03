@@ -11,6 +11,8 @@
 //! heard its beginning then, or was not listening any more (the Python Host's rule for its
 //! queue of speech, `tts_queue_records.py` and `tts_worker.recover_in_flight`).
 
+use std::sync::Arc;
+
 use clarp_speech::markup::{speak_blocks, spoken_chunks_for_tts};
 use serde::{Deserialize, Serialize};
 
@@ -339,7 +341,7 @@ pub const PLAYED: [&str; 7] = [
 /// The lines an agent says aloud, as its log has them, in the order they were said.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SpeechBook {
-    lines: Vec<Line>,
+    lines: Arc<Vec<Line>>,
 }
 
 impl SpeechBook {
@@ -349,9 +351,15 @@ impl SpeechBook {
 
     /// Takes a line as a change left it.
     pub fn apply(&mut self, line: &Line) {
-        match self.lines.iter_mut().find(|known| known.id == line.id) {
-            Some(known) => *known = line.clone(),
-            None => self.lines.push(line.clone()),
+        self.apply_owned(line.clone());
+    }
+
+    /// Takes an owned line from log replay without cloning its payload.
+    pub fn apply_owned(&mut self, line: Line) {
+        let lines = Arc::make_mut(&mut self.lines);
+        match lines.iter_mut().find(|known| known.id == line.id) {
+            Some(known) => *known = line,
+            None => lines.push(line),
         }
     }
 
@@ -409,7 +417,7 @@ impl SpeechBook {
     /// the log.
     pub fn after_a_restart(&self, now_ms: i64) -> Vec<Line> {
         let mut changed = Vec::new();
-        for line in &self.lines {
+        for line in self.lines.iter() {
             let mut line = line.clone();
             match line.state {
                 LineState::Speaking => {
@@ -440,9 +448,13 @@ impl SpeechBook {
 
     /// Forgets the lines that were over before `before_ms`. The log keeps them.
     pub fn forget_before(&mut self, before_ms: i64) {
-        self.lines.retain(|line| {
-            !line.state.is_over() || line.ended_at_ms.unwrap_or(line.queued_at_ms) >= before_ms
-        });
+        if self.lines.iter().any(|line| {
+            line.state.is_over() && line.ended_at_ms.unwrap_or(line.queued_at_ms) < before_ms
+        }) {
+            Arc::make_mut(&mut self.lines).retain(|line| {
+                !line.state.is_over() || line.ended_at_ms.unwrap_or(line.queued_at_ms) >= before_ms
+            });
+        }
     }
 }
 
