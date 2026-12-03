@@ -818,6 +818,10 @@ impl Recorder {
         self.log.as_ref()
     }
 
+    pub fn log_mut(&mut self) -> &mut dyn AgentLog {
+        self.log.as_mut()
+    }
+
     /// How far into this turn's spool the log has got: 0 when none of it is in the log yet.
     pub fn spool_offset(&self, turn: TurnId) -> u64 {
         match self.cursor {

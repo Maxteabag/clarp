@@ -155,6 +155,18 @@ pub trait AgentLog: Send {
     fn read_tail(&self, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
         self.read_before(Seq::MAX, kinds, limit)
     }
+
+    /// Removes obsolete rows of a single kind older than the newest `keep_latest` rows of that
+    /// kind without ever changing [`Self::last_seq`]. Returns how many rows were removed.
+    fn prune_kind(&mut self, _kind: u16, _keep_latest: usize) -> Result<usize, LogError> {
+        Ok(0)
+    }
+
+    /// Reclaims any OS file descriptors deferred in the underlying store's pending-close queue
+    /// after an overlapping read-only connection to the same file has closed.
+    fn reclaim_pending_fds(&mut self) -> Result<(), LogError> {
+        Ok(())
+    }
 }
 
 /// A way of storing agent logs: SQLite, memory, whatever comes next.
