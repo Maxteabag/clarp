@@ -12,6 +12,8 @@
 //! table of engines. Cartesia's voices are Cartesia's own list, fetched by the Host with the
 //! owner's key; here it is an input.
 
+use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::OnceLock;
 
 use serde_json::{Map, Value, json};
@@ -64,7 +66,9 @@ fn in_address(text: &str) -> String {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' => {
                 out.push(char::from(byte));
             }
-            other => out.push_str(&format!("%{other:02X}")),
+            other => {
+                let _ = write!(out, "%{other:02X}");
+            }
         }
     }
     out
@@ -79,25 +83,51 @@ fn stored(agent: &Agent<'_>, provider: &str) -> Option<String> {
         .filter(|voice| !voice.is_empty())
 }
 
-/// Who has which voice of an engine, the agent that is looked at left out: a voice with
-/// what its agent is called.
-fn owners(agents: &[Agent<'_>], provider: &str, current: &str) -> Vec<(String, String)> {
-    let mut owned: Vec<(String, String)> = Vec::new();
+/// Builds `(provider -> (voice_id -> agent display name))` across all agents other than `current`
+/// in a single pass so `catalog` parses each agent's voice map once instead of once per provider.
+fn all_owners<'a>(
+    agents: &[Agent<'a>],
+    current: &str,
+) -> HashMap<String, HashMap<String, &'a str>> {
+    let mut by_provider: HashMap<String, HashMap<String, &'a str>> = HashMap::new();
     for agent in agents.iter().filter(|agent| agent.session != current) {
-        let Some(voice) = stored(agent, provider) else {
+        if agent.voice_id.is_empty() {
             continue;
-        };
+        }
+        let pairs = voice_map(Some(agent.voice_id));
+        if pairs.is_empty() {
+            continue;
+        }
         let called = if agent.name.is_empty() {
             agent.session
         } else {
             agent.name
         };
-        match owned.iter_mut().find(|(known, _)| *known == voice) {
-            Some(entry) => entry.1 = called.to_string(),
-            None => owned.push((voice, called.to_string())),
+        if pairs.len() == 1 {
+            let (provider, voice) = &pairs[0];
+            if !voice.is_empty() {
+                by_provider
+                    .entry(provider.clone())
+                    .or_default()
+                    .insert(voice.clone(), called);
+            }
+            continue;
+        }
+        let mut seen: Vec<&str> = Vec::with_capacity(pairs.len());
+        for (provider, voice) in pairs.iter().rev() {
+            if seen.iter().any(|known| *known == provider.as_str()) {
+                continue;
+            }
+            seen.push(provider.as_str());
+            if !voice.is_empty() {
+                by_provider
+                    .entry(provider.clone())
+                    .or_default()
+                    .insert(voice.clone(), called);
+            }
         }
     }
-    owned
+    by_provider
 }
 
 /// The rows of one engine's voices: each with who has it, and whether it is the voice of
@@ -105,25 +135,23 @@ fn owners(agents: &[Agent<'_>], provider: &str, current: &str) -> Vec<(String, S
 fn rows(
     provider: &str,
     voices: &[(String, String, String)],
-    agents: &[Agent<'_>],
-    current: &str,
+    owned: Option<&HashMap<String, &str>>,
     current_voice: Option<&str>,
 ) -> Vec<Value> {
-    let owned = owners(agents, provider, current);
-    let voices = voices.iter();
+    let encoded_provider = in_address(provider);
     voices
+        .iter()
         .map(|(id, name, description)| {
-            let taken_by = owned.iter().find(|(voice, _)| voice == id);
+            let taken_by = owned.and_then(|map| map.get(id.as_str()).copied());
             json!({
                 "id": id,
                 "name": name,
                 "description": description,
                 "provider": provider,
-                "taken_by": taken_by.map(|(_, called)| called),
+                "taken_by": taken_by,
                 "current": current_voice == Some(id.as_str()),
                 "preview_url": format!(
-                    "/voice-preview?provider={}&id={}",
-                    in_address(provider),
+                    "/voice-preview?provider={encoded_provider}&id={}",
                     in_address(id)
                 ),
             })
@@ -278,11 +306,11 @@ pub fn catalog(agents: &[Agent<'_>], current: &str, speech: &Speech<'_>) -> Valu
             )
         })
         .collect();
+    let owners = all_owners(agents, current);
     let mut google_rows = rows(
         "google",
         &google,
-        agents,
-        current,
+        owners.get("google"),
         stored_for("google").as_deref(),
     );
     for row in &mut google_rows {
@@ -293,37 +321,34 @@ pub fn catalog(agents: &[Agent<'_>], current: &str, speech: &Speech<'_>) -> Valu
             .map_or(id.as_str(), |(language, _)| language);
         row["language"] = Value::String(language.to_string());
     }
-    let voices_of = |provider: &str| -> Vec<Value> {
+    let mut google_rows = Some(google_rows);
+    let mut voices_of = |provider: &str| -> Vec<Value> {
         match provider {
             ELEVENLABS => rows(
                 provider,
                 &eleven,
-                agents,
-                current,
+                owners.get(ELEVENLABS),
                 stored_for(ELEVENLABS).as_deref(),
             ),
             "deepgram" => rows(
                 provider,
                 &deepgram,
-                agents,
-                current,
+                owners.get("deepgram"),
                 stored_for("deepgram").as_deref(),
             ),
             GEMINI => rows(
                 provider,
                 &gemini_voices(speech.voices),
-                agents,
-                current,
+                owners.get(GEMINI),
                 looked_at.and(current_gemini.as_deref()),
             ),
             CARTESIA => rows(
                 provider,
                 &cartesia,
-                agents,
-                current,
+                owners.get(CARTESIA),
                 looked_at.and(current_cartesia.as_deref()),
             ),
-            "google" => google_rows.clone(),
+            "google" => google_rows.take().unwrap_or_default(),
             _ => Vec::new(),
         }
     };
@@ -418,20 +443,28 @@ pub fn status(speech: &Speech<'_>, google_source: &str) -> Value {
 /// voice is somebody's when it is what that agent has stored, whole; the agent that is
 /// looked at does not take its own voice.
 pub fn settings_voices(agents: &[Agent<'_>], current: &str) -> Vec<Value> {
-    let own = agents.iter().find(|agent| agent.session == current);
-    let own = own.map(|agent| agent.voice_id);
+    let own = agents
+        .iter()
+        .find(|agent| agent.session == current)
+        .map(|agent| agent.voice_id);
+    let mut holders: HashMap<&str, &str> = HashMap::with_capacity(agents.len());
+    for agent in agents {
+        let called = if agent.name.is_empty() {
+            agent.session
+        } else {
+            agent.name
+        };
+        holders.entry(agent.voice_id).or_insert(called);
+    }
     let listed = lists()["elevenlabs"].as_array().into_iter().flatten();
     listed
         .map(|row| {
             let id = row["id"].as_str().unwrap_or("");
-            let holder = agents.iter().find(|agent| agent.voice_id == id);
-            let taken_by = holder.filter(|_| own != Some(id)).map(|agent| {
-                if agent.name.is_empty() {
-                    agent.session
-                } else {
-                    agent.name
-                }
-            });
+            let taken_by = if own == Some(id) {
+                None
+            } else {
+                holders.get(id).copied()
+            };
             json!({ "id": id, "label": row["label"], "taken_by": taken_by })
         })
         .collect()
@@ -493,7 +526,11 @@ pub fn shipped_labels()
 /// shipped Chirp 3 HD voice names).
 pub fn google_has(voice: &str) -> bool {
     let voices = lists()["google"].as_array().into_iter().flatten();
-    if voices.clone().filter_map(Value::as_str).any(|known| known == voice) {
+    if voices
+        .clone()
+        .filter_map(Value::as_str)
+        .any(|known| known == voice)
+    {
         return true;
     }
     let Some(suffix) = voice.strip_prefix("en-US-Chirp3-HD-") else {
