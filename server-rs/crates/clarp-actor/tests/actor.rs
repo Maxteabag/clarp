@@ -1706,7 +1706,7 @@ struct Paced {
 
 impl Paced {
     fn is(kinds: Kinds, of: Kinds) -> bool {
-        (kinds.min, kinds.max) == (of.min, of.max)
+        kinds.min >= of.min && kinds.max <= of.max
     }
 }
 

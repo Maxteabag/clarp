@@ -211,9 +211,11 @@ impl Desk {
             let old = of_the_goal.drain(..over);
             let_go.extend(old.filter_map(|old| old["receipt_id"].as_str().map(str::to_string)));
         }
-        app.fleet.keep_said(RECEIPTS, id, Some(written)).await;
-        for old in let_go {
-            app.fleet.keep_said(RECEIPTS, old, None).await;
+        let rows = vec![(RECEIPTS, id, written)];
+        let deletes: Vec<(&'static str, String)> =
+            let_go.into_iter().map(|old| (RECEIPTS, old)).collect();
+        if let Err(why) = app.fleet.change_together(rows, deletes).await {
+            app.fleet.unkept(RECEIPTS, &why.0);
         }
     }
 

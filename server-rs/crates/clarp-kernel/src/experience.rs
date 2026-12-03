@@ -26,6 +26,7 @@ pub struct Window {
     pub failed: usize,
 }
 
+#[derive(Clone)]
 struct Send {
     accepted: i64,
     start: Option<i64>,
@@ -37,7 +38,7 @@ struct Send {
     together: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct History {
     pending: BTreeMap<TurnId, Send>,
     reads: VecDeque<(TurnId, i64, u64, Read)>,

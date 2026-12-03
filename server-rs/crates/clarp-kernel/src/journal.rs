@@ -259,6 +259,89 @@ pub enum Reworded {
     InConversation,
 }
 
+/// Replayed in-memory state of a [`Recorder`], detached from its log handle so a
+/// read-only glance can hand its replayed state straight to the writable opening
+/// when the log's tail has not moved.
+#[derive(Clone)]
+pub struct RecorderState {
+    experience: crate::experience::History,
+    turn_sessions: turn_sessions::TurnSessions,
+    agent: Agent,
+    shown_waiting: HashSet<TurnId>,
+    waiting_answers: HashSet<TurnId>,
+    cursor: Option<SpoolCursor>,
+    last_seq: Seq,
+    conversation_seq: Seq,
+    row_ts: i64,
+    team_effect_seq: Seq,
+    floor: Seq,
+}
+
+impl RecorderState {
+    /// The log tail position this snapshot was built from.
+    pub fn last_seq(&self) -> Seq {
+        self.last_seq
+    }
+}
+
+/// Cursor over one log kind's ascending `seq` stream, used to merge indexed single-kind reads
+/// without scanning unrelated kinds (such as historical spool cursors or conversation rows).
+struct KindCursor {
+    kind: u16,
+    after: Seq,
+    page: std::vec::IntoIter<clarp_ports::log::Item>,
+    head: Option<clarp_ports::log::Item>,
+    done: bool,
+}
+
+impl KindCursor {
+    fn open(log: &dyn AgentLog, kind: u16) -> Result<Self, JournalError> {
+        let mut cursor = Self {
+            kind,
+            after: 0,
+            page: Vec::new().into_iter(),
+            head: None,
+            done: false,
+        };
+        cursor.advance(log)?;
+        Ok(cursor)
+    }
+
+    fn advance(&mut self, log: &dyn AgentLog) -> Result<(), JournalError> {
+        if let Some(item) = self.page.next() {
+            self.head = Some(item);
+            return Ok(());
+        }
+        if self.done {
+            self.head = None;
+            return Ok(());
+        }
+        let fetched = log.read_after(self.after, Kinds::only(self.kind), PAGE)?;
+        if let Some(last) = fetched.last() {
+            self.after = last.seq;
+            self.done = fetched.len() < PAGE;
+            self.page = fetched.into_iter();
+            self.head = self.page.next();
+        } else {
+            self.done = true;
+            self.head = None;
+        }
+        Ok(())
+    }
+
+    fn peek_seq(&self) -> Option<Seq> {
+        self.head.as_ref().map(|item| item.seq)
+    }
+
+    fn take(&mut self, log: &dyn AgentLog) -> Result<Option<clarp_ports::log::Item>, JournalError> {
+        let item = self.head.take();
+        if item.is_some() {
+            self.advance(log)?;
+        }
+        Ok(item)
+    }
+}
+
 pub struct Recorder {
     log: Box<dyn AgentLog>,
     experience: crate::experience::History,
@@ -404,44 +487,62 @@ impl Recorder {
         // What changed of a send's delivery before the Host started is not told again.
         agent.deliveries_mut().folding(true);
         let mut turn_sessions = turn_sessions::TurnSessions::default();
-        let mut cursor = None;
-        let mut after = 0;
         let mut floor = 0;
-        loop {
-            let page = log.read_after(after, kind::MACHINERY, PAGE)?;
-            let Some(last) = page.last() else { break };
-            after = last.seq;
-            for item in &page {
-                let corrupt = |e: serde_json::Error| JournalError::Corrupt {
+        // Only the newest spool cursor matters on open; reading it via its single-kind index
+        // avoids decompressing and parsing tens of thousands of historical cursor checkpoints.
+        let cursor = log
+            .read_before(Seq::MAX, Kinds::only(kind::SPOOL_CURSOR), 1)?
+            .pop()
+            .map(|item| {
+                serde_json::from_slice(&item.body).map_err(|e| JournalError::Corrupt {
                     seq: item.seq,
                     why: e.to_string(),
-                };
-                match item.kind {
-                    kind::AGENT_EVENT | kind::NOTE | kind::TRANSIT_CHECKPOINT_INTENT => {
-                        let event: AgentEvent =
-                            serde_json::from_slice(&item.body).map_err(corrupt)?;
-                        if matches!(event, AgentEvent::StartedAgain { .. }) {
-                            floor = item.seq;
-                        }
-                        experience.observe(&event);
-                        agent.at(item.seq);
-                        agent
-                            .apply(&event)
-                            .map_err(|transition| JournalError::Illegal {
-                                seq: item.seq,
-                                transition,
-                            })?;
-                        if let Some(turn) = turn_sessions::affected(&event) {
-                            turn_sessions.set(turn, agent.backend_session());
-                        }
+                })
+            })
+            .transpose()?;
+        // Merge the four replayed machinery kinds in ascending seq order via single-kind indexed
+        // reads rather than scanning the full log table.
+        let mut cursors = [
+            KindCursor::open(log.as_ref(), kind::AGENT_EVENT)?,
+            KindCursor::open(log.as_ref(), kind::NOTE)?,
+            KindCursor::open(log.as_ref(), kind::QUEUE_SHOWN)?,
+            KindCursor::open(log.as_ref(), kind::TRANSIT_CHECKPOINT_INTENT)?,
+        ];
+        while let Some(next_idx) = cursors
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, c)| c.peek_seq().map(|seq| (idx, seq)))
+            .min_by_key(|&(_, seq)| seq)
+            .map(|(idx, _)| idx)
+        {
+            let Some(item) = cursors[next_idx].take(log.as_ref())? else {
+                break;
+            };
+            let corrupt = |e: serde_json::Error| JournalError::Corrupt {
+                seq: item.seq,
+                why: e.to_string(),
+            };
+            match item.kind {
+                kind::AGENT_EVENT | kind::NOTE | kind::TRANSIT_CHECKPOINT_INTENT => {
+                    let event: AgentEvent = serde_json::from_slice(&item.body).map_err(corrupt)?;
+                    if matches!(event, AgentEvent::StartedAgain { .. }) {
+                        floor = item.seq;
                     }
-                    kind::SPOOL_CURSOR => {
-                        cursor = Some(serde_json::from_slice(&item.body).map_err(corrupt)?);
+                    experience.observe(&event);
+                    agent.at(item.seq);
+                    agent
+                        .apply(&event)
+                        .map_err(|transition| JournalError::Illegal {
+                            seq: item.seq,
+                            transition,
+                        })?;
+                    if let Some(turn) = turn_sessions::affected(&event) {
+                        turn_sessions.set(turn, agent.backend_session());
                     }
-                    kind::QUEUE_SHOWN => agent.queue_item_shown(),
-                    // A kind a newer build wrote: not ours to understand, not ours to refuse.
-                    _ => {}
                 }
+                kind::QUEUE_SHOWN => agent.queue_item_shown(),
+                // A kind a newer build wrote: not ours to understand, not ours to refuse.
+                _ => {}
             }
         }
         agent.deliveries_mut().folding(false);
@@ -491,6 +592,44 @@ impl Recorder {
             team_effect_seq,
             floor,
         })
+    }
+
+    /// Snapshots the replayed journal state so a writable open at the same log tail
+    /// can reuse it without scanning the log a second time.
+    pub fn snapshot_state(&self) -> RecorderState {
+        RecorderState {
+            experience: self.experience.clone(),
+            turn_sessions: self.turn_sessions.clone(),
+            agent: self.agent.clone(),
+            shown_waiting: self.shown_waiting.clone(),
+            waiting_answers: self.waiting_answers.clone(),
+            cursor: self.cursor,
+            last_seq: self.last_seq,
+            conversation_seq: self.conversation_seq,
+            row_ts: self.row_ts,
+            team_effect_seq: self.team_effect_seq,
+            floor: self.floor,
+        }
+    }
+
+    /// Reconstructs a recorder from a previously replayed [`RecorderState`] paired with
+    /// a log positioned at the same tail.
+    pub fn from_state(log: Box<dyn AgentLog>, state: RecorderState) -> Self {
+        Self {
+            log,
+            experience: state.experience,
+            turn_sessions: state.turn_sessions,
+            agent: state.agent,
+            transit_held: false,
+            shown_waiting: state.shown_waiting,
+            waiting_answers: state.waiting_answers,
+            cursor: state.cursor,
+            last_seq: state.last_seq,
+            conversation_seq: state.conversation_seq,
+            row_ts: state.row_ts,
+            team_effect_seq: state.team_effect_seq,
+            floor: state.floor,
+        }
     }
 
     /// Native session of this particular turn, as its own log last bound it.

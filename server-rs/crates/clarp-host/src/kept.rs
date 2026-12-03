@@ -467,6 +467,34 @@ pub fn judged_when_read() -> Vec<&'static str> {
         .collect()
 }
 
+/// Moves an unfit book record aside or records an unfit row as left out.
+fn reject_unfit(
+    store: &mut dyn KeyValue,
+    kind: &Kind,
+    table: &str,
+    key: &str,
+    stored: Vec<u8>,
+    left: &LeftOut,
+    log: &Log,
+) -> Result<(), StoreError> {
+    match kind.policy {
+        Policy::Rows => left.left_out(table, key, log),
+        Policy::Book => {
+            // Moved, not copied: the copy under the first free name beside it and the record's
+            // own key let go, in one write. The key is free; what its desk writes next is new.
+            let aside = copy_name(key, copies(store, table, key)?.len() + 1);
+            let moved = [
+                (table.to_string(), aside.clone(), Some(stored)),
+                (table.to_string(), key.to_string(), None),
+                (register(), parked_key(table, &aside), Some(Vec::new())),
+            ];
+            store.put_together(&moved)?;
+            left.set_aside(table, &aside, log);
+        }
+    }
+    Ok(())
+}
+
 /// The one judge: a record against its kind's own type and policy. One that fits is its desk's
 /// (a book's entries that do not are counted: its desk carries them through). One that does not
 /// is a row left out (hidden from every desk until the owner repairs or deletes it), or a book's
@@ -487,30 +515,14 @@ fn judge(
         return Ok(Found::Read(stored));
     };
     if (kind.fits)(&stored) {
-        for at in kind
-            .entries
-            .map(|entries| entries(&stored))
-            .unwrap_or_default()
-        {
-            left.left_out(table, &format!("{key}#{at}"), log);
+        if let Some(entries) = kind.entries {
+            for at in entries(&stored) {
+                left.left_out(table, &format!("{key}#{at}"), log);
+            }
         }
         return Ok(Found::Read(stored));
     }
-    match kind.policy {
-        Policy::Rows => left.left_out(table, key, log),
-        Policy::Book => {
-            // Moved, not copied: the copy under the first free name beside it and the record's
-            // own key let go, in one write. The key is free; what its desk writes next is new.
-            let aside = copy_name(key, copies(store, table, key)?.len() + 1);
-            let moved = [
-                (table.to_string(), aside.clone(), Some(stored)),
-                (table.to_string(), key.to_string(), None),
-                (register(), parked_key(table, &aside), Some(Vec::new())),
-            ];
-            store.put_together(&moved)?;
-            left.set_aside(table, &aside, log);
-        }
-    }
+    reject_unfit(store, kind, table, key, stored, left, log)?;
     Ok(Found::Unfit)
 }
 
@@ -783,14 +795,41 @@ pub struct Rows<T> {
 
 /// A kind of rows judged as its desk's type `T` (the one judge, with `T` for its type): a store
 /// that does not answer is an error (it stops a start); a record that is not a `T` is left out,
-/// counted and said.
+/// counted and said. Parses each valid record once instead of validating and deserializing again.
 pub fn rows<T: DeserializeOwned>(
     store: &mut dyn KeyValue,
     table: &str,
     left: &LeftOut,
     log: &Log,
 ) -> Result<Rows<T>, StoreError> {
-    Ok(typed(listed_as(store, table, fits::<T>, left, log)?))
+    let declared = kind(table).copied().unwrap_or(UNDECLARED);
+    let is_register = table == register();
+    let mut rows = Rows {
+        read: Vec::new(),
+        names: Vec::new(),
+    };
+    for (key, stored) in store.list(table)? {
+        // A copy set aside is no record of its desk's: counted while it stands, and known by
+        // the register (read first), not by its name.
+        if !is_register && copy_of(&key).is_some() && left.is_left_out(table, &key) {
+            continue;
+        }
+        match serde_json::from_slice::<T>(&stored) {
+            Ok(parsed) => {
+                if let Some(entries) = declared.entries {
+                    for at in entries(&stored) {
+                        left.left_out(table, &format!("{key}#{at}"), log);
+                    }
+                }
+                rows.read.push((key, parsed));
+            }
+            Err(_) => {
+                rows.names.extend(Name::of(&stored));
+                reject_unfit(store, &declared, table, &key, stored, left, log)?;
+            }
+        }
+    }
+    Ok(rows)
 }
 
 /// The same judge as `listed`, with the desk's own type as the kind's.
@@ -806,17 +845,24 @@ pub fn listed_as(
         fits: as_type,
         ..declared
     };
+    let is_register = table == register();
     let mut listed = Listed::default();
     for (key, stored) in store.list(table)? {
         // A copy set aside is no record of its desk's: counted while it stands, and known by
         // the register (read first), not by its name.
-        if table != register() && copy_of(&key).is_some() && left.is_left_out(table, &key) {
+        if !is_register && copy_of(&key).is_some() && left.is_left_out(table, &key) {
             continue;
         }
-        let names = Name::of(&stored);
-        match judge(store, Some(&declared), table, &key, stored, left, log)? {
-            Found::Read(stored) => listed.read.push((key, stored)),
-            Found::Absent | Found::Unfit => listed.names.extend(names),
+        if (declared.fits)(&stored) {
+            if let Some(entries) = declared.entries {
+                for at in entries(&stored) {
+                    left.left_out(table, &format!("{key}#{at}"), log);
+                }
+            }
+            listed.read.push((key, stored));
+        } else {
+            listed.names.extend(Name::of(&stored));
+            reject_unfit(store, &declared, table, &key, stored, left, log)?;
         }
     }
     Ok(listed)

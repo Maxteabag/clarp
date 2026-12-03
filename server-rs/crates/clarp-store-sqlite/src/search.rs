@@ -252,8 +252,15 @@ impl SearchIndex {
     fn open_once(path: &Path) -> Result<Self, SearchError> {
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
-        db.pragma_update(None, "journal_mode", "WAL")?;
-        db.pragma_update(None, "synchronous", "NORMAL")?;
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA cache_size=-32768;
+             PRAGMA mmap_size=268435456;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA journal_size_limit=8388608;
+             PRAGMA wal_autocheckpoint=2000;",
+        )?;
         db.execute_batch(SCHEMA)?;
         // A file that is not what this index writes is found here, not at the first search.
         db.query_row("SELECT count(*) FROM agent", [], |row| row.get::<_, i64>(0))?;
@@ -298,86 +305,86 @@ impl SearchIndex {
     /// one kept changes nothing.
     pub fn apply(&mut self, agent_id: &str, rows: &[Row], mark: &Mark) -> Result<(), SearchError> {
         let tx = self.db.transaction()?;
-        for row in rows {
-            let held: Option<(i64, i64)> = tx
-                .query_row(
-                    "SELECT id, revision FROM hit WHERE agent_id = ?1 AND row_id = ?2",
-                    params![agent_id, row.row_id],
-                    |found| Ok((found.get(0)?, found.get(1)?)),
-                )
-                .optional()?;
-            if held.is_some_and(|(_, revision)| unsigned(revision) > row.revision) {
-                continue;
-            }
-            let text = kept_text(&row.text);
-            if let Some((id, _)) = held {
-                tx.execute("DELETE FROM words WHERE rowid = ?1", [id])?;
-                if text.trim().is_empty() {
-                    tx.execute("DELETE FROM hit WHERE id = ?1", [id])?;
+        {
+            let mut select_held = tx.prepare_cached(
+                "SELECT id, revision FROM hit WHERE agent_id = ?1 AND row_id = ?2",
+            )?;
+            let mut delete_word = tx.prepare_cached("DELETE FROM words WHERE rowid = ?1")?;
+            let mut delete_hit = tx.prepare_cached("DELETE FROM hit WHERE id = ?1")?;
+            let mut update_hit = tx.prepare_cached(
+                "UPDATE hit SET role = ?2, ts_ms = ?3, revision = ?4 WHERE id = ?1",
+            )?;
+            let mut select_max_id =
+                tx.prepare_cached("SELECT max(id) FROM hit WHERE id BETWEEN ?1 AND ?2")?;
+            let mut insert_hit = tx.prepare_cached(
+                "INSERT INTO hit(id, agent_id, row_id, role, ts_ms, revision) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?;
+            let mut insert_word =
+                tx.prepare_cached("INSERT INTO words(rowid, text) VALUES (?1, ?2)")?;
+            for row in rows {
+                let held: Option<(i64, i64)> = select_held
+                    .query_row(params![agent_id, row.row_id], |found| {
+                        Ok((found.get(0)?, found.get(1)?))
+                    })
+                    .optional()?;
+                if held.is_some_and(|(_, revision)| unsigned(revision) > row.revision) {
                     continue;
                 }
-                tx.execute(
-                    "UPDATE hit SET role = ?2, ts_ms = ?3, revision = ?4 WHERE id = ?1",
-                    params![id, row.role, row.ts_ms, signed(row.revision)],
-                )?;
-                tx.execute(
-                    "INSERT INTO words(rowid, text) VALUES (?1, ?2)",
-                    params![id, text],
-                )?;
-            } else if !text.trim().is_empty() {
-                // The first number of its millisecond that no row has yet; where a thousand
-                // rows share it (a conversation brought whole, stamped with one time), the
-                // next free number within the second after it: such a row is ordered a
-                // little later than its time, and still kept.
-                let first = row.ts_ms.clamp(0, i64::MAX / SPILL - 1) * SAME_MS;
-                let mut id = None;
-                for reach in [SAME_MS, SPILL] {
-                    let taken: Option<i64> = tx.query_row(
-                        "SELECT max(id) FROM hit WHERE id BETWEEN ?1 AND ?2",
-                        params![first, first + reach - 1],
-                        |found| found.get(0),
-                    )?;
-                    let free = taken.map_or(first, |taken| taken + 1);
-                    if free < first + reach {
-                        id = Some(free);
-                        break;
+                let text = kept_text(&row.text);
+                if let Some((id, _)) = held {
+                    delete_word.execute([id])?;
+                    if text.trim().is_empty() {
+                        delete_hit.execute([id])?;
+                        continue;
                     }
-                }
-                // A million rows within one second: the rest of them are not kept.
-                let Some(id) = id else {
-                    continue;
-                };
-                tx.execute(
-                    "INSERT INTO hit(id, agent_id, row_id, role, ts_ms, revision) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
+                    update_hit.execute(params![id, row.role, row.ts_ms, signed(row.revision)])?;
+                    insert_word.execute(params![id, text])?;
+                } else if !text.trim().is_empty() {
+                    // The first number of its millisecond that no row has yet; where a thousand
+                    // rows share it (a conversation brought whole, stamped with one time), the
+                    // next free number within the second after it: such a row is ordered a
+                    // little later than its time, and still kept.
+                    let first = row.ts_ms.clamp(0, i64::MAX / SPILL - 1) * SAME_MS;
+                    let mut id = None;
+                    for reach in [SAME_MS, SPILL] {
+                        let taken: Option<i64> = select_max_id
+                            .query_row(params![first, first + reach - 1], |found| found.get(0))?;
+                        let free = taken.map_or(first, |taken| taken + 1);
+                        if free < first + reach {
+                            id = Some(free);
+                            break;
+                        }
+                    }
+                    // A million rows within one second: the rest of them are not kept.
+                    let Some(id) = id else {
+                        continue;
+                    };
+                    insert_hit.execute(params![
                         id,
                         agent_id,
                         row.row_id,
                         row.role,
                         row.ts_ms,
                         signed(row.revision)
-                    ],
-                )?;
-                tx.execute(
-                    "INSERT INTO words(rowid, text) VALUES (?1, ?2)",
-                    params![id, text],
-                )?;
+                    ])?;
+                    insert_word.execute(params![id, text])?;
+                }
             }
-        }
-        tx.execute(
-            "INSERT INTO agent(agent_id, revision, begins_after, older_than, complete) \
-             VALUES (?1, ?2, ?3, ?4, ?5) \
-             ON CONFLICT(agent_id) DO UPDATE SET revision = ?2, begins_after = ?3, \
-             older_than = ?4, complete = ?5",
-            params![
+            tx.prepare_cached(
+                "INSERT INTO agent(agent_id, revision, begins_after, older_than, complete) \
+                 VALUES (?1, ?2, ?3, ?4, ?5) \
+                 ON CONFLICT(agent_id) DO UPDATE SET revision = ?2, begins_after = ?3, \
+                 older_than = ?4, complete = ?5",
+            )?
+            .execute(params![
                 agent_id,
                 signed(mark.revision),
                 signed(mark.begins_after),
                 mark.older_than,
                 i64::from(mark.complete)
-            ],
-        )?;
+            ])?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -418,7 +425,12 @@ impl SearchReader {
             Err(error) => return Err(error.into()),
         };
         db.busy_timeout(std::time::Duration::from_secs(5))?;
-        db.pragma_update(None, "query_only", true)?;
+        db.execute_batch(
+            "PRAGMA query_only=ON;
+             PRAGMA cache_size=-32768;
+             PRAGMA mmap_size=268435456;
+             PRAGMA temp_store=MEMORY;",
+        )?;
         Ok(Some(Self { db }))
     }
 
@@ -446,18 +458,18 @@ impl SearchReader {
         let agents = json_list(asked.agents);
         let tx = self.db.unchecked_transaction()?;
         // In the same snapshot as what follows: the tables are there, or nothing is yet.
-        let tables: i64 = tx.query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type = 'table' \
-             AND name IN ('hit', 'words', 'agent')",
-            [],
-            |row| row.get(0),
-        )?;
+        let tables: i64 = tx
+            .prepare_cached(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' \
+                 AND name IN ('hit', 'words', 'agent')",
+            )?
+            .query_row([], |row| row.get(0))?;
         if tables < 3 {
             return Ok(not_yet());
         }
         let mut hits = Vec::new();
         {
-            let mut statement = tx.prepare(
+            let mut statement = tx.prepare_cached(
                 "SELECT h.id, h.agent_id, h.row_id, h.role, h.ts_ms, h.revision, \
                  snippet(words, 0, char(1), char(2), '…', ?2) \
                  FROM words CROSS JOIN hit h ON h.id = words.rowid \
@@ -492,12 +504,12 @@ impl SearchReader {
             }
         }
         // Read in the same snapshot as the hits.
-        let behind: i64 = tx.query_row(
-            "SELECT count(*) FROM json_each(?1) a LEFT JOIN agent m ON m.agent_id = a.value \
-             WHERE m.complete IS NOT 1",
-            [&agents],
-            |row| row.get(0),
-        )?;
+        let behind: i64 = tx
+            .prepare_cached(
+                "SELECT count(*) FROM json_each(?1) a LEFT JOIN agent m ON m.agent_id = a.value \
+                 WHERE m.complete IS NOT 1",
+            )?
+            .query_row([&agents], |row| row.get(0))?;
         let whole = whole(&tx, query, &agents, asked.whole)?;
         tx.finish()?;
         let more = hits.len() > limit;
@@ -534,7 +546,7 @@ fn whole(
         Whole::Count => 0,
         Whole::Positions => MOST_POSITIONS,
     };
-    let mut statement = tx.prepare(MATCHES_IN_CHAT)?;
+    let mut statement = tx.prepare_cached(MATCHES_IN_CHAT)?;
     let mut rows = statement.query(params![query, agents])?;
     let mut total: u64 = 0;
     // The newest `keep` in chat order so far, the oldest of them on top.

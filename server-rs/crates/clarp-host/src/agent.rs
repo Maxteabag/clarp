@@ -2385,6 +2385,9 @@ struct Worker {
     /// What its glance showed, while the clients may hold it: told again where its opening
     /// found it otherwise.
     glanced: Option<Status>,
+    /// Replayed journal and book state from the read-only glance so the immediately following
+    /// writable open can skip a duplicate full replay when the log tail has not moved.
+    glanced_books: Option<clarp_actor::BooksSnapshot>,
 }
 
 struct SpeaksGuard {
@@ -2480,6 +2483,7 @@ impl Worker {
             _speaks_guard: speaks_guard,
             glance_read,
             glanced: None,
+            glanced_books: None,
         }
     }
 }
@@ -3022,7 +3026,10 @@ impl Worker {
     /// - `Ok(())`: retired cleanly; caller must return and end the thread.
     /// - `Err((self, Some(ask)))`: a concurrent ask arrived in `rx`; caller keeps running and handles it.
     /// - `Err((self, None))`: retirement was skipped (closing in progress or slot already closed).
-    fn try_retire_to_dormant(mut self, rx: &mpsc::Receiver<Ask>) -> Result<(), (Self, Option<Ask>)> {
+    fn try_retire_to_dormant(
+        mut self,
+        rx: &mpsc::Receiver<Ask>,
+    ) -> Result<(), (Self, Option<Ask>)> {
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();
@@ -3325,6 +3332,7 @@ impl Worker {
         }
         if reopen {
             self.actor = None;
+            self.glanced_books = None;
         }
         if now_archived && !was_archived {
             // Freshly archived: retire the worker thread as soon as no active work remains.
@@ -3351,24 +3359,43 @@ impl Worker {
             .map_err(|error| error.to_string())?;
         let telling = self.setup.telling.clone();
         let legacy_agy = self.setup.record.backend == clarp_backend::LEGACY_AGY;
-        let (mut actor, mut out) = Actor::open_with_teams(
-            self.setup.profile.clone(),
-            self.setup.backend.clone(),
-            log,
-            self.now_ms(),
-            self.setup
-                .teams
-                .clone()
-                .map(|teams| teams as Arc<dyn clarp_actor::teams::Runtime>),
-            // An agent bound to a provider of its own takes no default of the Host's: the
-            // machine's models are not its provider's, and Codex takes its home's own.
-            if !self.setup.record.bound() {
-                Some(Box::new(move |backend| telling.launch_defaults(backend)))
-            } else {
-                None
-            },
-            legacy_agy,
-        )
+        let teams = self
+            .setup
+            .teams
+            .clone()
+            .map(|teams| teams as Arc<dyn clarp_actor::teams::Runtime>);
+        // An agent bound to a provider of its own takes no default of the Host's: the
+        // machine's models are not its provider's, and Codex takes its home's own.
+        let launch_defaults: Option<clarp_actor::LaunchDefaults> = if !self.setup.record.bound() {
+            Some(Box::new(move |backend| telling.launch_defaults(backend)))
+        } else {
+            None
+        };
+        let snapshot = self
+            .glanced_books
+            .take()
+            .filter(|snap| log.last_seq().ok() == Some(snap.last_seq()));
+        let (mut actor, mut out) = match snapshot {
+            Some(snapshot) => Actor::open_from_snapshot(
+                snapshot,
+                self.setup.profile.clone(),
+                self.setup.backend.clone(),
+                log,
+                self.now_ms(),
+                teams,
+                launch_defaults,
+                legacy_agy,
+            ),
+            None => Actor::open_with_teams(
+                self.setup.profile.clone(),
+                self.setup.backend.clone(),
+                log,
+                self.now_ms(),
+                teams,
+                launch_defaults,
+                legacy_agy,
+            ),
+        }
         .map_err(|error| error.to_string())?;
         // The agent's log changed its tool, and its record still says the tool it changed
         // from: the Host stopped between the two writes. The log is what the agent runs on.
@@ -6638,7 +6665,7 @@ impl Worker {
             .read_committed(&self.setup.profile.dir, self.setup.codecs.clone())
             .map_err(|error| error.to_string())
             .and_then(|log| {
-                Actor::glance(
+                Actor::glance_with_snapshot(
                     self.setup.profile.clone(),
                     self.setup.backend.clone(),
                     log,
@@ -6647,8 +6674,8 @@ impl Worker {
                 )
                 .map_err(|error| error.to_string())
             });
-        let actor = match glanced {
-            Ok(actor) => actor,
+        let (actor, snapshot) = match glanced {
+            Ok(pair) => pair,
             Err(why) => {
                 // What it took is what it took until its read answered: not the look below.
                 phases.stop();
@@ -6664,9 +6691,11 @@ impl Worker {
                     );
                 }
                 self.glance.set(None);
+                self.glanced_books = None;
                 return phases;
             }
         };
+        self.glanced_books = Some(snapshot);
         self.actor = Some(actor);
         phases.begin("previews");
         self.update_previews();
