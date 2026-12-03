@@ -168,13 +168,16 @@ async fn avatar(
     let Some(digest) = directory.personas.picture_of(&owner, id.trim_matches('/')) else {
         return ApiError::plain(StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let range = media::header_text(&headers, "range");
-    send_face(&app, &digest, &asked, &range, None).await
+    send_face(&app, &digest, &asked, &headers, None).await
 }
 
 /// How a picture whose address names its current version may be kept by whoever fetched
 /// it: the address changes with the picture, so what it gives never does.
 const IMMUTABLE: &str = "private, max-age=31536000, immutable";
+
+fn sniff_picture_kind(begins: &[u8]) -> &'static str {
+    kept::picture_kind(begins).unwrap_or("image/jpeg")
+}
 
 /// Sends the picture kept under this digest: the thumbnail of the size `px` asks for (made
 /// and kept the first time), else the picture whole, as `kind` says or as its bytes say. A
@@ -184,13 +187,15 @@ async fn send_face(
     app: &App,
     digest: &str,
     asked: &std::collections::HashMap<String, String>,
-    range: &str,
+    headers: &HeaderMap,
     kind: Option<&str>,
 ) -> Response {
+    let range = media::header_text(headers, "range");
     let fresh = asked
         .get("v")
         .is_some_and(|said| said.as_str() == rules::version(digest));
-    let small = match thumbnails::size(asked.get("px").map(String::as_str)) {
+    let px = thumbnails::size(asked.get("px").map(String::as_str));
+    let small = match px {
         Some(px) => {
             let (blobs, digest) = (app.blobs.clone(), digest.to_owned());
             let made =
@@ -199,30 +204,37 @@ async fn send_face(
         }
         None => None,
     };
-    let mut response = match (small, kind) {
-        (Some(name), _) => media::send_kept(&app.blobs, name, "image/jpeg", range),
-        (None, Some(kind)) => media::send_kept(&app.blobs, picture_name(digest), kind, range),
-        (None, None) => send_picture(app, picture_name(digest), range),
+    let etag_token = match (&small, px) {
+        (Some(_), Some(px)) if !digest.is_empty() => Some(format!("{digest}-px{px}")),
+        _ if !digest.is_empty() => Some(digest.to_owned()),
+        _ => None,
     };
-    if fresh && response.status().is_success() {
+    let not_modified = range.is_empty()
+        && etag_token
+            .as_deref()
+            .is_some_and(|tag| media::if_none_match(headers, tag));
+    let (blob_name, forced_kind) = match (small, kind) {
+        (Some(name), _) => (name, Some("image/jpeg")),
+        (None, Some(kind)) => (picture_name(digest), Some(kind)),
+        (None, None) => (picture_name(digest), None),
+    };
+    let mut response = media::send_kept_async(
+        &app.blobs,
+        blob_name,
+        forced_kind,
+        sniff_picture_kind,
+        &range,
+        etag_token.as_deref(),
+        not_modified,
+    )
+    .await;
+    if fresh && (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED) {
         let kept_a_year = HeaderValue::from_static(IMMUTABLE);
         response
             .headers_mut()
             .insert(header::CACHE_CONTROL, kept_a_year);
     }
     response
-}
-
-/// Sends a kept picture, said as what its bytes are (image/jpeg when they cannot be read): every
-/// picture is kept under a `.jpg` name, and a PNG portrait was once sent as image/jpeg.
-fn send_picture(app: &App, name: String, range: &str) -> Response {
-    let kind = app
-        .blobs
-        .read(&name, 0, 12)
-        .ok()
-        .and_then(|begins| kept::picture_kind(&begins))
-        .unwrap_or("image/jpeg");
-    media::send_kept(&app.blobs, name, kind, range)
 }
 
 /// Where the picture an agent has of its own is fetched from.
@@ -241,8 +253,7 @@ async fn agent_avatar(
     let Some(digest) = member.and_then(|member| member.record.avatar.clone()) else {
         return ApiError::plain(StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let range = media::header_text(&headers, "range");
-    send_face(&app, &digest, &asked, &range, None).await
+    send_face(&app, &digest, &asked, &headers, None).await
 }
 
 /// The picture an agent wears, as a portrait can hold it: its digest, and what kind of
@@ -328,7 +339,6 @@ async fn portrait(
     headers: HeaderMap,
 ) -> Response {
     let directory = app.fleet.directory();
-    let range = media::header_text(&headers, "range");
     for member in &directory.members {
         let record = &member.record;
         let recorded = record.portraits.iter();
@@ -337,12 +347,12 @@ async fn portrait(
                 return why.into_response();
             }
             let kind = Some(found.mime_type.as_str());
-            return send_face(&app, &found.sha256, &asked, &range, kind).await;
+            return send_face(&app, &found.sha256, &asked, &headers, kind).await;
         }
         if let Some(digest) = record.avatar.as_deref()
             && kept::worn_id(&record.agent_id, digest) == id
         {
-            return send_face(&app, digest, &asked, &range, None).await;
+            return send_face(&app, digest, &asked, &headers, None).await;
         }
     }
     ApiError::plain(StatusCode::NOT_FOUND, "not found").into_response()
@@ -496,8 +506,7 @@ async fn pushed_face(
     if !good {
         return forbidden();
     }
-    let range = media::header_text(&headers, "range");
-    send_face(&app, &digest, &asked, &range, None).await
+    send_face(&app, &digest, &asked, &headers, None).await
 }
 
 async fn avatar_settings(State(app): State<App>) -> Json<Value> {
