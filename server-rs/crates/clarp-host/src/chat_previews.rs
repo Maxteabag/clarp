@@ -100,10 +100,7 @@ const FOLDED: [&str; 3] = [
 
 /// Fast path using pre-extracted event metadata on [`crate::hub::Published`], avoiding
 /// per-client JSON re-parsing on SSE fan-out.
-pub fn fate_meta(
-    meta: Option<&crate::hub::PreviewMeta>,
-    full: impl Fn(&Chat) -> bool,
-) -> Fate {
+pub fn fate_meta(meta: Option<&crate::hub::PreviewMeta>, full: impl Fn(&Chat) -> bool) -> Fate {
     let Some(meta) = meta else {
         return Fate::Send;
     };

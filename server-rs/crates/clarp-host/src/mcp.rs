@@ -14,9 +14,10 @@ use crate::owner::FileStamp;
 
 const CATALOG_CACHE_MAX: usize = 8;
 
-fn catalog_cache() -> &'static Mutex<HashMap<PathBuf, (FileStamp, Arc<Map<String, Value>>)>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (FileStamp, Arc<Map<String, Value>>)>>> =
-        OnceLock::new();
+type CatalogCache = HashMap<PathBuf, (FileStamp, Arc<Map<String, Value>>)>;
+
+fn catalog_cache() -> &'static Mutex<CatalogCache> {
+    static CACHE: OnceLock<Mutex<CatalogCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -29,7 +30,9 @@ fn catalog() -> Arc<Map<String, Value>> {
     let file = crate::config::home().join(".claude.json");
     let stamp = FileStamp::cacheable(&file);
     if let Some(stamp) = stamp {
-        let cache = catalog_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        let cache = catalog_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some((kept, servers)) = cache.get(&file)
             && *kept == stamp
         {
@@ -49,7 +52,9 @@ fn catalog() -> Arc<Map<String, Value>> {
     if let Some(stamp) = stamp
         && FileStamp::cacheable(&file) == Some(stamp)
     {
-        let mut cache = catalog_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        let mut cache = catalog_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= CATALOG_CACHE_MAX && !cache.contains_key(&file) {
             cache.clear();
         }

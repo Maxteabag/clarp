@@ -70,8 +70,11 @@ impl Encoding {
     }
 }
 
-fn packed_cache() -> &'static Mutex<VecDeque<((ExactDigest, Encoding), Bytes)>> {
-    static CACHE: OnceLock<Mutex<VecDeque<((ExactDigest, Encoding), Bytes)>>> = OnceLock::new();
+type PackedEntry = ((ExactDigest, Encoding), Bytes);
+type PackedCache = VecDeque<PackedEntry>;
+
+fn packed_cache() -> &'static Mutex<PackedCache> {
+    static CACHE: OnceLock<Mutex<PackedCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(PACKED_CACHE_MAX)))
 }
 

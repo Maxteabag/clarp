@@ -26,10 +26,12 @@ const POPULAR: &[&str] = &[
 
 const STORE_CACHE_MAX: usize = 16;
 
+type StoreMap = Arc<Map<String, Value>>;
+
 struct CachedStore {
     stamp: FileStamp,
-    all: Arc<Map<String, Value>>,
-    objects: Arc<Map<String, Value>>,
+    all: StoreMap,
+    objects: StoreMap,
 }
 
 fn store_cache() -> &'static Mutex<HashMap<PathBuf, CachedStore>> {
@@ -46,12 +48,12 @@ fn store_path(home: &Path, variable: &str, default: &str, file: &str) -> PathBuf
     base.join("opencode").join(file)
 }
 
-fn empty_map() -> Arc<Map<String, Value>> {
-    static EMPTY: OnceLock<Arc<Map<String, Value>>> = OnceLock::new();
+fn empty_map() -> StoreMap {
+    static EMPTY: OnceLock<StoreMap> = OnceLock::new();
     Arc::clone(EMPTY.get_or_init(|| Arc::new(Map::new())))
 }
 
-fn read_store_pair(path: &Path) -> (Arc<Map<String, Value>>, Arc<Map<String, Value>>) {
+fn read_store_pair(path: &Path) -> (StoreMap, StoreMap) {
     let stamp = FileStamp::cacheable(path);
     if let Some(stamp) = stamp {
         let cache = store_cache().lock().unwrap_or_else(PoisonError::into_inner);
@@ -98,7 +100,12 @@ fn read_store_pair(path: &Path) -> (Arc<Map<String, Value>>, Arc<Map<String, Val
     (all, objects)
 }
 
-pub(crate) fn store(home: &Path, variable: &str, default: &str, file: &str) -> Arc<Map<String, Value>> {
+pub(crate) fn store(
+    home: &Path,
+    variable: &str,
+    default: &str,
+    file: &str,
+) -> Arc<Map<String, Value>> {
     let path = store_path(home, variable, default, file);
     read_store_pair(&path).0
 }

@@ -54,8 +54,10 @@ impl FileStamp {
 
 const OWNER_CACHE_MAX: usize = 32;
 
-fn owner_cache() -> &'static Mutex<HashMap<PathBuf, (FileStamp, Arc<Table>)>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (FileStamp, Arc<Table>)>>> = OnceLock::new();
+type OwnerCache = HashMap<PathBuf, (FileStamp, Arc<Table>)>;
+
+fn owner_cache() -> &'static Mutex<OwnerCache> {
+    static CACHE: OnceLock<Mutex<OwnerCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 

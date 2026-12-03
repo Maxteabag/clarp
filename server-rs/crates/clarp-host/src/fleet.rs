@@ -11,8 +11,8 @@ use clarp_kernel::launch_directories::{self as launches, Ledger, Owners};
 const LAUNCH_USAGE: &str = "launch-path-usage";
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use clarp_actor::Profile;
@@ -690,7 +690,7 @@ pub(crate) struct Adopted {
 }
 
 #[derive(Default)]
-struct DirectoryIndex {
+pub(crate) struct DirectoryIndex {
     member_by_session: HashMap<String, usize>,
     member_by_id: HashMap<String, usize>,
     janitor_by_session: HashMap<String, usize>,
@@ -756,7 +756,7 @@ pub struct Directory {
     /// agent wrote, or that answers one, still names it by them, as the Python Host's roster
     /// keeps a removed agent's row.
     pub gone: Arc<BTreeMap<String, (String, String)>>,
-    index: OnceLock<DirectoryIndex>,
+    pub(crate) index: OnceLock<DirectoryIndex>,
 }
 
 /// How a launch without an explicit name chooses one in the fleet's registration turn.

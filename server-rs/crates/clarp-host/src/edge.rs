@@ -4335,12 +4335,11 @@ async fn send_as(
     }
     let origin = match (sender.is_some(), named.as_str()) {
         (true, _) | (false, "agent") => from_agent(),
-        (
-            false,
-            "oracle" | "schedule" | "automation" | "watcher" | "heartbeat" | LEADER_TICK,
-        ) => Origin::Trigger {
-            name: named.clone(),
-        },
+        (false, "oracle" | "schedule" | "automation" | "watcher" | "heartbeat" | LEADER_TICK) => {
+            Origin::Trigger {
+                name: named.clone(),
+            }
+        }
         (false, _) => Origin::User,
     };
     // A person's words in a call are speech, answered aloud unless the app says otherwise:
@@ -4962,7 +4961,9 @@ async fn cancel_background_job(
         {
             return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
-        let who = caller.as_ref().map_or("unattributed", |c| c.record.session.as_str());
+        let who = caller
+            .as_ref()
+            .map_or("unattributed", |c| c.record.session.as_str());
         eprintln!("clarp-host: agent ({who}) cancelling background job {job_id}");
         caller
             .as_ref()
@@ -5570,7 +5571,10 @@ async fn revoke_device(
             scope: Scope::Limited,
         } => Some(device_id.as_str()),
         Principal::Tools => {
-            eprintln!("clarp-host: agent token requested device revocation for {:?}", request.device_id);
+            eprintln!(
+                "clarp-host: agent token requested device revocation for {:?}",
+                request.device_id
+            );
             None
         }
         _ => None,
