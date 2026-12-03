@@ -121,12 +121,26 @@ pub fn state_kind(status: &Status) -> AgentStateKind {
     }
 }
 
+/// A state's name on the wire without allocating.
+pub(crate) fn state_name_str(kind: &AgentStateKind) -> &str {
+    match kind {
+        AgentStateKind::Thinking => "thinking",
+        AgentStateKind::Tool => "tool",
+        AgentStateKind::Idle => "idle",
+        AgentStateKind::Spawned => "spawned",
+        AgentStateKind::Stopped => "stopped",
+        AgentStateKind::Done => "done",
+        AgentStateKind::Compacting => "compacting",
+        AgentStateKind::Waiting => "waiting",
+        AgentStateKind::Interrupted => "interrupted",
+        AgentStateKind::Background => "background",
+        AgentStateKind::Other(other) => other.as_str(),
+    }
+}
+
 /// A state's name on the wire.
 pub fn state_name(kind: &AgentStateKind) -> String {
-    serde_json::to_value(kind)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_string))
-        .unwrap_or_else(|| "idle".to_string())
+    state_name_str(kind).to_string()
 }
 
 /// When what the agent does last changed: a live turn's last change (a move, a wait begun, an
@@ -2361,6 +2375,7 @@ pub(crate) fn preview(version: &Versioned) -> String {
 /// What a row says in a list of chats, as a kind and its values an app words in the user's
 /// language (`last_message_preview`, feature `chat_preview_parts`): with `own` where the user
 /// wrote it, `null` where the row has nothing to show. [`preview`] is its English line.
+#[cfg(test)]
 pub(crate) fn preview_parts(version: &Versioned) -> Value {
     preview_part(version).map_or(Value::Null, |(part, theirs)| {
         let mut parts = part.cut(LIST_LINE_MAX).json();
@@ -2417,8 +2432,18 @@ pub fn summary(
     let last = status.last.as_ref();
     let ended = ended.filter(|end| last.is_some_and(|last| last.id.0 == end.turn));
     let since = state_since(record, status);
-    let last_message = newest.map(preview).unwrap_or_default();
-    let last_message_preview = newest.map_or(Value::Null, preview_parts);
+    let (last_message, last_message_preview) = match newest.and_then(preview_part) {
+        Some((part, theirs)) => {
+            let line = part.english();
+            let line = if theirs { format!("You: {line}") } else { line };
+            let message = list_line::cut(&line, LIST_LINE_MAX);
+            let mut parts = part.cut(LIST_LINE_MAX).json();
+            parts["own"] = json!(theirs);
+            (message, parts)
+        }
+        None => (String::new(), Value::Null),
+    };
+    let (latest_state, status_text) = own_state(status);
     let completed = last.filter(|last| last.outcome == Outcome::Completed);
     // The turn an app may show as the agent's current or latest one, by its trace.
     let turn_id = match live {
@@ -2560,14 +2585,14 @@ pub fn summary(
         "alive": true,
         "busy": live.is_some(),
         "focused": focused,
-        "latest_state": own_state(status).0,
+        "latest_state": latest_state,
         "latest_state_ts": state_stamp(record, status),
         "turn_started_at": turn_started_at,
         "last_activity": since,
         // When a turn last ran to its end: a turn that failed or was stopped since does not
         // take that away.
         "last_turn_end": status.completed_at_ms.unwrap_or(0),
-        "status_text": own_state(status).1,
+        "status_text": status_text,
         "activity": activity(record, status),
         "live_activity": live_activity,
         "compacting": kind == AgentStateKind::Compacting,

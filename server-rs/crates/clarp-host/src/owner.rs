@@ -6,10 +6,60 @@
 //! into this Host's own files. A Host that is told of no such file has what its own
 //! environment says, and nothing else.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use clarp_kernel::said::Voices;
 use toml::{Table, Value};
+
+/// File metadata identity used to serve unchanged config/catalogue files from an in-process cache.
+/// Only files modified at least one second ago are cacheable so rapid in-place edits and unit
+/// tests never observe stale reads within a coarse filesystem timestamp tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileStamp {
+    dev: u64,
+    ino: u64,
+    len: u64,
+    mtime_sec: i64,
+    mtime_nsec: i64,
+    ctime_sec: i64,
+    ctime_nsec: i64,
+}
+
+impl FileStamp {
+    pub(crate) fn cacheable(path: &Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt as _;
+        let meta = std::fs::metadata(path).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let modified = meta.modified().ok()?;
+        let age = SystemTime::now().duration_since(modified).ok()?;
+        if age < Duration::from_secs(1) {
+            return None;
+        }
+        Some(Self {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime_sec: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+            ctime_sec: meta.ctime(),
+            ctime_nsec: meta.ctime_nsec(),
+        })
+    }
+}
+
+const OWNER_CACHE_MAX: usize = 32;
+
+type OwnerCache = HashMap<PathBuf, (FileStamp, Arc<Table>)>;
+
+fn owner_cache() -> &'static Mutex<OwnerCache> {
+    static CACHE: OnceLock<Mutex<OwnerCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 /// Where the owner's file is, when this Host was told of one.
 #[derive(Debug, Clone, Default)]
@@ -324,10 +374,36 @@ impl OwnerFile {
         crate::google_voice_guard::refusal(&root, file)
     }
 
+    /// The file as it is now, shared when unchanged on disk. `None`: no file was named, it is not
+    /// there, or what is in it is no TOML.
+    pub fn read_shared(&self) -> Option<Arc<Table>> {
+        let path = self.path.as_ref()?;
+        let stamp = FileStamp::cacheable(path);
+        if let Some(stamp) = stamp {
+            let cache = owner_cache().lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((kept, table)) = cache.get(path)
+                && *kept == stamp
+            {
+                return Some(Arc::clone(table));
+            }
+        }
+        let table = Arc::new(std::fs::read_to_string(path).ok()?.parse::<Table>().ok()?);
+        if let Some(stamp) = stamp
+            && FileStamp::cacheable(path) == Some(stamp)
+        {
+            let mut cache = owner_cache().lock().unwrap_or_else(PoisonError::into_inner);
+            if cache.len() >= OWNER_CACHE_MAX && !cache.contains_key(path) {
+                cache.clear();
+            }
+            cache.insert(path.clone(), (stamp, Arc::clone(&table)));
+        }
+        Some(table)
+    }
+
     /// The file as it is now. `None`: no file was named, it is not there, or what is in it
     /// is no TOML.
     pub fn read(&self) -> Option<Table> {
-        self.read_text()?.parse::<Table>().ok()
+        self.read_shared().map(|table| (*table).clone())
     }
 
     /// Read the owner's TOML with the written order of entries preserved for diagnostics.
@@ -358,7 +434,7 @@ impl OwnerFile {
     /// The key of a provider of speech: what the owner's file has for it, else what this
     /// Host's own environment has. Read now, kept nowhere.
     pub fn key(&self, provider: &str) -> Option<String> {
-        Self::key_from(self.read().as_ref(), provider)
+        Self::key_from(self.read_shared().as_deref(), provider)
     }
 
     pub(crate) fn key_from(file: Option<&Table>, provider: &str) -> Option<String> {

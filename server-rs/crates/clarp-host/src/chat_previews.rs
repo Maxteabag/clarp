@@ -98,6 +98,28 @@ const FOLDED: [&str; 3] = [
     "\"agent-state\"",
 ];
 
+/// Fast path using pre-extracted event metadata on [`crate::hub::Published`], avoiding
+/// per-client JSON re-parsing on SSE fan-out.
+pub fn fate_meta(meta: Option<&crate::hub::PreviewMeta>, full: impl Fn(&Chat) -> bool) -> Fate {
+    let Some(meta) = meta else {
+        return Fate::Send;
+    };
+    if meta.session.is_empty() && meta.agent_id.is_empty() {
+        return Fate::Send;
+    }
+    let chat = Chat {
+        session: meta.session.clone(),
+        agent_id: meta.agent_id.clone(),
+    };
+    if full(&chat) {
+        return Fate::Send;
+    }
+    if meta.is_agent_state && meta.has_client_msg_id {
+        return Fate::SendAndPreview(chat);
+    }
+    Fate::Preview(chat)
+}
+
 /// What becomes of a numbered event on a stream that shows previews, by whose it is: `full`
 /// says whether a chat is shown whole.
 pub fn fate(json: &str, full: impl Fn(&Chat) -> bool) -> Fate {

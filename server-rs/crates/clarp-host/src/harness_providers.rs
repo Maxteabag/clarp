@@ -95,11 +95,8 @@ fn as_read(read: &Result<Option<Vec<u8>>, ()>) -> Result<Option<&[u8]>, ()> {
 }
 
 /// OpenCode's catalogue of providers (its cache of models.dev): the providers it describes.
-fn catalogue(home: &Path) -> Map<String, Value> {
-    crate::logins::opencode::store(home, "XDG_CACHE_HOME", ".cache", "models.json")
-        .into_iter()
-        .filter(|(_, entry)| entry.is_object())
-        .collect()
+fn catalogue(home: &Path) -> Arc<Map<String, Value>> {
+    crate::logins::opencode::store_objects(home, "XDG_CACHE_HOME", ".cache", "models.json")
 }
 
 /// Whether a variable of this Host's environment says something: a provider's key may be

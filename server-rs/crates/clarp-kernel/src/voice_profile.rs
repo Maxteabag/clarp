@@ -531,23 +531,39 @@ pub fn profiles(view: &HostView, rows: &[Row<'_>]) -> Vec<Value> {
 /// One agent's profile outside a snapshot (a creation answer, a roster event), its sharing
 /// counted over `rows`, the Host's agents, when it is among them.
 pub fn profile_among(view: &HostView, agent: Agent<'_>, rows: &[Row<'_>]) -> Value {
-    let mut all: Vec<Row<'_>> = rows
-        .iter()
-        .filter(|row| row.agent.who.session != agent.who.session)
-        .copied()
-        .collect();
-    let at = all.len();
     let present = rows
         .iter()
         .find(|row| row.agent.who.session == agent.who.session);
-    let inactive = present.is_some_and(|row| row.inactive);
     let janitor = present.is_some_and(|row| row.janitor);
-    all.push(Row {
-        agent,
-        inactive,
-        janitor,
-    });
-    profiles(view, &all).swap_remove(at)
+    let (mut target_speech, hearing) = profile(view, agent);
+    if janitor {
+        let route = view.voices.route(agent.who);
+        let (provider_label, streaming) = provider_row(&route.provider);
+        target_speech = Speech {
+            provider: route.provider,
+            provider_label,
+            streaming,
+            voice_id: None,
+            voice_label: None,
+            origin: None,
+            silent_reason: Some(VOICELESS_ROLE),
+        };
+    }
+    let shared = match target_speech.voice_id.as_deref() {
+        Some(target_voice) => rows
+            .iter()
+            .filter(|row| !row.inactive && row.agent.who.session != agent.who.session)
+            .filter(|row| {
+                let peer = speech(view, row.agent);
+                peer.provider == target_speech.provider
+                    && peer.voice_id.as_deref() == Some(target_voice)
+            })
+            .count(),
+        None => 0,
+    };
+    let mut told = target_speech.told();
+    told.insert("shared_with".into(), json!(shared));
+    json!({ "speech": told, "hearing": hearing })
 }
 
 /// The words of a clip that was not spoken; `partly` when an earlier clip of the same reply

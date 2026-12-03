@@ -211,7 +211,9 @@ impl HelperSource {
                     {
                         self.counts[1] += 1;
                     }
-                    let meta: Value = serde_json::from_reader(file.take(META_BYTES)).ok()?;
+                    let meta: Value =
+                        serde_json::from_reader(std::io::BufReader::new(file.take(META_BYTES)))
+                            .ok()?;
                     meta["toolUseId"]
                         .as_str()
                         .filter(|id| !id.is_empty())

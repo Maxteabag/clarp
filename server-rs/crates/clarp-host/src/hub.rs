@@ -21,12 +21,55 @@ const BEHIND_MAX: usize = 4_096;
 /// How many ended turns wait at most for the experience watcher to take them, the newest kept.
 const TURN_ENDS_MAX: usize = 4_096;
 
+/// Pre-extracted metadata for SSE preview folding, avoiding per-client JSON re-parsing.
+#[derive(Debug, Clone)]
+pub struct PreviewMeta {
+    pub is_agent_state: bool,
+    pub has_client_msg_id: bool,
+    pub session: String,
+    pub agent_id: String,
+}
+
 /// An event as it was sent: its number, and its JSON, written once for everyone.
 #[derive(Debug)]
 pub struct Published {
     pub id: u64,
     pub at_ms: i64,
     pub json: String,
+    pub preview: Option<PreviewMeta>,
+    pub is_ring: bool,
+    pub has_rows_from: bool,
+}
+
+fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
+    let kind = event["type"].as_str().unwrap_or("");
+    let is_ring = kind == "agent-ring";
+    let has_rows_from = event.get("rows_from").is_some();
+    let preview = matches!(
+        kind,
+        "transcript-updated" | "agent-activity" | "agent-state"
+    )
+    .then(|| PreviewMeta {
+        is_agent_state: kind == "agent-state",
+        has_client_msg_id: event.get("client_msg_id").is_some_and(|v| !v.is_null()),
+        session: event["session"].as_str().unwrap_or_default().to_owned(),
+        agent_id: event["agent_id"].as_str().unwrap_or_default().to_owned(),
+    });
+    (preview, is_ring, has_rows_from)
+}
+
+impl Published {
+    pub fn from_value(id: u64, at_ms: i64, event: &Value) -> Self {
+        let (preview, is_ring, has_rows_from) = extract_meta(event);
+        Self {
+            id,
+            at_ms,
+            json: event.to_string(),
+            preview,
+            is_ring,
+            has_rows_from,
+        }
+    }
 }
 
 struct Recent {
@@ -470,6 +513,16 @@ impl Hub {
         {
             crate::roster_fields::add_to(&mut event, roster);
         }
+        let (preview, is_ring, has_rows_from) = extract_meta(&event);
+        let is_object = if let Some(fields) = event.as_object_mut() {
+            fields.remove("event_id");
+            true
+        } else {
+            false
+        };
+        // Serialize the event body outside the hub lock; only the numeric `event_id` field is
+        // spliced in once the sequence number is allocated under the lock.
+        let mut json = event.to_string();
         let mut recent = self.recent.lock().unwrap_or_else(PoisonError::into_inner);
         let id = recent.next_id;
         let pending = recent.reservation_pending;
@@ -477,14 +530,21 @@ impl Hub {
             reserved.cover(id);
         }
         recent.next_id += 1;
-        if let Some(fields) = event.as_object_mut() {
-            fields.insert("event_id".to_string(), json!(id));
+        if is_object && json.ends_with('}') {
+            use std::fmt::Write as _;
+            json.pop();
+            if json.len() > 1 {
+                json.push(',');
+            }
+            let _ = write!(json, "\"event_id\":{id}}}");
         }
-        let json = event.to_string();
         let published = Arc::new(Published {
             id,
             at_ms: now_ms,
             json,
+            preview,
+            is_ring,
+            has_rows_from,
         });
         while recent.events.len() >= KEEP_MAX
             || recent
@@ -505,11 +565,9 @@ impl Hub {
 
     /// A live notification without a cursor or a replay record.
     pub fn ephemeral(&self, event: Value, at_ms: i64) {
-        let _ = self.live.send(Arc::new(Published {
-            id: 0,
-            at_ms,
-            json: event.to_string(),
-        }));
+        let _ = self
+            .live
+            .send(Arc::new(Published::from_value(0, at_ms, &event)));
     }
 
     /// The name of this run of the Host: what a `live` event and `GET /live` say under `epoch`.

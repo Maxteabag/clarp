@@ -22,15 +22,19 @@
 //! Level 1 straight over the LAN was measured too and dropped: it packs about half again as
 //! large, and was slower at 25 and 50 Mbit/s for answers of 1 and 2 MB.
 
-use axum::body::{Body, HttpBody};
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{ConnectInfo, Request};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use clarp_kernel::trust;
 use flate2::{Compression, write::GzEncoder};
+use std::collections::VecDeque;
 use std::io::Write;
 use std::net::SocketAddr;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use crate::tagged::ExactDigest;
 
 /// Smaller than this, the gzip header and the time cost more than they save.
 pub const SMALLEST: u64 = 1024;
@@ -39,11 +43,66 @@ pub const SMALLEST: u64 = 1024;
 pub const LARGEST: u64 = 64 << 20;
 /// The Python Host's level: about as small as level 9 for JSON at a third of the time.
 const LEVEL: u32 = 5;
+/// Fast level for live SSE frames compressed inline per event.
+const STREAM_LEVEL: u32 = 1;
+/// Zstd compression level when a client explicitly advertises `Accept-Encoding: zstd`.
+const ZSTD_LEVEL: i32 = 3;
 /// Above this, level 1. Measured on 25 Nov 2026: this packer took about 1.2 s of CPU for a
 /// 16 MB list at level 5, about 75 ms a MB. On a real list of 7.4 MB, level 1 packs to 34%
 /// where level 5 packs to 27%, in less than half the time; a snapshot of 1.25 MB stays at
 /// level 5 (11%).
 const FAST_ABOVE: usize = 2 << 20;
+const PACKED_CACHE_MAX: usize = 16;
+const PACKED_CACHE_MAX_BYTES: usize = 8 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Encoding {
+    Gzip,
+    Zstd,
+}
+
+impl Encoding {
+    fn header_value(self) -> HeaderValue {
+        match self {
+            Self::Gzip => HeaderValue::from_static("gzip"),
+            Self::Zstd => HeaderValue::from_static("zstd"),
+        }
+    }
+}
+
+type PackedEntry = ((ExactDigest, Encoding), Bytes);
+type PackedCache = VecDeque<PackedEntry>;
+
+fn packed_cache() -> &'static Mutex<PackedCache> {
+    static CACHE: OnceLock<Mutex<PackedCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(PACKED_CACHE_MAX)))
+}
+
+fn cached_packed(digest: ExactDigest, encoding: Encoding) -> Option<Bytes> {
+    let cache = packed_cache()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    cache
+        .iter()
+        .find(|(key, _)| *key == (digest, encoding))
+        .map(|(_, bytes)| bytes.clone())
+}
+
+fn store_packed(digest: ExactDigest, encoding: Encoding, bytes: Bytes) {
+    if bytes.len() > PACKED_CACHE_MAX_BYTES {
+        return;
+    }
+    let mut cache = packed_cache()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if cache.iter().any(|(key, _)| *key == (digest, encoding)) {
+        return;
+    }
+    if cache.len() >= PACKED_CACHE_MAX {
+        cache.pop_front();
+    }
+    cache.push_back(((digest, encoding), bytes));
+}
 
 /// Whether a request comes from this machine, handed on by nobody (`trust::local_request`),
 /// by the socket it came on: there the line is the machine. A request with no socket (the
@@ -97,6 +156,43 @@ fn plain_taken(headers: &HeaderMap) -> bool {
     fields.is_some_and(|fields| !fields.is_empty() && takes_plain(&fields.join(",")))
 }
 
+/// Whether a client explicitly accepts `zstd` (non-zero quality, not later zeroed out).
+fn accepts_zstd(headers: &HeaderMap) -> bool {
+    let mut accepted: Option<bool> = None;
+    for value in headers.get_all(header::ACCEPT_ENCODING) {
+        let Ok(text) = value.to_str() else {
+            continue;
+        };
+        for part in text.split(',') {
+            let mut fields = part.split(';');
+            let name = fields.next().unwrap_or_default().trim();
+            if !name.eq_ignore_ascii_case("zstd") {
+                continue;
+            }
+            let weight = fields.find_map(|field| {
+                let (key, value) = field.split_once('=')?;
+                key.trim().eq_ignore_ascii_case("q").then_some(value.trim())
+            });
+            let taken = weight.is_none_or(|weight| weight.parse::<f32>().is_ok_and(|q| q > 0.0));
+            accepted = Some(accepted.unwrap_or(true) && taken);
+        }
+    }
+    accepted.unwrap_or(false)
+}
+
+fn chosen_encoding(method: &Method, headers: &HeaderMap) -> Option<Encoding> {
+    if method == Method::HEAD || headers.contains_key(header::RANGE) {
+        return None;
+    }
+    if accepts_zstd(headers) {
+        Some(Encoding::Zstd)
+    } else if asked(method, headers) {
+        Some(Encoding::Gzip)
+    } else {
+        None
+    }
+}
+
 /// Whether a request takes its answer gzipped: one with a body, whole, from a client that
 /// takes gzip.
 pub fn asked(method: &Method, headers: &HeaderMap) -> bool {
@@ -109,9 +205,11 @@ pub fn asked(method: &Method, headers: &HeaderMap) -> bool {
 }
 
 pub async fn layer(request: Request, next: Next) -> Response {
-    let asked = asked(request.method(), request.headers());
-    let streamed = asked && stream_asked(request.uri().query());
-    let plain_here = asked && from_this_machine(&request) && plain_taken(request.headers());
+    let encoding = chosen_encoding(request.method(), request.headers());
+    let gzip_asked = asked(request.method(), request.headers());
+    let streamed = gzip_asked && stream_asked(request.uri().query());
+    let plain_here =
+        encoding.is_some() && from_this_machine(&request) && plain_taken(request.headers());
     let response = next.run(request).await;
     if streamed && event_stream(response.status(), response.headers()) {
         return packed_stream(response);
@@ -125,25 +223,45 @@ pub async fn layer(request: Request, next: Next) -> Response {
         .headers
         .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
     // From this machine, plain when plain is taken: packing costs more than the line saves.
-    if !asked || plain_here {
+    let Some(encoding) = encoding.filter(|_| !plain_here) else {
         return Response::from_parts(parts, body);
-    }
+    };
     // The size is known, so the body is already in memory: this reads no stream.
     let Ok(plain) = axum::body::to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    // Packing a large list is work for a worker thread, not for the runtime's.
-    let packing = plain.clone();
-    let packed = tokio::task::spawn_blocking(move || gzip(&packing))
-        .await
-        .ok()
-        .flatten();
-    match packed {
-        Some(packed) if packed.len() < plain.len() => {
+    let digest = parts.extensions.get::<ExactDigest>().copied();
+    if let Some(digest) = digest
+        && let Some(packed) = cached_packed(digest, encoding)
+    {
+        if packed.len() < plain.len() {
             parts.headers.remove(header::CONTENT_LENGTH);
             parts
                 .headers
-                .insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+                .insert(header::CONTENT_ENCODING, encoding.header_value());
+            return Response::from_parts(parts, Body::from(packed));
+        }
+        return Response::from_parts(parts, Body::from(plain));
+    }
+    // Packing a large list is work for a worker thread, not for the runtime's.
+    let packing = plain.clone();
+    let packed = tokio::task::spawn_blocking(move || match encoding {
+        Encoding::Gzip => gzip(&packing),
+        Encoding::Zstd => zstd::encode_all(&packing[..], ZSTD_LEVEL).ok(),
+    })
+    .await
+    .ok()
+    .flatten();
+    match packed {
+        Some(packed) if packed.len() < plain.len() => {
+            let packed = Bytes::from(packed);
+            if let Some(digest) = digest {
+                store_packed(digest, encoding, packed.clone());
+            }
+            parts.headers.remove(header::CONTENT_LENGTH);
+            parts
+                .headers
+                .insert(header::CONTENT_ENCODING, encoding.header_value());
             Response::from_parts(parts, Body::from(packed))
         }
         _ => Response::from_parts(parts, Body::from(plain)),
@@ -184,7 +302,7 @@ fn packed_stream(response: Response) -> Response {
     parts
         .headers
         .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
-    let encoder = GzEncoder::new(Vec::new(), Compression::new(LEVEL));
+    let encoder = GzEncoder::new(Vec::new(), Compression::new(STREAM_LEVEL));
     let parts_of = futures_util::stream::unfold(
         (body.into_data_stream(), Some(encoder)),
         |(mut inner, encoder)| async move {
@@ -642,5 +760,17 @@ mod tests {
             .unwrap();
         let response = router().oneshot(request).await.unwrap();
         assert_eq!(encoding(&response), None);
+    }
+
+    #[tokio::test]
+    async fn zstd_is_negotiated_when_explicitly_advertised_and_decodes_identically() {
+        let (response, packed) = fetch("/big", Some("zstd, gzip")).await;
+        assert_eq!(encoding(&response), Some("zstd"));
+        let plain = zstd::decode_all(&packed[..]).unwrap();
+        assert_eq!(plain, big_json().into_bytes());
+
+        let (fallback, gz_packed) = fetch("/big", Some("zstd;q=0, gzip")).await;
+        assert_eq!(encoding(&fallback), Some("gzip"));
+        assert_eq!(decoded(&gz_packed), big_json().into_bytes());
     }
 }

@@ -1263,15 +1263,81 @@ async fn looked_at_only(State(app): State<App>, request: Request, next: Next) ->
     let Ok(bytes) = axum::body::to_bytes(body, request_body::JSON_LIMIT).await else {
         return too_large(true);
     };
-    let said: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    // The agent it names: its `session`, or where it names none, the one it replaces.
-    let text = |key: &str| {
-        said.get(key)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-    };
-    if text("session")
-        .or_else(|| text("replace_sid"))
+    // Extract only `session` / `replace_sid` without allocating a full `Value` tree for large
+    // message bodies (such as attachments or long prompts).
+    struct OptStr(Option<String>);
+    impl<'de> serde::Deserialize<'de> for OptStr {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> serde::de::Visitor<'de> for V {
+                type Value = Option<String>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any json value")
+                }
+                fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                    Ok(Some(v.to_owned()))
+                }
+                fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                    Ok(Some(v))
+                }
+                fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                    self,
+                    mut seq: A,
+                ) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                    Ok(None)
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: A,
+                ) -> Result<Self::Value, A::Error> {
+                    while map
+                        .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                        .is_some()
+                    {}
+                    Ok(None)
+                }
+            }
+            deserializer.deserialize_any(V).map(OptStr)
+        }
+    }
+    #[derive(Default, Deserialize)]
+    struct ControlPeek {
+        #[serde(default)]
+        session: Option<OptStr>,
+        #[serde(default)]
+        replace_sid: Option<OptStr>,
+    }
+    let peek: ControlPeek = serde_json::from_slice(&bytes).unwrap_or_default();
+    let session = peek
+        .session
+        .and_then(|v| v.0)
+        .filter(|text| !text.is_empty());
+    let replace_sid = peek
+        .replace_sid
+        .and_then(|v| v.0)
+        .filter(|text| !text.is_empty());
+    if session
+        .as_deref()
+        .or(replace_sid.as_deref())
         .is_some_and(is_janitor)
     {
         return refused();
@@ -1649,14 +1715,13 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
                             .chars()
                             .take(120)
                             .collect::<String>();
-                        let line = tokio::task::spawn_blocking(move || {
-                            crate::owner_token_log::route_line(
+                        tokio::task::spawn_blocking(move || {
+                            if let Some(line) = crate::owner_token_log::route_line(
                                 seen, &method, &written, &agent, peer, port,
-                            )
+                            ) {
+                                eprintln!("{line}");
+                            }
                         });
-                        if let Ok(Some(line)) = line.await {
-                            eprintln!("{line}");
-                        }
                     }
                 }
                 let audit = if principal == Principal::Tools {
@@ -2123,8 +2188,55 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     row["model_avatar_url"] = json!(match &own {
         Some(_) => String::new(),
         None => {
-            let field = format!("{}_model", view.backend);
-            let default = crate::owner::text_at(owners, &["agents", &field]).unwrap_or_default();
+            let agents_table = owners.get("agents").and_then(toml::Value::as_table);
+            let default = match view.backend {
+                "claude" => agents_table
+                    .and_then(|t| t.get("claude_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                "codex" => agents_table
+                    .and_then(|t| t.get("codex_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                "opencode" => agents_table
+                    .and_then(|t| t.get("opencode_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                "deepseek" => agents_table
+                    .and_then(|t| t.get("deepseek_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                "agy" => agents_table
+                    .and_then(|t| t.get("agy_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                "grok" => agents_table
+                    .and_then(|t| t.get("grok_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                "muse" => agents_table
+                    .and_then(|t| t.get("muse_model"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or_default()
+                    .to_string(),
+                other => {
+                    let field = format!("{other}_model");
+                    crate::owner::text_at(owners, &["agents", &field]).unwrap_or_default()
+                }
+            };
             faces.on_model(&record.persona, view.backend, &record.model, &default)
         }
     });
@@ -2228,8 +2340,8 @@ async fn agent_rows(
     principal: &Principal,
     families: &Families,
     wanted: &(dyn Fn(&Member) -> bool + Sync),
+    single: Option<&Member>,
 ) -> AgentRows {
-    let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
     let quota = crate::quota::rows(app).await;
     let at = crate::availability::At::of(app);
     // Which agents the user calls live: by their profiles, as they are now.
@@ -2253,46 +2365,73 @@ async fn agent_rows(
         forks: &forks,
         at: &at,
     };
-    let mut agents: Vec<Value> = directory
-        .members
-        .iter()
-        .filter(|member| wanted(member))
-        .map(|member| {
-            let mut row = agent_row(member, &context);
-            row["team_ids"] = json!(team_ids(member));
-            row["live_call_available"] = json!(live_available.contains(&member.record.session));
-            if live_defaults.contains(&member.record.session) {
-                row["call_mode"] = json!(clarp_kernel::live_call::LIVE);
-            }
-            row
-        })
-        .collect();
-    // And the janitors, after them: members of the fleet that are no agents to chat with.
-    // An app tells them by `is_janitor` and lists them apart; each is shown with the
-    // picture of its job.
-    if directory.janitors.iter().any(|member| wanted(member)) {
-        let jobs = crate::janitors::jobs(app).await;
-        for member in directory.janitors.iter().filter(|member| wanted(member)) {
-            let mut row = agent_row(member, &context);
-            row["team_ids"] = json!(team_ids(member));
+    let mut agents: Vec<Value> = if let Some(target) = single {
+        if target.record.is_janitor {
+            let jobs = crate::janitors::jobs(app).await;
+            let mut row = agent_row(target, &context);
+            row["team_ids"] = json!(team_ids(target));
             row["live_call_available"] = json!(false);
-            let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
+            let job = jobs.get(&target.record.agent_id).map_or("", String::as_str);
             row["avatar_url"] = json!(app.faces.janitor(clarp_kernel::janitors::portrait(job)));
             row["model_avatar_url"] = json!("");
-            agents.push(row);
+            vec![row]
+        } else {
+            let mut row = agent_row(target, &context);
+            row["team_ids"] = json!(team_ids(target));
+            row["live_call_available"] = json!(live_available.contains(&target.record.session));
+            if live_defaults.contains(&target.record.session) {
+                row["call_mode"] = json!(clarp_kernel::live_call::LIVE);
+            }
+            vec![row]
         }
-    }
-    // Who an agent can be: the personas this Host has built in, with the voices the owner's
-    // file gives them and the look the owner gave them, and the personas the owner made.
-    let [named, cartesia, gemini] = crate::owner::personas(&owners);
-    let mut personas = directory.personas.listed(&clarp_kernel::personas::Owner {
-        roster: &named,
-        cartesia: &cartesia,
-        gemini: &gemini,
-    });
+    } else {
+        let mut list: Vec<Value> = directory
+            .members
+            .iter()
+            .filter(|member| wanted(member))
+            .map(|member| {
+                let mut row = agent_row(member, &context);
+                row["team_ids"] = json!(team_ids(member));
+                row["live_call_available"] = json!(live_available.contains(&member.record.session));
+                if live_defaults.contains(&member.record.session) {
+                    row["call_mode"] = json!(clarp_kernel::live_call::LIVE);
+                }
+                row
+            })
+            .collect();
+        // And the janitors, after them: members of the fleet that are no agents to chat with.
+        // An app tells them by `is_janitor` and lists them apart; each is shown with the
+        // picture of its job.
+        if directory.janitors.iter().any(|member| wanted(member)) {
+            let jobs = crate::janitors::jobs(app).await;
+            for member in directory.janitors.iter().filter(|member| wanted(member)) {
+                let mut row = agent_row(member, &context);
+                row["team_ids"] = json!(team_ids(member));
+                row["live_call_available"] = json!(false);
+                let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
+                row["avatar_url"] = json!(app.faces.janitor(clarp_kernel::janitors::portrait(job)));
+                row["model_avatar_url"] = json!("");
+                list.push(row);
+            }
+        }
+        list
+    };
     // A contact's picture under way, said on the contact and on its agents that have neither a
     // picture nor a symbol of their own (`avatar_generation_status_for_agent`).
     let under_way = crate::pictures::under_way(app).await;
+    // Who an agent can be: the personas this Host has built in, with the voices the owner's
+    // file gives them and the look the owner gave them, and the personas the owner made.
+    // Single-agent reads do not return `personas`, so skip listing them unless a portrait is under way.
+    let mut personas = if single.is_none() || !under_way.is_empty() {
+        let [named, cartesia, gemini] = crate::owner::personas(&owners);
+        directory.personas.listed(&clarp_kernel::personas::Owner {
+            roster: &named,
+            cartesia: &cartesia,
+            gemini: &gemini,
+        })
+    } else {
+        Vec::new()
+    };
     if !under_way.is_empty() {
         let mut by_name = HashMap::new();
         for persona in &mut personas {
@@ -2304,12 +2443,11 @@ async fn agent_rows(
             }
         }
         for row in &mut agents {
+            let session = row["session"].as_str().unwrap_or("");
             let bare = row["avatar_symbol"].as_str().unwrap_or("").is_empty()
                 && row["is_janitor"] != true
-                && directory.members.iter().any(|member| {
-                    member.record.session == row["session"].as_str().unwrap_or("")
-                        && member.record.avatar.is_none()
-                        && member.record.avatar_symbol.is_empty()
+                && directory.by_session(session).is_some_and(|member| {
+                    member.record.avatar.is_none() && member.record.avatar_symbol.is_empty()
                 });
             let name = row["persona"].as_str().unwrap_or("").to_lowercase();
             if let Some(status) = by_name.get(&name).filter(|_| bare) {
@@ -2318,24 +2456,23 @@ async fn agent_rows(
         }
     }
     // How each agent sounds and is heard, from one view of the Host and one pass over its
-    // agents; an archived agent speaks to nobody and has none.
+    // active agents; an archived agent speaks to nobody and has none.
     let voices = crate::profile::view(&app.mouth, &app.ears, directory, &owners);
-    let mut profiles: HashMap<String, Value> = crate::profile::all(&voices, directory)
-        .into_iter()
-        .collect();
-    let archived: HashSet<&str> = directory
-        .members
-        .iter()
-        .chain(&directory.janitors)
-        .filter(|member| put_away(member))
-        .map(|member| member.record.session.as_str())
-        .collect();
-    for row in &mut agents {
-        let session = row["session"].as_str().unwrap_or("");
-        if !archived.contains(session)
-            && let Some(profile) = profiles.remove(session)
+    if let Some(target) = single {
+        if target.record.archived_at_ms.is_none()
+            && let Some(row) = agents.first_mut()
         {
-            row["voice_profile"] = profile;
+            row["voice_profile"] = crate::profile::one_member(&voices, directory, target);
+        }
+    } else {
+        let mut profiles: HashMap<String, Value> = crate::profile::all_active(&voices, directory)
+            .into_iter()
+            .collect();
+        for row in &mut agents {
+            let session = row["session"].as_str().unwrap_or("");
+            if let Some(profile) = profiles.remove(session) {
+                row["voice_profile"] = profile;
+            }
         }
     }
     if matches!(
@@ -2367,12 +2504,7 @@ async fn one_agent(
 ) -> Response {
     let directory = app.fleet.directory();
     let session = session.trim();
-    let Some(member) = directory
-        .members
-        .iter()
-        .chain(&directory.janitors)
-        .find(|member| member.record.session == session)
-    else {
+    let Some(member) = directory.by_session_any(session) else {
         let why = format!("No agent session: {session}");
         let told = json!({ "error": "agent_not_found", "message": why });
         return (StatusCode::NOT_FOUND, Json(told)).into_response();
@@ -2380,7 +2512,15 @@ async fn one_agent(
     let agent_id = member.record.agent_id.clone();
     let families = Families::of_parent(&directory, &agent_id);
     let wanted = |member: &Member| member.record.agent_id == agent_id;
-    let rows = agent_rows(&app, &directory, &principal, &families, &wanted).await;
+    let rows = agent_rows(
+        &app,
+        &directory,
+        &principal,
+        &families,
+        &wanted,
+        Some(member.as_ref()),
+    )
+    .await;
     let row = rows.agents.into_iter().next().unwrap_or(Value::Null);
     Json(row).into_response()
 }
@@ -2401,7 +2541,7 @@ async fn snapshot(
         agents,
         personas,
         voices,
-    } = agent_rows(&app, &directory, &principal, &families, &wanted).await;
+    } = agent_rows(&app, &directory, &principal, &families, &wanted, None).await;
     // The names an app offers: every persona's, then every agent's that is none of them,
     // whichever agents were asked for. A name is one name whatever the case of its letters.
     let mut roster: Vec<&str> = Vec::new();
@@ -4195,12 +4335,11 @@ async fn send_as(
     }
     let origin = match (sender.is_some(), named.as_str()) {
         (true, _) | (false, "agent") => from_agent(),
-        (
-            false,
-            "oracle" | "schedule" | "automation" | "watcher" | "heartbeat" | LEADER_TICK,
-        ) => Origin::Trigger {
-            name: named.clone(),
-        },
+        (false, "oracle" | "schedule" | "automation" | "watcher" | "heartbeat" | LEADER_TICK) => {
+            Origin::Trigger {
+                name: named.clone(),
+            }
+        }
         (false, _) => Origin::User,
     };
     // A person's words in a call are speech, answered aloud unless the app says otherwise:
@@ -4822,7 +4961,9 @@ async fn cancel_background_job(
         {
             return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
-        let who = caller.as_ref().map_or("unattributed", |c| c.record.session.as_str());
+        let who = caller
+            .as_ref()
+            .map_or("unattributed", |c| c.record.session.as_str());
         eprintln!("clarp-host: agent ({who}) cancelling background job {job_id}");
         caller
             .as_ref()
@@ -5430,7 +5571,10 @@ async fn revoke_device(
             scope: Scope::Limited,
         } => Some(device_id.as_str()),
         Principal::Tools => {
-            eprintln!("clarp-host: agent token requested device revocation for {:?}", request.device_id);
+            eprintln!(
+                "clarp-host: agent token requested device revocation for {:?}",
+                request.device_id
+            );
             None
         }
         _ => None,
@@ -5590,7 +5734,7 @@ async fn with_rows(
     published: &Published,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
-    if !published.json.contains("\"rows_from\"") {
+    if !published.has_rows_from {
         return None;
     }
     let read = || rows_of(app.clone(), published.json.clone(), options);
@@ -5639,7 +5783,7 @@ fn shown_event(json: &str) -> SseEvent {
 }
 
 fn numbered(published: &Published) -> SseEvent {
-    let event = SseEvent::default().data(published.json.clone());
+    let event = SseEvent::default().data(&published.json);
     if published.id == 0 {
         event
     } else {
@@ -5652,9 +5796,9 @@ fn unnumbered(event: &Value) -> SseEvent {
 }
 
 /// Whether an event is one this client is not to be told: a ring it may not be told of.
-/// Read off the event as it is written, so that the many that are no ring cost nothing.
+/// Checked via pre-extracted metadata so non-ring events cost a single branch.
 async fn not_for(app: &App, published: &Published, principal: &str) -> bool {
-    if !published.json.contains("\"agent-ring\"") {
+    if !published.is_ring {
         return false;
     }
     let event: Value = serde_json::from_str(&published.json).unwrap_or(Value::Null);
@@ -5921,9 +6065,10 @@ fn event_frames(
                             // send's receipt goes on as well.
                             if let Some(previews) = previews.as_mut() {
                                 let followed = watched.as_ref().map(|(wanted, _, _)| wanted);
-                                let fate = crate::chat_previews::fate(&published.json, |chat| {
-                                    previews.full(followed, chat)
-                                });
+                                let fate = crate::chat_previews::fate_meta(
+                                    published.preview.as_ref(),
+                                    |chat| previews.full(followed, chat),
+                                );
                                 match fate {
                                     crate::chat_previews::Fate::Send => {}
                                     crate::chat_previews::Fate::SendAndPreview(chat) => {
@@ -6098,7 +6243,9 @@ fn replayed(
 ) -> bool {
     previews.is_none_or(|previews| {
         !matches!(
-            crate::chat_previews::fate(&published.json, |chat| previews.full(followed, chat)),
+            crate::chat_previews::fate_meta(published.preview.as_ref(), |chat| {
+                previews.full(followed, chat)
+            }),
             crate::chat_previews::Fate::Preview(_)
         )
     })
@@ -6159,7 +6306,7 @@ where
 
 impl Frame {
     fn of(published: &Arc<Published>) -> Self {
-        if published.json.contains("\"agent-ring\"") {
+        if published.is_ring {
             Self::Judged(published.clone())
         } else {
             Self::Ready(numbered(published))
@@ -6227,13 +6374,7 @@ mod tests {
     /// of a compact catch-up and the events before the ring are sent while it waits.
     #[tokio::test]
     async fn a_ring_in_a_replay_holds_only_what_comes_after_it() {
-        let event = |id: u64, json: Value| {
-            Arc::new(Published {
-                id,
-                at_ms: 0,
-                json: json.to_string(),
-            })
-        };
+        let event = |id: u64, json: Value| Arc::new(Published::from_value(id, 0, &json));
         let missed = vec![
             event(7, json!({"type": "agent-activity", "session": "a"})),
             event(8, json!({"type": "agent-ring", "ring_id": "r-1"})),
