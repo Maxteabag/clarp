@@ -26,7 +26,7 @@
 pub mod held;
 mod names;
 use std::collections::HashMap;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -70,7 +70,7 @@ use crate::wire;
 const WAITS: Duration = Duration::from_secs(30);
 
 /// How much of a clip is read and sent at a time.
-const CHUNK: usize = 64 * 1024;
+const CHUNK: usize = 256 * 1024;
 
 /// How many engines speak at once on this Host. An agent has one line spoken at a time;
 /// this is how many agents are spoken for together.
@@ -364,6 +364,15 @@ impl Mouth {
             .collect()
     }
 
+    /// The shared `Arc` of Cartesia's last listed voices for zero-allocation cache identity checks.
+    pub(crate) fn cartesia_voices_ref(&self) -> Option<Arc<Vec<Value>>> {
+        self.cartesia_voices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|(_, voices)| Arc::clone(voices))
+    }
+
     fn cartesia_list_at(&self) -> String {
         match self.cartesia_at.as_str() {
             "" => clarp_speech::cartesia::VOICES.to_string(),
@@ -376,6 +385,10 @@ impl Mouth {
         &self,
     ) -> (clarp_kernel::voice_names::Snapshot, Option<String>) {
         self.voice_names.snapshot()
+    }
+
+    pub(crate) fn cached_voice_names_sig(&self) -> Option<String> {
+        self.voice_names.hash()
     }
 
     /// Cartesia's own list of voices: the one fetched within the last quarter of an hour,
@@ -1884,18 +1897,42 @@ fn kind_of(path: &FilePath) -> &'static str {
     }
 }
 
-/// Up to `most` bytes of a file from `at` on.
-fn read_at(path: &FilePath, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
-    let mut file = std::fs::File::open(path)?;
-    file.seek(SeekFrom::Start(at))?;
-    let mut read = Vec::with_capacity(most.min(CHUNK));
-    file.take(most as u64).read_to_end(&mut read)?;
-    Ok(read)
+/// Up to `most` bytes from an already-open file starting at `at`, via `pread`.
+fn read_from_open(file: &std::fs::File, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+    let mut bytes = vec![0; most.min(CHUNK)];
+    let mut filled = 0;
+    while filled < bytes.len() {
+        match file.read_at(&mut bytes[filled..], at + filled as u64) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err),
+        }
+    }
+    bytes.truncate(filled);
+    Ok(bytes)
 }
 
 /// A file's bytes from `first` on, `length` of them, read and sent a part at a time.
+/// Opens the file once lazily on the blocking pool and reuses its fd via `pread`.
 fn file_body(path: PathBuf, first: u64, length: u64) -> Body {
-    chunked_body(first, length, move |at, most| read_at(&path, at, most))
+    let opened: Arc<std::sync::OnceLock<std::fs::File>> = Arc::default();
+    chunked_body(first, length, move |at, most| {
+        let file = match opened.get() {
+            Some(file) => file,
+            None => {
+                let opened_file = std::fs::File::open(&path)?;
+                if let Err(extra) = opened.set(opened_file) {
+                    drop(extra);
+                }
+                opened
+                    .get()
+                    .ok_or_else(|| std::io::Error::other("clip file slot empty"))?
+            }
+        };
+        read_from_open(file, at, most)
+    })
 }
 
 fn chunked_body(
@@ -2043,8 +2080,10 @@ fn send_clip(path: PathBuf, range: Option<(u64, Option<u64>)>) -> Response {
 /// takes sound as a stream. It ends when the clip is whole, when no engine will finish it,
 /// or when nothing came for too long.
 fn as_it_grows(growing: Arc<Growing>) -> Response {
+    let opened: Arc<std::sync::OnceLock<std::fs::File>> = Arc::default();
     let parts = stream::unfold(0_u64, move |at| {
         let growing = growing.clone();
+        let opened = opened.clone();
         async move {
             let mut heard = growing.progress.subscribe();
             let until = Instant::now() + WAITS;
@@ -2054,7 +2093,23 @@ fn as_it_grows(growing: Arc<Growing>) -> Response {
                     let left = progress.bytes - at;
                     let most = usize::try_from(left).map_or(CHUNK, |left| left.min(CHUNK));
                     let path = growing.path.clone();
-                    let read = tokio::task::spawn_blocking(move || read_at(&path, at, most)).await;
+                    let opened = opened.clone();
+                    let read = tokio::task::spawn_blocking(move || {
+                        let file = match opened.get() {
+                            Some(file) => file,
+                            None => {
+                                let opened_file = std::fs::File::open(&path)?;
+                                if let Err(extra) = opened.set(opened_file) {
+                                    drop(extra);
+                                }
+                                opened
+                                    .get()
+                                    .ok_or_else(|| std::io::Error::other("clip file slot empty"))?
+                            }
+                        };
+                        read_from_open(file, at, most)
+                    })
+                    .await;
                     return match read {
                         Ok(Ok(part)) if !part.is_empty() => {
                             let next = at + part.len() as u64;
@@ -2412,6 +2467,12 @@ async fn of_message(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use std::io::Read;
+
+    fn read_at(path: &FilePath, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
+        let file = std::fs::File::open(path)?;
+        read_from_open(&file, at, most)
+    }
 
     #[test]
     fn the_preview_store_serves_only_the_opened_regular_file_of_its_owner() {

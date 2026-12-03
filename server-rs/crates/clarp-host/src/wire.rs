@@ -2227,14 +2227,28 @@ pub fn log_response(
 }
 
 /// A text as a card's header shows it: 240 signs at most, the last of them an ellipsis.
-fn compact(value: &Value) -> Value {
-    match value.as_str() {
-        Some(text) if text.chars().count() > 240 => {
-            let cut: String = text.chars().take(239).collect();
-            json!(format!("{}…", cut.trim_end()))
+fn compact_owned(value: Value) -> Value {
+    match value {
+        Value::String(text) => {
+            if text.len() <= 240 || text.chars().count() <= 240 {
+                Value::String(text)
+            } else {
+                let cut: String = text.chars().take(239).collect();
+                json!(format!("{}…", cut.trim_end()))
+            }
         }
-        _ => value.clone(),
+        other => other,
     }
+}
+
+fn take_kept(from: &mut Map<String, Value>, keys: &[&str]) -> Map<String, Value> {
+    let mut out = Map::with_capacity(keys.len());
+    for &key in keys {
+        if let Some(value) = from.remove(key) {
+            out.insert(key.to_string(), compact_owned(value));
+        }
+    }
+    out
 }
 
 /// How many cards a row's tools make, counted before they are shortened: the cells a tool
@@ -2257,61 +2271,70 @@ fn activity_count(tools: &[Value], cells: &[Value]) -> usize {
 /// Tools keep their first header. Display cells fold only non-failed cards
 /// (`conversation.py`, PR 691).
 pub fn without_tool_details(response: &mut Value) {
+    const TOOL_KEYS: [&str; 5] = ["id", "name", "summary", "action", "status"];
+    const CELL_KEYS: [&str; 6] = ["id", "kind", "title", "summary", "status", "ephemeral"];
     let Some(rows) = response["turns"].as_array_mut() else {
         return;
     };
     for row in rows {
-        let tools = row["tools"].as_array().cloned().unwrap_or_default();
-        let cells = row["display_cells"].as_array().cloned().unwrap_or_default();
-        let kept = |from: &Value, keys: &[&str]| -> Map<String, Value> {
-            let fields = keys
-                .iter()
-                .filter_map(|key| Some(((*key).to_string(), compact(from.get(*key)?))));
-            fields.collect()
-        };
-        let failed = |header: &Map<String, Value>| {
-            header.get("status").and_then(Value::as_str) == Some("error")
-        };
-        let headers = tools
-            .iter()
-            .filter(|tool| tool.is_object())
-            .map(|tool| kept(tool, &["id", "name", "summary", "action", "status"]))
-            .enumerate()
-            .filter(|(index, header)| *index == 0 || failed(header))
-            .map(|(_, header)| Value::Object(header))
-            .collect();
-        let details = |cell: &Value| cell["lines"].as_array().map_or(0, Vec::len);
-        let mut cell_headers: Vec<Map<String, Value>> = cells
-            .iter()
-            .filter(|cell| cell.is_object())
-            .map(|cell| {
-                let keys = ["id", "kind", "title", "summary", "status", "ephemeral"];
-                let mut header = kept(cell, &keys);
-                header.insert("detail_count".to_string(), json!(details(cell)));
-                header
+        let tools = row
+            .get_mut("tools")
+            .and_then(Value::as_array_mut)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let cells = row
+            .get_mut("display_cells")
+            .and_then(Value::as_array_mut)
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let has_details = !tools.is_empty() || !cells.is_empty();
+        let count = activity_count(&tools, &cells);
+        let is_failed =
+            |map: &Map<String, Value>| map.get("status").and_then(Value::as_str) == Some("error");
+        let headers: Vec<Value> = tools
+            .into_iter()
+            .filter_map(|tool| match tool {
+                Value::Object(map) => Some(map),
+                _ => None,
             })
+            .enumerate()
+            .filter(|(index, map)| *index == 0 || is_failed(map))
+            .map(|(_, mut map)| Value::Object(take_kept(&mut map, &TOOL_KEYS)))
             .collect();
-        row["tool_details_available"] = json!(!tools.is_empty() || !cells.is_empty());
-        row["activity_count"] = json!(activity_count(&tools, &cells));
-        row["tools"] = Value::Array(headers);
-        let behind: u64 = cell_headers
-            .iter()
-            .filter(|header| !failed(header))
-            .map(|header| header["detail_count"].as_u64().unwrap_or(0).max(1))
-            .sum();
-        let mut represented = false;
-        cell_headers.retain_mut(|header| {
-            if failed(header) {
-                return true;
+        let mut behind: u64 = 0;
+        let mut first_ok: Option<usize> = None;
+        let mut cell_headers: Vec<Value> = Vec::new();
+        for cell in cells {
+            let Value::Object(mut map) = cell else {
+                continue;
+            };
+            let detail_count = map
+                .get("lines")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len) as u64;
+            if is_failed(&map) {
+                let mut header = take_kept(&mut map, &CELL_KEYS);
+                header.insert("detail_count".to_string(), json!(detail_count));
+                cell_headers.push(Value::Object(header));
+            } else {
+                behind += detail_count.max(1);
+                if first_ok.is_none() {
+                    let mut header = take_kept(&mut map, &CELL_KEYS);
+                    header.insert("detail_count".to_string(), json!(0));
+                    first_ok = Some(cell_headers.len());
+                    cell_headers.push(Value::Object(header));
+                }
             }
-            if represented {
-                return false;
-            }
-            represented = true;
+        }
+        if let Some(index) = first_ok
+            && let Some(Value::Object(header)) = cell_headers.get_mut(index)
+        {
             header.insert("detail_count".to_string(), json!(behind));
-            true
-        });
-        row["display_cells"] = json!(cell_headers);
+        }
+        row["tool_details_available"] = json!(has_details);
+        row["activity_count"] = json!(count);
+        row["tools"] = Value::Array(headers);
+        row["display_cells"] = Value::Array(cell_headers);
     }
 }
 

@@ -15,7 +15,6 @@ use axum::extract::{
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::sse::{Event as SseEvent, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -813,9 +812,7 @@ const SNAPSHOT_TTL_ACTIVE_MS: i64 = 1_000;
 struct SnapshotCacheKey {
     without_archived: bool,
     limited: bool,
-    directory_ptr: usize,
-    views_hash: u64,
-    availability_quota_ptr: usize,
+    alive_hash: u64,
     quota_version: u64,
     seats_told: bool,
     teams_version: u64,
@@ -825,12 +822,21 @@ struct SnapshotCacheKey {
     forks_stamp: Option<crate::owner::FileStamp>,
     mcp_stamp: Option<crate::owner::FileStamp>,
     voice_names_sig: Option<String>,
-    cartesia_names_hash: u64,
     ears_profile: (String, String, String),
+}
+
+struct SnapshotCacheProbe {
+    key: SnapshotCacheKey,
+    availability_quota: Arc<crate::quota::Rows>,
+    cartesia_voices: Option<Arc<Vec<Value>>>,
 }
 
 struct CachedSnapshot {
     key: SnapshotCacheKey,
+    directory: std::sync::Weak<Directory>,
+    availability_quota: std::sync::Weak<crate::quota::Rows>,
+    cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
+    views: Vec<std::sync::Weak<crate::agent::View>>,
     etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
@@ -841,6 +847,41 @@ struct CachedSnapshot {
 #[derive(Default)]
 pub struct SnapshotCache(Mutex<Vec<CachedSnapshot>>);
 
+fn weak_arc_eq<T>(kept: &std::sync::Weak<T>, live: &Arc<T>) -> bool {
+    kept.as_ptr() == Arc::as_ptr(live) && kept.strong_count() > 0
+}
+
+fn opt_weak_arc_eq<T>(kept: Option<&std::sync::Weak<T>>, live: Option<&Arc<T>>) -> bool {
+    match (kept, live) {
+        (None, None) => true,
+        (Some(k), Some(l)) => weak_arc_eq(k, l),
+        _ => false,
+    }
+}
+
+fn views_match(kept: &[std::sync::Weak<crate::agent::View>], directory: &Directory) -> bool {
+    let mut iter = directory.members.iter().chain(&directory.janitors);
+    for weak in kept {
+        let Some(member) = iter.next() else {
+            return false;
+        };
+        let current = member.agent.view();
+        if !weak_arc_eq(weak, &current) {
+            return false;
+        }
+    }
+    iter.next().is_none()
+}
+
+fn collect_views(directory: &Directory) -> Vec<std::sync::Weak<crate::agent::View>> {
+    directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .map(|member| Arc::downgrade(&member.agent.view()))
+        .collect()
+}
+
 fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     for &byte in bytes {
         hash ^= u64::from(byte);
@@ -849,11 +890,9 @@ fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-pub(crate) fn hash_views(directory: &Directory) -> u64 {
+fn hash_alive(directory: &Directory) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for member in directory.members.iter().chain(&directory.janitors) {
-        let view_ptr = Arc::as_ptr(&member.agent.view()) as usize;
-        hash = fnv1a_u64(hash, &(view_ptr as u64).to_le_bytes());
         let alive = member.agent.last_alive_ms().unwrap_or(i64::MIN);
         hash = fnv1a_u64(hash, &alive.to_le_bytes());
     }
@@ -894,7 +933,7 @@ async fn snapshot_cache_key(
     directory: &Arc<Directory>,
     without_archived: bool,
     limited: bool,
-) -> Option<SnapshotCacheKey> {
+) -> Option<SnapshotCacheProbe> {
     if crate::agent_transit::has_running() {
         return None;
     }
@@ -919,31 +958,28 @@ async fn snapshot_cache_key(
         let jobs = crate::janitors::jobs(app).await;
         hash_str_map(&jobs)
     };
-    let availability_quota_ptr = {
-        let current = app.hub.availability_quota.borrow();
-        let rows: &Arc<crate::quota::Rows> = &current;
-        Arc::as_ptr(rows) as usize
-    };
-    let (_, voice_names_sig) = app.mouth.cached_voice_names();
-    let cartesia_names_hash = hash_str_map(&app.mouth.cartesia_names());
+    let availability_quota = Arc::clone(&app.hub.availability_quota.borrow());
+    let voice_names_sig = app.mouth.cached_voice_names_sig();
+    let cartesia_voices = app.mouth.cartesia_voices_ref();
     let ears_profile = app.ears.as_profiled(directory);
-    Some(SnapshotCacheKey {
-        without_archived,
-        limited,
-        directory_ptr: Arc::as_ptr(directory) as usize,
-        views_hash: hash_views(directory),
-        availability_quota_ptr,
-        quota_version: app.limits.version(),
-        seats_told: app.seats.told(),
-        teams_version: app.teams.version(),
-        calls_hash,
-        janitors_hash,
-        owners_stamp,
-        forks_stamp,
-        mcp_stamp,
-        voice_names_sig,
-        cartesia_names_hash,
-        ears_profile,
+    Some(SnapshotCacheProbe {
+        key: SnapshotCacheKey {
+            without_archived,
+            limited,
+            alive_hash: hash_alive(directory),
+            quota_version: app.limits.version(),
+            seats_told: app.seats.told(),
+            teams_version: app.teams.version(),
+            calls_hash,
+            janitors_hash,
+            owners_stamp,
+            forks_stamp,
+            mcp_stamp,
+            voice_names_sig,
+            ears_profile,
+        },
+        availability_quota,
+        cartesia_voices,
     })
 }
 
@@ -2301,6 +2337,7 @@ fn own_line(directory: &Directory, member: &Member, view: &crate::agent::View) -
 
 /// The fields of an agent's snapshot row a chat's preview carries (feature
 /// `events_chat_previews`, issues 905 and 913).
+#[allow(dead_code)]
 pub(crate) const PREVIEW_FIELDS: [&str; 10] = [
     "conversation_id",
     "head_revision",
@@ -3204,12 +3241,12 @@ async fn snapshot(
     );
     let owner_reader = is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_key = if owner_reader {
+    let cache_probe = if owner_reader {
         snapshot_cache_key(&app, &directory, without_archived, limited).await
     } else {
         None
     };
-    if let Some(key) = &cache_key {
+    if let Some(probe) = &cache_probe {
         let hit = {
             let entries = app
                 .snapshot_cache
@@ -3219,7 +3256,14 @@ async fn snapshot(
             entries
                 .iter()
                 .find(|entry| {
-                    entry.key == *key
+                    entry.key == probe.key
+                        && weak_arc_eq(&entry.directory, &directory)
+                        && weak_arc_eq(&entry.availability_quota, &probe.availability_quota)
+                        && opt_weak_arc_eq(
+                            entry.cartesia_voices.as_ref(),
+                            probe.cartesia_voices.as_ref(),
+                        )
+                        && views_match(&entry.views, &directory)
                         && now_ms >= entry.cached_at_ms
                         && now_ms - entry.cached_at_ms < entry.ttl_ms
                 })
@@ -3233,6 +3277,7 @@ async fn snapshot(
             return cached_snapshot_response(&etag, exact_digest, body);
         }
     }
+    let miss_views = cache_probe.is_some().then(|| collect_views(&directory));
     let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
     let families = Families::of(&directory);
     if owner_reader {
@@ -3287,7 +3332,7 @@ async fn snapshot(
         };
         if let Ok(serialized) = serde_json::to_vec(&wire_snapshot) {
             let bytes = axum::body::Bytes::from(serialized);
-            if let Some(key) = cache_key {
+            if let (Some(probe), Some(views)) = (cache_probe, miss_views) {
                 let caller = crate::tagged::Caller {
                     reader: crate::bound_privacy::Reader::Owner,
                     limited,
@@ -3311,14 +3356,18 @@ async fn snapshot(
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         entries.retain(|entry| {
-                            !(entry.key.without_archived == key.without_archived
-                                && entry.key.limited == key.limited)
+                            !(entry.key.without_archived == probe.key.without_archived
+                                && entry.key.limited == probe.key.limited)
                         });
                         if entries.len() >= SNAPSHOT_CACHE_MAX {
                             entries.remove(0);
                         }
                         entries.push(CachedSnapshot {
-                            key,
+                            key: probe.key,
+                            directory: Arc::downgrade(&directory),
+                            availability_quota: Arc::downgrade(&probe.availability_quota),
+                            cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
+                            views,
                             etag: etag.clone(),
                             exact_digest,
                             body: bytes.clone(),
@@ -5105,13 +5154,11 @@ async fn send_as(
                 )
             })
             .collect();
-        let open = directory.focus.as_deref().and_then(|open| {
-            let members = directory.members.iter();
-            members
-                .map(|member| &member.record)
-                .find(|record| record.agent_id == open)
-        });
-        let open = open.map_or("", |record| record.session.as_str());
+        let open = directory
+            .focus
+            .as_deref()
+            .and_then(|open| directory.by_id(open))
+            .map_or("", |member| member.record.session.as_str());
         let target = addressed::target(&text, (asked, open, addressed::DEFAULT_SESSION), &agents);
         let Some(member) = directory.by_session(&target.session).cloned() else {
             return Err(ApiError::plain(StatusCode::NOT_FOUND, "unknown agent"));
@@ -5195,8 +5242,7 @@ async fn send_as(
         .filter(|sender| !sender.agent_id.is_empty())
         .and_then(|sender| {
             let directory = app.fleet.directory();
-            let mut members = directory.members.iter();
-            let from = members.find(|member| member.record.agent_id == sender.agent_id)?;
+            let from = directory.by_id(&sender.agent_id)?;
             crate::bound_privacy::withheld_message(&from.record, &member.record)
         });
     let words_withheld = withheld.is_some();
@@ -5375,7 +5421,10 @@ async fn send_as(
         && !made.peer
         && !made.housekeeping
         && !user_word;
-    if plain && guard.is_none() {
+    if plain
+        && guard.is_none()
+        && member.agent.view().broken.as_deref() == Some(crate::agent::OPENING)
+    {
         let accepted = crate::accepted::Accepted {
             agent_id: member.record.agent_id.clone(),
             message: message.clone(),
@@ -6659,7 +6708,14 @@ async fn with_rows(
     if !published.has_rows_from {
         return None;
     }
-    let read = || rows_of(app.clone(), Arc::clone(&published.json), options);
+    let read = || {
+        rows_of(
+            app.clone(),
+            Arc::clone(&published.json),
+            Arc::clone(&published.id_str),
+            options,
+        )
+    };
     app.hub
         .carried
         .get(published.id, options, crate::carried::WITHIN, read)
@@ -6669,6 +6725,7 @@ async fn with_rows(
 async fn rows_of(
     app: App,
     json: Arc<str>,
+    id_str: Arc<str>,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
     let mut event: Value = serde_json::from_str(&json).ok()?;
@@ -6691,30 +6748,40 @@ async fn rows_of(
         .as_str()
         .map(str::to_string);
     crate::carried::carry(&mut event, answer, options.coordination).then(|| {
+        let json = event.to_string();
+        let sse_frame = crate::hub::format_sse_frame(&json, &id_str);
         crate::carried::Carried {
-            json: Arc::from(event.to_string()),
+            json: Arc::from(json),
+            sse_frame,
             session,
             visibility,
         }
     })
 }
 
-/// What a `live` event is sent as: no number, and no name, as every other event without one.
-fn shown_event(json: &str) -> SseEvent {
-    SseEvent::default().data(json)
+fn numbered(published: &Published) -> axum::body::Bytes {
+    published.sse_frame.clone()
 }
 
-fn numbered(published: &Published) -> SseEvent {
-    let event = SseEvent::default().data(&*published.json);
-    if published.id == 0 {
-        event
-    } else {
-        event.id(&*published.id_str)
-    }
+fn unnumbered(event: &Value) -> axum::body::Bytes {
+    crate::hub::format_sse_frame(&event.to_string(), "")
 }
 
-fn unnumbered(event: &Value) -> SseEvent {
-    SseEvent::default().data(event.to_string())
+const AGENT_ROSTER_FRAME: &[u8] = b"data: {\"type\":\"agent-roster\"}\n\n";
+
+fn sse_response<S>(frames: S) -> Response
+where
+    S: Stream<Item = Result<axum::body::Bytes, Infallible>> + Send + 'static,
+{
+    let mut response = Response::new(axum::body::Body::from_stream(frames));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
 }
 
 /// Whether an event is one this client is not to be told: a ring it may not be told of.
@@ -6744,7 +6811,7 @@ async fn events(
     caller: Option<Extension<ToolCaller>>,
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+) -> Response {
     // App clients mark their stream connected on a successful HTTP response.
     // Keep that boundary behind the reservation, with the usual final notice
     // if this Host stops while a client is waiting.
@@ -6758,12 +6825,12 @@ async fn events(
         let farewell = app
             .hub
             .farewell()
-            .map(|said| Ok(SseEvent::default().data(&*said)));
+            .map(|said| Ok(crate::hub::format_sse_frame(&said, "")));
         Either::Left(stream::iter(farewell))
     } else {
         Either::Right(event_frames(app, principal, caller, headers, query))
     };
-    Sse::new(frames)
+    sse_response(frames)
 }
 
 fn event_frames(
@@ -6772,7 +6839,7 @@ fn event_frames(
     caller: Option<Extension<ToolCaller>>,
     headers: HeaderMap,
     query: EventsQuery,
-) -> impl Stream<Item = Result<SseEvent, Infallible>> {
+) -> impl Stream<Item = Result<axum::body::Bytes, Infallible>> {
     // Rings belong to devices or the administrator, each under its own identity.
     let listener = match &principal {
         Principal::Device { device_id, .. } => device_id.clone(),
@@ -6856,7 +6923,9 @@ fn event_frames(
         let first = if gap {
             catch_up(resumed.missed, resumed.truncated, &given)
         } else {
-            VecDeque::from([Frame::Ready(unnumbered(&json!({ "type": "agent-roster" })))])
+            VecDeque::from([Frame::Ready(axum::body::Bytes::from_static(
+                AGENT_ROSTER_FRAME,
+            ))])
         };
         (first, resumed.live, resumed.head)
     } else {
@@ -6870,7 +6939,9 @@ fn event_frames(
                 first.push_back(Frame::of(published));
             }
         }
-        first.push_back(Frame::Ready(unnumbered(&json!({ "type": "agent-roster" }))));
+        first.push_back(Frame::Ready(axum::body::Bytes::from_static(
+            AGENT_ROSTER_FRAME,
+        )));
         (first, live, 0)
     };
     if let Some(held) = &changing {
@@ -7025,9 +7096,7 @@ fn event_frames(
                                 before.is_none_or(|before| before == *visibility)
                             });
                             match carried {
-                                Some(carried) => SseEvent::default()
-                                    .data(&*carried.json)
-                                    .id(&*published.id_str),
+                                Some(carried) => carried.sse_frame,
                                 None => numbered(&published),
                             }
                         }
@@ -7045,12 +7114,12 @@ fn event_frames(
                                     if !whole {
                                         previews.changed(chat, tokio::time::Instant::now());
                                     }
-                                    shown.for_previews(whole)
+                                    shown.for_previews_frame(whole)
                                 }
-                                None => wanted.and_then(|wanted| shown.for_one(wanted)),
+                                None => wanted.and_then(|wanted| shown.for_one_frame(wanted)),
                             };
                             match told {
-                                Some(json) => shown_event(json),
+                                Some(frame) => frame,
                                 // Not for this connection.
                                 None => continue,
                             }
@@ -7089,7 +7158,7 @@ fn event_frames(
                         // feature `agent_availability`), and then the stream ends.
                         Ok(Heard::Closing) => {
                             closing = None;
-                            SseEvent::default().data(&*app.hub.farewell()?)
+                            crate::hub::format_sse_frame(&app.hub.farewell()?, "")
                         }
                         // From here on it follows what it was told, and says so.
                         Ok(Heard::Changed(true)) => {
@@ -7135,12 +7204,10 @@ fn event_frames(
                             changing = None;
                             continue;
                         }
-                        Err(_) => {
-                            let beat = json!({ "type": "heartbeat", "ts": clock.now_ms() });
-                            SseEvent::default()
-                                .event("heartbeat")
-                                .data(beat.to_string())
-                        }
+                        Err(_) => axum::body::Bytes::from(format!(
+                            "event: heartbeat\ndata: {{\"type\":\"heartbeat\",\"ts\":{}}}\n\n",
+                            clock.now_ms()
+                        )),
                     };
                     return Some((
                         Ok(event),
@@ -7192,7 +7259,9 @@ fn catch_up(
     for published in &given {
         out.push_back(Frame::of(published));
     }
-    out.push_back(Frame::Ready(unnumbered(&json!({ "type": "agent-roster" }))));
+    out.push_back(Frame::Ready(axum::body::Bytes::from_static(
+        AGENT_ROSTER_FRAME,
+    )));
     out
 }
 
@@ -7201,14 +7270,17 @@ fn catch_up(
 /// waits for the calls to be recovered then holds only what comes after it, never the stream's
 /// answer or what was ready before it.
 enum Frame {
-    Ready(SseEvent),
+    Ready(axum::body::Bytes),
     Judged(Arc<Published>),
 }
 
 /// The next of the frames that wait to be sent, in their order: a frame that may be a ring is
 /// judged when its turn comes, and passed over where `hidden` says its reader may not be told of
 /// it. `None` once none waits.
-async fn next_frame<F, Judging>(first: &mut VecDeque<Frame>, mut hidden: F) -> Option<SseEvent>
+async fn next_frame<F, Judging>(
+    first: &mut VecDeque<Frame>,
+    mut hidden: F,
+) -> Option<axum::body::Bytes>
 where
     F: FnMut(Arc<Published>) -> Judging,
     Judging: std::future::Future<Output = bool>,
@@ -7317,7 +7389,8 @@ mod tests {
                 }
             }
         };
-        let said = |event: Option<SseEvent>| format!("{:?}", event.unwrap());
+        let said =
+            |event: Option<axum::body::Bytes>| String::from_utf8(event.unwrap().to_vec()).unwrap();
         // The marker, then the event before the ring, while the calls are not recovered.
         assert!(said(next_frame(&mut first, hidden.clone()).await).contains("resync"));
         assert!(said(next_frame(&mut first, hidden.clone()).await).contains("agent-activity"));
