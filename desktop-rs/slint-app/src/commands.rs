@@ -416,6 +416,14 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         show_hints(&app, &window);
         return used;
     }
+    if !app.switcher.borrow().open
+        && crate::artifact_panel::is_open(&window)
+        && (crate::artifact_panel::is_fullscreen(&window) || window.get_artifact_panel_focused())
+        && crate::artifact_panel::key(&app, &window, &chord)
+    {
+        show_hints(&app, &window);
+        return true;
+    }
     if state == "processes" {
         // The key that opened it closes it again.
         let opener = ["workspace", "updates"].iter().any(|s| keymap::action_for(s, &chord, &overrides(&app), facts(&app, &window)) == Some("agent-processes"));

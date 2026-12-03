@@ -53,6 +53,7 @@ export global ArtifactPanelBridge {
 
     // Chat artifacts list & switcher (1-based index when >= 0)
     in property <[PanelArtifactItem]> items;
+    in-out property <int> selected-index: 0;
     in property <int> current-index: -1;
     in property <int> total-count: 0;
 
@@ -174,9 +175,33 @@ export component ArtifactSidePanel inherits Rectangle {
     background: Palette.sunken;
 
     out property <length> report-offset: report-body.content-y;
+    out property <bool> panel-focused: keys.has-focus;
 
     public function focus-body() {
         keys.focus();
+    }
+
+    property <int> selected-list-index: ArtifactPanelBridge.selected-index;
+    changed selected-list-index => { root.reveal-selected(); }
+    function reveal-selected() {
+        if (ArtifactPanelBridge.mode != "list" || ArtifactPanelBridge.items.length <= 0 || root.selected-list-index < 0) {
+            return;
+        }
+        // Approximate row pitch so arrow navigation keeps the highlighted item in view.
+        if (root.selected-list-index * 72px < -list-view.content-y) {
+            list-view.content-y = Math.min(0px, -(root.selected-list-index * 72px));
+        } else if ((root.selected-list-index + 1) * 72px > -list-view.content-y + list-view.visible-height) {
+            list-view.content-y = Math.max(
+                Math.min(0px, list-view.visible-height - list-view.content-height),
+                -((root.selected-list-index + 1) * 72px - list-view.visible-height)
+            );
+        }
+    }
+    function scroll-pdf(delta: length) {
+        pdf-scroll.content-y = Math.max(
+            Math.min(0px, pdf-scroll.visible-height - pdf-scroll.content-height),
+            Math.min(0px, pdf-scroll.content-y - delta)
+        );
     }
 
     property <int> pin-ticks;
@@ -213,6 +238,34 @@ export component ArtifactSidePanel inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
+            if (ArtifactPanelBridge.mode == "list") {
+                if (event.text == Key.UpArrow) {
+                    if (ArtifactPanelBridge.items.length > 0) {
+                        ArtifactPanelBridge.selected-index = Math.max(0, ArtifactPanelBridge.selected-index - 1);
+                    }
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    if (ArtifactPanelBridge.items.length > 0) {
+                        ArtifactPanelBridge.selected-index = Math.min(ArtifactPanelBridge.items.length - 1, ArtifactPanelBridge.selected-index + 1);
+                    }
+                    return accept;
+                }
+                if (event.text == Key.Home && ArtifactPanelBridge.items.length > 0) {
+                    ArtifactPanelBridge.selected-index = 0;
+                    return accept;
+                }
+                if (event.text == Key.End && ArtifactPanelBridge.items.length > 0) {
+                    ArtifactPanelBridge.selected-index = ArtifactPanelBridge.items.length - 1;
+                    return accept;
+                }
+                if ((event.text == Key.Return || event.text == Key.RightArrow)
+                    && ArtifactPanelBridge.selected-index >= 0
+                    && ArtifactPanelBridge.selected-index < ArtifactPanelBridge.items.length) {
+                    ArtifactPanelBridge.select-item(ArtifactPanelBridge.items[ArtifactPanelBridge.selected-index].id);
+                    return accept;
+                }
+            }
             if (ArtifactPanelBridge.mode == "report" && !root.show-source-view) {
                 if (event.text == Key.UpArrow) { root.scroll-report(-40px); return accept; }
                 if (event.text == Key.DownArrow) { root.scroll-report(40px); return accept; }
@@ -221,9 +274,25 @@ export component ArtifactSidePanel inherits Rectangle {
                 if (event.text == Key.Home) { root.pin(false); return accept; }
                 if (event.text == Key.End) { root.pin(true); return accept; }
             }
-            if (ArtifactPanelBridge.mode == "image") {
+            if (ArtifactPanelBridge.mode == "pdf" && !root.show-source-view) {
+                if (event.text == Key.UpArrow) { root.scroll-pdf(-60px); return accept; }
+                if (event.text == Key.DownArrow) { root.scroll-pdf(60px); return accept; }
+                if (event.text == Key.PageUp) { root.scroll-pdf(-pdf-scroll.visible-height * 0.9); return accept; }
+                if (event.text == Key.PageDown || event.text == " ") { root.scroll-pdf(pdf-scroll.visible-height * 0.9); return accept; }
+                if (event.text == Key.Home) { pdf-scroll.content-y = 0px; return accept; }
+                if (event.text == Key.End) { pdf-scroll.content-y = Math.min(0px, pdf-scroll.visible-height - pdf-scroll.content-height); return accept; }
+            }
+            if (ArtifactPanelBridge.mode == "image" && ArtifactPanelBridge.images.length > 1) {
                 if (event.text == Key.LeftArrow) { ArtifactPanelBridge.image-moved(-1); return accept; }
                 if (event.text == Key.RightArrow) { ArtifactPanelBridge.image-moved(1); return accept; }
+            }
+            if (ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.total-count > 1) {
+                if (event.text == Key.LeftArrow) { ArtifactPanelBridge.step-item(-1); return accept; }
+                if (event.text == Key.RightArrow) { ArtifactPanelBridge.step-item(1); return accept; }
+            }
+            if (ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.total-count > 0 && event.text == Key.Backspace) {
+                ArtifactPanelBridge.show-list();
+                return accept;
             }
             if (ArtifactPanelBridge.browser && (event.text == "b" || event.text == "B")) {
                 ArtifactPanelBridge.open-browser();
@@ -526,8 +595,12 @@ export component ArtifactSidePanel inherits Rectangle {
 
         // ---- Body ----
         // 1. Chat Artifacts List view
-        if ArtifactPanelBridge.mode == "list": Rectangle {
-            vertical-stretch: 1;
+        list-container := Rectangle {
+            visible: ArtifactPanelBridge.mode == "list";
+            vertical-stretch: self.visible ? 1 : 0;
+            min-height: 0px;
+            max-height: self.visible ? 100000px : 0px;
+            clip: true;
             if ArtifactPanelBridge.items.length == 0: VerticalLayout {
                 alignment: center;
                 padding: 24px;
@@ -548,26 +621,38 @@ export component ArtifactSidePanel inherits Rectangle {
                     wrap: word-wrap;
                 }
             }
-            if ArtifactPanelBridge.items.length > 0: ListView {
+            list-view := ListView {
+                visible: ArtifactPanelBridge.items.length > 0;
                 width: parent.width;
                 height: parent.height;
-                for item in ArtifactPanelBridge.items: VerticalLayout {
+                for item[index] in ArtifactPanelBridge.items: VerticalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-top: 6px;
                     padding-bottom: 2px;
                     Rectangle {
+                        property <bool> is-selected: index == ArtifactPanelBridge.selected-index;
                         border-radius: 6px;
-                        border-width: 1px;
-                        border-color: item.active ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.border;
-                        background: item-touch.has-hover ? Palette.hover : Palette.raised;
-                        accessible-role: button;
+                        border-width: (item.active || self.is-selected) ? 2px : 1px;
+                        border-color: (item.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.border;
+                        background: (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
+                        accessible-role: list-item;
                         accessible-id: "panel-artifact:" + item.id;
                         accessible-label: item.title;
-                        accessible-action-default => { ArtifactPanelBridge.select-item(item.id); }
+                        accessible-item-selectable: true;
+                        accessible-item-selected: self.is-selected;
+                        accessible-action-default => {
+                            ArtifactPanelBridge.selected-index = index;
+                            keys.focus();
+                            ArtifactPanelBridge.select-item(item.id);
+                        }
                         item-touch := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { ArtifactPanelBridge.select-item(item.id); }
+                            clicked => {
+                                ArtifactPanelBridge.selected-index = index;
+                                keys.focus();
+                                ArtifactPanelBridge.select-item(item.id);
+                            }
                         }
                         VerticalLayout {
                             padding: 10px;
@@ -827,8 +912,11 @@ export component ArtifactSidePanel inherits Rectangle {
         }
 
         // 6. Inline PDF Preview (rasterized pages rendered natively in Slint)
-        if ArtifactPanelBridge.mode == "pdf" && !root.show-source-view: Rectangle {
-            vertical-stretch: 1;
+        pdf-container := Rectangle {
+            visible: ArtifactPanelBridge.mode == "pdf" && !root.show-source-view;
+            vertical-stretch: self.visible ? 1 : 0;
+            min-height: 0px;
+            max-height: self.visible ? 100000px : 0px;
             background: Palette.sunken;
             clip: true;
 
@@ -890,7 +978,8 @@ export component ArtifactSidePanel inherits Rectangle {
                 }
             }
 
-            if ArtifactPanelBridge.pdf-pages.length > 0: pdf-scroll := ScrollView {
+            pdf-scroll := ScrollView {
+                visible: ArtifactPanelBridge.pdf-pages.length > 0;
                 width: parent.width;
                 height: parent.height;
                 content-width: self.visible-width;
