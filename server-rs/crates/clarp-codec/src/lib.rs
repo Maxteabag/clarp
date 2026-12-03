@@ -122,7 +122,9 @@ impl Compressor for Zstd {
             let compressor = match slot.as_mut() {
                 Some((cached_level, compressor)) => {
                     if *cached_level != self.level {
-                        compressor.set_compression_level(self.level).map_err(encode)?;
+                        compressor
+                            .set_compression_level(self.level)
+                            .map_err(encode)?;
                         *cached_level = self.level;
                     }
                     compressor
@@ -212,7 +214,10 @@ impl Compressor for ZstdDict {
                 zstd::bulk::Decompressor::with_prepared_dictionary(&self.decoder)
         {
             let mut plain = Vec::with_capacity(bound);
-            if decompressor.decompress_to_buffer(stored, &mut plain).is_ok() {
+            if decompressor
+                .decompress_to_buffer(stored, &mut plain)
+                .is_ok()
+            {
                 return Ok(plain);
             }
         }

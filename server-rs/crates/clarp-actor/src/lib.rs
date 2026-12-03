@@ -2019,7 +2019,10 @@ impl Actor {
         teams: Option<Arc<dyn teams::Runtime>>,
         launch_defaults: Option<LaunchDefaults>,
         jobs: JobBook,
-        provider_sessions: std::collections::BTreeMap<String, clarp_kernel::provider_tasks::Session>,
+        provider_sessions: std::collections::BTreeMap<
+            String,
+            clarp_kernel::provider_tasks::Session,
+        >,
         goals: GoalBook,
         artifacts: ArtifactBook,
         media: MediaBook,
@@ -5322,7 +5325,10 @@ impl Actor {
     ) -> Result<(bool, Outputs), ActorError> {
         let mut written = self.written(kept, now_ms)?;
         let mut batch = self.recorder.batch();
-        let command = Command::Withdraw { turn, by: by.to_string() };
+        let command = Command::Withdraw {
+            turn,
+            by: by.to_string(),
+        };
         if batch.command(command, now_ms).is_err() {
             return Ok((false, Outputs::default()));
         }

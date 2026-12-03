@@ -47,9 +47,7 @@ fn report(name: &str, samples_ms: &mut [f64]) {
     let p95 = samples_ms[((n as f64) * 0.95).min((n - 1) as f64) as usize];
     let mean = samples_ms.iter().sum::<f64>() / n as f64;
     let ops = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
-    println!(
-        "{name:46} | p50={p50:7.3}ms | p95={p95:7.3}ms | mean={mean:7.3}ms | {ops:9.1} ops/s"
-    );
+    println!("{name:46} | p50={p50:7.3}ms | p95={p95:7.3}ms | mean={mean:7.3}ms | {ops:9.1} ops/s");
 }
 
 #[test]
@@ -303,7 +301,10 @@ fn storage_baseline_suite() {
         assert!(!found.hits.is_empty());
         global_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
-    report("search.db global 'clarp sqlite' (50 agents)", &mut global_ms);
+    report(
+        "search.db global 'clarp sqlite' (50 agents)",
+        &mut global_ms,
+    );
 
     // -------------------------------------------------------------------------
     // 4. fleet.db KV (50 agents + 5,000 usage rows) & client_events.sqlite
@@ -417,5 +418,8 @@ fn storage_baseline_suite() {
         assert!(!rows.is_empty());
         ce_read_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
     }
-    report("client_events read() (limit 100, no prune)", &mut ce_read_ms);
+    report(
+        "client_events read() (limit 100, no prune)",
+        &mut ce_read_ms,
+    );
 }

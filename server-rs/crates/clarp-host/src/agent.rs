@@ -3026,7 +3026,10 @@ impl Worker {
     /// - `Ok(())`: retired cleanly; caller must return and end the thread.
     /// - `Err((self, Some(ask)))`: a concurrent ask arrived in `rx`; caller keeps running and handles it.
     /// - `Err((self, None))`: retirement was skipped (closing in progress or slot already closed).
-    fn try_retire_to_dormant(mut self, rx: &mpsc::Receiver<Ask>) -> Result<(), (Self, Option<Ask>)> {
+    fn try_retire_to_dormant(
+        mut self,
+        rx: &mpsc::Receiver<Ask>,
+    ) -> Result<(), (Self, Option<Ask>)> {
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();

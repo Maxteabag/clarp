@@ -84,30 +84,19 @@ PRAGMA temp_store=MEMORY;
 const SQL_MAX_SEQ: &str = "SELECT COALESCE(MAX(seq), 0) FROM item";
 const SQL_INSERT_ITEM: &str =
     "INSERT INTO item(seq, turn, kind, ts, key, codec, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
-const SQL_FIND_KEY: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key = ?1 ORDER BY seq DESC LIMIT 1";
-const SQL_KEY_PREFIX_BOUNDED: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND key < ?2 AND kind BETWEEN ?3 AND ?4 ORDER BY seq";
-const SQL_KEY_PREFIX_OPEN: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq";
+const SQL_FIND_KEY: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key = ?1 ORDER BY seq DESC LIMIT 1";
+const SQL_KEY_PREFIX_BOUNDED: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND key < ?2 AND kind BETWEEN ?3 AND ?4 ORDER BY seq";
+const SQL_KEY_PREFIX_OPEN: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq";
 
-const SQL_AFTER_SINGLE_KIND: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE kind = ?2 AND seq > ?1 ORDER BY seq LIMIT ?3";
-const SQL_AFTER_ROWS: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_rows_seq WHERE seq > ?1 AND kind BETWEEN 100 AND 105 ORDER BY seq LIMIT ?2";
-const SQL_AFTER_CONV: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_conv_seq WHERE seq > ?1 AND kind BETWEEN 100 AND 199 ORDER BY seq LIMIT ?2";
-const SQL_AFTER_RANGE: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE seq > ?1 AND +kind BETWEEN ?2 AND ?3 ORDER BY seq LIMIT ?4";
+const SQL_AFTER_SINGLE_KIND: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE kind = ?2 AND seq > ?1 ORDER BY seq LIMIT ?3";
+const SQL_AFTER_ROWS: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_rows_seq WHERE seq > ?1 AND kind BETWEEN 100 AND 105 ORDER BY seq LIMIT ?2";
+const SQL_AFTER_CONV: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_conv_seq WHERE seq > ?1 AND kind BETWEEN 100 AND 199 ORDER BY seq LIMIT ?2";
+const SQL_AFTER_RANGE: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE seq > ?1 AND +kind BETWEEN ?2 AND ?3 ORDER BY seq LIMIT ?4";
 
-const SQL_BEFORE_SINGLE_KIND: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE kind = ?2 AND seq < ?1 ORDER BY seq DESC LIMIT ?3";
-const SQL_BEFORE_ROWS: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_rows_seq WHERE seq < ?1 AND kind BETWEEN 100 AND 105 ORDER BY seq DESC LIMIT ?2";
-const SQL_BEFORE_CONV: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_conv_seq WHERE seq < ?1 AND kind BETWEEN 100 AND 199 ORDER BY seq DESC LIMIT ?2";
-const SQL_BEFORE_RANGE: &str =
-    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE seq < ?1 AND +kind BETWEEN ?2 AND ?3 ORDER BY seq DESC LIMIT ?4";
+const SQL_BEFORE_SINGLE_KIND: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE kind = ?2 AND seq < ?1 ORDER BY seq DESC LIMIT ?3";
+const SQL_BEFORE_ROWS: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_rows_seq WHERE seq < ?1 AND kind BETWEEN 100 AND 105 ORDER BY seq DESC LIMIT ?2";
+const SQL_BEFORE_CONV: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_conv_seq WHERE seq < ?1 AND kind BETWEEN 100 AND 199 ORDER BY seq DESC LIMIT ?2";
+const SQL_BEFORE_RANGE: &str = "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE seq < ?1 AND +kind BETWEEN ?2 AND ?3 ORDER BY seq DESC LIMIT ?4";
 
 const ROWS_KINDS: Kinds = Kinds::range(100, 105);
 const CONV_KINDS: Kinds = Kinds::range(100, 199);
@@ -146,7 +135,9 @@ impl LogEngine for SqliteEngine {
                 ))
                 .map_err(storage)?,
             1 => conn
-                .execute_batch(&format!("{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"))
+                .execute_batch(&format!(
+                    "{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
+                ))
                 .map_err(storage)?,
             SCHEMA_VERSION => {}
             newer => {

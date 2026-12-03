@@ -306,8 +306,9 @@ impl SearchIndex {
     pub fn apply(&mut self, agent_id: &str, rows: &[Row], mark: &Mark) -> Result<(), SearchError> {
         let tx = self.db.transaction()?;
         {
-            let mut select_held =
-                tx.prepare_cached("SELECT id, revision FROM hit WHERE agent_id = ?1 AND row_id = ?2")?;
+            let mut select_held = tx.prepare_cached(
+                "SELECT id, revision FROM hit WHERE agent_id = ?1 AND row_id = ?2",
+            )?;
             let mut delete_word = tx.prepare_cached("DELETE FROM words WHERE rowid = ?1")?;
             let mut delete_hit = tx.prepare_cached("DELETE FROM hit WHERE id = ?1")?;
             let mut update_hit = tx.prepare_cached(

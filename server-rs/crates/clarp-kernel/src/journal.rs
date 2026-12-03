@@ -524,8 +524,7 @@ impl Recorder {
             };
             match item.kind {
                 kind::AGENT_EVENT | kind::NOTE | kind::TRANSIT_CHECKPOINT_INTENT => {
-                    let event: AgentEvent =
-                        serde_json::from_slice(&item.body).map_err(corrupt)?;
+                    let event: AgentEvent = serde_json::from_slice(&item.body).map_err(corrupt)?;
                     if matches!(event, AgentEvent::StartedAgain { .. }) {
                         floor = item.seq;
                     }

@@ -168,7 +168,13 @@ impl Store {
                     row_size
                 ])?;
                 let size_i64 = i64::try_from(row_size).unwrap_or(i64::MAX);
-                add_usage(&mut next_total, &mut next_by_device, &row.device, 1, size_i64);
+                add_usage(
+                    &mut next_total,
+                    &mut next_by_device,
+                    &row.device,
+                    1,
+                    size_i64,
+                );
             }
         }
         if rows.iter().any(|row| row.kept) {
