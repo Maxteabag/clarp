@@ -13,10 +13,13 @@ pub enum View {
 
 impl View {
     pub fn parse(value: &str) -> Option<Self> {
-        match crate::python::strip(value).to_ascii_lowercase().as_str() {
-            "conversation" => Some(Self::Conversation),
-            "session" => Some(Self::Session),
-            _ => None,
+        let trimmed = crate::python::strip(value);
+        if trimmed.eq_ignore_ascii_case("conversation") {
+            Some(Self::Conversation)
+        } else if trimmed.eq_ignore_ascii_case("session") {
+            Some(Self::Session)
+        } else {
+            None
         }
     }
 
