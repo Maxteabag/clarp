@@ -15,6 +15,7 @@
 //! they are ([`Asset::blob`]), so that the same bytes published twice are kept once.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -682,7 +683,7 @@ impl Asset {
 /// The files an agent published, in the order it published them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MediaBook {
-    assets: Vec<Asset>,
+    assets: Vec<Arc<Asset>>,
     places: HashMap<String, usize>,
 }
 
@@ -693,19 +694,26 @@ impl MediaBook {
 
     /// Takes a published file as the log has it. One that is there already is replaced.
     pub fn apply(&mut self, asset: &Asset) {
+        self.apply_owned(asset.clone());
+    }
+
+    /// Takes an owned published file from log replay without cloning its payload.
+    pub fn apply_owned(&mut self, asset: Asset) {
         match self.places.get(&asset.asset_id) {
-            Some(&place) => self.assets[place] = asset.clone(),
+            Some(&place) => self.assets[place] = Arc::new(asset),
             None => {
                 self.places
                     .insert(asset.asset_id.clone(), self.assets.len());
-                self.assets.push(asset.clone());
+                self.assets.push(Arc::new(asset));
             }
         }
     }
 
     /// A file the book has under this id, the agent's own or one that came along with it.
     pub fn get(&self, asset_id: &str) -> Option<&Asset> {
-        self.places.get(asset_id).map(|&place| &self.assets[place])
+        self.places
+            .get(asset_id)
+            .map(|&place| self.assets[place].as_ref())
     }
 
     /// A file the agent published itself: what an artifact of its may be made of.
@@ -718,6 +726,7 @@ impl MediaBook {
         let mut images: Vec<&Asset> = self
             .assets
             .iter()
+            .map(Arc::as_ref)
             .filter(|asset| is_image(&asset.mime_type) && !asset.named_only)
             .collect();
         // Of two published in the same instant, the one published first comes first.
@@ -727,7 +736,7 @@ impl MediaBook {
     }
 
     pub fn assets(&self) -> impl Iterator<Item = &Asset> {
-        self.assets.iter()
+        self.assets.iter().map(Arc::as_ref)
     }
 
     pub fn len(&self) -> usize {
