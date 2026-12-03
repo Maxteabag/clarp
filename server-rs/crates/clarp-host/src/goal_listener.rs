@@ -3,7 +3,7 @@
 use crate::{
     agent::{AgentHandle, DelegationCommand, DelegationState, Unavailable},
     edge::{self, App},
-    fleet::delegations::ActiveListener as Listener,
+    fleet::delegations::{ActiveListener as Listener, Request},
 };
 use clarp_actor::bookkeeping::ListenerUpdate;
 use clarp_kernel::{

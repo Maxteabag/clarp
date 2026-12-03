@@ -2846,7 +2846,7 @@ struct WireSnapshot<'a> {
     voice_profile_version: &'a str,
     personas: &'a [Value],
     available_mcp_servers: &'a [String],
-    model_avatars: Value,
+    model_avatars: bool,
     tool_explanations: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     archived_count: Option<usize>,
