@@ -198,6 +198,9 @@ pub fn run(app: &App) {
         let mut recover_jobs = true;
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
+            if !app.fleet.delegation_view.any() && windows.is_empty() && !recover_jobs {
+                continue;
+            }
             let Ok(rows) = app.fleet.goal_delegation(Request::Listeners).await else {
                 continue;
             };

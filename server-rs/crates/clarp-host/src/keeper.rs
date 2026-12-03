@@ -111,10 +111,28 @@ struct Kept {
     receipts: BTreeMap<String, Vec<Value>>,
 }
 
+#[derive(PartialEq, Eq)]
+struct LedgerKey {
+    plan_revision: i64,
+    event_count: i64,
+    last_event_at: Option<i64>,
+    requested: i64,
+    head_revision: u64,
+}
+
+/// Cached ledger query for a goal so idle 15-second keeper passes do not wake dormant owner
+/// agents when neither the plan's ledger counters nor the owner's log head has moved.
+struct CachedLedger {
+    key: LedgerKey,
+    start: i64,
+    events: Vec<rules::Event>,
+}
+
 /// What was read of a goal's world since the time its update reads from.
 struct Seen {
     since_ms: i64,
     agents: HashMap<String, Read>,
+    ledger: Option<CachedLedger>,
 }
 
 /// How far an agent's conversation was read, and what of it was written since: each row
@@ -231,6 +249,7 @@ impl Desk {
             None => Seen {
                 since_ms,
                 agents: HashMap::new(),
+                ledger: None,
             },
         }
     }
@@ -293,7 +312,11 @@ async fn read_on(
 ) -> Result<Vec<rules::Row>, Unavailable> {
     let agent_id = &member.record.agent_id;
     if !seen.agents.contains_key(agent_id) {
-        let revision = member.agent.revision_at(seen.since_ms).await?;
+        let revision = if member.agent.view().status.head_revision == 0 {
+            0
+        } else {
+            member.agent.revision_at(seen.since_ms).await?
+        };
         let begun = Read {
             revision,
             rows: Vec::new(),
@@ -417,23 +440,54 @@ async fn gather(
     let goal = light(kept);
     let full = full && !python::truthy(&goal["updater"]);
     let (since_ms, requested) = rules::cursor(&goal, plan.created_at, now, full);
-    let (start, mut page, mut more) = owner
-        .agent
-        .keeper_events(plan_id.into(), requested)
-        .await
-        .ok()?;
+    let mut seen = app.keeper.take(plan_id, since_ms);
+    let ledger_key = LedgerKey {
+        plan_revision: plan.revision,
+        event_count: plan.event_count,
+        last_event_at: plan.last_event_at,
+        requested,
+        head_revision: view.status.head_revision,
+    };
+    let (start, events) = match seen
+        .ledger
+        .as_ref()
+        .filter(|c| !whole && c.key == ledger_key)
+    {
+        Some(cached) => (cached.start, cached.events.clone()),
+        None => {
+            let Ok((start, mut page, mut more)) =
+                owner.agent.keeper_events(plan_id.into(), requested).await
+            else {
+                app.keeper.put(plan_id, seen);
+                return None;
+            };
+            let mut events = Vec::new();
+            while more {
+                let Some(last) = page.last() else {
+                    app.keeper.put(plan_id, seen);
+                    return None;
+                };
+                let after = last.event_id;
+                events.extend(page.into_iter().map(keeper_event));
+                let Ok((next_page, next_more)) =
+                    owner.agent.goal_events(plan_id.into(), after, 500).await
+                else {
+                    app.keeper.put(plan_id, seen);
+                    return None;
+                };
+                page = next_page;
+                more = next_more;
+            }
+            events.extend(page.into_iter().map(keeper_event));
+            seen.ledger = Some(CachedLedger {
+                key: ledger_key,
+                start,
+                events: events.clone(),
+            });
+            (start, events)
+        }
+    };
     let since = (since_ms, start);
-    let mut events = Vec::new();
-    while more {
-        let after = page.last()?.event_id;
-        events.extend(page.into_iter().map(keeper_event));
-        (page, more) = owner
-            .agent
-            .goal_events(plan_id.into(), after, 500)
-            .await
-            .ok()?;
-    }
-    events.extend(page.into_iter().map(keeper_event));
 
     let owner_id = owner.record.agent_id.as_str();
     let mut helping: Vec<&Arc<Member>> = directory
@@ -452,7 +506,6 @@ async fn gather(
     helping.truncate(rules::HELPERS_MOST);
 
     // What each of them said since, read on from where it was read to.
-    let mut seen = app.keeper.take(plan_id, since.0);
     let mut rows = Vec::new();
     let mut everyone = vec![owner];
     everyone.extend(helping.iter().copied());

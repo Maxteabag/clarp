@@ -37,6 +37,9 @@ pub async fn retire_due(app: &App) {
         }
         let view = member.agent.view();
         let (label, set_at) = (&view.status.label, view.status.label_at_ms);
+        if label.trim().is_empty() || set_at.is_none() {
+            continue;
+        }
         let doing = crate::fleet::doing(&directory.members, member);
         let due = helpers::status_due(label, set_at, false, &doing, now, app.config.status_ttl_ms);
         let Some(set_at) = set_at.filter(|_| due) else {
