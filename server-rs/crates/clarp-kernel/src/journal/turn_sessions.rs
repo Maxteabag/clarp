@@ -14,7 +14,7 @@ pub(super) fn affected(event: &AgentEvent) -> Option<u64> {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct TurnSessions(BTreeMap<u64, Option<String>>);
 
 impl TurnSessions {

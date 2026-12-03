@@ -55,7 +55,9 @@ use clarp_kernel::compaction::{self, Boundary, LastCompaction};
 use clarp_kernel::goals::ledger::{self, Author, Event as LedgerEvent};
 use clarp_kernel::goals::{Change as GoalChange, GoalBook, GoalRecord};
 use clarp_kernel::jobs::{JobBook, JobChange, JobCommand, JobRecord, JobRefusal};
-use clarp_kernel::journal::{Batch, Incoming, JournalError, Recorder, Reworded, kind, trace_key};
+use clarp_kernel::journal::{
+    Batch, Incoming, JournalError, Recorder, RecorderState, Reworded, kind, trace_key,
+};
 use clarp_kernel::live::{self, Hub};
 use clarp_kernel::media::{Asset, MediaBook};
 use clarp_kernel::recovery;
@@ -1164,6 +1166,85 @@ impl Remembered {
 /// opened. What no turn has said for so many turns in a row, the next turn says.
 const CONTEXT_LOOKBACK: usize = 20;
 
+/// Replayed journal and book state captured during [`Actor::glance_with_snapshot`] so
+/// [`Actor::open_from_snapshot`] can skip a second full replay when the log tail has not moved.
+#[derive(Clone)]
+pub struct BooksSnapshot {
+    recorder: RecorderState,
+    jobs: JobBook,
+    provider_sessions: std::collections::BTreeMap<String, clarp_kernel::provider_tasks::Session>,
+    goals: GoalBook,
+    older_imports: std::collections::BTreeMap<String, i64>,
+    artifacts: ArtifactBook,
+    media: MediaBook,
+    speech: SpeechBook,
+    delegation: Option<delegation::Binding>,
+}
+
+impl BooksSnapshot {
+    /// The log tail position this snapshot was built from.
+    pub fn last_seq(&self) -> Seq {
+        self.recorder.last_seq()
+    }
+}
+
+/// Cursor over one log kind's ascending `seq` stream for indexed multi-kind book replay.
+struct BookKindCursor {
+    kind: u16,
+    after: Seq,
+    page: std::vec::IntoIter<Item>,
+    head: Option<Item>,
+    done: bool,
+}
+
+impl BookKindCursor {
+    fn open(log: &dyn AgentLog, kind: u16) -> Result<Self, ActorError> {
+        let mut cursor = Self {
+            kind,
+            after: 0,
+            page: Vec::new().into_iter(),
+            head: None,
+            done: false,
+        };
+        cursor.advance(log)?;
+        Ok(cursor)
+    }
+
+    fn advance(&mut self, log: &dyn AgentLog) -> Result<(), ActorError> {
+        if let Some(item) = self.page.next() {
+            self.head = Some(item);
+            return Ok(());
+        }
+        if self.done {
+            self.head = None;
+            return Ok(());
+        }
+        let fetched = log.read_after(self.after, Kinds::only(self.kind), WINDOW)?;
+        if let Some(last) = fetched.last() {
+            self.after = last.seq;
+            self.done = fetched.len() < WINDOW;
+            self.page = fetched.into_iter();
+            self.head = self.page.next();
+        } else {
+            self.done = true;
+            self.head = None;
+        }
+        Ok(())
+    }
+
+    fn peek_seq(&self) -> Option<Seq> {
+        self.head.as_ref().map(|item| item.seq)
+    }
+
+    fn take(&mut self, log: &dyn AgentLog) -> Result<Option<Item>, ActorError> {
+        let item = self.head.take();
+        if item.is_some() {
+            self.advance(log)?;
+        }
+        Ok(item)
+    }
+}
+
 /// Hands over every record of one kind that the log has, oldest first. Items of the same
 /// range that a newer build wrote in a kind of its own are passed over.
 fn records<R: serde::de::DeserializeOwned>(
@@ -1178,6 +1259,7 @@ fn records<R: serde::de::DeserializeOwned>(
         let Some(last) = page.last() else {
             return Ok(());
         };
+        let done = page.len() < WINDOW;
         after = last.seq;
         for item in page.iter().filter(|item| item.kind == kind) {
             let record = serde_json::from_slice(&item.body).map_err(|error| {
@@ -1187,6 +1269,9 @@ fn records<R: serde::de::DeserializeOwned>(
                 ))
             })?;
             take(record);
+        }
+        if done {
+            return Ok(());
         }
     }
 }
@@ -1629,7 +1714,7 @@ impl Actor {
         launch_defaults: Option<LaunchDefaults>,
         transit_held: bool,
     ) -> Result<(Self, Outputs), ActorError> {
-        let (mut actor, older_imports) = Self::read_books(
+        let (actor, older_imports) = Self::read_books(
             profile,
             backend,
             log,
@@ -1638,6 +1723,49 @@ impl Actor {
             launch_defaults,
             &mut Phases::off(),
         )?;
+        actor.finish_open(older_imports, now_ms, transit_held)
+    }
+
+    /// Opens an agent reusing a [`BooksSnapshot`] captured by [`Actor::glance_with_snapshot`]
+    /// when the caller has verified that `log.last_seq()` still equals `snapshot.last_seq()`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_from_snapshot(
+        mut snapshot: BooksSnapshot,
+        profile: Profile,
+        backend: Arc<dyn Backend>,
+        log: Box<dyn AgentLog>,
+        now_ms: i64,
+        teams: Option<Arc<dyn teams::Runtime>>,
+        launch_defaults: Option<LaunchDefaults>,
+        transit_held: bool,
+    ) -> Result<(Self, Outputs), ActorError> {
+        snapshot.jobs.heard_at(now_ms);
+        snapshot.speech.forget_before(now_ms - KEPT_FOR_MS);
+        let recorder = Recorder::from_state(log, snapshot.recorder);
+        let actor = Self::from_books(
+            profile,
+            backend,
+            recorder,
+            teams,
+            launch_defaults,
+            snapshot.jobs,
+            snapshot.provider_sessions,
+            snapshot.goals,
+            snapshot.artifacts,
+            snapshot.media,
+            snapshot.speech,
+            snapshot.delegation,
+        );
+        actor.finish_open(snapshot.older_imports, now_ms, transit_held)
+    }
+
+    fn finish_open(
+        mut self,
+        older_imports: std::collections::BTreeMap<String, i64>,
+        now_ms: i64,
+        transit_held: bool,
+    ) -> Result<(Self, Outputs), ActorError> {
+        let actor = &mut self;
         // A recovered spool can finish a turn while opening. Fence its next
         // launch before reading that spool, not after the agent is open.
         actor.recorder.hold_for_transit(transit_held);
@@ -1675,7 +1803,7 @@ impl Actor {
             recovered.changed.speech |= out.changed.speech;
             recovered.actions.splice(0..0, out.actions);
             actor.fork_restore(&mut recovered, now_ms)?;
-            return Ok((actor, recovered));
+            return Ok((self, recovered));
         }
         let live = match actor.recorder.agent().live() {
             Some(Turn::Starting(turn)) => Some((turn.id, turn.message_seq, turn.attempt, true)),
@@ -1698,7 +1826,7 @@ impl Actor {
         }
         // What the fork had waiting goes on, now that the agent's own turn is where it was.
         actor.fork_restore(&mut out, now_ms)?;
-        Ok((actor, out))
+        Ok((self, out))
     }
 
     /// The agent as its log says it is at this moment, read and never written (issue 935): what
@@ -1717,7 +1845,31 @@ impl Actor {
         now_ms: i64,
         phases: &mut Phases,
     ) -> Result<Self, ActorError> {
-        let (mut actor, _) = Self::read_books(profile, backend, log, now_ms, None, None, phases)?;
+        Self::glance_with_snapshot(profile, backend, log, now_ms, phases).map(|(actor, _)| actor)
+    }
+
+    /// Like [`Actor::glance`], also returning a [`BooksSnapshot`] of the replayed journal and
+    /// books so a subsequent [`Actor::open_from_snapshot`] can avoid a redundant second replay.
+    pub fn glance_with_snapshot(
+        profile: Profile,
+        backend: Arc<dyn Backend>,
+        log: Box<dyn AgentLog>,
+        now_ms: i64,
+        phases: &mut Phases,
+    ) -> Result<(Self, BooksSnapshot), ActorError> {
+        let (mut actor, older_imports) =
+            Self::read_books(profile, backend, log, now_ms, None, None, phases)?;
+        let snapshot = BooksSnapshot {
+            recorder: actor.recorder.snapshot_state(),
+            jobs: actor.jobs.clone(),
+            provider_sessions: actor.provider_sessions.clone(),
+            goals: actor.goals.clone(),
+            older_imports,
+            artifacts: actor.artifacts.clone(),
+            media: actor.media.clone(),
+            speech: actor.speech.clone(),
+            delegation: actor.delegation.clone(),
+        };
         phases.begin("held");
         actor.read_held()?;
         phases.begin("notes");
@@ -1736,7 +1888,7 @@ impl Actor {
         phases.begin("parked");
         actor.hold_parked()?;
         phases.end();
-        Ok(actor)
+        Ok((actor, snapshot))
     }
 
     /// What the agent's log holds of it, read: its journal and its books. Nothing is written.
@@ -1755,29 +1907,35 @@ impl Actor {
         phases.begin("jobs");
         let mut jobs = JobBook::new();
         let mut provider_sessions = std::collections::BTreeMap::new();
-        let mut after = 0;
-        loop {
-            let page = recorder.log().read_after(after, kind::JOBS, WINDOW)?;
-            let Some(last) = page.last() else {
+        // Merge the two job kinds in ascending seq order via single-kind indexed reads.
+        let mut job_cursors = [
+            BookKindCursor::open(recorder.log(), kind::JOB)?,
+            BookKindCursor::open(recorder.log(), kind::PROVIDER_JOBS)?,
+        ];
+        while let Some(next_idx) = job_cursors
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, c)| c.peek_seq().map(|seq| (idx, seq)))
+            .min_by_key(|&(_, seq)| seq)
+            .map(|(idx, _)| idx)
+        {
+            let Some(item) = job_cursors[next_idx].take(recorder.log())? else {
                 break;
             };
-            after = last.seq;
-            for item in page {
-                let corrupt = |e: serde_json::Error| {
-                    ActorError::Corrupt(format!("invalid job record at {}: {e}", item.seq))
-                };
-                match item.kind {
-                    kind::JOB => jobs.apply(&serde_json::from_slice(&item.body).map_err(corrupt)?),
-                    kind::PROVIDER_JOBS => {
-                        let entry: clarp_kernel::provider_tasks::JournalEntry =
-                            serde_json::from_slice(&item.body).map_err(corrupt)?;
-                        for record in entry.records {
-                            jobs.apply(&record);
-                        }
-                        provider_sessions.insert(entry.native, entry.session);
+            let corrupt = |e: serde_json::Error| {
+                ActorError::Corrupt(format!("invalid job record at {}: {e}", item.seq))
+            };
+            match item.kind {
+                kind::JOB => jobs.apply(&serde_json::from_slice(&item.body).map_err(corrupt)?),
+                kind::PROVIDER_JOBS => {
+                    let entry: clarp_kernel::provider_tasks::JournalEntry =
+                        serde_json::from_slice(&item.body).map_err(corrupt)?;
+                    for record in entry.records {
+                        jobs.apply(&record);
                     }
-                    _ => {}
+                    provider_sessions.insert(entry.native, entry.session);
                 }
+                _ => {}
             }
         }
         // What the Host did not hear while it was away says nothing about the workers.
@@ -1787,7 +1945,7 @@ impl Actor {
         let mut older_imports = std::collections::BTreeMap::new();
         records(
             recorder.log(),
-            kind::GOALS,
+            Kinds::only(kind::GOAL),
             kind::GOAL,
             |record: GoalRecord| {
                 if record.accounting.is_some() {
@@ -1805,7 +1963,7 @@ impl Actor {
         let mut artifacts = ArtifactBook::new();
         records(
             recorder.log(),
-            kind::ARTIFACTS,
+            Kinds::only(kind::ARTIFACT),
             kind::ARTIFACT,
             |record: ArtifactRecord| {
                 artifacts.apply(&record);
@@ -1815,7 +1973,7 @@ impl Actor {
         let mut media = MediaBook::new();
         records(
             recorder.log(),
-            kind::PUBLISHED,
+            Kinds::only(kind::MEDIA),
             kind::MEDIA,
             |asset: Asset| {
                 media.apply(&asset);
@@ -1823,18 +1981,55 @@ impl Actor {
         )?;
         phases.begin("speech");
         let mut speech = SpeechBook::new();
-        records(recorder.log(), kind::SPEECH, kind::LINE, |line: Spoken| {
-            speech.apply(&line);
-        })?;
+        records(
+            recorder.log(),
+            Kinds::only(kind::LINE),
+            kind::LINE,
+            |line: Spoken| {
+                speech.apply(&line);
+            },
+        )?;
         // What was over long ago is in the log and nowhere else.
         speech.forget_before(now_ms - KEPT_FOR_MS);
-        // Those who watch a turn are shown its answers only once they are decided: what was
-        // shown as an answer never turns into narration (issue 771).
-        let shown = Hub::new(&profile.epoch, &profile.agent_id, &profile.session).growing();
         phases.begin("delegation");
         let delegation = delegation::active(recorder.log())?;
         phases.end();
-        let actor = Self {
+        let actor = Self::from_books(
+            profile,
+            backend,
+            recorder,
+            teams,
+            launch_defaults,
+            jobs,
+            provider_sessions,
+            goals,
+            artifacts,
+            media,
+            speech,
+            delegation,
+        );
+        Ok((actor, older_imports))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn from_books(
+        profile: Profile,
+        backend: Arc<dyn Backend>,
+        recorder: Recorder,
+        teams: Option<Arc<dyn teams::Runtime>>,
+        launch_defaults: Option<LaunchDefaults>,
+        jobs: JobBook,
+        provider_sessions: std::collections::BTreeMap<String, clarp_kernel::provider_tasks::Session>,
+        goals: GoalBook,
+        artifacts: ArtifactBook,
+        media: MediaBook,
+        speech: SpeechBook,
+        delegation: Option<delegation::Binding>,
+    ) -> Self {
+        // Those who watch a turn are shown its answers only once they are decided: what was
+        // shown as an answer never turns into narration (issue 771).
+        let shown = Hub::new(&profile.epoch, &profile.agent_id, &profile.session).growing();
+        Self {
             launch_defaults,
             teams,
             team_effect_through: 0,
@@ -1872,8 +2067,7 @@ impl Actor {
             turn_notes: (0, 0),
             fork: fork::Lane::default(),
             lingering: None,
-        };
-        Ok((actor, older_imports))
+        }
     }
 
     /// What the agent's state holds that its log says only in other words: what its last
