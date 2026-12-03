@@ -15,7 +15,6 @@ use axum::extract::{
 };
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::sse::{Event as SseEvent, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -6659,7 +6658,14 @@ async fn with_rows(
     if !published.has_rows_from {
         return None;
     }
-    let read = || rows_of(app.clone(), Arc::clone(&published.json), options);
+    let read = || {
+        rows_of(
+            app.clone(),
+            Arc::clone(&published.json),
+            Arc::clone(&published.id_str),
+            options,
+        )
+    };
     app.hub
         .carried
         .get(published.id, options, crate::carried::WITHIN, read)
@@ -6669,6 +6675,7 @@ async fn with_rows(
 async fn rows_of(
     app: App,
     json: Arc<str>,
+    id_str: Arc<str>,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
     let mut event: Value = serde_json::from_str(&json).ok()?;
@@ -6691,30 +6698,40 @@ async fn rows_of(
         .as_str()
         .map(str::to_string);
     crate::carried::carry(&mut event, answer, options.coordination).then(|| {
+        let json = event.to_string();
+        let sse_frame = crate::hub::format_sse_frame(&json, &id_str);
         crate::carried::Carried {
-            json: Arc::from(event.to_string()),
+            json: Arc::from(json),
+            sse_frame,
             session,
             visibility,
         }
     })
 }
 
-/// What a `live` event is sent as: no number, and no name, as every other event without one.
-fn shown_event(json: &str) -> SseEvent {
-    SseEvent::default().data(json)
+fn numbered(published: &Published) -> axum::body::Bytes {
+    published.sse_frame.clone()
 }
 
-fn numbered(published: &Published) -> SseEvent {
-    let event = SseEvent::default().data(&*published.json);
-    if published.id == 0 {
-        event
-    } else {
-        event.id(&*published.id_str)
-    }
+fn unnumbered(event: &Value) -> axum::body::Bytes {
+    crate::hub::format_sse_frame(&event.to_string(), "")
 }
 
-fn unnumbered(event: &Value) -> SseEvent {
-    SseEvent::default().data(event.to_string())
+const AGENT_ROSTER_FRAME: &[u8] = b"data: {\"type\":\"agent-roster\"}\n\n";
+
+fn sse_response<S>(frames: S) -> Response
+where
+    S: Stream<Item = Result<axum::body::Bytes, Infallible>> + Send + 'static,
+{
+    let mut response = Response::new(axum::body::Body::from_stream(frames));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
 }
 
 /// Whether an event is one this client is not to be told: a ring it may not be told of.
@@ -6744,7 +6761,7 @@ async fn events(
     caller: Option<Extension<ToolCaller>>,
     headers: HeaderMap,
     Query(query): Query<EventsQuery>,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+) -> Response {
     // App clients mark their stream connected on a successful HTTP response.
     // Keep that boundary behind the reservation, with the usual final notice
     // if this Host stops while a client is waiting.
@@ -6758,12 +6775,12 @@ async fn events(
         let farewell = app
             .hub
             .farewell()
-            .map(|said| Ok(SseEvent::default().data(&*said)));
+            .map(|said| Ok(crate::hub::format_sse_frame(&said, "")));
         Either::Left(stream::iter(farewell))
     } else {
         Either::Right(event_frames(app, principal, caller, headers, query))
     };
-    Sse::new(frames)
+    sse_response(frames)
 }
 
 fn event_frames(
@@ -6772,7 +6789,7 @@ fn event_frames(
     caller: Option<Extension<ToolCaller>>,
     headers: HeaderMap,
     query: EventsQuery,
-) -> impl Stream<Item = Result<SseEvent, Infallible>> {
+) -> impl Stream<Item = Result<axum::body::Bytes, Infallible>> {
     // Rings belong to devices or the administrator, each under its own identity.
     let listener = match &principal {
         Principal::Device { device_id, .. } => device_id.clone(),
@@ -6856,7 +6873,9 @@ fn event_frames(
         let first = if gap {
             catch_up(resumed.missed, resumed.truncated, &given)
         } else {
-            VecDeque::from([Frame::Ready(unnumbered(&json!({ "type": "agent-roster" })))])
+            VecDeque::from([Frame::Ready(axum::body::Bytes::from_static(
+                AGENT_ROSTER_FRAME,
+            ))])
         };
         (first, resumed.live, resumed.head)
     } else {
@@ -6870,7 +6889,9 @@ fn event_frames(
                 first.push_back(Frame::of(published));
             }
         }
-        first.push_back(Frame::Ready(unnumbered(&json!({ "type": "agent-roster" }))));
+        first.push_back(Frame::Ready(axum::body::Bytes::from_static(
+            AGENT_ROSTER_FRAME,
+        )));
         (first, live, 0)
     };
     if let Some(held) = &changing {
@@ -7025,9 +7046,7 @@ fn event_frames(
                                 before.is_none_or(|before| before == *visibility)
                             });
                             match carried {
-                                Some(carried) => SseEvent::default()
-                                    .data(&*carried.json)
-                                    .id(&*published.id_str),
+                                Some(carried) => carried.sse_frame,
                                 None => numbered(&published),
                             }
                         }
@@ -7045,12 +7064,12 @@ fn event_frames(
                                     if !whole {
                                         previews.changed(chat, tokio::time::Instant::now());
                                     }
-                                    shown.for_previews(whole)
+                                    shown.for_previews_frame(whole)
                                 }
-                                None => wanted.and_then(|wanted| shown.for_one(wanted)),
+                                None => wanted.and_then(|wanted| shown.for_one_frame(wanted)),
                             };
                             match told {
-                                Some(json) => shown_event(json),
+                                Some(frame) => frame,
                                 // Not for this connection.
                                 None => continue,
                             }
@@ -7089,7 +7108,7 @@ fn event_frames(
                         // feature `agent_availability`), and then the stream ends.
                         Ok(Heard::Closing) => {
                             closing = None;
-                            SseEvent::default().data(&*app.hub.farewell()?)
+                            crate::hub::format_sse_frame(&app.hub.farewell()?, "")
                         }
                         // From here on it follows what it was told, and says so.
                         Ok(Heard::Changed(true)) => {
@@ -7135,12 +7154,10 @@ fn event_frames(
                             changing = None;
                             continue;
                         }
-                        Err(_) => {
-                            let beat = json!({ "type": "heartbeat", "ts": clock.now_ms() });
-                            SseEvent::default()
-                                .event("heartbeat")
-                                .data(beat.to_string())
-                        }
+                        Err(_) => axum::body::Bytes::from(format!(
+                            "event: heartbeat\ndata: {{\"type\":\"heartbeat\",\"ts\":{}}}\n\n",
+                            clock.now_ms()
+                        )),
                     };
                     return Some((
                         Ok(event),
@@ -7192,7 +7209,9 @@ fn catch_up(
     for published in &given {
         out.push_back(Frame::of(published));
     }
-    out.push_back(Frame::Ready(unnumbered(&json!({ "type": "agent-roster" }))));
+    out.push_back(Frame::Ready(axum::body::Bytes::from_static(
+        AGENT_ROSTER_FRAME,
+    )));
     out
 }
 
@@ -7201,14 +7220,17 @@ fn catch_up(
 /// waits for the calls to be recovered then holds only what comes after it, never the stream's
 /// answer or what was ready before it.
 enum Frame {
-    Ready(SseEvent),
+    Ready(axum::body::Bytes),
     Judged(Arc<Published>),
 }
 
 /// The next of the frames that wait to be sent, in their order: a frame that may be a ring is
 /// judged when its turn comes, and passed over where `hidden` says its reader may not be told of
 /// it. `None` once none waits.
-async fn next_frame<F, Judging>(first: &mut VecDeque<Frame>, mut hidden: F) -> Option<SseEvent>
+async fn next_frame<F, Judging>(
+    first: &mut VecDeque<Frame>,
+    mut hidden: F,
+) -> Option<axum::body::Bytes>
 where
     F: FnMut(Arc<Published>) -> Judging,
     Judging: std::future::Future<Output = bool>,
@@ -7317,7 +7339,8 @@ mod tests {
                 }
             }
         };
-        let said = |event: Option<SseEvent>| format!("{:?}", event.unwrap());
+        let said =
+            |event: Option<axum::body::Bytes>| String::from_utf8(event.unwrap().to_vec()).unwrap();
         // The marker, then the event before the ring, while the calls are not recovered.
         assert!(said(next_frame(&mut first, hidden.clone()).await).contains("resync"));
         assert!(said(next_frame(&mut first, hidden.clone()).await).contains("agent-activity"));
