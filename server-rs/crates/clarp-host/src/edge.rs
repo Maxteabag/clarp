@@ -7717,7 +7717,18 @@ mod tests {
                 "after_revision": rendered["latest_revision"],
             }))
             .unwrap();
-            let Json(delta) = log(State(app.clone()), Query(query)).await.unwrap();
+            let response = log(
+                State(app.clone()),
+                Extension(Principal::Administrator),
+                Query(query),
+                HeaderMap::new(),
+            )
+            .await
+            .unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let delta: Value = serde_json::from_slice(&body).unwrap();
             let rows = delta["turns"].as_array().unwrap();
             let ids: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
             assert_eq!(ids.as_slice(), expected);
@@ -7754,7 +7765,7 @@ mod tests {
                 let peer: SocketAddr = format!("{peer}:4711").parse().unwrap();
                 request.extensions_mut().insert(ConnectInfo(peer));
             }
-            asked(&request)
+            (is_local_request(&request), failure_source_of(&request))
         };
         // A program on this machine, and one elsewhere.
         assert_eq!(
