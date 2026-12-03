@@ -221,7 +221,12 @@ async fn view_for(app: &App, force: bool, accounts: bool) -> Value {
     let home = crate::config::home();
     let mut events = Vec::new();
     if app.config.ask_usage {
-        events = app.limits.refresh(app, &home, force).await;
+        if force || !app.limits.has_observations(app, &home).await {
+            events = app.limits.refresh(app, &home, force).await;
+        } else {
+            app.limits
+                .trigger_background_refresh(app.clone(), home.clone());
+        }
     }
     let now = app.clock.now_ms();
     let with = quota::With {
