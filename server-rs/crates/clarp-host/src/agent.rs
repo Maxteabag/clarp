@@ -2758,13 +2758,26 @@ fn unavailable(error: &ActorError) -> Unavailable {
 // number of mailbox handlers that can run ahead of an already-due deadline.
 const MAILBOX_BURST: usize = 32;
 
-#[derive(Default)]
-struct Mailbox {
+struct Mailbox<T> {
     handled: usize,
+    buffered: VecDeque<T>,
 }
 
-impl Mailbox {
-    fn next<T>(
+impl<T> Default for Mailbox<T> {
+    fn default() -> Self {
+        Self {
+            handled: 0,
+            buffered: VecDeque::new(),
+        }
+    }
+}
+
+impl<T> Mailbox<T> {
+    fn is_empty(&self) -> bool {
+        self.buffered.is_empty()
+    }
+
+    fn next(
         &mut self,
         rx: &mpsc::Receiver<T>,
         due: Option<Instant>,
@@ -2773,6 +2786,10 @@ impl Mailbox {
         if self.handled >= MAILBOX_BURST && due.is_some_and(|at| at <= now) {
             self.handled = 0;
             return Err(RecvTimeoutError::Timeout);
+        }
+        if let Some(item) = self.buffered.pop_front() {
+            self.handled = (self.handled + 1).min(MAILBOX_BURST);
+            return Ok(item);
         }
         let result = match due {
             Some(at) => rx.recv_timeout(at.saturating_duration_since(now)),
@@ -2783,6 +2800,16 @@ impl Mailbox {
             Err(_) => self.handled = 0,
         }
         result
+    }
+
+    /// Coalesces already-queued duplicate notifications matching `pred` from `rx` while
+    /// preserving the exact FIFO order of all other pending requests.
+    fn drain_matching(&mut self, rx: &mpsc::Receiver<T>, mut pred: impl FnMut(&T) -> bool) {
+        while let Ok(item) = rx.try_recv() {
+            if !pred(&item) {
+                self.buffered.push_back(item);
+            }
+        }
     }
 }
 
@@ -2940,6 +2967,7 @@ impl Worker {
                 None
             };
             let request = if queued.is_none()
+                && mailbox.is_empty()
                 && retire_due.is_some_and(|at| at <= Instant::now())
                 && self.can_retire_idle(has_active_timers)
             {
@@ -3020,6 +3048,9 @@ impl Worker {
                 return;
             }
             let was_amended = matches!(&ask, Ask::Amended { .. });
+            if matches!(&ask, Ask::SpoolChanged) {
+                mailbox.drain_matching(rx, |pending| matches!(pending, Ask::SpoolChanged));
+            }
             // Whatever happened may have left a goal's owner resting, or ended what a goal
             // waits for.
             let speech_before = self
@@ -6490,7 +6521,7 @@ impl Worker {
         let Some(actor) = self.actor.as_mut() else {
             return Ok(());
         };
-        if actor.moved().is_some() {
+        if actor.moved().is_some() || actor.goals().watched().next().is_none() {
             return Ok(());
         }
         let watched: Vec<String> = actor
@@ -8224,5 +8255,21 @@ mod mailbox_tests {
             mailbox.next(&rx, None, now),
             Err(RecvTimeoutError::Disconnected)
         );
+    }
+
+    #[test]
+    fn drain_matching_coalesces_duplicates_without_reordering_other_mail() {
+        let (tx, rx) = mpsc::channel();
+        let now = Instant::now();
+        let mut mailbox = Mailbox::default();
+        for item in ["spool", "spool", "get-log", "spool", "send", "spool"] {
+            tx.send(item).unwrap();
+        }
+        assert_eq!(mailbox.next(&rx, None, now), Ok("spool"));
+        mailbox.drain_matching(&rx, |item| *item == "spool");
+        assert!(!mailbox.is_empty());
+        assert_eq!(mailbox.next(&rx, None, now), Ok("get-log"));
+        assert_eq!(mailbox.next(&rx, None, now), Ok("send"));
+        assert!(mailbox.is_empty());
     }
 }
