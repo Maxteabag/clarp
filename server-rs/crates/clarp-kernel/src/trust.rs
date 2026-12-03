@@ -225,6 +225,84 @@ fn first<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 const HANDED_ON_BEGINS: [&str; 3] = ["x-forwarded-", "tailscale-", "cf-"];
 const HANDED_ON: [&str; 3] = ["forwarded", "x-real-ip", "x-clarp-transport"];
 
+fn ip_is_loopback(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback(),
+        IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map_or_else(|| v6.is_loopback(), |v4| v4.is_loopback()),
+    }
+}
+
+fn latin1_to_string(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| char::from(*byte)).collect()
+}
+
+/// Zero-allocation counterpart of [`local_request`] for HTTP servers that already hold a parsed
+/// [`IpAddr`] and borrowed `(header_name, header_value_bytes)` pairs.
+pub fn local_request_ip<'a, I>(peer: IpAddr, headers: I) -> bool
+where
+    I: IntoIterator<Item = (&'a str, &'a [u8])>,
+{
+    if !ip_is_loopback(peer) {
+        return false;
+    }
+    let mut origin: Option<&'a [u8]> = None;
+    let mut sec_fetch_site: Option<&'a [u8]> = None;
+    for (name, value) in headers {
+        if HANDED_ON.iter().any(|h| name.eq_ignore_ascii_case(h))
+            || HANDED_ON_BEGINS.iter().any(|begin| {
+                name.len() >= begin.len()
+                    && name.as_bytes()[..begin.len()].eq_ignore_ascii_case(begin.as_bytes())
+            })
+        {
+            return false;
+        }
+        if origin.is_none() && name.eq_ignore_ascii_case("origin") {
+            origin = Some(value);
+        } else if sec_fetch_site.is_none() && name.eq_ignore_ascii_case("sec-fetch-site") {
+            sec_fetch_site = Some(value);
+        }
+    }
+    if let Some(origin) = origin
+        && !origin.is_empty()
+    {
+        let origin_str = std::str::from_utf8(origin)
+            .map(std::borrow::Cow::Borrowed)
+            .unwrap_or_else(|_| std::borrow::Cow::Owned(latin1_to_string(origin)));
+        let Ok(from) = urlsplit(&origin_str) else {
+            return false;
+        };
+        let host = from.hostname().unwrap_or_default();
+        let here = host == "localhost" || is_loopback(&host);
+        if !matches!(from.scheme.as_str(), "http" | "https") || !here {
+            return false;
+        }
+    }
+    if sec_fetch_site.is_some_and(|site| site.eq_ignore_ascii_case(b"cross-site")) {
+        return false;
+    }
+    true
+}
+
+/// Zero-allocation counterpart of [`failure_source`], evaluated lazily only on public routes or
+/// authentication failures.
+pub fn failure_source_ip(peer: Option<IpAddr>, x_forwarded_for: Option<&[u8]>) -> String {
+    let eff = peer.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    if ip_is_loopback(eff)
+        && let Some(raw) = x_forwarded_for
+    {
+        let said = std::str::from_utf8(raw)
+            .map(std::borrow::Cow::Borrowed)
+            .unwrap_or_else(|_| std::borrow::Cow::Owned(latin1_to_string(raw)));
+        let last = said.rsplit(',').next().unwrap_or_default();
+        if let Some(address) = ip_address(crate::python::strip(last)) {
+            return address;
+        }
+    }
+    eff.to_string()
+}
+
 /// Whether a request is local: from this machine, by a program on it or a page it served,
 /// and handed on by nobody. `headers` are the request's own, as they were sent.
 pub fn local_request(peer: &str, headers: &[(String, String)]) -> bool {
@@ -332,5 +410,68 @@ impl FailureLimiter {
     pub fn remembered(&self) -> Vec<&str> {
         let remembered = self.sources.iter();
         remembered.map(|(who, _, _)| who.as_str()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_request_ip_matches_local_request() {
+        let peers: [IpAddr; 4] = [
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V6(Ipv6Addr::LOCALHOST),
+            IpAddr::V6(Ipv4Addr::LOCALHOST.to_ipv6_mapped()),
+            IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)),
+        ];
+        let header_sets: [&[(&str, &str)]; 8] = [
+            &[],
+            &[("origin", "http://localhost:8765")],
+            &[("origin", "https://127.0.0.1:8765")],
+            &[("origin", "https://evil.example")],
+            &[("sec-fetch-site", "same-origin")],
+            &[("sec-fetch-site", "cross-site")],
+            &[("x-forwarded-for", "198.51.100.7")],
+            &[("cf-ray", "abc"), ("origin", "http://localhost:8765")],
+        ];
+        for peer in peers {
+            let peer_str = peer.to_string();
+            for headers in header_sets {
+                let owned: Vec<(String, String)> = headers
+                    .iter()
+                    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                    .collect();
+                let expected = local_request(&peer_str, &owned);
+                let actual =
+                    local_request_ip(peer, headers.iter().map(|(k, v)| (*k, v.as_bytes())));
+                assert_eq!(actual, expected, "peer={peer} headers={headers:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn failure_source_ip_matches_failure_source() {
+        let cases: [(Option<IpAddr>, Option<&str>); 5] = [
+            (None, None),
+            (None, Some("203.0.113.1, 198.51.100.9")),
+            (Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), Some("198.51.100.42")),
+            (
+                Some(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10))),
+                Some("198.51.100.42"),
+            ),
+            (Some(IpAddr::V6(Ipv6Addr::LOCALHOST)), Some("not-an-ip")),
+        ];
+        for (peer, xff) in cases {
+            let peer_str = peer
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| "127.0.0.1".to_string());
+            let owned: Vec<(String, String)> = xff
+                .map(|v| vec![("x-forwarded-for".to_string(), v.to_string())])
+                .unwrap_or_default();
+            let expected = failure_source(&peer_str, &owned);
+            let actual = failure_source_ip(peer, xff.map(str::as_bytes));
+            assert_eq!(actual, expected, "peer={peer:?} xff={xff:?}");
+        }
     }
 }

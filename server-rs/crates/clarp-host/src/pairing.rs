@@ -109,10 +109,13 @@ pub struct Paired {
 
 /// The digest a code or a token is kept and looked up under.
 pub fn digest(secret: &str) -> String {
-    Sha256::digest(secret.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+    let raw = Sha256::digest(secret.as_bytes());
+    let mut out = String::with_capacity(raw.len() * 2);
+    for byte in raw {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// A name as the Host keeps it: single spaces, at most 80 characters, never empty.

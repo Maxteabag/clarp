@@ -123,12 +123,13 @@ pub(crate) fn from_this_machine(request: &Request) -> bool {
     let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
         return false;
     };
-    let address = peer.ip().to_canonical();
-    address.is_loopback()
-        && trust::local_request(
-            &address.to_string(),
-            &crate::edge::headers_of(request.headers()),
-        )
+    trust::local_request_ip(
+        peer.ip(),
+        request
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_bytes())),
+    )
 }
 
 /// Whether a client takes an answer plain: unless it weighs `identity` at nothing, or weighs
@@ -267,7 +268,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
         }
         let compressed = match encoding {
             Encoding::Gzip => gzip(&packing),
-            Encoding::Zstd => zstd::encode_all(&packing[..], ZSTD_LEVEL).ok(),
+            Encoding::Zstd => zstd_compress(&packing),
         }?;
         let bytes = Bytes::from(compressed);
         if let Some(key) = key
@@ -396,6 +397,25 @@ pub(crate) fn gzip(plain: &[u8]) -> Option<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::with_capacity(plain.len() / 4), Compression::new(level));
     encoder.write_all(plain).ok()?;
     encoder.finish().ok()
+}
+
+/// Compresses with a thread-local reusable Zstd compressor context on tokio's blocking pool,
+/// avoiding per-response Zstd CCtx allocation and teardown overhead.
+fn zstd_compress(plain: &[u8]) -> Option<Vec<u8>> {
+    use std::cell::RefCell;
+    thread_local! {
+        static COMPRESSOR: RefCell<Option<zstd::bulk::Compressor<'static>>> =
+            const { RefCell::new(None) };
+    }
+    COMPRESSOR.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if guard.is_none() {
+            *guard = zstd::bulk::Compressor::new(ZSTD_LEVEL).ok();
+        }
+        guard
+            .as_mut()
+            .and_then(|compressor| compressor.compress(plain).ok())
+    })
 }
 
 #[cfg(test)]
