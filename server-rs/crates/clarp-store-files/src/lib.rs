@@ -6,11 +6,14 @@
 //! there after a crash, and it is whole. What was being written when the process died stays
 //! beside its place, is never read, and is removed when the store is next opened.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{self, ErrorKind, Write};
+#[cfg(not(unix))]
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 use clarp_ports::blobs::{BlobEngine, Blobs, is_name, not_a_name};
 use clarp_ports::kv::StoreError;
@@ -42,6 +45,7 @@ impl BlobEngine for FileBlobs {
         let store = Directory {
             root: path.to_path_buf(),
             written: AtomicU64::new(0),
+            known_shards: RwLock::new(HashSet::new()),
         };
         store.sweep();
         Ok(Arc::new(store))
@@ -52,13 +56,21 @@ struct Directory {
     root: PathBuf,
     /// How many files this store has begun to write: no two are written under one name.
     written: AtomicU64,
+    /// Shard subdirectories already known to exist on disk, avoiding repeated `stat` calls.
+    known_shards: RwLock<HashSet<String>>,
 }
 
 impl Directory {
+    fn shard_prefix(name: &str) -> &str {
+        match name.char_indices().nth(2) {
+            Some((idx, _)) => &name[..idx],
+            None => name,
+        }
+    }
+
     /// Where the file with this name lies.
     fn place(&self, name: &str) -> PathBuf {
-        let shard: String = name.chars().take(2).collect();
-        self.root.join(shard).join(name)
+        self.root.join(Self::shard_prefix(name)).join(name)
     }
 
     /// The name a file of this process is written under before it is moved into place.
@@ -74,35 +86,66 @@ impl Directory {
         let Ok(shards) = fs::read_dir(&self.root) else {
             return;
         };
+        let mut existing = HashSet::new();
         for shard in shards.flatten() {
-            let Ok(files) = fs::read_dir(shard.path()) else {
+            let shard_path = shard.path();
+            let Ok(files) = fs::read_dir(&shard_path) else {
                 continue;
             };
+            if let Some(shard_name) = shard.file_name().to_str() {
+                existing.insert(shard_name.to_owned());
+            }
             for file in files.flatten() {
-                let name = file.file_name();
-                let name = name.to_string_lossy();
-                let left = name.starts_with('.') && name.ends_with(PART);
-                if left && !name.contains(&ours) {
+                let raw_name = file.file_name();
+                // Fast skip: normal blob names never start with '.'.
+                if !raw_name.as_encoded_bytes().starts_with(b".") {
+                    continue;
+                }
+                let name = raw_name.to_string_lossy();
+                if name.ends_with(PART) && !name.contains(&ours) {
                     // Best effort: a leftover that stays is in nobody's way.
                     let _ = fs::remove_file(file.path());
                 }
             }
         }
+        if !existing.is_empty() {
+            self.known_shards
+                .write()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(existing);
+        }
     }
 
-    fn write(&self, name: &str, bytes: &[u8], place: &Path) -> io::Result<()> {
-        let no_parent = || io::Error::new(ErrorKind::InvalidInput, "a file has a directory");
-        let dir = place.parent().ok_or_else(no_parent)?;
+    fn ensure_shard(&self, shard: &str, dir: &Path) -> io::Result<()> {
+        if self
+            .known_shards
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(shard)
+        {
+            return Ok(());
+        }
         if !dir.is_dir() {
             fs::create_dir_all(dir)?;
             // The directory itself has to be there after a crash, too.
             File::open(&self.root)?.sync_all()?;
         }
+        self.known_shards
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(shard.to_owned());
+        Ok(())
+    }
+
+    fn write(&self, name: &str, bytes: &[u8], place: &Path) -> io::Result<()> {
+        let no_parent = || io::Error::new(ErrorKind::InvalidInput, "a file has a directory");
+        let dir = place.parent().ok_or_else(no_parent)?;
+        self.ensure_shard(Self::shard_prefix(name), dir)?;
         let part = dir.join(self.in_the_making(name));
         let moved = (|| {
             let mut file = File::create(&part)?;
             file.write_all(bytes)?;
-            file.sync_all()?;
+            file.sync_data()?;
             fs::rename(&part, place)?;
             File::open(dir)?.sync_all()
         })();
@@ -179,20 +222,50 @@ impl Blobs for Directory {
             return Ok(Vec::new());
         }
         let place = self.place(name);
-        let mut file = match File::open(&place) {
+        let file = match File::open(&place) {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(failed(&place, &error)),
         };
-        let mut part = Vec::new();
-        file.seek(SeekFrom::Start(offset))
-            .and_then(|_| {
-                Read::by_ref(&mut file)
-                    .take(most as u64)
-                    .read_to_end(&mut part)
-            })
-            .map_err(|error| failed(&place, &error))?;
-        Ok(part)
+        let len = file
+            .metadata()
+            .map_err(|error| failed(&place, &error))?
+            .len();
+        if offset >= len {
+            return Ok(Vec::new());
+        }
+        let want = usize::try_from(len.saturating_sub(offset))
+            .unwrap_or(most)
+            .min(most);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt as _;
+            let mut part = vec![0u8; want];
+            let mut filled = 0;
+            while filled < want {
+                match file.read_at(&mut part[filled..], offset + filled as u64) {
+                    Ok(0) => break,
+                    Ok(n) => filled += n,
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(failed(&place, &e)),
+                }
+            }
+            part.truncate(filled);
+            Ok(part)
+        }
+        #[cfg(not(unix))]
+        {
+            let mut file = file;
+            let mut part = Vec::with_capacity(want);
+            file.seek(SeekFrom::Start(offset))
+                .and_then(|_| {
+                    Read::by_ref(&mut file)
+                        .take(want as u64)
+                        .read_to_end(&mut part)
+                })
+                .map_err(|error| failed(&place, &error))?;
+            Ok(part)
+        }
     }
 }
 pub mod diagnostics;

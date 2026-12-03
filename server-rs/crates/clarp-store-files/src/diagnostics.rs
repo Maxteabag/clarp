@@ -21,7 +21,11 @@ impl DiagnosticStore for HourFiles {
             Ok(m) if !m.is_dir() => {
                 return Err(io::Error::other("diagnostic directory unavailable"));
             }
-            Ok(_) => {}
+            Ok(m) => {
+                if m.permissions().mode() & 0o777 != 0o700 {
+                    fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o700))?;
+                }
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 if records.is_empty() {
                     return Ok(0);
@@ -30,7 +34,6 @@ impl DiagnosticStore for HourFiles {
             }
             Err(e) => return Err(e),
         }
-        fs::set_permissions(&self.directory, fs::Permissions::from_mode(0o700))?;
         for item in fs::read_dir(&self.directory)? {
             let item = item?;
             let path = item.path();
@@ -48,7 +51,8 @@ impl DiagnosticStore for HourFiles {
             }
         }
         let mut dropped = 0;
-        let mut files = std::collections::BTreeMap::new();
+        let mut batches: std::collections::BTreeMap<i64, Vec<u8>> =
+            std::collections::BTreeMap::new();
         for (at, record) in records {
             let h = at.div_euclid(HOUR);
             let size = record.len() as u64 + 1;
@@ -56,19 +60,18 @@ impl DiagnosticStore for HourFiles {
                 dropped += 1;
                 continue;
             }
-            let file = match files.entry(h) {
-                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::btree_map::Entry::Vacant(e) => e.insert(
-                    OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .mode(0o600)
-                        .open(self.directory.join(format!("{h}.jsonl")))?,
-                ),
-            };
-            file.write_all(record)?;
-            file.write_all(b"\n")?;
+            let buf = batches.entry(h).or_default();
+            buf.extend_from_slice(record);
+            buf.push(b'\n');
             used += size;
+        }
+        for (h, buf) in batches {
+            let mut file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .open(self.directory.join(format!("{h}.jsonl")))?;
+            file.write_all(&buf)?;
         }
         Ok(dropped)
     }
