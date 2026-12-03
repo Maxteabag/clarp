@@ -205,7 +205,7 @@ fn update_ignoring_clock_fields(digest: &mut Sha256, mut rest: &[u8]) {
 
 /// Tag for `/artifacts`, ignoring wall-clock `server_now` and ticking `elapsed_ms` digits so
 /// unchanged artifact lists return `304 Not Modified` instead of churning every millisecond.
-fn tag_ignoring_clock_fields(caller: &Caller, body: &[u8]) -> String {
+pub(crate) fn tag_ignoring_clock_fields(caller: &Caller, body: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest_caller(&mut digest, caller);
     update_ignoring_clock_fields(&mut digest, body);
@@ -213,6 +213,15 @@ fn tag_ignoring_clock_fields(caller: &Caller, body: &[u8]) -> String {
     let mut out = [0u8; 16];
     out.copy_from_slice(&finalized[..16]);
     hex16(&out)
+}
+
+/// Exact 128-bit digest of response bytes (independent of caller), used to key pre-compressed
+/// `Bytes` in `packed::layer`.
+pub(crate) fn body_exact_digest(body: &[u8]) -> ExactDigest {
+    let finalized = Sha256::digest(body);
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&finalized[..16]);
+    ExactDigest(out)
 }
 
 /// The tag of an answer for its caller: 32 hex signs of a SHA-256 over who reads, with what

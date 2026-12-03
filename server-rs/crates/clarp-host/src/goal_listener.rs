@@ -3,7 +3,7 @@
 use crate::{
     agent::{AgentHandle, DelegationCommand, DelegationState, Unavailable},
     edge::{self, App},
-    fleet::delegations::Request,
+    fleet::delegations::{ActiveListener as Listener, Request},
 };
 use clarp_actor::bookkeeping::ListenerUpdate;
 use clarp_kernel::{
@@ -14,21 +14,11 @@ use clarp_kernel::{
     jobs::{JobCommand, JobStatus, Worker},
 };
 use clarp_protocol::requests::SendRequest;
-use serde::Deserialize;
 use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::Duration,
 };
-
-#[derive(Deserialize)]
-struct Listener {
-    id: String,
-    principal: String,
-    delegate: String,
-    baseline: i64,
-    created: i64,
-}
 
 async fn ask(owner: &AgentHandle, cmd: DelegationCommand) -> Result<DelegationState, Unavailable> {
     let agent = owner.clone();
@@ -194,16 +184,25 @@ async fn tick(app: &App, row: &Listener, window: &mut Window) -> Result<(), Unav
 pub fn run(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
+        let mut watch = app.fleet.delegation_view.clone();
         let mut windows: BTreeMap<String, (Window, String)> = BTreeMap::new();
         let mut recover_jobs = true;
         loop {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            let Ok(rows) = app.fleet.goal_delegation(Request::Listeners).await else {
-                continue;
-            };
-            let Ok(rows) = serde_json::from_value::<Vec<Listener>>(rows) else {
-                continue;
-            };
+            if !recover_jobs && windows.is_empty() && !watch.has_active_listeners() {
+                if !watch.wait_for_change().await {
+                    break;
+                }
+            } else {
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    changed = watch.wait_for_change() => {
+                        if !changed {
+                            break;
+                        }
+                    }
+                }
+            }
+            let rows = watch.listeners();
             let mut active = BTreeSet::new();
             for row in rows {
                 active.insert(row.id.clone());

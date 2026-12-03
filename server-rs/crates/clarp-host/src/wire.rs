@@ -23,6 +23,7 @@ use clarp_kernel::turn::{Activity, Origin, Outcome, Settled, Wait};
 use clarp_protocol::events::AgentStateKind;
 use clarp_speech::list_line::{self, Part};
 use clarp_speech::markup;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::fleet::{AgentRecord, Directory};
@@ -157,7 +158,7 @@ fn activity_since(record: &AgentRecord, status: &Status) -> i64 {
 /// The one time an agent's state and its activity are stamped with, as the Python Host stamps
 /// both with the time of the same change. The apps keep the newest of the two and drop what is
 /// older, so they must never disagree, and a note on the state never makes it go back.
-fn state_stamp(record: &AgentRecord, status: &Status) -> i64 {
+pub(crate) fn state_stamp(record: &AgentRecord, status: &Status) -> i64 {
     // A tool that started with no move of its own (a second one of the same name) is a change
     // too: the state is as new as the newest tool, as the Python Host stamps a tool's row.
     let newest_tool = status
@@ -180,7 +181,7 @@ pub(crate) fn state_since(record: &AgentRecord, status: &Status) -> i64 {
 
 /// The name of the tool's session: what the tool said, or, before it has said anything, the
 /// name the Host gave it.
-fn session_name(record: &AgentRecord, status: &Status) -> String {
+pub(crate) fn session_name(record: &AgentRecord, status: &Status) -> String {
     match &status.backend_session {
         Some(session) => session.clone(),
         None => conversation_id(record, status),
@@ -2382,6 +2383,484 @@ pub(crate) fn preview_parts(version: &Versioned) -> Value {
         parts["own"] = json!(theirs);
         parts
     })
+}
+
+/// Typed activity object matching [`activity`] + [`mark_stall`] for direct serialization
+/// without building intermediate `serde_json::Value` `IndexMap` trees.
+#[derive(Debug, Serialize)]
+pub(crate) struct WireActivity {
+    #[serde(rename = "type")]
+    pub kind_tag: &'static str,
+    pub agent_id: String,
+    pub session: String,
+    pub persona: String,
+    pub kind: String,
+    pub phase: &'static str,
+    pub action: String,
+    pub state: &'static str,
+    pub status: &'static str,
+    pub summary: String,
+    pub tool: String,
+    pub file_path: String,
+    pub call_id: Option<String>,
+    pub started_at_ms: Option<i64>,
+    pub turn_started_ms: Option<i64>,
+    pub ts: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<&'static str>,
+    #[serde(flatten)]
+    pub provenance: Map<String, Value>,
+    pub stalled_since: Option<i64>,
+    pub stalled_action: Option<&'static str>,
+}
+
+/// Typed tool info inside `live_activity`.
+#[derive(Debug, Serialize)]
+pub(crate) struct WireLiveTool {
+    pub name: String,
+    pub call_id: String,
+    pub label: String,
+    pub category: &'static str,
+    pub item_id: String,
+    pub started_at_ms: i64,
+}
+
+/// Typed `live_activity` object matching `wire::summary` + `mark_stall`.
+#[derive(Debug, Serialize)]
+pub(crate) struct WireLiveActivity {
+    pub state: &'static str,
+    pub headline: Option<String>,
+    pub since_ms: i64,
+    pub turn_id: Option<String>,
+    pub turn_started_ms: Option<i64>,
+    pub running_tools: usize,
+    pub tool: Option<WireLiveTool>,
+    pub item_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<&'static str>,
+    pub stalled_since: Option<i64>,
+    pub stalled_action: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct WireInteractionCapabilities {
+    pub can_chat: bool,
+    pub can_inspect: bool,
+    pub can_restart: bool,
+    pub can_voice_target: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct WireBackgroundJobs {
+    pub count: usize,
+    pub sub_agents: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct WireWorkingWith {
+    pub agent_id: String,
+    pub name: String,
+}
+
+/// Full typed agent snapshot row serialized directly to JSON bytes without constructing
+/// per-row `serde_json::Value` `IndexMap` DOM trees.
+#[derive(Debug, Serialize)]
+pub(crate) struct WireAgentRow {
+    pub agent_id: String,
+    pub session: String,
+    pub persona: String,
+    pub backend: &'static str,
+    pub cwd: String,
+    pub model: String,
+    pub effort: String,
+    pub voice_id: String,
+    pub avatar_symbol: String,
+    pub avatar_url: String,
+    pub avatar_generation_status: Option<String>,
+    pub model_avatar_url: String,
+    pub mcp_servers: Vec<String>,
+    pub heartbeat_enabled: bool,
+    pub muted: bool,
+    pub quiet: bool,
+    pub archived_at: Option<i64>,
+    pub archived_by: Option<crate::fleet::ArchivedBy>,
+    pub created_at: i64,
+    pub role: String,
+    pub is_janitor: bool,
+    pub parent_agent_id: Option<String>,
+    pub helper_state: Option<String>,
+    pub child_count: usize,
+    pub running_children: usize,
+    pub team_ids: Vec<String>,
+    pub schedules: &'static [(); 0],
+    pub goal: Option<Value>,
+    pub call_mode: &'static str,
+    pub interaction_capabilities: WireInteractionCapabilities,
+    pub backend_session_id: String,
+    pub conversation_id: String,
+    pub head_revision: u64,
+    pub last_message_id: String,
+    pub last_message: String,
+    pub last_message_preview: Value,
+    pub last_completed_message: String,
+    pub alive: bool,
+    pub busy: bool,
+    pub focused: bool,
+    pub latest_state: String,
+    pub latest_state_ts: i64,
+    pub turn_started_at: i64,
+    pub last_activity: i64,
+    pub last_turn_end: i64,
+    pub status_text: Option<String>,
+    pub activity: WireActivity,
+    pub live_activity: Option<WireLiveActivity>,
+    pub compacting: bool,
+    pub context_tokens: Option<u64>,
+    pub context_window: Option<u64>,
+    pub last_compaction: Option<clarp_kernel::compaction::LastCompaction>,
+    pub queued_turn_count: usize,
+    pub queued_turn_revision: u64,
+    pub queue_paused: bool,
+    pub backend_quota: Value,
+    pub background_jobs: WireBackgroundJobs,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_home: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agy_home: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agy_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud_speech: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readers: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub helper_chat: Option<bool>,
+    pub stalled_since: Option<i64>,
+    pub stalled_action: Option<&'static str>,
+    pub moved: Option<clarp_kernel::agent_moves::Mark>,
+    pub coordination_visibility: clarp_kernel::hidden_coordination::Visibility,
+    pub coordination_override: Option<clarp_kernel::hidden_coordination::Visibility>,
+    pub conversation_fork: bool,
+    pub chat_view: clarp_kernel::chat_view::View,
+    pub working_audience: Option<&'static str>,
+    pub working_with: Option<WireWorkingWith>,
+    pub availability: crate::availability::Availability,
+    pub transit: Value,
+    pub live_call_available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_profile: Option<Value>,
+}
+
+pub(crate) fn veil_activity_typed(activity: &mut WireActivity, headline: &str) {
+    if !headline.is_empty() {
+        activity.tool.clear();
+        if activity.phase != "account_recovery" {
+            activity.action = "working".to_owned();
+            activity.summary = headline.to_owned();
+        }
+        activity.file_path.clear();
+        activity.call_id = None;
+    }
+}
+
+pub(crate) fn veil_live_typed(live: &mut Option<WireLiveActivity>, headline: &str) {
+    if !headline.is_empty()
+        && let Some(row) = live.as_mut()
+    {
+        row.headline = Some(headline.to_owned());
+        row.tool = None;
+    }
+}
+
+pub(crate) fn activity_typed(
+    record: &AgentRecord,
+    status: &Status,
+    stalled_since: Option<i64>,
+) -> WireActivity {
+    let kind = state_kind(status);
+    let running = status.live.as_ref();
+    let followed = running.and_then(|live| live.tools.last());
+    let by_name = match (followed, running.map(|live| &live.activity)) {
+        (None, Some(Activity::Tool { name })) => {
+            Some(clarp_kernel::tools::summarize(name, &Value::Null))
+        }
+        _ => None,
+    };
+    let tool_words = match (followed, &by_name) {
+        (Some(tool), _) => Some((tool.action.as_str(), tool.summary.as_str())),
+        (None, Some(summed)) => Some((summed.action.as_str(), summed.summary.as_str())),
+        (None, None) => None,
+    };
+    let responding = matches!(
+        running.map(|live| &live.activity),
+        Some(Activity::Responding)
+    );
+    let retrying = match running.map(|live| &live.activity) {
+        Some(Activity::Retrying(retry)) => Some(retry.headline()),
+        _ => None,
+    };
+    let (action, phase, state, outcome, summary) = match (&kind, status.last.as_ref()) {
+        (AgentStateKind::Thinking, _)
+            if running.is_some_and(|live| reconnecting(live).is_some()) =>
+        {
+            (
+                "reconnecting",
+                "thinking",
+                "thinking",
+                "running",
+                running.map_or(RECONNECTING, retry_said),
+            )
+        }
+        (AgentStateKind::Thinking, _) if responding => (
+            "responding",
+            "responding",
+            "responding",
+            "running",
+            "Responding",
+        ),
+        (AgentStateKind::Thinking, _) => (
+            "thinking",
+            "thinking",
+            "thinking",
+            "running",
+            retrying.as_deref().unwrap_or("Thinking"),
+        ),
+        (AgentStateKind::Tool, _) => {
+            let (action, summary) = tool_words.unwrap_or(("tool", "Using a tool"));
+            (action, "tool", "tool", "running", summary)
+        }
+        (AgentStateKind::Compacting, _) => (
+            "compacting",
+            "compacting",
+            "compacting",
+            "running",
+            "Compacting context",
+        ),
+        (AgentStateKind::Waiting, _) => (
+            "needs attention",
+            "waiting",
+            "waiting",
+            "error",
+            "Needs attention",
+        ),
+        (AgentStateKind::Done, _) => ("done", "done", "idle", "ok", "Done"),
+        (AgentStateKind::Interrupted, Some(last)) => match &last.outcome {
+            Outcome::Stopped { .. } => (
+                "needs attention",
+                "interrupted",
+                "interrupted",
+                "error",
+                "Turn stopped",
+            ),
+            _ => (
+                "needs attention",
+                "interrupted",
+                "interrupted",
+                "error",
+                "Turn failed",
+            ),
+        },
+        (AgentStateKind::Spawned, _) => ("started", "spawned", "idle", "ok", "Started"),
+        _ => ("idle", "idle", "idle", "ok", "Idle"),
+    };
+    let tool = match running.map(|live| &live.activity) {
+        Some(Activity::Tool { name }) => name.as_str(),
+        _ => "",
+    };
+    let failed = match status.last.as_ref().map(|last| &last.outcome) {
+        Some(Outcome::Failed {
+            reason,
+            kind: failure_kind,
+        }) if kind == AgentStateKind::Interrupted => {
+            Some(failure(reason, failure_kind, &record.model).1)
+        }
+        Some(Outcome::Interrupted { reason })
+            if kind == AgentStateKind::Interrupted
+                && reason == clarp_kernel::agent_moves::MOVED =>
+        {
+            Some(
+                failure(
+                    clarp_kernel::agent_moves::CONTINUATION_ERROR,
+                    reason,
+                    &record.model,
+                )
+                .1,
+            )
+        }
+        _ => None,
+    };
+    let summary = failed
+        .as_ref()
+        .map_or(summary, |told| told.summary.as_str());
+    let explained = match status
+        .last
+        .as_ref()
+        .map(|last| (&last.outcome, last.ended_at_ms))
+    {
+        Some((
+            Outcome::Failed {
+                reason,
+                kind: failure_kind,
+            },
+            ended_at_ms,
+        )) if kind == AgentStateKind::Interrupted => Some(clarp_kernel::turn_error::explained(
+            &clarp_kernel::turn_error::Failure {
+                kind: failure_kind,
+                said: reason,
+                backend: &record.backend,
+                model: &record.model,
+                at_ms: ended_at_ms,
+                ..clarp_kernel::turn_error::Failure::default()
+            },
+        )),
+        _ => None,
+    };
+    let waiting = running.and_then(|live| waiting_for(live, &record.backend));
+    let (action, phase, state, summary) = match &waiting {
+        Some(message) => (
+            "waiting for account",
+            "account_recovery",
+            "limited",
+            message.as_str(),
+        ),
+        None => (action, phase, state, summary),
+    };
+    let waits = waiting
+        .as_ref()
+        .and(running)
+        .and_then(|live| waits_for(live, &record.backend));
+    let marked = match (&status.note, status.last.as_ref()) {
+        (Some(note), _) => Some(control::marked(control::REPAIRED, &note.by, &note.released)),
+        (None, Some(last)) if running.is_none() => last
+            .outcome
+            .stopped_by()
+            .map(|by| control::marked(control::STOPPED, &by, "")),
+        _ => None,
+    };
+    let mut provenance = marked.as_ref().map(control::provenance).unwrap_or_default();
+    if provenance.contains_key("stop_actor") {
+        provenance.insert("stop_text".into(), json!(control::STOP_TEXT));
+    }
+    WireActivity {
+        kind_tag: "agent-activity",
+        agent_id: record.agent_id.clone(),
+        session: record.session.clone(),
+        persona: record.persona.clone(),
+        kind: state_name(&kind),
+        phase,
+        action: action.to_owned(),
+        state,
+        status: outcome,
+        summary: summary.to_owned(),
+        tool: followed.map_or(tool, |tool| tool.name.as_str()).to_owned(),
+        file_path: followed
+            .map_or("", |tool| tool.file_path.as_str())
+            .to_owned(),
+        call_id: followed.map(|tool| tool.id.clone()),
+        started_at_ms: followed.map(|tool| tool.started_at_ms),
+        turn_started_ms: running.map(|live| live.started_at_ms),
+        ts: state_stamp(record, status),
+        error: explained,
+        waits_for: waits,
+        provenance,
+        stalled_since,
+        stalled_action: stalled_since.map(|_| "stop"),
+    }
+}
+
+pub(crate) fn live_activity_typed(
+    record: &AgentRecord,
+    status: &Status,
+    backend: &str,
+    ended: Option<&TurnEnd>,
+    stalled_since: Option<i64>,
+) -> Option<WireLiveActivity> {
+    let kind = state_kind(status);
+    let live = status.live.as_ref();
+    let last = status.last.as_ref();
+    if live.is_none() && last.is_none() {
+        return None;
+    }
+    let ended = ended.filter(|end| last.is_some_and(|last| last.id.0 == end.turn));
+    let completed = last.filter(|last| last.outcome == Outcome::Completed);
+    let turn_id = match live {
+        Some(live) => live.trace_id.clone(),
+        None => ended.and_then(|end| end.trace_id.clone()),
+    };
+    let tools: &[LiveTool] = live.map_or(&[], |live| live.tools.as_slice());
+    let line = |name: &str, category: &str, label: &str| {
+        Some(clarp_kernel::tools::headline(name, category, label))
+    };
+    let waiting = live.and_then(|live| waiting_for(live, backend));
+    let (state, headline) = match (live.map(|live| &live.activity), tools.last(), completed) {
+        (Some(_), ..) if waiting.is_some() => ("limited", waiting),
+        (Some(Activity::Retrying(retry)), ..) => ("thinking", Some(retry.headline())),
+        (Some(_), Some(tool), _) => ("tool", line(&tool.name, tool.category, &tool.label)),
+        (Some(Activity::Tool { name }), None, _) => {
+            let described = clarp_kernel::tools::describe(name, &Value::Null);
+            ("tool", line(name, described.category, &described.label))
+        }
+        (Some(Activity::Thinking), ..) => ("thinking", Some("Thinking".to_string())),
+        (Some(Activity::Responding), ..) => ("responding", Some("Responding".to_string())),
+        (Some(Activity::Compacting), ..) => ("compacting", Some("Compacting".to_string())),
+        (Some(Activity::Waiting), ..) => ("waiting", None),
+        (None, _, Some(_)) => ("idle", None),
+        (None, _, None) => match last.map(|last| &last.outcome) {
+            Some(Outcome::Failed { reason, kind }) => (
+                "interrupted",
+                Some(failure(reason, kind, &record.model).1.message),
+            ),
+            _ => ("interrupted", Some("Interrupted".to_string())),
+        },
+    };
+    let tool = tools.last().map(|tool| WireLiveTool {
+        name: tool.name.clone(),
+        call_id: tool.id.clone(),
+        label: tool.label.clone(),
+        category: tool.category,
+        item_id: tool.id.clone(),
+        started_at_ms: tool.started_at_ms,
+    });
+    let running_tools = match tools.len() {
+        0 => usize::from(kind == AgentStateKind::Tool),
+        running => running,
+    };
+    let waits = live
+        .filter(|_| state == "limited")
+        .and_then(|live| waits_for(live, backend));
+    Some(WireLiveActivity {
+        state,
+        headline,
+        since_ms: tools
+            .last()
+            .map_or_else(|| activity_since(record, status), |tool| tool.started_at_ms),
+        turn_id,
+        turn_started_ms: live.map(|live| live.started_at_ms),
+        running_tools,
+        tool,
+        item_id: tools.last().map(|tool| tool.id.clone()),
+        waits_for: waits,
+        stalled_since,
+        stalled_action: stalled_since.map(|_| "stop"),
+    })
+}
+
+pub(crate) fn preview_and_parts(newest: Option<&Versioned>) -> (String, Value) {
+    match newest.and_then(preview_part) {
+        Some((part, theirs)) => {
+            let line = part.english();
+            let line = if theirs { format!("You: {line}") } else { line };
+            let message = list_line::cut(&line, LIST_LINE_MAX);
+            let mut parts = part.cut(LIST_LINE_MAX).json();
+            parts["own"] = json!(theirs);
+            (message, parts)
+        }
+        None => (String::new(), Value::Null),
+    }
 }
 
 /// What a row holds for the chat list, and whether the user wrote it. A resolved decision is

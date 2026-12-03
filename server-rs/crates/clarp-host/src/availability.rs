@@ -48,6 +48,7 @@ use clarp_actor::Status;
 use clarp_kernel::failures;
 use clarp_kernel::turn::{Outcome, Wait};
 use clarp_kernel::while_busy::WhileBusy;
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::fleet::Member;
@@ -77,7 +78,7 @@ const STOPPED_AT: &str = "host-stopped-at-ms";
 const RESTART_TOOK: &str = "host-restart-ms";
 
 /// What an app shows of an agent's availability.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Availability {
     pub state: &'static str,
     pub text: String,
@@ -415,6 +416,11 @@ impl At {
 /// An agent's availability as its row has it.
 pub fn of_member(member: &Member, view: &crate::agent::View, at: &At) -> Value {
     of(member, view, at).to_json()
+}
+
+/// Typed availability for direct `serde_json::to_vec` snapshot serialization without `Value` DOM.
+pub(crate) fn of_member_typed(member: &Member, view: &crate::agent::View, at: &At) -> Availability {
+    of(member, view, at)
 }
 
 fn of(member: &Member, view: &crate::agent::View, at: &At) -> Availability {

@@ -543,6 +543,7 @@ async fn serve(config: Config) -> Result<(), String> {
         )),
         terminals: Arc::default(),
         snapshot_cache: Arc::default(),
+        library_cache: Arc::default(),
         ears: {
             // The engines that listen. The Host's own loads its model from now on; answers
             // nobody will ask for again are forgotten on the side.
