@@ -761,6 +761,48 @@ pub struct App {
     pub snapshot_cache: Arc<SnapshotCache>,
     /// Pre-serialized `/artifacts` and `/attention/inbox` cache for owner/device reads.
     pub library_cache: Arc<crate::library::LibraryCache>,
+    /// Pre-serialized `/log` response cache for settled chats on owner/device reads.
+    pub log_cache: Arc<LogCache>,
+}
+
+const LOG_CACHE_MAX: usize = 32;
+const LOG_CACHE_MAX_BYTES: usize = 8 << 20;
+
+#[derive(PartialEq, Eq)]
+struct LogCacheKey {
+    agent_id: String,
+    head_revision: u64,
+    limit: usize,
+    before: Option<String>,
+    view_param: Option<String>,
+    include_automated: bool,
+    include_tool_details: bool,
+    coordination: Option<String>,
+    coordination_read: Option<String>,
+}
+
+struct CachedLogEntry {
+    key: LogCacheKey,
+    view: std::sync::Weak<crate::agent::View>,
+    directory: std::sync::Weak<crate::fleet::Directory>,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+}
+
+#[derive(Default)]
+pub struct LogCache(Mutex<Vec<CachedLogEntry>>);
+
+fn cached_plain_json_response(
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+) -> Response {
+    let mut response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    response.extensions_mut().insert(exact_digest);
+    response
 }
 
 const SNAPSHOT_CACHE_MAX: usize = 8;
@@ -1728,19 +1770,32 @@ pub(crate) fn headers_of(headers: &HeaderMap) -> Vec<(String, String)> {
     headers.collect()
 }
 
-/// Whether a request is local, and whose failure its failure is.
-///
-/// A request the relay's connector hands in has no socket of its own: it is never local,
-/// and the one it is counted for is the one the relay says it asks for.
-fn asked(request: &Request) -> (bool, String) {
-    let headers = headers_of(request.headers());
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
-    let peer = peer.map(|peer| peer.0.ip().to_string());
-    let local = peer
-        .as_deref()
-        .is_some_and(|peer| trust::local_request(peer, &headers));
-    let source = trust::failure_source(peer.as_deref().unwrap_or("127.0.0.1"), &headers);
-    (local, source)
+/// Whether a request is local without allocating header vectors on the hot path.
+fn is_local_request(request: &Request) -> bool {
+    let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
+        return false;
+    };
+    trust::local_request_ip(
+        peer.ip(),
+        request
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_bytes())),
+    )
+}
+
+/// Whose failure a failed authentication (or rate-limited public read) belongs to; computed
+/// lazily only when needed instead of on every authenticated request.
+fn failure_source_of(request: &Request) -> String {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|peer| peer.0.ip());
+    let xff = request
+        .headers()
+        .get("x-forwarded-for")
+        .map(HeaderValue::as_bytes);
+    trust::failure_source_ip(peer, xff)
 }
 
 /// Who is asking, by the token the request carries: in its header, in its cookie, or, from
@@ -1829,7 +1884,7 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
     let read = request.method() == Method::GET;
     let open = path == EXCHANGE
         || (read && (path == PAIRING_IDENTITY || picture || crate::web_app::public_root(&path)));
-    let (local, source) = asked(&request);
+    let local = is_local_request(&request);
     let listed = crate::cross_origin::from_listed_origin(request.headers(), origins);
     let origin = if read && crate::cross_origin::read_path(&path) {
         crate::cross_origin::response_origin(request.headers(), origins)
@@ -1838,11 +1893,13 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
     };
     let mut device = None;
     let mut response = if open {
+        let source = failure_source_of(&request);
         request.extensions_mut().insert(Asker { source });
         next.run(request).await
     } else {
         match who(&app, &request, local && !listed, listed) {
             None => {
+                let source = failure_source_of(&request);
                 let too_many = app
                     .door
                     .refused(&source, "too many authentication failures");
@@ -1926,7 +1983,6 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
                 } else {
                     None
                 };
-                request.extensions_mut().insert(Asker { source });
                 request.extensions_mut().insert(principal);
                 request.extensions_mut().insert(presented);
                 let response = next.run(request).await;
@@ -2503,7 +2559,7 @@ fn default_model_for_backend(owners: &toml::Table, backend: &str) -> String {
 
 /// Typed agent snapshot row built directly without allocating intermediate `serde_json::Value`
 /// `IndexMap` DOM trees for every agent on cold `/agents/snapshot` builds.
-fn agent_row_typed(
+pub(crate) fn agent_row_typed(
     member: &Member,
     context: &AgentRowContext<'_>,
     team_ids: Vec<String>,
@@ -4215,9 +4271,128 @@ struct LogQuery {
 
 async fn log(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<LogQuery>,
-) -> Result<Json<Value>, ApiError> {
-    log_answer(&app, query).await.map(Json)
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let owner_reader = is_owner_reader(&principal, &headers);
+    let no_delivery_params = query.delivery_since.is_none()
+        && query.delivery_until.is_none()
+        && query.delivery_stop_generation.is_none()
+        && query.delivery_bootstrap.is_none()
+        && query.delivery_runtime_release.is_none()
+        && query.delivery_runtime_instance.is_none();
+    let cache_key = if owner_reader
+        && query.after_revision.unwrap_or(0) == 0
+        && no_delivery_params
+        && let Some(member) = app.anyone(&query.session)
+    {
+        let view = member.agent.view();
+        if view.status.live.is_none()
+            && view.status.queue_depth == 0
+            && member
+                .agent
+                .kept_while_opening(&member.record.agent_id)
+                .is_empty()
+        {
+            let directory = app.fleet.directory();
+            let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
+            let include_automated = !query
+                .include_automated
+                .as_deref()
+                .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
+            let include_tool_details = !query
+                .include_tool_details
+                .as_deref()
+                .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
+            Some((
+                LogCacheKey {
+                    agent_id: member.record.agent_id.clone(),
+                    head_revision: view.status.head_revision,
+                    limit,
+                    before: query.before.clone(),
+                    view_param: query
+                        .view
+                        .as_deref()
+                        .map(python::strip)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
+                    include_automated,
+                    include_tool_details,
+                    coordination: query.coordination.clone(),
+                    coordination_read: query.coordination_read.clone(),
+                },
+                view,
+                directory,
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some((key, view, directory)) = &cache_key {
+        let view_weak = Arc::downgrade(view);
+        let dir_weak = Arc::downgrade(directory);
+        let hit = {
+            let entries = app
+                .log_cache
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries
+                .iter()
+                .find(|entry| {
+                    entry.key == *key
+                        && entry.view.ptr_eq(&view_weak)
+                        && entry.directory.ptr_eq(&dir_weak)
+                })
+                .map(|entry| (entry.exact_digest, entry.body.clone()))
+        };
+        if let Some((exact_digest, body)) = hit {
+            return Ok(cached_plain_json_response(exact_digest, body));
+        }
+    }
+    let answer = log_answer(&app, query).await?;
+    if let Some((key, view, directory)) = cache_key
+        && let Ok(serialized) = serde_json::to_vec(&answer)
+        && serialized.len() <= LOG_CACHE_MAX_BYTES
+    {
+        let bytes = axum::body::Bytes::from(serialized);
+        let hashed = bytes.clone();
+        if let Ok(exact_digest) =
+            tokio::task::spawn_blocking(move || crate::tagged::body_exact_digest(&hashed)).await
+        {
+            let mut entries = app
+                .log_cache
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries.retain(|entry| {
+                entry.view.strong_count() > 0
+                    && entry.directory.strong_count() > 0
+                    && !(entry.key.agent_id == key.agent_id
+                        && entry.key.limit == key.limit
+                        && entry.key.before == key.before
+                        && entry.key.view_param == key.view_param
+                        && entry.key.include_automated == key.include_automated
+                        && entry.key.include_tool_details == key.include_tool_details
+                        && entry.key.coordination == key.coordination)
+            });
+            if entries.len() >= LOG_CACHE_MAX {
+                entries.remove(0);
+            }
+            entries.push(CachedLogEntry {
+                key,
+                view: Arc::downgrade(&view),
+                directory: Arc::downgrade(&directory),
+                exact_digest,
+                body: bytes.clone(),
+            });
+            return Ok(cached_plain_json_response(exact_digest, bytes));
+        }
+    }
+    Ok(Json(answer).into_response())
 }
 
 /// The answer to `GET /log` with this query.
@@ -5589,9 +5764,8 @@ async fn job_and_owner(app: &App, job_id: &str) -> Result<Option<(Arc<Member>, J
     };
     let directory = app.fleet.directory();
     let Some(member) = directory
-        .members
-        .iter()
-        .find(|member| member.record.agent_id == agent_id)
+        .named(&agent_id)
+        .filter(|member| member.record.agent_id == agent_id)
     else {
         return Ok(None);
     };
@@ -6535,7 +6709,7 @@ fn numbered(published: &Published) -> SseEvent {
     if published.id == 0 {
         event
     } else {
-        event.id(published.id.to_string())
+        event.id(&*published.id_str)
     }
 }
 
@@ -6853,7 +7027,7 @@ fn event_frames(
                             match carried {
                                 Some(carried) => SseEvent::default()
                                     .data(&*carried.json)
-                                    .id(published.id.to_string()),
+                                    .id(&*published.id_str),
                                 None => numbered(&published),
                             }
                         }
@@ -7555,7 +7729,18 @@ mod tests {
                 "after_revision": rendered["latest_revision"],
             }))
             .unwrap();
-            let Json(delta) = log(State(app.clone()), Query(query)).await.unwrap();
+            let response = log(
+                State(app.clone()),
+                Extension(Principal::Administrator),
+                Query(query),
+                HeaderMap::new(),
+            )
+            .await
+            .unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let delta: Value = serde_json::from_slice(&body).unwrap();
             let rows = delta["turns"].as_array().unwrap();
             let ids: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
             assert_eq!(ids.as_slice(), expected);
@@ -7592,7 +7777,7 @@ mod tests {
                 let peer: SocketAddr = format!("{peer}:4711").parse().unwrap();
                 request.extensions_mut().insert(ConnectInfo(peer));
             }
-            asked(&request)
+            (is_local_request(&request), failure_source_of(&request))
         };
         // A program on this machine, and one elsewhere.
         assert_eq!(

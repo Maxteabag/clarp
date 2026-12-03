@@ -1097,12 +1097,29 @@ struct CachedInboxEntry {
     ttl_ms: i64,
 }
 
-/// Per-Host cache of pre-serialized `/artifacts` and `/attention/inbox` responses for owner and
-/// device readers, keyed by fleet directory + agent view pointers and query parameters.
+#[derive(PartialEq, Eq)]
+struct PinnedCacheKey {
+    directory_ptr: usize,
+    views_hash: u64,
+    capable: render_spec::Access,
+    representation: String,
+}
+
+struct CachedPinnedEntry {
+    key: PinnedCacheKey,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+    cached_at_ms: i64,
+    ttl_ms: i64,
+}
+
+/// Per-Host cache of pre-serialized `/artifacts`, `/pinned-artifacts`, and `/attention/inbox`
+/// responses, keyed by fleet directory + agent view pointers and query parameters.
 #[derive(Default)]
 pub struct LibraryCache {
     artifacts: Mutex<Vec<CachedArtifactsEntry>>,
     inbox: Mutex<Vec<CachedInboxEntry>>,
+    pinned: Mutex<Vec<CachedPinnedEntry>>,
 }
 
 fn library_ttl_ms(rows: &[Value], now_ms: i64) -> i64 {
@@ -1304,15 +1321,64 @@ async fn pinned_artifacts(
     State(app): State<App>,
     Query(query): Params,
     headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let representation = representation(&query)?;
+    let capable = render_spec::capable(&app, &headers);
+    let now_ms = app.clock.now_ms();
+    let directory = app.fleet.directory();
+    let key = PinnedCacheKey {
+        directory_ptr: Arc::as_ptr(&directory) as usize,
+        views_hash: crate::edge::hash_views(&directory),
+        capable,
+        representation: representation.to_owned(),
+    };
+    {
+        let entries = app
+            .library_cache
+            .pinned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = entries.iter().find(|entry| {
+            entry.key == key
+                && now_ms >= entry.cached_at_ms
+                && now_ms - entry.cached_at_ms < entry.ttl_ms
+        }) {
+            return Ok(cached_library_response(
+                None,
+                hit.exact_digest,
+                hit.body.clone(),
+            ));
+        }
+    }
     let rows = {
         let fleet = Fleet::of(&app);
-        artifacts::list_pinned(&fleet.shelves(), 100, app.clock.now_ms())
+        artifacts::list_pinned(&fleet.shelves(), 100, now_ms)
     };
-    let capable = render_spec::capable(&app, &headers);
     let rows = all_shown(&app, rows, representation, capable).await;
-    Ok(Json(json!({ "artifacts": rows })))
+    let ttl_ms = library_ttl_ms(&rows, now_ms);
+    let body = json!({ "artifacts": rows });
+    if let Ok(raw) = serde_json::to_vec(&body) {
+        let exact_digest = crate::tagged::body_exact_digest(&raw);
+        let bytes = axum::body::Bytes::from(raw);
+        let mut entries = app
+            .library_cache
+            .pinned
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        entries.retain(|entry| entry.key != key);
+        if entries.len() >= LIBRARY_CACHE_MAX {
+            entries.remove(0);
+        }
+        entries.push(CachedPinnedEntry {
+            key,
+            exact_digest,
+            body: bytes.clone(),
+            cached_at_ms: now_ms,
+            ttl_ms,
+        });
+        return Ok(cached_library_response(None, exact_digest, bytes));
+    }
+    Ok(Json(body).into_response())
 }
 
 /// `GET /artifacts/<id>`, and what is read of a report beside it: `/html`, its page as a
@@ -2673,21 +2739,28 @@ pub(crate) fn badge(app: &App) -> Vec<String> {
 
 /// One artifact by its id, as it is shown.
 pub(crate) fn find(app: &App, artifact_id: &str) -> Option<Value> {
-    let fleet = Fleet::of(app);
-    artifacts::get(&fleet.shelves(), artifact_id, app.clock.now_ms())
-        .or_else(|| {
-            app.fleet.directory().janitors.iter().find_map(|m| {
-                let view = m.agent.view();
-                let art = view.books.artifacts.get(artifact_id)?;
-                Some(art.public(&m.record.persona, &view.books.goals, app.clock.now_ms()))
-            })
-        })
-        .or_else(|| {
-            // What reached the owner of a janitor that fails, while it is not discarded.
-            let alert = app.janitors.alert(artifact_id);
-            let alert = alert.filter(|alert| alert.deleted_at.is_none())?;
-            Some(alert_row(app, &alert))
-        })
+    let directory = app.fleet.directory();
+    let now_ms = app.clock.now_ms();
+    for member in &directory.members {
+        let view = member.agent.view();
+        if let Some(art) = view.books.artifacts.get(artifact_id) {
+            let mut row = art.public(&member.record.persona, &view.books.goals, now_ms);
+            if let Some(submission) = art.latest_html_submission() {
+                row["latest_submission"] = submission.receipt(artifact_id);
+            }
+            return Some(row);
+        }
+    }
+    for member in &directory.janitors {
+        let view = member.agent.view();
+        if let Some(art) = view.books.artifacts.get(artifact_id) {
+            return Some(art.public(&member.record.persona, &view.books.goals, now_ms));
+        }
+    }
+    // What reached the owner of a janitor that fails, while it is not discarded.
+    let alert = app.janitors.alert(artifact_id);
+    let alert = alert.filter(|alert| alert.deleted_at.is_none())?;
+    Some(alert_row(app, &alert))
 }
 
 /// What reached the owner of a janitor that fails, as an artifact of the janitor is shown.

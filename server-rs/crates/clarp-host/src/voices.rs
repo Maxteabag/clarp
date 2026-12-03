@@ -11,10 +11,11 @@
 //! engine it has one for. A voice another agent has is refused.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -207,15 +208,75 @@ fn here(mut catalogue: Value) -> Value {
     catalogue
 }
 
-/// The catalogue for one agent (`for`), or for nobody in particular.
-async fn catalogue_for(app: &App, current: &str) -> Value {
-    let owners = app.mouth.owners();
-    let cartesia = app.mouth.cartesia_list().await;
-    let directory = app.fleet.directory();
-    let agents = agents_of(&directory);
-    let has_key = |provider: &str| app.mouth.has_key(provider, &owners);
-    let mut found = told(&owners, &agents, current, &has_key, &cartesia);
-    if let Some(code) = app.mouth.google_refusal().await
+const CATALOG_CACHE_MAX: usize = 32;
+
+#[derive(Clone, PartialEq, Eq)]
+struct CatalogCacheKey {
+    speech_stamp: Option<owner::FileStamp>,
+    google_refusal: Option<&'static str>,
+    google_error: Option<&'static str>,
+    env_keys_mask: u8,
+    cartesia_len: usize,
+    current: String,
+}
+
+struct CachedCatalog {
+    mouth: Weak<crate::voice::Mouth>,
+    directory: Weak<Directory>,
+    cartesia: Weak<Vec<Value>>,
+    key: CatalogCacheKey,
+    body: Bytes,
+    digest: crate::tagged::ExactDigest,
+}
+
+type CatalogCache = Mutex<Vec<CachedCatalog>>;
+
+fn catalog_cache() -> &'static CatalogCache {
+    static CACHE: OnceLock<CatalogCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn env_keys_mask() -> u8 {
+    const VARS: [&str; 8] = [
+        "TYPESAFE_API_KEY",
+        "ELEVEN_API_KEY",
+        "CARTESIA_API_KEY",
+        "DEEPGRAM_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_VERTEX_API_KEY",
+    ];
+    let mut mask = 0u8;
+    for (bit, name) in VARS.iter().enumerate() {
+        if std::env::var(name)
+            .ok()
+            .is_some_and(|value| !value.trim().is_empty())
+        {
+            mask |= 1u8 << bit;
+        }
+    }
+    mask
+}
+
+fn json_bytes_response(body: Bytes, digest: crate::tagged::ExactDigest) -> Response {
+    let mut response = ([(header::CONTENT_TYPE, "application/json")], body).into_response();
+    response.extensions_mut().insert(digest);
+    response
+}
+
+fn catalogue_with(
+    app: &App,
+    owners: &Table,
+    directory: &Directory,
+    cartesia: &[Value],
+    google_refusal: Option<&'static str>,
+    current: &str,
+) -> Value {
+    let agents = agents_of(directory);
+    let has_key = |provider: &str| app.mouth.has_key(provider, owners);
+    let mut found = told(owners, &agents, current, &has_key, cartesia);
+    if let Some(code) = google_refusal
         && let Some(row) = found["providers"]
             .as_array_mut()
             .and_then(|rows| rows.iter_mut().find(|r| r["id"] == "google"))
@@ -226,13 +287,91 @@ async fn catalogue_for(app: &App, current: &str) -> Value {
     here(found)
 }
 
+/// The catalogue for one agent (`for`), or for nobody in particular.
+async fn catalogue_for(app: &App, current: &str) -> Value {
+    let directory = app.fleet.directory();
+    let owners = app.mouth.owners_from(&directory);
+    let cartesia = app.mouth.cartesia_list().await;
+    let google_refusal = app.mouth.google_refusal().await;
+    catalogue_with(app, &owners, &directory, &cartesia, google_refusal, current)
+}
+
 /// `GET /voice-catalog?for=<session>`.
-async fn catalog(
-    State(app): State<App>,
-    Query(asked): Query<HashMap<String, String>>,
-) -> Json<Value> {
+async fn catalog(State(app): State<App>, Query(asked): Query<HashMap<String, String>>) -> Response {
     let current = asked.get("for").map_or("", |session| session.trim());
-    Json(catalogue_for(&app, current).await)
+    let directory = app.fleet.directory();
+    let owners = app.mouth.owners_from(&directory);
+    let cartesia = app.mouth.cartesia_list().await;
+    let google_refusal = app.mouth.google_refusal().await;
+    let speech_stamp = owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref());
+    let cache_key = speech_stamp.map(|speech_stamp| CatalogCacheKey {
+        speech_stamp,
+        google_refusal,
+        google_error: owner::google_voice_error(&owners),
+        env_keys_mask: env_keys_mask(),
+        cartesia_len: cartesia.len(),
+        current: current.to_owned(),
+    });
+    if let Some(key) = &cache_key {
+        let mouth_ptr = Arc::as_ptr(&app.mouth);
+        let dir_ptr = Arc::as_ptr(&directory);
+        let cartesia_ptr = Arc::as_ptr(&cartesia);
+        let cache = catalog_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = cache.iter().find(|entry| {
+            entry.mouth.as_ptr() == mouth_ptr
+                && entry.directory.as_ptr() == dir_ptr
+                && (cartesia.is_empty() || entry.cartesia.as_ptr() == cartesia_ptr)
+                && entry.key == *key
+        }) {
+            return json_bytes_response(hit.body.clone(), hit.digest);
+        }
+    }
+    let value = catalogue_with(
+        &app,
+        &owners,
+        &directory,
+        &cartesia,
+        google_refusal,
+        current,
+    );
+    match serde_json::to_vec(&value) {
+        Ok(raw) => {
+            let digest = crate::tagged::body_exact_digest(&raw);
+            let body = Bytes::from(raw);
+            if let Some(key) = cache_key {
+                let mut cache = catalog_cache()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                cache.retain(|entry| {
+                    entry.mouth.strong_count() > 0 && entry.directory.strong_count() > 0
+                });
+                let mouth_ptr = Arc::as_ptr(&app.mouth);
+                let dir_ptr = Arc::as_ptr(&directory);
+                let cartesia_ptr = Arc::as_ptr(&cartesia);
+                cache.retain(|entry| {
+                    !(entry.mouth.as_ptr() == mouth_ptr
+                        && entry.directory.as_ptr() == dir_ptr
+                        && (cartesia.is_empty() || entry.cartesia.as_ptr() == cartesia_ptr)
+                        && entry.key == key)
+                });
+                if cache.len() >= CATALOG_CACHE_MAX {
+                    cache.remove(0);
+                }
+                cache.push(CachedCatalog {
+                    mouth: Arc::downgrade(&app.mouth),
+                    directory: Arc::downgrade(&directory),
+                    cartesia: Arc::downgrade(&cartesia),
+                    key,
+                    body: body.clone(),
+                    digest,
+                });
+            }
+            json_bytes_response(body, digest)
+        }
+        Err(_) => Json(value).into_response(),
+    }
 }
 
 /// `GET /voices?for=<session>`: the ElevenLabs voices of the old settings screen, each with

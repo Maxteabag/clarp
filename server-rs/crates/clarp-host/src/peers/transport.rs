@@ -1,6 +1,7 @@
 //! Only talk to the configured URL. Neither redirects nor proxy settings may take a peer token.
 
 use std::io::Read;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -37,6 +38,11 @@ pub(super) fn direct_agent(seconds: u64) -> ureq::Agent {
         .into()
 }
 
+fn shared_read_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| direct_agent(super::READ_SECONDS))
+}
+
 pub(super) fn fetch(
     base: &str,
     path: &str,
@@ -45,7 +51,13 @@ pub(super) fn fetch(
     max_bytes: usize,
     body: Option<&Value>,
 ) -> Result<Map<String, Value>, String> {
-    let agent = direct_agent(seconds);
+    let owned;
+    let agent = if seconds == super::READ_SECONDS {
+        shared_read_agent()
+    } else {
+        owned = direct_agent(seconds);
+        &owned
+    };
     let url = format!("{base}{path}");
     let mut response = if let Some(body) = body {
         agent
@@ -74,7 +86,13 @@ pub(super) fn fetch(
         401 | 403 => return Err("refused".to_string()),
         _ => return Err(format!("http_{status}")),
     }
-    let mut raw = Vec::new();
+    let hint = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|text| text.parse::<usize>().ok())
+        .map_or(0, |len| len.min(max_bytes).min(4 * 1024 * 1024));
+    let mut raw = Vec::with_capacity(hint);
     response
         .body_mut()
         .as_reader()
