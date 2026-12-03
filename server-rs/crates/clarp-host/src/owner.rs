@@ -29,8 +29,20 @@ pub(crate) struct FileStamp {
 }
 
 impl FileStamp {
-    pub(crate) fn cacheable(path: &Path) -> Option<Self> {
+    fn from_meta(meta: &std::fs::Metadata) -> Self {
         use std::os::unix::fs::MetadataExt as _;
+        Self {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime_sec: meta.mtime(),
+            mtime_nsec: meta.mtime_nsec(),
+            ctime_sec: meta.ctime(),
+            ctime_nsec: meta.ctime_nsec(),
+        }
+    }
+
+    pub(crate) fn cacheable(path: &Path) -> Option<Self> {
         let meta = std::fs::metadata(path).ok()?;
         if !meta.is_file() {
             return None;
@@ -40,31 +52,39 @@ impl FileStamp {
         if age < Duration::from_secs(1) {
             return None;
         }
-        Some(Self {
-            dev: meta.dev(),
-            ino: meta.ino(),
-            len: meta.len(),
-            mtime_sec: meta.mtime(),
-            mtime_nsec: meta.mtime_nsec(),
-            ctime_sec: meta.ctime(),
-            ctime_nsec: meta.ctime_nsec(),
-        })
+        Some(Self::from_meta(&meta))
     }
 
     /// Stamp for response-level caching of an optional config file:
-    /// - `Some(None)` if no path is configured or the file does not exist;
-    /// - `Some(Some(stamp))` if the file exists and is at least one second old;
-    /// - `None` if the file exists and was modified within the last second (bypass response cache).
+    /// - `Some(None)` if no path is configured, the file does not exist, or is not a regular file;
+    /// - `Some(Some(stamp))` if the file exists and was not modified within the last 50ms;
+    /// - `None` only when the file was modified within the last 50ms (guards coarse mtime ticks).
     pub(crate) fn snapshot_stamp(path: Option<&Path>) -> Option<Option<Self>> {
         let Some(path) = path else {
             return Some(None);
         };
-        match std::fs::metadata(path) {
-            Ok(meta) if !meta.is_file() => Some(None),
-            Ok(_) => Self::cacheable(path).map(Some),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
-            Err(_) => None,
+        let meta = match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => meta,
+            Ok(_) => return Some(None),
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotFound
+                        | std::io::ErrorKind::PermissionDenied
+                        | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Some(None);
+            }
+            Err(_) => return None,
+        };
+        if let Ok(modified) = meta.modified()
+            && let Ok(age) = SystemTime::now().duration_since(modified)
+            && age < Duration::from_millis(50)
+        {
+            return None;
         }
+        Some(Some(Self::from_meta(&meta)))
     }
 }
 
