@@ -11,7 +11,8 @@
 //! answer is told once, also across a kill of the Host between the two.
 
 pub(crate) mod events;
-use std::sync::Arc;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use axum::extract::{Extension, Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -551,7 +552,10 @@ fn reopened(
     let records = kept(std::slice::from_ref(&artifact));
     let mut taken_back = None;
     if let Some(message_id) = queued {
-        let waiting = actor.queue()?.into_iter().find(|w| w.message_id == message_id);
+        let waiting = actor
+            .queue()?
+            .into_iter()
+            .find(|w| w.message_id == message_id);
         if let Some(waiting) = waiting {
             let (withdrawn, out) = actor.withdraw_with(&records, waiting.turn, "user", now)?;
             if withdrawn {
@@ -735,11 +739,148 @@ async fn ask_agent(member: &Member, want: Want) -> Result<Done, ApiError> {
     member.agent.artifact(want).await?.map_err(conflict)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct PageCacheKey {
+    blobs_ptr: usize,
+    sha256: String,
+    bytes: u64,
+}
+
+#[derive(Default)]
+struct PageCache {
+    entries: HashMap<PageCacheKey, Arc<String>>,
+    order: VecDeque<PageCacheKey>,
+    total_bytes: usize,
+}
+
+const PAGE_CACHE_MAX_ENTRIES: usize = 128;
+const PAGE_CACHE_MAX_BYTES: usize = 32 << 20;
+const PAGE_CACHE_SINGLE_MAX: usize = 4 << 20;
+
+fn page_cache() -> &'static Mutex<PageCache> {
+    static CACHE: OnceLock<Mutex<PageCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(PageCache::default()))
+}
+
+fn blobs_id(blobs: &Arc<dyn Blobs>) -> usize {
+    Arc::as_ptr(blobs) as *const () as usize
+}
+
+fn page_cache_key(blobs_ptr: usize, page: &Page) -> PageCacheKey {
+    PageCacheKey {
+        blobs_ptr,
+        sha256: page.sha256.clone(),
+        bytes: page.bytes,
+    }
+}
+
+fn cached_page(blobs_ptr: usize, page: &Page) -> Option<Arc<String>> {
+    let key = page_cache_key(blobs_ptr, page);
+    let cache = page_cache().lock().unwrap_or_else(PoisonError::into_inner);
+    cache.entries.get(&key).cloned()
+}
+
+fn store_page(blobs_ptr: usize, page: &Page, content: Arc<String>) {
+    let size = content.len();
+    if size > PAGE_CACHE_SINGLE_MAX {
+        return;
+    }
+    let key = page_cache_key(blobs_ptr, page);
+    let mut cache = page_cache().lock().unwrap_or_else(PoisonError::into_inner);
+    if cache.entries.contains_key(&key) {
+        return;
+    }
+    while cache.entries.len() >= PAGE_CACHE_MAX_ENTRIES
+        || cache.total_bytes.saturating_add(size) > PAGE_CACHE_MAX_BYTES
+    {
+        let Some(oldest) = cache.order.pop_front() else {
+            break;
+        };
+        if let Some(removed) = cache.entries.remove(&oldest) {
+            cache.total_bytes = cache.total_bytes.saturating_sub(removed.len());
+        }
+    }
+    cache.total_bytes = cache.total_bytes.saturating_add(size);
+    cache.order.push_back(key.clone());
+    cache.entries.insert(key, content);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct HistoryDigestKey {
+    plan_id: String,
+    revision: u64,
+    updated_at: i64,
+    count: usize,
+    last_at: String,
+}
+
+type HistoryDigestMap = HashMap<HistoryDigestKey, String>;
+
+const HISTORY_DIGEST_CACHE_MAX: usize = 512;
+
+fn history_digest_cache() -> &'static Mutex<HistoryDigestMap> {
+    static CACHE: OnceLock<Mutex<HistoryDigestMap>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn history_digest_for(plan_meta: Option<(&str, u64, i64)>, history: &Value) -> String {
+    let entries = history.as_array().map_or(&[][..], Vec::as_slice);
+    let key = plan_meta
+        .filter(|(id, rev, updated)| !id.is_empty() && *rev > 0 && *updated > 0)
+        .map(|(plan_id, revision, updated_at)| HistoryDigestKey {
+            plan_id: plan_id.to_owned(),
+            revision,
+            updated_at,
+            count: entries.len(),
+            last_at: entries
+                .last()
+                .and_then(|entry| entry.get("at"))
+                .map(Value::to_string)
+                .unwrap_or_default(),
+        });
+    if let Some(key) = &key {
+        let cache = history_digest_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(digest) = cache.get(key) {
+            return digest.clone();
+        }
+    }
+    use std::fmt::Write as _;
+    let raw = Sha256::digest(python::canonical(history).as_bytes());
+    let mut digest = String::with_capacity(3 + raw.len() * 2);
+    digest.push_str("h1:");
+    for byte in raw {
+        let _ = write!(digest, "{byte:02x}");
+    }
+    if let Some(key) = key {
+        let mut cache = history_digest_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if cache.len() >= HISTORY_DIGEST_CACHE_MAX && !cache.contains_key(&key) {
+            cache.clear();
+        }
+        cache.insert(key, digest.clone());
+    }
+    digest
+}
+
+/// A report's page as it is kept, served from the content-addressed cache or read on a blocking thread.
+async fn page_of_shared(app: &App, page: &Page) -> Option<Arc<String>> {
+    let blobs_ptr = blobs_id(&app.blobs);
+    if let Some(cached) = cached_page(blobs_ptr, page) {
+        return Some(cached);
+    }
+    let (blobs, cloned_page) = (app.blobs.clone(), page.clone());
+    let read = tokio::task::spawn_blocking(move || kept_page(blobs.as_ref(), &cloned_page)).await;
+    let content = Arc::new(read.ok().flatten()?);
+    store_page(blobs_ptr, page, Arc::clone(&content));
+    Some(content)
+}
+
 /// A report's page as it is kept, read on a thread that may wait for the disk.
 async fn page_of(app: &App, page: &Page) -> Option<String> {
-    let (blobs, page) = (app.blobs.clone(), page.clone());
-    let read = tokio::task::spawn_blocking(move || kept_page(blobs.as_ref(), &page)).await;
-    read.ok().flatten()
+    page_of_shared(app, page).await.map(|s| (*s).clone())
 }
 
 /// A row as it is answered: as a representation asks for it, with its report's page put
@@ -777,18 +918,19 @@ async fn with_page(app: &App, mut row: Value, representation: &str) -> Value {
     match page {
         Some(page) if representation == "summary-v1" => reports::without_page(&mut row, &page),
         Some(page) => {
-            let content = page_of(app, &page).await;
+            let content = page_of_shared(app, &page).await;
             if content.is_none() {
                 eprintln!("clarp-host: the page of a report is not where it is kept");
             }
-            reports::with_page(&mut row, content.as_deref().unwrap_or(""));
+            reports::with_page(&mut row, content.as_deref().map_or("", String::as_str));
         }
         None => {}
     }
     row
 }
 
-/// Rows as they are answered, in their order.
+/// Rows as they are answered, in their order. Report page misses are batched into one blocking
+/// read instead of awaiting disk I/O sequentially per row.
 async fn all_shown(
     app: &App,
     mut rows: Vec<Value>,
@@ -796,9 +938,50 @@ async fn all_shown(
     capable: render_spec::Access,
 ) -> Vec<Value> {
     mark_specs(app, &mut rows, capable);
+    let blobs_ptr = blobs_id(&app.blobs);
     let mut answered = Vec::with_capacity(rows.len());
-    for row in rows {
-        answered.push(with_page(app, row, representation).await);
+    let mut missing: Vec<(usize, Page)> = Vec::new();
+    for mut row in rows {
+        let page = reports::named_page(&mut row);
+        let mut row = represented(row, representation);
+        match page {
+            Some(page) if representation == "summary-v1" => reports::without_page(&mut row, &page),
+            Some(page) => {
+                if let Some(content) = cached_page(blobs_ptr, &page) {
+                    reports::with_page(&mut row, &content);
+                } else {
+                    missing.push((answered.len(), page));
+                }
+            }
+            None => {}
+        }
+        answered.push(row);
+    }
+    if !missing.is_empty() {
+        let blobs = app.blobs.clone();
+        let to_read: Vec<Page> = missing.iter().map(|(_, page)| page.clone()).collect();
+        let mut fetched = tokio::task::spawn_blocking(move || {
+            to_read
+                .into_iter()
+                .map(|page| kept_page(blobs.as_ref(), &page))
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default()
+        .into_iter();
+        for (idx, page) in missing {
+            match fetched.next().flatten() {
+                Some(content) => {
+                    let shared = Arc::new(content);
+                    store_page(blobs_ptr, &page, Arc::clone(&shared));
+                    reports::with_page(&mut answered[idx], &shared);
+                }
+                None => {
+                    eprintln!("clarp-host: the page of a report is not where it is kept");
+                    reports::with_page(&mut answered[idx], "");
+                }
+            }
+        }
     }
     answered
 }
@@ -822,6 +1005,13 @@ fn represented(mut item: Value, representation: &str) -> Value {
     }
     // A plan's history is left out of a list: how much there is of it, when the last of it
     // was, and a digest by which an app knows the history it holds is this one.
+    let plan_meta = item.get("plan").and_then(|plan| {
+        Some((
+            plan.get("plan_id")?.as_str()?.to_owned(),
+            plan.get("revision")?.as_u64()?,
+            plan.get("updated_at")?.as_i64()?,
+        ))
+    });
     let goal = item
         .get_mut("plan")
         .and_then(|plan| plan.get_mut("goal"))
@@ -831,13 +1021,15 @@ fn represented(mut item: Value, representation: &str) -> Value {
     {
         let entries = history.as_array().map_or(&[][..], Vec::as_slice);
         let last_at = entries.last().and_then(|entry| entry.get("at")).cloned();
-        let digest = Sha256::digest(python::canonical(&history).as_bytes());
-        let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let meta_ref = plan_meta
+            .as_ref()
+            .map(|(id, rev, updated)| (id.as_str(), *rev, *updated));
+        let digest = history_digest_for(meta_ref, &history);
         let left_out = json!({
             "reason": "summary",
             "count": entries.len(),
             "last_at": last_at,
-            "digest": format!("h1:{digest}"),
+            "digest": digest,
         });
         goal.insert("history_omitted".to_string(), left_out);
     }
