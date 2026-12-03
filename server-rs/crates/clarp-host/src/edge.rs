@@ -46,7 +46,7 @@ use clarp_protocol::server_info::{
 use futures_util::StreamExt as _;
 use futures_util::future::Either;
 use futures_util::stream::{self, Stream};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -759,6 +759,8 @@ pub struct App {
     /// Pre-serialized `/agents/snapshot` cache for owner/device reads, keyed by fleet/view/config
     /// state so unchanged polls answer 304 or cached `Bytes` without re-serializing all rows.
     pub snapshot_cache: Arc<SnapshotCache>,
+    /// Pre-serialized `/artifacts` and `/attention/inbox` cache for owner/device reads.
+    pub library_cache: Arc<crate::library::LibraryCache>,
 }
 
 const SNAPSHOT_CACHE_MAX: usize = 8;
@@ -805,7 +807,7 @@ fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn hash_views(directory: &Directory) -> u64 {
+pub(crate) fn hash_views(directory: &Directory) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for member in directory.members.iter().chain(&directory.janitors) {
         let view_ptr = Arc::as_ptr(&member.agent.view()) as usize;
@@ -903,7 +905,18 @@ async fn snapshot_cache_key(
     })
 }
 
-fn held_if_none_match(headers: &HeaderMap) -> String {
+pub(crate) fn is_owner_reader(principal: &Principal, headers: &HeaderMap) -> bool {
+    matches!(
+        principal,
+        Principal::Administrator | Principal::Device { .. }
+    ) && headers
+        .get(crate::turn_identity::HEADER)
+        .and_then(|value| value.to_str().ok())
+        .is_none_or(|token| token.trim().is_empty())
+        && !crate::coordination::from_a_peer(headers)
+}
+
+pub(crate) fn held_if_none_match(headers: &HeaderMap) -> String {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -2246,19 +2259,48 @@ pub(crate) const PREVIEW_FIELDS: [&str; 10] = [
 ];
 
 /// A chat's preview: the [`PREVIEW_FIELDS`] of its agent's snapshot row, as that row has them
-/// now, made by the code that makes the row ([`own_line`], [`busy_with`]) from what the Host
-/// holds in memory. It reads no conversation and no other agent's row: only the agents this
-/// one made, as its maker's fields in an `agent-roster` event are counted.
+/// now, computed directly without constructing all ~60 fields of a full snapshot `Value` DOM.
 pub(crate) fn preview_fields(directory: &Directory, member: &Member) -> Value {
     let view = member.agent.view();
-    let (mut row, _) = own_line(directory, member, &view);
+    let (global, choice) =
+        crate::hidden_coordination::visibility(directory, &member.record.agent_id);
+    let visibility = choice.unwrap_or(global);
+    let hides =
+        view.can_leave_note && visibility == clarp_kernel::hidden_coordination::Visibility::Hide;
+    let newest = if hides {
+        view.visible_previews.0.as_ref()
+    } else {
+        view.newest.as_ref()
+    };
+    let (last_message, last_message_preview) = wire::preview_and_parts(newest);
+    let (mut latest_state, status_text) = wire::own_state(&view.status);
+    let mut status_text = status_text.cloned();
     let families = Families::of_parent(directory, &member.record.agent_id);
-    busy_with(&mut row, &families, member, &view);
-    let mut fields = serde_json::Map::with_capacity(PREVIEW_FIELDS.len());
-    for field in PREVIEW_FIELDS {
-        fields.insert(field.to_string(), row[field].take());
+    let (_, _, processes, working) = busy_counts(&families, member, &view);
+    if !processes.is_empty() || !working.is_empty() {
+        let at_work = ["thinking", "tool", "compacting", "background"];
+        if !at_work.contains(&latest_state.as_str()) {
+            latest_state = "background".to_owned();
+        }
+        if status_text.is_none() {
+            status_text = Some(helpers::work_summary(working, &processes));
+        }
     }
-    Value::Object(fields)
+    let last_activity = newest.map_or(member.record.created_at_ms, |row| {
+        row.ts_ms.max(member.record.created_at_ms)
+    });
+    json!({
+        "conversation_id": wire::conversation_id(&member.record, &view.status),
+        "head_revision": view.status.head_revision,
+        "last_message_id": newest.map(|row| row.entry.id()).unwrap_or_default(),
+        "last_message": last_message,
+        "last_message_preview": last_message_preview,
+        "busy": view.status.live.is_some(),
+        "latest_state": latest_state,
+        "latest_state_ts": wire::state_stamp(&member.record, &view.status),
+        "status_text": status_text,
+        "last_activity": last_activity,
+    })
 }
 
 /// The shared inputs used to build agent rows for one response.
@@ -2360,55 +2402,7 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     row["model_avatar_url"] = json!(match &own {
         Some(_) => String::new(),
         None => {
-            let agents_table = owners.get("agents").and_then(toml::Value::as_table);
-            let default = match view.backend {
-                "claude" => agents_table
-                    .and_then(|t| t.get("claude_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                "codex" => agents_table
-                    .and_then(|t| t.get("codex_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                "opencode" => agents_table
-                    .and_then(|t| t.get("opencode_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                "deepseek" => agents_table
-                    .and_then(|t| t.get("deepseek_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                "agy" => agents_table
-                    .and_then(|t| t.get("agy_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                "grok" => agents_table
-                    .and_then(|t| t.get("grok_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                "muse" => agents_table
-                    .and_then(|t| t.get("muse_model"))
-                    .and_then(toml::Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or_default()
-                    .to_string(),
-                other => {
-                    let field = format!("{other}_model");
-                    crate::owner::text_at(owners, &["agents", &field]).unwrap_or_default()
-                }
-            };
+            let default = default_model_for_backend(owners, view.backend);
             faces.on_model(&record.persona, view.backend, &record.model, &default)
         }
     });
@@ -2420,6 +2414,444 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     row["helper_state"] = json!(families.helper_state(member));
     busy_with(&mut row, families, member, &view);
     row
+}
+
+fn busy_counts<'a>(
+    families: &'a Families,
+    member: &Member,
+    view: &crate::agent::View,
+) -> (usize, usize, Vec<helpers::Process>, &'a [helpers::Working]) {
+    static EMPTY_WORKING: [helpers::Working; 0] = [];
+    let family = families.families.get(&member.record.agent_id);
+    let (children, helper_sessions, working) = match family {
+        Some(family) => (
+            family.children,
+            family.helper_sessions.as_slice(),
+            family.working.as_slice(),
+        ),
+        None => (0, &[][..], &EMPTY_WORKING[..]),
+    };
+    let helper_sessions: Vec<&str> = helper_sessions.iter().map(String::as_str).collect();
+    let processes: Vec<helpers::Process> = view
+        .jobs
+        .iter()
+        .filter(|job| job.status.is_active())
+        .filter(|job| {
+            !view.mirrored_provider(&job.id)
+                && wire::mirrored_helper(job, &helper_sessions).is_none()
+        })
+        .map(|job| helpers::Process {
+            title: job.title.clone(),
+            progress: job.progress_text.clone(),
+            active_at_ms: job.progress_at_ms.unwrap_or(job.started_at_ms),
+        })
+        .collect();
+    (children, working.len(), processes, working)
+}
+
+fn default_model_for_backend(owners: &toml::Table, backend: &str) -> String {
+    let agents_table = owners.get("agents").and_then(toml::Value::as_table);
+    match backend {
+        "claude" => agents_table
+            .and_then(|t| t.get("claude_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        "codex" => agents_table
+            .and_then(|t| t.get("codex_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        "opencode" => agents_table
+            .and_then(|t| t.get("opencode_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        "deepseek" => agents_table
+            .and_then(|t| t.get("deepseek_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        "agy" => agents_table
+            .and_then(|t| t.get("agy_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        "grok" => agents_table
+            .and_then(|t| t.get("grok_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        "muse" => agents_table
+            .and_then(|t| t.get("muse_model"))
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string(),
+        other => {
+            let field = format!("{other}_model");
+            crate::owner::text_at(owners, &["agents", &field]).unwrap_or_default()
+        }
+    }
+}
+
+/// Typed agent snapshot row built directly without allocating intermediate `serde_json::Value`
+/// `IndexMap` DOM trees for every agent on cold `/agents/snapshot` builds.
+fn agent_row_typed(
+    member: &Member,
+    context: &AgentRowContext<'_>,
+    team_ids: Vec<String>,
+    live_call_available: bool,
+    call_mode: &'static str,
+) -> wire::WireAgentRow {
+    let AgentRowContext {
+        directory,
+        families,
+        faces,
+        owners,
+        quota,
+        forks,
+        at,
+    } = *context;
+    let record = &member.record;
+    let view = member.agent.view();
+    let status = &view.status;
+    let focused = directory.focus.as_deref() == Some(record.agent_id.as_str());
+    let (global, choice) = crate::hidden_coordination::visibility(directory, &record.agent_id);
+    let visibility = choice.unwrap_or(global);
+    let hides =
+        view.can_leave_note && visibility == clarp_kernel::hidden_coordination::Visibility::Hide;
+    let newest = if hides {
+        view.visible_previews.0.as_ref()
+    } else {
+        view.newest.as_ref()
+    };
+    let (last_message, last_message_preview) = wire::preview_and_parts(newest);
+    let last_completed_message = if hides {
+        view.visible_previews
+            .1
+            .as_ref()
+            .map(wire::preview)
+            .unwrap_or_default()
+    } else {
+        last_message.clone()
+    };
+    let last_activity = newest.map_or(record.created_at_ms, |row| {
+        row.ts_ms.max(record.created_at_ms)
+    });
+    let live = status.live.as_ref();
+    let kind = wire::state_kind(status);
+    let (mut latest_state, status_text_ref) = wire::own_state(status);
+    let mut status_text = status_text_ref.cloned();
+    let (child_count, running_children, processes, working_family) =
+        busy_counts(families, member, &view);
+    if !processes.is_empty() || !working_family.is_empty() {
+        let at_work = ["thinking", "tool", "compacting", "background"];
+        if !at_work.contains(&latest_state.as_str()) {
+            latest_state = "background".to_owned();
+        }
+        if status_text.is_none() {
+            status_text = Some(helpers::work_summary(working_family, &processes));
+        }
+    }
+    let mut activity = wire::activity_typed(record, status, view.stalled_since);
+    let mut live_activity = wire::live_activity_typed(
+        record,
+        status,
+        view.backend,
+        view.ended.as_ref(),
+        view.stalled_since,
+    );
+    let working = view.working.as_ref();
+    let sender = working
+        .and_then(wire::WorkingWith::sender)
+        .and_then(|(id, _)| {
+            directory
+                .named(id)
+                .map(|known| (id, known.record.persona.as_str()))
+        });
+    if hides && working.is_some_and(|with| with.audience() == clarp_kernel::coordination::AGENTS) {
+        let headline =
+            clarp_kernel::hidden_coordination::working_headline(sender.map(|(_, name)| name));
+        wire::veil_activity_typed(&mut activity, &headline);
+        wire::veil_live_typed(&mut live_activity, &headline);
+    }
+    let own = record.avatar.as_deref().map(|digest| {
+        let version = clarp_kernel::personas::version(digest);
+        clarp_kernel::portraits::address(crate::personas::OF_AGENTS, &record.agent_id, version)
+    });
+    let model_avatar_url = match &own {
+        Some(_) => String::new(),
+        None => {
+            let default = default_model_for_backend(owners, view.backend);
+            faces.on_model(&record.persona, view.backend, &record.model, &default)
+        }
+    };
+    let avatar_url = match own {
+        Some(own) => own,
+        None if record.avatar_symbol.is_empty() => faces.of(&record.persona, view.backend),
+        None => String::new(),
+    };
+    let bound = record.bound();
+    let (codex_home, codex_provider) = if record.codex_bound() {
+        (
+            Some(record.codex_home.clone()),
+            Some(record.codex_provider.clone()),
+        )
+    } else {
+        (None, None)
+    };
+    let (agy_home, agy_provider) = if record.agy_bound() {
+        (
+            Some(record.agy_home.clone()),
+            Some(record.agy_provider.clone()),
+        )
+    } else {
+        (None, None)
+    };
+    let cloud_speech = (bound || record.cloud_speech.is_some()).then(|| record.speaks_to_cloud());
+    let readers = (bound || !record.readers.is_empty()).then(|| record.readers.clone());
+    let helper_chat = record.is_helper_chat().then_some(true);
+    let model = if record.model.is_empty() {
+        status.answered_by.clone().unwrap_or_default()
+    } else {
+        record.model.clone()
+    };
+    wire::WireAgentRow {
+        agent_id: record.agent_id.clone(),
+        session: record.session.clone(),
+        persona: record.persona.clone(),
+        backend: view.backend,
+        cwd: record.cwd.clone(),
+        model,
+        effort: record.effort.clone(),
+        voice_id: record.voice_id.clone(),
+        avatar_symbol: record.avatar_symbol.clone(),
+        avatar_url,
+        avatar_generation_status: None,
+        model_avatar_url,
+        mcp_servers: record.mcp_servers.clone().unwrap_or_default(),
+        heartbeat_enabled: record.heartbeat_enabled,
+        muted: record.muted,
+        quiet: record.is_quiet(),
+        archived_at: record.archived_at_ms,
+        archived_by: record.archived_by.clone(),
+        created_at: record.created_at_ms,
+        role: record.role().to_owned(),
+        is_janitor: record.is_janitor,
+        parent_agent_id: record.parent_agent_id.clone(),
+        helper_state: families.helper_state(member).map(str::to_owned),
+        child_count,
+        running_children,
+        team_ids,
+        schedules: &[],
+        goal: view
+            .native_goal
+            .as_ref()
+            .map(clarp_kernel::agent_goal::Goal::public),
+        call_mode,
+        interaction_capabilities: wire::WireInteractionCapabilities {
+            can_chat: !record.is_janitor,
+            can_inspect: true,
+            can_restart: !record.is_janitor,
+            can_voice_target: !record.is_janitor,
+        },
+        backend_session_id: wire::session_name(record, status),
+        conversation_id: wire::conversation_id(record, status),
+        head_revision: status.head_revision,
+        last_message_id: newest
+            .map(|row| row.entry.id())
+            .unwrap_or_default()
+            .to_owned(),
+        last_message,
+        last_message_preview,
+        last_completed_message,
+        alive: true,
+        busy: live.is_some(),
+        focused,
+        latest_state,
+        latest_state_ts: wire::state_stamp(record, status),
+        turn_started_at: live.map_or(0, |live| live.started_at_ms),
+        last_activity,
+        last_turn_end: status.completed_at_ms.unwrap_or(0),
+        status_text,
+        activity,
+        live_activity,
+        compacting: kind == clarp_protocol::events::AgentStateKind::Compacting,
+        context_tokens: status.context_tokens,
+        context_window: clarp_backend::context_window(&record.backend),
+        last_compaction: status.last_compaction.clone(),
+        queued_turn_count: status.queue_depth,
+        queued_turn_revision: status.queue_revision,
+        queue_paused: status.paused,
+        backend_quota: quota.of(view.backend, &record.model),
+        background_jobs: wire::WireBackgroundJobs {
+            count: processes.len(),
+            sub_agents: running_children,
+        },
+        codex_home,
+        codex_provider,
+        agy_home,
+        agy_provider,
+        cloud_speech,
+        readers,
+        helper_chat,
+        stalled_since: view.stalled_since,
+        stalled_action: view.stalled_since.map(|_| "stop"),
+        moved: status.moved.clone(),
+        coordination_visibility: visibility,
+        coordination_override: choice,
+        conversation_fork: forks.allows(&record.backend, &record.agent_id, &record.session),
+        chat_view: crate::chat_view::preference(directory, &record.agent_id),
+        working_audience: working.map(wire::WorkingWith::audience),
+        working_with: sender.map(|(id, name)| wire::WireWorkingWith {
+            agent_id: id.to_owned(),
+            name: name.to_owned(),
+        }),
+        availability: crate::availability::of_member_typed(member, &view, at),
+        transit: crate::agent_transit::running_of(&record.agent_id),
+        live_call_available,
+        voice_profile: None,
+    }
+}
+
+struct TypedAgentRows {
+    agents: Vec<wire::WireAgentRow>,
+    personas: Vec<Value>,
+    voices: clarp_kernel::voice_profile::HostView,
+}
+
+async fn agent_rows_typed(
+    app: &App,
+    directory: &Directory,
+    limited: bool,
+    families: &Families,
+    without_archived: bool,
+) -> TypedAgentRows {
+    let quota = crate::quota::rows(app).await;
+    let at = crate::availability::At::of(app);
+    let (live_defaults, live_available) = app.calls.taking(app).await;
+    let owners = app.mouth.owners_from(directory);
+    let forks = crate::conversation_forks::Named::read();
+    let teams = app
+        .teams
+        .read(|teams, _| clarp_kernel::teams::memberships(teams));
+    let team_ids = |member: &Member| {
+        teams
+            .get(&member.record.agent_id)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let context = AgentRowContext {
+        directory,
+        families,
+        faces: &app.faces,
+        owners: &owners,
+        quota: &quota,
+        forks: &forks,
+        at: &at,
+    };
+    let wanted = |member: &Member| !(without_archived && member.record.archived_at_ms.is_some());
+    let mut agents: Vec<wire::WireAgentRow> = directory
+        .members
+        .iter()
+        .filter(|member| wanted(member))
+        .map(|member| {
+            let live_call_available = live_available.contains(&member.record.session);
+            let call_mode = if live_defaults.contains(&member.record.session) {
+                clarp_kernel::live_call::LIVE
+            } else {
+                "classic"
+            };
+            agent_row_typed(
+                member,
+                &context,
+                team_ids(member),
+                live_call_available,
+                call_mode,
+            )
+        })
+        .collect();
+    if directory.janitors.iter().any(|member| wanted(member)) {
+        let jobs = crate::janitors::jobs(app).await;
+        for member in directory.janitors.iter().filter(|member| wanted(member)) {
+            let mut row = agent_row_typed(member, &context, team_ids(member), false, "classic");
+            let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
+            row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
+            row.model_avatar_url.clear();
+            agents.push(row);
+        }
+    }
+    let under_way = crate::pictures::under_way(app).await;
+    let [named, cartesia, gemini] = crate::owner::personas(&owners);
+    let mut personas = directory.personas.listed(&clarp_kernel::personas::Owner {
+        roster: &named,
+        cartesia: &cartesia,
+        gemini: &gemini,
+    });
+    if !under_way.is_empty() {
+        let mut by_name = HashMap::new();
+        for persona in &mut personas {
+            let id = persona["id"].as_str().unwrap_or("").to_string();
+            if let Some(status) = under_way.get(&id) {
+                persona["avatar_generation_status"] = json!(status);
+                let name = persona["name"].as_str().unwrap_or("").to_lowercase();
+                by_name.insert(name, status.clone());
+            }
+        }
+        for row in &mut agents {
+            let bare = row.avatar_symbol.is_empty()
+                && !row.is_janitor
+                && directory.by_session(&row.session).is_some_and(|member| {
+                    member.record.avatar.is_none() && member.record.avatar_symbol.is_empty()
+                });
+            if bare && let Some(status) = by_name.get(&row.persona.to_lowercase()) {
+                row.avatar_generation_status = Some(status.clone());
+            }
+        }
+    }
+    let voices = crate::profile::view(&app.mouth, &app.ears, directory, &owners);
+    let mut profiles: HashMap<String, Value> = crate::profile::all_active(&voices, directory)
+        .into_iter()
+        .collect();
+    for row in &mut agents {
+        if let Some(profile) = profiles.remove(row.session.as_str()) {
+            row.voice_profile = Some(profile);
+        }
+    }
+    if limited {
+        for row in &mut agents {
+            row.cwd.clear();
+        }
+    }
+    TypedAgentRows {
+        agents,
+        personas,
+        voices,
+    }
+}
+
+#[derive(Serialize)]
+struct WireSnapshot<'a> {
+    agents: &'a [wire::WireAgentRow],
+    focus: &'a Option<String>,
+    roster: &'a [&'a str],
+    voice_defaults: &'a Value,
+    voice_profile_version: &'a str,
+    personas: &'a [Value],
+    available_mcp_servers: &'a [String],
+    model_avatars: bool,
+    tool_explanations: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archived_count: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archived_parents: Option<Vec<String>>,
 }
 
 /// The fields of an agent's row that the agents it made and the processes it left running
@@ -2714,16 +3146,9 @@ async fn snapshot(
             ..
         }
     );
-    let is_owner_reader = matches!(
-        principal,
-        Principal::Administrator | Principal::Device { .. }
-    ) && headers
-        .get(crate::turn_identity::HEADER)
-        .and_then(|value| value.to_str().ok())
-        .is_none_or(|token| token.trim().is_empty())
-        && !crate::coordination::from_a_peer(&headers);
+    let owner_reader = is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_key = if is_owner_reader {
+    let cache_key = if owner_reader {
         snapshot_cache_key(&app, &directory, without_archived, limited).await
     } else {
         None
@@ -2754,18 +3179,117 @@ async fn snapshot(
     }
     let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
     let families = Families::of(&directory);
+    if owner_reader {
+        let TypedAgentRows {
+            agents,
+            personas,
+            voices,
+        } = agent_rows_typed(&app, &directory, limited, &families, without_archived).await;
+        let has_time_sensitive = agents
+            .iter()
+            .any(|row| !row.backend_quota.is_null() || row.availability.state != "ready");
+        let mut roster: Vec<&str> = Vec::new();
+        let mut offered: HashSet<String> = HashSet::new();
+        let of_personas = personas
+            .iter()
+            .filter_map(|persona| persona["name"].as_str());
+        let of_agents = directory
+            .members
+            .iter()
+            .map(|member| member.record.persona.as_str());
+        for name in of_personas.chain(of_agents) {
+            let name = name.trim();
+            if !name.is_empty() && offered.insert(name.to_lowercase()) {
+                roster.push(name);
+            }
+        }
+        let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
+        let available_mcp_servers = tokio::task::spawn_blocking(crate::mcp::available)
+            .await
+            .unwrap_or_default();
+        let (archived_count, archived_parents) = if without_archived {
+            let all = directory.members.iter().chain(&directory.janitors);
+            let count = all.filter(|member| put_away(member)).count();
+            (Some(count), Some(Families::archived_parents(&directory)))
+        } else {
+            (None, None)
+        };
+        let wire_snapshot = WireSnapshot {
+            agents: &agents,
+            focus: &directory.focus,
+            roster: &roster,
+            voice_defaults: &voice_defaults,
+            voice_profile_version: &voice_profile_version,
+            personas: &personas,
+            available_mcp_servers: &available_mcp_servers,
+            model_avatars: clarp_kernel::portraits::model_avatars(
+                directory.setting(clarp_kernel::portraits::MODEL_SETTING),
+            ),
+            tool_explanations: apps::explanations_told(&app),
+            archived_count,
+            archived_parents,
+        };
+        if let Ok(serialized) = serde_json::to_vec(&wire_snapshot) {
+            let bytes = axum::body::Bytes::from(serialized);
+            if let Some(key) = cache_key {
+                let caller = crate::tagged::Caller {
+                    reader: crate::bound_privacy::Reader::Owner,
+                    limited,
+                };
+                let hashed = bytes.clone();
+                if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
+                    let raw = crate::tagged::tag_raw(&caller, &hashed);
+                    (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+                })
+                .await
+                {
+                    let ttl_ms = if has_time_sensitive {
+                        SNAPSHOT_TTL_ACTIVE_MS
+                    } else {
+                        SNAPSHOT_TTL_QUIET_MS
+                    };
+                    {
+                        let mut entries = app
+                            .snapshot_cache
+                            .0
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        entries.retain(|entry| {
+                            !(entry.key.without_archived == key.without_archived
+                                && entry.key.limited == key.limited)
+                        });
+                        if entries.len() >= SNAPSHOT_CACHE_MAX {
+                            entries.remove(0);
+                        }
+                        entries.push(CachedSnapshot {
+                            key,
+                            etag: etag.clone(),
+                            exact_digest,
+                            body: bytes.clone(),
+                            cached_at_ms: now_ms,
+                            ttl_ms,
+                        });
+                    }
+                    let held = held_if_none_match(&headers);
+                    if crate::tagged::matches(&held, &etag) {
+                        return crate::tagged::not_modified(&etag);
+                    }
+                    return cached_snapshot_response(&etag, exact_digest, bytes);
+                }
+            }
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(bytes))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+    }
     let wanted = |member: &Member| !(without_archived && member.record.archived_at_ms.is_some());
     let AgentRows {
         agents,
         personas,
         voices,
     } = agent_rows(&app, &directory, &principal, &families, &wanted, None).await;
-    let has_time_sensitive = agents.iter().any(|row| {
-        !row["backend_quota"].is_null()
-            || row["availability"]["state"]
-                .as_str()
-                .is_some_and(|state| state != "ready")
-    });
     // The names an app offers: every persona's, then every agent's that is none of them,
     // whichever agents were asked for. A name is one name whatever the case of its letters.
     let mut roster: Vec<&str> = Vec::new();
@@ -2805,55 +3329,6 @@ async fn snapshot(
         let archived = all.filter(|member| put_away(member));
         body["archived_count"] = json!(archived.count());
         body["archived_parents"] = json!(Families::archived_parents(&directory));
-    }
-    if let Some(key) = cache_key
-        && let Ok(serialized) = serde_json::to_vec(&body)
-    {
-        let bytes = axum::body::Bytes::from(serialized);
-        let caller = crate::tagged::Caller {
-            reader: crate::bound_privacy::Reader::Owner,
-            limited,
-        };
-        let hashed = bytes.clone();
-        if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
-            let raw = crate::tagged::tag_raw(&caller, &hashed);
-            (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
-        })
-        .await
-        {
-            let ttl_ms = if has_time_sensitive {
-                SNAPSHOT_TTL_ACTIVE_MS
-            } else {
-                SNAPSHOT_TTL_QUIET_MS
-            };
-            {
-                let mut entries = app
-                    .snapshot_cache
-                    .0
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                entries.retain(|entry| {
-                    !(entry.key.without_archived == key.without_archived
-                        && entry.key.limited == key.limited)
-                });
-                if entries.len() >= SNAPSHOT_CACHE_MAX {
-                    entries.remove(0);
-                }
-                entries.push(CachedSnapshot {
-                    key,
-                    etag: etag.clone(),
-                    exact_digest,
-                    body: bytes.clone(),
-                    cached_at_ms: now_ms,
-                    ttl_ms,
-                });
-            }
-            let held = held_if_none_match(&headers);
-            if crate::tagged::matches(&held, &etag) {
-                return crate::tagged::not_modified(&etag);
-            }
-            return cached_snapshot_response(&etag, exact_digest, bytes);
-        }
     }
     Json(body).into_response()
 }
@@ -6010,7 +6485,7 @@ async fn with_rows(
     if !published.has_rows_from {
         return None;
     }
-    let read = || rows_of(app.clone(), published.json.clone(), options);
+    let read = || rows_of(app.clone(), Arc::clone(&published.json), options);
     app.hub
         .carried
         .get(published.id, options, crate::carried::WITHIN, read)
@@ -6019,7 +6494,7 @@ async fn with_rows(
 
 async fn rows_of(
     app: App,
-    json: String,
+    json: Arc<str>,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
     let mut event: Value = serde_json::from_str(&json).ok()?;
@@ -6056,7 +6531,7 @@ fn shown_event(json: &str) -> SseEvent {
 }
 
 fn numbered(published: &Published) -> SseEvent {
-    let event = SseEvent::default().data(&published.json);
+    let event = SseEvent::default().data(&*published.json);
     if published.id == 0 {
         event
     } else {

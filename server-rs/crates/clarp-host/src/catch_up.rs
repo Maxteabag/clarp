@@ -13,59 +13,57 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::hub::Published;
+use crate::hub::{PreviewKind, Published};
 
 /// What names the events of which only the newest is given: a chat's `transcript-updated`, an
-/// agent's `agent-activity`. `None` for every other event.
-fn superseded_by(published: &Published) -> Option<(bool, String)> {
-    let json = &published.json;
-    if !json.contains("\"transcript-updated\"") && !json.contains("\"agent-activity\"") {
-        return None;
-    }
-    let event: Value = serde_json::from_str(json).ok()?;
-    let text = |field: &str| event[field].as_str().unwrap_or("").to_string();
-    match event["type"].as_str()? {
-        "transcript-updated" => {
+/// agent's `agent-activity`. `None` for every other event. Uses pre-extracted metadata on
+/// [`Published`] so catch-up replay does zero JSON parsing and zero string allocations.
+fn superseded_by(published: &Published) -> Option<(bool, &str)> {
+    let meta = published.preview.as_ref()?;
+    match meta.kind {
+        PreviewKind::TranscriptUpdated => {
             // Of each chat: a newer conversation of it says all a client needs, and an event
             // from before its conversation had a name says nothing more.
-            let chat = text("session");
-            let chat = if chat.is_empty() {
-                text("agent_id")
+            let chat = if meta.session.is_empty() {
+                meta.agent_id.as_str()
             } else {
-                chat
+                meta.session.as_str()
             };
             Some((true, chat))
         }
-        "agent-activity" => {
-            let agent = text("agent_id");
-            let agent = if agent.is_empty() {
-                text("session")
+        PreviewKind::AgentActivity => {
+            let agent = if meta.agent_id.is_empty() {
+                meta.session.as_str()
             } else {
-                agent
+                meta.agent_id.as_str()
             };
             Some((false, agent))
         }
-        _ => None,
+        PreviewKind::AgentState => None,
     }
 }
 
 /// The events of `missed` a connection is given, in the order they were given out, and how
 /// many were left out because a newer one says the same.
 pub fn compacted(missed: Vec<Arc<Published>>) -> (Vec<Arc<Published>>, usize) {
-    let keys: Vec<Option<(bool, String)>> = missed.iter().map(|p| superseded_by(p)).collect();
-    let mut newest: HashMap<&(bool, String), usize> = HashMap::new();
-    for (at, key) in keys.iter().enumerate() {
-        if let Some(key) = key {
+    let total = missed.len();
+    let mut newest: HashMap<(bool, &str), usize> = HashMap::new();
+    for (at, published) in missed.iter().enumerate() {
+        if let Some(key) = superseded_by(published) {
             newest.insert(key, at);
         }
     }
-    let total = missed.len();
+    let keep: Vec<bool> = missed
+        .iter()
+        .enumerate()
+        .map(|(at, published)| {
+            superseded_by(published).is_none_or(|key| newest.get(&key) == Some(&at))
+        })
+        .collect();
     let given: Vec<Arc<Published>> = missed
         .into_iter()
-        .zip(&keys)
-        .enumerate()
-        .filter(|(at, (_, key))| key.as_ref().is_none_or(|key| newest.get(key) == Some(at)))
-        .map(|(_, (published, _))| published)
+        .zip(keep)
+        .filter_map(|(published, kept)| kept.then_some(published))
         .collect();
     let left_out = total - given.len();
     (given, left_out)
