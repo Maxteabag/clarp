@@ -2685,8 +2685,10 @@ impl Fleet {
     fn run(mut self, rx: &mpsc::Receiver<Ask>) {
         /// How the journal names this thread when one request holds it long.
         const THREAD: &str = "the fleet's thread";
+        const MAINTENANCE_EVERY: Duration = Duration::from_secs(600);
         let every = Duration::from_millis(self.works.config.helpers_checked_every_ms.max(1));
         let mut looked = Instant::now();
+        let mut maintained = Instant::now();
         loop {
             // Now and then the fleet looks after the helpers nobody speaks of any more.
             let ask = match rx.recv_timeout(every.saturating_sub(looked.elapsed())) {
@@ -2703,6 +2705,10 @@ impl Fleet {
                         why.0
                     );
                 }
+            }
+            if ask.is_none() && maintained.elapsed() >= MAINTENANCE_EVERY {
+                maintained = Instant::now();
+                let _ = self.store.maintain();
             }
             let Some(ask) = ask else { continue };
             let _held = crate::held::Held::new(THREAD, ask.kind());
