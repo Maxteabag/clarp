@@ -647,15 +647,31 @@ async fn serve(config: Config) -> Result<(), String> {
         // before's skills, which install-host keeps until the links have moved.
         clarp_host::managed_skills::at_start(&app).await;
         steps.mark("skills");
-        // What follows needs the agents opened: it waits for them, twenty seconds at most.
-        let opened_by = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
-        while tokio::time::Instant::now() < opened_by
-            && app.fleet.directory().members.iter().any(|member| {
-                member.agent.view().broken.as_deref() == Some(clarp_host::agent::OPENING)
-            })
-        {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
+        // What follows needs the agents opened: it waits for them, twenty seconds at most,
+        // waking on their watch channels rather than polling.
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let pending: Vec<_> = {
+                    let directory = app.fleet.directory();
+                    directory
+                        .members
+                        .iter()
+                        .filter(|member| {
+                            member.agent.view().broken.as_deref()
+                                == Some(clarp_host::agent::OPENING)
+                        })
+                        .map(|member| member.agent.clone())
+                        .collect()
+                };
+                if pending.is_empty() {
+                    break;
+                }
+                for agent in pending {
+                    agent.opened().await;
+                }
+            }
+        })
+        .await;
         steps.mark("door");
         // How many agents were still being opened when the start's wait for them ended, and when
         // the last of them was (issue 935): one line, from beside the start, which goes on.
@@ -664,8 +680,26 @@ async fn serve(config: Config) -> Result<(), String> {
             let began = steps.began;
             tokio::spawn(async move {
                 let at_door = still_opening(&app);
-                while still_opening(&app) > 0 {
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                loop {
+                    let pending: Vec<_> = {
+                        let directory = app.fleet.directory();
+                        directory
+                            .members
+                            .iter()
+                            .chain(directory.janitors.iter())
+                            .filter(|member| {
+                                member.agent.view().broken.as_deref()
+                                    == Some(clarp_host::agent::OPENING)
+                            })
+                            .map(|member| member.agent.clone())
+                            .collect()
+                    };
+                    if pending.is_empty() {
+                        break;
+                    }
+                    for agent in pending {
+                        agent.opened().await;
+                    }
                 }
                 eprintln!(
                     "clarp-host: {at_door} agents were still being opened after the start's wait; the last was \

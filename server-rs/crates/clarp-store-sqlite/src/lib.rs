@@ -314,6 +314,9 @@ fn as_position(seq: Seq) -> i64 {
 
 impl AgentLog for SqliteLog {
     fn append(&mut self, items: &[NewItem]) -> Result<Seq, LogError> {
+        if items.is_empty() {
+            return self.last_seq();
+        }
         let began = Instant::now();
         let cached = self.cached_last_seq;
         let codecs = &self.codecs;
@@ -714,6 +717,9 @@ impl KeyValue for SqliteTables {
     }
 
     fn put_together(&mut self, writes: &[Write]) -> Result<(), StoreError> {
+        if writes.is_empty() {
+            return Ok(());
+        }
         let tx = self.conn.transaction().map_err(failed)?;
         apply_writes(&tx, writes)?;
         tx.commit().map_err(failed)
