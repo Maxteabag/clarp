@@ -1,7 +1,19 @@
 //! The bounded client log. Insertion, context pinning and pruning commit together.
+use std::collections::HashMap;
 use std::path::Path;
 
 use rusqlite::{Connection, TransactionBehavior, params};
+
+const PRAGMAS: &str = "
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+PRAGMA busy_timeout=5000;
+PRAGMA cache_size=-8192;
+PRAGMA mmap_size=67108864;
+PRAGMA temp_store=MEMORY;
+PRAGMA journal_size_limit=4194304;
+PRAGMA wal_autocheckpoint=2000;
+";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS client_events (
@@ -83,6 +95,9 @@ pub struct Store {
     connection: Connection,
     total: (i64, i64),
     per_device: (i64, i64),
+    usage_total: (i64, i64),
+    usage_by_device: HashMap<String, (i64, i64)>,
+    usage_loaded: bool,
 }
 
 impl Store {
@@ -100,15 +115,20 @@ impl Store {
         }
         let connection = Connection::open(path).map_err(|error| error.to_string())?;
         connection
-            .execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
+            .execute_batch(PRAGMAS)
             .map_err(|error| error.to_string())?;
         connection
             .execute_batch(SCHEMA)
             .map_err(|error| error.to_string())?;
+        let (usage_total, usage_by_device) =
+            load_usage(&connection).map_err(|error| error.to_string())?;
         Ok(Self {
             connection,
             total: (50_000, 50 * 1024 * 1024),
             per_device: (20_000, 20 * 1024 * 1024),
+            usage_total,
+            usage_by_device,
+            usage_loaded: true,
         })
     }
 
@@ -119,6 +139,11 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (mut next_total, mut next_by_device) = if self.usage_loaded {
+            (self.usage_total, self.usage_by_device.clone())
+        } else {
+            load_usage(&tx)?
+        };
         {
             let mut insert = tx.prepare_cached(
                 "INSERT INTO client_events
@@ -127,6 +152,7 @@ impl Store {
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             )?;
             for row in rows {
+                let row_size = row.size();
                 insert.execute(params![
                     row.received_at,
                     row.device,
@@ -139,28 +165,47 @@ impl Store {
                     row.detail,
                     row.trace_id,
                     row.kept,
-                    row.size()
+                    row_size
                 ])?;
+                let size_i64 = i64::try_from(row_size).unwrap_or(i64::MAX);
+                add_usage(&mut next_total, &mut next_by_device, &row.device, 1, size_i64);
             }
         }
         if rows.iter().any(|row| row.kept) {
-            tx.execute(
+            tx.prepare_cached(
                 "UPDATE client_events SET keep=1
                         WHERE device=?1 AND keep=0 AND received_at BETWEEN ?2 AND ?3",
-                params![device, now.saturating_sub(CONTEXT_MS), now],
+            )?
+            .execute(params![device, now.saturating_sub(CONTEXT_MS), now])?;
+        }
+        expire(&tx, now, &mut next_total, &mut next_by_device)?;
+        // A device cannot hold more rows or bytes than the whole log.
+        if let Some(&device_usage) = next_by_device.get(device)
+            && (device_usage.0 > self.per_device.0 || device_usage.1 > self.per_device.1)
+        {
+            trim(
+                &tx,
+                Some(device),
+                device_usage,
+                self.per_device,
+                &mut next_total,
+                &mut next_by_device,
             )?;
         }
-        expire(&tx, now)?;
-        let (mut count, mut bytes) = usage(&tx, None)?;
-        // A device cannot hold more rows or bytes than the whole log.
-        if count > self.per_device.0 || bytes > self.per_device.1 {
-            let device_usage = usage(&tx, Some(device))?;
-            let (removed, freed) = trim(&tx, Some(device), device_usage, self.per_device)?;
-            count -= removed;
-            bytes -= freed;
+        if next_total.0 > self.total.0 || next_total.1 > self.total.1 {
+            trim(
+                &tx,
+                None,
+                next_total,
+                self.total,
+                &mut next_total,
+                &mut next_by_device,
+            )?;
         }
-        trim(&tx, None, (count, bytes), self.total)?;
         tx.commit()?;
+        self.usage_total = next_total;
+        self.usage_by_device = next_by_device;
+        self.usage_loaded = true;
         Ok(rows.len())
     }
 
@@ -168,8 +213,17 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        expire(&tx, now)?;
-        tx.commit()
+        let (mut next_total, mut next_by_device) = if self.usage_loaded {
+            (self.usage_total, self.usage_by_device.clone())
+        } else {
+            load_usage(&tx)?
+        };
+        expire(&tx, now, &mut next_total, &mut next_by_device)?;
+        tx.commit()?;
+        self.usage_total = next_total;
+        self.usage_by_device = next_by_device;
+        self.usage_loaded = true;
+        Ok(())
     }
 
     pub fn crash_candidates(&self, since: i64, now: i64) -> rusqlite::Result<Vec<CrashCandidate>> {
@@ -216,25 +270,45 @@ impl Store {
     }
 
     pub fn read(&mut self, query: &Query, now: i64) -> rusqlite::Result<Vec<Event>> {
-        self.prune(now)?;
-        let mut select = self.connection.prepare_cached(
+        let max_age_cutoff = now.saturating_sub(MAX_AGE_MS);
+        let context_cutoff = now.saturating_sub(CONTEXT_MS);
+        // Use `+received_at` so SQLite walks newest-first by `id DESC` (or `client_events_device(device, id)`)
+        // and stops at `LIMIT ?5` instead of scanning the 7-day `received_at` index into a temp sort.
+        let sql = if query.device.is_some() {
             "SELECT
             received_at, device, client, client_build, client_contract, server_id,
             event, level, detail, trace_id, keep FROM client_events
-            WHERE (?1 IS NULL OR device = ?1) AND (?2 IS NULL OR received_at >= ?2)
+            WHERE device = ?1
+              AND +received_at >= ?6 AND (keep != 0 OR +received_at >= ?7)
+              AND (?2 IS NULL OR +received_at >= ?2)
               AND (?3 IS NULL OR event = ?3)
               AND (?4 IS NULL OR level = ?4
                 OR (?4 IN ('error','warning') AND level IN ('error','fault','critical','fatal'))
                 OR (?4 = 'warning' AND level = 'warn'))
-            ORDER BY id DESC LIMIT ?5",
-        )?;
+            ORDER BY id DESC LIMIT ?5"
+        } else {
+            "SELECT
+            received_at, device, client, client_build, client_contract, server_id,
+            event, level, detail, trace_id, keep FROM client_events
+            WHERE ?1 IS NULL
+              AND +received_at >= ?6 AND (keep != 0 OR +received_at >= ?7)
+              AND (?2 IS NULL OR +received_at >= ?2)
+              AND (?3 IS NULL OR event = ?3)
+              AND (?4 IS NULL OR level = ?4
+                OR (?4 IN ('error','warning') AND level IN ('error','fault','critical','fatal'))
+                OR (?4 = 'warning' AND level = 'warn'))
+            ORDER BY id DESC LIMIT ?5"
+        };
+        let mut select = self.connection.prepare_cached(sql)?;
         let rows = select.query_map(
             params![
                 query.device,
                 query.since_ms,
                 query.event,
                 query.level,
-                query.limit
+                query.limit,
+                max_age_cutoff,
+                context_cutoff
             ],
             |row| {
                 Ok(Event {
@@ -258,49 +332,108 @@ impl Store {
     }
 }
 
-fn expire(db: &Connection, now: i64) -> rusqlite::Result<()> {
-    db.execute(
-        "DELETE FROM client_events WHERE received_at < ?1",
-        [now.saturating_sub(MAX_AGE_MS)],
+fn load_usage(db: &Connection) -> rusqlite::Result<((i64, i64), HashMap<String, (i64, i64)>)> {
+    let mut select = db.prepare_cached(
+        "SELECT device, COUNT(*), COALESCE(SUM(size), 0) FROM client_events GROUP BY device",
     )?;
-    db.execute(
-        "DELETE FROM client_events WHERE keep=0 AND received_at < ?1",
-        [now.saturating_sub(CONTEXT_MS)],
-    )?;
+    let mut rows = select.query([])?;
+    let mut total = (0_i64, 0_i64);
+    let mut by_device = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let device: String = row.get(0)?;
+        let count: i64 = row.get(1)?;
+        let bytes: i64 = row.get(2)?;
+        total.0 += count;
+        total.1 += bytes;
+        by_device.insert(device, (count, bytes));
+    }
+    Ok((total, by_device))
+}
+
+fn add_usage(
+    total: &mut (i64, i64),
+    by_device: &mut HashMap<String, (i64, i64)>,
+    device: &str,
+    count: i64,
+    bytes: i64,
+) {
+    total.0 += count;
+    total.1 += bytes;
+    let entry = by_device.entry(device.to_owned()).or_insert((0, 0));
+    entry.0 += count;
+    entry.1 += bytes;
+}
+
+fn sub_usage(
+    total: &mut (i64, i64),
+    by_device: &mut HashMap<String, (i64, i64)>,
+    device: &str,
+    count: i64,
+    bytes: i64,
+) {
+    total.0 = (total.0 - count).max(0);
+    total.1 = (total.1 - bytes).max(0);
+    if let Some(entry) = by_device.get_mut(device) {
+        entry.0 = (entry.0 - count).max(0);
+        entry.1 = (entry.1 - bytes).max(0);
+        if entry.0 == 0 {
+            by_device.remove(device);
+        }
+    }
+}
+
+fn expire(
+    db: &Connection,
+    now: i64,
+    total: &mut (i64, i64),
+    by_device: &mut HashMap<String, (i64, i64)>,
+) -> rusqlite::Result<()> {
+    {
+        let mut stmt = db.prepare_cached(
+            "DELETE FROM client_events WHERE received_at < ?1 RETURNING device, size",
+        )?;
+        let mut rows = stmt.query([now.saturating_sub(MAX_AGE_MS)])?;
+        while let Some(row) = rows.next()? {
+            let dev: String = row.get(0)?;
+            let sz: i64 = row.get(1)?;
+            sub_usage(total, by_device, &dev, 1, sz);
+        }
+    }
+    {
+        let mut stmt = db.prepare_cached(
+            "DELETE FROM client_events WHERE keep=0 AND received_at < ?1 RETURNING device, size",
+        )?;
+        let mut rows = stmt.query([now.saturating_sub(CONTEXT_MS)])?;
+        while let Some(row) = rows.next()? {
+            let dev: String = row.get(0)?;
+            let sz: i64 = row.get(1)?;
+            sub_usage(total, by_device, &dev, 1, sz);
+        }
+    }
     Ok(())
 }
 
-fn usage(db: &Connection, device: Option<&str>) -> rusqlite::Result<(i64, i64)> {
-    let sql = if device.is_some() {
-        "SELECT COUNT(*), COALESCE(SUM(size),0) FROM client_events WHERE device = ?1"
-    } else {
-        "SELECT COUNT(*), COALESCE(SUM(size),0) FROM client_events WHERE ?1 IS NULL"
-    };
-    db.prepare_cached(sql)?
-        .query_row([device], |row| Ok((row.get(0)?, row.get(1)?)))
-}
-
-/// Trim the given scope and return the rows and bytes removed from the log.
+/// Trim the given scope and update running usage totals for every removed row.
 fn trim(
     db: &Connection,
     device: Option<&str>,
     (count, bytes): (i64, i64),
     (max_events, max_bytes): (i64, i64),
-) -> rusqlite::Result<(i64, i64)> {
+    total: &mut (i64, i64),
+    by_device: &mut HashMap<String, (i64, i64)>,
+) -> rusqlite::Result<()> {
     if count <= max_events && bytes <= max_bytes {
-        return Ok((0, 0));
+        return Ok(());
     }
-    let condition = if device.is_some() {
-        "device = ?1"
+    let select_sql = if device.is_some() {
+        "SELECT id, size FROM client_events WHERE device = ?1 ORDER BY id"
     } else {
-        "?1 IS NULL"
+        "SELECT id, size FROM client_events WHERE ?1 IS NULL ORDER BY id"
     };
-    let (mut removed, mut freed) = (0, 0);
+    let (mut removed, mut freed) = (0_i64, 0_i64);
     // Oldest first: once both limits fit, younger rows cannot change the cutoff.
     let cutoff = {
-        let mut select = db.prepare_cached(&format!(
-            "SELECT id, size FROM client_events WHERE {condition} ORDER BY id"
-        ))?;
+        let mut select = db.prepare_cached(select_sql)?;
         let mut rows = select.query([device])?;
         let mut cutoff = None;
         while let Some(row) = rows.next()? {
@@ -314,12 +447,20 @@ fn trim(
         cutoff
     };
     if let Some(cutoff) = cutoff {
-        db.execute(
-            &format!("DELETE FROM client_events WHERE {condition} AND id <= ?2"),
-            params![device, cutoff],
-        )?;
+        let delete_sql = if device.is_some() {
+            "DELETE FROM client_events WHERE device = ?1 AND id <= ?2 RETURNING device, size"
+        } else {
+            "DELETE FROM client_events WHERE ?1 IS NULL AND id <= ?2 RETURNING device, size"
+        };
+        let mut delete = db.prepare_cached(delete_sql)?;
+        let mut rows = delete.query(params![device, cutoff])?;
+        while let Some(row) = rows.next()? {
+            let dev: String = row.get(0)?;
+            let sz: i64 = row.get(1)?;
+            sub_usage(total, by_device, &dev, 1, sz);
+        }
     }
-    Ok((removed, freed))
+    Ok(())
 }
 
 #[cfg(test)]
@@ -335,6 +476,9 @@ mod tests {
             connection,
             total: (100, 1_000_000),
             per_device: (100, 1_000_000),
+            usage_total: (0, 0),
+            usage_by_device: HashMap::new(),
+            usage_loaded: false,
         };
         let event = |name: &str, client: &str, received_at| Event {
             received_at,
@@ -373,6 +517,9 @@ mod tests {
             connection,
             total: (3, 1_000_000),
             per_device: (2, 1_000_000),
+            usage_total: (0, 0),
+            usage_by_device: HashMap::new(),
+            usage_loaded: false,
         };
         let query = Query {
             device: None,

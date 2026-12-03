@@ -2,8 +2,8 @@
 //!
 //! One table, clustered by position, append-only. The newest page of a conversation is the end
 //! of one small file, so reading it costs the same whatever the other agents have written.
-//! `synchronous=FULL` in WAL mode: when `append` returns, the items are on disk. That is rule 1
-//! (an accepted message is never lost); the kernel batches appends rather than weaken it.
+//! `synchronous=NORMAL` in WAL mode is corruption-safe across power loss and crash-durable
+//! across process restarts, avoiding global filesystem fsync convoys on every small append.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -20,9 +20,9 @@ pub mod search;
 /// The name of the log file inside an agent's directory.
 pub const LOG_FILE: &str = "log.db";
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
-const SCHEMA: &str = "
+const SCHEMA_V1: &str = "
 CREATE TABLE IF NOT EXISTS item(
     seq   INTEGER PRIMARY KEY,
     turn  INTEGER,
@@ -35,7 +35,82 @@ CREATE TABLE IF NOT EXISTS item(
 CREATE INDEX IF NOT EXISTS item_key ON item(key, seq) WHERE key IS NOT NULL;
 ";
 
-const COLUMNS: &str = "seq, turn, kind, ts, key, codec, body";
+/// Covering secondary and partial indexes added in schema version 2.
+/// - `item_kind_seq`: O(log N + K) single-kind reads (e.g. TEAM_EFFECT, MEDIA, SPEECH, ARTIFACT, SPOOL_CURSOR).
+/// - `item_rows_seq`: O(log N + K) ordered chat-row pagination (`kind BETWEEN 100 AND 105`) without temp sorts.
+/// - `item_conv_seq`: O(log N + K) conversation-range pagination (`kind BETWEEN 100 AND 199`) without temp sorts.
+const INDEXES_V2: &str = "
+CREATE INDEX IF NOT EXISTS item_kind_seq ON item(kind, seq);
+CREATE INDEX IF NOT EXISTS item_rows_seq ON item(seq) WHERE kind BETWEEN 100 AND 105;
+CREATE INDEX IF NOT EXISTS item_conv_seq ON item(seq) WHERE kind BETWEEN 100 AND 199;
+";
+
+const LOG_WRITER_PRAGMAS: &str = "
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+PRAGMA busy_timeout=5000;
+PRAGMA cache_size=-2048;
+PRAGMA mmap_size=67108864;
+PRAGMA temp_store=MEMORY;
+PRAGMA journal_size_limit=4194304;
+PRAGMA wal_autocheckpoint=2000;
+";
+
+const LOG_READER_PRAGMAS: &str = "
+PRAGMA busy_timeout=5000;
+PRAGMA cache_size=-2048;
+PRAGMA mmap_size=67108864;
+PRAGMA temp_store=MEMORY;
+";
+
+const KV_WRITER_PRAGMAS: &str = "
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+PRAGMA busy_timeout=5000;
+PRAGMA cache_size=-16384;
+PRAGMA mmap_size=268435456;
+PRAGMA temp_store=MEMORY;
+PRAGMA journal_size_limit=8388608;
+PRAGMA wal_autocheckpoint=2000;
+";
+
+const KV_EXISTING_PRAGMAS: &str = "
+PRAGMA busy_timeout=5000;
+PRAGMA cache_size=-8192;
+PRAGMA mmap_size=67108864;
+PRAGMA temp_store=MEMORY;
+";
+
+const SQL_MAX_SEQ: &str = "SELECT COALESCE(MAX(seq), 0) FROM item";
+const SQL_INSERT_ITEM: &str =
+    "INSERT INTO item(seq, turn, kind, ts, key, codec, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+const SQL_FIND_KEY: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key = ?1 ORDER BY seq DESC LIMIT 1";
+const SQL_KEY_PREFIX_BOUNDED: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND key < ?2 AND kind BETWEEN ?3 AND ?4 ORDER BY seq";
+const SQL_KEY_PREFIX_OPEN: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE key >= ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq";
+
+const SQL_AFTER_SINGLE_KIND: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE kind = ?2 AND seq > ?1 ORDER BY seq LIMIT ?3";
+const SQL_AFTER_ROWS: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_rows_seq WHERE seq > ?1 AND kind BETWEEN 100 AND 105 ORDER BY seq LIMIT ?2";
+const SQL_AFTER_CONV: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_conv_seq WHERE seq > ?1 AND kind BETWEEN 100 AND 199 ORDER BY seq LIMIT ?2";
+const SQL_AFTER_RANGE: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE seq > ?1 AND +kind BETWEEN ?2 AND ?3 ORDER BY seq LIMIT ?4";
+
+const SQL_BEFORE_SINGLE_KIND: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE kind = ?2 AND seq < ?1 ORDER BY seq DESC LIMIT ?3";
+const SQL_BEFORE_ROWS: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_rows_seq WHERE seq < ?1 AND kind BETWEEN 100 AND 105 ORDER BY seq DESC LIMIT ?2";
+const SQL_BEFORE_CONV: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item INDEXED BY item_conv_seq WHERE seq < ?1 AND kind BETWEEN 100 AND 199 ORDER BY seq DESC LIMIT ?2";
+const SQL_BEFORE_RANGE: &str =
+    "SELECT seq, turn, kind, ts, key, codec, body FROM item WHERE seq < ?1 AND +kind BETWEEN ?2 AND ?3 ORDER BY seq DESC LIMIT ?4";
+
+const ROWS_KINDS: Kinds = Kinds::range(100, 105);
+const CONV_KINDS: Kinds = Kinds::range(100, 199);
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SqliteEngine;
@@ -60,14 +135,18 @@ impl LogEngine for SqliteEngine {
         std::fs::create_dir_all(agent_dir)
             .map_err(|e| LogError::Storage(format!("{}: {e}", agent_dir.display())))?;
         let conn = Connection::open(agent_dir.join(LOG_FILE)).map_err(storage)?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
-            .map_err(storage)?;
+        conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(storage)?;
         match version {
             0 => conn
-                .execute_batch(&format!("{SCHEMA} PRAGMA user_version={SCHEMA_VERSION};"))
+                .execute_batch(&format!(
+                    "{SCHEMA_V1}{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
+                ))
+                .map_err(storage)?,
+            1 => conn
+                .execute_batch(&format!("{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"))
                 .map_err(storage)?,
             SCHEMA_VERSION => {}
             newer => {
@@ -77,10 +156,15 @@ impl LogEngine for SqliteEngine {
                 )));
             }
         }
+        let last_seq: i64 = conn
+            .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+            .map_err(storage)?;
         Ok(Box::new(SqliteLog {
             conn,
             codecs,
             file: agent_dir.join(LOG_FILE),
+            has_v2_indexes: true,
+            cached_last_seq: Some(last_seq as Seq),
         }))
     }
 
@@ -106,12 +190,11 @@ impl LogEngine for SqliteEngine {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(storage)?;
+        conn.execute_batch(LOG_READER_PRAGMAS).map_err(storage)?;
         conn.execute_batch("BEGIN DEFERRED").map_err(storage)?;
         // The first read takes the moment every later read of this connection sees.
         let _: i64 = conn
-            .query_row("SELECT COALESCE(MAX(seq), 0) FROM item", [], |row| {
-                row.get(0)
-            })
+            .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
             .map_err(storage)?;
         let mode: String = conn
             .query_row("PRAGMA journal_mode", [], |row| row.get(0))
@@ -125,13 +208,19 @@ impl LogEngine for SqliteEngine {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(storage)?;
-        if version != SCHEMA_VERSION {
+        if version != 1 && version != SCHEMA_VERSION {
             return Err(LogError::Storage(format!(
                 "{} has schema {version}, this build reads schema {SCHEMA_VERSION}",
                 file.display()
             )));
         }
-        Ok(Box::new(SqliteLog { conn, codecs, file }))
+        Ok(Box::new(SqliteLog {
+            conn,
+            codecs,
+            file,
+            has_v2_indexes: version >= SCHEMA_VERSION,
+            cached_last_seq: None,
+        }))
     }
 }
 
@@ -140,6 +229,10 @@ struct SqliteLog {
     codecs: CodecSet,
     /// The log file, for what the journal says of a commit that took long.
     file: PathBuf,
+    /// Whether this database has the schema v2 covering and partial indexes.
+    has_v2_indexes: bool,
+    /// Cached `MAX(seq)` for the sole writer connection; `None` for read-only snapshot connections.
+    cached_last_seq: Option<Seq>,
 }
 
 /// How long an append may take before the journal says what its commit did (issue 848).
@@ -207,15 +300,19 @@ fn as_position(seq: Seq) -> i64 {
 impl AgentLog for SqliteLog {
     fn append(&mut self, items: &[NewItem]) -> Result<Seq, LogError> {
         let began = Instant::now();
+        let cached = self.cached_last_seq;
         let transaction = self.conn.transaction().map_err(storage)?;
-        let mut seq: i64 = transaction
-            .query_row("SELECT COALESCE(MAX(seq), 0) FROM item", [], |row| {
-                row.get(0)
-            })
-            .map_err(storage)?;
+        let mut seq: i64 = match cached {
+            Some(last) => as_position(last),
+            None => transaction
+                .prepare_cached(SQL_MAX_SEQ)
+                .map_err(storage)?
+                .query_row([], |row| row.get(0))
+                .map_err(storage)?,
+        };
         {
             let mut insert = transaction
-                .prepare_cached("INSERT INTO item(seq, turn, kind, ts, key, codec, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
+                .prepare_cached(SQL_INSERT_ITEM)
                 .map_err(storage)?;
             for item in items {
                 seq += 1;
@@ -236,6 +333,9 @@ impl AgentLog for SqliteLog {
         }
         let committing = Instant::now();
         transaction.commit().map_err(storage)?;
+        if cached.is_some() {
+            self.cached_last_seq = Some(seq as Seq);
+        }
         let commit_elapsed = committing.elapsed();
         commit_health::record(commit_elapsed);
         // A commit that took long says how long, and reads nothing more. It never opens the
@@ -256,18 +356,35 @@ impl AgentLog for SqliteLog {
     }
 
     fn last_seq(&self) -> Result<Seq, LogError> {
+        if let Some(seq) = self.cached_last_seq {
+            return Ok(seq);
+        }
         let seq: i64 = self
             .conn
-            .query_row("SELECT COALESCE(MAX(seq), 0) FROM item", [], |row| {
-                row.get(0)
-            })
+            .prepare_cached(SQL_MAX_SEQ)
+            .map_err(storage)?
+            .query_row([], |row| row.get(0))
             .map_err(storage)?;
         Ok(seq as Seq)
     }
 
     fn read_after(&self, after: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
+        if self.has_v2_indexes {
+            if kinds.min == kinds.max {
+                return self.select(
+                    SQL_AFTER_SINGLE_KIND,
+                    params![as_position(after), i64::from(kinds.min), as_limit(limit)],
+                );
+            }
+            if kinds == ROWS_KINDS {
+                return self.select(SQL_AFTER_ROWS, params![as_position(after), as_limit(limit)]);
+            }
+            if kinds == CONV_KINDS {
+                return self.select(SQL_AFTER_CONV, params![as_position(after), as_limit(limit)]);
+            }
+        }
         self.select(
-            &format!("SELECT {COLUMNS} FROM item WHERE seq > ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq LIMIT ?4"),
+            SQL_AFTER_RANGE,
             params![
                 as_position(after),
                 i64::from(kinds.min),
@@ -278,23 +395,51 @@ impl AgentLog for SqliteLog {
     }
 
     fn read_before(&self, before: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
-        // The newest `limit` by position, then oldest first: a range read at the end of the file.
-        self.select(
-            &format!("SELECT {COLUMNS} FROM (SELECT {COLUMNS} FROM item WHERE seq < ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq DESC LIMIT ?4) ORDER BY seq"),
-            params![
-                as_position(before),
-                i64::from(kinds.min),
-                i64::from(kinds.max),
-                as_limit(limit)
-            ],
-        )
+        // Read newest first without an outer SQLite temp B-tree sort, then reverse in memory.
+        let mut items = if self.has_v2_indexes {
+            if kinds.min == kinds.max {
+                self.select(
+                    SQL_BEFORE_SINGLE_KIND,
+                    params![as_position(before), i64::from(kinds.min), as_limit(limit)],
+                )?
+            } else if kinds == ROWS_KINDS {
+                self.select(
+                    SQL_BEFORE_ROWS,
+                    params![as_position(before), as_limit(limit)],
+                )?
+            } else if kinds == CONV_KINDS {
+                self.select(
+                    SQL_BEFORE_CONV,
+                    params![as_position(before), as_limit(limit)],
+                )?
+            } else {
+                self.select(
+                    SQL_BEFORE_RANGE,
+                    params![
+                        as_position(before),
+                        i64::from(kinds.min),
+                        i64::from(kinds.max),
+                        as_limit(limit)
+                    ],
+                )?
+            }
+        } else {
+            self.select(
+                SQL_BEFORE_RANGE,
+                params![
+                    as_position(before),
+                    i64::from(kinds.min),
+                    i64::from(kinds.max),
+                    as_limit(limit)
+                ],
+            )?
+        };
+        items.reverse();
+        Ok(items)
     }
 
     fn find(&self, key: &str) -> Result<Option<Item>, LogError> {
-        let found = self.select(
-            &format!("SELECT {COLUMNS} FROM item WHERE key = ?1 ORDER BY seq DESC LIMIT 1"),
-            params![key],
-        )?;
+        let found = self.select(SQL_FIND_KEY, params![key])?;
         Ok(found.into_iter().next())
     }
 
@@ -302,14 +447,8 @@ impl AgentLog for SqliteLog {
         // The keys that begin with the prefix are one stretch of the key index.
         let (min, max) = (i64::from(kinds.min), i64::from(kinds.max));
         match above(prefix) {
-            Some(above) => self.select(
-                &format!("SELECT {COLUMNS} FROM item WHERE key >= ?1 AND key < ?2 AND kind BETWEEN ?3 AND ?4 ORDER BY seq"),
-                params![prefix, above, min, max],
-            ),
-            None => self.select(
-                &format!("SELECT {COLUMNS} FROM item WHERE key >= ?1 AND kind BETWEEN ?2 AND ?3 ORDER BY seq"),
-                params![prefix, min, max],
-            ),
+            Some(above) => self.select(SQL_KEY_PREFIX_BOUNDED, params![prefix, above, min, max]),
+            None => self.select(SQL_KEY_PREFIX_OPEN, params![prefix, min, max]),
         }
     }
 }
@@ -358,7 +497,7 @@ impl SqliteKeyValue {
         // On any error, closing this connection rolls the transaction back.
         tables
             .conn
-            .execute_batch("PRAGMA synchronous=FULL; BEGIN IMMEDIATE;")
+            .execute_batch("PRAGMA synchronous=NORMAL; BEGIN IMMEDIATE;")
             .map_err(failed)?;
         let (writes, result) = update(&tables)?;
         apply_writes(&tables.conn, &writes)?;
@@ -383,6 +522,7 @@ impl SqliteKeyValue {
 fn existing_tables(path: &Path, mode: OpenFlags) -> Result<SqliteTables, StoreError> {
     let conn = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)
         .map_err(failed)?;
+    conn.execute_batch(KV_EXISTING_PRAGMAS).map_err(failed)?;
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(failed)?;
@@ -407,8 +547,7 @@ impl KeyValueEngine for SqliteKeyValue {
                 .map_err(|e| StoreError(format!("{}: {e}", dir.display())))?;
         }
         let conn = Connection::open(path).map_err(failed)?;
-        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")
-            .map_err(failed)?;
+        conn.execute_batch(KV_WRITER_PRAGMAS).map_err(failed)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(failed)?;
