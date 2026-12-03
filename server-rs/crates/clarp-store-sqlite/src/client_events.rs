@@ -91,12 +91,19 @@ pub struct Query {
     pub limit: i64,
 }
 
+type Counts = (i64, i64);
+
+#[derive(Clone, Default)]
+struct Usage {
+    total: Counts,
+    by_device: HashMap<String, Counts>,
+}
+
 pub struct Store {
     connection: Connection,
-    total: (i64, i64),
-    per_device: (i64, i64),
-    usage_total: (i64, i64),
-    usage_by_device: HashMap<String, (i64, i64)>,
+    total: Counts,
+    per_device: Counts,
+    usage: Usage,
     usage_loaded: bool,
 }
 
@@ -120,14 +127,12 @@ impl Store {
         connection
             .execute_batch(SCHEMA)
             .map_err(|error| error.to_string())?;
-        let (usage_total, usage_by_device) =
-            load_usage(&connection).map_err(|error| error.to_string())?;
+        let usage = load_usage(&connection).map_err(|error| error.to_string())?;
         Ok(Self {
             connection,
             total: (50_000, 50 * 1024 * 1024),
             per_device: (20_000, 20 * 1024 * 1024),
-            usage_total,
-            usage_by_device,
+            usage,
             usage_loaded: true,
         })
     }
@@ -139,8 +144,8 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (mut next_total, mut next_by_device) = if self.usage_loaded {
-            (self.usage_total, self.usage_by_device.clone())
+        let mut next = if self.usage_loaded {
+            self.usage.clone()
         } else {
             load_usage(&tx)?
         };
@@ -168,13 +173,7 @@ impl Store {
                     row_size
                 ])?;
                 let size_i64 = i64::try_from(row_size).unwrap_or(i64::MAX);
-                add_usage(
-                    &mut next_total,
-                    &mut next_by_device,
-                    &row.device,
-                    1,
-                    size_i64,
-                );
+                next.add(&row.device, 1, size_i64);
             }
         }
         if rows.iter().any(|row| row.kept) {
@@ -184,33 +183,18 @@ impl Store {
             )?
             .execute(params![device, now.saturating_sub(CONTEXT_MS), now])?;
         }
-        expire(&tx, now, &mut next_total, &mut next_by_device)?;
+        expire(&tx, now, &mut next)?;
         // A device cannot hold more rows or bytes than the whole log.
-        if let Some(&device_usage) = next_by_device.get(device)
+        if let Some(&device_usage) = next.by_device.get(device)
             && (device_usage.0 > self.per_device.0 || device_usage.1 > self.per_device.1)
         {
-            trim(
-                &tx,
-                Some(device),
-                device_usage,
-                self.per_device,
-                &mut next_total,
-                &mut next_by_device,
-            )?;
+            trim(&tx, Some(device), device_usage, self.per_device, &mut next)?;
         }
-        if next_total.0 > self.total.0 || next_total.1 > self.total.1 {
-            trim(
-                &tx,
-                None,
-                next_total,
-                self.total,
-                &mut next_total,
-                &mut next_by_device,
-            )?;
+        if next.total.0 > self.total.0 || next.total.1 > self.total.1 {
+            trim(&tx, None, next.total, self.total, &mut next)?;
         }
         tx.commit()?;
-        self.usage_total = next_total;
-        self.usage_by_device = next_by_device;
+        self.usage = next;
         self.usage_loaded = true;
         Ok(rows.len())
     }
@@ -219,15 +203,14 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (mut next_total, mut next_by_device) = if self.usage_loaded {
-            (self.usage_total, self.usage_by_device.clone())
+        let mut next = if self.usage_loaded {
+            self.usage.clone()
         } else {
             load_usage(&tx)?
         };
-        expire(&tx, now, &mut next_total, &mut next_by_device)?;
+        expire(&tx, now, &mut next)?;
         tx.commit()?;
-        self.usage_total = next_total;
-        self.usage_by_device = next_by_device;
+        self.usage = next;
         self.usage_loaded = true;
         Ok(())
     }
@@ -338,62 +321,46 @@ impl Store {
     }
 }
 
-fn load_usage(db: &Connection) -> rusqlite::Result<((i64, i64), HashMap<String, (i64, i64)>)> {
-    let mut select = db.prepare_cached(
-        "SELECT device, COUNT(*), COALESCE(SUM(size), 0) FROM client_events GROUP BY device",
-    )?;
-    let mut rows = select.query([])?;
-    let mut total = (0_i64, 0_i64);
-    let mut by_device = HashMap::new();
-    while let Some(row) = rows.next()? {
-        let device: String = row.get(0)?;
-        let count: i64 = row.get(1)?;
-        let bytes: i64 = row.get(2)?;
-        total.0 += count;
-        total.1 += bytes;
-        by_device.insert(device, (count, bytes));
+impl Usage {
+    fn add(&mut self, device: &str, count: i64, bytes: i64) {
+        self.total.0 += count;
+        self.total.1 += bytes;
+        let entry = self.by_device.entry(device.to_owned()).or_insert((0, 0));
+        entry.0 += count;
+        entry.1 += bytes;
     }
-    Ok((total, by_device))
-}
 
-fn add_usage(
-    total: &mut (i64, i64),
-    by_device: &mut HashMap<String, (i64, i64)>,
-    device: &str,
-    count: i64,
-    bytes: i64,
-) {
-    total.0 += count;
-    total.1 += bytes;
-    let entry = by_device.entry(device.to_owned()).or_insert((0, 0));
-    entry.0 += count;
-    entry.1 += bytes;
-}
-
-fn sub_usage(
-    total: &mut (i64, i64),
-    by_device: &mut HashMap<String, (i64, i64)>,
-    device: &str,
-    count: i64,
-    bytes: i64,
-) {
-    total.0 = (total.0 - count).max(0);
-    total.1 = (total.1 - bytes).max(0);
-    if let Some(entry) = by_device.get_mut(device) {
-        entry.0 = (entry.0 - count).max(0);
-        entry.1 = (entry.1 - bytes).max(0);
-        if entry.0 == 0 {
-            by_device.remove(device);
+    fn sub(&mut self, device: &str, count: i64, bytes: i64) {
+        self.total.0 = (self.total.0 - count).max(0);
+        self.total.1 = (self.total.1 - bytes).max(0);
+        if let Some(entry) = self.by_device.get_mut(device) {
+            entry.0 = (entry.0 - count).max(0);
+            entry.1 = (entry.1 - bytes).max(0);
+            if entry.0 == 0 {
+                self.by_device.remove(device);
+            }
         }
     }
 }
 
-fn expire(
-    db: &Connection,
-    now: i64,
-    total: &mut (i64, i64),
-    by_device: &mut HashMap<String, (i64, i64)>,
-) -> rusqlite::Result<()> {
+fn load_usage(db: &Connection) -> rusqlite::Result<Usage> {
+    let mut select = db.prepare_cached(
+        "SELECT device, COUNT(*), COALESCE(SUM(size), 0) FROM client_events GROUP BY device",
+    )?;
+    let mut rows = select.query([])?;
+    let mut usage = Usage::default();
+    while let Some(row) = rows.next()? {
+        let device: String = row.get(0)?;
+        let count: i64 = row.get(1)?;
+        let bytes: i64 = row.get(2)?;
+        usage.total.0 += count;
+        usage.total.1 += bytes;
+        usage.by_device.insert(device, (count, bytes));
+    }
+    Ok(usage)
+}
+
+fn expire(db: &Connection, now: i64, usage: &mut Usage) -> rusqlite::Result<()> {
     {
         let mut stmt = db.prepare_cached(
             "DELETE FROM client_events WHERE received_at < ?1 RETURNING device, size",
@@ -402,7 +369,7 @@ fn expire(
         while let Some(row) = rows.next()? {
             let dev: String = row.get(0)?;
             let sz: i64 = row.get(1)?;
-            sub_usage(total, by_device, &dev, 1, sz);
+            usage.sub(&dev, 1, sz);
         }
     }
     {
@@ -413,7 +380,7 @@ fn expire(
         while let Some(row) = rows.next()? {
             let dev: String = row.get(0)?;
             let sz: i64 = row.get(1)?;
-            sub_usage(total, by_device, &dev, 1, sz);
+            usage.sub(&dev, 1, sz);
         }
     }
     Ok(())
@@ -423,10 +390,9 @@ fn expire(
 fn trim(
     db: &Connection,
     device: Option<&str>,
-    (count, bytes): (i64, i64),
-    (max_events, max_bytes): (i64, i64),
-    total: &mut (i64, i64),
-    by_device: &mut HashMap<String, (i64, i64)>,
+    (count, bytes): Counts,
+    (max_events, max_bytes): Counts,
+    usage: &mut Usage,
 ) -> rusqlite::Result<()> {
     if count <= max_events && bytes <= max_bytes {
         return Ok(());
@@ -463,7 +429,7 @@ fn trim(
         while let Some(row) = rows.next()? {
             let dev: String = row.get(0)?;
             let sz: i64 = row.get(1)?;
-            sub_usage(total, by_device, &dev, 1, sz);
+            usage.sub(&dev, 1, sz);
         }
     }
     Ok(())
@@ -482,8 +448,7 @@ mod tests {
             connection,
             total: (100, 1_000_000),
             per_device: (100, 1_000_000),
-            usage_total: (0, 0),
-            usage_by_device: HashMap::new(),
+            usage: Usage::default(),
             usage_loaded: false,
         };
         let event = |name: &str, client: &str, received_at| Event {
@@ -523,8 +488,7 @@ mod tests {
             connection,
             total: (3, 1_000_000),
             per_device: (2, 1_000_000),
-            usage_total: (0, 0),
-            usage_by_device: HashMap::new(),
+            usage: Usage::default(),
             usage_loaded: false,
         };
         let query = Query {
