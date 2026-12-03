@@ -1036,6 +1036,14 @@ impl AgentHandle {
             .await;
     }
 
+    /// Resolves once the agent is no longer in its initial `OPENING` state (opened or failed).
+    pub async fn opened(&self) {
+        let mut view = self.view.clone();
+        let _ = view
+            .wait_for(|view| view.broken.as_deref() != Some(OPENING))
+            .await;
+    }
+
     /// The running turn's last sign of life, where a turn runs.
     pub fn last_alive_ms(&self) -> Option<i64> {
         Some(self.alive.load(Ordering::Relaxed)).filter(|at| *at > 0)
@@ -2419,6 +2427,8 @@ struct Worker {
     /// What its glance showed, while the clients may hold it: told again where its opening
     /// found it otherwise.
     glanced: Option<Status>,
+    /// Wall-clock timestamp of the read-only glance, used to safely reuse glance previews on open.
+    glanced_at_ms: i64,
     /// Replayed journal and book state from the read-only glance so the immediately following
     /// writable open can skip a duplicate full replay when the log tail has not moved.
     glanced_books: Option<clarp_actor::BooksSnapshot>,
@@ -2517,6 +2527,7 @@ impl Worker {
             _speaks_guard: speaks_guard,
             glance_read,
             glanced: None,
+            glanced_at_ms: 0,
             glanced_books: None,
         }
     }
@@ -3444,6 +3455,7 @@ impl Worker {
             .glanced_books
             .take()
             .filter(|snap| log.last_seq().ok() == Some(snap.last_seq()));
+        let used_snapshot = snapshot.is_some();
         let (mut actor, mut out) = match snapshot {
             Some(snapshot) => Actor::open_from_snapshot(
                 snapshot,
@@ -3593,9 +3605,17 @@ impl Worker {
         if let Some(actor) = self.actor.as_mut() {
             actor.take_job_events();
         }
-        self.update_previews();
-        self.ended = self.last_end();
-        self.finished = self.last_finished();
+        let reuse_glance = used_snapshot
+            && !out.changed.conversation
+            && !out.changed.status
+            && self.glanced.is_some()
+            && self.glanced == self.told
+            && self.now_ms().saturating_sub(self.glanced_at_ms) < 10_000;
+        if !reuse_glance {
+            self.update_previews();
+            self.ended = self.last_end();
+            self.finished = self.last_finished();
+        }
         // Nor are its artifacts: only what changes from here on is told. How many of its
         // requests wait for the user is counted from the start.
         self.refresh_books(true);
@@ -6768,6 +6788,7 @@ impl Worker {
                     );
                 }
                 self.glance.set(None);
+                self.glanced_at_ms = 0;
                 self.glanced_books = None;
                 return phases;
             }
@@ -6784,6 +6805,7 @@ impl Worker {
         if let Some(actor) = &self.actor {
             self.speech = Arc::new(actor.speech().clone());
             self.glanced = Some(actor.status());
+            self.glanced_at_ms = now;
         }
         phases.begin("view");
         let view = self.view_as(Some(OPENING));

@@ -597,7 +597,9 @@ impl Desk {
             .into_iter()
             .map(|(key, _)| ("opening_audio", key))
             .collect();
-        app.fleet.change_together(Vec::new(), old).await?;
+        if !old.is_empty() {
+            app.fleet.change_together(Vec::new(), old).await?;
+        }
         let mut records = Self::archived_openings(app).await?;
         {
             let mut held = self.books.lock().await;
