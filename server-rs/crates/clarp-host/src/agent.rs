@@ -3654,11 +3654,8 @@ impl Worker {
         // Closing the overlapping read-only glance connection leaves its FD parked in SQLite's
         // POSIX pending-close queue until the writer releases its inode lock once.
         let closed_glance = self.glance.set(None);
-        if let Some(actor) = self.actor.as_mut() {
-            if closed_glance {
-                let _ = actor.reclaim_pending_fds();
-            }
-            let _ = actor.prune_obsolete_cursors();
+        if closed_glance && let Some(actor) = self.actor.as_mut() {
+            let _ = actor.reclaim_pending_fds();
         }
         // Only now is what was kept let go: until its own view was out, a reader was answered
         // from its glance and what was kept, and a send it took is in its log, its queue or both
