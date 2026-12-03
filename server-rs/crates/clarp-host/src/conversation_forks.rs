@@ -15,8 +15,8 @@ pub(crate) struct Named(Option<toml::Value>);
 impl Named {
     pub(crate) fn read() -> Self {
         let path = crate::config::host_config_file();
-        let table = crate::owner::OwnerFile::new(path).read();
-        Self(table.and_then(|mut table| table.remove("conversation_forks")))
+        let table = crate::owner::OwnerFile::new(path).read_shared();
+        Self(table.and_then(|table| table.get("conversation_forks").cloned()))
     }
 
     /// Whether this agent may fork: Claude Code, and named by its session or its id. What

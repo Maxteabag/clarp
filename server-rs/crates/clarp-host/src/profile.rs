@@ -86,16 +86,28 @@ pub async fn migrate_at_start(app: &crate::edge::App) {
     }
 }
 
+struct HashWriter(Sha256);
+
+impl std::fmt::Write for HashWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.update(s.as_bytes());
+        Ok(())
+    }
+}
+
 /// A version of everything the Host-wide part of a profile is made from: the owner's
 /// settings of speech, the keys, the names of voices, how the Host hears. Another version:
 /// re-read the agents. The same inputs, the same version.
 pub fn version(view: &HostView) -> String {
-    let digest = Sha256::digest(format!("{view:?}").as_bytes());
-    digest
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+    let mut writer = HashWriter(Sha256::new());
+    let _ = write!(writer, "{view:?}");
+    let digest = writer.0.finalize();
+    let mut out = String::with_capacity(16);
+    for byte in digest.iter().take(8) {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// A member of the fleet as the sharing of voices counts it: archived or a Janitor, it shares

@@ -1,26 +1,61 @@
 //! The Host user's MCP catalog and the private subset handed to a Claude turn.
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use clarp_actor::ShimOrder;
 use serde_json::{Map, Value, json};
 
 use crate::fleet::Told;
+use crate::owner::FileStamp;
 
-fn catalog() -> Map<String, Value> {
+const CATALOG_CACHE_MAX: usize = 8;
+
+fn catalog_cache() -> &'static Mutex<HashMap<PathBuf, (FileStamp, Arc<Map<String, Value>>)>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (FileStamp, Arc<Map<String, Value>>)>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn empty_catalog() -> Arc<Map<String, Value>> {
+    static EMPTY: OnceLock<Arc<Map<String, Value>>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(Map::new())))
+}
+
+fn catalog() -> Arc<Map<String, Value>> {
     let file = crate::config::home().join(".claude.json");
-    let Some(Value::Object(mut settings)) = fs::read(file)
+    let stamp = FileStamp::cacheable(&file);
+    if let Some(stamp) = stamp {
+        let cache = catalog_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((kept, servers)) = cache.get(&file)
+            && *kept == stamp
+        {
+            return Arc::clone(servers);
+        }
+    }
+    let Some(Value::Object(mut settings)) = fs::read(&file)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
     else {
-        return Map::new();
+        return empty_catalog();
     };
-    match settings.remove("mcpServers") {
-        Some(Value::Object(servers)) => servers,
-        _ => Map::new(),
+    let servers = match settings.remove("mcpServers") {
+        Some(Value::Object(servers)) => Arc::new(servers),
+        _ => empty_catalog(),
+    };
+    if let Some(stamp) = stamp
+        && FileStamp::cacheable(&file) == Some(stamp)
+    {
+        let mut cache = catalog_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.len() >= CATALOG_CACHE_MAX && !cache.contains_key(&file) {
+            cache.clear();
+        }
+        cache.insert(file, (stamp, Arc::clone(&servers)));
     }
+    servers
 }
 
 pub(crate) fn available() -> Vec<String> {
@@ -77,11 +112,15 @@ impl Drop for ScopedConfig {
 }
 
 fn scoped(input: &Path, names: &[String]) -> std::io::Result<Option<ScopedConfig>> {
-    // The file is read afresh: a server removed from the catalog can no longer be granted.
-    let mut catalog = catalog();
+    // The file is read afresh when changed: a server removed from the catalog can no longer be granted.
+    let catalog = catalog();
     let chosen: Map<_, _> = names
         .iter()
-        .filter_map(|name| catalog.remove(name).map(|server| (name.clone(), server)))
+        .filter_map(|name| {
+            catalog
+                .get(name)
+                .map(|server| (name.clone(), server.clone()))
+        })
         .collect();
     if chosen.is_empty() {
         return Ok(None);
@@ -102,9 +141,9 @@ fn scoped(input: &Path, names: &[String]) -> std::io::Result<Option<ScopedConfig
 /// otherwise the whole catalog, which Claude Code reads itself. An edited server reads as
 /// another, whatever its name.
 pub(crate) fn definitions(strict: bool, names: Option<&[String]>) -> Value {
-    let mut catalog = catalog();
+    let catalog = catalog();
     if !strict {
-        return Value::Object(catalog);
+        return Value::Object((*catalog).clone());
     }
     let Some(names) = names.filter(|names| !names.is_empty()) else {
         return Value::Null;
@@ -112,7 +151,11 @@ pub(crate) fn definitions(strict: bool, names: Option<&[String]>) -> Value {
     Value::Object(
         names
             .iter()
-            .filter_map(|name| catalog.remove(name).map(|server| (name.clone(), server)))
+            .filter_map(|name| {
+                catalog
+                    .get(name)
+                    .map(|server| (name.clone(), server.clone()))
+            })
             .collect(),
     )
 }
