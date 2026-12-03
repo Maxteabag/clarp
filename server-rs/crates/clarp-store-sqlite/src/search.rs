@@ -272,7 +272,12 @@ impl SearchIndex {
     }
 
     fn open_once(path: &Path) -> Result<Self, SearchError> {
-        let db = Connection::open(path)?;
+        let db = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         let page_count: i64 = db
             .query_row("PRAGMA page_count", [], |row| row.get(0))
@@ -467,12 +472,14 @@ impl SearchIndex {
     /// conversation began again.
     pub fn forget(&mut self, agent_id: &str) -> Result<(), SearchError> {
         let tx = self.db.transaction()?;
-        tx.execute(
+        tx.prepare_cached(
             "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = ?1)",
-            [agent_id],
-        )?;
-        tx.execute("DELETE FROM hit WHERE agent_id = ?1", [agent_id])?;
-        tx.execute("DELETE FROM agent WHERE agent_id = ?1", [agent_id])?;
+        )?
+        .execute([agent_id])?;
+        tx.prepare_cached("DELETE FROM hit WHERE agent_id = ?1")?
+            .execute([agent_id])?;
+        tx.prepare_cached("DELETE FROM agent WHERE agent_id = ?1")?
+            .execute([agent_id])?;
         tx.commit()?;
         Ok(())
     }
@@ -481,6 +488,9 @@ impl SearchIndex {
 /// A search's own connection to the index, read-only.
 pub struct SearchReader {
     db: Connection,
+    /// Set once `hit`, `words`, and `agent` are observed on this reader so pooled searches skip
+    /// scanning `sqlite_master` on every query.
+    tables_ready: std::cell::Cell<bool>,
 }
 
 impl SearchReader {
@@ -505,7 +515,10 @@ impl SearchReader {
              PRAGMA mmap_size=268435456;
              PRAGMA temp_store=MEMORY;",
         )?;
-        Ok(Some(Self { db }))
+        Ok(Some(Self {
+            db,
+            tables_ready: std::cell::Cell::new(false),
+        }))
     }
 
     /// The rows of these agents that have every word asked, newest first. An index whose
@@ -539,15 +552,18 @@ impl SearchReader {
             json_list(asked.agents)
         };
         let tx = self.db.unchecked_transaction()?;
-        // In the same snapshot as what follows: the tables are there, or nothing is yet.
-        let tables: i64 = tx
-            .prepare_cached(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'table' \
-                 AND name IN ('hit', 'words', 'agent')",
-            )?
-            .query_row([], |row| row.get(0))?;
-        if tables < 3 {
-            return Ok(not_yet());
+        if !self.tables_ready.get() {
+            // In the same snapshot as what follows: the tables are there, or nothing is yet.
+            let tables: i64 = tx
+                .prepare_cached(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'table' \
+                     AND name IN ('hit', 'words', 'agent')",
+                )?
+                .query_row([], |row| row.get(0))?;
+            if tables < 3 {
+                return Ok(not_yet());
+            }
+            self.tables_ready.set(true);
         }
         let mut hits = Vec::new();
         {
