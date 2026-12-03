@@ -259,3 +259,70 @@ fn a_failed_key_value_batch_rolls_back_prior_writes_on_reopen() {
     drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn prune_kind_removes_obsolete_rows_preserving_latest_and_last_seq() {
+    let root = scratch_dir("sqlite-prune-kind");
+    let dir = root.join("agents/a");
+    let mut log = SqliteEngine::new()
+        .open(&dir, standard_set("none").unwrap())
+        .unwrap();
+    let mut batch = Vec::new();
+    for i in 0..100 {
+        batch.push(NewItem::new(
+            2,
+            1_000 + i,
+            format!("{{\"offset\":{i}}}").into_bytes(),
+        ));
+    }
+    let last = log.append(&batch).unwrap();
+    assert_eq!(last, 100);
+    let removed = log.prune_kind(2, 8).unwrap();
+    assert_eq!(removed, 92);
+    assert_eq!(log.last_seq().unwrap(), 100, "last_seq must not move");
+    let remaining = log.read_after(0, Kinds::only(2), 100).unwrap();
+    assert_eq!(remaining.len(), 8);
+    assert_eq!(remaining.first().unwrap().seq, 93);
+    assert_eq!(remaining.last().unwrap().seq, 100);
+    drop(log);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reclaim_pending_fds_drains_deferred_read_only_descriptor() {
+    let root = scratch_dir("sqlite-reclaim-fds");
+    let dir = root.join("agents/a");
+    let codecs = standard_set("none").unwrap();
+    let engine = SqliteEngine::new();
+    let mut seed = engine.open(&dir, codecs.clone()).unwrap();
+    seed.append(&[NewItem::new(1, 1, b"{}".to_vec())]).unwrap();
+    drop(seed);
+
+    let log_file = dir.join(LOG_FILE);
+    let open_log_fds = || {
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .flatten()
+            .filter(|entry| {
+                std::fs::read_link(entry.path())
+                    .map(|target| target == log_file)
+                    .unwrap_or(false)
+            })
+            .count()
+    };
+
+    let ro = engine.read_committed(&dir, codecs.clone()).unwrap();
+    let mut rw = engine.open(&dir, codecs).unwrap();
+    assert!(open_log_fds() >= 2);
+    drop(ro);
+    rw.reclaim_pending_fds().unwrap();
+    assert_eq!(
+        open_log_fds(),
+        1,
+        "reclaim_pending_fds must release the deferred read-only descriptor"
+    );
+    assert_eq!(rw.last_seq().unwrap(), 1);
+    drop(rw);
+    std::fs::remove_dir_all(root).unwrap();
+}

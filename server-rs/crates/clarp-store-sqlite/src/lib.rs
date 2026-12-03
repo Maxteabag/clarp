@@ -157,7 +157,7 @@ impl LogEngine for SqliteEngine {
             .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
             .map_err(storage)?;
         Ok(Box::new(SqliteLog {
-            conn,
+            conn: Some(conn),
             codecs,
             file: agent_dir.join(LOG_FILE),
             has_v2_indexes: true,
@@ -212,7 +212,7 @@ impl LogEngine for SqliteEngine {
             )));
         }
         Ok(Box::new(SqliteLog {
-            conn,
+            conn: Some(conn),
             codecs,
             file,
             has_v2_indexes: version >= SCHEMA_VERSION,
@@ -222,7 +222,7 @@ impl LogEngine for SqliteEngine {
 }
 
 struct SqliteLog {
-    conn: Connection,
+    conn: Option<Connection>,
     codecs: CodecSet,
     /// The log file, for what the journal says of a commit that took long.
     file: PathBuf,
@@ -246,6 +246,18 @@ struct Stored {
 }
 
 impl SqliteLog {
+    fn conn(&self) -> Result<&Connection, LogError> {
+        self.conn
+            .as_ref()
+            .ok_or_else(|| LogError::Storage(format!("{} is closed", self.file.display())))
+    }
+
+    fn conn_mut(&mut self) -> Result<&mut Connection, LogError> {
+        self.conn
+            .as_mut()
+            .ok_or_else(|| LogError::Storage(format!("{} is closed", self.file.display())))
+    }
+
     fn item(&self, row: Stored) -> Result<Item, LogError> {
         let tag =
             CodecTag(u16::try_from(row.codec).map_err(|_| {
@@ -264,7 +276,7 @@ impl SqliteLog {
     }
 
     fn select(&self, sql: &str, params: impl Params) -> Result<Vec<Item>, LogError> {
-        let mut statement = self.conn.prepare_cached(sql).map_err(storage)?;
+        let mut statement = self.conn()?.prepare_cached(sql).map_err(storage)?;
         let rows = statement
             .query_map(params, |row| {
                 Ok(Stored {
@@ -298,7 +310,12 @@ impl AgentLog for SqliteLog {
     fn append(&mut self, items: &[NewItem]) -> Result<Seq, LogError> {
         let began = Instant::now();
         let cached = self.cached_last_seq;
-        let transaction = self.conn.transaction().map_err(storage)?;
+        let codecs = &self.codecs;
+        let conn = self
+            .conn
+            .as_mut()
+            .ok_or_else(|| LogError::Storage(format!("{} is closed", self.file.display())))?;
+        let transaction = conn.transaction().map_err(storage)?;
         let mut seq: i64 = match cached {
             Some(last) => as_position(last),
             None => transaction
@@ -313,7 +330,7 @@ impl AgentLog for SqliteLog {
                 .map_err(storage)?;
             for item in items {
                 seq += 1;
-                let (tag, stored) = self.codecs.encode(&item.body)?;
+                let (tag, stored) = codecs.encode(&item.body)?;
                 let turn = item.turn.map(|turn| turn as i64);
                 insert
                     .execute(params![
@@ -357,7 +374,7 @@ impl AgentLog for SqliteLog {
             return Ok(seq);
         }
         let seq: i64 = self
-            .conn
+            .conn()?
             .prepare_cached(SQL_MAX_SEQ)
             .map_err(storage)?
             .query_row([], |row| row.get(0))
@@ -447,6 +464,52 @@ impl AgentLog for SqliteLog {
             Some(above) => self.select(SQL_KEY_PREFIX_BOUNDED, params![prefix, above, min, max]),
             None => self.select(SQL_KEY_PREFIX_OPEN, params![prefix, min, max]),
         }
+    }
+
+    fn prune_kind(&mut self, kind: u16, keep_latest: usize) -> Result<usize, LogError> {
+        if self.cached_last_seq.is_none() || keep_latest == 0 {
+            return Ok(0);
+        }
+        let kind_i64 = i64::from(kind);
+        let keep_i64 = i64::try_from(keep_latest).unwrap_or(i64::MAX);
+        let conn = self.conn_mut()?;
+        let count: i64 = conn
+            .prepare_cached("SELECT COUNT(*) FROM item WHERE kind = ?1")
+            .map_err(storage)?
+            .query_row([kind_i64], |row| row.get(0))
+            .map_err(storage)?;
+        if count <= keep_i64.saturating_add(64) {
+            return Ok(0);
+        }
+        let tx = conn.transaction().map_err(storage)?;
+        let removed = {
+            let mut del = tx
+                .prepare_cached(
+                    "DELETE FROM item WHERE kind = ?1 \
+                     AND seq < (SELECT seq FROM item WHERE kind = ?1 ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
+                )
+                .map_err(storage)?;
+            del.execute(params![kind_i64, keep_i64 - 1])
+                .map_err(storage)?
+        };
+        tx.commit().map_err(storage)?;
+        if removed > 0 {
+            let _ = conn.execute_batch(MAINTENANCE_PRAGMAS);
+        }
+        Ok(removed)
+    }
+
+    fn reclaim_pending_fds(&mut self) -> Result<(), LogError> {
+        if self.cached_last_seq.is_none() {
+            return Ok(());
+        }
+        // Dropping the writer drops SQLite's POSIX inode lock count to 0 so SQLite immediately
+        // closes any earlier overlapping read-only descriptor parked in its pending-close list.
+        self.conn = None;
+        let conn = Connection::open(&self.file).map_err(storage)?;
+        conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+        self.conn = Some(conn);
+        Ok(())
     }
 }
 
