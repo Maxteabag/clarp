@@ -2300,6 +2300,7 @@ fn own_line(directory: &Directory, member: &Member, view: &crate::agent::View) -
 
 /// The fields of an agent's snapshot row a chat's preview carries (feature
 /// `events_chat_previews`, issues 905 and 913).
+#[allow(dead_code)]
 pub(crate) const PREVIEW_FIELDS: [&str; 10] = [
     "conversation_id",
     "head_revision",
