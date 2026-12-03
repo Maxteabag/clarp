@@ -267,6 +267,7 @@ pub fn bind(window: &AppWindow) {
     });
     bridge.on_fullscreen_changed(|_| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            window.invoke_focus_artifact_panel();
             sync_webview(&app, &window);
             schedule_bounds_settle();
         }
@@ -551,6 +552,95 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     bridge.set_items(ModelRc::new(VecModel::from(items)));
     bridge.set_total_count(total);
     bridge.set_current_index(current_index);
+    let clamped = if total <= 0 {
+        -1
+    } else if current_index >= 0 {
+        current_index
+    } else {
+        bridge.get_selected_index().clamp(0, total - 1)
+    };
+    bridge.set_selected_index(clamped);
+}
+
+/// Handles keyboard navigation while the right-hand Artifacts panel has focus
+/// (or is fullscreen). Returns `false` for scroll/link/global keys so the
+/// panel's `FocusScope` or global shortcuts handle them normally.
+pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() {
+        return false;
+    }
+    let mode = bridge.get_mode();
+    let total = LIST_IDS.with(|l| l.borrow().len()) as i32;
+    if mode == "list" {
+        let cur = bridge.get_selected_index();
+        match chord {
+            "Up" | "K" if total > 0 => {
+                bridge.set_selected_index((cur - 1).clamp(0, total - 1));
+                return true;
+            }
+            "Down" | "J" if total > 0 => {
+                let next = if cur < 0 { 0 } else { (cur + 1).clamp(0, total - 1) };
+                bridge.set_selected_index(next);
+                return true;
+            }
+            "Home" | "G" if total > 0 => {
+                bridge.set_selected_index(0);
+                return true;
+            }
+            "End" | "Shift+G" if total > 0 => {
+                bridge.set_selected_index(total - 1);
+                return true;
+            }
+            "Return" | "Right" | "Space" if total > 0 => {
+                let idx = cur.clamp(0, total - 1) as usize;
+                let id = LIST_IDS.with(|l| l.borrow().get(idx).cloned());
+                if let Some(id) = id {
+                    open_artifact_item(app, window, &id);
+                    return true;
+                }
+            }
+            "Escape" => {
+                close(app, window);
+                return true;
+            }
+            _ => {}
+        }
+        return false;
+    }
+    match chord {
+        "Left" => {
+            if mode == "image" && bridge.get_images().row_count() > 1 {
+                bridge.invoke_image_moved(-1);
+                return true;
+            }
+            if total > 1 {
+                step_item(app, window, -1);
+                return true;
+            }
+        }
+        "Right" => {
+            if mode == "image" && bridge.get_images().row_count() > 1 {
+                bridge.invoke_image_moved(1);
+                return true;
+            }
+            if total > 1 {
+                step_item(app, window, 1);
+                return true;
+            }
+        }
+        "Backspace" if total > 0 => {
+            let session = app.active_session();
+            show_list(app, window, &session);
+            return true;
+        }
+        "Escape" => {
+            close(app, window);
+            return true;
+        }
+        _ => {}
+    }
+    false
 }
 
 /// Toggles the right-hand Artifacts panel from the NavRail button.
@@ -587,6 +677,7 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     } else {
         app.engine.borrow().chat_name(session)
     };
+    let prior_index = window.global::<ArtifactPanelBridge>().get_current_index();
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_mode("list".into());
     bridge.set_tab("preview".into());
@@ -605,7 +696,13 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     bridge.set_fullscreen(false);
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
+    let total = bridge.get_total_count();
+    if total > 0 {
+        let initial = if prior_index >= 0 { prior_index.clamp(0, total - 1) } else { 0 };
+        bridge.set_selected_index(initial);
+    }
     bridge.set_open(true);
+    window.invoke_focus_artifact_panel();
     sync_webview(app, window);
 }
 
@@ -872,6 +969,7 @@ fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
 
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
+    window.invoke_focus_artifact_panel();
     sync_webview(app, window);
 }
 
@@ -1349,6 +1447,7 @@ pub fn show_report(
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
+    window.invoke_focus_artifact_panel();
     sync_webview(app, window);
     if html {
         schedule_bounds_settle();
@@ -1408,6 +1507,7 @@ pub fn show_block(
     }
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
+    window.invoke_focus_artifact_panel();
     sync_webview(app, window);
 }
 

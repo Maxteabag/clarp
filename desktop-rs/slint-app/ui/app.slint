@@ -367,9 +367,18 @@ export component AppWindow inherits Window {
     in property <MessageBlock> block-view;
     in property <TableRow> block-view-head;
     in property <[TableRow]> block-view-body;
+    out property <bool> artifact-panel-focused: ArtifactPanelBridge.open
+        && (ArtifactPanelBridge.fullscreen ? artifact-panel-full.panel-focused : artifact-panel.panel-focused);
+    public function focus-artifact-panel() {
+        if (ArtifactPanelBridge.fullscreen) {
+            artifact-panel-full.focus-body();
+        } else {
+            artifact-panel.focus-body();
+        }
+    }
     public function focus-block-view() {
         if (ArtifactPanelBridge.open) {
-            artifact-panel.focus-body();
+            root.focus-artifact-panel();
         } else {
             block-viewer.focus-keys();
         }
@@ -381,7 +390,7 @@ export component AppWindow inherits Window {
     callback report-open-browser();
     public function focus-report() {
         if (ArtifactPanelBridge.open) {
-            artifact-panel.focus-body();
+            root.focus-artifact-panel();
         } else {
             report-view.focus-body();
         }
@@ -996,7 +1005,8 @@ export component AppWindow inherits Window {
             link-clicked(url) => { root.link-clicked(url); }
             done => { root.overlay-closed(); }
         }
-        if ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen: ArtifactSidePanel {
+        artifact-panel-full := ArtifactSidePanel {
+            visible: ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen;
             docked: false;
             workspace-width: parent.width;
             width: parent.width;

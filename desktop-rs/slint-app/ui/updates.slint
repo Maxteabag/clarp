@@ -97,13 +97,14 @@ component SectionTitle inherits Text {
 
 component ArtifactCard inherits Rectangle {
     in property <ArtifactView> artifact;
+    in property <bool> selected;
     callback open(string);
     callback chat(string);
     callback delete(string);
     callback cancel-delete();
     background: Palette.raised;
-    border-width: 1px;
-    border-color: root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Palette.accent : root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
     border-radius: Look.keyboard-focus ? 6px : 10px;
     VerticalLayout {
         padding: 14px;
@@ -192,7 +193,62 @@ export component Updates inherits Rectangle {
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
-    keys := FocusScope { }
+    in-out property <int> selected-artifact: -1;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.DownArrow) {
+                if (root.artifacts.length > 0) {
+                    root.selected-artifact = Math.min(root.artifacts.length - 1, root.selected-artifact + 1);
+                }
+                updates-scroll.content-y = Math.max(
+                    Math.min(0px, updates-scroll.visible-height - updates-scroll.content-height),
+                    updates-scroll.content-y - 60px
+                );
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                if (root.artifacts.length > 0) {
+                    root.selected-artifact = Math.max(0, root.selected-artifact <= 0 ? 0 : root.selected-artifact - 1);
+                }
+                updates-scroll.content-y = Math.min(0px, updates-scroll.content-y + 60px);
+                return accept;
+            }
+            if (event.text == Key.PageDown) {
+                updates-scroll.content-y = Math.max(
+                    Math.min(0px, updates-scroll.visible-height - updates-scroll.content-height),
+                    updates-scroll.content-y - updates-scroll.visible-height * 0.85
+                );
+                return accept;
+            }
+            if (event.text == Key.PageUp) {
+                updates-scroll.content-y = Math.min(0px, updates-scroll.content-y + updates-scroll.visible-height * 0.85);
+                return accept;
+            }
+            if (event.text == Key.Home) {
+                if (root.artifacts.length > 0) { root.selected-artifact = 0; }
+                updates-scroll.content-y = 0px;
+                return accept;
+            }
+            if (event.text == Key.End) {
+                if (root.artifacts.length > 0) { root.selected-artifact = root.artifacts.length - 1; }
+                updates-scroll.content-y = Math.min(0px, updates-scroll.visible-height - updates-scroll.content-height);
+                return accept;
+            }
+            if (event.text == Key.Return && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
+                if (root.artifacts[root.selected-artifact].readable) {
+                    root.open-report(root.artifacts[root.selected-artifact].id);
+                    return accept;
+                }
+            }
+            if (event.text == Key.Delete && root.selected-artifact >= 0 && root.selected-artifact < root.artifacts.length) {
+                if (root.artifacts[root.selected-artifact].can-delete) {
+                    root.delete-artifact(root.artifacts[root.selected-artifact].id);
+                    return accept;
+                }
+            }
+            reject
+        }
+    }
     VerticalLayout {
         padding-left: 28px;
         padding-right: 28px;
@@ -243,7 +299,7 @@ export component Updates inherits Rectangle {
                 Text { text: root.error; color: Palette.danger; font-size: 12 * Look.unit; wrap: word-wrap; }
             }
         }
-        ScrollView {
+        updates-scroll := ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: 14px;
@@ -344,8 +400,9 @@ export component Updates inherits Rectangle {
                 }
                 // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
                 if root.artifacts.length > 0: SectionTitle { text: @tr("RECENT ARTIFACTS"); }
-                for artifact in root.artifacts: ArtifactCard {
+                for artifact[index] in root.artifacts: ArtifactCard {
                     artifact: artifact;
+                    selected: index == root.selected-artifact;
                     open(id) => { root.open-report(id); }
                     chat(session) => { root.open-chat(session); }
                     delete(id) => { root.delete-artifact(id); }
