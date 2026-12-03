@@ -125,6 +125,7 @@ pub struct Store {
     pending: BTreeSet<String>,
     due: BTreeSet<String>,
     reclaim: bool,
+    writes_since_maintain: u32,
 }
 
 impl Store {
@@ -152,6 +153,7 @@ impl Store {
             pending,
             due: BTreeSet::new(),
             reclaim: false,
+            writes_since_maintain: 0,
         })
     }
 
@@ -377,6 +379,11 @@ impl Store {
                     why.words()
                 );
             }
+        }
+        self.writes_since_maintain = self.writes_since_maintain.saturating_add(1);
+        if self.writes_since_maintain >= 200 {
+            self.writes_since_maintain = 0;
+            let _ = self.db.maintain();
         }
     }
 

@@ -804,11 +804,12 @@ pub fn rows<T: DeserializeOwned>(
 ) -> Result<Rows<T>, StoreError> {
     let declared = kind(table).copied().unwrap_or(UNDECLARED);
     let is_register = table == register();
+    let raw = store.list(table)?;
     let mut rows = Rows {
-        read: Vec::new(),
+        read: Vec::with_capacity(raw.len()),
         names: Vec::new(),
     };
-    for (key, stored) in store.list(table)? {
+    for (key, stored) in raw {
         // A copy set aside is no record of its desk's: counted while it stands, and known by
         // the register (read first), not by its name.
         if !is_register && copy_of(&key).is_some() && left.is_left_out(table, &key) {
@@ -846,8 +847,12 @@ pub fn listed_as(
         ..declared
     };
     let is_register = table == register();
-    let mut listed = Listed::default();
-    for (key, stored) in store.list(table)? {
+    let raw = store.list(table)?;
+    let mut listed = Listed {
+        read: Vec::with_capacity(raw.len()),
+        names: Vec::new(),
+    };
+    for (key, stored) in raw {
         // A copy set aside is no record of its desk's: counted while it stands, and known by
         // the register (read first), not by its name.
         if !is_register && copy_of(&key).is_some() && left.is_left_out(table, &key) {
@@ -997,6 +1002,10 @@ impl KeyValue for Watched {
 
     fn list(&self, table: &str) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
         self.inner.list(table)
+    }
+
+    fn maintain(&mut self) -> Result<(), StoreError> {
+        self.inner.maintain()
     }
 }
 

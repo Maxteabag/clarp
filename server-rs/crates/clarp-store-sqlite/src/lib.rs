@@ -67,11 +67,17 @@ const KV_WRITER_PRAGMAS: &str = "
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-16384;
+PRAGMA cache_size=-32768;
 PRAGMA mmap_size=268435456;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=8388608;
 PRAGMA wal_autocheckpoint=2000;
+";
+
+const MAINTENANCE_PRAGMAS: &str = "
+PRAGMA wal_checkpoint(PASSIVE);
+PRAGMA incremental_vacuum(256);
+PRAGMA optimize;
 ";
 
 const KV_EXISTING_PRAGMAS: &str = "
@@ -131,7 +137,7 @@ impl LogEngine for SqliteEngine {
         match version {
             0 => conn
                 .execute_batch(&format!(
-                    "{SCHEMA_V1}{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
+                    "PRAGMA auto_vacuum=INCREMENTAL; {SCHEMA_V1}{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
                 ))
                 .map_err(storage)?,
             1 => conn
@@ -545,10 +551,12 @@ impl KeyValueEngine for SqliteKeyValue {
         match version {
             0 => conn
                 .execute_batch(&format!(
-                    "{KV_SCHEMA} PRAGMA user_version={KV_SCHEMA_VERSION};"
+                    "PRAGMA auto_vacuum=INCREMENTAL; {KV_SCHEMA} PRAGMA user_version={KV_SCHEMA_VERSION};"
                 ))
                 .map_err(failed)?,
-            KV_SCHEMA_VERSION => {}
+            KV_SCHEMA_VERSION => {
+                let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;");
+            }
             newer => {
                 return Err(StoreError(format!(
                     "{} has schema {newer}, this build reads schema {KV_SCHEMA_VERSION}",
@@ -615,6 +623,10 @@ impl KeyValue for SqliteTables {
             found.push(row.map_err(failed)?);
         }
         Ok(found)
+    }
+
+    fn maintain(&mut self) -> Result<(), StoreError> {
+        self.conn.execute_batch(MAINTENANCE_PRAGMAS).map_err(failed)
     }
 }
 

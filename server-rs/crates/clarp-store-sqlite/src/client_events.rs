@@ -15,6 +15,12 @@ PRAGMA journal_size_limit=4194304;
 PRAGMA wal_autocheckpoint=2000;
 ";
 
+const MAINTENANCE_PRAGMAS: &str = "
+PRAGMA wal_checkpoint(PASSIVE);
+PRAGMA incremental_vacuum(256);
+PRAGMA optimize;
+";
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS client_events (
     id INTEGER PRIMARY KEY,
@@ -121,6 +127,12 @@ impl Store {
                 .map_err(|error| error.to_string())?;
         }
         let connection = Connection::open(path).map_err(|error| error.to_string())?;
+        let page_count: i64 = connection
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap_or(1);
+        if page_count == 0 {
+            let _ = connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;");
+        }
         connection
             .execute_batch(PRAGMAS)
             .map_err(|error| error.to_string())?;
@@ -212,6 +224,7 @@ impl Store {
         tx.commit()?;
         self.usage = next;
         self.usage_loaded = true;
+        let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
         Ok(())
     }
 
