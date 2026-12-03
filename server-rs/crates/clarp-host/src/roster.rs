@@ -574,12 +574,21 @@ fn agents_named(app: &App, asked: &Fields, key: &str) -> Result<Vec<AgentRecord>
     Ok(agents)
 }
 
+#[derive(serde::Serialize)]
+struct ArchivedPage<'a> {
+    agents: &'a [crate::wire::WireAgentRow],
+    next_cursor: &'a Option<String>,
+    total: usize,
+}
+
 /// `GET /agents/archived?limit=&cursor=`: one page of the agents that are put away, the
 /// last put away first, each as its row in the snapshot.
 async fn archived(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
-) -> Answered {
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let given = |key: &str| query.get(key).map_or("", String::as_str);
     let refused = || bad("invalid archived agents query");
     let limit = rules::page_limit(given("limit")).ok_or_else(refused)?;
@@ -602,7 +611,7 @@ async fn archived(
     let families = edge::Families::of(&directory);
     let quota = crate::quota::rows(&app).await;
     let at = crate::availability::At::of(&app);
-    let owners = app.mouth.owners();
+    let owners = app.mouth.owners_from(&directory);
     let forks = crate::conversation_forks::Named::read();
     // What the snapshot adds to a row of its own, so that the row here is the same one.
     let (live_defaults, live_available) = app.calls.taking(&app).await;
@@ -618,13 +627,44 @@ async fn archived(
         forks: &forks,
         at: &at,
     };
+    if edge::is_owner_reader(&principal, &headers) {
+        let agents: Vec<crate::wire::WireAgentRow> = order[page.start..page.end]
+            .iter()
+            .filter_map(|(_, agent_id)| {
+                let member = directory.by_id(agent_id)?;
+                let session = &member.record.session;
+                let team_ids = teams.get(agent_id).cloned().unwrap_or_default();
+                let call_mode = if live_defaults.contains(session) {
+                    clarp_kernel::live_call::LIVE
+                } else {
+                    "classic"
+                };
+                Some(edge::agent_row_typed(
+                    member,
+                    &context,
+                    team_ids,
+                    live_available.contains(session),
+                    call_mode,
+                ))
+            })
+            .collect();
+        let body = ArchivedPage {
+            agents: &agents,
+            next_cursor: &page.next_cursor,
+            total: page.total,
+        };
+        if let Ok(serialized) = serde_json::to_vec(&body) {
+            return Ok(Response::builder()
+                .status(StatusCode::OK)
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(serialized))
+                .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()));
+        }
+    }
     let agents: Vec<Value> = order[page.start..page.end]
         .iter()
         .filter_map(|(_, agent_id)| {
-            let member = directory
-                .members
-                .iter()
-                .find(|member| member.record.agent_id == *agent_id)?;
+            let member = directory.by_id(agent_id)?;
             let mut row = edge::agent_row(member, &context);
             let session = &member.record.session;
             row["team_ids"] = json!(teams.get(agent_id).map_or(&[][..], Vec::as_slice));
@@ -639,7 +679,8 @@ async fn archived(
         "agents": agents,
         "next_cursor": page.next_cursor,
         "total": page.total,
-    })))
+    }))
+    .into_response())
 }
 
 /// How a helper's work stands: `{session, state, by?}` marks it done, failed or working

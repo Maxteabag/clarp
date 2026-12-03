@@ -761,6 +761,48 @@ pub struct App {
     pub snapshot_cache: Arc<SnapshotCache>,
     /// Pre-serialized `/artifacts` and `/attention/inbox` cache for owner/device reads.
     pub library_cache: Arc<crate::library::LibraryCache>,
+    /// Pre-serialized `/log` response cache for settled chats on owner/device reads.
+    pub log_cache: Arc<LogCache>,
+}
+
+const LOG_CACHE_MAX: usize = 32;
+const LOG_CACHE_MAX_BYTES: usize = 8 << 20;
+
+#[derive(PartialEq, Eq)]
+struct LogCacheKey {
+    agent_id: String,
+    head_revision: u64,
+    view_ptr: usize,
+    directory_ptr: usize,
+    limit: usize,
+    before: Option<String>,
+    view_param: Option<String>,
+    include_automated: bool,
+    include_tool_details: bool,
+    coordination: Option<String>,
+    coordination_read: Option<String>,
+}
+
+struct CachedLogEntry {
+    key: LogCacheKey,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+}
+
+#[derive(Default)]
+pub struct LogCache(Mutex<Vec<CachedLogEntry>>);
+
+fn cached_plain_json_response(
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+) -> Response {
+    let mut response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    response.extensions_mut().insert(exact_digest);
+    response
 }
 
 const SNAPSHOT_CACHE_MAX: usize = 8;
@@ -2503,7 +2545,7 @@ fn default_model_for_backend(owners: &toml::Table, backend: &str) -> String {
 
 /// Typed agent snapshot row built directly without allocating intermediate `serde_json::Value`
 /// `IndexMap` DOM trees for every agent on cold `/agents/snapshot` builds.
-fn agent_row_typed(
+pub(crate) fn agent_row_typed(
     member: &Member,
     context: &AgentRowContext<'_>,
     team_ids: Vec<String>,
@@ -4215,9 +4257,116 @@ struct LogQuery {
 
 async fn log(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Query<LogQuery>,
-) -> Result<Json<Value>, ApiError> {
-    log_answer(&app, query).await.map(Json)
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let owner_reader = is_owner_reader(&principal, &headers);
+    let no_delivery_params = query.delivery_since.is_none()
+        && query.delivery_until.is_none()
+        && query.delivery_stop_generation.is_none()
+        && query.delivery_bootstrap.is_none()
+        && query.delivery_runtime_release.is_none()
+        && query.delivery_runtime_instance.is_none();
+    let cache_key = if owner_reader
+        && query.after_revision.unwrap_or(0) == 0
+        && no_delivery_params
+        && let Some(member) = app.anyone(&query.session)
+    {
+        let view = member.agent.view();
+        if view.status.live.is_none()
+            && view.status.queue_depth == 0
+            && member
+                .agent
+                .kept_while_opening(&member.record.agent_id)
+                .is_empty()
+        {
+            let directory = app.fleet.directory();
+            let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
+            let include_automated = !query
+                .include_automated
+                .as_deref()
+                .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
+            let include_tool_details = !query
+                .include_tool_details
+                .as_deref()
+                .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
+            Some(LogCacheKey {
+                agent_id: member.record.agent_id.clone(),
+                head_revision: view.status.head_revision,
+                view_ptr: Arc::as_ptr(&view) as usize,
+                directory_ptr: Arc::as_ptr(&directory) as usize,
+                limit,
+                before: query.before.clone(),
+                view_param: query
+                    .view
+                    .as_deref()
+                    .map(python::strip)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                include_automated,
+                include_tool_details,
+                coordination: query.coordination.clone(),
+                coordination_read: query.coordination_read.clone(),
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(key) = &cache_key {
+        let hit = {
+            let entries = app
+                .log_cache
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries
+                .iter()
+                .find(|entry| entry.key == *key)
+                .map(|entry| (entry.exact_digest, entry.body.clone()))
+        };
+        if let Some((exact_digest, body)) = hit {
+            return Ok(cached_plain_json_response(exact_digest, body));
+        }
+    }
+    let answer = log_answer(&app, query).await?;
+    if let Some(key) = cache_key
+        && let Ok(serialized) = serde_json::to_vec(&answer)
+        && serialized.len() <= LOG_CACHE_MAX_BYTES
+    {
+        let bytes = axum::body::Bytes::from(serialized);
+        let hashed = bytes.clone();
+        if let Ok(exact_digest) =
+            tokio::task::spawn_blocking(move || crate::tagged::body_exact_digest(&hashed)).await
+        {
+            let mut entries = app
+                .log_cache
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries.retain(|entry| {
+                !(entry.key.agent_id == key.agent_id
+                    && entry.key.limit == key.limit
+                    && entry.key.before == key.before
+                    && entry.key.view_param == key.view_param
+                    && entry.key.include_automated == key.include_automated
+                    && entry.key.include_tool_details == key.include_tool_details
+                    && entry.key.coordination == key.coordination)
+            });
+            if entries.len() >= LOG_CACHE_MAX {
+                entries.remove(0);
+            }
+            entries.push(CachedLogEntry {
+                key,
+                exact_digest,
+                body: bytes.clone(),
+            });
+            return Ok(cached_plain_json_response(exact_digest, bytes));
+        }
+    }
+    Ok(Json(answer).into_response())
 }
 
 /// The answer to `GET /log` with this query.
@@ -5589,9 +5738,8 @@ async fn job_and_owner(app: &App, job_id: &str) -> Result<Option<(Arc<Member>, J
     };
     let directory = app.fleet.directory();
     let Some(member) = directory
-        .members
-        .iter()
-        .find(|member| member.record.agent_id == agent_id)
+        .named(&agent_id)
+        .filter(|member| member.record.agent_id == agent_id)
     else {
         return Ok(None);
     };
