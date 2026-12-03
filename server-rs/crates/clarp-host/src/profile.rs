@@ -120,6 +120,38 @@ fn row(member: &Member) -> Row<'_> {
     }
 }
 
+/// Every active (non-archived) member's profile, by its session: archived agents speak to
+/// nobody and never contribute to voice sharing, so skipping them avoids building and dropping
+/// profiles for archived chats on every snapshot.
+pub fn all_active(view: &HostView, directory: &Directory) -> Vec<(String, Value)> {
+    let members: Vec<&Arc<Member>> = directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .filter(|member| member.record.archived_at_ms.is_none())
+        .collect();
+    let rows: Vec<Row<'_>> = members.iter().map(|member| row(member)).collect();
+    let made = voice_profile::profiles(view, &rows);
+    members
+        .iter()
+        .map(|member| member.record.session.clone())
+        .zip(made)
+        .collect()
+}
+
+/// One member's profile from an already-constructed [`HostView`], counting voice sharing across
+/// active fleet members without building JSON for the rest of the fleet.
+pub fn one_member(view: &HostView, directory: &Directory, member: &Member) -> Value {
+    let rows: Vec<Row<'_>> = directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .filter(|other| other.record.archived_at_ms.is_none())
+        .map(|other| row(other))
+        .collect();
+    voice_profile::profile_among(view, row(member).agent, &rows)
+}
+
 /// Every member's profile, by its session: the agents and the Janitors, in one pass.
 pub fn all(view: &HostView, directory: &Directory) -> Vec<(String, Value)> {
     let members: Vec<&Arc<Member>> = directory
@@ -149,21 +181,11 @@ pub fn of_session(
     directory: &Directory,
     session: &str,
 ) -> Option<Value> {
-    let members: Vec<&Arc<Member>> = directory
-        .members
-        .iter()
-        .chain(&directory.janitors)
-        .collect();
-    let member = members.iter().find(|member| {
-        member.record.session == session && member.record.archived_at_ms.is_none()
-    })?;
-    let rows: Vec<Row<'_>> = members.iter().map(|member| row(member)).collect();
+    let member = directory
+        .by_session_any(session)
+        .filter(|member| member.record.archived_at_ms.is_none())?;
     let view = view(mouth, ears, directory, &mouth.owners_from(directory));
-    Some(voice_profile::profile_among(
-        &view,
-        row(member).agent,
-        &rows,
-    ))
+    Some(one_member(&view, directory, member))
 }
 
 /// What adds an agent's profile to the roster's events about it, wherever they are told from.

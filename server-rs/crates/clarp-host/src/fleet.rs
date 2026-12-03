@@ -11,7 +11,7 @@ use clarp_kernel::launch_directories::{self as launches, Ledger, Owners};
 const LAUNCH_USAGE: &str = "launch-path-usage";
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -689,6 +689,45 @@ pub(crate) struct Adopted {
     pub cwd_created: bool,
 }
 
+#[derive(Default)]
+struct DirectoryIndex {
+    member_by_session: HashMap<String, usize>,
+    member_by_id: HashMap<String, usize>,
+    janitor_by_session: HashMap<String, usize>,
+    janitor_by_id: HashMap<String, usize>,
+}
+
+impl DirectoryIndex {
+    fn build(members: &[Arc<Member>], janitors: &[Arc<Member>]) -> Self {
+        let mut member_by_session = HashMap::with_capacity(members.len());
+        let mut member_by_id = HashMap::with_capacity(members.len());
+        for (idx, member) in members.iter().enumerate() {
+            member_by_session
+                .entry(member.record.session.clone())
+                .or_insert(idx);
+            member_by_id
+                .entry(member.record.agent_id.clone())
+                .or_insert(idx);
+        }
+        let mut janitor_by_session = HashMap::with_capacity(janitors.len());
+        let mut janitor_by_id = HashMap::with_capacity(janitors.len());
+        for (idx, member) in janitors.iter().enumerate() {
+            janitor_by_session
+                .entry(member.record.session.clone())
+                .or_insert(idx);
+            janitor_by_id
+                .entry(member.record.agent_id.clone())
+                .or_insert(idx);
+        }
+        Self {
+            member_by_session,
+            member_by_id,
+            janitor_by_session,
+            janitor_by_id,
+        }
+    }
+}
+
 /// The fleet as a whole, as it was when it last changed.
 #[derive(Default)]
 pub struct Directory {
@@ -717,6 +756,7 @@ pub struct Directory {
     /// agent wrote, or that answers one, still names it by them, as the Python Host's roster
     /// keeps a removed agent's row.
     pub gone: Arc<BTreeMap<String, (String, String)>>,
+    index: OnceLock<DirectoryIndex>,
 }
 
 /// How a launch without an explicit name chooses one in the fleet's registration turn.
@@ -845,32 +885,51 @@ pub fn picture_name(digest: &str) -> String {
 }
 
 impl Directory {
+    fn index(&self) -> &DirectoryIndex {
+        self.index
+            .get_or_init(|| DirectoryIndex::build(&self.members, &self.janitors))
+    }
+
     /// A setting's text, when it is set.
     pub fn setting(&self, key: &str) -> Option<&str> {
         self.settings.get(key).map(String::as_str)
     }
 
     pub fn by_session(&self, session: &str) -> Option<&Arc<Member>> {
-        self.members
-            .iter()
-            .find(|member| member.record.session == session)
+        self.index()
+            .member_by_session
+            .get(session)
+            .and_then(|&idx| self.members.get(idx))
+    }
+
+    /// An agent or janitor matching this exact session name (roster before janitors).
+    pub(crate) fn by_session_any(&self, session: &str) -> Option<&Arc<Member>> {
+        self.by_session(session).or_else(|| {
+            self.index()
+                .janitor_by_session
+                .get(session)
+                .and_then(|&idx| self.janitors.get(idx))
+        })
     }
 
     /// The agent a request names, by its session name or by its id.
     pub fn named(&self, key: &str) -> Option<&Arc<Member>> {
         self.by_session(key).or_else(|| {
-            self.members
-                .iter()
-                .find(|member| member.record.agent_id == key)
+            self.index()
+                .member_by_id
+                .get(key)
+                .and_then(|&idx| self.members.get(idx))
         })
     }
 
     /// The janitor a request names, by its session name or by its id.
     pub fn janitor(&self, key: &str) -> Option<&Arc<Member>> {
-        let by = |find: &dyn Fn(&AgentRecord) -> bool| {
-            self.janitors.iter().find(|member| find(&member.record))
-        };
-        by(&|record| record.session == key).or_else(|| by(&|record| record.agent_id == key))
+        let index = self.index();
+        index
+            .janitor_by_session
+            .get(key)
+            .or_else(|| index.janitor_by_id.get(key))
+            .and_then(|&idx| self.janitors.get(idx))
     }
 
     /// The agent or the janitor a request names: for what is read of either.
@@ -890,10 +949,17 @@ impl Directory {
 
     /// A current agent or janitor, by id without a session lookup or tombstone fallback.
     pub(crate) fn by_id(&self, agent_id: &str) -> Option<&Member> {
-        self.members
-            .iter()
-            .chain(&self.janitors)
-            .find(|member| member.record.agent_id == agent_id)
+        let index = self.index();
+        index
+            .member_by_id
+            .get(agent_id)
+            .and_then(|&idx| self.members.get(idx))
+            .or_else(|| {
+                index
+                    .janitor_by_id
+                    .get(agent_id)
+                    .and_then(|&idx| self.janitors.get(idx))
+            })
             .map(Arc::as_ref)
     }
 
@@ -2550,6 +2616,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         ),
         personas: book.clone(),
         gone: Arc::new(gone.clone()),
+        index: OnceLock::new(),
     }));
     let read = Arc::new(read);
     if let Err(why) = works.hub.queue_roster(&read) {
@@ -3044,6 +3111,7 @@ impl Fleet {
             ),
             personas: self.book.clone(),
             gone: Arc::new(self.gone.clone()),
+            index: OnceLock::new(),
         }));
     }
 
