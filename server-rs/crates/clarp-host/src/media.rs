@@ -332,7 +332,7 @@ fn guarded(mut response: Response) -> Response {
 }
 
 /// Whether an `If-None-Match` header matches this asset's ETag (strong or weak, or `*`).
-fn if_none_match(headers: &HeaderMap, sha256: &str) -> bool {
+pub(crate) fn if_none_match(headers: &HeaderMap, sha256: &str) -> bool {
     if sha256.is_empty() {
         return false;
     }
@@ -571,25 +571,34 @@ fn wav_duration_ms(head: &[u8], total_len: u64) -> Option<i64> {
     i64::try_from(ms.max(1)).ok()
 }
 
-/// A file that is kept under a name, as the Python Host sends any file (`_send_file`): all
-/// of it or the part a `Range` header asks for, as the kind it is said to be, and never to
-/// be kept by whoever fetched it.
-pub(crate) fn send_kept(blobs: &Arc<dyn Blobs>, name: String, kind: &str, range: &str) -> Response {
-    let Ok(Some(total)) = blobs.len(&name) else {
-        return not_found();
-    };
-    let (status, first, last) = match media::byte_range(range, total) {
-        Part::Missing => {
-            let said = [
-                (header::CONTENT_TYPE, "text/plain".to_string()),
-                (header::CONTENT_RANGE, format!("bytes */{total}")),
-            ];
-            return (StatusCode::RANGE_NOT_SATISFIABLE, said).into_response();
-        }
-        Part::Whole => (StatusCode::OK, 0, total.saturating_sub(1)),
-        Part::Bytes { first, last } => (StatusCode::PARTIAL_CONTENT, first, last),
-    };
-    let length = if total == 0 { 0 } else { last - first + 1 };
+enum KeptRead {
+    Missing,
+    NotModified,
+    RangeInvalid(u64),
+    Inline {
+        status: StatusCode,
+        kind: String,
+        total: u64,
+        first: u64,
+        bytes: Bytes,
+    },
+    Stream {
+        status: StatusCode,
+        kind: String,
+        total: u64,
+        first: u64,
+        length: u64,
+    },
+}
+
+fn set_kept_headers(
+    response: &mut Response,
+    kind: &str,
+    length: u64,
+    status: StatusCode,
+    first: u64,
+    total: u64,
+) {
     let mut said = vec![
         (header::CONTENT_TYPE, kind.to_string()),
         (header::CONTENT_LENGTH, length.to_string()),
@@ -597,17 +606,143 @@ pub(crate) fn send_kept(blobs: &Arc<dyn Blobs>, name: String, kind: &str, range:
         (header::ACCEPT_RANGES, "bytes".to_string()),
     ];
     if status == StatusCode::PARTIAL_CONTENT {
+        let last = first + length - 1;
         said.push((
             header::CONTENT_RANGE,
             format!("bytes {first}-{last}/{total}"),
         ));
     }
-    let mut response = Response::new(parts_of(blobs.clone(), name, first, length));
-    *response.status_mut() = status;
     for (name, value) in said {
         if let Ok(value) = HeaderValue::from_str(&value) {
             response.headers_mut().insert(name, value);
         }
+    }
+}
+
+/// Sends a kept blob without blocking async worker threads: checks length, sniffs MIME type,
+/// returns `304 Not Modified` when `not_modified` is set, and reads small blobs (`<= CHUNK`)
+/// inline in a single blocking file open instead of opening the blob multiple times.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn send_kept_async(
+    blobs: &Arc<dyn Blobs>,
+    name: String,
+    kind: Option<&str>,
+    sniff: fn(&[u8]) -> &'static str,
+    range: &str,
+    etag: Option<&str>,
+    not_modified: bool,
+) -> Response {
+    let blobs_for_task = blobs.clone();
+    let name_for_task = name.clone();
+    let kind_owned = kind.map(str::to_owned);
+    let range_owned = range.to_owned();
+    let result = tokio::task::spawn_blocking(move || {
+        let Ok(Some(total)) = blobs_for_task.len(&name_for_task) else {
+            return KeptRead::Missing;
+        };
+        if not_modified {
+            return KeptRead::NotModified;
+        }
+        let (status, first, last) = match media::byte_range(&range_owned, total) {
+            Part::Missing => return KeptRead::RangeInvalid(total),
+            Part::Whole => (StatusCode::OK, 0, total.saturating_sub(1)),
+            Part::Bytes { first, last } => (StatusCode::PARTIAL_CONTENT, first, last),
+        };
+        let length = if total == 0 { 0 } else { last - first + 1 };
+        if length <= CHUNK as u64 {
+            let bytes = if length == 0 {
+                Vec::new()
+            } else {
+                match blobs_for_task.read(&name_for_task, first, length as usize) {
+                    Ok(bytes) if bytes.len() as u64 == length => bytes,
+                    _ => return KeptRead::Missing,
+                }
+            };
+            let resolved_kind = match kind_owned {
+                Some(kind) => kind,
+                None if first == 0 => sniff(&bytes[..bytes.len().min(12)]).to_owned(),
+                None => {
+                    let head = blobs_for_task
+                        .read(&name_for_task, 0, 12)
+                        .unwrap_or_default();
+                    sniff(&head).to_owned()
+                }
+            };
+            KeptRead::Inline {
+                status,
+                kind: resolved_kind,
+                total,
+                first,
+                bytes: Bytes::from(bytes),
+            }
+        } else {
+            let resolved_kind = match kind_owned {
+                Some(kind) => kind,
+                None => {
+                    let head = blobs_for_task
+                        .read(&name_for_task, 0, 12)
+                        .unwrap_or_default();
+                    sniff(&head).to_owned()
+                }
+            };
+            KeptRead::Stream {
+                status,
+                kind: resolved_kind,
+                total,
+                first,
+                length,
+            }
+        }
+    })
+    .await
+    .unwrap_or(KeptRead::Missing);
+
+    let mut response = match result {
+        KeptRead::Missing => return not_found(),
+        KeptRead::NotModified => {
+            let mut response = StatusCode::NOT_MODIFIED.into_response();
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            response
+        }
+        KeptRead::RangeInvalid(total) => {
+            let said = [
+                (header::CONTENT_TYPE, "text/plain".to_string()),
+                (header::CONTENT_RANGE, format!("bytes */{total}")),
+            ];
+            return (StatusCode::RANGE_NOT_SATISFIABLE, said).into_response();
+        }
+        KeptRead::Inline {
+            status,
+            kind,
+            total,
+            first,
+            bytes,
+        } => {
+            let length = bytes.len() as u64;
+            let mut response = Response::new(Body::from(bytes));
+            *response.status_mut() = status;
+            set_kept_headers(&mut response, &kind, length, status, first, total);
+            response
+        }
+        KeptRead::Stream {
+            status,
+            kind,
+            total,
+            first,
+            length,
+        } => {
+            let mut response = Response::new(parts_of(blobs.clone(), name, first, length));
+            *response.status_mut() = status;
+            set_kept_headers(&mut response, &kind, length, status, first, total);
+            response
+        }
+    };
+    if let Some(tag) = etag
+        && let Ok(value) = HeaderValue::from_str(&format!("\"{tag}\""))
+    {
+        response.headers_mut().insert(header::ETAG, value);
     }
     response
 }
