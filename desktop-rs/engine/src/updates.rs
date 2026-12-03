@@ -406,6 +406,32 @@ impl Engine {
         self.api.post_json(&format!("decision-answer:{artifact_id}|{decision_id}"), &path, body, None);
     }
 
+    /// Removes a non-decision artifact from Clarp (`POST /artifacts/{id}/discard`).
+    /// Source files on disk are kept; the Host returns 409 if the artifact changed.
+    pub fn discard_artifact(&mut self, artifact_id: &str, expected_updated_at: i64) {
+        if let Some(peer) = self.owner_mut(artifact_id) {
+            if let Some((engine, _)) = peer {
+                engine.discard_artifact(artifact_id, expected_updated_at);
+            }
+            return;
+        }
+        let key = format!("artifact-discard:{artifact_id}");
+        if artifact_id.is_empty() || self.updates.pending_actions.contains(&key) {
+            return;
+        }
+        self.updates.pending_actions.insert(key);
+        // i18n: card status while its deletion goes to the Host
+        self.updates.artifact_status.insert(artifact_id.to_owned(), (tr!("Deleting…"), StatusTone::Plain));
+        self.changes.push(Change::Updates);
+        let path = format!("/artifacts/{}/discard", clarp_core::endpoint::percent_encode_segment(artifact_id));
+        self.api.post_json(
+            &format!("artifact-discard:{artifact_id}"),
+            &path,
+            json!({ "expected_updated_at": expected_updated_at }),
+            None,
+        );
+    }
+
     /// Sends an HTML form's answers (iOS `HTMLFormView`): a fresh submission
     /// id with the form's version; the Host's receipt must echo both.
     pub fn submit_html_form(&mut self, artifact_id: &str, version: Value, answers: Value) {
@@ -746,6 +772,13 @@ impl Engine {
             self.updates.artifact_status.remove(artifact);
             self.changes.push(Change::Updates);
             self.load_updates();
+        } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
+            self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
+            self.updates.artifact_status.remove(artifact_id);
+            self.patch_artifact(artifact_id, None);
+            self.remove_publication_artifact(artifact_id);
+            self.changes.push(Change::Updates);
+            self.load_updates();
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let mut parts = rest.splitn(3, '|');
             let (artifact, submission, version) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
@@ -849,6 +882,12 @@ impl Engine {
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             // i18n: card status: the answer or decision was not sent; {} is the reason
             self.updates.artifact_status.insert(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
+            self.changes.push(Change::Updates);
+        } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
+            self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
+            // i18n: card status: the artifact could not be deleted; {} is the reason
+            self.updates.artifact_status.insert(artifact_id.to_owned(), (tr!("Not deleted: {}", detail), StatusTone::Danger));
+            self.updates.error = detail.to_owned();
             self.changes.push(Change::Updates);
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let artifact = rest.split('|').next().unwrap_or_default();

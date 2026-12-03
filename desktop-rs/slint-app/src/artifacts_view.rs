@@ -849,6 +849,8 @@ fn media_snapshot() -> String {
 
 thread_local! {
     static MEDIA_SHOWN: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// Non-decision artifact armed for two-step deletion in chat (first Del/click arms, second deletes).
+    static ARMED_DELETE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
 /// The audio changed: the cards follow when their playback did.
@@ -945,10 +947,9 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
         }
         return hints;
     }
-    if item.action.is_empty() {
-        return hints;
+    if !item.action.is_empty() {
+        hints.push(hint(&key("artifact-open"), &item.action, "open"));
     }
-    hints.push(hint(&key("artifact-open"), &item.action, "open"));
     if item.browser {
         // i18n: artifact card, key hint label (imperative)
         hints.push(hint(&key("open-in-browser"), &tr!("Open in browser"), "browser"));
@@ -959,6 +960,15 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
         // i18n: audio card, key hint label: stops playback (imperative verb)
         hints.push(hint(&key("artifact-stop"), &tr!("verb" => "Stop"), "stop"));
     }
+    let armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(item.id.as_str()));
+    let delete_label = if armed {
+        // i18n: artifact card, second-press confirmation label beside Delete key (verb phrase)
+        tr!("Confirm delete")
+    } else {
+        // i18n: artifact card, key hint label: removes the artifact from Clarp (imperative verb)
+        tr!("verb" => "Delete")
+    };
+    hints.push(hint(&key("artifact-discard"), &delete_label, "discard"));
     hints
 }
 
@@ -1150,14 +1160,30 @@ pub fn send(app: &App, id: &str) {
     pump();
 }
 
-/// Discards a pending decision (iOS "Discard").
+/// Discards a pending decision (iOS "Discard") or deletes a non-decision
+/// artifact with two-step confirmation (first click/Del arms, second deletes).
 pub fn discard(app: &App, id: &str) {
     let Some(artifact) = artifact(app, id) else { return };
-    if !card_item(app, id).is_some_and(|c| c.pending) {
+    let kind = text(&artifact, "type");
+    if matches!(kind.as_str(), "decision" | "question") {
+        if !card_item(app, id).is_some_and(|c| c.pending) {
+            return;
+        }
+        let decision = artifact.get("decision").cloned().unwrap_or(Value::Null);
+        app.engine.borrow_mut().send_decision(id, &text(&decision, "decision_id"), "dismiss", serde_json::json!({}), number(&decision, "revision"));
+        pump();
         return;
     }
-    let decision = artifact.get("decision").cloned().unwrap_or(Value::Null);
-    app.engine.borrow_mut().send_decision(id, &text(&decision, "decision_id"), "dismiss", serde_json::json!({}), number(&decision, "revision"));
+    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(id));
+    if !already_armed {
+        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(id.to_owned()));
+        *app.artifact_cursor.borrow_mut() = id.to_owned();
+        app.refresh(&[Change::Updates]);
+        return;
+    }
+    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+    let updated_at = number(&artifact, "updated_at");
+    app.engine.borrow_mut().discard_artifact(id, updated_at);
     pump();
 }
 

@@ -575,6 +575,25 @@ impl Engine {
         !artifact_id.is_empty() && self.publications.books.values().any(|book| book.artifacts.rows.iter().any(|row| text(row, "artifact_id") == artifact_id))
     }
 
+    /// Drops a deleted artifact immediately from every open publications book.
+    pub(crate) fn remove_publication_artifact(&mut self, artifact_id: &str) {
+        if artifact_id.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        for book in self.publications.books.values_mut() {
+            let before = book.artifacts.rows.len();
+            book.artifacts.rows.retain(|row| text(row, "artifact_id") != artifact_id);
+            if book.artifacts.rows.len() != before {
+                book.rebuild();
+                changed = true;
+            }
+        }
+        if changed {
+            self.changes.push(Change::Publications);
+        }
+    }
+
     // ---- commands --------------------------------------------------------
 
     /// Reads the agent's newest publications again, from the top, as the

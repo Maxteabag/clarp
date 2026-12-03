@@ -21,6 +21,8 @@ thread_local! {
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
     /// Reloads the updates every 10 s while they show (as the QML Timer).
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    /// Artifact armed for two-click deletion on Updates.
+    static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn text(object: &Object, key: &str) -> String {
@@ -106,8 +108,12 @@ fn artifact_view(engine: &clarp_engine::Engine, artifact: &Object) -> ArtifactVi
     } else {
         String::new()
     };
+    let artifact_id = text(artifact, "artifact_id");
+    let can_delete = !artifact_id.is_empty() && !matches!(kind.as_str(), "decision" | "question");
+    let confirm_delete = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id.as_str()));
+    let deleting = engine.update_action_pending("artifact-discard", &artifact_id);
     ArtifactView {
-        id: text(artifact, "artifact_id").into(),
+        id: artifact_id.into(),
         kind: crate::artifacts_view::card_label(&kind).into(),
         failed: matches!(outcome.as_str(), "failed" | "failure" | "timed_out" | "action_required"),
         outcome: match outcome.as_str() {
@@ -117,7 +123,6 @@ fn artifact_view(engine: &clarp_engine::Engine, artifact: &Object) -> ArtifactVi
             "failure" => tr!("Failed"),
             other => crate::processes_view::status_word(other),
         }.into(),
-        // i18n: artifact card title when it has none (noun: something an agent published)
         title: first(artifact, &["file_name", "title"], &tr!("Artifact")).into(),
         summary: text(artifact, "summary").into(),
         progress: progress.into(),
@@ -125,6 +130,9 @@ fn artifact_view(engine: &clarp_engine::Engine, artifact: &Object) -> ArtifactVi
         readable: engine.artifact_is_viewable_report(artifact),
         session: text(artifact, "session").into(),
         form: kind == "html_form",
+        can_delete,
+        confirm_delete,
+        deleting,
     }
 }
 
@@ -229,6 +237,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 
 /// A panel's "Open chat": the chat, on the chats surface, ready to type.
 pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
+    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
     if session.is_empty() {
         return;
     }
@@ -240,6 +249,32 @@ pub fn open_chat(app: &Rc<App>, window: &AppWindow, session: &str) {
     app.focus_composer();
     commands::show_hints(app, window);
     crate::motion::sync(app, window);
+}
+
+/// Two-step deletion on Updates: first click arms confirmation, second deletes.
+pub fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str) {
+    if artifact_id.is_empty() {
+        return;
+    }
+    let already_armed = ARMED_DELETE.with(|a| a.borrow().as_deref() == Some(artifact_id));
+    if !already_armed {
+        ARMED_DELETE.with(|a| *a.borrow_mut() = Some(artifact_id.to_owned()));
+        show(app, window);
+        return;
+    }
+    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+    let updated_at = {
+        let engine = app.engine.borrow();
+        engine.artifact_by_id(artifact_id).map(|v| json::js_number(v.get("updated_at")) as i64).unwrap_or(0)
+    };
+    app.engine.borrow_mut().discard_artifact(artifact_id, updated_at);
+    show(app, window);
+    pump_now(app);
+}
+
+pub fn cancel_delete_artifact(app: &App, window: &AppWindow) {
+    ARMED_DELETE.with(|a| *a.borrow_mut() = None);
+    show(app, window);
 }
 
 /// Ctrl+J / N: the next chat that wants the user.
