@@ -1914,12 +1914,6 @@ fn read_from_open(file: &std::fs::File, at: u64, most: usize) -> std::io::Result
     Ok(bytes)
 }
 
-#[cfg(test)]
-fn read_at(path: &FilePath, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
-    let file = std::fs::File::open(path)?;
-    read_from_open(&file, at, most)
-}
-
 /// A file's bytes from `first` on, `length` of them, read and sent a part at a time.
 /// Opens the file once lazily on the blocking pool and reuses its fd via `pread`.
 fn file_body(path: PathBuf, first: u64, length: u64) -> Body {
@@ -1929,7 +1923,9 @@ fn file_body(path: PathBuf, first: u64, length: u64) -> Body {
             Some(file) => file,
             None => {
                 let opened_file = std::fs::File::open(&path)?;
-                let _ = opened.set(opened_file);
+                if let Err(extra) = opened.set(opened_file) {
+                    drop(extra);
+                }
                 opened
                     .get()
                     .ok_or_else(|| std::io::Error::other("clip file slot empty"))?
@@ -2103,7 +2099,9 @@ fn as_it_grows(growing: Arc<Growing>) -> Response {
                             Some(file) => file,
                             None => {
                                 let opened_file = std::fs::File::open(&path)?;
-                                let _ = opened.set(opened_file);
+                                if let Err(extra) = opened.set(opened_file) {
+                                    drop(extra);
+                                }
                                 opened
                                     .get()
                                     .ok_or_else(|| std::io::Error::other("clip file slot empty"))?
@@ -2470,6 +2468,11 @@ async fn of_message(
 mod tests {
     use super::*;
     use std::io::Read;
+
+    fn read_at(path: &FilePath, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
+        let file = std::fs::File::open(path)?;
+        read_from_open(&file, at, most)
+    }
 
     #[test]
     fn the_preview_store_serves_only_the_opened_regular_file_of_its_owner() {
