@@ -12,7 +12,7 @@
 
 pub(crate) mod events;
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::extract::{Extension, Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -40,7 +40,7 @@ use sha2::{Digest, Sha256};
 
 use crate::agent::View;
 use crate::edge::{ApiError, App, Presented, Principal};
-use crate::fleet::{AgentRecord, Member};
+use crate::fleet::{AgentRecord, Directory, Member};
 use crate::ids;
 use crate::pairing::Scope;
 use crate::pusher::Requested;
@@ -1053,8 +1053,6 @@ const LIBRARY_TTL_ACTIVE_MS: i64 = 1_000;
 
 #[derive(PartialEq, Eq)]
 struct ArtifactsCacheKey {
-    directory_ptr: usize,
-    views_hash: u64,
     limited: bool,
     capable: render_spec::Access,
     representation: String,
@@ -1071,6 +1069,8 @@ struct ArtifactsCacheKey {
 
 struct CachedArtifactsEntry {
     key: ArtifactsCacheKey,
+    directory: Weak<Directory>,
+    books: Vec<Weak<Books>>,
     etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
@@ -1080,8 +1080,6 @@ struct CachedArtifactsEntry {
 
 #[derive(PartialEq, Eq)]
 struct InboxCacheKey {
-    directory_ptr: usize,
-    views_hash: u64,
     limited: bool,
     capable: render_spec::Access,
     representation: String,
@@ -1091,6 +1089,8 @@ struct InboxCacheKey {
 
 struct CachedInboxEntry {
     key: InboxCacheKey,
+    directory: Weak<Directory>,
+    books: Vec<Weak<Books>>,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
     cached_at_ms: i64,
@@ -1099,22 +1099,49 @@ struct CachedInboxEntry {
 
 #[derive(PartialEq, Eq)]
 struct PinnedCacheKey {
-    directory_ptr: usize,
-    views_hash: u64,
     capable: render_spec::Access,
     representation: String,
 }
 
 struct CachedPinnedEntry {
     key: PinnedCacheKey,
+    directory: Weak<Directory>,
+    books: Vec<Weak<Books>>,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
     cached_at_ms: i64,
     ttl_ms: i64,
 }
 
+fn weak_arc_eq<T>(kept: &Weak<T>, live: &Arc<T>) -> bool {
+    kept.as_ptr() == Arc::as_ptr(live) && kept.strong_count() > 0
+}
+
+fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
+    let mut iter = directory.members.iter().chain(&directory.janitors);
+    for weak in kept {
+        let Some(member) = iter.next() else {
+            return false;
+        };
+        let view = member.agent.view();
+        if !weak_arc_eq(weak, &view.books) {
+            return false;
+        }
+    }
+    iter.next().is_none()
+}
+
+fn collect_books(directory: &Directory) -> Vec<Weak<Books>> {
+    directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .map(|member| Arc::downgrade(&member.agent.view().books))
+        .collect()
+}
+
 /// Per-Host cache of pre-serialized `/artifacts`, `/pinned-artifacts`, and `/attention/inbox`
-/// responses, keyed by fleet directory + agent view pointers and query parameters.
+/// responses, keyed by ABA-safe `Weak<Directory>` and per-agent CoW `Weak<Books>` handles.
 #[derive(Default)]
 pub struct LibraryCache {
     artifacts: Mutex<Vec<CachedArtifactsEntry>>,
@@ -1207,11 +1234,9 @@ async fn list_artifacts(
     );
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_key = if owner_reader {
+    let cache_state = if owner_reader {
         let directory = app.fleet.directory();
-        Some(ArtifactsCacheKey {
-            directory_ptr: Arc::as_ptr(&directory) as usize,
-            views_hash: crate::edge::hash_views(&directory),
+        let key = ArtifactsCacheKey {
             limited,
             capable,
             representation: representation.to_owned(),
@@ -1224,11 +1249,12 @@ async fn list_artifacts(
             limit: listing.limit,
             offset: listing.offset,
             by_creation: listing.by_creation,
-        })
+        };
+        Some((directory, key))
     } else {
         None
     };
-    if let Some(key) = &cache_key {
+    if let Some((directory, key)) = &cache_state {
         let hit = {
             let entries = app
                 .library_cache
@@ -1239,6 +1265,8 @@ async fn list_artifacts(
                 .iter()
                 .find(|entry| {
                     entry.key == *key
+                        && weak_arc_eq(&entry.directory, directory)
+                        && books_match(&entry.books, directory)
                         && now_ms >= entry.cached_at_ms
                         && now_ms - entry.cached_at_ms < entry.ttl_ms
                 })
@@ -1252,6 +1280,9 @@ async fn list_artifacts(
             return Ok(cached_library_response(Some(&etag), exact_digest, body));
         }
     }
+    let miss_books = cache_state
+        .as_ref()
+        .map(|(directory, _)| collect_books(directory));
     let rows = {
         let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
         artifacts::list(&fleet.shelves(), &listing, now_ms)
@@ -1259,7 +1290,7 @@ async fn list_artifacts(
     let rows = all_shown(&app, rows, representation, capable).await;
     let ttl_ms = library_ttl_ms(&rows, now_ms);
     let body = json!({ "artifacts": rows });
-    if let Some(key) = cache_key
+    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books)
         && ttl_ms > 0
         && let Ok(serialized) = serde_json::to_vec(&body)
         && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
@@ -1283,23 +1314,14 @@ async fn list_artifacts(
                     .artifacts
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                entries.retain(|entry| {
-                    !(entry.key.limited == key.limited
-                        && entry.key.capable == key.capable
-                        && entry.key.representation == key.representation
-                        && entry.key.session == key.session
-                        && entry.key.agent_id == key.agent_id
-                        && entry.key.kind == key.kind
-                        && entry.key.search == key.search
-                        && entry.key.limit == key.limit
-                        && entry.key.offset == key.offset
-                        && entry.key.by_creation == key.by_creation)
-                });
+                entries.retain(|entry| entry.key != key);
                 if entries.len() >= LIBRARY_CACHE_MAX {
                     entries.remove(0);
                 }
                 entries.push(CachedArtifactsEntry {
                     key,
+                    directory: Arc::downgrade(&directory),
+                    books,
                     etag: etag.clone(),
                     exact_digest,
                     body: bytes.clone(),
@@ -1327,8 +1349,6 @@ async fn pinned_artifacts(
     let now_ms = app.clock.now_ms();
     let directory = app.fleet.directory();
     let key = PinnedCacheKey {
-        directory_ptr: Arc::as_ptr(&directory) as usize,
-        views_hash: crate::edge::hash_views(&directory),
         capable,
         representation: representation.to_owned(),
     };
@@ -1340,6 +1360,8 @@ async fn pinned_artifacts(
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(hit) = entries.iter().find(|entry| {
             entry.key == key
+                && weak_arc_eq(&entry.directory, &directory)
+                && books_match(&entry.books, &directory)
                 && now_ms >= entry.cached_at_ms
                 && now_ms - entry.cached_at_ms < entry.ttl_ms
         }) {
@@ -1350,6 +1372,7 @@ async fn pinned_artifacts(
             ));
         }
     }
+    let miss_books = collect_books(&directory);
     let rows = {
         let fleet = Fleet::of(&app);
         artifacts::list_pinned(&fleet.shelves(), 100, now_ms)
@@ -1371,6 +1394,8 @@ async fn pinned_artifacts(
         }
         entries.push(CachedPinnedEntry {
             key,
+            directory: Arc::downgrade(&directory),
+            books: miss_books,
             exact_digest,
             body: bytes.clone(),
             cached_at_ms: now_ms,
@@ -2619,21 +2644,20 @@ async fn updates_page(
     );
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_key = if owner_reader {
+    let cache_state = if owner_reader {
         let directory = app.fleet.directory();
-        Some(InboxCacheKey {
-            directory_ptr: Arc::as_ptr(&directory) as usize,
-            views_hash: crate::edge::hash_views(&directory),
+        let key = InboxCacheKey {
             limited,
             capable,
             representation: representation.to_owned(),
             limit,
             cursor: cursor.to_owned(),
-        })
+        };
+        Some((directory, key))
     } else {
         None
     };
-    if let Some(key) = &cache_key {
+    if let Some((directory, key)) = &cache_state {
         let hit = {
             let entries = app
                 .library_cache
@@ -2644,6 +2668,8 @@ async fn updates_page(
                 .iter()
                 .find(|entry| {
                     entry.key == *key
+                        && weak_arc_eq(&entry.directory, directory)
+                        && books_match(&entry.books, directory)
                         && now_ms >= entry.cached_at_ms
                         && now_ms - entry.cached_at_ms < entry.ttl_ms
                 })
@@ -2653,6 +2679,9 @@ async fn updates_page(
             return Ok(cached_library_response(None, exact_digest, body));
         }
     }
+    let miss_books = cache_state
+        .as_ref()
+        .map(|(directory, _)| collect_books(directory));
     let page = {
         let fleet = Fleet::of(&app);
         updates::page(&fleet.shelves(), limit, cursor, now_ms)
@@ -2670,7 +2699,7 @@ async fn updates_page(
         "total": page.total,
         "index_version": updates::INDEX_VERSION,
     });
-    if let Some(key) = cache_key
+    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books)
         && ttl_ms > 0
         && let Ok(serialized) = serde_json::to_vec(&body)
         && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
@@ -2686,18 +2715,14 @@ async fn updates_page(
                     .inbox
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
-                entries.retain(|entry| {
-                    !(entry.key.limited == key.limited
-                        && entry.key.capable == key.capable
-                        && entry.key.representation == key.representation
-                        && entry.key.limit == key.limit
-                        && entry.key.cursor == key.cursor)
-                });
+                entries.retain(|entry| entry.key != key);
                 if entries.len() >= LIBRARY_CACHE_MAX {
                     entries.remove(0);
                 }
                 entries.push(CachedInboxEntry {
                     key,
+                    directory: Arc::downgrade(&directory),
+                    books,
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: now_ms,

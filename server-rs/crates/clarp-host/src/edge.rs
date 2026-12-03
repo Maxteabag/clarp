@@ -812,9 +812,7 @@ const SNAPSHOT_TTL_ACTIVE_MS: i64 = 1_000;
 struct SnapshotCacheKey {
     without_archived: bool,
     limited: bool,
-    directory_ptr: usize,
-    views_hash: u64,
-    availability_quota_ptr: usize,
+    alive_hash: u64,
     quota_version: u64,
     seats_told: bool,
     teams_version: u64,
@@ -824,12 +822,21 @@ struct SnapshotCacheKey {
     forks_stamp: Option<crate::owner::FileStamp>,
     mcp_stamp: Option<crate::owner::FileStamp>,
     voice_names_sig: Option<String>,
-    cartesia_names_hash: u64,
     ears_profile: (String, String, String),
+}
+
+struct SnapshotCacheProbe {
+    key: SnapshotCacheKey,
+    availability_quota: Arc<crate::quota::Rows>,
+    cartesia_voices: Option<Arc<Vec<Value>>>,
 }
 
 struct CachedSnapshot {
     key: SnapshotCacheKey,
+    directory: std::sync::Weak<Directory>,
+    availability_quota: std::sync::Weak<crate::quota::Rows>,
+    cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
+    views: Vec<std::sync::Weak<crate::agent::View>>,
     etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
@@ -840,6 +847,41 @@ struct CachedSnapshot {
 #[derive(Default)]
 pub struct SnapshotCache(Mutex<Vec<CachedSnapshot>>);
 
+fn weak_arc_eq<T>(kept: &std::sync::Weak<T>, live: &Arc<T>) -> bool {
+    kept.as_ptr() == Arc::as_ptr(live) && kept.strong_count() > 0
+}
+
+fn opt_weak_arc_eq<T>(kept: Option<&std::sync::Weak<T>>, live: Option<&Arc<T>>) -> bool {
+    match (kept, live) {
+        (None, None) => true,
+        (Some(k), Some(l)) => weak_arc_eq(k, l),
+        _ => false,
+    }
+}
+
+fn views_match(kept: &[std::sync::Weak<crate::agent::View>], directory: &Directory) -> bool {
+    let mut iter = directory.members.iter().chain(&directory.janitors);
+    for weak in kept {
+        let Some(member) = iter.next() else {
+            return false;
+        };
+        let current = member.agent.view();
+        if !weak_arc_eq(weak, &current) {
+            return false;
+        }
+    }
+    iter.next().is_none()
+}
+
+fn collect_views(directory: &Directory) -> Vec<std::sync::Weak<crate::agent::View>> {
+    directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .map(|member| Arc::downgrade(&member.agent.view()))
+        .collect()
+}
+
 fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     for &byte in bytes {
         hash ^= u64::from(byte);
@@ -848,11 +890,9 @@ fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-pub(crate) fn hash_views(directory: &Directory) -> u64 {
+fn hash_alive(directory: &Directory) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for member in directory.members.iter().chain(&directory.janitors) {
-        let view_ptr = Arc::as_ptr(&member.agent.view()) as usize;
-        hash = fnv1a_u64(hash, &(view_ptr as u64).to_le_bytes());
         let alive = member.agent.last_alive_ms().unwrap_or(i64::MIN);
         hash = fnv1a_u64(hash, &alive.to_le_bytes());
     }
@@ -893,7 +933,7 @@ async fn snapshot_cache_key(
     directory: &Arc<Directory>,
     without_archived: bool,
     limited: bool,
-) -> Option<SnapshotCacheKey> {
+) -> Option<SnapshotCacheProbe> {
     if crate::agent_transit::has_running() {
         return None;
     }
@@ -918,31 +958,28 @@ async fn snapshot_cache_key(
         let jobs = crate::janitors::jobs(app).await;
         hash_str_map(&jobs)
     };
-    let availability_quota_ptr = {
-        let current = app.hub.availability_quota.borrow();
-        let rows: &Arc<crate::quota::Rows> = &current;
-        Arc::as_ptr(rows) as usize
-    };
-    let (_, voice_names_sig) = app.mouth.cached_voice_names();
-    let cartesia_names_hash = hash_str_map(&app.mouth.cartesia_names());
+    let availability_quota = Arc::clone(&app.hub.availability_quota.borrow());
+    let voice_names_sig = app.mouth.cached_voice_names_sig();
+    let cartesia_voices = app.mouth.cartesia_voices_ref();
     let ears_profile = app.ears.as_profiled(directory);
-    Some(SnapshotCacheKey {
-        without_archived,
-        limited,
-        directory_ptr: Arc::as_ptr(directory) as usize,
-        views_hash: hash_views(directory),
-        availability_quota_ptr,
-        quota_version: app.limits.version(),
-        seats_told: app.seats.told(),
-        teams_version: app.teams.version(),
-        calls_hash,
-        janitors_hash,
-        owners_stamp,
-        forks_stamp,
-        mcp_stamp,
-        voice_names_sig,
-        cartesia_names_hash,
-        ears_profile,
+    Some(SnapshotCacheProbe {
+        key: SnapshotCacheKey {
+            without_archived,
+            limited,
+            alive_hash: hash_alive(directory),
+            quota_version: app.limits.version(),
+            seats_told: app.seats.told(),
+            teams_version: app.teams.version(),
+            calls_hash,
+            janitors_hash,
+            owners_stamp,
+            forks_stamp,
+            mcp_stamp,
+            voice_names_sig,
+            ears_profile,
+        },
+        availability_quota,
+        cartesia_voices,
     })
 }
 
@@ -3204,12 +3241,12 @@ async fn snapshot(
     );
     let owner_reader = is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_key = if owner_reader {
+    let cache_probe = if owner_reader {
         snapshot_cache_key(&app, &directory, without_archived, limited).await
     } else {
         None
     };
-    if let Some(key) = &cache_key {
+    if let Some(probe) = &cache_probe {
         let hit = {
             let entries = app
                 .snapshot_cache
@@ -3219,7 +3256,14 @@ async fn snapshot(
             entries
                 .iter()
                 .find(|entry| {
-                    entry.key == *key
+                    entry.key == probe.key
+                        && weak_arc_eq(&entry.directory, &directory)
+                        && weak_arc_eq(&entry.availability_quota, &probe.availability_quota)
+                        && opt_weak_arc_eq(
+                            entry.cartesia_voices.as_ref(),
+                            probe.cartesia_voices.as_ref(),
+                        )
+                        && views_match(&entry.views, &directory)
                         && now_ms >= entry.cached_at_ms
                         && now_ms - entry.cached_at_ms < entry.ttl_ms
                 })
@@ -3233,6 +3277,7 @@ async fn snapshot(
             return cached_snapshot_response(&etag, exact_digest, body);
         }
     }
+    let miss_views = cache_probe.is_some().then(|| collect_views(&directory));
     let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
     let families = Families::of(&directory);
     if owner_reader {
@@ -3287,7 +3332,7 @@ async fn snapshot(
         };
         if let Ok(serialized) = serde_json::to_vec(&wire_snapshot) {
             let bytes = axum::body::Bytes::from(serialized);
-            if let Some(key) = cache_key {
+            if let (Some(probe), Some(views)) = (cache_probe, miss_views) {
                 let caller = crate::tagged::Caller {
                     reader: crate::bound_privacy::Reader::Owner,
                     limited,
@@ -3311,14 +3356,18 @@ async fn snapshot(
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         entries.retain(|entry| {
-                            !(entry.key.without_archived == key.without_archived
-                                && entry.key.limited == key.limited)
+                            !(entry.key.without_archived == probe.key.without_archived
+                                && entry.key.limited == probe.key.limited)
                         });
                         if entries.len() >= SNAPSHOT_CACHE_MAX {
                             entries.remove(0);
                         }
                         entries.push(CachedSnapshot {
-                            key,
+                            key: probe.key,
+                            directory: Arc::downgrade(&directory),
+                            availability_quota: Arc::downgrade(&probe.availability_quota),
+                            cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
+                            views,
                             etag: etag.clone(),
                             exact_digest,
                             body: bytes.clone(),

@@ -364,6 +364,15 @@ impl Mouth {
             .collect()
     }
 
+    /// The shared `Arc` of Cartesia's last listed voices for zero-allocation cache identity checks.
+    pub(crate) fn cartesia_voices_ref(&self) -> Option<Arc<Vec<Value>>> {
+        self.cartesia_voices
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(|(_, voices)| Arc::clone(voices))
+    }
+
     fn cartesia_list_at(&self) -> String {
         match self.cartesia_at.as_str() {
             "" => clarp_speech::cartesia::VOICES.to_string(),
@@ -376,6 +385,10 @@ impl Mouth {
         &self,
     ) -> (clarp_kernel::voice_names::Snapshot, Option<String>) {
         self.voice_names.snapshot()
+    }
+
+    pub(crate) fn cached_voice_names_sig(&self) -> Option<String> {
+        self.voice_names.hash()
     }
 
     /// Cartesia's own list of voices: the one fetched within the last quarter of an hour,

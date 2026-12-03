@@ -72,6 +72,14 @@ impl Desk {
         (current.snapshot.clone(), current.hash.clone())
     }
 
+    pub(super) fn hash(&self) -> Option<String> {
+        self.current
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .hash
+            .clone()
+    }
+
     fn publish(&self, stored: Stored) {
         *self.current.lock().unwrap_or_else(PoisonError::into_inner) = stored;
     }
