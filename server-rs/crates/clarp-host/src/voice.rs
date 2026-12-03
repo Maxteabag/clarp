@@ -2456,6 +2456,7 @@ async fn of_message(
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     #[test]
     fn the_preview_store_serves_only_the_opened_regular_file_of_its_owner() {
