@@ -497,6 +497,7 @@ impl AgentLog for SqliteLog {
     }
 
     fn prune_kind(&mut self, kind: u16, keep_latest: usize) -> Result<usize, LogError> {
+        const PRUNE_BATCH_LIMIT: i64 = 5_000;
         if self.cached_last_seq.is_none() || keep_latest == 0 {
             return Ok(0);
         }
@@ -515,11 +516,14 @@ impl AgentLog for SqliteLog {
         let removed = {
             let mut del = tx
                 .prepare_cached(
-                    "DELETE FROM item WHERE kind = ?1 \
-                     AND seq < (SELECT seq FROM item WHERE kind = ?1 ORDER BY seq DESC LIMIT 1 OFFSET ?2)",
+                    "DELETE FROM item WHERE seq IN ( \
+                        SELECT seq FROM item WHERE kind = ?1 \
+                        AND seq < (SELECT seq FROM item WHERE kind = ?1 ORDER BY seq DESC LIMIT 1 OFFSET ?2) \
+                        ORDER BY seq ASC LIMIT ?3 \
+                     )",
                 )
                 .map_err(storage)?;
-            del.execute(params![kind_i64, keep_i64 - 1])
+            del.execute(params![kind_i64, keep_i64 - 1, PRUNE_BATCH_LIMIT])
                 .map_err(storage)?
         };
         tx.commit().map_err(storage)?;

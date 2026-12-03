@@ -1785,8 +1785,10 @@ impl Actor {
     /// Removes obsolete historical `SPOOL_CURSOR` rows and superseded empty-records
     /// `PROVIDER_JOBS` cursor checkpoints when no turn is live, preserving the newest 8 spool
     /// cursors, every provider job row with records, the newest provider cursor per native
-    /// session, and leaving `last_seq()` unchanged.
+    /// session, and leaving `last_seq()` unchanged. Bounded per call so even a large backlog
+    /// drains smoothly across idle retirements without stalling I/O.
     pub fn prune_obsolete_cursors(&mut self) -> Result<usize, ActorError> {
+        const MAX_PROVIDER_PRUNE_PER_PASS: usize = 5_000;
         if self.recorder.agent().live().is_some() {
             return Ok(0);
         }
@@ -1827,8 +1829,11 @@ impl Actor {
                     } else if let Some(prev) = latest_empty.remove(&header.native) {
                         obsolete.push(prev);
                     }
+                    if obsolete.len() >= MAX_PROVIDER_PRUNE_PER_PASS {
+                        break;
+                    }
                 }
-                if done {
+                if done || obsolete.len() >= MAX_PROVIDER_PRUNE_PER_PASS {
                     break;
                 }
             }
