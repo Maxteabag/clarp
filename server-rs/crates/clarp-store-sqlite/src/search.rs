@@ -82,6 +82,15 @@ const MATCHES_IN_SINGLE_CHAT: &str = "SELECT h.row_id, h.revision, h.ts_ms FROM 
      WHERE h.agent_id = ?2 \
      AND h.id IN (SELECT rowid FROM words WHERE words MATCH ?1)";
 
+/// Covering-index count queries for `Whole::Count`: satisfied from `sqlite_autoindex_hit_1`
+/// without fetching `hit` table rows or stepping every match across FFI.
+const COUNT_IN_CHAT: &str = "SELECT count(*) FROM hit h \
+     WHERE h.agent_id IN (SELECT value FROM json_each(?2)) \
+     AND h.id IN (SELECT rowid FROM words WHERE words MATCH ?1)";
+const COUNT_IN_SINGLE_CHAT: &str = "SELECT count(*) FROM hit h \
+     WHERE h.agent_id = ?2 \
+     AND h.id IN (SELECT rowid FROM words WHERE words MATCH ?1)";
+
 const MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
 PRAGMA incremental_vacuum(256);
@@ -316,9 +325,9 @@ impl SearchIndex {
 
     /// Every agent the index holds anything of, with its mark.
     pub fn marks(&self) -> Result<HashMap<String, Mark>, SearchError> {
-        let mut statement = self
-            .db
-            .prepare("SELECT agent_id, revision, begins_after, older_than, complete FROM agent")?;
+        let mut statement = self.db.prepare_cached(
+            "SELECT agent_id, revision, begins_after, older_than, complete FROM agent",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -658,7 +667,16 @@ fn whole(
 ) -> Result<Matched, SearchError> {
     let keep = match whole {
         Whole::Not => return Ok(Matched::Not),
-        Whole::Count => 0,
+        Whole::Count => {
+            let (sql, filter_param) = match single {
+                Some(only) => (COUNT_IN_SINGLE_CHAT, only),
+                None => (COUNT_IN_CHAT, agents),
+            };
+            let total: i64 = tx
+                .prepare_cached(sql)?
+                .query_row(params![query, filter_param], |row| row.get(0))?;
+            return Ok(Matched::Count(unsigned(total)));
+        }
         Whole::Positions => MOST_POSITIONS,
     };
     let (sql, filter_param) = match single {
@@ -672,9 +690,6 @@ fn whole(
     let mut newest: BinaryHeap<Reverse<(i64, u64, String)>> = BinaryHeap::new();
     while let Some(row) = rows.next()? {
         total += 1;
-        if keep == 0 {
-            continue;
-        }
         let place = (row.get::<_, i64>(2)?, unsigned(row.get(1)?));
         let full = newest.len() >= keep;
         if full
@@ -688,9 +703,6 @@ fn whole(
         if full {
             newest.pop();
         }
-    }
-    if whole == Whole::Count {
-        return Ok(Matched::Count(total));
     }
     // Oldest first.
     let newest = newest
