@@ -756,6 +756,178 @@ pub struct App {
     pub search: Arc<crate::search::Desk>,
     /// Resumable interactive terminal sessions kept across transient disconnects.
     pub terminals: Arc<crate::terminal::Registry>,
+    /// Pre-serialized `/agents/snapshot` cache for owner/device reads, keyed by fleet/view/config
+    /// state so unchanged polls answer 304 or cached `Bytes` without re-serializing all rows.
+    pub snapshot_cache: Arc<SnapshotCache>,
+}
+
+const SNAPSHOT_CACHE_MAX: usize = 8;
+const SNAPSHOT_TTL_QUIET_MS: i64 = 15_000;
+const SNAPSHOT_TTL_ACTIVE_MS: i64 = 1_000;
+
+#[derive(PartialEq, Eq)]
+struct SnapshotCacheKey {
+    without_archived: bool,
+    limited: bool,
+    directory_ptr: usize,
+    views_hash: u64,
+    availability_quota_ptr: usize,
+    quota_version: u64,
+    seats_told: bool,
+    teams_version: u64,
+    calls_hash: u64,
+    janitors_hash: u64,
+    owners_stamp: Option<crate::owner::FileStamp>,
+    forks_stamp: Option<crate::owner::FileStamp>,
+    mcp_stamp: Option<crate::owner::FileStamp>,
+    voice_names_sig: Option<String>,
+    cartesia_names_hash: u64,
+    ears_profile: (String, String, String),
+}
+
+struct CachedSnapshot {
+    key: SnapshotCacheKey,
+    etag: String,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+    cached_at_ms: i64,
+    ttl_ms: i64,
+}
+
+#[derive(Default)]
+pub struct SnapshotCache(Mutex<Vec<CachedSnapshot>>);
+
+fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn hash_views(directory: &Directory) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for member in directory.members.iter().chain(&directory.janitors) {
+        let view_ptr = Arc::as_ptr(&member.agent.view()) as usize;
+        hash = fnv1a_u64(hash, &(view_ptr as u64).to_le_bytes());
+        let alive = member.agent.last_alive_ms().unwrap_or(i64::MIN);
+        hash = fnv1a_u64(hash, &alive.to_le_bytes());
+    }
+    hash
+}
+
+fn hash_str_map(names: &std::collections::BTreeMap<String, String>) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for (k, v) in names {
+        hash = fnv1a_u64(hash, k.as_bytes());
+        hash = fnv1a_u64(hash, &[0]);
+        hash = fnv1a_u64(hash, v.as_bytes());
+        hash = fnv1a_u64(hash, &[0xff]);
+    }
+    hash
+}
+
+fn hash_calls_taking(defaults: &HashSet<String>, available: &HashSet<String>) -> u64 {
+    let mut a: Vec<&str> = defaults.iter().map(String::as_str).collect();
+    a.sort_unstable();
+    let mut b: Vec<&str> = available.iter().map(String::as_str).collect();
+    b.sort_unstable();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for s in a {
+        hash = fnv1a_u64(hash, s.as_bytes());
+        hash = fnv1a_u64(hash, &[1]);
+    }
+    hash = fnv1a_u64(hash, &[0xff]);
+    for s in b {
+        hash = fnv1a_u64(hash, s.as_bytes());
+        hash = fnv1a_u64(hash, &[2]);
+    }
+    hash
+}
+
+async fn snapshot_cache_key(
+    app: &App,
+    directory: &Arc<Directory>,
+    without_archived: bool,
+    limited: bool,
+) -> Option<SnapshotCacheKey> {
+    if crate::agent_transit::has_running() {
+        return None;
+    }
+    if !crate::pictures::under_way(app).await.is_empty() {
+        return None;
+    }
+    let owners_stamp = crate::owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref())?;
+    let host_cfg = crate::config::host_config_file();
+    let forks_stamp = crate::owner::FileStamp::snapshot_stamp(host_cfg.as_deref())?;
+    let claude_json = crate::config::home().join(".claude.json");
+    let mcp_stamp = crate::owner::FileStamp::snapshot_stamp(Some(&claude_json))?;
+    let profiles_dir = app.config.data_dir.join("agent-live").join("profiles");
+    let calls_hash = if std::fs::metadata(&profiles_dir).is_ok() {
+        let (defaults, available) = app.calls.taking(app).await;
+        hash_calls_taking(&defaults, &available)
+    } else {
+        0
+    };
+    let janitors_hash = if directory.janitors.is_empty() {
+        0
+    } else {
+        let jobs = crate::janitors::jobs(app).await;
+        hash_str_map(&jobs)
+    };
+    let availability_quota_ptr = {
+        let current = app.hub.availability_quota.borrow();
+        let rows: &Arc<crate::quota::Rows> = &current;
+        Arc::as_ptr(rows) as usize
+    };
+    let (_, voice_names_sig) = app.mouth.cached_voice_names();
+    let cartesia_names_hash = hash_str_map(&app.mouth.cartesia_names());
+    let ears_profile = app.ears.as_profiled(directory);
+    Some(SnapshotCacheKey {
+        without_archived,
+        limited,
+        directory_ptr: Arc::as_ptr(directory) as usize,
+        views_hash: hash_views(directory),
+        availability_quota_ptr,
+        quota_version: app.limits.version(),
+        seats_told: app.seats.told(),
+        teams_version: app.teams.version(),
+        calls_hash,
+        janitors_hash,
+        owners_stamp,
+        forks_stamp,
+        mcp_stamp,
+        voice_names_sig,
+        cartesia_names_hash,
+        ears_profile,
+    })
+}
+
+fn held_if_none_match(headers: &HeaderMap) -> String {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn cached_snapshot_response(
+    etag: &str,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+) -> Response {
+    let mut response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, crate::tagged::KEEP)
+        .body(axum::body::Body::from(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    if let Ok(value) = HeaderValue::from_str(&format!("W/\"{etag}\"")) {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    response.extensions_mut().insert(exact_digest);
+    response
 }
 
 /// What the door keeps count of.
@@ -2531,9 +2703,55 @@ async fn snapshot(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     Query(query): Query<SnapshotQuery>,
-) -> Json<Value> {
+    headers: HeaderMap,
+) -> Response {
     let directory = app.fleet.directory();
     let without_archived = query.include_archived.as_deref() == Some("0");
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let is_owner_reader = matches!(
+        principal,
+        Principal::Administrator | Principal::Device { .. }
+    ) && headers
+        .get(crate::turn_identity::HEADER)
+        .and_then(|value| value.to_str().ok())
+        .is_none_or(|token| token.trim().is_empty())
+        && !crate::coordination::from_a_peer(&headers);
+    let now_ms = app.clock.now_ms();
+    let cache_key = if is_owner_reader {
+        snapshot_cache_key(&app, &directory, without_archived, limited).await
+    } else {
+        None
+    };
+    if let Some(key) = &cache_key {
+        let hit = {
+            let entries = app
+                .snapshot_cache
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries
+                .iter()
+                .find(|entry| {
+                    entry.key == *key
+                        && now_ms >= entry.cached_at_ms
+                        && now_ms - entry.cached_at_ms < entry.ttl_ms
+                })
+                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+        };
+        if let Some((etag, exact_digest, body)) = hit {
+            let held = held_if_none_match(&headers);
+            if crate::tagged::matches(&held, &etag) {
+                return crate::tagged::not_modified(&etag);
+            }
+            return cached_snapshot_response(&etag, exact_digest, body);
+        }
+    }
     let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
     let families = Families::of(&directory);
     let wanted = |member: &Member| !(without_archived && member.record.archived_at_ms.is_some());
@@ -2542,6 +2760,12 @@ async fn snapshot(
         personas,
         voices,
     } = agent_rows(&app, &directory, &principal, &families, &wanted, None).await;
+    let has_time_sensitive = agents.iter().any(|row| {
+        !row["backend_quota"].is_null()
+            || row["availability"]["state"]
+                .as_str()
+                .is_some_and(|state| state != "ready")
+    });
     // The names an app offers: every persona's, then every agent's that is none of them,
     // whichever agents were asked for. A name is one name whatever the case of its letters.
     let mut roster: Vec<&str> = Vec::new();
@@ -2582,7 +2806,56 @@ async fn snapshot(
         body["archived_count"] = json!(archived.count());
         body["archived_parents"] = json!(Families::archived_parents(&directory));
     }
-    Json(body)
+    if let Some(key) = cache_key
+        && let Ok(serialized) = serde_json::to_vec(&body)
+    {
+        let bytes = axum::body::Bytes::from(serialized);
+        let caller = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited,
+        };
+        let hashed = bytes.clone();
+        if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
+            let raw = crate::tagged::tag_raw(&caller, &hashed);
+            (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+        })
+        .await
+        {
+            let ttl_ms = if has_time_sensitive {
+                SNAPSHOT_TTL_ACTIVE_MS
+            } else {
+                SNAPSHOT_TTL_QUIET_MS
+            };
+            {
+                let mut entries = app
+                    .snapshot_cache
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                entries.retain(|entry| {
+                    !(entry.key.without_archived == key.without_archived
+                        && entry.key.limited == key.limited)
+                });
+                if entries.len() >= SNAPSHOT_CACHE_MAX {
+                    entries.remove(0);
+                }
+                entries.push(CachedSnapshot {
+                    key,
+                    etag: etag.clone(),
+                    exact_digest,
+                    body: bytes.clone(),
+                    cached_at_ms: now_ms,
+                    ttl_ms,
+                });
+            }
+            let held = held_if_none_match(&headers);
+            if crate::tagged::matches(&held, &etag) {
+                return crate::tagged::not_modified(&etag);
+            }
+            return cached_snapshot_response(&etag, exact_digest, bytes);
+        }
+    }
+    Json(body).into_response()
 }
 
 /// What the answer to making an agent says of it: the fields of its row that the Python

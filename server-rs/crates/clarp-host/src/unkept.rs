@@ -525,6 +525,7 @@ pub(crate) mod at_the_port {
                 sign_ins: Arc::default(),
                 door: Arc::default(),
                 calendar_receipts: Arc::default(),
+                snapshot_cache: Arc::default(),
             }
         }
     }
