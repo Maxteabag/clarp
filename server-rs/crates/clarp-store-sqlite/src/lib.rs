@@ -117,6 +117,12 @@ impl SqliteEngine {
     }
 }
 
+fn writer_flags() -> OpenFlags {
+    OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_CREATE
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX
+}
+
 fn storage(error: rusqlite::Error) -> LogError {
     LogError::Storage(error.to_string())
 }
@@ -129,7 +135,8 @@ impl LogEngine for SqliteEngine {
     fn open(&self, agent_dir: &Path, codecs: CodecSet) -> Result<Box<dyn AgentLog>, LogError> {
         std::fs::create_dir_all(agent_dir)
             .map_err(|e| LogError::Storage(format!("{}: {e}", agent_dir.display())))?;
-        let conn = Connection::open(agent_dir.join(LOG_FILE)).map_err(storage)?;
+        let conn = Connection::open_with_flags(agent_dir.join(LOG_FILE), writer_flags())
+            .map_err(storage)?;
         conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -235,16 +242,6 @@ struct SqliteLog {
 /// How long an append may take before the journal says what its commit did (issue 848).
 const SLOW_APPEND: Duration = Duration::from_secs(2);
 
-struct Stored {
-    seq: i64,
-    turn: Option<i64>,
-    kind: i64,
-    ts_ms: i64,
-    key: Option<String>,
-    codec: i64,
-    body: Vec<u8>,
-}
-
 impl SqliteLog {
     fn conn(&self) -> Result<&Connection, LogError> {
         self.conn
@@ -258,41 +255,50 @@ impl SqliteLog {
             .ok_or_else(|| LogError::Storage(format!("{} is closed", self.file.display())))
     }
 
-    fn item(&self, row: Stored) -> Result<Item, LogError> {
-        let tag =
-            CodecTag(u16::try_from(row.codec).map_err(|_| {
-                LogError::Storage(format!("item {} has codec {}", row.seq, row.codec))
-            })?);
+    /// Decodes a SQLite row by borrowing its raw body blob directly from SQLite's page buffer,
+    /// avoiding an intermediate `Vec<u8>` copy before codec decompression.
+    fn decode_row(&self, row: &rusqlite::Row<'_>) -> Result<Item, LogError> {
+        let seq: i64 = row.get(0).map_err(storage)?;
+        let turn: Option<i64> = row.get(1).map_err(storage)?;
+        let kind: i64 = row.get(2).map_err(storage)?;
+        let ts_ms: i64 = row.get(3).map_err(storage)?;
+        let key: Option<String> = row.get(4).map_err(storage)?;
+        let codec: i64 = row.get(5).map_err(storage)?;
+        let raw = match row.get_ref(6).map_err(storage)? {
+            rusqlite::types::ValueRef::Blob(bytes) => bytes,
+            other => {
+                return Err(LogError::Storage(format!(
+                    "item {seq} has non-blob body ({:?})",
+                    other.data_type()
+                )));
+            }
+        };
+        let tag = CodecTag(
+            u16::try_from(codec)
+                .map_err(|_| LogError::Storage(format!("item {seq} has codec {codec}")))?,
+        );
         Ok(Item {
-            seq: row.seq as Seq,
-            turn: row.turn.map(|turn| turn as u64),
-            kind: u16::try_from(row.kind).map_err(|_| {
-                LogError::Storage(format!("item {} has kind {}", row.seq, row.kind))
-            })?,
-            ts_ms: row.ts_ms,
-            key: row.key,
-            body: self.codecs.decode(tag, &row.body)?,
+            seq: seq as Seq,
+            turn: turn.map(|turn| turn as u64),
+            kind: u16::try_from(kind)
+                .map_err(|_| LogError::Storage(format!("item {seq} has kind {kind}")))?,
+            ts_ms,
+            key,
+            body: self.codecs.decode(tag, raw)?,
         })
     }
 
-    fn select(&self, sql: &str, params: impl Params) -> Result<Vec<Item>, LogError> {
+    fn select(
+        &self,
+        sql: &str,
+        params: impl Params,
+        cap_hint: usize,
+    ) -> Result<Vec<Item>, LogError> {
         let mut statement = self.conn()?.prepare_cached(sql).map_err(storage)?;
-        let rows = statement
-            .query_map(params, |row| {
-                Ok(Stored {
-                    seq: row.get(0)?,
-                    turn: row.get(1)?,
-                    kind: row.get(2)?,
-                    ts_ms: row.get(3)?,
-                    key: row.get(4)?,
-                    codec: row.get(5)?,
-                    body: row.get(6)?,
-                })
-            })
-            .map_err(storage)?;
-        let mut items = Vec::new();
-        for row in rows {
-            items.push(self.item(row.map_err(storage)?)?);
+        let mut rows = statement.query(params).map_err(storage)?;
+        let mut items = Vec::with_capacity(cap_hint);
+        while let Some(row) = rows.next().map_err(storage)? {
+            items.push(self.decode_row(row)?);
         }
         Ok(items)
     }
@@ -383,18 +389,28 @@ impl AgentLog for SqliteLog {
     }
 
     fn read_after(&self, after: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
+        let cap = limit.min(512);
         if self.has_v2_indexes {
             if kinds.min == kinds.max {
                 return self.select(
                     SQL_AFTER_SINGLE_KIND,
                     params![as_position(after), i64::from(kinds.min), as_limit(limit)],
+                    cap,
                 );
             }
             if kinds == ROWS_KINDS {
-                return self.select(SQL_AFTER_ROWS, params![as_position(after), as_limit(limit)]);
+                return self.select(
+                    SQL_AFTER_ROWS,
+                    params![as_position(after), as_limit(limit)],
+                    cap,
+                );
             }
             if kinds == CONV_KINDS {
-                return self.select(SQL_AFTER_CONV, params![as_position(after), as_limit(limit)]);
+                return self.select(
+                    SQL_AFTER_CONV,
+                    params![as_position(after), as_limit(limit)],
+                    cap,
+                );
             }
         }
         self.select(
@@ -405,26 +421,31 @@ impl AgentLog for SqliteLog {
                 i64::from(kinds.max),
                 as_limit(limit)
             ],
+            cap,
         )
     }
 
     fn read_before(&self, before: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
+        let cap = limit.min(512);
         // Read newest first without an outer SQLite temp B-tree sort, then reverse in memory.
         let mut items = if self.has_v2_indexes {
             if kinds.min == kinds.max {
                 self.select(
                     SQL_BEFORE_SINGLE_KIND,
                     params![as_position(before), i64::from(kinds.min), as_limit(limit)],
+                    cap,
                 )?
             } else if kinds == ROWS_KINDS {
                 self.select(
                     SQL_BEFORE_ROWS,
                     params![as_position(before), as_limit(limit)],
+                    cap,
                 )?
             } else if kinds == CONV_KINDS {
                 self.select(
                     SQL_BEFORE_CONV,
                     params![as_position(before), as_limit(limit)],
+                    cap,
                 )?
             } else {
                 self.select(
@@ -435,6 +456,7 @@ impl AgentLog for SqliteLog {
                         i64::from(kinds.max),
                         as_limit(limit)
                     ],
+                    cap,
                 )?
             }
         } else {
@@ -446,6 +468,7 @@ impl AgentLog for SqliteLog {
                     i64::from(kinds.max),
                     as_limit(limit)
                 ],
+                cap,
             )?
         };
         items.reverse();
@@ -453,16 +476,20 @@ impl AgentLog for SqliteLog {
     }
 
     fn find(&self, key: &str) -> Result<Option<Item>, LogError> {
-        let found = self.select(SQL_FIND_KEY, params![key])?;
-        Ok(found.into_iter().next())
+        let mut statement = self.conn()?.prepare_cached(SQL_FIND_KEY).map_err(storage)?;
+        let mut rows = statement.query(params![key]).map_err(storage)?;
+        match rows.next().map_err(storage)? {
+            Some(row) => Ok(Some(self.decode_row(row)?)),
+            None => Ok(None),
+        }
     }
 
     fn with_key_prefix(&self, prefix: &str, kinds: Kinds) -> Result<Vec<Item>, LogError> {
         // The keys that begin with the prefix are one stretch of the key index.
         let (min, max) = (i64::from(kinds.min), i64::from(kinds.max));
         match above(prefix) {
-            Some(above) => self.select(SQL_KEY_PREFIX_BOUNDED, params![prefix, above, min, max]),
-            None => self.select(SQL_KEY_PREFIX_OPEN, params![prefix, min, max]),
+            Some(above) => self.select(SQL_KEY_PREFIX_BOUNDED, params![prefix, above, min, max], 0),
+            None => self.select(SQL_KEY_PREFIX_OPEN, params![prefix, min, max], 0),
         }
     }
 
@@ -499,6 +526,35 @@ impl AgentLog for SqliteLog {
         Ok(removed)
     }
 
+    fn prune_seqs(&mut self, seqs: &[Seq]) -> Result<usize, LogError> {
+        let Some(max_seq) = self.cached_last_seq else {
+            return Ok(0);
+        };
+        if seqs.is_empty() {
+            return Ok(0);
+        }
+        let conn = self.conn_mut()?;
+        let tx = conn.transaction().map_err(storage)?;
+        let mut removed = 0usize;
+        {
+            let mut del = tx
+                .prepare_cached("DELETE FROM item WHERE seq = ?1")
+                .map_err(storage)?;
+            for &seq in seqs {
+                // Never delete the log's newest item so `MAX(seq)` on reopen cannot regress.
+                if seq == 0 || seq >= max_seq {
+                    continue;
+                }
+                removed += del.execute([as_position(seq)]).map_err(storage)?;
+            }
+        }
+        tx.commit().map_err(storage)?;
+        if removed > 0 {
+            let _ = conn.execute_batch(MAINTENANCE_PRAGMAS);
+        }
+        Ok(removed)
+    }
+
     fn reclaim_pending_fds(&mut self) -> Result<(), LogError> {
         if self.cached_last_seq.is_none() {
             return Ok(());
@@ -506,7 +562,7 @@ impl AgentLog for SqliteLog {
         // Dropping the writer drops SQLite's POSIX inode lock count to 0 so SQLite immediately
         // closes any earlier overlapping read-only descriptor parked in its pending-close list.
         self.conn = None;
-        let conn = Connection::open(&self.file).map_err(storage)?;
+        let conn = Connection::open_with_flags(&self.file, writer_flags()).map_err(storage)?;
         conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
         self.conn = Some(conn);
         Ok(())
@@ -606,7 +662,7 @@ impl KeyValueEngine for SqliteKeyValue {
             std::fs::create_dir_all(dir)
                 .map_err(|e| StoreError(format!("{}: {e}", dir.display())))?;
         }
-        let conn = Connection::open(path).map_err(failed)?;
+        let conn = Connection::open_with_flags(path, writer_flags()).map_err(failed)?;
         conn.execute_batch(KV_WRITER_PRAGMAS).map_err(failed)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
