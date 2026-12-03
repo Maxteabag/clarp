@@ -52,8 +52,20 @@ const ZSTD_LEVEL: i32 = 3;
 /// where level 5 packs to 27%, in less than half the time; a snapshot of 1.25 MB stays at
 /// level 5 (11%).
 const FAST_ABOVE: usize = 2 << 20;
-const PACKED_CACHE_MAX: usize = 16;
+const PACKED_CACHE_MAX: usize = 32;
 const PACKED_CACHE_MAX_BYTES: usize = 8 << 20;
+/// Bodies at or above this size without an upstream `ExactDigest` (such as `/attention/inbox`,
+/// `/agents/archived`, `/voice-catalog`, `/log`) hash the exact bytes on a worker thread before
+/// compressing so repeated fetches reuse pre-compressed `Bytes`.
+const HASH_FOR_CACHE_MIN: usize = 64 << 10;
+
+fn body_digest(plain: &[u8]) -> ExactDigest {
+    use sha2::{Digest as _, Sha256};
+    let finalized = Sha256::digest(plain);
+    let mut raw = [0u8; 16];
+    raw.copy_from_slice(&finalized[..16]);
+    ExactDigest(raw)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Encoding {
@@ -245,19 +257,31 @@ pub async fn layer(request: Request, next: Next) -> Response {
     }
     // Packing a large list is work for a worker thread, not for the runtime's.
     let packing = plain.clone();
-    let packed = tokio::task::spawn_blocking(move || match encoding {
-        Encoding::Gzip => gzip(&packing),
-        Encoding::Zstd => zstd::encode_all(&packing[..], ZSTD_LEVEL).ok(),
+    let packed = tokio::task::spawn_blocking(move || {
+        let key =
+            digest.or_else(|| (packing.len() >= HASH_FOR_CACHE_MIN).then(|| body_digest(&packing)));
+        if let Some(key) = key
+            && let Some(hit) = cached_packed(key, encoding)
+        {
+            return Some(hit);
+        }
+        let compressed = match encoding {
+            Encoding::Gzip => gzip(&packing),
+            Encoding::Zstd => zstd::encode_all(&packing[..], ZSTD_LEVEL).ok(),
+        }?;
+        let bytes = Bytes::from(compressed);
+        if let Some(key) = key
+            && bytes.len() < packing.len()
+        {
+            store_packed(key, encoding, bytes.clone());
+        }
+        Some(bytes)
     })
     .await
     .ok()
     .flatten();
     match packed {
         Some(packed) if packed.len() < plain.len() => {
-            let packed = Bytes::from(packed);
-            if let Some(digest) = digest {
-                store_packed(digest, encoding, packed.clone());
-            }
             parts.headers.remove(header::CONTENT_LENGTH);
             parts
                 .headers

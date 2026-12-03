@@ -50,6 +50,22 @@ impl FileStamp {
             ctime_nsec: meta.ctime_nsec(),
         })
     }
+
+    /// Stamp for response-level caching of an optional config file:
+    /// - `Some(None)` if no path is configured or the file does not exist;
+    /// - `Some(Some(stamp))` if the file exists and is at least one second old;
+    /// - `None` if the file exists and was modified within the last second (bypass response cache).
+    pub(crate) fn snapshot_stamp(path: Option<&Path>) -> Option<Option<Self>> {
+        let Some(path) = path else {
+            return Some(None);
+        };
+        match std::fs::metadata(path) {
+            Ok(meta) if !meta.is_file() => Some(None),
+            Ok(_) => Self::cacheable(path).map(Some),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+            Err(_) => None,
+        }
+    }
 }
 
 const OWNER_CACHE_MAX: usize = 32;

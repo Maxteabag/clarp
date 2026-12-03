@@ -27,6 +27,7 @@ struct Stored {
     delivery: Deliveries,
     delivery_order: u64,
     latest_promotion: i64,
+    version: u64,
 }
 
 #[derive(Debug)]
@@ -84,7 +85,16 @@ impl Desk {
             delivery,
             delivery_order,
             latest_promotion,
+            version: 0,
         })))
+    }
+
+    /// Monotonic counter bumped whenever team definitions or memberships change.
+    pub fn version(&self) -> u64 {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .version
     }
 
     /// Read all the team metadata and receipts from one consistent view.
@@ -237,6 +247,7 @@ impl Desk {
         if !writes.is_empty() {
             held.disk.put_together(&writes)?;
             held.teams.insert(id.into(), team.clone());
+            held.version = held.version.wrapping_add(1);
             for row in changed {
                 held.delivery
                     .entry(id.into())
@@ -266,6 +277,7 @@ impl Desk {
         for team in children {
             held.teams.insert(team.team_id.clone(), team);
         }
+        held.version = held.version.wrapping_add(1);
         Ok(())
     }
 
@@ -322,6 +334,7 @@ impl Stored {
         for child in children {
             self.teams.insert(child.team_id.clone(), child);
         }
+        self.version = self.version.wrapping_add(1);
         Ok(())
     }
 

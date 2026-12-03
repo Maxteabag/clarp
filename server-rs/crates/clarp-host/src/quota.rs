@@ -33,7 +33,8 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -177,6 +178,10 @@ pub struct Desk {
     /// pool can no longer take it ([`judge_pools`]), as the tool tells no limit twice; let go
     /// when its limit is over.
     held: std::sync::Mutex<BTreeMap<String, Held>>,
+    /// Deduplicates background stale-while-revalidate quota refreshes triggered by `/backend-usage`.
+    refresh_in_flight: AtomicBool,
+    /// Monotonic counter bumped whenever provider quota observations change, used by the snapshot cache.
+    version: AtomicU64,
 }
 
 /// Whether another seat of a tool's pool would take a turn from its used-up account, the
@@ -379,6 +384,55 @@ impl Desk {
         Some(account)
     }
 
+    /// Monotonic revision bumped on every quota observation update.
+    pub fn version(&self) -> u64 {
+        self.version.load(Ordering::Acquire)
+    }
+
+    /// Whether at least one provider quota observation has already been recorded.
+    pub async fn has_observations(&self, app: &crate::edge::App, home: &Path) -> bool {
+        let with = With::of(app, home);
+        let mut known = self.known.lock().await;
+        if known
+            .standing(with.fleet)
+            .await
+            .is_some_and(|kept| kept.seen_at_ms().is_some())
+        {
+            return true;
+        }
+        if known
+            .of(with.fleet, CODEX)
+            .await
+            .is_some_and(|kept| kept.seen_at_ms().is_some())
+        {
+            return true;
+        }
+        drop(known);
+        self.agy_read(with).await["at"].as_i64().is_some()
+    }
+
+    /// Triggers at most one non-blocking background quota refresh so steady-state
+    /// `GET /backend-usage` requests serve cached data immediately without stalling 1-4s.
+    pub fn trigger_background_refresh(&self, app: crate::edge::App, home: PathBuf) {
+        if self
+            .refresh_in_flight
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        tokio::spawn(async move {
+            struct Reset(Arc<Desk>);
+            impl Drop for Reset {
+                fn drop(&mut self) {
+                    self.0.refresh_in_flight.store(false, Ordering::Release);
+                }
+            }
+            let _guard = Reset(Arc::clone(&app.limits));
+            let _ = app.limits.refresh(&app, &home, false).await;
+        });
+    }
+
     pub async fn refresh(&self, app: &crate::edge::App, home: &Path, force: bool) -> Vec<Value> {
         let _one = self.refresh.lock().await;
         let provider = crate::usage_provider::Provider {
@@ -474,6 +528,7 @@ impl Desk {
                     with.fleet
                         .keep_said(KIND, name.into(), Some(data.to_string().into_bytes()))
                         .await;
+                    self.version.fetch_add(1, Ordering::Release);
                 }
                 continue;
             }
@@ -758,6 +813,7 @@ impl Desk {
     /// the apps are told to read their agents' rows again. The first look at a tool tells
     /// nothing: nothing is known to have changed.
     fn looked(&self, with: With<'_>, tool: &str, (used_up, near): Said) -> Looked {
+        self.version.fetch_add(1, Ordering::Release);
         let shown = |all: &Looked| {
             let (said, used) = match all.used_up.get(tool) {
                 Some(said) => (said, Value::Null),

@@ -392,6 +392,10 @@ impl Book {
 }
 
 /// The change of this agent that runs now, as its roster row carries it, or null.
+pub fn has_running() -> bool {
+    !book().running.is_empty()
+}
+
 pub fn running_of(agent_id: &str) -> Value {
     let book = book();
     book.running

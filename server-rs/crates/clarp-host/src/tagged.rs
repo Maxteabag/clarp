@@ -38,7 +38,7 @@ const TAGGED: [&str; 2] = ["/agents/snapshot", "/artifacts"];
 /// before each use. An HTTP stack's cache that keeps the answer (not every one does: size
 /// limits, a cache not configured) then sends the tag back by itself and hands its app the kept
 /// body on a 304. Every other answer stays `no-store`.
-const KEEP: &str = "private, no-cache";
+pub(crate) const KEEP: &str = "private, no-cache";
 
 /// Who an answer was made for, as the privacy guard judged the request: its reader, and
 /// whether it reads as a device paired with limited access.
@@ -68,7 +68,10 @@ pub async fn layer(request: Request, next: Next) -> Response {
         .join(",");
     let response = next.run(request).await;
     let whole = response.body().size_hint().exact().is_some();
-    if response.status() != StatusCode::OK || !whole {
+    if response.status() != StatusCode::OK
+        || !whole
+        || response.headers().contains_key(header::ETAG)
+    {
         return response;
     }
     let Some(caller) = response.extensions().get::<Caller>().cloned() else {
@@ -138,7 +141,7 @@ fn digest_caller(digest: &mut Sha256, caller: &Caller) {
     digest.update([0u8]);
 }
 
-fn hex16(raw: &[u8; 16]) -> String {
+pub(crate) fn hex16(raw: &[u8; 16]) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(32);
     for byte in raw {
@@ -147,7 +150,7 @@ fn hex16(raw: &[u8; 16]) -> String {
     out
 }
 
-fn tag_raw(caller: &Caller, body: &[u8]) -> [u8; 16] {
+pub(crate) fn tag_raw(caller: &Caller, body: &[u8]) -> [u8; 16] {
     let mut digest = Sha256::new();
     digest_caller(&mut digest, caller);
     digest.update(body);
@@ -220,7 +223,7 @@ pub fn tag(caller: &Caller, body: &[u8]) -> String {
 
 /// Whether an `If-None-Match` names this answer: `*`, or its tag, weak or strong (the
 /// comparison `If-None-Match` asks for is the weak one).
-fn matches(held: &str, tag: &str) -> bool {
+pub(crate) fn matches(held: &str, tag: &str) -> bool {
     held.split(',').map(str::trim).any(|candidate| {
         let candidate = candidate.strip_prefix("W/").unwrap_or(candidate);
         candidate == "*" || candidate.trim_matches('"') == tag
@@ -228,7 +231,7 @@ fn matches(held: &str, tag: &str) -> bool {
 }
 
 /// A 304: the tag, the headers that say how the answer may be kept, and no body.
-fn not_modified(tag: &str) -> Response {
+pub(crate) fn not_modified(tag: &str) -> Response {
     let mut response = StatusCode::NOT_MODIFIED.into_response();
     let kept = response.headers_mut();
     if let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\"")) {
