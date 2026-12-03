@@ -2741,7 +2741,10 @@ pub(crate) fn activity_typed(
             .map(|by| control::marked(control::STOPPED, &by, "")),
         _ => None,
     };
-    let provenance = marked.as_ref().map(control::provenance).unwrap_or_default();
+    let mut provenance = marked.as_ref().map(control::provenance).unwrap_or_default();
+    if provenance.contains_key("stop_actor") {
+        provenance.insert("stop_text".into(), json!(control::STOP_TEXT));
+    }
     WireActivity {
         kind_tag: "agent-activity",
         agent_id: record.agent_id.clone(),
