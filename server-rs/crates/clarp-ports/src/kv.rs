@@ -37,6 +37,12 @@ pub trait KeyValue: Send {
 
     /// Every key of a table with its value, ordered by key.
     fn list(&self, table: &str) -> Result<Vec<(String, Vec<u8>)>, StoreError>;
+
+    /// Non-blocking periodic storage maintenance (e.g. passive WAL checkpoint,
+    /// bounded incremental vacuum, and query-planner optimization).
+    fn maintain(&mut self) -> Result<(), StoreError> {
+        Ok(())
+    }
 }
 
 /// A way of storing such tables.

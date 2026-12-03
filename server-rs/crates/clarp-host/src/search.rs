@@ -30,15 +30,18 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use axum::Json;
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use clarp_actor::conversation::{Page, Versioned, Which};
+use clarp_kernel::conversation::{Entry, Notice};
+use clarp_speech::markup;
 use clarp_store_sqlite::search::{
-    Asked, Found, Mark, Matched, Row, SearchError, SearchIndex, SearchReader, Whole,
+    Asked, BatchEntry, Found, Mark, Matched, Row, SearchError, SearchIndex, SearchReader, Whole,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -95,11 +98,56 @@ enum Command {
     Discard,
 }
 
+/// Pooled warm read-only SQLite connections to `search.db`, cleared whenever the index is rebuilt.
+#[derive(Default)]
+struct ReaderPool {
+    readers: Mutex<Vec<SearchReader>>,
+    generation: AtomicU64,
+}
+
+impl ReaderPool {
+    fn take(&self) -> (u64, Option<SearchReader>) {
+        let epoch = self.generation.load(Ordering::Acquire);
+        let reader = self
+            .readers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop();
+        (epoch, reader)
+    }
+
+    fn put(&self, epoch: u64, reader: SearchReader) {
+        if self.generation.load(Ordering::Acquire) != epoch {
+            return;
+        }
+        let mut guard = self.readers.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.generation.load(Ordering::Acquire) == epoch && guard.len() < READERS {
+            guard.push(reader);
+        }
+    }
+
+    fn invalidate(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.readers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+}
+
+struct PendingApply {
+    agent_id: String,
+    rows: Vec<Row>,
+    mark: Mark,
+    answer: Answer<()>,
+}
+
 /// The way to the index: its writer's thread, and the file searches read.
 pub struct Desk {
     tx: mpsc::Sender<Command>,
     path: PathBuf,
     readers: Arc<Semaphore>,
+    pool: Arc<ReaderPool>,
 }
 
 impl Desk {
@@ -116,9 +164,11 @@ impl Desk {
     fn start(path: PathBuf, former: Option<PathBuf>) -> Self {
         let (tx, rx) = mpsc::channel::<Command>();
         let at = path.clone();
+        let pool = Arc::new(ReaderPool::default());
+        let writer_pool = pool.clone();
         let spawned = std::thread::Builder::new()
             .name("search-index".to_string())
-            .spawn(move || Writer::new(at, former).serve(&rx));
+            .spawn(move || Writer::new(at, former, writer_pool).serve(&rx));
         if let Err(why) = spawned {
             eprintln!("clarp-host: the search index has no thread: {why}");
         }
@@ -126,6 +176,7 @@ impl Desk {
             tx,
             path,
             readers: Arc::new(Semaphore::new(READERS)),
+            pool,
         }
     }
 
@@ -176,21 +227,35 @@ impl Desk {
             .await
             .map_err(|_| SearchError::Storage("the search index is closed".to_string()))?;
         let path = self.path.clone();
+        let pool = self.pool.clone();
         let found = tokio::task::spawn_blocking(move || {
-            // Before the writer has made the file there is nothing yet: everything is to come.
-            let Some(reader) = SearchReader::open(&path)? else {
-                return Ok(Found {
-                    partial: true,
-                    ..Found::default()
-                });
+            let (epoch, cached) = pool.take();
+            let reader = match cached {
+                Some(reader) => reader,
+                None => {
+                    // Before the writer has made the file there is nothing yet: everything is to come.
+                    let Some(opened) = SearchReader::open(&path)? else {
+                        return Ok(Found {
+                            partial: true,
+                            ..Found::default()
+                        });
+                    };
+                    opened
+                }
             };
-            reader.search(Asked {
+            let result = reader.search(Asked {
                 words: &words,
                 agents: &agents,
                 limit,
                 before: before.as_deref(),
                 whole,
-            })
+            });
+            match &result {
+                Ok(_) => pool.put(epoch, reader),
+                Err(SearchError::Broken(_)) => pool.invalidate(),
+                Err(_) => {}
+            }
+            result
         })
         .await
         .map_err(|why| SearchError::Storage(why.to_string()))?;
@@ -207,14 +272,16 @@ struct Writer {
     path: PathBuf,
     index: Option<SearchIndex>,
     began_anew: bool,
+    pool: Arc<ReaderPool>,
 }
 
 impl Writer {
-    fn new(path: PathBuf, former: Option<PathBuf>) -> Self {
+    fn new(path: PathBuf, former: Option<PathBuf>, pool: Arc<ReaderPool>) -> Self {
         let mut writer = Self {
             path,
             index: None,
             began_anew: false,
+            pool,
         };
         // Made at once, so a search finds a file to read from the start.
         let opened = writer.index().is_ok();
@@ -233,6 +300,9 @@ impl Writer {
     fn index(&mut self) -> Result<&mut SearchIndex, SearchError> {
         if self.index.is_none() {
             let (index, anew) = SearchIndex::open(&self.path)?;
+            if anew {
+                self.pool.invalidate();
+            }
             self.began_anew |= anew;
             self.index = Some(index);
         }
@@ -244,6 +314,7 @@ impl Writer {
     fn discard(&mut self, why: &str) {
         eprintln!("clarp-host: the search index is made anew: {why}");
         self.index = None;
+        self.pool.invalidate();
         clarp_store_sqlite::search::discard(&self.path);
         self.began_anew = true;
     }
@@ -262,7 +333,16 @@ impl Writer {
     }
 
     fn serve(mut self, rx: &mpsc::Receiver<Command>) {
-        while let Ok(command) = rx.recv() {
+        let mut pending: Option<Command> = None;
+        let mut batches_since_maintain: u32 = 0;
+        loop {
+            let command = match pending.take() {
+                Some(cmd) => cmd,
+                None => match rx.recv() {
+                    Ok(cmd) => cmd,
+                    Err(_) => return,
+                },
+            };
             match command {
                 Command::Marks(answer) => {
                     let done = self.index().and_then(|index| index.marks());
@@ -274,10 +354,50 @@ impl Writer {
                     mark,
                     answer,
                 } => {
-                    let done = self
-                        .index()
-                        .and_then(|index| index.apply(&agent_id, &rows, &mark));
-                    let _ = answer.send(self.done(done));
+                    let mut batch = vec![PendingApply {
+                        agent_id,
+                        rows,
+                        mark,
+                        answer,
+                    }];
+                    while batch.len() < 16 {
+                        match rx.try_recv() {
+                            Ok(Command::Apply {
+                                agent_id,
+                                rows,
+                                mark,
+                                answer,
+                            }) => batch.push(PendingApply {
+                                agent_id,
+                                rows,
+                                mark,
+                                answer,
+                            }),
+                            Ok(other) => {
+                                pending = Some(other);
+                                break;
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    let done = self.index().and_then(|index| {
+                        let refs: Vec<BatchEntry<'_>> = batch
+                            .iter()
+                            .map(|item| (item.agent_id.as_str(), item.rows.as_slice(), &item.mark))
+                            .collect();
+                        index.apply_batch(&refs)
+                    });
+                    let result = self.done(done);
+                    for item in batch {
+                        let _ = item.answer.send(result.clone());
+                    }
+                    batches_since_maintain = batches_since_maintain.saturating_add(1);
+                    if batches_since_maintain >= 100 {
+                        batches_since_maintain = 0;
+                        if let Some(index) = self.index.as_mut() {
+                            let _ = index.maintain();
+                        }
+                    }
                 }
                 Command::Forget { agent_id, answer } => {
                     let done = self.index().and_then(|index| index.forget(&agent_id));
@@ -780,20 +900,49 @@ fn kept(version: &Versioned) -> Option<Row> {
     if version.live {
         return None;
     }
-    let row = wire::row(version);
-    let role = row["role"].as_str().unwrap_or_default().to_string();
-    let kind = row["kind"].as_str().unwrap_or_default();
-    let said = matches!(role.as_str(), "user" | "assistant")
-        && matches!(kind, "" | clarp_kernel::coordination::NOTE_KIND);
-    let text = if said {
-        row["text"].as_str().unwrap_or_default().to_string()
-    } else {
-        String::new()
+    let automation_kind = version.entry.automation_kind();
+    let (role, text, ts_ms) = match &version.entry {
+        Entry::Message(message) if automation_kind.is_empty() => (
+            "user".to_string(),
+            markup::strip_hidden_blocks(&message.text),
+            version.ts_ms,
+        ),
+        Entry::Reply(reply) if automation_kind.is_empty() => (
+            "assistant".to_string(),
+            markup::strip_hidden_blocks(&reply.text),
+            version.ts_ms,
+        ),
+        Entry::Note(note) => ("assistant".to_string(), note.text.clone(), version.ts_ms),
+        Entry::Tool(_) => ("assistant".to_string(), String::new(), version.ts_ms),
+        Entry::Notice(notice) if notice.code == Notice::TRANSIT => {
+            ("system".to_string(), String::new(), version.ts_ms)
+        }
+        Entry::Notice(notice)
+            if matches!(notice.code.as_str(), Notice::TURN_FAILED | Notice::SYSTEM) =>
+        {
+            ("assistant".to_string(), notice.text.clone(), version.ts_ms)
+        }
+        Entry::Notice(_) | Entry::TurnEnd(_) | Entry::Commentary(_) => {
+            ("assistant".to_string(), String::new(), version.ts_ms)
+        }
+        _ => {
+            let row = wire::row(version);
+            let role = row["role"].as_str().unwrap_or_default().to_string();
+            let kind = row["kind"].as_str().unwrap_or_default();
+            let said = matches!(role.as_str(), "user" | "assistant")
+                && matches!(kind, "" | clarp_kernel::coordination::NOTE_KIND);
+            let text = if said {
+                row["text"].as_str().unwrap_or_default().to_string()
+            } else {
+                String::new()
+            };
+            let ts_ms = row["timestamp"]
+                .as_str()
+                .and_then(wire::from_iso)
+                .unwrap_or(version.ts_ms);
+            (role, text, ts_ms)
+        }
     };
-    let ts_ms = row["timestamp"]
-        .as_str()
-        .and_then(wire::from_iso)
-        .unwrap_or(version.ts_ms);
     Some(Row {
         row_id: version.entry.id().to_string(),
         role,

@@ -195,6 +195,7 @@ impl Receipts {
                     .unwrap_or_else(PoisonError::into_inner)
                     .retain(|_, receipt| receipt.at_ms >= cutoff);
             }
+            let _ = writer.maintain();
             Ok(())
         })
         .await

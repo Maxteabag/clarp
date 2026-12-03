@@ -1759,6 +1759,38 @@ impl Actor {
         actor.finish_open(snapshot.older_imports, now_ms, transit_held)
     }
 
+    /// Snapshots the actor's live journal and book state so a retiring idle worker can wake
+    /// via [`Actor::open_from_snapshot`] without replaying its log when `last_seq()` matches.
+    pub fn snapshot_books(&self) -> BooksSnapshot {
+        BooksSnapshot {
+            recorder: self.recorder.snapshot_state(),
+            jobs: self.jobs.clone(),
+            provider_sessions: self.provider_sessions.clone(),
+            goals: self.goals.clone(),
+            older_imports: std::collections::BTreeMap::new(),
+            artifacts: self.artifacts.clone(),
+            media: self.media.clone(),
+            speech: self.speech.clone(),
+            delegation: self.delegation.clone(),
+        }
+    }
+
+    /// Reclaims any deferred read-only file descriptors held in SQLite's pending-close queue
+    /// after an overlapping glance connection closed.
+    pub fn reclaim_pending_fds(&mut self) -> Result<(), ActorError> {
+        self.recorder.log_mut().reclaim_pending_fds()?;
+        Ok(())
+    }
+
+    /// Removes obsolete historical `SPOOL_CURSOR` rows when no turn is live, preserving the
+    /// newest 8 cursor checkpoints and leaving `last_seq()` unchanged.
+    pub fn prune_obsolete_cursors(&mut self) -> Result<usize, ActorError> {
+        if self.recorder.agent().live().is_some() {
+            return Ok(0);
+        }
+        Ok(self.recorder.log_mut().prune_kind(kind::SPOOL_CURSOR, 8)?)
+    }
+
     fn finish_open(
         mut self,
         older_imports: std::collections::BTreeMap<String, i64>,
