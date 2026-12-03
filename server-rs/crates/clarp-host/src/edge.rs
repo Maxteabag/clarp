@@ -1263,15 +1263,81 @@ async fn looked_at_only(State(app): State<App>, request: Request, next: Next) ->
     let Ok(bytes) = axum::body::to_bytes(body, request_body::JSON_LIMIT).await else {
         return too_large(true);
     };
-    let said: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    // The agent it names: its `session`, or where it names none, the one it replaces.
-    let text = |key: &str| {
-        said.get(key)
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-    };
-    if text("session")
-        .or_else(|| text("replace_sid"))
+    // Extract only `session` / `replace_sid` without allocating a full `Value` tree for large
+    // message bodies (such as attachments or long prompts).
+    struct OptStr(Option<String>);
+    impl<'de> serde::Deserialize<'de> for OptStr {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> serde::de::Visitor<'de> for V {
+                type Value = Option<String>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("any json value")
+                }
+                fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                    Ok(Some(v.to_owned()))
+                }
+                fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                    Ok(Some(v))
+                }
+                fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                    Ok(None)
+                }
+                fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                    self,
+                    mut seq: A,
+                ) -> Result<Self::Value, A::Error> {
+                    while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                    Ok(None)
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: A,
+                ) -> Result<Self::Value, A::Error> {
+                    while map
+                        .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                        .is_some()
+                    {}
+                    Ok(None)
+                }
+            }
+            deserializer.deserialize_any(V).map(OptStr)
+        }
+    }
+    #[derive(Default, Deserialize)]
+    struct ControlPeek {
+        #[serde(default)]
+        session: Option<OptStr>,
+        #[serde(default)]
+        replace_sid: Option<OptStr>,
+    }
+    let peek: ControlPeek = serde_json::from_slice(&bytes).unwrap_or_default();
+    let session = peek
+        .session
+        .and_then(|v| v.0)
+        .filter(|text| !text.is_empty());
+    let replace_sid = peek
+        .replace_sid
+        .and_then(|v| v.0)
+        .filter(|text| !text.is_empty());
+    if session
+        .as_deref()
+        .or(replace_sid.as_deref())
         .is_some_and(is_janitor)
     {
         return refused();
@@ -1649,14 +1715,13 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
                             .chars()
                             .take(120)
                             .collect::<String>();
-                        let line = tokio::task::spawn_blocking(move || {
-                            crate::owner_token_log::route_line(
+                        tokio::task::spawn_blocking(move || {
+                            if let Some(line) = crate::owner_token_log::route_line(
                                 seen, &method, &written, &agent, peer, port,
-                            )
+                            ) {
+                                eprintln!("{line}");
+                            }
                         });
-                        if let Ok(Some(line)) = line.await {
-                            eprintln!("{line}");
-                        }
                     }
                 }
                 let audit = if principal == Principal::Tools {
@@ -5665,7 +5730,7 @@ async fn with_rows(
     published: &Published,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
-    if !published.json.contains("\"rows_from\"") {
+    if !published.has_rows_from {
         return None;
     }
     let read = || rows_of(app.clone(), published.json.clone(), options);
@@ -5714,7 +5779,7 @@ fn shown_event(json: &str) -> SseEvent {
 }
 
 fn numbered(published: &Published) -> SseEvent {
-    let event = SseEvent::default().data(published.json.clone());
+    let event = SseEvent::default().data(&published.json);
     if published.id == 0 {
         event
     } else {
@@ -5727,9 +5792,9 @@ fn unnumbered(event: &Value) -> SseEvent {
 }
 
 /// Whether an event is one this client is not to be told: a ring it may not be told of.
-/// Read off the event as it is written, so that the many that are no ring cost nothing.
+/// Checked via pre-extracted metadata so non-ring events cost a single branch.
 async fn not_for(app: &App, published: &Published, principal: &str) -> bool {
-    if !published.json.contains("\"agent-ring\"") {
+    if !published.is_ring {
         return false;
     }
     let event: Value = serde_json::from_str(&published.json).unwrap_or(Value::Null);
@@ -5996,9 +6061,10 @@ fn event_frames(
                             // send's receipt goes on as well.
                             if let Some(previews) = previews.as_mut() {
                                 let followed = watched.as_ref().map(|(wanted, _, _)| wanted);
-                                let fate = crate::chat_previews::fate(&published.json, |chat| {
-                                    previews.full(followed, chat)
-                                });
+                                let fate = crate::chat_previews::fate_meta(
+                                    published.preview.as_ref(),
+                                    |chat| previews.full(followed, chat),
+                                );
                                 match fate {
                                     crate::chat_previews::Fate::Send => {}
                                     crate::chat_previews::Fate::SendAndPreview(chat) => {
@@ -6173,7 +6239,9 @@ fn replayed(
 ) -> bool {
     previews.is_none_or(|previews| {
         !matches!(
-            crate::chat_previews::fate(&published.json, |chat| previews.full(followed, chat)),
+            crate::chat_previews::fate_meta(published.preview.as_ref(), |chat| {
+                previews.full(followed, chat)
+            }),
             crate::chat_previews::Fate::Preview(_)
         )
     })
@@ -6234,7 +6302,7 @@ where
 
 impl Frame {
     fn of(published: &Arc<Published>) -> Self {
-        if published.json.contains("\"agent-ring\"") {
+        if published.is_ring {
             Self::Judged(published.clone())
         } else {
             Self::Ready(numbered(published))
@@ -6302,13 +6370,7 @@ mod tests {
     /// of a compact catch-up and the events before the ring are sent while it waits.
     #[tokio::test]
     async fn a_ring_in_a_replay_holds_only_what_comes_after_it() {
-        let event = |id: u64, json: Value| {
-            Arc::new(Published {
-                id,
-                at_ms: 0,
-                json: json.to_string(),
-            })
-        };
+        let event = |id: u64, json: Value| Arc::new(Published::from_value(id, 0, &json));
         let missed = vec![
             event(7, json!({"type": "agent-activity", "session": "a"})),
             event(8, json!({"type": "agent-ring", "ring_id": "r-1"})),
