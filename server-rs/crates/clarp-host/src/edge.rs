@@ -6485,7 +6485,7 @@ async fn with_rows(
     if !published.has_rows_from {
         return None;
     }
-    let read = || rows_of(app.clone(), published.json.clone(), options);
+    let read = || rows_of(app.clone(), Arc::clone(&published.json), options);
     app.hub
         .carried
         .get(published.id, options, crate::carried::WITHIN, read)
@@ -6494,7 +6494,7 @@ async fn with_rows(
 
 async fn rows_of(
     app: App,
-    json: String,
+    json: Arc<str>,
     options: crate::carried::Options,
 ) -> Option<crate::carried::Carried> {
     let mut event: Value = serde_json::from_str(&json).ok()?;
@@ -6531,7 +6531,7 @@ fn shown_event(json: &str) -> SseEvent {
 }
 
 fn numbered(published: &Published) -> SseEvent {
-    let event = SseEvent::default().data(&published.json);
+    let event = SseEvent::default().data(&*published.json);
     if published.id == 0 {
         event
     } else {

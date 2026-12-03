@@ -21,10 +21,19 @@ const BEHIND_MAX: usize = 4_096;
 /// How many ended turns wait at most for the experience watcher to take them, the newest kept.
 const TURN_ENDS_MAX: usize = 4_096;
 
-/// Pre-extracted metadata for SSE preview folding, avoiding per-client JSON re-parsing.
+/// Event kinds handled by SSE preview folding and reconnect catch-up without JSON re-parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewKind {
+    TranscriptUpdated,
+    AgentActivity,
+    AgentState,
+}
+
+/// Pre-extracted metadata for SSE preview folding and catch-up compaction, avoiding per-client
+/// JSON re-parsing.
 #[derive(Debug, Clone)]
 pub struct PreviewMeta {
-    pub is_agent_state: bool,
+    pub kind: PreviewKind,
     pub has_client_msg_id: bool,
     pub session: String,
     pub agent_id: String,
@@ -35,7 +44,7 @@ pub struct PreviewMeta {
 pub struct Published {
     pub id: u64,
     pub at_ms: i64,
-    pub json: String,
+    pub json: Arc<str>,
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
     pub has_rows_from: bool,
@@ -45,12 +54,14 @@ fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
     let kind = event["type"].as_str().unwrap_or("");
     let is_ring = kind == "agent-ring";
     let has_rows_from = event.get("rows_from").is_some();
-    let preview = matches!(
+    let preview_kind = match kind {
+        "transcript-updated" => Some(PreviewKind::TranscriptUpdated),
+        "agent-activity" => Some(PreviewKind::AgentActivity),
+        "agent-state" => Some(PreviewKind::AgentState),
+        _ => None,
+    };
+    let preview = preview_kind.map(|kind| PreviewMeta {
         kind,
-        "transcript-updated" | "agent-activity" | "agent-state"
-    )
-    .then(|| PreviewMeta {
-        is_agent_state: kind == "agent-state",
         has_client_msg_id: event.get("client_msg_id").is_some_and(|v| !v.is_null()),
         session: event["session"].as_str().unwrap_or_default().to_owned(),
         agent_id: event["agent_id"].as_str().unwrap_or_default().to_owned(),
@@ -64,7 +75,7 @@ impl Published {
         Self {
             id,
             at_ms,
-            json: event.to_string(),
+            json: Arc::from(event.to_string()),
             preview,
             is_ring,
             has_rows_from,
@@ -541,7 +552,7 @@ impl Hub {
         let published = Arc::new(Published {
             id,
             at_ms: now_ms,
-            json,
+            json: Arc::from(json),
             preview,
             is_ring,
             has_rows_from,

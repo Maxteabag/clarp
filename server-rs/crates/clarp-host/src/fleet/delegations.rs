@@ -247,7 +247,6 @@ use std::{
 };
 
 pub(crate) enum Request {
-    Listeners,
     Authorize {
         id: String,
         caller: String,
@@ -371,13 +370,6 @@ impl Fleet {
     }
     pub(super) fn delegation_request(&mut self, req: Request) -> Result<Value, ApiError> {
         match req {
-            Request::Listeners => {
-                let active = self.delegation_desk.reservations.borrow();
-                let ids:Vec<_>=active.iter().filter(|(_,e)|!e.starting).map(|(principal,e)|
-                    json!({"principal":principal,"delegate":e.binding.delegate_agent_id,"id":e.binding.delegation_id,"baseline":e.baseline,"created":e.created})
-                ).collect();
-                Ok(json!(ids))
-            }
             Request::Authorize {
                 id,
                 caller,
@@ -646,12 +638,40 @@ enum MismatchState {
     Inconsistent(String),
 }
 
+pub(crate) struct ActiveListener {
+    pub id: String,
+    pub principal: String,
+    pub delegate: String,
+    pub baseline: i64,
+    pub created: i64,
+}
+
 impl Rejoin {
     pub(crate) fn has_principal(&self, id: &str) -> bool {
         self.reservations.borrow().contains_key(id)
     }
     pub(crate) fn any(&self) -> bool {
         !self.reservations.borrow().is_empty()
+    }
+    pub(crate) fn has_active_listeners(&self) -> bool {
+        self.reservations.borrow().values().any(|e| !e.starting)
+    }
+    pub(crate) fn listeners(&mut self) -> Vec<ActiveListener> {
+        self.reservations
+            .borrow_and_update()
+            .iter()
+            .filter(|(_, e)| !e.starting)
+            .map(|(principal, e)| ActiveListener {
+                id: e.binding.delegation_id.clone(),
+                principal: principal.clone(),
+                delegate: e.binding.delegate_agent_id.clone(),
+                baseline: e.baseline,
+                created: e.created,
+            })
+            .collect()
+    }
+    pub(crate) async fn wait_for_change(&mut self) -> bool {
+        self.reservations.changed().await.is_ok()
     }
 
     pub(crate) fn reconcile(&self, actor: &mut clarp_actor::Actor, now: i64) {

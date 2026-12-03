@@ -114,7 +114,7 @@ pub fn fate_meta(meta: Option<&crate::hub::PreviewMeta>, full: impl Fn(&Chat) ->
     if full(&chat) {
         return Fate::Send;
     }
-    if meta.is_agent_state && meta.has_client_msg_id {
+    if meta.kind == crate::hub::PreviewKind::AgentState && meta.has_client_msg_id {
         return Fate::SendAndPreview(chat);
     }
     Fate::Preview(chat)
