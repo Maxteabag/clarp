@@ -346,6 +346,8 @@ export component AppWindow inherits Window {
     callback open-report(string);
     // Opens a chat from a panel (and goes back to the chats).
     callback open-chat(string);
+    callback delete-artifact(string);
+    callback cancel-delete-artifact();
     public function focus-updates() { updates.take-focus(); }
     in property <string> report-title;
     in property <string> report-summary;
@@ -688,6 +690,8 @@ export component AppWindow inherits Window {
                     job-output(id) => { root.job-output(id); }
                     open-report(id) => { root.open-report(id); }
                     open-chat(session) => { root.open-chat(session); }
+                    delete-artifact(id) => { root.delete-artifact(id); }
+                    cancel-delete-artifact => { root.cancel-delete-artifact(); }
                     close => { root.surface-chosen("chats"); }
                 }
                 // The only Host does not answer and nothing is cached: its

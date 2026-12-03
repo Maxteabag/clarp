@@ -44,6 +44,8 @@ struct Panel {
     shown: Vec<Publication>,
     /// The viewer's images (keys), and which one shows.
     viewer: Vec<String>,
+    /// Artifact id armed for two-step deletion in this panel.
+    armed_delete: Option<String>,
 }
 
 /// A decoded picture, or its decode still running.
@@ -301,6 +303,7 @@ fn fill(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
     let state = engine.publications_state(&session);
     let shown: Vec<Publication> = engine.publications(&session).iter().filter(|item| state.kind.is_none_or(|kind| item.kind == kind)).cloned().collect();
+    let armed = PANEL.with(|p| p.borrow().armed_delete.clone());
     let rows: Vec<PublicationRow> = shown
         .iter()
         .map(|item| {
@@ -308,6 +311,8 @@ fn fill(app: &App, window: &AppWindow) {
             let thumb = if source.is_empty() { None } else { Some(picture(&source, THUMB_SIDE)) };
             let status = if item.artifact_id.is_empty() { "" } else { engine.artifact_status(&item.artifact_id) };
             let detail = [kind_word(item), when(item.created_at), item.summary.clone()].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ");
+            let deletable = !item.artifact_id.is_empty() && item.kind != Kind::Decision;
+            let confirm_delete = deletable && armed.as_deref() == Some(item.artifact_id.as_str());
             PublicationRow {
                 key: item.key.as_str().into(),
                 kind: item.kind.name().into(),
@@ -321,6 +326,8 @@ fn fill(app: &App, window: &AppWindow) {
                     Some(Picture::Ready(image)) => image,
                     _ => slint::Image::default(),
                 },
+                deletable,
+                confirm_delete,
             }
         })
         .collect();
@@ -396,8 +403,42 @@ fn select(window: &AppWindow, index: i32) {
     bridge.set_selected(index);
     PANEL.with(|p| {
         let mut panel = p.borrow_mut();
-        panel.selected = panel.shown.get(index as usize).map(|item| item.key.clone()).unwrap_or_default();
+        let next = panel.shown.get(index as usize).map(|item| item.key.clone()).unwrap_or_default();
+        if panel.selected != next {
+            panel.armed_delete = None;
+        }
+        panel.selected = next;
     });
+}
+
+fn delete_row(app: &Rc<App>, window: &AppWindow, index: i32) {
+    let item = PANEL.with(|p| p.borrow().shown.get(index as usize).cloned());
+    let Some(item) = item else { return };
+    if item.artifact_id.is_empty() || item.kind == Kind::Decision {
+        return;
+    }
+    let already_armed = PANEL.with(|p| p.borrow().armed_delete.as_deref() == Some(item.artifact_id.as_str()));
+    select(window, index);
+    if !already_armed {
+        PANEL.with(|p| p.borrow_mut().armed_delete = Some(item.artifact_id.clone()));
+        fill(app, window);
+        return;
+    }
+    PANEL.with(|p| p.borrow_mut().armed_delete = None);
+    let updated_at = {
+        let engine = app.engine.borrow();
+        engine
+            .artifact_by_id(&item.artifact_id)
+            .and_then(|v| v.get("updated_at").and_then(|n| n.as_i64().or_else(|| n.as_f64().map(|f| f as i64))))
+            .unwrap_or(0)
+    };
+    app.engine.borrow_mut().discard_artifact(&item.artifact_id, updated_at);
+    fill(app, window);
+}
+
+fn cancel_delete(app: &App, window: &AppWindow) {
+    PANEL.with(|p| p.borrow_mut().armed_delete = None);
+    fill(app, window);
 }
 
 fn load_older(app: &App) {
@@ -682,6 +723,7 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             select(window, count - 1);
         }
         "Return" | "O" | "Space" => activate(app, window, at),
+        "Delete" => delete_row(app, window, at),
         "R" | "F5" => {
             close_player(window);
             let session = session();
@@ -694,7 +736,14 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             let next = if chord == "Tab" { (now + 1) % total } else { (now + total - 1) % total };
             choose_kind(app, window, next);
         }
-        "Escape" | "Q" | "Backspace" => close(app, window),
+        "Escape" | "Q" | "Backspace" => {
+            let had_armed = PANEL.with(|p| p.borrow_mut().armed_delete.take().is_some());
+            if had_armed {
+                fill(app, window);
+            } else {
+                close(app, window);
+            }
+        }
         digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() => {
             let index = i32::from(digit.as_bytes()[0] - b'0');
             if index > Kind::ALL.len() as i32 {
@@ -721,6 +770,8 @@ pub fn wire(window: &AppWindow) {
     bridge.on_open(|session| with(|app, window| open(app, window, &session)));
     bridge.on_choose_filter(|index| with(|app, window| choose_kind(app, window, index)));
     bridge.on_activate(|index| with(|app, window| activate(app, window, index)));
+    bridge.on_delete(|index| with(|app, window| delete_row(app, window, index)));
+    bridge.on_cancel_delete(|| with(|app, window| cancel_delete(app, window)));
     bridge.on_load_older(|| with(|app, _| load_older(app)));
     bridge.on_reload(|| {
         with(|app, window| {
