@@ -1358,6 +1358,8 @@ fn main() {
     }));
     window.on_image_view_moved(|delta| with_window(|app, window| artifacts_view::image_view_moved(app, window, delta)));
     window.on_open_chat(|session| with_window(|app, window| updates_view::open_chat(app, window, &session)));
+    window.on_delete_artifact(|id| with_window(|app, window| updates_view::delete_artifact(app, window, &id)));
+    window.on_cancel_delete_artifact(|| with_window(|app, window| updates_view::cancel_delete_artifact(app, window)));
     window.on_show_processes(|session, x, y| with_window(|app, window| processes_view::open_at(app, window, &session, x, y)));
     window.on_process_helper_opened(|session| with_window(|app, window| processes_view::open_helper(app, window, &session)));
     window.on_process_job_opened(|id| with_window(|app, window| processes_view::open_output(app, window, &id)));

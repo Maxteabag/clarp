@@ -42,6 +42,9 @@ export struct ArtifactView {
     readable: bool,
     session: string,
     form: bool,
+    can-delete: bool,
+    confirm-delete: bool,
+    deleting: bool,
 }
 
 // A square icon button with a tooltip-like accessible label.
@@ -96,6 +99,8 @@ component ArtifactCard inherits Rectangle {
     in property <ArtifactView> artifact;
     callback open(string);
     callback chat(string);
+    callback delete(string);
+    callback cancel-delete();
     background: Palette.raised;
     border-width: 1px;
     border-color: root.artifact.failed ? Palette.danger.with-alpha(0.55) : Palette.rule;
@@ -130,6 +135,29 @@ component ArtifactCard inherits Rectangle {
             }
             // i18n: Updates page, artifact card, button (verb phrase): open the chat the artifact came from
             if root.artifact.session != "": TextButton { text: @tr("Open chat"); clicked => { root.chat(root.artifact.session); } }
+            if root.artifact.can-delete && !root.artifact.confirm-delete: TextButton {
+                // i18n: Updates page, artifact card, destructive button (verb): removes the artifact from Clarp
+                text: root.artifact.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
+                danger: true;
+                enabled: !root.artifact.deleting;
+                clicked => { root.delete(root.artifact.id); }
+            }
+            if root.artifact.can-delete && root.artifact.confirm-delete: HorizontalLayout {
+                spacing: 6px;
+                TextButton {
+                    // i18n: Updates page, artifact card, confirmation button (verb phrase): permanently deletes the artifact
+                    text: root.artifact.deleting ? @tr("Deleting…") : @tr("Confirm delete");
+                    danger: true;
+                    enabled: !root.artifact.deleting;
+                    clicked => { root.delete(root.artifact.id); }
+                }
+                TextButton {
+                    // i18n: Updates page, artifact card, cancels armed deletion
+                    text: @tr("Cancel");
+                    enabled: !root.artifact.deleting;
+                    clicked => { root.cancel-delete(); }
+                }
+            }
             if root.artifact.form: Text {
                 // i18n: Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
                 text: @tr("Interactive form unavailable");
@@ -157,6 +185,8 @@ export component Updates inherits Rectangle {
     callback job-output(string);
     callback open-report(string);
     callback open-chat(string);
+    callback delete-artifact(string);
+    callback cancel-delete-artifact();
     callback close();
     background: Palette.window;
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
@@ -318,6 +348,8 @@ export component Updates inherits Rectangle {
                     artifact: artifact;
                     open(id) => { root.open-report(id); }
                     chat(session) => { root.open-chat(session); }
+                    delete(id) => { root.delete-artifact(id); }
+                    cancel-delete => { root.cancel-delete-artifact(); }
                 }
                 if !root.loading && root.attention.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
                     padding-top: 80px;

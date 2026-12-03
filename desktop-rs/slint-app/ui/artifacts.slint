@@ -1395,6 +1395,30 @@ export component ArtifactCard inherits Rectangle {
                     font-size: ChatText.note;
                 }
             }
+            if !root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": Rectangle {
+                y: 1px;
+                width: 24px * ChatText.scale;
+                height: 24px * ChatText.scale;
+                border-radius: 6px;
+                background: delete-area.has-hover ? Palette.danger.with-alpha(0.16) : transparent;
+                opacity: (touch.has-hover || delete-area.has-hover || root.artifact.selected) ? 1.0 : 0.45;
+                accessible-role: button;
+                // i18n: chat artifact card, accessibility label of the trash button (verb phrase)
+                accessible-label: @tr("Delete artifact");
+                accessible-action-default => { ArtifactBridge.discard(root.artifact.id); }
+                Image {
+                    width: 13px * ChatText.scale;
+                    height: 13px * ChatText.scale;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/trash.svg");
+                    colorize: delete-area.has-hover ? Palette.danger : Palette.muted;
+                }
+                delete-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { ArtifactBridge.discard(root.artifact.id); }
+                }
+            }
         }
         if root.artifact.kind == "countdown": CountdownBody { artifact: root.artifact; }
         if root.artifact.kind == "decision" || root.artifact.kind == "question": DecisionBody { artifact: root.artifact; measuring: root.measuring; }

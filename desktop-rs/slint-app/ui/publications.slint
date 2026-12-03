@@ -1,7 +1,7 @@
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
-import { IconButton, Busy } from "agent_controls.slint";
+import { IconButton, TextButton, Busy } from "agent_controls.slint";
 import { KeyHint } from "artifacts.slint";
 import { ImageView } from "image_view.slint";
 import { MessageImage } from "transcript.slint";
@@ -25,6 +25,8 @@ export struct PublicationRow {
     has-thumb: bool,
     // A picture still on its way.
     thumb-loading: bool,
+    deletable: bool,
+    confirm-delete: bool,
 }
 
 export struct PublicationFilter {
@@ -57,6 +59,8 @@ export global PublicationsBridge {
     callback open(string);
     callback choose-filter(int);
     callback activate(int);
+    callback delete(int);
+    callback cancel-delete();
     callback load-older();
     callback reload();
     callback move-image(int);
@@ -244,6 +248,32 @@ export component PublicationsPanel inherits Rectangle {
                             font-size: 11 * Look.unit;
                             vertical-alignment: center;
                         }
+                        if row.deletable && !row.confirm-delete: IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/trash.svg");
+                            // i18n: publications panel, trash button on a row (verb phrase)
+                            tip: @tr("Delete artifact");
+                            danger: true;
+                            size: 26px;
+                            clicked => { PublicationsBridge.delete(index); }
+                        }
+                        if row.deletable && row.confirm-delete: HorizontalLayout {
+                            spacing: 6px;
+                            alignment: center;
+                            TextButton {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: publications panel, confirmation button on an armed row (verb phrase)
+                                text: @tr("Confirm delete");
+                                danger: true;
+                                clicked => { PublicationsBridge.delete(index); }
+                            }
+                            TextButton {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: publications panel, cancels armed deletion
+                                text: @tr("Cancel");
+                                clicked => { PublicationsBridge.cancel-delete(); }
+                            }
+                        }
                     }
                 }
                 footer := Rectangle {
@@ -283,6 +313,8 @@ export component PublicationsPanel inherits Rectangle {
                 KeyHint { y: (parent.height - self.height) / 2; key: "J/K"; label: @tr("verb" => "Move"); }
                 // i18n: publications panel, key hint beside Enter (verb): open the selected publication
                 KeyHint { y: (parent.height - self.height) / 2; key: "Enter"; label: @tr("Open"); clicked => { PublicationsBridge.activate(PublicationsBridge.selected); } }
+                // i18n: publications panel, key hint beside Del (verb): delete the selected artifact
+                KeyHint { y: (parent.height - self.height) / 2; key: "Del"; label: @tr("verb" => "Delete"); clicked => { PublicationsBridge.delete(PublicationsBridge.selected); } }
                 // i18n: publications panel, key hint beside 0-7 (noun): the number keys pick which kind of publication to list
                 KeyHint { y: (parent.height - self.height) / 2; key: "0-7"; label: @tr("Kind"); }
                 // i18n: publications panel, key hint beside End (adjective, short for "load older ones")
