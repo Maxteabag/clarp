@@ -87,7 +87,7 @@ fn storage_baseline_suite() {
         (0..count)
             .map(|i| {
                 let id = start + i;
-                let (kind, sz) = if id % 10 == 0 && id < 5_000 {
+                let (kind, sz) = if id.is_multiple_of(10) && id < 5_000 {
                     (500u16, 420usize) // 500 artifacts guaranteed
                 } else {
                     kinds_table[id % kinds_table.len()]
