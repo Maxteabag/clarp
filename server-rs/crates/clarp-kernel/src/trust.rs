@@ -279,10 +279,7 @@ where
             return false;
         }
     }
-    if sec_fetch_site.is_some_and(|site| site.eq_ignore_ascii_case(b"cross-site")) {
-        return false;
-    }
-    true
+    !sec_fetch_site.is_some_and(|site| site.eq_ignore_ascii_case(b"cross-site"))
 }
 
 /// Zero-allocation counterpart of [`failure_source`], evaluated lazily only on public routes or
