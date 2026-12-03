@@ -3,9 +3,16 @@
 //! A stored body carries the tag of the codec that wrote it. Changing the configured compressor
 //! changes what new writes use; old data stays readable and is never rewritten for that reason.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
+
+/// Payloads strictly smaller than this skip compression when an uncompressed `"none"` codec is
+/// registered at tag 0, avoiding frame overhead and compress/decompress CPU on tiny log rows.
+const COMPACT_MIN_BYTES: usize = 64;
+
+const NONE_TAG: CodecTag = CodecTag(0);
 
 /// Which codec wrote a stored body. A tag is permanent once data carries it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -46,19 +53,29 @@ pub trait Compressor: Send + Sync {
 pub struct CodecSet {
     by_tag: BTreeMap<CodecTag, Arc<dyn Compressor>>,
     write: CodecTag,
+    /// True when `CodecTag(0)` is registered as the uncompressed `"none"` codec.
+    has_none: bool,
 }
 
 impl CodecSet {
     /// A set that writes with `writer` under `write`.
     pub fn new(write: CodecTag, writer: Arc<dyn Compressor>) -> Self {
+        let has_none = write == NONE_TAG && writer.name() == "none";
         let mut by_tag = BTreeMap::new();
         by_tag.insert(write, writer);
-        Self { by_tag, write }
+        Self {
+            by_tag,
+            write,
+            has_none,
+        }
     }
 
     /// Adds a codec that existing data may carry.
     #[must_use]
     pub fn with(mut self, tag: CodecTag, codec: Arc<dyn Compressor>) -> Self {
+        if tag == NONE_TAG {
+            self.has_none = codec.name() == "none";
+        }
         self.by_tag.insert(tag, codec);
         self
     }
@@ -69,6 +86,7 @@ impl CodecSet {
             Ok(Self {
                 by_tag: self.by_tag.clone(),
                 write: tag,
+                has_none: self.has_none,
             })
         } else {
             Err(CodecError::UnknownTag(tag))
@@ -87,7 +105,30 @@ impl CodecSet {
         Ok((self.write, codec.compress(plain)?))
     }
 
+    /// Encodes `plain` for storage, bypassing compression into `CodecTag(0)` (`"none"`) when
+    /// available and the payload is too small or incompressible to benefit from framing.
+    pub fn encode_compact<'a>(
+        &self,
+        plain: &'a [u8],
+    ) -> Result<(CodecTag, Cow<'a, [u8]>), CodecError> {
+        if self.has_none && (self.write == NONE_TAG || plain.len() < COMPACT_MIN_BYTES) {
+            return Ok((NONE_TAG, Cow::Borrowed(plain)));
+        }
+        let codec = self
+            .by_tag
+            .get(&self.write)
+            .ok_or(CodecError::UnknownTag(self.write))?;
+        let compressed = codec.compress(plain)?;
+        if self.has_none && compressed.len() >= plain.len() {
+            return Ok((NONE_TAG, Cow::Borrowed(plain)));
+        }
+        Ok((self.write, Cow::Owned(compressed)))
+    }
+
     pub fn decode(&self, tag: CodecTag, stored: &[u8]) -> Result<Vec<u8>, CodecError> {
+        if tag == NONE_TAG && self.has_none {
+            return Ok(stored.to_vec());
+        }
         let codec = self.by_tag.get(&tag).ok_or(CodecError::UnknownTag(tag))?;
         codec.decompress(stored)
     }

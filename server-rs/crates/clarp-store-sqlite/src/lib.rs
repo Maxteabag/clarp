@@ -336,7 +336,7 @@ impl AgentLog for SqliteLog {
                 .map_err(storage)?;
             for item in items {
                 seq += 1;
-                let (tag, stored) = codecs.encode(&item.body)?;
+                let (tag, stored) = codecs.encode_compact(&item.body)?;
                 let turn = item.turn.map(|turn| turn as i64);
                 insert
                     .execute(params![
@@ -346,7 +346,7 @@ impl AgentLog for SqliteLog {
                         item.ts_ms,
                         item.key,
                         i64::from(tag.0),
-                        stored
+                        stored.as_ref()
                     ])
                     .map_err(storage)?;
             }
