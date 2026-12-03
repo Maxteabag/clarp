@@ -595,12 +595,16 @@ impl Indexer {
     /// end (which changes its conversation) has been told.
     fn heard(&mut self, event: &str) {
         if event.contains("\"type\":\"transcript-updated\"") {
-            let agent_id = serde_json::from_str::<Value>(event)
-                .ok()
-                .and_then(|event| event["agent_id"].as_str().map(str::to_string));
-            if let Some(agent_id) = agent_id {
-                self.stalled.remove(&agent_id);
-                self.mark_due(agent_id);
+            #[derive(serde::Deserialize)]
+            struct TranscriptEvent<'a> {
+                #[serde(borrow)]
+                agent_id: Option<&'a str>,
+            }
+            if let Ok(parsed) = serde_json::from_str::<TranscriptEvent<'_>>(event)
+                && let Some(agent_id) = parsed.agent_id
+            {
+                self.stalled.remove(agent_id);
+                self.mark_due(agent_id.to_owned());
             }
         } else if event.contains("\"type\":\"agent-roster\"") {
             self.roster_changed = true;
@@ -619,10 +623,7 @@ impl Indexer {
     fn here(&self, agent_id: &str) -> Option<Arc<Member>> {
         let directory = self.app.fleet.directory();
         directory
-            .members
-            .iter()
-            .chain(&directory.janitors)
-            .find(|member| member.record.agent_id == agent_id)
+            .anyone(agent_id)
             .filter(|member| member.agent.view().status.moved.is_none())
             .cloned()
     }
@@ -632,13 +633,6 @@ impl Indexer {
     /// once it has worked [`BUSY_AFTER`], and then once each [`SLOW_EVERY`], its minute skipped
     /// where its last page took longer than [`SLOW_READ`] to read.
     fn next_history(&mut self, now: Instant) -> Next {
-        let directory = self.app.fleet.directory();
-        let members: HashMap<&str, &Arc<Member>> = directory
-            .members
-            .iter()
-            .chain(&directory.janitors)
-            .map(|member| (member.record.agent_id.as_str(), member))
-            .collect();
         let older = self
             .marks
             .iter()
@@ -651,12 +645,16 @@ impl Indexer {
             .filter(|agent| !self.stalled.contains(*agent))
             .cloned()
             .collect();
+        if wanted.is_empty() {
+            return Next::default();
+        }
+        let directory = self.app.fleet.directory();
         let mut next = Next::default();
         let mut rests = None;
         let mut works = None;
         for agent in wanted {
             // One that is gone is taken out of the index by the read.
-            let Some(member) = members.get(agent.as_str()) else {
+            let Some(member) = directory.anyone(agent.as_str()) else {
                 rests.get_or_insert(agent);
                 continue;
             };
@@ -697,10 +695,12 @@ impl Indexer {
             .members
             .iter()
             .chain(&directory.janitors)
-            .filter(|member| member.agent.view().status.moved.is_none())
-            .map(|member| {
-                let head = member.agent.view().status.head_revision;
-                (member.record.agent_id.clone(), head)
+            .filter_map(|member| {
+                let view = member.agent.view();
+                view.status
+                    .moved
+                    .is_none()
+                    .then(|| (member.record.agent_id.clone(), view.status.head_revision))
             })
             .collect();
         let here: HashSet<&str> = present.iter().map(|(id, _)| id.as_str()).collect();
