@@ -82,7 +82,7 @@ impl Fleet {
         let mut refused = Vec::new();
         let mut writes = Vec::new();
         let mut changed = Vec::new();
-        let mut book = self.book.as_ref().clone();
+        let mut book: Option<super::Book> = None;
         for row in plan["voices"].as_array().into_iter().flatten() {
             let label = format!(
                 "{} {}",
@@ -106,8 +106,9 @@ impl Fleet {
                     Some(serde_json::to_vec(&record).map_err(failed)?),
                 ));
                 changed.push(record);
-            } else if let Some(contact) =
-                book.set_stored_voice(row["persona_id"].as_str().unwrap_or(""), voice)
+            } else if let Some(contact) = book
+                .get_or_insert_with(|| self.book.as_ref().clone())
+                .set_stored_voice(row["persona_id"].as_str().unwrap_or(""), voice)
             {
                 writes.push((
                     PERSONAS.into(),
@@ -154,7 +155,9 @@ impl Fleet {
                 .put_together(&writes)
                 .map_err(|err| Unavailable::new(err.to_string()))?;
             self.settings.extend(settings);
-            self.book = Arc::new(book);
+            if let Some(book) = book {
+                self.book = Arc::new(book);
+            }
             for record in changed {
                 if let Some(at) = self.place_of_any(&record.agent_id) {
                     let (noticed, _) = oneshot::channel();
