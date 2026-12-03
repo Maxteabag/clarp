@@ -433,11 +433,32 @@ impl OwnerFile {
     /// this tells them apart.
     pub(crate) fn unreadable(&self) -> Option<String> {
         let path = self.path.as_ref()?;
+        let stamp = FileStamp::cacheable(path);
+        if let Some(stamp) = stamp {
+            let cache = owner_cache().lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((kept, _)) = cache.get(path)
+                && *kept == stamp
+            {
+                return None;
+            }
+        }
         match std::fs::read_to_string(path) {
-            Ok(text) => text
-                .parse::<Table>()
-                .err()
-                .map(|error| format!("{}: not TOML: {error}", path.display())),
+            Ok(text) => match text.parse::<Table>() {
+                Ok(table) => {
+                    if let Some(stamp) = stamp
+                        && FileStamp::cacheable(path) == Some(stamp)
+                    {
+                        let mut cache =
+                            owner_cache().lock().unwrap_or_else(PoisonError::into_inner);
+                        if cache.len() >= OWNER_CACHE_MAX && !cache.contains_key(path) {
+                            cache.clear();
+                        }
+                        cache.insert(path.clone(), (stamp, Arc::new(table)));
+                    }
+                    None
+                }
+                Err(error) => Some(format!("{}: not TOML: {error}", path.display())),
+            },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => Some(format!("{}: {error}", path.display())),
         }

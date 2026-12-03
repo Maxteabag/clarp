@@ -5104,13 +5104,11 @@ async fn send_as(
                 )
             })
             .collect();
-        let open = directory.focus.as_deref().and_then(|open| {
-            let members = directory.members.iter();
-            members
-                .map(|member| &member.record)
-                .find(|record| record.agent_id == open)
-        });
-        let open = open.map_or("", |record| record.session.as_str());
+        let open = directory
+            .focus
+            .as_deref()
+            .and_then(|open| directory.by_id(open))
+            .map_or("", |member| member.record.session.as_str());
         let target = addressed::target(&text, (asked, open, addressed::DEFAULT_SESSION), &agents);
         let Some(member) = directory.by_session(&target.session).cloned() else {
             return Err(ApiError::plain(StatusCode::NOT_FOUND, "unknown agent"));
@@ -5194,8 +5192,7 @@ async fn send_as(
         .filter(|sender| !sender.agent_id.is_empty())
         .and_then(|sender| {
             let directory = app.fleet.directory();
-            let mut members = directory.members.iter();
-            let from = members.find(|member| member.record.agent_id == sender.agent_id)?;
+            let from = directory.by_id(&sender.agent_id)?;
             crate::bound_privacy::withheld_message(&from.record, &member.record)
         });
     let words_withheld = withheld.is_some();
@@ -5374,7 +5371,10 @@ async fn send_as(
         && !made.peer
         && !made.housekeeping
         && !user_word;
-    if plain && guard.is_none() {
+    if plain
+        && guard.is_none()
+        && member.agent.view().broken.as_deref() == Some(crate::agent::OPENING)
+    {
         let accepted = crate::accepted::Accepted {
             agent_id: member.record.agent_id.clone(),
             message: message.clone(),

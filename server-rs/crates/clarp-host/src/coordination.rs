@@ -107,8 +107,8 @@ pub(crate) async fn front_desk_word(app: &App, made: &Made) -> bool {
     let owners = crate::owner::OwnerFile::new(app.config.speech_keys.clone());
     let sessions = tokio::task::spawn_blocking(move || {
         owners
-            .read()
-            .as_ref()
+            .read_shared()
+            .as_deref()
             .map_or_else(Vec::new, crate::owner::front_desk_sessions)
     })
     .await
