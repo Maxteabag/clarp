@@ -7,8 +7,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
 use serde_json::{Map, Value, json};
@@ -16,6 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::Peer;
 use crate::pairing::Scope;
+use crate::tagged::ExactDigest;
 
 use transport::{contains_token, direct_agent, fetch};
 pub(crate) use transport::{normalize_url, valid_token};
@@ -175,9 +178,15 @@ async fn remove(
 
 #[derive(Default)]
 pub(crate) struct SnapshotCache {
-    entry: Option<(Instant, Value)>,
+    entry: Option<(Instant, Bytes, ExactDigest)>,
     // Remember an ID only for the same registry entry, including the destination and token.
     learned: BTreeMap<String, (Peer, String)>,
+}
+
+fn json_bytes_response(body: Bytes, digest: ExactDigest) -> Response {
+    let mut response = ([(header::CONTENT_TYPE, "application/json")], body).into_response();
+    response.extensions_mut().insert(digest);
+    response
 }
 
 fn read_peer(name: &str, peer: &Peer, known_id: &str) -> (String, Value) {
@@ -237,7 +246,7 @@ impl SnapshotCache {
         &mut self,
         path: Option<&std::path::Path>,
         legacy: &BTreeMap<String, Peer>,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<(Bytes, ExactDigest), ApiError> {
         let registry = match path {
             Some(path) => registry::read(path, legacy).map_err(|_| registry_failed())?,
             None => Map::new(),
@@ -296,15 +305,18 @@ impl SnapshotCache {
             entries.insert(key, entry);
         }
         let result = json!({"peers": entries, "cache_seconds": CACHE_SECONDS});
-        self.entry = Some((Instant::now(), result.clone()));
-        Ok(result)
+        let raw = serde_json::to_vec(&result).map_err(|_| registry_failed())?;
+        let digest = crate::tagged::body_exact_digest(&raw);
+        let body = Bytes::from(raw);
+        self.entry = Some((Instant::now(), body.clone(), digest));
+        Ok((body, digest))
     }
 }
 
 async fn snapshot(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     if !matches!(
         principal,
         Principal::Administrator
@@ -316,17 +328,19 @@ async fn snapshot(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "full scope required"));
     }
     let mut cache = app.fleet.peer_snapshot.clone().lock_owned().await;
-    if let Some((at, answer)) = &cache.entry
+    if let Some((at, body, digest)) = &cache.entry
         && at.elapsed() < Duration::from_secs(CACHE_SECONDS)
     {
-        return Ok(Json(answer.clone()));
+        return Ok(json_bytes_response(body.clone(), *digest));
     }
     let path = registry_path(&app);
     let legacy = app.fleet.directory().legacy_peers.clone();
     // The refresh owns the lock even if the requesting browser disconnects.
-    tokio::task::spawn_blocking(move || cache.refresh(path.as_deref(), &legacy).map(Json))
-        .await
-        .map_err(|_| registry_failed())?
+    let (body, digest) =
+        tokio::task::spawn_blocking(move || cache.refresh(path.as_deref(), &legacy))
+            .await
+            .map_err(|_| registry_failed())??;
+    Ok(json_bytes_response(body, digest))
 }
 
 /// Plain HTTP is expected on loopback and Tailscale. Elsewhere a peer token needs TLS.
