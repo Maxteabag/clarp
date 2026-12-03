@@ -110,16 +110,24 @@ fn append_output(item: &mut Fields, lines: &[Value], total_lines: i64) {
     let Some(output) = tool.get_mut("output").and_then(Value::as_object_mut) else {
         return;
     };
-    let mut tail: Vec<Value> = output
-        .get("tail")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    tail.extend(lines.iter().cloned());
-    let keep_from = tail.len().saturating_sub(OUTPUT_TAIL_LINES);
-    let tail = tail.split_off(keep_from);
-    let held = i64::try_from(tail.len()).unwrap_or(i64::MAX);
-    output.insert("tail".to_string(), Value::Array(tail));
+    let tail_len = match output.get_mut("tail") {
+        Some(Value::Array(tail)) => {
+            tail.extend(lines.iter().cloned());
+            let excess = tail.len().saturating_sub(OUTPUT_TAIL_LINES);
+            if excess > 0 {
+                tail.drain(..excess);
+            }
+            tail.len()
+        }
+        _ => {
+            let keep_from = lines.len().saturating_sub(OUTPUT_TAIL_LINES);
+            let fresh = lines[keep_from..].to_vec();
+            let len = fresh.len();
+            output.insert("tail".to_string(), Value::Array(fresh));
+            len
+        }
+    };
+    let held = i64::try_from(tail_len).unwrap_or(i64::MAX);
     output.insert("total_lines".to_string(), json!(total_lines));
     output.insert("truncated".to_string(), json!(total_lines > held));
 }
@@ -226,15 +234,107 @@ impl View {
         if lseq != held + 1 {
             return self.need_snapshot();
         }
-        let mut staged = self.clone();
-        for op in event["ops"].as_array().into_iter().flatten() {
-            if !staged.apply_op(op) {
-                return self.need_snapshot();
+        let ops = event["ops"].as_array().map_or(&[][..], Vec::as_slice);
+        if !self.can_apply_ops(ops) {
+            return self.need_snapshot();
+        }
+        for op in ops {
+            self.apply_op(op);
+        }
+        self.lseq = Some(lseq);
+        Vec::new()
+    }
+
+    /// Checks whether a single operation fits the current view without mutating or cloning it.
+    fn can_apply_single(&self, op: &Value) -> bool {
+        let name = text_of(&op["op"]);
+        if !matches!(name, "upsert" | "append" | "done") {
+            return true;
+        }
+        let Some(id) = op["id"].as_str() else {
+            return false;
+        };
+        match self.items.get(id) {
+            None => name == "upsert",
+            Some(item) => {
+                item.is_object() && op["rev"].as_i64() == Some(whole_of(&item["rev"]) + 1)
             }
         }
-        staged.lseq = Some(lseq);
-        *self = staged;
-        Vec::new()
+    }
+
+    /// Checks whether every operation in `ops` fits the view in order without cloning the view.
+    fn can_apply_ops(&self, ops: &[Value]) -> bool {
+        match ops {
+            [] => true,
+            [single] => self.can_apply_single(single),
+            many => {
+                let mut cleared = false;
+                let mut turn_id: Option<&Value> = self
+                    .turn
+                    .as_ref()
+                    .map(|turn| turn.get("turn_id").unwrap_or(&Value::Null));
+                let mut revs: HashMap<&str, i64> = HashMap::new();
+                for op in many {
+                    let name = text_of(&op["op"]);
+                    match name {
+                        "turn" => {
+                            let next_id = op["turn"]
+                                .as_object()
+                                .filter(|turn| !turn.is_empty())
+                                .map(|turn| turn.get("turn_id").unwrap_or(&Value::Null));
+                            if let (Some(held), Some(new)) = (turn_id, next_id)
+                                && held != new
+                            {
+                                cleared = true;
+                                revs.clear();
+                            }
+                            turn_id = next_id;
+                        }
+                        "upsert" | "append" | "done" => {
+                            let Some(id) = op["id"].as_str() else {
+                                return false;
+                            };
+                            let rev = op["rev"].as_i64();
+                            let current = if let Some(&known) = revs.get(id) {
+                                Some(known)
+                            } else if cleared {
+                                None
+                            } else if let Some(item) = self.items.get(id) {
+                                if !item.is_object() {
+                                    return false;
+                                }
+                                Some(whole_of(&item["rev"]))
+                            } else {
+                                None
+                            };
+                            match current {
+                                None => {
+                                    if name != "upsert" {
+                                        return false;
+                                    }
+                                    let next_rev = rev.unwrap_or_else(|| {
+                                        op["item"]
+                                            .as_object()
+                                            .and_then(|patch| patch.get("rev"))
+                                            .map_or(0, whole_of)
+                                            + 1
+                                    });
+                                    revs.insert(id, next_rev);
+                                }
+                                Some(cur_rev) => {
+                                    if rev != Some(cur_rev + 1) {
+                                        return false;
+                                    }
+                                    revs.insert(id, cur_rev + 1);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                true
+            }
+        }
     }
 
     fn need_snapshot(&mut self) -> Vec<&'static str> {
@@ -308,16 +408,17 @@ impl View {
             }
             "append" => match text_of(&op["field"]) {
                 "text" => {
-                    let grown = format!(
-                        "{}{}",
-                        item.get("text").map_or("", text_of),
-                        text_of(&op["chunk"])
-                    );
-                    item.insert("text".to_string(), Value::String(grown));
+                    let chunk = text_of(&op["chunk"]);
+                    match item.get_mut("text") {
+                        Some(Value::String(existing)) => existing.push_str(chunk),
+                        _ => {
+                            item.insert("text".to_string(), Value::String(chunk.to_string()));
+                        }
+                    }
                 }
                 "tool.output" => {
-                    let lines = op["lines"].as_array().cloned().unwrap_or_default();
-                    append_output(item, &lines, whole_of(&op["total_lines"]));
+                    let lines = op["lines"].as_array().map_or(&[][..], Vec::as_slice);
+                    append_output(item, lines, whole_of(&op["total_lines"]));
                 }
                 _ => {}
             },
@@ -1006,12 +1107,18 @@ impl Hub {
         } else {
             phase.filter(|phase| !phase.is_empty()).unwrap_or("final")
         };
-        let made = json!({"phase": phase, "row_id": row});
         let mut out = Vec::new();
         // As its row will show it: no hidden block, and no half-written tag at its end
         // (issue 824). The item and the row never disagree.
         let shown = clarp_speech::markup::growing_display(text);
-        self.grow_text((id, "message"), &shown, &made, turn_id, now, &mut out);
+        self.grow_text(
+            (id, "message"),
+            &shown,
+            || json!({"phase": phase, "row_id": row}),
+            turn_id,
+            now,
+            &mut out,
+        );
         out
     }
 
@@ -1028,7 +1135,7 @@ impl Hub {
         self.grow_text(
             (id, "reasoning"),
             text,
-            &json!({"title": null}),
+            || json!({"title": null}),
             turn_id,
             now,
             &mut out,
@@ -1039,12 +1146,19 @@ impl Hub {
         let Some(item) = self.view.items.get(id) else {
             return out;
         };
-        let full = format!(
-            "{}{}",
-            text_of(&item["text"]),
-            self.pending_text.get(id).map_or("", String::as_str)
-        );
-        let Some(title) = reasoning_title(&full) else {
+        let title = if unsettled(item) {
+            // `grow_text` ensured the item's committed text plus any pending suffix equals `text`.
+            reasoning_title(text)
+        } else {
+            match self.pending_text.get(id).filter(|p| !p.is_empty()) {
+                Some(pending) => {
+                    let full = format!("{}{}", text_of(&item["text"]), pending);
+                    reasoning_title(&full)
+                }
+                None => reasoning_title(text_of(&item["text"])),
+            }
+        };
+        let Some(title) = title else {
             return out;
         };
         if item["title"].as_str() != Some(title.as_str()) {
@@ -1307,7 +1421,7 @@ impl Hub {
         &mut self,
         which: (&str, &str),
         text: &str,
-        made: &Value,
+        made: impl FnOnce() -> Value,
         turn_id: Option<&str>,
         now: i64,
         out: &mut Vec<Value>,
@@ -1324,7 +1438,7 @@ impl Hub {
                 self.pending = Some(id.to_string());
                 self.last_words = Some(id.to_string());
             }
-            let mut fields = made.clone();
+            let mut fields = made();
             fields["text"] = json!(text);
             let op = self.new_op(id, kind, fields, now);
             self.emit(vec![op], (true, ""), now, out);
@@ -1333,19 +1447,22 @@ impl Hub {
         if !unsettled(item) {
             return;
         }
-        let known = format!(
-            "{}{}",
-            text_of(&item["text"]),
-            self.pending_text.get(id).map_or("", String::as_str)
-        );
-        if text == known {
-            return;
-        }
-        if let Some(more) = text.strip_prefix(known.as_str()) {
-            self.pending_text
-                .entry(id.to_string())
-                .or_default()
-                .push_str(more);
+        let base = text_of(&item["text"]);
+        let more = match self.pending_text.get(id) {
+            Some(pending) => text
+                .strip_prefix(base)
+                .and_then(|rest| rest.strip_prefix(pending.as_str())),
+            None => text.strip_prefix(base),
+        };
+        if let Some(more) = more {
+            if more.is_empty() {
+                return;
+            }
+            if let Some(pending) = self.pending_text.get_mut(id) {
+                pending.push_str(more);
+            } else {
+                self.pending_text.insert(id.to_string(), more.to_string());
+            }
             self.remember(id);
             self.arm(TEXT_PACE_MS, now);
             return;
@@ -1447,23 +1564,28 @@ impl Hub {
     /// the view here, by the reducer the clients run.
     fn emit(&mut self, mut ops: Vec<Value>, status: (bool, &str), now: i64, out: &mut Vec<Value>) {
         let (status_after, ended) = status;
-        let mut next = self.view.clone();
-        if !ops.iter().all(|op| next.apply_op(op)) {
+        if !self.view.can_apply_ops(&ops) {
             // An operation the reducer does not take is a fault of this hub. It is not sent:
             // a client could do nothing with it but ask for a snapshot that says the same.
             return;
         }
+        let prev_activity = ((status_after || !ended.is_empty())
+            && ops.iter().any(|op| text_of(&op["op"]) == "status"))
+        .then(|| self.view.activity.clone());
+        for op in &ops {
+            self.view.apply_op(op);
+        }
         if status_after || !ended.is_empty() {
-            let activity = self.activity_of(&next, ended, now);
-            if changed(&self.view.activity, &activity) {
+            let old_activity = prev_activity.as_ref().unwrap_or(&self.view.activity);
+            let activity = self.activity_of(old_activity, ended, now);
+            if changed(old_activity, &activity) {
                 let op = json!({"op": "status", "conv": self.conv, "activity": activity});
-                next.apply_op(&op);
+                self.view.apply_op(&op);
                 ops.push(op);
             }
         }
         let lseq = self.view.lseq.unwrap_or(0) + 1;
-        next.lseq = Some(lseq);
-        self.view = next;
+        self.view.lseq = Some(lseq);
         out.push(json!({
             "type": "live", "agent_id": self.agent_id, "session": self.session,
             "conv": self.conv, "epoch": self.epoch, "lseq": lseq, "server_now_ms": now,
@@ -1471,31 +1593,30 @@ impl Hub {
         }));
     }
 
-    /// The status line that follows from a view: what the turn does now.
-    fn activity_of(&self, view: &View, ended: &str, now: i64) -> Value {
+    /// The status line that follows from the current view: what the turn does now.
+    fn activity_of(&self, prev_activity: &Value, ended: &str, now: i64) -> Value {
         let nothing = Fields::new();
-        let turn = view.turn.as_ref().unwrap_or(&nothing);
+        let turn = self.view.turn.as_ref().unwrap_or(&nothing);
         let of_turn = |key: &str| turn.get(key).cloned().unwrap_or(Value::Null);
         let mut activity = json!({
             "tool": null, "running_tools": 0, "headline": null, "item_id": null,
             "since_ms": now, "turn_id": of_turn("turn_id"),
             "turn_started_ms": of_turn("started_at_ms"),
         });
-        let status = of_turn("status");
-        if !ended.is_empty() || !matches!(status.as_str(), None | Some("running")) {
+        let status = turn.get("status").and_then(Value::as_str);
+        if !ended.is_empty() || !matches!(status, None | Some("running")) {
             let last = match ended {
-                "" => status
-                    .as_str()
-                    .filter(|status| !status.is_empty())
-                    .unwrap_or("completed"),
+                "" => status.filter(|s| !s.is_empty()).unwrap_or("completed"),
                 ended => ended,
             };
             let interrupted = matches!(last, "interrupted" | "failed");
             activity["state"] = json!(if interrupted { "interrupted" } else { "idle" });
             activity["turn_started_ms"] = Value::Null;
             if interrupted {
-                let error = of_turn("error");
-                let why = &error["message"];
+                let why = turn
+                    .get("error")
+                    .and_then(|err| err.get("message"))
+                    .unwrap_or(&Value::Null);
                 activity["headline"] = if truthy(why) {
                     json!(text_of(why))
                 } else {
@@ -1507,7 +1628,7 @@ impl Hub {
         if let Some(wait) = &self.account_wait {
             activity["state"] = json!("limited");
             activity["headline"] = json!(wait);
-            activity["since_ms"] = json!(previous_since(&self.view.activity, "limited", now));
+            activity["since_ms"] = json!(previous_since(prev_activity, "limited", now));
             return activity;
         }
         // Nothing of an answer has come while the provider is asked again: thinking, in words
@@ -1515,14 +1636,33 @@ impl Hub {
         if let Some(retry) = &self.provider_retry {
             activity["state"] = json!("thinking");
             activity["headline"] = json!(retry);
-            activity["since_ms"] = json!(previous_since(&self.view.activity, "thinking", now));
+            activity["since_ms"] = json!(previous_since(prev_activity, "thinking", now));
             return activity;
         }
-        let running: Vec<&Value> = view
-            .items()
-            .into_iter()
-            .filter(|item| unsettled(item))
-            .collect();
+        let mut tool_count = 0usize;
+        let mut newest_tool: Option<(i64, &Value)> = None;
+        let mut newest_compaction: Option<(i64, &Value)> = None;
+        let mut newest_message: Option<(i64, &Value)> = None;
+        let mut newest_reasoning: Option<(i64, &Value)> = None;
+        for item in self.view.items.values() {
+            if !unsettled(item) {
+                continue;
+            }
+            let ord = whole_of(&item["ordinal"]);
+            let slot = match text_of(&item["kind"]) {
+                "tool" => {
+                    tool_count += 1;
+                    &mut newest_tool
+                }
+                "compaction" => &mut newest_compaction,
+                "message" => &mut newest_message,
+                "reasoning" => &mut newest_reasoning,
+                _ => continue,
+            };
+            if slot.is_none_or(|(best, _)| ord >= best) {
+                *slot = Some((ord, item));
+            }
+        }
         let since = |item: &Value| {
             if truthy(&item["started_at_ms"]) {
                 item["started_at_ms"].clone()
@@ -1530,15 +1670,10 @@ impl Hub {
                 json!(now)
             }
         };
-        let tools: Vec<&Value> = running
-            .iter()
-            .copied()
-            .filter(|item| text_of(&item["kind"]) == "tool")
-            .collect();
-        if let Some(newest) = tools.last() {
+        if let Some((_, newest)) = newest_tool {
             let tool = &newest["tool"];
             activity["state"] = json!("tool");
-            activity["running_tools"] = json!(tools.len());
+            activity["running_tools"] = json!(tool_count);
             activity["item_id"] = newest["id"].clone();
             activity["since_ms"] = since(newest);
             activity["headline"] = json!(tools::headline(
@@ -1553,16 +1688,12 @@ impl Hub {
             });
             return activity;
         }
-        for (kind, state) in [
-            ("compaction", "compacting"),
-            ("message", "responding"),
-            ("reasoning", "thinking"),
+        for (candidate, state) in [
+            (newest_compaction, "compacting"),
+            (newest_message, "responding"),
+            (newest_reasoning, "thinking"),
         ] {
-            let Some(item) = running
-                .iter()
-                .copied()
-                .rfind(|item| text_of(&item["kind"]) == kind)
-            else {
+            let Some((_, item)) = candidate else {
                 continue;
             };
             activity["state"] = json!(state);
@@ -1580,7 +1711,7 @@ impl Hub {
         }
         activity["state"] = json!("thinking");
         activity["headline"] = json!("Thinking");
-        activity["since_ms"] = json!(previous_since(&self.view.activity, "thinking", now));
+        activity["since_ms"] = json!(previous_since(prev_activity, "thinking", now));
         activity
     }
 }
@@ -1628,7 +1759,7 @@ fn changed(old: &Value, new: &Value) -> bool {
 /// the first sentence. Eighty signs at most.
 pub fn reasoning_title(text: &str) -> Option<String> {
     let text = strip(text);
-    let first = python::splitlines(text).first().copied()?;
+    let first = python::first_line(text)?;
     let title = match bold_title(first).or_else(|| heading_title(first)) {
         Some(title) => strip(title),
         None => strip(first_sentence(first)),
@@ -1782,7 +1913,7 @@ pub fn diff_stats(name: &str, input: &Value) -> Option<Value> {
     if matches!(key.as_str(), "edit" | "str_replace") {
         let old = text_at(input, "old_string")?;
         let new = text_at(input, "new_string")?;
-        (added, removed, body) = count_diff(&old, &new);
+        (added, removed, body) = count_diff(&old, &new, DIFF_LINES);
     } else if key == "multiedit" {
         for edit in input
             .get("edits")
@@ -1795,7 +1926,8 @@ pub fn diff_stats(name: &str, input: &Value) -> Option<Value> {
             };
             let old = text_at(edit, "old_string")?;
             let new = text_at(edit, "new_string")?;
-            let (more, fewer, lines) = count_diff(&old, &new);
+            let remaining = DIFF_LINES.saturating_sub(body.len());
+            let (more, fewer, lines) = count_diff(&old, &new, remaining);
             added += more;
             removed += fewer;
             body.extend(lines);
@@ -1806,7 +1938,11 @@ pub fn diff_stats(name: &str, input: &Value) -> Option<Value> {
     ) {
         let lines = python::splitlines(content);
         added = lines.len();
-        body = lines.iter().map(|line| format!("+{line}")).collect();
+        body = lines
+            .iter()
+            .take(DIFF_LINES)
+            .map(|line| format!("+{line}"))
+            .collect();
     } else if let Some(Value::String(patch)) = patch {
         let lines = python::splitlines(patch);
         added = lines.iter().filter(|line| marks(line, '+')).count();
@@ -1814,6 +1950,7 @@ pub fn diff_stats(name: &str, input: &Value) -> Option<Value> {
         body = lines
             .iter()
             .filter(|line| !names_a_file(line))
+            .take(DIFF_LINES)
             .map(|line| (*line).to_string())
             .collect();
     } else {
@@ -1835,22 +1972,94 @@ pub fn diff_stats(name: &str, input: &Value) -> Option<Value> {
 /// Whether a line of a diff adds (`+`) or removes (`-`) a line: it begins with the sign, and
 /// not with three of them, which is how a diff names a file.
 fn marks(line: &str, sign: char) -> bool {
-    line.starts_with(sign) && !line.starts_with(&String::from(sign).repeat(3))
+    let mut chars = line.chars();
+    chars.next() == Some(sign) && !(chars.next() == Some(sign) && chars.next() == Some(sign))
 }
 
 fn names_a_file(line: &str) -> bool {
     line.starts_with("---") || line.starts_with("+++")
 }
 
-/// How many lines the change from one text to another adds and removes, and the lines of
-/// its diff without the two that name files.
-fn count_diff(old: &str, new: &str) -> (usize, usize, Vec<String>) {
+/// How many lines the change from one text to another adds and removes, and up to `preview_limit`
+/// lines of its diff without the two that name files.
+fn count_diff(old: &str, new: &str, preview_limit: usize) -> (usize, usize, Vec<String>) {
     let lines = difflib::unified(&python::splitlines(old), &python::splitlines(new), 1);
     let added = lines.iter().filter(|line| marks(line, '+')).count();
     let removed = lines.iter().filter(|line| marks(line, '-')).count();
-    let body = lines
-        .into_iter()
-        .filter(|line| !names_a_file(line))
-        .collect();
+    let body = if preview_limit == 0 {
+        Vec::new()
+    } else {
+        lines
+            .into_iter()
+            .filter(|line| !names_a_file(line))
+            .take(preview_limit)
+            .collect()
+    };
     (added, removed, body)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_op_apply_event_rolls_back_atomically_on_bad_rev() {
+        let mut view = View::new();
+        view.apply_snapshot(&json!({
+            "epoch": "e1", "lseq": 1, "activity": idle(),
+            "turn": {"turn_id": "t1", "status": "running"},
+            "items": [{"id": "m1", "kind": "message", "rev": 1, "ordinal": 1, "text": "hello"}],
+        }));
+        let before = view.clone();
+        // Op 1 is valid (rev 2), op 2 has a stale rev (rev 2 instead of 3): view stays untouched.
+        let effects = view.apply_event(&json!({
+            "epoch": "e1", "lseq": 2,
+            "ops": [
+                {"op": "append", "id": "m1", "rev": 2, "field": "text", "chunk": " world"},
+                {"op": "append", "id": "m1", "rev": 2, "field": "text", "chunk": "!"},
+            ],
+        }));
+        assert_eq!(effects, vec![FETCH_LIVE]);
+        assert!(view.awaiting_snapshot());
+        assert_eq!(view.lseq(), before.lseq());
+        assert_eq!(view.item("m1"), before.item("m1"));
+    }
+
+    #[test]
+    fn streaming_message_and_reasoning_stay_in_lockstep_with_client_view() {
+        let mut hub = Hub::new("e1", "agent-1", "claire");
+        let mut client = View::new();
+        let mut events = Vec::new();
+        events.extend(hub.begin_turn("claire", "c1", "t1", Some(100), "user", 100));
+        client.apply_snapshot(&json!({
+            "epoch": "e1", "lseq": 0, "activity": idle(), "turn": null, "items": [],
+        }));
+        let mut text = String::new();
+        for (i, word) in ["**Plan**\n", "step 1 ", "step 2 ", "step 3"]
+            .iter()
+            .enumerate()
+        {
+            text.push_str(word);
+            let now = 110 + (i as i64) * 50;
+            events.extend(hub.reasoning_text("r1", &text, Some("t1"), now));
+        }
+        let mut reply = String::new();
+        for (i, chunk) in ["Hello", ", ", "world", "!"].iter().enumerate() {
+            reply.push_str(chunk);
+            let now = 400 + (i as i64) * 40;
+            events.extend(hub.message_text("m1", &reply, (None, None), Some("t1"), now));
+        }
+        events.extend(hub.fire(1000));
+        for event in &events {
+            assert!(client.apply_event(event).is_empty(), "{event}");
+        }
+        let (snap, extra) = hub.snapshot(1000).unwrap();
+        assert!(extra.is_empty());
+        let mut from_snap = View::new();
+        from_snap.apply_snapshot(&snap);
+        assert_eq!(client, from_snap);
+        assert_eq!(client.item("r1").unwrap()["title"], json!("Plan"));
+        assert_eq!(client.item("m1").unwrap()["text"], json!("Hello, world!"));
+    }
 }
