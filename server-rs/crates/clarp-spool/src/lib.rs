@@ -79,12 +79,207 @@ pub enum Entry {
     Shim(ShimEvent),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Record {
     /// Milliseconds since the epoch, on the shim's clock.
     pub t: i64,
-    #[serde(flatten)]
     pub entry: Entry,
+}
+
+impl Serialize for Record {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Record", 3)?;
+        state.serialize_field("t", &self.t)?;
+        match &self.entry {
+            Entry::Out(text) => {
+                state.serialize_field("s", "out")?;
+                state.serialize_field("d", text)?;
+            }
+            Entry::Err(text) => {
+                state.serialize_field("s", "err")?;
+                state.serialize_field("d", text)?;
+            }
+            Entry::Hook { name, data } => {
+                #[derive(Serialize)]
+                struct HookRef<'a> {
+                    name: &'a str,
+                    data: &'a Value,
+                }
+                state.serialize_field("s", "hook")?;
+                state.serialize_field("d", &HookRef { name, data })?;
+            }
+            Entry::Shim(event) => {
+                state.serialize_field("s", "shim")?;
+                state.serialize_field("d", event)?;
+            }
+        }
+        state.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Record {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{self, MapAccess, Visitor};
+        use std::fmt;
+
+        #[derive(Clone, Copy)]
+        enum Source {
+            Out,
+            Err,
+            Hook,
+            Shim,
+        }
+
+        impl<'de> Deserialize<'de> for Source {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                struct SourceVisitor;
+                impl Visitor<'_> for SourceVisitor {
+                    type Value = Source;
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str("`out`, `err`, `hook`, or `shim`")
+                    }
+                    fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                        match v {
+                            "out" => Ok(Source::Out),
+                            "err" => Ok(Source::Err),
+                            "hook" => Ok(Source::Hook),
+                            "shim" => Ok(Source::Shim),
+                            other => Err(de::Error::unknown_variant(
+                                other,
+                                &["out", "err", "hook", "shim"],
+                            )),
+                        }
+                    }
+                }
+                d.deserialize_str(SourceVisitor)
+            }
+        }
+
+        #[derive(Deserialize)]
+        struct HookData {
+            name: String,
+            data: Value,
+        }
+
+        enum Field {
+            T,
+            S,
+            D,
+            Ignore,
+        }
+
+        impl<'de> Deserialize<'de> for Field {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                struct FieldVisitor;
+                impl Visitor<'_> for FieldVisitor {
+                    type Value = Field;
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str("`t`, `s`, or `d`")
+                    }
+                    fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                        match v {
+                            "t" => Ok(Field::T),
+                            "s" => Ok(Field::S),
+                            "d" => Ok(Field::D),
+                            _ => Ok(Field::Ignore),
+                        }
+                    }
+                }
+                d.deserialize_identifier(FieldVisitor)
+            }
+        }
+
+        struct RecordVisitor;
+
+        impl<'de> Visitor<'de> for RecordVisitor {
+            type Value = Record;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a spool record object with `t`, `s`, and `d`")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut t: Option<i64> = None;
+                let mut source: Option<Source> = None;
+                let mut entry: Option<Entry> = None;
+                let mut deferred_d: Option<Value> = None;
+
+                while let Some(field) = map.next_key::<Field>()? {
+                    match field {
+                        Field::T => {
+                            if t.is_some() {
+                                return Err(de::Error::duplicate_field("t"));
+                            }
+                            t = Some(map.next_value()?);
+                        }
+                        Field::S => {
+                            if source.is_some() {
+                                return Err(de::Error::duplicate_field("s"));
+                            }
+                            source = Some(map.next_value()?);
+                        }
+                        Field::D => {
+                            if entry.is_some() || deferred_d.is_some() {
+                                return Err(de::Error::duplicate_field("d"));
+                            }
+                            // Fast path: `"s"` came before `"d"` (100% of SpoolWriter output),
+                            // so deserialize directly into the typed Entry without buffering.
+                            match source {
+                                Some(Source::Out) => entry = Some(Entry::Out(map.next_value()?)),
+                                Some(Source::Err) => entry = Some(Entry::Err(map.next_value()?)),
+                                Some(Source::Hook) => {
+                                    let h: HookData = map.next_value()?;
+                                    entry = Some(Entry::Hook {
+                                        name: h.name,
+                                        data: h.data,
+                                    });
+                                }
+                                Some(Source::Shim) => {
+                                    entry = Some(Entry::Shim(map.next_value()?));
+                                }
+                                None => {
+                                    deferred_d = Some(map.next_value()?);
+                                }
+                            }
+                        }
+                        Field::Ignore => {
+                            let _: de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+
+                let t = t.ok_or_else(|| de::Error::missing_field("t"))?;
+                let entry = match (entry, source, deferred_d) {
+                    (Some(entry), _, _) => entry,
+                    (None, Some(src), Some(val)) => match src {
+                        Source::Out => {
+                            Entry::Out(serde_json::from_value(val).map_err(de::Error::custom)?)
+                        }
+                        Source::Err => {
+                            Entry::Err(serde_json::from_value(val).map_err(de::Error::custom)?)
+                        }
+                        Source::Hook => {
+                            let h: HookData =
+                                serde_json::from_value(val).map_err(de::Error::custom)?;
+                            Entry::Hook {
+                                name: h.name,
+                                data: h.data,
+                            }
+                        }
+                        Source::Shim => {
+                            Entry::Shim(serde_json::from_value(val).map_err(de::Error::custom)?)
+                        }
+                    },
+                    (None, None, _) => return Err(de::Error::missing_field("s")),
+                    (None, Some(_), None) => return Err(de::Error::missing_field("d")),
+                };
+                Ok(Record { t, entry })
+            }
+        }
+
+        deserializer.deserialize_struct("Record", &["t", "s", "d"], RecordVisitor)
+    }
 }
 
 impl Record {
@@ -543,5 +738,42 @@ mod tests {
             "a second shim for the same turn is refused"
         );
         assert!(SpoolReader::new(&path).exists());
+    }
+
+    #[test]
+    fn record_deserializes_out_of_order_fields_and_ignores_unknown_fields() {
+        let out_rec: Record =
+            serde_json::from_str(r#"{"d":"hello","extra":123,"s":"out","t":7}"#).unwrap();
+        assert_eq!(out_rec, out(7, "hello"));
+
+        let hook_rec: Record = serde_json::from_str(
+            r#"{"d":{"name":"PostToolUse","data":{"ok":true}},"s":"hook","t":9}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            hook_rec,
+            Record {
+                t: 9,
+                entry: Entry::Hook {
+                    name: "PostToolUse".to_string(),
+                    data: serde_json::json!({"ok": true}),
+                },
+            }
+        );
+
+        let shim_rec: Record =
+            serde_json::from_str(r#"{"d":{"event":"spawned","pid":99},"t":11,"s":"shim"}"#)
+                .unwrap();
+        assert_eq!(
+            shim_rec,
+            Record {
+                t: 11,
+                entry: Entry::Shim(ShimEvent::Spawned { pid: 99 }),
+            }
+        );
+
+        assert!(serde_json::from_str::<Record>(r#"{"s":"out","d":"no-t"}"#).is_err());
+        assert!(serde_json::from_str::<Record>(r#"{"t":1,"d":"no-s"}"#).is_err());
+        assert!(serde_json::from_str::<Record>(r#"{"t":1,"s":"out"}"#).is_err());
     }
 }
