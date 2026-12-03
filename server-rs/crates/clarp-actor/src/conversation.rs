@@ -1101,10 +1101,33 @@ fn rows(
     span: Span<'_>,
 ) -> Result<Vec<Versioned>, ActorError> {
     let mut reader = Reader::new(log).with_span(span).reading(which);
-    let mut found: Vec<Versioned> = Vec::with_capacity(items.len());
-    let mut last_tool_parent = None;
+    rows_with(&mut reader, items, place, which)
+}
+
+fn rows_with(
+    reader: &mut Reader<'_>,
+    items: &[Item],
+    place: Place,
+    which: Which,
+) -> Result<Vec<Versioned>, ActorError> {
+    enum Slot {
+        Row(Versioned),
+        Refresh(String),
+    }
+
+    let mut slots: Vec<Option<Slot>> = Vec::with_capacity(items.len());
+    let mut by_id: HashMap<String, usize> = HashMap::with_capacity(items.len());
+
+    let schedule_refresh =
+        |id: String, slots: &mut Vec<Option<Slot>>, by_id: &mut HashMap<String, usize>| {
+            let pos = slots.len();
+            if let Some(old) = by_id.insert(id.clone(), pos) {
+                slots[old] = None;
+            }
+            slots.push(Some(Slot::Refresh(id)));
+        };
+
     for item in items {
-        let previous_tool_parent = last_tool_parent.take();
         // A row named again: it is given again, as it is now. A hidden row the user joined is
         // news to every reader; a check-in sent again for the apps (`resend`) only to a chat,
         // not to the goal keeper or a delegate's start. A sending again that names no row
@@ -1113,15 +1136,13 @@ fn rows(
             let id = String::from_utf8_lossy(&item.body);
             let news = item.kind == kind::AUDIENCE_ROW || matches!(which, Which::Chat { .. });
             if place == Place::Newest && news && !id.is_empty() {
-                found.retain(|r| r.entry.id() != id.as_ref());
-                found.extend(reader.stored(&id, which)?);
+                schedule_refresh(id.into_owned(), &mut slots, &mut by_id);
             }
             continue;
         }
         if let Some(id) = super::helper_cells::parent(item)? {
             if place == Place::Newest {
-                found.retain(|r| r.entry.id() != id);
-                found.extend(reader.stored(&id, which)?);
+                schedule_refresh(id, &mut slots, &mut by_id);
             }
             continue;
         }
@@ -1134,23 +1155,11 @@ fn rows(
             && let Some(anchor) = reader.settled_anchor(end.turn)?
             && anchor.id != end.closes
         {
-            let id = anchor.id.clone();
-            found.retain(|known| known.entry.id() != id);
-            found.extend(reader.stored(&id, which)?);
+            schedule_refresh(anchor.id.clone(), &mut slots, &mut by_id);
         }
         if let Some(changed) = entry.part_of() {
             if place == Place::Newest {
-                if matches!(entry, Entry::Tool(_)) {
-                    // stored() reads the latest version of every tool on this reply. Adjacent
-                    // parts of the same reply cannot change its value or move another row.
-                    if previous_tool_parent.as_deref() == Some(changed) {
-                        last_tool_parent = previous_tool_parent;
-                        continue;
-                    }
-                    last_tool_parent = Some(changed.to_owned());
-                }
-                found.retain(|known| known.entry.id() != changed);
-                found.extend(reader.stored(changed, which)?);
+                schedule_refresh(changed.to_owned(), &mut slots, &mut by_id);
             }
             continue;
         }
@@ -1160,29 +1169,40 @@ fn rows(
             && matches!(which, Which::Chat { .. })
             && let Some(earlier) = reader.decided_by(item, &entry)?
         {
-            found.retain(|known| known.entry.id() != earlier);
-            found.extend(reader.stored(&earlier, which)?);
+            schedule_refresh(earlier, &mut slots, &mut by_id);
         }
         if !reader.allows(item, &entry, which)? {
             continue;
         }
         let mut row = reader.row(item, entry)?;
         reader.chat_row(&mut row, which)?;
-        match found
-            .iter()
-            .position(|known| known.entry.id() == row.entry.id())
-        {
+        let id = row.entry.id().to_owned();
+        match by_id.get(&id).copied() {
             // A call that is a row by itself was written again when it ended. In a chat it
             // keeps the place and the time of its first appearance.
             Some(at) if place == Place::First => {
-                let ts_ms = found[at].ts_ms;
-                found[at] = Versioned { ts_ms, ..row };
+                if let Some(Some(Slot::Row(existing))) = slots.get_mut(at) {
+                    let ts_ms = existing.ts_ms;
+                    *existing = Versioned { ts_ms, ..row };
+                }
             }
-            Some(at) => {
-                found.remove(at);
-                found.push(row);
+            Some(old) => {
+                slots[old] = None;
+                by_id.insert(id, slots.len());
+                slots.push(Some(Slot::Row(row)));
             }
-            None => found.push(row),
+            None => {
+                by_id.insert(id, slots.len());
+                slots.push(Some(Slot::Row(row)));
+            }
+        }
+    }
+
+    let mut found = Vec::with_capacity(by_id.len());
+    for slot in slots.into_iter().flatten() {
+        match slot {
+            Slot::Row(row) => found.push(row),
+            Slot::Refresh(id) => found.extend(reader.stored(&id, which)?),
         }
     }
     Ok(found)
@@ -1480,14 +1500,15 @@ pub(crate) fn tail(
 /// The newest `limit` items of rows before `before` and after `floor` that this reader
 /// gets, oldest first, and whether there are more before them.
 fn items_before(
-    log: &dyn AgentLog,
+    judge: &mut Reader<'_>,
     (before, floor): (Seq, Seq),
     limit: usize,
     which: Which,
-    span: Span<'_>,
 ) -> Result<(Vec<Item>, bool), ActorError> {
     if which == Which::All {
-        let mut items = log.read_before(before, kind::ROWS, limit.saturating_add(1))?;
+        let mut items = judge
+            .log
+            .read_before(before, kind::ROWS, limit.saturating_add(1))?;
         items.retain(|item| item.seq > floor);
         let has_more = items.len() > limit;
         if has_more {
@@ -1498,9 +1519,8 @@ fn items_before(
     // Some are left out: read back until the page is full, or there is nothing older.
     let mut kept: Vec<Item> = Vec::new(); // the newest first
     let mut cursor = before;
-    let mut judge = Reader::new(log).with_span(span).reading(which);
     loop {
-        let chunk = log.read_before(cursor, kind::ROWS, CHUNK)?;
+        let chunk = judge.log.read_before(cursor, kind::ROWS, CHUNK)?;
         let Some(oldest) = chunk.first() else {
             break;
         };
@@ -1532,10 +1552,10 @@ pub(crate) fn older(
     which: Which,
 ) -> Result<Page, ActorError> {
     let head_revision = span.head_revision;
+    let mut reader = Reader::new(log).with_span(span).reading(which);
     // A reply being written belongs at the tail, not on an older filtered page.
     let mut live = Vec::new();
     if !which.hides() || before == Seq::MAX {
-        let mut reader = Reader::new(log);
         for draft in drafts {
             let mut shown = draft.versioned();
             shown.coordination = reader.draft_mark(draft)?;
@@ -1549,8 +1569,9 @@ pub(crate) fn older(
     } else {
         limit
     };
-    let (items, mut has_more) = items_before(log, (before, span.floor), stored_limit, which, span)?;
-    let mut entries = rows(log, &items, Place::First, which, span)?;
+    let (items, mut has_more) =
+        items_before(&mut reader, (before, span.floor), stored_limit, which)?;
+    let mut entries = rows_with(&mut reader, &items, Place::First, which)?;
     live.retain(|shown| {
         !entries
             .iter()
@@ -1601,22 +1622,20 @@ pub(crate) fn revision_at(
 /// whether there are more after them; and the cursor where reading stopped. What this reader
 /// does not get is passed over, and the cursor passes over it too: it is not read again.
 fn items_after(
-    log: &dyn AgentLog,
+    judge: &mut Reader<'_>,
     mut from: Seq,
     limit: usize,
     which: Which,
-    span: Span<'_>,
 ) -> Result<(Vec<Item>, bool, Option<u64>), ActorError> {
     let mut items: Vec<Item> = Vec::new();
     let mut cursor = None;
-    let mut judge = Reader::new(log).with_span(span).reading(which);
     let at_a_time = if which == Which::All {
         limit.saturating_add(1)
     } else {
         CHUNK.max(limit.saturating_add(1))
     };
     loop {
-        let chunk = log.read_after(from, kind::CONVERSATION, at_a_time)?;
+        let chunk = judge.log.read_after(from, kind::CONVERSATION, at_a_time)?;
         let whole = chunk.len() == at_a_time;
         for item in chunk {
             from = item.seq;
@@ -1644,11 +1663,11 @@ pub(crate) fn after(
     which: Which,
 ) -> Result<Page, ActorError> {
     let head_revision = span.head_revision;
-    let mut reader = Reader::new(log);
+    let mut reader = Reader::new(log).with_span(span).reading(which);
     let mut from = (revision / REVISION_STEP).max(span.floor);
     let (mut entries, latest_revision, has_more) = loop {
-        let (items, has_more, cursor) = items_after(log, from, limit, which, span)?;
-        let mut entries = rows(log, &items, Place::Newest, which, span)?;
+        let (items, has_more, cursor) = items_after(&mut reader, from, limit, which)?;
+        let mut entries = rows_with(&mut reader, &items, Place::Newest, which)?;
         if !has_more {
             for draft in drafts {
                 let mut shown = draft.versioned();

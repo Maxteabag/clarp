@@ -357,3 +357,39 @@ fn prune_seqs_deletes_only_historical_rows_and_never_moves_last_seq() {
     drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn tiny_payloads_skip_zstd_framing_while_large_payloads_compress() {
+    let root = scratch_dir("sqlite-compact-codec");
+    let dir = root.join("agents/a");
+    let mut log = SqliteEngine::new()
+        .open(&dir, standard_set("zstd").unwrap())
+        .unwrap();
+    let tiny = b"46719".to_vec();
+    let large = b"repetitive structured json log payload ".repeat(40);
+    log.append(&[
+        NewItem::new(800, 1, tiny.clone()),
+        NewItem::new(101, 2, large.clone()),
+    ])
+    .unwrap();
+    let items = log.read_after(0, Kinds::ALL, 10).unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].body, tiny);
+    assert_eq!(items[1].body, large);
+    drop(log);
+
+    // Inspect stored codec tags directly: tiny row uses tag 0 (uncompressed), large uses tag 1 (zstd).
+    let conn = rusqlite::Connection::open(dir.join(LOG_FILE)).unwrap();
+    let codecs: Vec<(i64, i64, usize)> = conn
+        .prepare("SELECT seq, codec, LENGTH(body) FROM item ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(codecs[0], (1, 0, tiny.len()));
+    assert_eq!(codecs[1].1, 1);
+    assert!(codecs[1].2 < large.len());
+    drop(conn);
+    std::fs::remove_dir_all(root).unwrap();
+}
