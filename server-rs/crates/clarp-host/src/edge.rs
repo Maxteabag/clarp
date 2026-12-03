@@ -759,6 +759,8 @@ pub struct App {
     /// Pre-serialized `/agents/snapshot` cache for owner/device reads, keyed by fleet/view/config
     /// state so unchanged polls answer 304 or cached `Bytes` without re-serializing all rows.
     pub snapshot_cache: Arc<SnapshotCache>,
+    /// Pre-serialized `/artifacts` and `/attention/inbox` cache for owner/device reads.
+    pub library_cache: Arc<crate::library::LibraryCache>,
 }
 
 const SNAPSHOT_CACHE_MAX: usize = 8;
@@ -805,7 +807,7 @@ fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn hash_views(directory: &Directory) -> u64 {
+pub(crate) fn hash_views(directory: &Directory) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for member in directory.members.iter().chain(&directory.janitors) {
         let view_ptr = Arc::as_ptr(&member.agent.view()) as usize;
@@ -903,7 +905,18 @@ async fn snapshot_cache_key(
     })
 }
 
-fn held_if_none_match(headers: &HeaderMap) -> String {
+pub(crate) fn is_owner_reader(principal: &Principal, headers: &HeaderMap) -> bool {
+    matches!(
+        principal,
+        Principal::Administrator | Principal::Device { .. }
+    ) && headers
+        .get(crate::turn_identity::HEADER)
+        .and_then(|value| value.to_str().ok())
+        .is_none_or(|token| token.trim().is_empty())
+        && !crate::coordination::from_a_peer(headers)
+}
+
+pub(crate) fn held_if_none_match(headers: &HeaderMap) -> String {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -2714,16 +2727,9 @@ async fn snapshot(
             ..
         }
     );
-    let is_owner_reader = matches!(
-        principal,
-        Principal::Administrator | Principal::Device { .. }
-    ) && headers
-        .get(crate::turn_identity::HEADER)
-        .and_then(|value| value.to_str().ok())
-        .is_none_or(|token| token.trim().is_empty())
-        && !crate::coordination::from_a_peer(&headers);
+    let owner_reader = is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_key = if is_owner_reader {
+    let cache_key = if owner_reader {
         snapshot_cache_key(&app, &directory, without_archived, limited).await
     } else {
         None

@@ -1046,13 +1046,119 @@ fn representation(query: &std::collections::HashMap<String, String>) -> Result<&
     }
 }
 
+const LIBRARY_CACHE_MAX: usize = 16;
+const LIBRARY_CACHE_MAX_BYTES: usize = 16 << 20;
+const LIBRARY_TTL_QUIET_MS: i64 = 15_000;
+const LIBRARY_TTL_ACTIVE_MS: i64 = 1_000;
+
+#[derive(PartialEq, Eq)]
+struct ArtifactsCacheKey {
+    directory_ptr: usize,
+    views_hash: u64,
+    limited: bool,
+    capable: render_spec::Access,
+    representation: String,
+    session: String,
+    agent_id: String,
+    kind: String,
+    search: String,
+    created_from: Option<i64>,
+    created_to: Option<i64>,
+    limit: i64,
+    offset: i64,
+    by_creation: bool,
+}
+
+struct CachedArtifactsEntry {
+    key: ArtifactsCacheKey,
+    etag: String,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+    cached_at_ms: i64,
+    ttl_ms: i64,
+}
+
+#[derive(PartialEq, Eq)]
+struct InboxCacheKey {
+    directory_ptr: usize,
+    views_hash: u64,
+    limited: bool,
+    capable: render_spec::Access,
+    representation: String,
+    limit: i64,
+    cursor: String,
+}
+
+struct CachedInboxEntry {
+    key: InboxCacheKey,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+    cached_at_ms: i64,
+    ttl_ms: i64,
+}
+
+/// Per-Host cache of pre-serialized `/artifacts` and `/attention/inbox` responses for owner and
+/// device readers, keyed by fleet directory + agent view pointers and query parameters.
+#[derive(Default)]
+pub struct LibraryCache {
+    artifacts: Mutex<Vec<CachedArtifactsEntry>>,
+    inbox: Mutex<Vec<CachedInboxEntry>>,
+}
+
+fn library_ttl_ms(rows: &[Value], now_ms: i64) -> i64 {
+    let mut ttl = LIBRARY_TTL_QUIET_MS;
+    for row in rows {
+        if let Some(exp) = row
+            .get("expires_at")
+            .or_else(|| row.get("expires_at_ms"))
+            .and_then(Value::as_i64)
+            && exp > now_ms
+        {
+            ttl = ttl.min(exp.saturating_sub(now_ms));
+        }
+        if matches!(
+            row.get("plan")
+                .and_then(|plan| plan.get("status"))
+                .and_then(Value::as_str),
+            Some("in_progress" | "active")
+        ) {
+            ttl = ttl.min(LIBRARY_TTL_ACTIVE_MS);
+        }
+    }
+    ttl
+}
+
+fn cached_library_response(
+    etag: Option<&str>,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+) -> Response {
+    let mut builder = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json");
+    if etag.is_some() {
+        builder = builder.header(header::CACHE_CONTROL, crate::tagged::KEEP);
+    }
+    let mut response = builder
+        .body(axum::body::Body::from(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    if let Some(tag) = etag
+        && let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\""))
+    {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    response.extensions_mut().insert(exact_digest);
+    response
+}
+
 type Params = Query<std::collections::HashMap<String, String>>;
 
 async fn list_artifacts(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Params,
     headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let representation = representation(&query)?;
     let text = |key: &str| query.get(key).map_or("", |value| value.trim()).to_string();
     let number = |key: &str, otherwise: Option<i64>| match query.get(key).map(String::as_str) {
@@ -1074,13 +1180,124 @@ async fn list_artifacts(
         offset: number("offset", Some(0))?.unwrap_or(0),
         by_creation: text("order") == "created",
     };
+    let capable = render_spec::capable(&app, &headers);
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
+    let now_ms = app.clock.now_ms();
+    let cache_key = if owner_reader {
+        let directory = app.fleet.directory();
+        Some(ArtifactsCacheKey {
+            directory_ptr: Arc::as_ptr(&directory) as usize,
+            views_hash: crate::edge::hash_views(&directory),
+            limited,
+            capable,
+            representation: representation.to_owned(),
+            session: listing.session.clone(),
+            agent_id: listing.agent_id.clone(),
+            kind: listing.kind.clone(),
+            search: listing.search.clone(),
+            created_from: listing.created_from,
+            created_to: listing.created_to,
+            limit: listing.limit,
+            offset: listing.offset,
+            by_creation: listing.by_creation,
+        })
+    } else {
+        None
+    };
+    if let Some(key) = &cache_key {
+        let hit = {
+            let entries = app
+                .library_cache
+                .artifacts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            entries
+                .iter()
+                .find(|entry| {
+                    entry.key == *key
+                        && now_ms >= entry.cached_at_ms
+                        && now_ms - entry.cached_at_ms < entry.ttl_ms
+                })
+                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+        };
+        if let Some((etag, exact_digest, body)) = hit {
+            let held = crate::edge::held_if_none_match(&headers);
+            if crate::tagged::matches(&held, &etag) {
+                return Ok(crate::tagged::not_modified(&etag));
+            }
+            return Ok(cached_library_response(Some(&etag), exact_digest, body));
+        }
+    }
     let rows = {
         let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
-        artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
+        artifacts::list(&fleet.shelves(), &listing, now_ms)
     };
-    let capable = render_spec::capable(&app, &headers);
     let rows = all_shown(&app, rows, representation, capable).await;
-    Ok(Json(json!({ "artifacts": rows })))
+    let ttl_ms = library_ttl_ms(&rows, now_ms);
+    let body = json!({ "artifacts": rows });
+    if let Some(key) = cache_key
+        && ttl_ms > 0
+        && let Ok(serialized) = serde_json::to_vec(&body)
+        && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
+    {
+        let bytes = axum::body::Bytes::from(serialized);
+        let caller = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited,
+        };
+        let hashed = bytes.clone();
+        if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
+            let tag = crate::tagged::tag_ignoring_clock_fields(&caller, &hashed);
+            let exact = crate::tagged::body_exact_digest(&hashed);
+            (tag, exact)
+        })
+        .await
+        {
+            {
+                let mut entries = app
+                    .library_cache
+                    .artifacts
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                entries.retain(|entry| {
+                    !(entry.key.limited == key.limited
+                        && entry.key.capable == key.capable
+                        && entry.key.representation == key.representation
+                        && entry.key.session == key.session
+                        && entry.key.agent_id == key.agent_id
+                        && entry.key.kind == key.kind
+                        && entry.key.search == key.search
+                        && entry.key.limit == key.limit
+                        && entry.key.offset == key.offset
+                        && entry.key.by_creation == key.by_creation)
+                });
+                if entries.len() >= LIBRARY_CACHE_MAX {
+                    entries.remove(0);
+                }
+                entries.push(CachedArtifactsEntry {
+                    key,
+                    etag: etag.clone(),
+                    exact_digest,
+                    body: bytes.clone(),
+                    cached_at_ms: now_ms,
+                    ttl_ms,
+                });
+            }
+            let held = crate::edge::held_if_none_match(&headers);
+            if crate::tagged::matches(&held, &etag) {
+                return Ok(crate::tagged::not_modified(&etag));
+            }
+            return Ok(cached_library_response(Some(&etag), exact_digest, bytes));
+        }
+    }
+    Ok(Json(body).into_response())
 }
 
 async fn pinned_artifacts(
@@ -2315,9 +2532,10 @@ async fn attention(State(app): State<App>, Query(query): Params) -> Json<Value> 
 /// answered 409: the client begins again.
 async fn updates_page(
     State(app): State<App>,
+    Extension(principal): Extension<Principal>,
     Query(query): Params,
     headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let wrong = || refused(StatusCode::BAD_REQUEST, "invalid attention query");
     let limit = query
         .get("limit")
@@ -2325,21 +2543,105 @@ async fn updates_page(
     let limit = limit.map_err(|_| wrong())?;
     let cursor = query.get("cursor").map_or("", String::as_str);
     let representation = representation(&query).map_err(|_| wrong())?;
+    let capable = render_spec::capable(&app, &headers);
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
+    let now_ms = app.clock.now_ms();
+    let cache_key = if owner_reader {
+        let directory = app.fleet.directory();
+        Some(InboxCacheKey {
+            directory_ptr: Arc::as_ptr(&directory) as usize,
+            views_hash: crate::edge::hash_views(&directory),
+            limited,
+            capable,
+            representation: representation.to_owned(),
+            limit,
+            cursor: cursor.to_owned(),
+        })
+    } else {
+        None
+    };
+    if let Some(key) = &cache_key {
+        let hit = {
+            let entries = app
+                .library_cache
+                .inbox
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            entries
+                .iter()
+                .find(|entry| {
+                    entry.key == *key
+                        && now_ms >= entry.cached_at_ms
+                        && now_ms - entry.cached_at_ms < entry.ttl_ms
+                })
+                .map(|entry| (entry.exact_digest, entry.body.clone()))
+        };
+        if let Some((exact_digest, body)) = hit {
+            return Ok(cached_library_response(None, exact_digest, body));
+        }
+    }
     let page = {
         let fleet = Fleet::of(&app);
-        updates::page(&fleet.shelves(), limit, cursor, app.clock.now_ms())
+        updates::page(&fleet.shelves(), limit, cursor, now_ms)
     };
     let page = page.map_err(|no| match no.message.as_str() {
         updates::STALE => refused(StatusCode::CONFLICT, no.message),
         _ => wrong(),
     })?;
-    Ok(Json(json!({
-        "artifacts": all_shown(&app, page.artifacts, representation, render_spec::capable(&app, &headers)).await,
+    let shown_rows = all_shown(&app, page.artifacts, representation, capable).await;
+    let ttl_ms = library_ttl_ms(&shown_rows, now_ms);
+    let body = json!({
+        "artifacts": shown_rows,
         "next_cursor": page.next_cursor,
         "snapshot_revision": page.snapshot_revision,
         "total": page.total,
         "index_version": updates::INDEX_VERSION,
-    })))
+    });
+    if let Some(key) = cache_key
+        && ttl_ms > 0
+        && let Ok(serialized) = serde_json::to_vec(&body)
+        && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
+    {
+        let bytes = axum::body::Bytes::from(serialized);
+        let hashed = bytes.clone();
+        if let Ok(exact_digest) =
+            tokio::task::spawn_blocking(move || crate::tagged::body_exact_digest(&hashed)).await
+        {
+            {
+                let mut entries = app
+                    .library_cache
+                    .inbox
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                entries.retain(|entry| {
+                    !(entry.key.limited == key.limited
+                        && entry.key.capable == key.capable
+                        && entry.key.representation == key.representation
+                        && entry.key.limit == key.limit
+                        && entry.key.cursor == key.cursor)
+                });
+                if entries.len() >= LIBRARY_CACHE_MAX {
+                    entries.remove(0);
+                }
+                entries.push(CachedInboxEntry {
+                    key,
+                    exact_digest,
+                    body: bytes.clone(),
+                    cached_at_ms: now_ms,
+                    ttl_ms,
+                });
+            }
+            return Ok(cached_library_response(None, exact_digest, bytes));
+        }
+    }
+    Ok(Json(body).into_response())
 }
 
 /// What waits for the user, as `GET /attention` answers it.
