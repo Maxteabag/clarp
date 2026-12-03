@@ -1983,7 +1983,6 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
                 } else {
                     None
                 };
-                request.extensions_mut().insert(Asker { source });
                 request.extensions_mut().insert(principal);
                 request.extensions_mut().insert(presented);
                 let response = next.run(request).await;

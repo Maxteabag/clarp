@@ -588,7 +588,7 @@ async fn archived(
     Extension(principal): Extension<Principal>,
     Query(query): Query<HashMap<String, String>>,
     headers: HeaderMap,
-) -> Result<Response, ApiError> {
+) -> Result<Response, Refusal> {
     let given = |key: &str| query.get(key).map_or("", String::as_str);
     let refused = || bad("invalid archived agents query");
     let limit = rules::page_limit(given("limit")).ok_or_else(refused)?;
