@@ -48,10 +48,17 @@ pub struct Caller {
     pub limited: bool,
 }
 
+/// Exact 128-bit digest of a tagged response body (including caller scope), attached to
+/// responses whose bytes are an exact match for their digest so the outer compression layer
+/// can serve pre-compressed `Bytes` without hashing or re-compressing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ExactDigest(pub(crate) [u8; 16]);
+
 pub async fn layer(request: Request, next: Next) -> Response {
     if request.method() != Method::GET || !TAGGED.contains(&request.uri().path()) {
         return next.run(request).await;
     }
+    let ignore_clock_fields = request.uri().path() == "/artifacts";
     let held = request
         .headers()
         .get_all(header::IF_NONE_MATCH)
@@ -73,11 +80,23 @@ pub async fn layer(request: Request, next: Next) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let hashed = bytes.clone();
-    let Ok(tag) = tokio::task::spawn_blocking(move || tag(&caller, &hashed)).await else {
+    let Ok((tag, exact_digest)) = tokio::task::spawn_blocking(move || {
+        if ignore_clock_fields {
+            (tag_ignoring_clock_fields(&caller, &hashed), None)
+        } else {
+            let raw = tag_raw(&caller, &hashed);
+            (hex16(&raw), Some(ExactDigest(raw)))
+        }
+    })
+    .await
+    else {
         return Response::from_parts(parts, Body::from(bytes));
     };
     if matches(&held, &tag) {
         return not_modified(&tag);
+    }
+    if let Some(exact) = exact_digest {
+        parts.extensions.insert(exact);
     }
     if let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\"")) {
         parts.headers.insert(header::ETAG, value);
@@ -88,10 +107,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
     Response::from_parts(parts, Body::from(bytes))
 }
 
-/// The tag of an answer for its caller: 32 hex signs of a SHA-256 over who reads, with what
-/// access, and what.
-pub fn tag(caller: &Caller, body: &[u8]) -> String {
-    let mut digest = Sha256::new();
+fn digest_caller(digest: &mut Sha256, caller: &Caller) {
     digest.update(if caller.limited {
         b"limited"
     } else {
@@ -120,11 +136,86 @@ pub fn tag(caller: &Caller, body: &[u8]) -> String {
         Reader::Elsewhere => digest.update(b"elsewhere"),
     }
     digest.update([0u8]);
+}
+
+fn hex16(raw: &[u8; 16]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(32);
+    for byte in raw {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn tag_raw(caller: &Caller, body: &[u8]) -> [u8; 16] {
+    let mut digest = Sha256::new();
+    digest_caller(&mut digest, caller);
     digest.update(body);
-    digest.finalize()[..16]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    let finalized = digest.finalize();
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&finalized[..16]);
+    out
+}
+
+const CLOCK_KEYS: [&[u8]; 2] = [b"\"server_now\":", b"\"elapsed_ms\":"];
+
+fn find_next_clock_key(bytes: &[u8]) -> Option<(usize, usize)> {
+    let mut best: Option<(usize, usize)> = None;
+    for key in CLOCK_KEYS {
+        if bytes.len() < key.len() {
+            continue;
+        }
+        let limit = best.map_or(bytes.len(), |(pos, _)| (pos + key.len()).min(bytes.len()));
+        let haystack = &bytes[..limit];
+        if let Some(pos) = haystack.windows(key.len()).position(|w| w == key) {
+            best = match best {
+                Some((prev, _)) if prev <= pos => best,
+                _ => Some((pos, key.len())),
+            };
+        }
+    }
+    best
+}
+
+fn update_ignoring_clock_fields(digest: &mut Sha256, mut rest: &[u8]) {
+    while let Some((pos, key_len)) = find_next_clock_key(rest) {
+        let after_key = pos + key_len;
+        digest.update(&rest[..after_key]);
+        rest = &rest[after_key..];
+        let ws = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let after_ws = &rest[ws..];
+        let has_minus = after_ws.first() == Some(&b'-');
+        let mut num_len = usize::from(has_minus);
+        num_len += after_ws[num_len..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if num_len > usize::from(has_minus) {
+            digest.update(b"*");
+            rest = &after_ws[num_len..];
+        }
+    }
+    if !rest.is_empty() {
+        digest.update(rest);
+    }
+}
+
+/// Tag for `/artifacts`, ignoring wall-clock `server_now` and ticking `elapsed_ms` digits so
+/// unchanged artifact lists return `304 Not Modified` instead of churning every millisecond.
+fn tag_ignoring_clock_fields(caller: &Caller, body: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest_caller(&mut digest, caller);
+    update_ignoring_clock_fields(&mut digest, body);
+    let finalized = digest.finalize();
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&finalized[..16]);
+    hex16(&out)
+}
+
+/// The tag of an answer for its caller: 32 hex signs of a SHA-256 over who reads, with what
+/// access, and what.
+pub fn tag(caller: &Caller, body: &[u8]) -> String {
+    hex16(&tag_raw(caller, body))
 }
 
 /// Whether an `If-None-Match` names this answer: `*`, or its tag, weak or strong (the
@@ -311,5 +402,22 @@ mod tests {
         let response = fetch(router(owner(), 50), "/other", &[]).await;
         assert!(response.headers().get(header::ETAG).is_none());
         assert!(response.headers().get(header::CACHE_CONTROL).is_none());
+    }
+
+    #[test]
+    fn artifacts_tag_ignores_clock_fields_but_detects_real_changes() {
+        let a = br#"{"artifacts":[{"id":"p1","plan":{"revision":3,"server_now":1700000001000,"items":[{"elapsed_ms":1200,"status":"in_progress"}]}}]}"#;
+        let b = br#"{"artifacts":[{"id":"p1","plan":{"revision":3,"server_now":1700000099999,"items":[{"elapsed_ms":99999,"status":"in_progress"}]}}]}"#;
+        let c = br#"{"artifacts":[{"id":"p1","plan":{"revision":4,"server_now":1700000099999,"items":[{"elapsed_ms":99999,"status":"completed"}]}}]}"#;
+        assert_eq!(
+            tag_ignoring_clock_fields(&owner(), a),
+            tag_ignoring_clock_fields(&owner(), b),
+            "only wall-clock server_now/elapsed_ms moved"
+        );
+        assert_ne!(
+            tag_ignoring_clock_fields(&owner(), a),
+            tag_ignoring_clock_fields(&owner(), c),
+            "real state change must rotate tag"
+        );
     }
 }

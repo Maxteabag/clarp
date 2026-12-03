@@ -86,16 +86,28 @@ pub async fn migrate_at_start(app: &crate::edge::App) {
     }
 }
 
+struct HashWriter(Sha256);
+
+impl std::fmt::Write for HashWriter {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        self.0.update(s.as_bytes());
+        Ok(())
+    }
+}
+
 /// A version of everything the Host-wide part of a profile is made from: the owner's
 /// settings of speech, the keys, the names of voices, how the Host hears. Another version:
 /// re-read the agents. The same inputs, the same version.
 pub fn version(view: &HostView) -> String {
-    let digest = Sha256::digest(format!("{view:?}").as_bytes());
-    digest
-        .iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+    let mut writer = HashWriter(Sha256::new());
+    let _ = write!(writer, "{view:?}");
+    let digest = writer.0.finalize();
+    let mut out = String::with_capacity(16);
+    for byte in digest.iter().take(8) {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// A member of the fleet as the sharing of voices counts it: archived or a Janitor, it shares
@@ -106,6 +118,38 @@ fn row(member: &Member) -> Row<'_> {
         inactive: member.record.archived_at_ms.is_some() || member.record.is_janitor,
         janitor: member.record.is_janitor,
     }
+}
+
+/// Every active (non-archived) member's profile, by its session: archived agents speak to
+/// nobody and never contribute to voice sharing, so skipping them avoids building and dropping
+/// profiles for archived chats on every snapshot.
+pub fn all_active(view: &HostView, directory: &Directory) -> Vec<(String, Value)> {
+    let members: Vec<&Arc<Member>> = directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .filter(|member| member.record.archived_at_ms.is_none())
+        .collect();
+    let rows: Vec<Row<'_>> = members.iter().map(|member| row(member)).collect();
+    let made = voice_profile::profiles(view, &rows);
+    members
+        .iter()
+        .map(|member| member.record.session.clone())
+        .zip(made)
+        .collect()
+}
+
+/// One member's profile from an already-constructed [`HostView`], counting voice sharing across
+/// active fleet members without building JSON for the rest of the fleet.
+pub fn one_member(view: &HostView, directory: &Directory, member: &Member) -> Value {
+    let rows: Vec<Row<'_>> = directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .filter(|other| other.record.archived_at_ms.is_none())
+        .map(|other| row(other))
+        .collect();
+    voice_profile::profile_among(view, row(member).agent, &rows)
 }
 
 /// Every member's profile, by its session: the agents and the Janitors, in one pass.
@@ -137,21 +181,11 @@ pub fn of_session(
     directory: &Directory,
     session: &str,
 ) -> Option<Value> {
-    let members: Vec<&Arc<Member>> = directory
-        .members
-        .iter()
-        .chain(&directory.janitors)
-        .collect();
-    let member = members.iter().find(|member| {
-        member.record.session == session && member.record.archived_at_ms.is_none()
-    })?;
-    let rows: Vec<Row<'_>> = members.iter().map(|member| row(member)).collect();
+    let member = directory
+        .by_session_any(session)
+        .filter(|member| member.record.archived_at_ms.is_none())?;
     let view = view(mouth, ears, directory, &mouth.owners_from(directory));
-    Some(voice_profile::profile_among(
-        &view,
-        row(member).agent,
-        &rows,
-    ))
+    Some(one_member(&view, directory, member))
 }
 
 /// What adds an agent's profile to the roster's events about it, wherever they are told from.

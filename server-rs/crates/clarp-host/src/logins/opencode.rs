@@ -1,9 +1,12 @@
 //! The two OpenCode harness cards share a credential store. DeepSeek counts a
 //! provider only when its catalogue includes a DeepSeek model.
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use serde_json::{Map, Value, json};
+
+use crate::owner::FileStamp;
 
 const POPULAR: &[&str] = &[
     "openrouter",
@@ -21,16 +24,100 @@ const POPULAR: &[&str] = &[
     "cerebras",
 ];
 
-pub(crate) fn store(home: &Path, variable: &str, default: &str, file: &str) -> Map<String, Value> {
+const STORE_CACHE_MAX: usize = 16;
+
+type StoreMap = Arc<Map<String, Value>>;
+
+struct CachedStore {
+    stamp: FileStamp,
+    all: StoreMap,
+    objects: StoreMap,
+}
+
+fn store_cache() -> &'static Mutex<HashMap<PathBuf, CachedStore>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedStore>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn store_path(home: &Path, variable: &str, default: &str, file: &str) -> PathBuf {
     let base = std::env::var(variable)
         .ok()
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .map_or_else(|| home.join(default), PathBuf::from);
-    std::fs::File::open(base.join("opencode").join(file))
+    base.join("opencode").join(file)
+}
+
+fn empty_map() -> StoreMap {
+    static EMPTY: OnceLock<StoreMap> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(Map::new())))
+}
+
+fn read_store_pair(path: &Path) -> (StoreMap, StoreMap) {
+    let stamp = FileStamp::cacheable(path);
+    if let Some(stamp) = stamp {
+        let cache = store_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = cache.get(path)
+            && entry.stamp == stamp
+        {
+            return (Arc::clone(&entry.all), Arc::clone(&entry.objects));
+        }
+    }
+    let Some(all) = std::fs::read(path)
         .ok()
-        .and_then(|f| serde_json::from_reader(f).ok())
-        .unwrap_or_default()
+        .and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok())
+    else {
+        return (empty_map(), empty_map());
+    };
+    let all_are_objects = all.values().all(Value::is_object);
+    let all = Arc::new(all);
+    let objects = if all_are_objects {
+        Arc::clone(&all)
+    } else {
+        Arc::new(
+            all.iter()
+                .filter(|(_, entry)| entry.is_object())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        )
+    };
+    if let Some(stamp) = stamp
+        && FileStamp::cacheable(path) == Some(stamp)
+    {
+        let mut cache = store_cache().lock().unwrap_or_else(PoisonError::into_inner);
+        if cache.len() >= STORE_CACHE_MAX && !cache.contains_key(path) {
+            cache.clear();
+        }
+        cache.insert(
+            path.to_path_buf(),
+            CachedStore {
+                stamp,
+                all: Arc::clone(&all),
+                objects: Arc::clone(&objects),
+            },
+        );
+    }
+    (all, objects)
+}
+
+pub(crate) fn store(
+    home: &Path,
+    variable: &str,
+    default: &str,
+    file: &str,
+) -> Arc<Map<String, Value>> {
+    let path = store_path(home, variable, default, file);
+    read_store_pair(&path).0
+}
+
+pub(crate) fn store_objects(
+    home: &Path,
+    variable: &str,
+    default: &str,
+    file: &str,
+) -> Arc<Map<String, Value>> {
+    let path = store_path(home, variable, default, file);
+    read_store_pair(&path).1
 }
 
 fn from_env(entry: &Value) -> bool {
@@ -64,7 +151,7 @@ pub(crate) fn group_models(home: &Path, mut row: Value, deepseek: bool) -> Value
         }
     }
     if !deepseek {
-        for (id, credential) in &auth {
+        for (id, credential) in auth.iter() {
             if credential.is_object() && !names.contains(id) && !id.contains(['/', ':']) {
                 names.push(id.clone());
             }

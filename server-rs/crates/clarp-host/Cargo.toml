@@ -21,7 +21,7 @@ clarp-spool.workspace = true
 clarp-store-files.workspace = true
 clarp-store-mem.workspace = true
 clarp-store-sqlite.workspace = true
-flate2 = "1.1"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 futures-util.workspace = true
 h2.workspace = true
@@ -51,6 +51,7 @@ toml_edit = { version = "0.22", default-features = false, features = ["parse", "
 tower.workspace = true
 ureq.workspace = true
 webpki-roots.workspace = true
+zstd.workspace = true
 
 [dev-dependencies]
 clarp-sealed.workspace = true

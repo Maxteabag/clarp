@@ -86,11 +86,7 @@ mod tests {
     use super::*;
 
     fn event(id: u64, json: Value) -> Arc<Published> {
-        Arc::new(Published {
-            id,
-            at_ms: 0,
-            json: json.to_string(),
-        })
+        Arc::new(Published::from_value(id, 0, &json))
     }
 
     fn updated(id: u64, session: &str, conversation: &str, head: u64) -> Arc<Published> {
