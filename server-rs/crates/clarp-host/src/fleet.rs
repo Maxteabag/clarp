@@ -2429,15 +2429,44 @@ impl Unopened {
 /// fleet reads of its store at a start is read here, before any agent opens (issue 935): opened
 /// all at once, the agents' logs keep the disk busy, and a read behind them waits as long.
 pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, Unopened), String> {
-    // Every kind the Host keeps, read once before anything is opened: the count at the door is
-    // whole, and a book's record that cannot be read is set aside first (`kept.rs`).
-    crate::kept::walk(store.as_mut(), &works.left_out, &works.log).map_err(|e| e.to_string())?;
+    let (left, log) = (works.left_out.clone(), works.log.clone());
+    let launch_table = shelf(LAUNCH_USAGE);
+    // Every kind the Host keeps, read once before anything is opened: tables that `fleet::read`
+    // immediately judges and parses below are skipped in the pre-walk so startup never scans or
+    // deserializes `agent`, `job`, `launch-path-usage`, etc. twice (`kept.rs`).
+    crate::kept::walk_except(
+        store.as_mut(),
+        &left,
+        &log,
+        &[
+            SETTINGS,
+            &launch_table,
+            AGENTS,
+            DEVICES,
+            JOBS,
+            PUSH,
+            PERSONAS,
+            LOOKS,
+            PEERS,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    // One pass for each kind: each record read as its desk's type, alone (`kept.rs`).
+    macro_rules! read {
+        ($type:ty, $table:expr) => {
+            crate::kept::rows::<$type>(store.as_mut(), $table, &left, &log)
+                .map_err(|e| e.to_string())?
+        };
+    }
     // The owner's settings have a dot in their key (`transcription.language`); what the
     // Host keeps for itself in the same table (its id, the focus) has none. They are read
     // first: what an agent's tool is told is worked out from them.
     let mut settings = BTreeMap::new();
     let mut computer_id = String::new();
-    for (key, stored) in store.list(SETTINGS).map_err(|error| error.to_string())? {
+    for (key, stored) in crate::kept::listed(store.as_mut(), SETTINGS, &left, &log)
+        .map_err(|error| error.to_string())?
+        .read
+    {
         if key == "server_id" {
             computer_id = String::from_utf8(stored).map_err(|_| "invalid server id".to_owned())?;
         } else if key.contains('.') {
@@ -2446,18 +2475,8 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     }
     works.telling.settings_are(Arc::new(settings.clone()));
     let mut launch_usage = Ledger::new();
-    // What cannot be read is set aside by the walk above, and counted there.
-    for (key, bytes) in store
-        .list(&shelf(LAUNCH_USAGE))
-        .map_err(|e| e.to_string())?
-    {
-        // A copy set aside is known by the count, not by its name: a directory may be named so.
-        if works.left_out.is_left_out(&shelf(LAUNCH_USAGE), &key) {
-            continue;
-        }
-        if let Ok(usage) = serde_json::from_slice::<launches::Usage>(&bytes) {
-            launch_usage.insert(key, usage);
-        }
+    for (key, usage) in read!(launches::Usage, &launch_table).read {
+        launch_usage.insert(key, usage);
     }
     let launch_usage = Arc::new(launch_usage);
     let mut owners = Owners::new();
@@ -2468,16 +2487,6 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     let mut members = Vec::new();
     let mut unopened = Vec::new();
     let mut gone = BTreeMap::new();
-    // Every record of every kind is read alone: one that cannot be read is left out, counted
-    // and said, and never written over (`kept.rs`). Its names stay its own.
-    let (left, log) = (works.left_out.clone(), works.log.clone());
-    // One pass for each kind: each record read as its desk's type, alone (`kept.rs`).
-    macro_rules! read {
-        ($type:ty, $table:expr) => {
-            crate::kept::rows::<$type>(store.as_mut(), $table, &left, &log)
-                .map_err(|e| e.to_string())?
-        };
-    }
     let agents = read!(AgentRecord, AGENTS);
     let mut held: Vec<crate::kept::Name> = agents.names;
     let deleted: HashSet<String> = agents
@@ -2574,7 +2583,10 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         &works.left_out,
     )?;
     let mut jobs = HashMap::new();
-    for (job_id, stored) in store.list(JOBS).map_err(|error| error.to_string())? {
+    for (job_id, stored) in crate::kept::listed(store.as_mut(), JOBS, &left, &log)
+        .map_err(|error| error.to_string())?
+        .read
+    {
         jobs.insert(job_id, String::from_utf8_lossy(&stored).into_owned());
     }
     let mut push = PushBook::new();

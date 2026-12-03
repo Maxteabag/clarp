@@ -571,6 +571,17 @@ pub fn listed(
 /// The kinds judged at the start, each whole, before the door opens: the judge over them, so
 /// that what the start reads is counted whole (a kind judged when read is not read here).
 pub fn walk(store: &mut dyn KeyValue, left: &LeftOut, log: &Log) -> Result<(), StoreError> {
+    walk_except(store, left, log, &[])
+}
+
+/// Like [`walk`], skipping tables in `skip` that the caller immediately judges and deserializes
+/// in one pass via [`rows`] or [`listed`] before the Host opens its door.
+pub fn walk_except(
+    store: &mut dyn KeyValue,
+    left: &LeftOut,
+    log: &Log,
+    skip: &[&str],
+) -> Result<(), StoreError> {
     // First every copy that stands, of a kind judged when read too: a copy is known by the
     // register, not by its name (a key of the desk's own may end so); an entry whose copy
     // somebody removed is let go.
@@ -585,7 +596,11 @@ pub fn walk(store: &mut dyn KeyValue, left: &LeftOut, log: &Log) -> Result<(), S
         }
     }
     for kind in crate::kept_registry::kinds().filter(|kind| kind.judged == Judged::AtStart) {
-        listed(store, &kind.table_name(), left, log)?;
+        let table = kind.table_name();
+        if skip.contains(&table.as_str()) {
+            continue;
+        }
+        listed(store, &table, left, log)?;
     }
     Ok(())
 }
