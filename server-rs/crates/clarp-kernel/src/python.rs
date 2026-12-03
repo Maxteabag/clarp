@@ -23,45 +23,135 @@ pub fn casefold(text: &str) -> String {
     folded
 }
 
+/// Writes a JSON string literal into `out`, escaping only what JSON requires and keeping
+/// non-ASCII UTF-8 characters verbatim (matching `serde_json::to_string`).
+fn json_str_into(text: &str, out: &mut String) {
+    out.push('"');
+    let mut start = 0;
+    for (i, b) in text.bytes().enumerate() {
+        let esc = match b {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x08 => "\\b",
+            0x0c => "\\f",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            0x00..=0x1f => {
+                out.push_str(&text[start..i]);
+                let _ = write!(out, "\\u{b:04x}");
+                start = i + 1;
+                continue;
+            }
+            _ => continue,
+        };
+        out.push_str(&text[start..i]);
+        out.push_str(esc);
+        start = i + 1;
+    }
+    out.push_str(&text[start..]);
+    out.push('"');
+}
+
+fn number_into(n: &Number, out: &mut String) {
+    match n.as_f64() {
+        Some(fraction) if n.is_f64() => out.push_str(&float(fraction)),
+        _ => {
+            let _ = write!(out, "{n}");
+        }
+    }
+}
+
+fn dumps_into(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(truth) => out.push_str(if *truth { "true" } else { "false" }),
+        Value::Number(written) => {
+            let _ = write!(out, "{written}");
+        }
+        Value::String(written) => json_str_into(written, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (place, item) in items.iter().enumerate() {
+                if place > 0 {
+                    out.push_str(", ");
+                }
+                dumps_into(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(fields) => {
+            out.push('{');
+            for (place, (key, value)) in fields.iter().enumerate() {
+                if place > 0 {
+                    out.push_str(", ");
+                }
+                json_str_into(key, out);
+                out.push_str(": ");
+                dumps_into(value, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
 /// A value as Python's `json.dumps` writes it: a space after every comma and colon, and
 /// letters of every alphabet as themselves.
 pub fn dumps(value: &Value) -> String {
-    match value {
-        Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(dumps).collect();
-            format!("[{}]", items.join(", "))
-        }
-        Value::Object(fields) => {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(key, value)| format!("{}: {}", Value::String(key.clone()), dumps(value)))
-                .collect();
-            format!("{{{}}}", fields.join(", "))
-        }
-        plain => plain.to_string(),
-    }
+    let mut out = String::new();
+    dumps_into(value, &mut out);
+    out
 }
 
 /// A value as Python's `json.dumps` writes it by default: a space after every comma and
 /// colon, and nothing but ASCII (every other sign as its number).
 pub fn dumps_ascii(value: &Value) -> String {
+    let mut out = String::new();
+    ascii_into_fmt(value, false, ", ", ": ", &mut out);
+    out
+}
+
+fn compact_into(value: &Value, sorted: bool, out: &mut String) {
     match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(truth) => out.push_str(if *truth { "true" } else { "false" }),
+        Value::Number(written) => number_into(written, out),
+        Value::String(written) => json_str_into(written, out),
         Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(dumps_ascii).collect();
-            format!("[{}]", items.join(", "))
+            out.push('[');
+            for (place, item) in items.iter().enumerate() {
+                if place > 0 {
+                    out.push(',');
+                }
+                compact_into(item, sorted, out);
+            }
+            out.push(']');
         }
         Value::Object(fields) => {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(key, value)| {
-                    let mut written = String::new();
-                    ascii_text(key, &mut written);
-                    format!("{written}: {}", dumps_ascii(value))
-                })
-                .collect();
-            format!("{{{}}}", fields.join(", "))
+            out.push('{');
+            if sorted {
+                let mut pairs: Vec<(&String, &Value)> = fields.iter().collect();
+                pairs.sort_by(|a, b| a.0.cmp(b.0));
+                for (place, (key, value)) in pairs.into_iter().enumerate() {
+                    if place > 0 {
+                        out.push(',');
+                    }
+                    json_str_into(key, out);
+                    out.push(':');
+                    compact_into(value, true, out);
+                }
+            } else {
+                for (place, (key, value)) in fields.iter().enumerate() {
+                    if place > 0 {
+                        out.push(',');
+                    }
+                    json_str_into(key, out);
+                    out.push(':');
+                    compact_into(value, false, out);
+                }
+            }
+            out.push('}');
         }
-        plain => compact_ascii(plain),
     }
 }
 
@@ -69,44 +159,18 @@ pub fn dumps_ascii(value: &Value) -> String {
 /// nothing between them, a fraction as Python writes one. What a digest of a value is
 /// taken of (`json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'))`).
 pub fn canonical(value: &Value) -> String {
-    match value {
-        Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(canonical).collect();
-            format!("[{}]", items.join(","))
-        }
-        Value::Object(fields) => {
-            let mut fields: Vec<(&String, &Value)> = fields.iter().collect();
-            fields.sort_by(|a, b| a.0.cmp(b.0));
-            let fields: Vec<String> = fields
-                .into_iter()
-                .map(|(key, value)| format!("{}:{}", Value::String(key.clone()), canonical(value)))
-                .collect();
-            format!("{{{}}}", fields.join(","))
-        }
-        Value::Number(written) => number(written),
-        plain => plain.to_string(),
-    }
+    let mut out = String::new();
+    compact_into(value, true, &mut out);
+    out
 }
 
 /// A value as Python's `json.dumps(value, ensure_ascii=False, separators=(',', ':'))` writes
 /// it: its fields in the order they were put in, nothing between them, letters of every
 /// alphabet as themselves, a fraction as Python writes one.
 pub fn compact(value: &Value) -> String {
-    match value {
-        Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(compact).collect();
-            format!("[{}]", items.join(","))
-        }
-        Value::Object(fields) => {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(key, value)| format!("{}:{}", Value::String(key.clone()), compact(value)))
-                .collect();
-            format!("{{{}}}", fields.join(","))
-        }
-        Value::Number(written) => number(written),
-        plain => plain.to_string(),
-    }
+    let mut out = String::new();
+    compact_into(value, false, &mut out);
+    out
 }
 
 /// A fraction as Python writes one (`repr(float)`): the fewest digits that are this number
@@ -172,19 +236,20 @@ static UNPRINTED: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 pub(crate) fn printed(sign: char) -> bool {
+    if sign.is_ascii() {
+        return (' '..='~').contains(&sign);
+    }
     let mut buffer = [0u8; 4];
-    sign == ' ' || !UNPRINTED.is_match(sign.encode_utf8(&mut buffer))
+    !UNPRINTED.is_match(sign.encode_utf8(&mut buffer))
 }
 
-/// A text as Python shows one (`repr(str)`): between single quotes, or double ones when it
-/// has a single quote and no double one; a sign that is not printed as its number.
-pub fn text(text: &str) -> String {
+fn text_into(text: &str, shown: &mut String) {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
     } else {
         '\''
     };
-    let mut shown = String::with_capacity(text.len() + 2);
+    shown.reserve(text.len() + 2);
     shown.push(quote);
     for sign in text.chars() {
         match sign {
@@ -208,30 +273,54 @@ pub fn text(text: &str) -> String {
         }
     }
     shown.push(quote);
+}
+
+/// A text as Python shows one (`repr(str)`): between single quotes, or double ones when it
+/// has a single quote and no double one; a sign that is not printed as its number.
+pub fn text(text: &str) -> String {
+    let mut shown = String::new();
+    text_into(text, &mut shown);
     shown
+}
+
+fn repr_into(value: &Value, out: &mut String) {
+    match value {
+        Value::Null => out.push_str("None"),
+        Value::Bool(true) => out.push_str("True"),
+        Value::Bool(false) => out.push_str("False"),
+        Value::Number(written) => number_into(written, out),
+        Value::String(written) => text_into(written, out),
+        Value::Array(items) => {
+            out.push('[');
+            for (place, item) in items.iter().enumerate() {
+                if place > 0 {
+                    out.push_str(", ");
+                }
+                repr_into(item, out);
+            }
+            out.push(']');
+        }
+        Value::Object(fields) => {
+            out.push('{');
+            for (place, (key, value)) in fields.iter().enumerate() {
+                if place > 0 {
+                    out.push_str(", ");
+                }
+                text_into(key, out);
+                out.push_str(": ");
+                repr_into(value, out);
+            }
+            out.push('}');
+        }
+    }
 }
 
 /// A value as Python shows one (`repr` of what `json.loads` made of it): how a sentence of
 /// the Python Host names a value.
 pub fn repr(value: &Value) -> String {
-    match value {
-        Value::Null => "None".to_string(),
-        Value::Bool(true) => "True".to_string(),
-        Value::Bool(false) => "False".to_string(),
-        Value::Number(written) => number(written),
-        Value::String(written) => text(written),
-        Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(repr).collect();
-            format!("[{}]", items.join(", "))
-        }
-        Value::Object(fields) => {
-            let fields: Vec<String> = fields
-                .iter()
-                .map(|(key, value)| format!("{}: {}", text(key), repr(value)))
-                .collect();
-            format!("{{{}}}", fields.join(", "))
-        }
-    }
+    let mut out = String::new();
+    repr_into(value, &mut out);
+    out
 }
 
 /// A text between the quotes of JSON as Python writes it by default: nothing but the signs
@@ -260,35 +349,44 @@ fn ascii_text(text: &str, out: &mut String) {
     out.push('"');
 }
 
-fn ascii_into(value: &Value, sorted: bool, out: &mut String) {
+fn ascii_into_fmt(value: &Value, sorted: bool, item_sep: &str, kv_sep: &str, out: &mut String) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(truth) => out.push_str(if *truth { "true" } else { "false" }),
-        Value::Number(written) => out.push_str(&number(written)),
+        Value::Number(written) => number_into(written, out),
         Value::String(written) => ascii_text(written, out),
         Value::Array(items) => {
             out.push('[');
             for (place, item) in items.iter().enumerate() {
                 if place > 0 {
-                    out.push(',');
+                    out.push_str(item_sep);
                 }
-                ascii_into(item, sorted, out);
+                ascii_into_fmt(item, sorted, item_sep, kv_sep, out);
             }
             out.push(']');
         }
         Value::Object(fields) => {
-            let mut fields: Vec<(&String, &Value)> = fields.iter().collect();
-            if sorted {
-                fields.sort_by(|a, b| a.0.cmp(b.0));
-            }
             out.push('{');
-            for (place, (key, value)) in fields.into_iter().enumerate() {
-                if place > 0 {
-                    out.push(',');
+            if sorted {
+                let mut pairs: Vec<(&String, &Value)> = fields.iter().collect();
+                pairs.sort_by(|a, b| a.0.cmp(b.0));
+                for (place, (key, value)) in pairs.into_iter().enumerate() {
+                    if place > 0 {
+                        out.push_str(item_sep);
+                    }
+                    ascii_text(key, out);
+                    out.push_str(kv_sep);
+                    ascii_into_fmt(value, true, item_sep, kv_sep, out);
                 }
-                ascii_text(key, out);
-                out.push(':');
-                ascii_into(value, sorted, out);
+            } else {
+                for (place, (key, value)) in fields.iter().enumerate() {
+                    if place > 0 {
+                        out.push_str(item_sep);
+                    }
+                    ascii_text(key, out);
+                    out.push_str(kv_sep);
+                    ascii_into_fmt(value, false, item_sep, kv_sep, out);
+                }
             }
             out.push('}');
         }
@@ -300,7 +398,7 @@ fn ascii_into(value: &Value, sorted: bool, out: &mut String) {
 /// answers are kept, weighed and shown to their agent.
 pub fn sorted_ascii(value: &Value) -> String {
     let mut out = String::new();
-    ascii_into(value, true, &mut out);
+    ascii_into_fmt(value, true, ",", ":", &mut out);
     out
 }
 
@@ -308,7 +406,7 @@ pub fn sorted_ascii(value: &Value) -> String {
 /// the order they were put in, nothing between them, in ASCII.
 pub fn compact_ascii(value: &Value) -> String {
     let mut out = String::new();
-    ascii_into(value, false, &mut out);
+    ascii_into_fmt(value, false, ",", ":", &mut out);
     out
 }
 
@@ -357,6 +455,35 @@ pub fn int(text: &str) -> Option<i128> {
     after_digit.then_some(value)
 }
 
+fn is_line_break(sign: char) -> bool {
+    matches!(
+        sign,
+        '\n' | '\r'
+            | '\u{b}'
+            | '\u{c}'
+            | '\u{1c}'
+            | '\u{1d}'
+            | '\u{1e}'
+            | '\u{85}'
+            | '\u{2028}'
+            | '\u{2029}'
+    )
+}
+
+/// The first line of `text` without its line ending, matching `splitlines(text).first().copied()`
+/// without allocating a vector for the remaining lines.
+pub fn first_line(text: &str) -> Option<&str> {
+    if text.is_empty() {
+        return None;
+    }
+    for (at, sign) in text.char_indices() {
+        if is_line_break(sign) {
+            return Some(&text[..at]);
+        }
+    }
+    Some(text)
+}
+
 /// The lines of a text without their ends, as Python's `str.splitlines()` gives them: a line
 /// ends at a line feed, a carriage return (with the line feed after it, when there is one), and
 /// at the rarer signs Python counts as line ends too. A text that ends with a line end has no
@@ -366,19 +493,7 @@ pub fn splitlines(text: &str) -> Vec<&str> {
     let mut start = 0;
     let mut signs = text.char_indices().peekable();
     while let Some((at, sign)) = signs.next() {
-        let ends = matches!(
-            sign,
-            '\n' | '\r'
-                | '\u{b}'
-                | '\u{c}'
-                | '\u{1c}'
-                | '\u{1d}'
-                | '\u{1e}'
-                | '\u{85}'
-                | '\u{2028}'
-                | '\u{2029}'
-        );
-        if !ends {
+        if !is_line_break(sign) {
             continue;
         }
         lines.push(&text[start..at]);
@@ -675,5 +790,28 @@ mod tests {
             dumps(&json!([["notes.md", 3], {}])),
             r#"[["notes.md", 3], {}]"#
         );
+        assert_eq!(
+            dumps_ascii(&json!({ "né": "ü\u{0001}", "n": [1, 2.0] })),
+            r#"{"n\u00e9": "\u00fc\u0001", "n": [1, 2.0]}"#
+        );
+        assert_eq!(
+            compact(&json!({ "b": "x\t\"y\"\u{0000}", "a": 1.0 })),
+            r#"{"b":"x\t\"y\"\u0000","a":1.0}"#
+        );
+    }
+
+    #[test]
+    fn first_line_matches_splitlines_first() {
+        for sample in [
+            "",
+            "single line",
+            "\nleading newline",
+            "\r\ncrlf leading",
+            "first\nsecond\nthird",
+            "first\r\nsecond",
+            "unicode\u{2028}break",
+        ] {
+            assert_eq!(first_line(sample), splitlines(sample).first().copied());
+        }
     }
 }
