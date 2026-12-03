@@ -772,8 +772,6 @@ const LOG_CACHE_MAX_BYTES: usize = 8 << 20;
 struct LogCacheKey {
     agent_id: String,
     head_revision: u64,
-    view_ptr: usize,
-    directory_ptr: usize,
     limit: usize,
     before: Option<String>,
     view_param: Option<String>,
@@ -785,6 +783,8 @@ struct LogCacheKey {
 
 struct CachedLogEntry {
     key: LogCacheKey,
+    view: std::sync::Weak<crate::agent::View>,
+    directory: std::sync::Weak<crate::fleet::Directory>,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
 }
@@ -4305,31 +4305,35 @@ async fn log(
                 .include_tool_details
                 .as_deref()
                 .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
-            Some(LogCacheKey {
-                agent_id: member.record.agent_id.clone(),
-                head_revision: view.status.head_revision,
-                view_ptr: Arc::as_ptr(&view) as usize,
-                directory_ptr: Arc::as_ptr(&directory) as usize,
-                limit,
-                before: query.before.clone(),
-                view_param: query
-                    .view
-                    .as_deref()
-                    .map(python::strip)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned),
-                include_automated,
-                include_tool_details,
-                coordination: query.coordination.clone(),
-                coordination_read: query.coordination_read.clone(),
-            })
+            Some((
+                LogCacheKey {
+                    agent_id: member.record.agent_id.clone(),
+                    head_revision: view.status.head_revision,
+                    limit,
+                    before: query.before.clone(),
+                    view_param: query
+                        .view
+                        .as_deref()
+                        .map(python::strip)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
+                    include_automated,
+                    include_tool_details,
+                    coordination: query.coordination.clone(),
+                    coordination_read: query.coordination_read.clone(),
+                },
+                view,
+                directory,
+            ))
         } else {
             None
         }
     } else {
         None
     };
-    if let Some(key) = &cache_key {
+    if let Some((key, view, directory)) = &cache_key {
+        let view_weak = Arc::downgrade(view);
+        let dir_weak = Arc::downgrade(directory);
         let hit = {
             let entries = app
                 .log_cache
@@ -4338,7 +4342,11 @@ async fn log(
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             entries
                 .iter()
-                .find(|entry| entry.key == *key)
+                .find(|entry| {
+                    entry.key == *key
+                        && entry.view.ptr_eq(&view_weak)
+                        && entry.directory.ptr_eq(&dir_weak)
+                })
                 .map(|entry| (entry.exact_digest, entry.body.clone()))
         };
         if let Some((exact_digest, body)) = hit {
@@ -4346,7 +4354,7 @@ async fn log(
         }
     }
     let answer = log_answer(&app, query).await?;
-    if let Some(key) = cache_key
+    if let Some((key, view, directory)) = cache_key
         && let Ok(serialized) = serde_json::to_vec(&answer)
         && serialized.len() <= LOG_CACHE_MAX_BYTES
     {
@@ -4361,19 +4369,23 @@ async fn log(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             entries.retain(|entry| {
-                !(entry.key.agent_id == key.agent_id
-                    && entry.key.limit == key.limit
-                    && entry.key.before == key.before
-                    && entry.key.view_param == key.view_param
-                    && entry.key.include_automated == key.include_automated
-                    && entry.key.include_tool_details == key.include_tool_details
-                    && entry.key.coordination == key.coordination)
+                entry.view.strong_count() > 0
+                    && entry.directory.strong_count() > 0
+                    && !(entry.key.agent_id == key.agent_id
+                        && entry.key.limit == key.limit
+                        && entry.key.before == key.before
+                        && entry.key.view_param == key.view_param
+                        && entry.key.include_automated == key.include_automated
+                        && entry.key.include_tool_details == key.include_tool_details
+                        && entry.key.coordination == key.coordination)
             });
             if entries.len() >= LOG_CACHE_MAX {
                 entries.remove(0);
             }
             entries.push(CachedLogEntry {
                 key,
+                view: Arc::downgrade(&view),
+                directory: Arc::downgrade(&directory),
                 exact_digest,
                 body: bytes.clone(),
             });
