@@ -863,6 +863,9 @@ enum ChannelState {
 struct Dormant {
     setup: Setup,
     view_tx: watch::Sender<Arc<View>>,
+    /// Replayed journal and book state captured when an active idle worker retired so its next
+    /// wake at the same `last_seq()` opens in <2ms without replaying `log.db`.
+    books: Option<clarp_actor::BooksSnapshot>,
 }
 
 /// The way to an agent's thread (or its dormant record when archived).
@@ -907,9 +910,13 @@ impl Default for GlanceSlot {
 }
 
 impl GlanceSlot {
-    fn set(&self, glance: Option<Arc<Glance>>) {
-        self.0
+    fn set(&self, glance: Option<Arc<Glance>>) -> bool {
+        let previous = self
+            .0
             .send_replace(glance.map_or(Glanced::Gone, Glanced::Ready));
+        let had_ready = matches!(previous, Glanced::Ready(_));
+        drop(previous);
+        had_ready
     }
 
     /// The glance once it is decided: `None` where there is none to read.
@@ -931,8 +938,8 @@ impl GlanceSlot {
 struct GlanceProducer(Arc<GlanceSlot>);
 
 impl GlanceProducer {
-    fn set(&self, glance: Option<Arc<Glance>>) {
-        self.0.set(glance);
+    fn set(&self, glance: Option<Arc<Glance>>) -> bool {
+        self.0.set(glance)
     }
 }
 
@@ -1066,11 +1073,15 @@ impl AgentHandle {
                 else {
                     unreachable!()
                 };
-                let Dormant { setup, view_tx } = *dormant;
+                let Dormant {
+                    setup,
+                    view_tx,
+                    books,
+                } = *dormant;
                 let (tx, rx) = mpsc::channel();
                 let name = format!("agent-{}", setup.record.session);
                 let retire_at = idle_retire_for(&setup.record);
-                let worker = Worker::new(
+                let mut worker = Worker::new(
                     setup,
                     tx.clone(),
                     view_tx,
@@ -1082,6 +1093,7 @@ impl AgentHandle {
                     true,
                     retire_at,
                 );
+                worker.glanced_books = books;
                 match std::thread::Builder::new()
                     .name(name)
                     .spawn(move || worker.run(&rx))
@@ -1998,7 +2010,10 @@ impl AgentHandle {
                 });
             }
             ChannelState::Dormant(dormant) => {
-                apply_record_to_setup(&mut dormant.setup, record);
+                let (reopen, _, _, _) = apply_record_to_setup(&mut dormant.setup, record);
+                if reopen {
+                    dormant.books = None;
+                }
                 let _ = taken.send(());
             }
             ChannelState::Closed => {}
@@ -2203,6 +2218,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
     let slot = Arc::new(Mutex::new(ChannelState::Dormant(Box::new(Dormant {
         setup,
         view_tx,
+        books: None,
     }))));
     AgentHandle {
         slot,
@@ -3070,6 +3086,11 @@ impl Worker {
         mut self,
         rx: &mpsc::Receiver<Ask>,
     ) -> Result<(), (Self, Option<Ask>)> {
+        // Prune obsolete historical spool cursors before taking the retirement locks (no disk I/O
+        // under locks) so `log.db` stays compact and `last_seq()` remains unchanged.
+        if let Some(actor) = self.actor.as_mut() {
+            let _ = actor.prune_obsolete_cursors();
+        }
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();
@@ -3099,6 +3120,13 @@ impl Worker {
         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
             pool.disowned(&self.setup.record.agent_id);
         }
+        // Keep a lightweight BooksSnapshot for active agents so waking them is instantaneous
+        // (<2ms, zero log replay); archived agents release all memory.
+        let books = if self.setup.record.archived_at_ms.is_none() {
+            self.actor.as_ref().map(Actor::snapshot_books)
+        } else {
+            None
+        };
         // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
         // subsequent wake never contends with the closing connection.
         self.actor = None;
@@ -3106,6 +3134,7 @@ impl Worker {
         *slot = ChannelState::Dormant(Box::new(Dormant {
             setup,
             view_tx: view,
+            books,
         }));
         drop(slot);
         drop(close_state);
@@ -3602,7 +3631,15 @@ impl Worker {
         drop(open);
         self.publish_view();
         // Its own view is out: what is asked of it is answered by it from now on.
-        self.glance.set(None);
+        // Closing the overlapping read-only glance connection leaves its FD parked in SQLite's
+        // POSIX pending-close queue until the writer releases its inode lock once.
+        let closed_glance = self.glance.set(None);
+        if let Some(actor) = self.actor.as_mut() {
+            if closed_glance {
+                let _ = actor.reclaim_pending_fds();
+            }
+            let _ = actor.prune_obsolete_cursors();
+        }
         // Only now is what was kept let go: until its own view was out, a reader was answered
         // from its glance and what was kept, and a send it took is in its log, its queue or both
         // only from here. Kept a moment longer is had once at a next opening; let go sooner, a
