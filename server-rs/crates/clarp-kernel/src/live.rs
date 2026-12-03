@@ -740,8 +740,12 @@ impl Hub {
     pub fn set_turn_audience(&mut self, audience: &str, now: i64) -> Vec<Value> {
         let mut out = Vec::new();
         if self.has_open_turn()
+            && self
+                .view
+                .turn
+                .as_ref()
+                .is_some_and(|turn| turn.get("audience").and_then(Value::as_str) != Some(audience))
             && let Some(mut turn) = self.view.turn.clone()
-            && turn.get("audience").and_then(Value::as_str) != Some(audience)
         {
             turn.insert("audience".to_owned(), json!(audience));
             let op = json!({"op": "turn", "conv": self.conv, "turn": turn});
@@ -756,12 +760,13 @@ impl Hub {
     pub fn set_turn_steerable(&mut self, steerable: bool, now: i64) -> Vec<Value> {
         let mut out = Vec::new();
         if self.has_open_turn()
+            && self.view.turn.as_ref().is_some_and(|turn| {
+                turn.get("steerable")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    != steerable
+            })
             && let Some(mut turn) = self.view.turn.clone()
-            && turn
-                .get("steerable")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-                != steerable
         {
             turn.insert("steerable".to_owned(), json!(steerable));
             let op = json!({"op": "turn", "conv": self.conv, "turn": turn});
