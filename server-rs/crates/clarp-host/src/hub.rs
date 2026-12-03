@@ -43,11 +43,25 @@ pub struct PreviewMeta {
 #[derive(Debug)]
 pub struct Published {
     pub id: u64,
+    pub id_str: Arc<str>,
     pub at_ms: i64,
     pub json: Arc<str>,
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
     pub has_rows_from: bool,
+}
+
+fn empty_id_str() -> Arc<str> {
+    static EMPTY: OnceLock<Arc<str>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::from("")))
+}
+
+fn format_id_str(id: u64) -> Arc<str> {
+    if id == 0 {
+        empty_id_str()
+    } else {
+        Arc::from(id.to_string())
+    }
 }
 
 fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
@@ -74,6 +88,7 @@ impl Published {
         let (preview, is_ring, has_rows_from) = extract_meta(event);
         Self {
             id,
+            id_str: format_id_str(id),
             at_ms,
             json: Arc::from(event.to_string()),
             preview,
@@ -551,6 +566,7 @@ impl Hub {
         }
         let published = Arc::new(Published {
             id,
+            id_str: format_id_str(id),
             at_ms: now_ms,
             json: Arc::from(json),
             preview,

@@ -1770,19 +1770,32 @@ pub(crate) fn headers_of(headers: &HeaderMap) -> Vec<(String, String)> {
     headers.collect()
 }
 
-/// Whether a request is local, and whose failure its failure is.
-///
-/// A request the relay's connector hands in has no socket of its own: it is never local,
-/// and the one it is counted for is the one the relay says it asks for.
-fn asked(request: &Request) -> (bool, String) {
-    let headers = headers_of(request.headers());
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
-    let peer = peer.map(|peer| peer.0.ip().to_string());
-    let local = peer
-        .as_deref()
-        .is_some_and(|peer| trust::local_request(peer, &headers));
-    let source = trust::failure_source(peer.as_deref().unwrap_or("127.0.0.1"), &headers);
-    (local, source)
+/// Whether a request is local without allocating header vectors on the hot path.
+fn is_local_request(request: &Request) -> bool {
+    let Some(ConnectInfo(peer)) = request.extensions().get::<ConnectInfo<SocketAddr>>() else {
+        return false;
+    };
+    trust::local_request_ip(
+        peer.ip(),
+        request
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_bytes())),
+    )
+}
+
+/// Whose failure a failed authentication (or rate-limited public read) belongs to; computed
+/// lazily only when needed instead of on every authenticated request.
+fn failure_source_of(request: &Request) -> String {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|peer| peer.0.ip());
+    let xff = request
+        .headers()
+        .get("x-forwarded-for")
+        .map(HeaderValue::as_bytes);
+    trust::failure_source_ip(peer, xff)
 }
 
 /// Who is asking, by the token the request carries: in its header, in its cookie, or, from
@@ -1871,7 +1884,7 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
     let read = request.method() == Method::GET;
     let open = path == EXCHANGE
         || (read && (path == PAIRING_IDENTITY || picture || crate::web_app::public_root(&path)));
-    let (local, source) = asked(&request);
+    let local = is_local_request(&request);
     let listed = crate::cross_origin::from_listed_origin(request.headers(), origins);
     let origin = if read && crate::cross_origin::read_path(&path) {
         crate::cross_origin::response_origin(request.headers(), origins)
@@ -1880,11 +1893,13 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
     };
     let mut device = None;
     let mut response = if open {
+        let source = failure_source_of(&request);
         request.extensions_mut().insert(Asker { source });
         next.run(request).await
     } else {
         match who(&app, &request, local && !listed, listed) {
             None => {
+                let source = failure_source_of(&request);
                 let too_many = app
                     .door
                     .refused(&source, "too many authentication failures");
@@ -6683,7 +6698,7 @@ fn numbered(published: &Published) -> SseEvent {
     if published.id == 0 {
         event
     } else {
-        event.id(published.id.to_string())
+        event.id(&*published.id_str)
     }
 }
 
@@ -7001,7 +7016,7 @@ fn event_frames(
                             match carried {
                                 Some(carried) => SseEvent::default()
                                     .data(&*carried.json)
-                                    .id(published.id.to_string()),
+                                    .id(&*published.id_str),
                                 None => numbered(&published),
                             }
                         }
