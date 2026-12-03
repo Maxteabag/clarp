@@ -179,11 +179,18 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
         since_looked = 0;
         let too_old = before(clock.now_ms() - usage::KEPT_FOR_MS);
         // Kept in the order of their names, which begin with when they ended.
-        for (name, _) in fleet.kept_listed(KIND).await.unwrap_or_default() {
-            if name >= too_old {
-                break;
-            }
-            fleet.keep_said(KIND, name, None).await;
+        let deletes: Vec<(&'static str, String)> = fleet
+            .kept_listed(KIND)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .take_while(|(name, _)| *name < too_old)
+            .map(|(name, _)| (KIND, name))
+            .collect();
+        if !deletes.is_empty()
+            && let Err(why) = fleet.change_together(Vec::new(), deletes).await
+        {
+            fleet.unkept(KIND, &why.0);
         }
     }
 }
