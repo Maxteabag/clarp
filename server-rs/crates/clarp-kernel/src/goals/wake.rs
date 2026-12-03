@@ -232,7 +232,7 @@ fn noted(mut plan: Plan, goal: Goal, write: bool) -> Looked {
 impl GoalBook {
     /// The goals whose owner is woken for them: enrolled, and being worked.
     pub fn watched(&self) -> impl Iterator<Item = &Plan> {
-        self.plans.values().filter(|plan| {
+        self.plans().filter(|plan| {
             plan.status == "active" && plan.recovery_enabled != 0 && plan.goal.is_some()
         })
     }
@@ -248,7 +248,7 @@ impl GoalBook {
 
     /// The message a goal's owner is woken with.
     pub fn wake_prompt(&self, plan_id: &str) -> Option<String> {
-        let plan = self.plans.get(plan_id)?;
+        let plan = self.plan(plan_id)?;
         Some(self.prompt(plan, plan.goal.as_ref()?))
     }
 
@@ -309,8 +309,7 @@ impl GoalBook {
     /// this reason, until someone resumes it.
     pub fn stopped(&self, reason: &str, world: &mut World<'_>) -> Vec<Change> {
         let active: Vec<(&str, i64)> = self
-            .plans
-            .values()
+            .plans()
             .filter(|plan| plan.status == "active" && plan.goal.is_some())
             .map(|plan| (plan.plan_id.as_str(), plan.revision))
             .collect();

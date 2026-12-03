@@ -20,6 +20,7 @@
 //! Interactive forms and countdowns have their own rules below.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use clarp_speech::markup::strip_hidden_blocks;
 use serde::{Deserialize, Serialize};
@@ -415,7 +416,7 @@ pub struct Listing {
 /// The artifacts of one agent.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ArtifactBook {
-    artifacts: BTreeMap<String, Artifact>,
+    artifacts: BTreeMap<String, Arc<Artifact>>,
 }
 
 pub(crate) fn is_true(value: &Value) -> bool {
@@ -1004,7 +1005,7 @@ impl ArtifactBook {
 
     /// The artifact with this id, also one that was discarded.
     pub fn any(&self, artifact_id: &str) -> Option<&Artifact> {
-        self.artifacts.get(artifact_id)
+        self.artifacts.get(artifact_id).map(Arc::as_ref)
     }
 
     /// The artifact with this id, when it was not discarded.
@@ -1014,7 +1015,7 @@ impl ArtifactBook {
     }
 
     pub fn artifacts(&self) -> impl Iterator<Item = &Artifact> {
-        self.artifacts.values()
+        self.artifacts.values().map(Arc::as_ref)
     }
 
     /// What the log keeps of an artifact as a change left it.
@@ -1027,8 +1028,18 @@ impl ArtifactBook {
 
     /// Takes a change that is in the log.
     pub fn apply(&mut self, record: &ArtifactRecord) {
-        self.artifacts
-            .insert(record.artifact.artifact_id.clone(), record.artifact.clone());
+        self.artifacts.insert(
+            record.artifact.artifact_id.clone(),
+            Arc::new(record.artifact.clone()),
+        );
+    }
+
+    /// Takes an owned change from log replay without cloning its artifact payload.
+    pub fn apply_owned(&mut self, record: ArtifactRecord) {
+        self.artifacts.insert(
+            record.artifact.artifact_id.clone(),
+            Arc::new(record.artifact),
+        );
     }
 
     /// Makes an artifact of a plain kind. A request and a plan are made their own way, and
@@ -1135,7 +1146,7 @@ impl ArtifactBook {
         let same_reference = |known: &&Artifact| {
             known.kind == kind && known.reference_id == reference_id && known.deleted_at.is_none()
         };
-        if !reference_id.is_empty() && self.artifacts.values().any(|known| same_reference(&known)) {
+        if !reference_id.is_empty() && self.artifacts().any(|known| same_reference(&known)) {
             return taken("artifacts.agent_id, artifacts.type, artifacts.reference_id");
         }
         let now = ctx.now_ms;
@@ -1254,8 +1265,7 @@ impl ArtifactBook {
 
     /// The artifact a plan is shown as, when it has one: also one that was discarded.
     pub fn of_plan(&self, plan_id: &str) -> Option<&Artifact> {
-        self.artifacts
-            .values()
+        self.artifacts()
             .find(|artifact| artifact.kind == "plan" && artifact.reference_id == plan_id)
     }
 

@@ -1782,13 +1782,61 @@ impl Actor {
         Ok(())
     }
 
-    /// Removes obsolete historical `SPOOL_CURSOR` rows when no turn is live, preserving the
-    /// newest 8 cursor checkpoints and leaving `last_seq()` unchanged.
+    /// Removes obsolete historical `SPOOL_CURSOR` rows and superseded empty-records
+    /// `PROVIDER_JOBS` cursor checkpoints when no turn is live, preserving the newest 8 spool
+    /// cursors, every provider job row with records, the newest provider cursor per native
+    /// session, and leaving `last_seq()` unchanged.
     pub fn prune_obsolete_cursors(&mut self) -> Result<usize, ActorError> {
         if self.recorder.agent().live().is_some() {
             return Ok(0);
         }
-        Ok(self.recorder.log_mut().prune_kind(kind::SPOOL_CURSOR, 8)?)
+        let mut removed = self.recorder.log_mut().prune_kind(kind::SPOOL_CURSOR, 8)?;
+        let probe = self
+            .recorder
+            .log()
+            .read_after(0, Kinds::only(kind::PROVIDER_JOBS), 65)?;
+        if probe.len() > 64 {
+            #[derive(serde::Deserialize)]
+            struct ProviderCursorHeader {
+                native: String,
+                #[serde(default)]
+                records: Vec<serde::de::IgnoredAny>,
+            }
+            let mut latest_empty: std::collections::HashMap<String, Seq> =
+                std::collections::HashMap::new();
+            let mut obsolete: Vec<Seq> = Vec::new();
+            let mut after = 0;
+            loop {
+                let page = self.recorder.log().read_after(
+                    after,
+                    Kinds::only(kind::PROVIDER_JOBS),
+                    WINDOW,
+                )?;
+                let Some(last) = page.last() else { break };
+                let done = page.len() < WINDOW;
+                after = last.seq;
+                for item in page {
+                    let Ok(header) = serde_json::from_slice::<ProviderCursorHeader>(&item.body)
+                    else {
+                        continue;
+                    };
+                    if header.records.is_empty() {
+                        if let Some(prev) = latest_empty.insert(header.native, item.seq) {
+                            obsolete.push(prev);
+                        }
+                    } else if let Some(prev) = latest_empty.remove(&header.native) {
+                        obsolete.push(prev);
+                    }
+                }
+                if done {
+                    break;
+                }
+            }
+            if !obsolete.is_empty() {
+                removed += self.recorder.log_mut().prune_seqs(&obsolete)?;
+            }
+        }
+        Ok(removed)
     }
 
     fn finish_open(
@@ -1958,12 +2006,12 @@ impl Actor {
                 ActorError::Corrupt(format!("invalid job record at {}: {e}", item.seq))
             };
             match item.kind {
-                kind::JOB => jobs.apply(&serde_json::from_slice(&item.body).map_err(corrupt)?),
+                kind::JOB => jobs.apply_owned(serde_json::from_slice(&item.body).map_err(corrupt)?),
                 kind::PROVIDER_JOBS => {
                     let entry: clarp_kernel::provider_tasks::JournalEntry =
                         serde_json::from_slice(&item.body).map_err(corrupt)?;
                     for record in entry.records {
-                        jobs.apply(&record);
+                        jobs.apply_owned(record);
                     }
                     provider_sessions.insert(entry.native, entry.session);
                 }
@@ -1988,7 +2036,7 @@ impl Actor {
                 {
                     older_imports.insert(record.plan_id.clone(), record.event_count);
                 }
-                goals.apply(&record);
+                goals.apply_owned(record);
             },
         )?;
         phases.begin("artifacts");
@@ -1998,7 +2046,7 @@ impl Actor {
             Kinds::only(kind::ARTIFACT),
             kind::ARTIFACT,
             |record: ArtifactRecord| {
-                artifacts.apply(&record);
+                artifacts.apply_owned(record);
             },
         )?;
         phases.begin("media");
@@ -2008,7 +2056,7 @@ impl Actor {
             Kinds::only(kind::MEDIA),
             kind::MEDIA,
             |asset: Asset| {
-                media.apply(&asset);
+                media.apply_owned(asset);
             },
         )?;
         phases.begin("speech");
@@ -2018,7 +2066,7 @@ impl Actor {
             Kinds::only(kind::LINE),
             kind::LINE,
             |line: Spoken| {
-                speech.apply(&line);
+                speech.apply_owned(line);
             },
         )?;
         // What was over long ago is in the log and nowhere else.
@@ -4189,47 +4237,71 @@ impl Actor {
 
     /// A job's timeline: the newest `limit` of its changes, oldest first.
     pub fn job_timeline(&self, id: &str, limit: usize) -> Result<Vec<JobRecord>, ActorError> {
-        let mut entries = Vec::new();
-        let mut before = Seq::MAX;
-        while entries.len() < limit {
-            let page = self
-                .recorder
-                .log()
-                .read_before(before, kind::JOBS, WINDOW)?;
-            let Some(first) = page.first() else { break };
-            before = first.seq;
-            for item in page.iter().rev() {
-                if item.kind == kind::PROVIDER_JOBS {
-                    let entry: clarp_kernel::provider_tasks::JournalEntry =
-                        serde_json::from_slice(&item.body)
-                            .map_err(|e| ActorError::Corrupt(e.to_string()))?;
-                    let room = limit - entries.len();
-                    entries.extend(
-                        entry
-                            .records
-                            .into_iter()
-                            .rev()
-                            .filter(|r| r.timeline && r.job.id == id)
-                            .take(room),
-                    );
-                    continue;
-                }
-                if item.kind != kind::JOB || item.key.as_deref() != Some(&format!("j-{id}")) {
-                    continue;
-                }
-                let record: JobRecord = serde_json::from_slice(&item.body).map_err(|error| {
-                    ActorError::Corrupt(format!(
-                        "log item {} is not the job record its kind says: {error}",
-                        item.seq
-                    ))
-                })?;
-                if record.timeline && entries.len() < limit {
-                    entries.push(record);
-                }
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        // Use the key index for direct `JOB` records and the single-kind index for
+        // `PROVIDER_JOBS`, avoiding a full-table scan across `kind BETWEEN 300 AND 399`.
+        let key = format!("j-{id}");
+        let mut merged: Vec<(Seq, usize, JobRecord)> = Vec::new();
+        for item in self
+            .recorder
+            .log()
+            .with_key_prefix(&key, Kinds::only(kind::JOB))?
+        {
+            if item.kind != kind::JOB || item.key.as_deref() != Some(key.as_str()) {
+                continue;
+            }
+            let record: JobRecord = serde_json::from_slice(&item.body).map_err(|error| {
+                ActorError::Corrupt(format!(
+                    "log item {} is not the job record its kind says: {error}",
+                    item.seq
+                ))
+            })?;
+            if record.timeline {
+                merged.push((item.seq, 0, record));
             }
         }
-        entries.reverse();
-        Ok(entries)
+        if merged.len() > limit {
+            let excess = merged.len() - limit;
+            merged.drain(..excess);
+        }
+        let mut provider_found = 0usize;
+        let mut before = Seq::MAX;
+        while provider_found < limit {
+            let page = self.recorder.log().read_before(
+                before,
+                Kinds::only(kind::PROVIDER_JOBS),
+                WINDOW,
+            )?;
+            let Some(first) = page.first() else { break };
+            let done = page.len() < WINDOW;
+            before = first.seq;
+            for item in page.iter().rev() {
+                let entry: clarp_kernel::provider_tasks::JournalEntry =
+                    serde_json::from_slice(&item.body)
+                        .map_err(|e| ActorError::Corrupt(e.to_string()))?;
+                for (idx, record) in entry.records.into_iter().enumerate().rev() {
+                    if record.timeline && record.job.id == id {
+                        merged.push((item.seq, idx, record));
+                        provider_found += 1;
+                        if provider_found >= limit {
+                            break;
+                        }
+                    }
+                }
+                if provider_found >= limit {
+                    break;
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        merged.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+        merged.truncate(limit);
+        merged.reverse();
+        Ok(merged.into_iter().map(|(_, _, record)| record).collect())
     }
 
     /// The stored row with this id, as it is now.

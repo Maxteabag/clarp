@@ -19,6 +19,7 @@
 //! [`GoalBook::apply`] takes what the log has.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -317,6 +318,22 @@ impl Grown {
             }
         }
     }
+    fn onto_owned(self, entries: &mut Vec<Value>, offset: &mut u64, limit: usize) {
+        match self {
+            Self::By(added) => {
+                entries.extend(added);
+                if entries.len() > limit {
+                    let excess = entries.len() - limit;
+                    entries.drain(..excess);
+                    *offset += excess as u64;
+                }
+            }
+            Self::To(whole, before) => {
+                *entries = whole;
+                *offset = before;
+            }
+        }
+    }
 }
 
 /// What the log keeps of one change to a plan: the plan's own fields as the change left
@@ -428,10 +445,10 @@ pub struct World<'a> {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GoalBook {
     // Bounded projections, shared by readers of the immutable agent view.
-    accounting: BTreeMap<String, std::sync::Arc<std::collections::VecDeque<Value>>>,
-    plans: BTreeMap<String, Plan>,
+    accounting: BTreeMap<String, Arc<std::collections::VecDeque<Value>>>,
+    plans: BTreeMap<String, Arc<Plan>>,
     /// Every version of every document, oldest first.
-    documents: Vec<Document>,
+    documents: Vec<Arc<Document>>,
     made: u64,
 }
 
@@ -859,17 +876,17 @@ impl GoalBook {
     }
 
     pub fn plan(&self, plan_id: &str) -> Option<&Plan> {
-        self.plans.get(plan_id)
+        self.plans.get(plan_id).map(Arc::as_ref)
     }
 
     pub fn plans(&self) -> impl Iterator<Item = &Plan> {
-        self.plans.values()
+        self.plans.values().map(Arc::as_ref)
     }
 
     /// What the log keeps of a change.
     pub fn record(&self, change: &Change, at_ms: i64) -> GoalRecord {
         let new = &change.plan;
-        let old = self.plans.get(&new.plan_id);
+        let old = self.plan(&new.plan_id);
         let none = Goal::default();
         let was = old.and_then(|plan| plan.goal.as_ref()).unwrap_or(&none);
         let is = new.goal.as_ref().unwrap_or(&none);
@@ -1046,14 +1063,20 @@ impl GoalBook {
 
     /// Takes a change that is in the log.
     pub fn apply(&mut self, record: &GoalRecord) {
-        if let Some(rows) = record.accounting.as_ref().filter(|rows| !rows.is_empty()) {
-            let kept = std::sync::Arc::make_mut(
-                self.accounting.entry(record.plan_id.clone()).or_default(),
-            );
-            kept.extend(rows.iter().cloned());
+        self.apply_owned(record.clone());
+    }
+
+    /// Takes an owned change from log replay, moving payloads in place without cloning.
+    pub fn apply_owned(&mut self, record: GoalRecord) {
+        if let Some(rows) = record.accounting.filter(|rows| !rows.is_empty()) {
+            let kept = Arc::make_mut(self.accounting.entry(record.plan_id.clone()).or_default());
+            kept.extend(rows);
             kept.drain(..kept.len().saturating_sub(500));
         }
-        let known = self.plans.remove(&record.plan_id);
+        let known = self
+            .plans
+            .remove(&record.plan_id)
+            .map(|plan| Arc::try_unwrap(plan).unwrap_or_else(|arc| (*arc).clone()));
         let order = known.as_ref().map_or(self.made + 1, |plan| plan.order);
         self.made = self.made.max(order);
         let (old_goal, mut history, mut items, mut subgoals) = match known {
@@ -1065,47 +1088,50 @@ impl GoalBook {
             for key in &record.unset {
                 goal.fields.remove(key);
             }
-            for (key, value) in &record.set {
-                goal.fields.insert(key.clone(), value.clone());
+            for (key, value) in record.set {
+                goal.fields.insert(key, value);
             }
-            if let Some(continuation) = &record.continuation {
-                goal.continuation.clone_from(continuation);
+            if let Some(continuation) = record.continuation {
+                goal.continuation = continuation;
             }
-            record.history.onto(
+            record.history.onto_owned(
                 &mut goal.history,
                 &mut goal.history_offset,
                 GOAL_HISTORY_LIMIT,
             );
             goal
         });
-        record.plan_history.onto(&mut history, &mut 0, usize::MAX);
-        for item in &record.items {
+        record
+            .plan_history
+            .onto_owned(&mut history, &mut 0, usize::MAX);
+        for item in record.items {
             match items.iter_mut().find(|known| known.item_id == item.item_id) {
-                Some(known) => known.clone_from(item),
-                None => items.push(item.clone()),
+                Some(known) => *known = item,
+                None => items.push(item),
             }
         }
         if !record.subgoals.is_empty() {
-            let rows = std::sync::Arc::make_mut(&mut subgoals);
-            for row in &record.subgoals {
+            let rows = Arc::make_mut(&mut subgoals);
+            for row in record.subgoals {
                 if let Some(prior) = rows
                     .iter_mut()
                     .find(|r| r["subgoal_id"] == row["subgoal_id"])
                 {
-                    prior.clone_from(row);
+                    *prior = row;
                 } else {
-                    rows.push(row.clone());
+                    rows.push(row);
                 }
             }
             subgoals::sort_rows(rows);
         }
+        let plan_id = record.plan_id;
         let plan = Plan {
             subgoals,
-            plan_id: record.plan_id.clone(),
-            agent_id: record.agent_id.clone(),
-            session: record.session.clone(),
-            title: record.title.clone(),
-            status: record.status.clone(),
+            plan_id: plan_id.clone(),
+            agent_id: record.agent_id,
+            session: record.session,
+            title: record.title,
+            status: record.status,
             created_at: record.created_at,
             updated_at: record.updated_at,
             completed_at: record.completed_at,
@@ -1118,14 +1144,19 @@ impl GoalBook {
             last_event_at: record.last_event_at,
             order,
         };
-        self.plans.insert(plan.plan_id.clone(), plan);
-        self.documents.extend(record.documents.iter().cloned());
+        self.plans.insert(plan_id, Arc::new(plan));
+        self.documents
+            .extend(record.documents.into_iter().map(Arc::new));
     }
 
     /// The newest version of each of a plan's documents, without their content.
     fn document_index(&self, plan_id: &str, added: &[Document]) -> Vec<Value> {
         let mut newest: BTreeMap<&str, &Document> = BTreeMap::new();
-        let known = self.documents.iter().filter(|d| d.plan_id == plan_id);
+        let known = self
+            .documents
+            .iter()
+            .map(Arc::as_ref)
+            .filter(|d| d.plan_id == plan_id);
         for document in known.chain(added) {
             newest.insert(&document.name, document);
         }
@@ -1223,9 +1254,7 @@ impl GoalBook {
 
     /// A plan as it is read, or nothing when there is no such plan.
     pub fn get(&self, plan_id: &str, now: i64) -> Option<Value> {
-        self.plans
-            .get(plan_id)
-            .map(|plan| self.view(plan, &[], now))
+        self.plan(plan_id).map(|plan| self.view(plan, &[], now))
     }
 
     /// The plan a change leaves, as it is read.
@@ -1235,7 +1264,7 @@ impl GoalBook {
 
     /// The plans, the last changed first.
     fn newest_first(&self) -> Vec<&Plan> {
-        let mut plans: Vec<&Plan> = self.plans.values().collect();
+        let mut plans: Vec<&Plan> = self.plans().collect();
         plans.sort_by_key(|plan| std::cmp::Reverse((plan.updated_at, plan.order)));
         plans
     }
@@ -1272,6 +1301,7 @@ impl GoalBook {
         let versions: Vec<&Document> = self
             .documents
             .iter()
+            .map(Arc::as_ref)
             .filter(|d| d.plan_id == plan_id && d.name == name)
             .collect();
         let found = versions
@@ -1424,7 +1454,7 @@ impl GoalBook {
             return refuse("omitted work requires a reason");
         }
         let has = |plan: &&Plan| plan.items.iter().any(|item| item.item_id == item_id);
-        let Some(plan) = self.plans.values().find(has) else {
+        let Some(plan) = self.plans().find(has) else {
             return refuse("task item not found");
         };
         let active = plan.status == "active";
@@ -1500,7 +1530,7 @@ impl GoalBook {
             return Err(NotUpdated::Invalid("updater checkpoint requires progress"));
         }
         let open = |plan: &&Plan| matches!(plan.status.as_str(), "active" | "paused");
-        let Some(plan) = self.plans.get(plan_id).filter(open) else {
+        let Some(plan) = self.plan(plan_id).filter(open) else {
             return Err(NotUpdated::Closed);
         };
         if plan.revision != update.seen_revision {
@@ -1579,7 +1609,7 @@ impl GoalBook {
         if from.is_empty() || to.is_empty() {
             return Vec::new();
         }
-        let mut open: Vec<&Plan> = self.plans.values().collect();
+        let mut open: Vec<&Plan> = self.plans().collect();
         open.sort_by_key(|plan| plan.order);
         let mut moved = Vec::new();
         for plan in open {
@@ -1627,11 +1657,7 @@ impl GoalBook {
         if !matches!(status, "completed" | "blocked" | "cancelled") {
             return refuse("invalid plan status");
         }
-        let Some(plan) = self
-            .plans
-            .get(plan_id)
-            .filter(|plan| plan.status == "active")
-        else {
+        let Some(plan) = self.plan(plan_id).filter(|plan| plan.status == "active") else {
             return refuse("task plan is no longer active");
         };
         check_revision(plan, revision, || {
@@ -1753,7 +1779,7 @@ impl GoalBook {
         world: &mut World<'_>,
     ) -> Result<Change, Refused> {
         let now = world.now_ms;
-        let Some(known) = self.plans.get(plan_id) else {
+        let Some(known) = self.plan(plan_id) else {
             return refuse("task plan not found");
         };
         check_revision(known, Some(revision), || format!("get {plan_id}"))?;
@@ -1829,8 +1855,7 @@ impl GoalBook {
                 if action == "supersede" {
                     let other = plain(data.get("replacement_id"));
                     let same_owner = self
-                        .plans
-                        .get(&other)
+                        .plan(&other)
                         .is_some_and(|replacement| replacement.agent_id == plan.agent_id);
                     if !same_owner || other == plan_id {
                         return refuse("replacement must be another plan owned by the same agent");
@@ -2504,7 +2529,7 @@ mod tests {
         // A wake is out for the first as it stands, and one for the second as it stood before.
         let revision = book.plan(&first).unwrap().revision;
         for (id, waits_for) in [(&first, revision), (&second, revision - 1)] {
-            let plan = book.plans.get_mut(id.as_str()).unwrap();
+            let plan = Arc::make_mut(book.plans.get_mut(id.as_str()).unwrap());
             let goal = plan.goal.as_mut().unwrap();
             goal.continuation
                 .insert("plan_revision".to_string(), json!(waits_for));

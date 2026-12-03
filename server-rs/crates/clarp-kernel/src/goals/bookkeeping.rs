@@ -177,8 +177,8 @@ impl super::GoalBook {
     /// A batch may make successive changes to one goal. Stage just that plan.
     pub fn stage_plan(&self, id: &str) -> Self {
         let mut book = Self::new();
-        if let Some(plan) = self.plan(id) {
-            book.plans.insert(id.into(), plan.clone());
+        if let Some(plan) = self.plans.get(id) {
+            book.plans.insert(id.into(), std::sync::Arc::clone(plan));
         }
         book
     }

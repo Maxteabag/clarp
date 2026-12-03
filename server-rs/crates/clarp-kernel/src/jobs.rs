@@ -15,6 +15,7 @@
 //! the apps were built against.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -344,7 +345,7 @@ pub const LOST_NOTE: &str = "reconcile: heartbeat lost";
 /// The jobs of one agent.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct JobBook {
-    jobs: BTreeMap<String, Job>,
+    jobs: BTreeMap<String, Arc<Job>>,
     /// The jobs whose silence has been remarked on, until they are heard from again.
     remarked: BTreeSet<String>,
     first_seen: BTreeMap<String, u64>,
@@ -374,16 +375,16 @@ impl JobBook {
     }
 
     pub fn get(&self, id: &str) -> Option<&Job> {
-        self.jobs.get(id)
+        self.jobs.get(id).map(Arc::as_ref)
     }
 
     pub fn jobs(&self) -> impl Iterator<Item = &Job> {
-        self.jobs.values()
+        self.jobs.values().map(Arc::as_ref)
     }
 
     /// The jobs that run or wait to.
     pub fn active(&self) -> impl Iterator<Item = &Job> {
-        self.jobs.values().filter(|job| job.status.is_active())
+        self.jobs().filter(|job| job.status.is_active())
     }
 
     pub fn provider_replacement(&self, job: &Job) -> Option<&str> {
@@ -397,9 +398,14 @@ impl JobBook {
     }
     /// Takes a record that is in the log.
     pub fn apply(&mut self, record: &JobRecord) {
-        let mut job = record.job.clone();
+        self.apply_owned(record.clone());
+    }
+
+    /// Takes an owned record from log replay without cloning its job payload.
+    pub fn apply_owned(&mut self, record: JobRecord) {
+        let mut job = record.job;
         // A heartbeat that was noted after the record was decided is not undone by it.
-        if let Some(known) = self.jobs.get(&job.id)
+        if let Some(known) = self.get(&job.id)
             && known.generation == job.generation
         {
             job.heartbeat_at_ms = job.heartbeat_at_ms.max(known.heartbeat_at_ms);
@@ -433,16 +439,17 @@ impl JobBook {
                 }
             }
         }
-        self.jobs.insert(job.id.clone(), job);
+        self.jobs.insert(job.id.clone(), Arc::new(job));
     }
 
     /// Notes a sign of life. It is not written to the log: after a restart every running job
     /// counts as heard from at that moment, see [`JobBook::heard_at`].
     pub fn beat(&mut self, beat: &Beat) {
-        if let Some(job) = self.jobs.get_mut(&beat.id)
-            && job.status.is_active()
+        if let Some(slot) = self.jobs.get_mut(&beat.id)
+            && slot.status.is_active()
         {
             self.remarked.remove(&beat.id);
+            let job = Arc::make_mut(slot);
             job.heartbeat_at_ms = Some(beat.at_ms.max(job.heartbeat_at_ms.unwrap_or(0)));
             job.heartbeat_source.clone_from(&beat.source);
             if beat.worker.pid != 0 {
@@ -457,8 +464,9 @@ impl JobBook {
     /// Counts every running job as heard from now. For the moment a Host comes back: what it
     /// did not hear while it was away says nothing about the workers.
     pub fn heard_at(&mut self, now_ms: i64) {
-        for job in self.jobs.values_mut() {
-            if job.status.is_active() && !job.provider_owned() {
+        for slot in self.jobs.values_mut() {
+            if slot.status.is_active() && !slot.provider_owned() {
+                let job = Arc::make_mut(slot);
                 job.heartbeat_at_ms = Some(now_ms.max(job.heartbeat_at_ms.unwrap_or(0)));
             }
         }
@@ -490,7 +498,7 @@ impl JobBook {
 
     fn unchanged(&self, id: &str) -> JobChange {
         JobChange {
-            job: self.jobs.get(id).cloned(),
+            job: self.get(id).cloned(),
             ..JobChange::default()
         }
     }
@@ -521,7 +529,7 @@ impl JobBook {
                 metadata,
             } => {
                 let id = id.trim().to_string();
-                let existing = self.jobs.get(&id);
+                let existing = self.get(&id);
                 if let Some(job) = existing
                     && job.status == JobStatus::Cancelled
                     && !restart_cancelled
@@ -613,7 +621,7 @@ impl JobBook {
                 worker,
                 failed,
             } => {
-                let Some(job) = self.jobs.get(&id) else {
+                let Some(job) = self.get(&id) else {
                     return Ok(JobChange::default());
                 };
                 if !Self::speaks_for(job, Some(generation), &worker) {
@@ -639,7 +647,7 @@ impl JobBook {
                 expected_generation,
                 reason,
             } => {
-                let Some(job) = self.jobs.get(&id) else {
+                let Some(job) = self.get(&id) else {
                     return Ok(JobChange::default());
                 };
                 if expected_generation.is_some_and(|expected| expected != job.generation) {
@@ -704,7 +712,7 @@ impl JobBook {
                 Ok(Self::written(job, now_ms, "", false))
             }
             JobCommand::Note { id, note } => {
-                let Some(job) = self.jobs.get(&id).filter(|job| job.status.is_active()) else {
+                let Some(job) = self.get(&id).filter(|job| job.status.is_active()) else {
                     return Ok(JobChange::default());
                 };
                 let mut job = job.clone();
@@ -712,7 +720,7 @@ impl JobBook {
                 Ok(Self::written(job, now_ms, &clip(&note, PROGRESS_MAX), true))
             }
             JobCommand::Lose { id, reason, note } => {
-                let Some(job) = self.jobs.get(&id).filter(|job| job.status.is_active()) else {
+                let Some(job) = self.get(&id).filter(|job| job.status.is_active()) else {
                     return Ok(self.unchanged(&id));
                 };
                 let mut job = job.clone();
@@ -728,8 +736,7 @@ impl JobBook {
 
     /// The job when this is its running or waiting run.
     fn running(&self, id: &str, generation: u64) -> Option<&Job> {
-        self.jobs
-            .get(id)
+        self.get(id)
             .filter(|job| job.generation == generation && job.status.is_active())
     }
 
@@ -745,7 +752,7 @@ impl JobBook {
         now_ms: i64,
         revision: u64,
     ) -> JobChange {
-        let Some(job) = self.jobs.get(id) else {
+        let Some(job) = self.get(id) else {
             return JobChange::default();
         };
         if job.status.is_terminal() {
@@ -798,7 +805,7 @@ impl JobBook {
         alive: &dyn Fn(&Worker) -> bool,
     ) -> Vec<JobCommand> {
         let mut todo = Vec::new();
-        for job in self.jobs.values() {
+        for job in self.jobs() {
             if job.status != JobStatus::Running || job.provider_owned() {
                 continue; // one that waits to start is not expected to be heard from
             }
