@@ -162,6 +162,12 @@ pub trait AgentLog: Send {
         Ok(0)
     }
 
+    /// Removes the specific historical item sequence numbers without ever deleting the newest
+    /// item in the log so [`Self::last_seq`] never regresses. Returns how many rows were removed.
+    fn prune_seqs(&mut self, _seqs: &[Seq]) -> Result<usize, LogError> {
+        Ok(0)
+    }
+
     /// Reclaims any OS file descriptors deferred in the underlying store's pending-close queue
     /// after an overlapping read-only connection to the same file has closed.
     fn reclaim_pending_fds(&mut self) -> Result<(), LogError> {

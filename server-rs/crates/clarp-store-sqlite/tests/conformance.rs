@@ -326,3 +326,34 @@ fn reclaim_pending_fds_drains_deferred_read_only_descriptor() {
     drop(rw);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn prune_seqs_deletes_only_historical_rows_and_never_moves_last_seq() {
+    let root = scratch_dir("sqlite-prune-seqs");
+    let dir = root.join("agents/a");
+    let mut log = SqliteEngine::new()
+        .open(&dir, standard_set("zstd").unwrap())
+        .unwrap();
+    let batch: Vec<NewItem> = (1..=10)
+        .map(|i| NewItem::new(301, 1_000 + i, format!("{{\"rev\":{i}}}").into_bytes()))
+        .collect();
+    assert_eq!(log.append(&batch).unwrap(), 10);
+    // Asking to prune seq 0 and tail seq 10 must be safely ignored.
+    let removed = log.prune_seqs(&[0, 2, 4, 6, 10]).unwrap();
+    assert_eq!(removed, 3);
+    assert_eq!(log.last_seq().unwrap(), 10);
+    let seqs: Vec<u64> = log
+        .read_after(0, Kinds::only(301), 20)
+        .unwrap()
+        .into_iter()
+        .map(|item| item.seq)
+        .collect();
+    assert_eq!(seqs, vec![1, 3, 5, 7, 8, 9, 10]);
+    drop(log);
+    let reopened = SqliteEngine::new()
+        .open(&dir, standard_set("zstd").unwrap())
+        .unwrap();
+    assert_eq!(reopened.last_seq().unwrap(), 10);
+    drop(reopened);
+    std::fs::remove_dir_all(root).unwrap();
+}

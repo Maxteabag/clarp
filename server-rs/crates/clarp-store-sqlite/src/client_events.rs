@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use rusqlite::{Connection, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 
 const PRAGMAS: &str = "
 PRAGMA journal_mode=WAL;
@@ -105,12 +105,16 @@ struct Usage {
     by_device: HashMap<String, Counts>,
 }
 
+const MAINTENANCE_INTERVAL_MS: i64 = 10 * 60 * 1000;
+
 pub struct Store {
     connection: Connection,
     total: Counts,
     per_device: Counts,
     usage: Usage,
     usage_loaded: bool,
+    dirty: bool,
+    last_maintenance_ms: i64,
 }
 
 impl Store {
@@ -126,7 +130,13 @@ impl Store {
                 .open(path)
                 .map_err(|error| error.to_string())?;
         }
-        let connection = Connection::open(path).map_err(|error| error.to_string())?;
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|error| error.to_string())?;
         let page_count: i64 = connection
             .query_row("PRAGMA page_count", [], |row| row.get(0))
             .unwrap_or(1);
@@ -146,6 +156,8 @@ impl Store {
             per_device: (20_000, 20 * 1024 * 1024),
             usage,
             usage_loaded: true,
+            dirty: false,
+            last_maintenance_ms: 0,
         })
     }
 
@@ -208,10 +220,48 @@ impl Store {
         tx.commit()?;
         self.usage = next;
         self.usage_loaded = true;
+        self.dirty = true;
         Ok(rows.len())
     }
 
     pub fn prune(&mut self, now: i64) -> rusqlite::Result<()> {
+        if self.usage_loaded && self.usage.total.0 == 0 {
+            if self.dirty && now.saturating_sub(self.last_maintenance_ms) >= MAINTENANCE_INTERVAL_MS
+            {
+                let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
+                self.dirty = false;
+                self.last_maintenance_ms = now;
+            }
+            return Ok(());
+        }
+        // Check via indexed read-only probe before taking a write transaction so idle 30s ticks
+        // do not churn WAL frames or checkpoints when nothing has expired.
+        let has_expired: bool = self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS(\
+                    SELECT 1 FROM client_events WHERE received_at < ?1 \
+                    UNION ALL \
+                    SELECT 1 FROM client_events WHERE keep=0 AND received_at < ?2 \
+                    LIMIT 1\
+                )",
+            )?
+            .query_row(
+                params![
+                    now.saturating_sub(MAX_AGE_MS),
+                    now.saturating_sub(CONTEXT_MS)
+                ],
+                |row| row.get(0),
+            )?;
+        if !has_expired {
+            if self.dirty && now.saturating_sub(self.last_maintenance_ms) >= MAINTENANCE_INTERVAL_MS
+            {
+                let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
+                self.dirty = false;
+                self.last_maintenance_ms = now;
+            }
+            return Ok(());
+        }
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -225,6 +275,8 @@ impl Store {
         self.usage = next;
         self.usage_loaded = true;
         let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
+        self.dirty = false;
+        self.last_maintenance_ms = now;
         Ok(())
     }
 
@@ -463,6 +515,8 @@ mod tests {
             per_device: (100, 1_000_000),
             usage: Usage::default(),
             usage_loaded: false,
+            dirty: false,
+            last_maintenance_ms: 0,
         };
         let event = |name: &str, client: &str, received_at| Event {
             received_at,
@@ -503,6 +557,8 @@ mod tests {
             per_device: (2, 1_000_000),
             usage: Usage::default(),
             usage_loaded: false,
+            dirty: false,
+            last_maintenance_ms: 0,
         };
         let query = Query {
             device: None,
