@@ -84,12 +84,12 @@ pub fn project(
     }
     if let Some(sender) = sender {
         let theirs = field("sender_agent_id");
-        let said = if python::truthy(theirs) {
-            theirs.clone()
-        } else {
-            json!("")
+        let matches = match theirs {
+            Value::String(s) => s.as_str() == sender,
+            other if python::truthy(other) => false,
+            _ => sender.is_empty(),
         };
-        if said != json!(sender) {
+        if !matches {
             return None;
         }
     }
@@ -124,29 +124,32 @@ pub fn annotate(
     receipt: impl Fn(&str) -> Option<Value>,
 ) -> i64 {
     for turn in turns.iter_mut() {
-        let text = |key: &str| turn[key].as_str().unwrap_or("").to_string();
-        let (trace, id) = (text("trace_id"), text("id"));
-        if turn["role"] != "user" || trace.is_empty() || id.is_empty() {
+        if turn["role"].as_str() != Some("user") {
             continue;
         }
+        let Some(trace) = turn["trace_id"].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(id) = turn["id"].as_str().filter(|s| !s.is_empty()) else {
+            continue;
+        };
         let origin = if python::truthy(&turn["origin"]) {
-            text("origin")
+            turn["origin"].as_str().unwrap_or("")
         } else {
-            "user".to_string()
+            "user"
         };
         let sender = if python::truthy(&turn["sender_agent_id"]) {
-            text("sender_agent_id")
+            turn["sender_agent_id"].as_str().unwrap_or("")
         } else {
-            String::new()
+            ""
         };
-        let Some(stored) = receipt(&trace) else {
+        let Some(stored) = receipt(trace) else {
             continue;
         };
-        let Some(shown) = project(&stored, agent_id, generation, Some(&origin), Some(&sender))
-        else {
+        let Some(shown) = project(&stored, agent_id, generation, Some(origin), Some(sender)) else {
             continue;
         };
-        let of_it = shown["for"]["trace_id"] == trace.as_str()
+        let of_it = shown["for"]["trace_id"].as_str() == Some(trace)
             && message_id(shown["for"]["client_msg_id"].as_str().unwrap_or("")) == id;
         if of_it {
             turn["delivery"] = shown;

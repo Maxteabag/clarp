@@ -1405,6 +1405,12 @@ pub async fn install(app: &App) -> Result<(), Unavailable> {
     let Some(book) = held.as_mut() else {
         return Ok(());
     };
+    if rules::roles()
+        .iter()
+        .all(|role| book.builtins.values().any(|installed| installed == role))
+    {
+        return Ok(());
+    }
     let before = book.clone();
     let now_ms = app.clock.now_ms();
     for role in rules::roles() {
