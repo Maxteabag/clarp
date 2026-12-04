@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use clarp_core::media::{
     PORTRAIT_SOURCE_MAX, avatar_url, device_side, is_sized_portrait, mime, pair_portrait, portrait_cache_path, resolve_media_markdown, ring_mask,
-    round_portrait, sized_portrait_path, square_portrait,
+    round_portrait, sized_portrait_path, spinner_mask, square_portrait,
 };
 
 #[test]
