@@ -19,8 +19,11 @@
 //! `agent_ring_live.py`, `agent_ring_live_socket.py`, `docs/agent-rings.md`).
 
 use std::cell::RefCell;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, SystemTime};
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -263,36 +266,197 @@ impl Wire for ToTell {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DirStamp {
+    dev: u64,
+    ino: u64,
+    mtime_sec: i64,
+    mtime_nsec: i64,
+    ctime_sec: i64,
+    ctime_nsec: i64,
+}
+
+fn dir_stamp_cacheable(path: &Path) -> Option<Option<DirStamp>> {
+    use std::os::unix::fs::MetadataExt as _;
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => {
+            let modified = meta.modified().ok()?;
+            if SystemTime::now().duration_since(modified).ok()? < Duration::from_secs(1) {
+                return None;
+            }
+            Some(Some(DirStamp {
+                dev: meta.dev(),
+                ino: meta.ino(),
+                mtime_sec: meta.mtime(),
+                mtime_nsec: meta.mtime_nsec(),
+                ctime_sec: meta.ctime(),
+                ctime_nsec: meta.ctime_nsec(),
+            }))
+        }
+        Ok(_) => None,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}
+
+fn profile_file_stamp(path: &Path) -> Option<Option<crate::owner::FileStamp>> {
+    if let Some(stamp) = crate::owner::FileStamp::cacheable(path) {
+        return Some(Some(stamp));
+    }
+    match std::fs::metadata(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+        _ => None,
+    }
+}
+
+pub(super) struct CachedTaking {
+    root: PathBuf,
+    known: Option<String>,
+    root_stamp: Option<DirStamp>,
+    files: Vec<(PathBuf, Option<crate::owner::FileStamp>)>,
+    takes: HashSet<String>,
+    available: HashSet<String>,
+}
+
+struct ReadOnlyHoldBook;
+
+impl Book for ReadOnlyHoldBook {
+    fn holds(&self) -> bool {
+        true
+    }
+    fn opening(&mut self) -> bool {
+        false
+    }
+    fn under_way(&mut self) -> bool {
+        false
+    }
+    fn heard(&mut self) -> bool {
+        false
+    }
+    fn retire(&mut self, _reason: &str) -> bool {
+        false
+    }
+}
+
+fn valid_phone_audio(event: &Value) -> bool {
+    let Some(audio) = event["audio"].as_str() else {
+        return false;
+    };
+    if !(1..=rules::SOUND_SIGNS).contains(&audio.chars().count()) {
+        return false;
+    }
+    python::b64decode(audio).is_some_and(|bytes| !bytes.is_empty() && bytes.len().is_multiple_of(2))
+}
+
 impl Desk {
     /// The agents that take the user's calls live, by their sessions: what an app's list of
     /// agents says of each (`call_mode`). Those known to are kept, so that a profile that
     /// cannot be read for a moment does not turn a live call into an ordinary one.
-    pub async fn taking(
-        &self,
-        app: &App,
-    ) -> (
-        std::collections::HashSet<String>,
-        std::collections::HashSet<String>,
-    ) {
-        let mut held = self.books.lock().await;
-        let Ok(books) = Self::read(&mut held, app).await else {
+    pub async fn taking(&self, app: &App) -> (HashSet<String>, HashSet<String>) {
+        let known = {
+            let mut held = self.books.lock().await;
+            let Ok(books) = Self::read(&mut held, app).await else {
+                return Default::default();
+            };
+            books.taking.clone()
+        };
+        let root = app.config.data_dir.join("agent-live").join("profiles");
+        let cached_candidate = {
+            let guard = self
+                .taking_cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            guard
+                .as_ref()
+                .filter(|entry| entry.root == root && entry.known == known)
+                .map(|entry| {
+                    (
+                        entry.root_stamp,
+                        entry.files.clone(),
+                        entry.takes.clone(),
+                        entry.available.clone(),
+                    )
+                })
+        };
+        let root_scan = root.clone();
+        let known_scan = known.clone();
+        let scanned = tokio::task::spawn_blocking(move || {
+            let root_stamp = dir_stamp_cacheable(&root_scan);
+            if let (Some(rs), Some((cached_rs, cached_files, takes, available))) =
+                (root_stamp, cached_candidate)
+                && rs == cached_rs
+                && cached_files
+                    .iter()
+                    .all(|(path, stamp)| profile_file_stamp(path) == Some(*stamp))
+            {
+                return (takes, available, None, None);
+            }
+            let shelf = Shelf::at(root_scan.clone(), known_scan.clone());
+            let taking = shelf.taking(false);
+            let to_keep = shelf.to_keep();
+            let takes: HashSet<String> = taking
+                .takes
+                .map_or_else(|_| Default::default(), |takes| takes.into_keys().collect());
+            let available: HashSet<String> = taking.available.into_keys().collect();
+            let cache_entry = if to_keep.is_none()
+                && let Some(rs) = root_stamp
+            {
+                let files = if rs.is_some() {
+                    std::fs::read_dir(&root_scan).ok().and_then(|entries| {
+                        let mut list = Vec::new();
+                        for entry in entries.take(NAMES_READ) {
+                            let entry = entry.ok()?;
+                            if !entry.file_type().ok()?.is_dir() {
+                                return None;
+                            }
+                            let path = entry.path().join("profile.json");
+                            let stamp = profile_file_stamp(&path)?;
+                            list.push((path, stamp));
+                        }
+                        Some(list)
+                    })
+                } else {
+                    Some(Vec::new())
+                };
+                files
+                    .filter(|_| dir_stamp_cacheable(&root_scan) == Some(rs))
+                    .map(|files| CachedTaking {
+                        root: root_scan,
+                        known: known_scan,
+                        root_stamp: rs,
+                        files,
+                        takes: takes.clone(),
+                        available: available.clone(),
+                    })
+            } else {
+                None
+            };
+            (takes, available, to_keep, cache_entry)
+        })
+        .await;
+        let Ok((takes, available, to_keep, cache_entry)) = scanned else {
             return Default::default();
         };
-        let shelf = Shelf::of(app, books.taking.clone());
-        let taking = shelf.taking(false);
-        if let Some(keep) = shelf.to_keep() {
+        if let Some(keep) = to_keep {
             let kept = serde_json::to_vec(&json!(keep)).unwrap_or_default();
             let name = super::TAKING_KEPT.to_string();
-            if app.fleet.keep(RINGS, name, Some(kept)).await.is_ok() {
+            let mut held = self.books.lock().await;
+            if let Ok(books) = Self::read(&mut held, app).await
+                && app.fleet.keep(RINGS, name, Some(kept)).await.is_ok()
+            {
                 books.taking = Some(keep);
+                *self
+                    .taking_cache
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) = None;
             }
+        } else if let Some(entry) = cache_entry {
+            *self
+                .taking_cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(entry);
         }
-        (
-            taking
-                .takes
-                .map_or_else(|_| Default::default(), |takes| takes.into_keys().collect()),
-            taking.available.into_keys().collect(),
-        )
+        (takes, available)
     }
 
     /// Whether a client may be told of the ring of this id: a live ring only a phone that
@@ -338,6 +502,17 @@ impl Desk {
         call: (&str, i64),
         act: impl FnOnce(&mut dyn Book) -> T,
     ) -> Result<T, Unavailable> {
+        self.step_with_gen(app, call, act)
+            .await
+            .map(|(done, _)| done)
+    }
+
+    async fn step_with_gen<T>(
+        &self,
+        app: &App,
+        call: (&str, i64),
+        act: impl FnOnce(&mut dyn Book) -> T,
+    ) -> Result<(T, u64), Unavailable> {
         let mut held = self.books.lock().await;
         let books = Self::read(&mut held, app).await?;
         let mut book = OnRing {
@@ -351,8 +526,10 @@ impl Desk {
             app.fleet
                 .keep(RINGS, RINGS_KEPT.to_string(), Some(kept))
                 .await?;
+            self.bump_rings_generation();
         }
-        Ok(done)
+        let generation = self.rings_generation();
+        Ok((done, generation))
     }
 
     /// A phone takes the socket of a live call: one phone holds one. `false`: it holds one
@@ -486,7 +663,7 @@ async fn user_call(
             .is_some_and(|member| !member.record.speaks_to_cloud())
     });
     let desk = app.calls.clone();
-    let called = desk.rings(&app, |rings, _, with, (out, _)| {
+    let called = desk.rings_light(&app, |rings, _, with, (out, _)| {
         // What is no paired phone is told so before anything of what it sent is looked at.
         if !caller.starts_with("device_") || !(with.world.device_ok)(&caller) {
             return Err(refusal(403, "live_auth"));
@@ -528,7 +705,7 @@ async fn close(
         Err(refused) => return refused.into_response(),
     };
     let desk = app.calls.clone();
-    let closed = desk.rings(&app, |rings, _, with, (out, _)| {
+    let closed = desk.rings_light(&app, |rings, _, with, (out, _)| {
         let (answer, call_id) = rings.close(&caller, &said, &with.world, with.at.now_ms, out)?;
         let reason = text(&said, "reason");
         with.stops.borrow_mut().push((call_id, reason));
@@ -604,7 +781,7 @@ async fn receiving(State(app): State<App>, Extension(principal): Extension<Princ
     };
     let unbound = unbound_alerts(&app.fleet.directory());
     let desk = app.calls.clone();
-    let told = desk.rings(&app, |rings, _, with, _| {
+    let told = desk.rings_light(&app, |rings, _, with, _| {
         rings.receiving(&caller, &with.world, unbound)
     });
     answered(told.await)
@@ -623,7 +800,7 @@ async fn receive(
     };
     let unbound = unbound_alerts(&app.fleet.directory());
     let desk = app.calls.clone();
-    let switched = desk.rings(&app, |rings, _, with, (out, _)| {
+    let switched = desk.rings_light(&app, |rings, _, with, (out, _)| {
         rings.receive(&caller, &said, (&with.world, unbound), with.at.now_ms, out)
     });
     answered(switched.await)
@@ -759,7 +936,7 @@ async fn carried(app: &App, mut line: Line, principal: &str) {
     let joined = match &event {
         Err(code) => Err((*code, Value::Null)),
         Ok(event) => {
-            let joined = desk.rings(app, |rings, _, with, (out, _)| {
+            let joined = desk.rings_light(app, |rings, _, with, (out, _)| {
                 rings.join(principal, event, &with.world, with.at.now_ms, out)
             });
             match joined.await {
@@ -820,30 +997,38 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
     let mut machine = Session::new(joined, &ids::hex(16), seconds(began));
     let (stops, mut stopped) = mpsc::unbounded_channel::<String>();
     let (is_over, over) = watch::channel(false);
-    desk.began(
-        &call_id,
-        Running {
-            stops,
-            over,
-            active: active.clone(),
-        },
-    )
-    .await;
-    // The voice is reached with the owner's key, where the Host has one.
+    // Register the running session and dial the voice endpoint concurrently.
     let key = app.ears.key("openai");
-    let mut voice = match &key {
-        Some(key) => dial(app, key).await,
-        None => None,
-    };
+    let (_, mut voice) = tokio::join!(
+        desk.began(
+            &call_id,
+            Running {
+                stops,
+                over,
+                active: active.clone(),
+            },
+        ),
+        async {
+            match &key {
+                Some(key) => dial(app, key).await,
+                None => None,
+            }
+        }
+    );
     let mut told = ToTell::default();
     let reached = (key.is_some(), voice.is_some());
     let host_id = app.server_id.clone();
-    let started = desk.step(app, call, |book| {
+    let started = desk.step_with_gen(app, call, |book| {
         machine.start(reached, &host_id, book, &mut told)
     });
-    if started.await.is_err() {
-        told.said.push(Said::PhoneOver);
-    }
+    let mut last_verified_gen = match started.await {
+        Ok((_, generation)) => generation,
+        Err(_) => {
+            told.said.push(Said::PhoneOver);
+            0
+        }
+    };
+    let mut phone_forwarding = false;
     let mut tick = tokio::time::interval(Duration::from_secs_f64(rules::TICK_S));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let idle = Duration::from_millis(app.config.phone_idle_ms);
@@ -1015,8 +1200,37 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                         };
                         if let Some(role)=role {transcript.add("text",json!({"role":role,"text":delta}),app.clock.now_ms());}
                     }
-                    let said = desk.step(app, call, |book| machine.voice(&event, book, &mut told, now));
-                    let _ = said.await;
+                    let steady = machine.accepts_tool_note()
+                        && !told.voice_gone
+                        && active.load(Ordering::Acquire)
+                        && desk.rings_generation() == last_verified_gen;
+                    let kind = event["type"].as_str().unwrap_or("");
+                    if steady {
+                        match kind {
+                            "session.output_audio.delta" | "session.output_audio.interrupted" => {
+                                machine.voice(&event, &mut ReadOnlyHoldBook, &mut told, now);
+                            }
+                            "session.started"
+                            | "session.instructions.appended"
+                            | "session.closed"
+                            | "error" => {
+                                let said = desk.step_with_gen(app, call, |book| {
+                                    machine.voice(&event, book, &mut told, now)
+                                });
+                                if let Ok((_, generation)) = said.await {
+                                    last_verified_gen = generation;
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else {
+                        let said = desk.step_with_gen(app, call, |book| {
+                            machine.voice(&event, book, &mut told, now)
+                        });
+                        if let Ok((_, generation)) = said.await {
+                            last_verified_gen = generation;
+                        }
+                    }
                 }
             }
             heard = tokio::time::timeout_at(phone_spoke + idle, line.heard()) => {
@@ -1030,8 +1244,36 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                     Ok(Some(Heard::Text(text))) => {
                         let event = serde_json::from_str::<Value>(&text).ok();
                         if let Some(event) = event.filter(Value::is_object) {
-                            let said = desk.step(app, call, |book| machine.phone(&event, book, &mut told, now));
-                            let _ = said.await;
+                            let steady = machine.accepts_tool_note()
+                                && !told.voice_gone
+                                && active.load(Ordering::Acquire)
+                                && desk.rings_generation() == last_verified_gen;
+                            let kind = event["type"].as_str().unwrap_or("");
+                            if steady
+                                && (kind == "oracle_v2.interrupt"
+                                    || (phone_forwarding
+                                        && kind == "session.input_audio.append"
+                                        && valid_phone_audio(&event)))
+                            {
+                                machine.phone(&event, &mut ReadOnlyHoldBook, &mut told, now);
+                            } else {
+                                let before_voice = told.said.len();
+                                let said = desk.step_with_gen(app, call, |book| {
+                                    machine.phone(&event, book, &mut told, now)
+                                });
+                                if let Ok((_, generation)) = said.await {
+                                    last_verified_gen = generation;
+                                    if !phone_forwarding
+                                        && kind == "session.input_audio.append"
+                                        && machine.accepts_tool_note()
+                                        && told.said[before_voice..]
+                                            .iter()
+                                            .any(|item| matches!(item, Said::Voice(_)))
+                                    {
+                                        phone_forwarding = true;
+                                    }
+                                }
+                            }
                         }
                     }
                     Ok(Some(Heard::Bytes(_))) => {}
@@ -1052,8 +1294,22 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                     continue;
                 }
                 let paired = app.fleet.directory().can_receive(&principal);
-                let ticked = desk.step(app, call, |book| machine.tick(paired, book, &mut told, now));
-                let _ = ticked.await;
+                let steady = paired
+                    && phone_forwarding
+                    && machine.accepts_tool_note()
+                    && !told.voice_gone
+                    && active.load(Ordering::Acquire)
+                    && desk.rings_generation() == last_verified_gen;
+                if steady {
+                    machine.tick(true, &mut ReadOnlyHoldBook, &mut told, now);
+                } else {
+                    let ticked = desk.step_with_gen(app, call, |book| {
+                        machine.tick(paired, book, &mut told, now)
+                    });
+                    if let Ok((_, generation)) = ticked.await {
+                        last_verified_gen = generation;
+                    }
+                }
             }
         }
     }

@@ -34,9 +34,11 @@ struct Receipt {
 
 /// One SQLite writer and a view of the state that has reached disk. Readers
 /// of recoverable audio do not take the writer lock.
+/// Indexed by `agent_id -> (clip_id -> (raw_kv_key, Receipt))` so hot-path lookups
+/// avoid per-line `format!("{agent}/{clip}")` heap allocations.
 pub(crate) struct Receipts {
     writer: Arc<Mutex<Box<dyn KeyValue>>>,
-    kept: RwLock<HashMap<String, Receipt>>,
+    kept: RwLock<HashMap<String, HashMap<u64, (String, Receipt)>>>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Unavailable {
@@ -47,6 +49,11 @@ fn place(agent: &str, clip: u64) -> String {
     format!("{agent}/{clip}")
 }
 
+fn parse_place(key: &str) -> Option<(&str, u64)> {
+    let (agent, clip) = key.rsplit_once('/')?;
+    Some((agent, clip.parse().ok()?))
+}
+
 impl Receipts {
     pub(crate) fn open(path: &Path, persistent: bool) -> Result<Arc<Self>, Unavailable> {
         let writer = if persistent {
@@ -55,15 +62,15 @@ impl Receipts {
             MemKeyValue::new().open(path)
         }
         .map_err(refused)?;
-        let kept = writer
-            .list(TABLE)
-            .map_err(refused)?
-            .into_iter()
-            .map(|(key, body)| {
-                let decoded = serde_json::from_slice(&body).map_err(refused)?;
-                Ok((key, decoded))
-            })
-            .collect::<Result<HashMap<_, _>, Unavailable>>()?;
+        let mut kept: HashMap<String, HashMap<u64, (String, Receipt)>> = HashMap::new();
+        for (key, body) in writer.list(TABLE).map_err(refused)? {
+            let decoded: Receipt = serde_json::from_slice(&body).map_err(refused)?;
+            if let Some((agent, clip)) = parse_place(&key) {
+                kept.entry(agent.to_owned())
+                    .or_default()
+                    .insert(clip, (key, decoded));
+            }
+        }
         Ok(Arc::new(Self {
             writer: Arc::new(Mutex::new(writer)),
             kept: RwLock::new(kept),
@@ -77,7 +84,7 @@ impl Receipts {
             return Cow::Borrowed(line);
         };
         let kept = self.kept.read().unwrap_or_else(PoisonError::into_inner);
-        let Some(receipt) = kept.get(&place(agent, clip)) else {
+        let Some((_, receipt)) = kept.get(agent).and_then(|clips| clips.get(&clip)) else {
             return Cow::Borrowed(line);
         };
         let failed_later = receipt.while_speaking && line.state == LineState::Failed;
@@ -112,7 +119,7 @@ impl Receipts {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .keys()
-            .filter_map(|key| key.rsplit_once('/').map(|(agent, _)| agent.to_string()))
+            .cloned()
             .collect()
     }
 
@@ -146,9 +153,10 @@ impl Receipts {
                 .kept
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
-                .get(&key)
-                .filter(|receipt| receipt.line == line.id)
-                .map_or(0, |receipt| receipt.revision);
+                .get(&agent)
+                .and_then(|clips| clips.get(&clip))
+                .filter(|(_, receipt)| receipt.line == line.id)
+                .map_or(0, |(_, receipt)| receipt.revision);
             let receipt = Receipt {
                 line: played.id,
                 revision: previous
@@ -166,7 +174,9 @@ impl Receipts {
             book.kept
                 .write()
                 .unwrap_or_else(PoisonError::into_inner)
-                .insert(key, receipt);
+                .entry(agent)
+                .or_default()
+                .insert(clip, (key, receipt));
             // Do this in the committing task so an HTTP disconnect after the
             // write still leaves a copy requested. The agent decides when to write.
             handle.mirror_playback(book);
@@ -184,16 +194,18 @@ impl Receipts {
                 .kept
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
-                .iter()
+                .values()
+                .flat_map(|clips| clips.values())
                 .filter(|(_, receipt)| receipt.at_ms < cutoff)
                 .map(|(key, _)| (TABLE.to_string(), key.clone(), None))
                 .collect();
             if !deletions.is_empty() {
                 writer.put_together(&deletions).map_err(refused)?;
-                book.kept
-                    .write()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .retain(|_, receipt| receipt.at_ms >= cutoff);
+                let mut kept = book.kept.write().unwrap_or_else(PoisonError::into_inner);
+                kept.retain(|_, clips| {
+                    clips.retain(|_, (_, receipt)| receipt.at_ms >= cutoff);
+                    !clips.is_empty()
+                });
             }
             let _ = writer.maintain();
             Ok(())
