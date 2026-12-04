@@ -6,6 +6,7 @@
 //! is told to look at everything again, and the conversations themselves tell it what is new.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::body::Bytes;
@@ -281,6 +282,10 @@ pub struct Hub {
     /// The initial reservation is written beside the start. Until it is ready,
     /// numbered events are kept in the usual recent history without being sent.
     event_numbers_ready: watch::Sender<bool>,
+    /// Monotonic counter bumped on every published event or ended turn for lock-free cache probes.
+    activity_seq: AtomicU64,
+    /// Latest event or turn-end timestamp observed by this Hub.
+    last_activity_ms: AtomicI64,
 }
 
 impl Hub {
@@ -322,6 +327,8 @@ impl Hub {
             availability_quota: watch::Sender::new(Arc::new(crate::quota::Rows::unasked())),
             reserved: None,
             event_numbers_ready: watch::Sender::new(true),
+            activity_seq: AtomicU64::new(0),
+            last_activity_ms: AtomicI64::new(0),
         }
     }
 
@@ -508,8 +515,20 @@ impl Hub {
         }
     }
 
+    /// Monotonic counter bumped on every published event or ended turn.
+    pub(crate) fn activity_seq(&self) -> u64 {
+        self.activity_seq.load(Ordering::Acquire)
+    }
+
+    /// Latest event or turn-end timestamp recorded on this Hub (0 if none yet).
+    pub(crate) fn last_activity_ms(&self) -> i64 {
+        self.last_activity_ms.load(Ordering::Acquire)
+    }
+
     /// An agent's turn ended: kept for the experience watcher. Does not wait.
     pub(crate) fn turn_ended(&self, ended: crate::experience_watch::Ended) {
+        self.last_activity_ms.fetch_max(ended.at, Ordering::Release);
+        self.activity_seq.fetch_add(1, Ordering::Release);
         let mut ends = self
             .turn_ends
             .lock()
@@ -580,6 +599,8 @@ impl Hub {
     /// Numbers an event, keeps it for those who reconnect and sends it to those who listen.
     /// The event is the object a client will read; its number is added to it here.
     pub fn publish(&self, event: Value, now_ms: i64) -> u64 {
+        self.last_activity_ms.fetch_max(now_ms, Ordering::Release);
+        self.activity_seq.fetch_add(1, Ordering::Release);
         // A helper that starts or stops can move the rows of the helpers above it, which are
         // shown at work while it works (issue 936): each is told after it, as its own event.
         let directory = (event["type"] == "agent-roster")
