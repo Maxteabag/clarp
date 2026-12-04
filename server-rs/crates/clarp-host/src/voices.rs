@@ -808,7 +808,7 @@ async fn legacy_preview(State(app): State<App>, body: Bytes) -> Result<Json<Valu
     };
     let default;
     let session = if session.is_empty() {
-        let owners = app.mouth.owners();
+        let owners = app.mouth.owners_shared(&app.fleet.directory());
         default = owner::text_at(&owners, &["server", "default_session"])
             .unwrap_or_else(|| "claude".into());
         &default

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 mod provider;
-pub(crate) use provider::http_agent;
+pub(crate) use provider::shared_http_agent;
 
 /// A clip of speech as an app recorded it.
 #[derive(Debug, Clone, Copy)]

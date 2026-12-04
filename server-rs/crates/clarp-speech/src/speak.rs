@@ -10,6 +10,26 @@
 //! The audio is MP3, handed over piece by piece as it comes, so that a listener hears the
 //! beginning of a long line while its end is still being made.
 
+use std::sync::OnceLock;
+use std::time::Duration;
+
+/// Shared HTTP client for speech synthesis and voice catalogue calls: reuses TCP/TLS
+/// connections across sentences with `TCP_NODELAY` enabled and per-request timeouts.
+pub(crate) fn http_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .no_delay(true)
+            .max_idle_connections(32)
+            .max_idle_connections_per_host(8)
+            .max_idle_age(Duration::from_secs(60))
+            .build()
+            .into()
+    })
+}
+
 /// What is to be spoken, and in which voice.
 #[derive(Debug, Clone, Copy)]
 pub struct Line<'a> {

@@ -36,14 +36,14 @@ pub(crate) fn get(
     credentials: &[(&str, &str)],
     extra: Option<(&str, &str)>,
 ) -> Result<Value, LookupError> {
-    let config = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(15)))
-        .http_status_as_error(false)
-        .build();
-    let agent: ureq::Agent = config.into();
+    let agent = crate::speak::http_agent();
     for (place, (header, value)) in credentials.iter().enumerate() {
-        let mut request = agent.get(url).header(*header, *value);
+        let mut request = agent
+            .get(url)
+            .config()
+            .timeout_global(Some(Duration::from_secs(15)))
+            .build()
+            .header(*header, *value);
         if let Some((header, value)) = extra {
             request = request.header(header, value);
         }

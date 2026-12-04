@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io::ErrorKind;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use ureq::config::Config;
@@ -40,18 +41,27 @@ impl Resolver for ProviderResolver {
     }
 }
 
-pub(crate) fn http_agent(timeout: Duration) -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .timeout_global(Some(timeout))
-        .http_status_as_error(false)
-        .build();
-    // A redirect would put an earlier send and a later connection failure in one result.
-    ureq::Agent::with_parts(
-        config,
-        DefaultConnector::default(),
-        ProviderResolver::default(),
-    )
+/// Shared HTTP client for speech-to-text providers: keeps `ProviderResolver` so DNS
+/// failures prove no audio left the Host, while pooling keep-alive TCP/TLS connections
+/// with `TCP_NODELAY` across clips. Callers set per-request timeouts via `.config()`.
+pub(crate) fn shared_http_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .no_delay(true)
+            .max_idle_connections(32)
+            .max_idle_connections_per_host(8)
+            .max_idle_age(Duration::from_secs(60))
+            .build();
+        // A redirect would put an earlier send and a later connection failure in one result.
+        ureq::Agent::with_parts(
+            config,
+            DefaultConnector::default(),
+            ProviderResolver::default(),
+        )
+    })
 }
 
 impl Observation {
