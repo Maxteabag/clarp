@@ -693,19 +693,24 @@ impl Desk {
             app.hub.publish(event, now_ms);
         }
         drop(held);
-        let notice_count = of_calls.notices.len() + out.notices.len();
-        if notice_count == 1 {
-            if let Some(notice) = of_calls.notices.into_iter().chain(out.notices).next() {
-                note(&directory, &notice.agent_id, &notice.id, notice.text).await;
+        let mut notices: Vec<(String, String, String)> =
+            Vec::with_capacity(of_calls.notices.len() + out.notices.len());
+        for notice in of_calls.notices {
+            notices.push((notice.agent_id, notice.id, notice.text));
+        }
+        for notice in out.notices {
+            notices.push((notice.agent_id, notice.id, notice.text));
+        }
+        if notices.len() == 1 {
+            if let Some((agent_id, id, text)) = notices.into_iter().next() {
+                note(&directory, &agent_id, &id, text).await;
             }
-        } else if notice_count > 1 {
-            futures_util::future::join_all(
-                of_calls
-                    .notices
-                    .into_iter()
-                    .chain(out.notices)
-                    .map(|notice| note(&directory, &notice.agent_id, &notice.id, notice.text)),
-            )
+        } else if notices.len() > 1 {
+            futures_util::future::join_all(notices.into_iter().map(
+                |(agent_id, id, text)| async move {
+                    note(&directory, &agent_id, &id, text).await;
+                },
+            ))
             .await;
         }
         Ok((answer, out.pushes))
