@@ -106,8 +106,8 @@ where
             let _ = reply_tx.send(job());
         })) {
             Ok(()) => return reply_rx.await.ok(),
-            Err(std::sync::mpsc::SendError(boxed)) => {
-                let _ = tokio::task::spawn_blocking(boxed).await;
+            Err(err) => {
+                let _ = tokio::task::spawn_blocking(err.0).await;
                 return reply_rx.await.ok();
             }
         }
