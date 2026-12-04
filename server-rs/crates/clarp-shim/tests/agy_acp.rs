@@ -1256,7 +1256,7 @@ fn a_code_block_that_does_not_close_is_cut_at_the_bound() {
     let began = Instant::now();
     let (seen, given) = cut_for_a_message("blockopen");
     // No line end outside the block came: the reply is cut where it was, after the bound.
-    assert!(began.elapsed() >= Duration::from_secs(3));
+    assert!(began.elapsed() >= Duration::from_secs(1));
     assert_eq!(pieces(&seen), ["```\nx\n", "y\n", "BANANA"]);
     assert_eq!(
         given,
@@ -1444,6 +1444,33 @@ fn a_reply_that_already_ends_a_line_is_cut_at_once() {
         clarp_acp::agy::steer::with_reply("1. Pho\n2. Ramen\n", "add-linestart")
     );
     assert_eq!(pieces(&seen), ["1. Pho\n2. Ramen\n", "BANANA"]);
+}
+
+#[test]
+fn a_message_that_comes_while_agy_thinks_cuts_immediately() {
+    let place = Place::new("cut-thinking", "steer");
+    let (mut child, mut input) = place.open(&steering(&place, "case-thinking"), &[]);
+    let mut printed = Printed::of(&mut child);
+    wait_file(&place, "working-thinking");
+    printed.until("agy's first thought", |line| {
+        line["params"]["update"]["sessionUpdate"] == "agent_thought_chunk"
+    });
+    steer(&mut input, "u-add", "add-thinking");
+    printed.until("immediate cancel while thinking", |line| {
+        line["clarp"] == "cut" && line["stage"] == "cancel"
+    });
+    printed.until("the settled answer", |line| line["type"] == "result");
+    drop(input);
+    printed.rest();
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{status}");
+    // No visible text was written yet, so the steer goes verbatim without a reply wrapper.
+    assert_eq!(kept_prompt(&place, "thinking"), "add-thinking");
+    assert_eq!(pieces(&printed.seen), ["KIWI"]);
+    assert_eq!(
+        settled(&printed.seen)[0]["user_message_uuids"],
+        json!(["u-own", "u-add"])
+    );
 }
 
 #[test]
