@@ -743,6 +743,12 @@ impl MediaBook {
         self.assets.len()
     }
 
+    /// Releases unused capacity after log replay so cached views hold minimal memory.
+    pub fn shrink_to_fit(&mut self) {
+        self.assets.shrink_to_fit();
+        self.places.shrink_to_fit();
+    }
+
     pub fn is_empty(&self) -> bool {
         self.assets.is_empty()
     }

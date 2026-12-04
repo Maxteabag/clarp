@@ -875,6 +875,11 @@ impl GoalBook {
         Self::default()
     }
 
+    /// Releases unused document vector capacity after log replay.
+    pub fn shrink_to_fit(&mut self) {
+        self.documents.shrink_to_fit();
+    }
+
     pub fn plan(&self, plan_id: &str) -> Option<&Plan> {
         self.plans.get(plan_id).map(Arc::as_ref)
     }

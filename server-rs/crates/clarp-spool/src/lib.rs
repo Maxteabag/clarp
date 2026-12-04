@@ -332,7 +332,11 @@ impl SpoolWriter {
         self.buf.clear();
         serde_json::to_writer(&mut self.buf, record).map_err(io::Error::other)?;
         self.buf.push(b'\n');
-        self.file.write_all(&self.buf)
+        let result = self.file.write_all(&self.buf);
+        if self.buf.capacity() > 64 * 1024 {
+            self.buf = Vec::with_capacity(512);
+        }
+        result
     }
 
     /// Commit a marker only if no byte has arrived after a fence. The single spool writer

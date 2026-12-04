@@ -482,6 +482,24 @@ fn event_item(event: &AgentEvent, ts_ms: i64) -> Result<NewItem, JournalError> {
 impl Recorder {
     /// Opens an agent from its log: the state is whatever its history says.
     pub fn open(log: Box<dyn AgentLog>) -> Result<Self, JournalError> {
+        let last_seq = log.last_seq()?;
+        if last_seq == 0 {
+            return Ok(Self {
+                log,
+                experience: crate::experience::History::default(),
+                turn_sessions: turn_sessions::TurnSessions::default(),
+                agent: Agent::new(),
+                transit_held: false,
+                shown_waiting: HashSet::new(),
+                waiting_answers: HashSet::new(),
+                cursor: None,
+                last_seq: 0,
+                conversation_seq: 0,
+                row_ts: 0,
+                team_effect_seq: 0,
+                floor: 0,
+            });
+        }
         let mut agent = Agent::new();
         let mut experience = crate::experience::History::default();
         // What changed of a send's delivery before the Host started is not told again.
@@ -546,7 +564,6 @@ impl Recorder {
             }
         }
         agent.deliveries_mut().folding(false);
-        let last_seq = log.last_seq()?;
         let conversation_seq = log
             .read_before(Seq::MAX, kind::CONVERSATION, 1)?
             .last()
