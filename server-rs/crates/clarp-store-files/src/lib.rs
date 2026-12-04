@@ -8,9 +8,11 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
 #[cfg(not(unix))]
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
+use std::io::{self, ErrorKind, Seek, SeekFrom, Write};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
@@ -28,6 +30,65 @@ pub struct FileBlobs;
 impl FileBlobs {
     pub fn new() -> Self {
         Self
+    }
+}
+
+/// Returns the sharded on-disk path for a valid blob name beneath `root`.
+pub fn blob_path(root: &Path, name: &str) -> Option<PathBuf> {
+    if !is_name(name) {
+        return None;
+    }
+    Some(root.join(Directory::shard_prefix(name)).join(name))
+}
+
+/// Opens a content-addressed blob file once, verifying it is a regular file of `expected_len`
+/// bytes and seeking once to `offset` when non-zero. Returns `Ok(None)` when absent or when the
+/// length does not match (so callers can fall back to the `Blobs` trait cleanly).
+pub fn open_verified(path: &Path, expected_len: u64, offset: u64) -> io::Result<Option<File>> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() != expected_len {
+        return Ok(None);
+    }
+    if offset > 0 {
+        file.seek(SeekFrom::Start(offset))?;
+    }
+    Ok(Some(file))
+}
+
+/// Reads up to `want` bytes from an already-open blob file starting at `offset` without
+/// reopening the file.
+pub fn read_range_from_file(file: &mut File, offset: u64, want: usize) -> io::Result<Vec<u8>> {
+    if want == 0 {
+        return Ok(Vec::new());
+    }
+    #[cfg(unix)]
+    {
+        let mut part = vec![0u8; want];
+        let mut filled = 0;
+        while filled < want {
+            match file.read_at(&mut part[filled..], offset + filled as u64) {
+                Ok(0) => break,
+                Ok(n) => filled += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        part.truncate(filled);
+        Ok(part)
+    }
+    #[cfg(not(unix))]
+    {
+        let mut part = Vec::with_capacity(want);
+        file.seek(SeekFrom::Start(offset))?;
+        Read::by_ref(file)
+            .take(want as u64)
+            .read_to_end(&mut part)?;
+        Ok(part)
     }
 }
 
@@ -222,7 +283,7 @@ impl Blobs for Directory {
             return Ok(Vec::new());
         }
         let place = self.place(name);
-        let file = match File::open(&place) {
+        let mut file = match File::open(&place) {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(failed(&place, &error)),
@@ -237,35 +298,7 @@ impl Blobs for Directory {
         let want = usize::try_from(len.saturating_sub(offset))
             .unwrap_or(most)
             .min(most);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::FileExt as _;
-            let mut part = vec![0u8; want];
-            let mut filled = 0;
-            while filled < want {
-                match file.read_at(&mut part[filled..], offset + filled as u64) {
-                    Ok(0) => break,
-                    Ok(n) => filled += n,
-                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                    Err(e) => return Err(failed(&place, &e)),
-                }
-            }
-            part.truncate(filled);
-            Ok(part)
-        }
-        #[cfg(not(unix))]
-        {
-            let mut file = file;
-            let mut part = Vec::with_capacity(want);
-            file.seek(SeekFrom::Start(offset))
-                .and_then(|_| {
-                    Read::by_ref(&mut file)
-                        .take(want as u64)
-                        .read_to_end(&mut part)
-                })
-                .map_err(|error| failed(&place, &error))?;
-            Ok(part)
-        }
+        read_range_from_file(&mut file, offset, want).map_err(|error| failed(&place, &error))
     }
 }
 pub mod diagnostics;

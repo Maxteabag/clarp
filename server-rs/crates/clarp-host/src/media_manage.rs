@@ -170,6 +170,7 @@ pub(crate) async fn delete(
     app.gallery
         .ask(move |store| {
             let (image, is_new) = store.delete(&key, &by, operation.clock.now_ms())?;
+            crate::media::on_media_deleted(&image.asset.asset_id);
             let tell = is_new && remember(store, &image, "deleted");
             removed(&operation, &image, tell)
         })
@@ -199,6 +200,7 @@ pub(crate) async fn delete_batch(
             for id in ids {
                 let value = match store.delete(&id, &by, operation.clock.now_ms()) {
                     Ok((row, is_new)) => {
+                        crate::media::on_media_deleted(&row.asset.asset_id);
                         let tell = is_new && remember(store, &row, "deleted");
                         removed(&operation, &row, tell)?
                     }
