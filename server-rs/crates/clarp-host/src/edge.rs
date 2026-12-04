@@ -767,11 +767,15 @@ pub struct App {
 
 const LOG_CACHE_MAX: usize = 32;
 const LOG_CACHE_MAX_BYTES: usize = 8 << 20;
+const LOG_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
+const LOG_INLINE_DIGEST_MAX: usize = 256 << 10;
 
 #[derive(PartialEq, Eq)]
 struct LogCacheKey {
     agent_id: String,
+    limited: bool,
     head_revision: u64,
+    after_revision: Option<u64>,
     limit: usize,
     before: Option<String>,
     view_param: Option<String>,
@@ -785,6 +789,7 @@ struct CachedLogEntry {
     key: LogCacheKey,
     view: std::sync::Weak<crate::agent::View>,
     directory: std::sync::Weak<crate::fleet::Directory>,
+    etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
 }
@@ -936,6 +941,9 @@ pub struct SnapshotCache {
     background_jobs: Mutex<Vec<CachedBackgroundJobs>>,
     hot_routes: Mutex<Vec<CachedHotRoute>>,
     mutation_epoch: AtomicU64,
+    model_options_fill: tokio::sync::Mutex<()>,
+    harness_providers_fill: tokio::sync::Mutex<()>,
+    backend_usage_fill: tokio::sync::Mutex<()>,
 }
 
 fn weak_arc_eq<T>(kept: &std::sync::Weak<T>, live: &Arc<T>) -> bool {
@@ -1321,8 +1329,10 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
     if method != Method::GET && method != Method::HEAD {
-        let mutates_hot_state =
-            !matches!(path.as_str(), "/chat-read" | "/select") && !path.starts_with("/events/");
+        // `/send` never alters model options or harness providers; `/backend-usage` tracks turns
+        // directly via `Hub::activity_seq` and `Hub::last_activity_ms`.
+        let mutates_hot_state = !matches!(path.as_str(), "/send" | "/chat-read" | "/select")
+            && !path.starts_with("/events/");
         if mutates_hot_state {
             app.snapshot_cache
                 .mutation_epoch
@@ -1404,7 +1414,10 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         hub_activity_seq,
         stamps,
     };
-    let hit = {
+    let lookup = |key: &HotRouteKey,
+                  directory: &Arc<Directory>,
+                  availability_quota: &Arc<crate::quota::Rows>,
+                  now_ms: i64| {
         let entries = app
             .snapshot_cache
             .hot_routes
@@ -1413,16 +1426,32 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         entries
             .iter()
             .find(|entry| {
-                entry.key == key
-                    && weak_arc_eq(&entry.directory, &directory)
+                entry.key == *key
+                    && weak_arc_eq(&entry.directory, directory)
                     && (kind != HotRouteKind::BackendUsage
-                        || weak_arc_eq(&entry.availability_quota, &availability_quota))
+                        || weak_arc_eq(&entry.availability_quota, availability_quota))
                     && now_ms >= entry.cached_at_ms
                     && now_ms - entry.cached_at_ms < entry.ttl_ms
             })
             .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
     };
-    if let Some((etag, exact_digest, body)) = hit {
+    if let Some((etag, exact_digest, body)) = lookup(&key, &directory, &availability_quota, now_ms)
+    {
+        if if_none_match_hits(request.headers(), &etag) {
+            return crate::tagged::not_modified(&etag);
+        }
+        return cached_snapshot_response(&etag, exact_digest, body);
+    }
+    // Singleflight per hot route kind so concurrent cold callers coalesce instead of stampeding.
+    let fill_lock = match kind {
+        HotRouteKind::ModelOptions => &app.snapshot_cache.model_options_fill,
+        HotRouteKind::HarnessProviders => &app.snapshot_cache.harness_providers_fill,
+        HotRouteKind::BackendUsage => &app.snapshot_cache.backend_usage_fill,
+    };
+    let _fill_guard = fill_lock.lock().await;
+    let now_ms = app.clock.now_ms();
+    if let Some((etag, exact_digest, body)) = lookup(&key, &directory, &availability_quota, now_ms)
+    {
         if if_none_match_hits(request.headers(), &etag) {
             return crate::tagged::not_modified(&etag);
         }
@@ -1465,14 +1494,12 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         let raw = crate::tagged::tag_raw(&caller, &bytes);
         (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
     };
+    let filled_at_ms = app.clock.now_ms();
     let still_clean = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == mutation_epoch
         && (kind != HotRouteKind::BackendUsage
             || (app.hub.activity_seq() == hub_activity_seq
                 && (app.hub.last_activity_ms() == 0
-                    || app
-                        .clock
-                        .now_ms()
-                        .saturating_sub(app.hub.last_activity_ms())
+                    || filled_at_ms.saturating_sub(app.hub.last_activity_ms())
                         >= BACKEND_USAGE_QUIET_MS)));
     if still_clean {
         let ttl_ms = match kind {
@@ -1500,7 +1527,7 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
             etag: etag.clone(),
             exact_digest,
             body: bytes.clone(),
-            cached_at_ms: now_ms,
+            cached_at_ms: filled_at_ms,
             ttl_ms,
         });
     }
@@ -5105,8 +5132,15 @@ async fn log(
         && query.delivery_bootstrap.is_none()
         && query.delivery_runtime_release.is_none()
         && query.delivery_runtime_instance.is_none();
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let after_revision = query.after_revision.filter(|rev| *rev > 0);
     let cache_key = if owner_reader
-        && query.after_revision.unwrap_or(0) == 0
         && no_delivery_params
         && let Some(member) = app.anyone(&query.session)
     {
@@ -5131,7 +5165,9 @@ async fn log(
             Some((
                 LogCacheKey {
                     agent_id: member.record.agent_id.clone(),
+                    limited,
                     head_revision: view.status.head_revision,
+                    after_revision,
                     limit,
                     before: query.before.clone(),
                     view_param: query
@@ -5170,10 +5206,13 @@ async fn log(
                         && entry.view.ptr_eq(&view_weak)
                         && entry.directory.ptr_eq(&dir_weak)
                 })
-                .map(|entry| (entry.exact_digest, entry.body.clone()))
+                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
         };
-        if let Some((exact_digest, body)) = hit {
-            return Ok(cached_plain_json_response(exact_digest, body));
+        if let Some((etag, exact_digest, body)) = hit {
+            if if_none_match_hits(&headers, &etag) {
+                return Ok(crate::tagged::not_modified(&etag));
+            }
+            return Ok(cached_snapshot_response(&etag, exact_digest, body));
         }
     }
     let answer = log_answer(&app, query).await?;
@@ -5182,37 +5221,65 @@ async fn log(
         && serialized.len() <= LOG_CACHE_MAX_BYTES
     {
         let bytes = axum::body::Bytes::from(serialized);
-        let hashed = bytes.clone();
-        if let Ok(exact_digest) =
-            tokio::task::spawn_blocking(move || crate::tagged::body_exact_digest(&hashed)).await
-        {
-            let mut entries = app
-                .log_cache
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            entries.retain(|entry| {
-                entry.view.strong_count() > 0
-                    && entry.directory.strong_count() > 0
-                    && !(entry.key.agent_id == key.agent_id
-                        && entry.key.limit == key.limit
-                        && entry.key.before == key.before
-                        && entry.key.view_param == key.view_param
-                        && entry.key.include_automated == key.include_automated
-                        && entry.key.include_tool_details == key.include_tool_details
-                        && entry.key.coordination == key.coordination)
-            });
-            if entries.len() >= LOG_CACHE_MAX {
-                entries.remove(0);
+        let caller = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited,
+        };
+        let digested = if bytes.len() < LOG_INLINE_DIGEST_MAX {
+            let raw = crate::tagged::tag_raw(&caller, &bytes);
+            Some((crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw)))
+        } else {
+            let hashed = bytes.clone();
+            tokio::task::spawn_blocking(move || {
+                let raw = crate::tagged::tag_raw(&caller, &hashed);
+                (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+            })
+            .await
+            .ok()
+        };
+        if let Some((etag, exact_digest)) = digested {
+            {
+                let mut entries = app
+                    .log_cache
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                entries.retain(|entry| {
+                    entry.view.strong_count() > 0
+                        && entry.directory.strong_count() > 0
+                        && !(entry.key.agent_id == key.agent_id
+                            && entry.key.limited == key.limited
+                            && entry.key.after_revision == key.after_revision
+                            && entry.key.limit == key.limit
+                            && entry.key.before == key.before
+                            && entry.key.view_param == key.view_param
+                            && entry.key.include_automated == key.include_automated
+                            && entry.key.include_tool_details == key.include_tool_details
+                            && entry.key.coordination == key.coordination)
+                });
+                let mut total_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
+                while entries.len() >= LOG_CACHE_MAX
+                    || total_bytes.saturating_add(bytes.len()) > LOG_CACHE_TOTAL_MAX_BYTES
+                {
+                    if entries.is_empty() {
+                        break;
+                    }
+                    let evicted = entries.remove(0);
+                    total_bytes = total_bytes.saturating_sub(evicted.body.len());
+                }
+                entries.push(CachedLogEntry {
+                    key,
+                    view: Arc::downgrade(&view),
+                    directory: Arc::downgrade(&directory),
+                    etag: etag.clone(),
+                    exact_digest,
+                    body: bytes.clone(),
+                });
             }
-            entries.push(CachedLogEntry {
-                key,
-                view: Arc::downgrade(&view),
-                directory: Arc::downgrade(&directory),
-                exact_digest,
-                body: bytes.clone(),
-            });
-            return Ok(cached_plain_json_response(exact_digest, bytes));
+            if if_none_match_hits(&headers, &etag) {
+                return Ok(crate::tagged::not_modified(&etag));
+            }
+            return Ok(cached_snapshot_response(&etag, exact_digest, bytes));
         }
     }
     Ok(Json(answer).into_response())
@@ -6137,8 +6204,19 @@ async fn send_as(
     // call. And never where nothing on this Host could speak the agent: such a turn is not
     // framed as spoken, and its reply is not reported as not spoken (issue 802); the agent's
     // profile says once that speech is not set up.
-    let speak = request.synthesize_audio.unwrap_or(spoken_unasked)
-        && app.mouth.can_speak(&member.record).await;
+    let wants_speak = request.synthesize_audio.unwrap_or(spoken_unasked);
+    let (speak, call_header, (), user_word) = tokio::join!(
+        async { wants_speak && app.mouth.can_speak(&member.record).await },
+        app.calls.header(app, &member.record.session),
+        async {
+            if by_a_person {
+                // The herald follows the owner's attention. A message from an agent or an
+                // automation cannot move it away from the chat or call the owner is using.
+                app.mouth.sent(&member.record.session).await;
+            }
+        },
+        crate::coordination::front_desk_word(app, made),
+    );
     let text_chat =
         made.text_chat && origin == Origin::User && coordination.is_none() && !in_a_call && !own;
     let voice_call = made.voice_call.clone().filter(|call| {
@@ -6163,20 +6241,13 @@ async fn send_as(
         unheard,
         // An agent the user spoke to in a call, not long ago, is told who else is in the
         // call and what was said since it last spoke.
-        call: Some(app.calls.header(app, &member.record.session).await)
-            .filter(|header| !header.is_empty()),
+        call: Some(call_header).filter(|header| !header.is_empty()),
         voice_call,
     };
     let writer = match &message.origin {
         Origin::Agent { agent_id } if !agent_id.is_empty() => Some(agent_id.clone()),
         _ => None,
     };
-    if by_a_person {
-        // The herald follows the owner's attention. A message from an agent or an
-        // automation cannot move it away from the chat or call the owner is using.
-        app.mouth.sent(&member.record.session).await;
-    }
-    let user_word = crate::coordination::front_desk_word(app, made).await;
     let guard = if binding.is_some() {
         Some(app.mouth.binding_admission.write().await)
     } else {
@@ -6377,10 +6448,13 @@ async fn send_as(
             .noted(writer, member.record.agent_id.clone())
             .await?;
     }
-    if by_a_person && chosen {
+    if by_a_person
+        && chosen
+        && app.fleet.directory().focus.as_deref() != Some(member.record.agent_id.as_str())
+    {
         // Writing to an agent makes it the open one, without a word about it: an agent a
         // message names, by its session or at its beginning. A message that only stayed
-        // with the agent that was open opens nothing.
+        // with the agent that was open opens nothing; skip the fleet actor hop when already open.
         if let Err(why) = app.fleet.open(member.record.session.clone()).await {
             app.fleet.unkept("focus", &why.0);
         }

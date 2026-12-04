@@ -374,7 +374,7 @@ fn packed_stream(response: Response) -> Response {
     parts
         .headers
         .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
-    let encoder = GzEncoder::new(Vec::new(), Compression::new(STREAM_LEVEL));
+    let encoder = GzEncoder::new(Vec::with_capacity(256), Compression::new(STREAM_LEVEL));
     let parts_of = futures_util::stream::unfold(
         (body.into_data_stream(), Some(encoder)),
         |(mut inner, encoder)| async move {
@@ -387,10 +387,10 @@ fn packed_stream(response: Response) -> Response {
                         if packed.is_err() {
                             return None;
                         }
-                        let out = std::mem::take(encoder.get_mut());
-                        if out.is_empty() {
+                        if encoder.get_ref().is_empty() {
                             continue;
                         }
+                        let out = std::mem::replace(encoder.get_mut(), Vec::with_capacity(256));
                         let out = axum::body::Bytes::from(out);
                         return Some((Ok::<_, axum::Error>(out), (inner, Some(encoder))));
                     }
