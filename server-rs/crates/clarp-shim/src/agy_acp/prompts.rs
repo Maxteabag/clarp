@@ -35,7 +35,7 @@ const INPUT_CLOSES_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long a message held for a cut waits for a line end in what agy writes: then the reply
 /// is cut where it is.
-const LINE_END_WITHIN: Duration = Duration::from_secs(3);
+const LINE_END_WITHIN: Duration = Duration::from_secs(1);
 
 /// How long a cut waits for the cancelled prompt's answer: then the held message goes as a
 /// prompt all the same, and agy takes it as it takes any prompt sent while one runs.
@@ -241,6 +241,7 @@ impl Prompts<'_> {
         }
         if self.cuts(turn) {
             emit(&said("cut", json!({"uuid": uuid, "stage": "held"})))?;
+            let cut_at_once = !turn.record.writing || turn.record.written.at_line_start();
             self.cut = Some(Held {
                 uuid,
                 text,
@@ -248,8 +249,8 @@ impl Prompts<'_> {
                 until: Instant::now() + LINE_END_WITHIN,
             });
             turn.record.cut = Cut::Line;
-            if turn.record.written.at_line_start() {
-                // agy's last word ended a line: the reply is cut there.
+            if cut_at_once {
+                // Thinking (no reply being written) or agy's last word ended a line: cut at once.
                 self.cut_now(turn)?;
             }
             return Ok(());
@@ -257,13 +258,15 @@ impl Prompts<'_> {
         self.send(turn, uuid, &text)
     }
 
-    /// Whether a message that comes now cuts the reply agy writes: agy is writing, no tool
-    /// runs, and the prompt it works on is the only one sent. Else it goes at once, as a
-    /// prompt agy takes over from the one it runs.
+    /// Whether a message that comes now cuts the in-flight generation: agy is writing or
+    /// thinking, no tool runs, no outliving subagent/daemon tool ran in this turn, and the
+    /// prompt it works on is the only one sent. Else it goes at once, as a prompt agy takes
+    /// over at the next invocation boundary.
     fn cuts(&self, turn: &Turn) -> bool {
         self.cuts_replies
-            && turn.record.writing
+            && (turn.record.writing || turn.record.thinking)
             && turn.record.open_tools.is_empty()
+            && !turn.record.outliving_tool
             && self.held.is_none()
             && self.flight.len() == 1
             && self
@@ -299,6 +302,7 @@ impl Prompts<'_> {
         // writes after that is a message of its own.
         turn.record.cut = Cut::Cutting;
         turn.record.writing = false;
+        turn.record.thinking = false;
         turn.record.written = super::Written::default();
         // Not `cancel`, which is a Stop's: the turn goes on.
         emit(&said(
@@ -439,6 +443,7 @@ impl Prompts<'_> {
             // is on its way.
             let cut = self.cut.as_ref().is_some_and(|held| held.cancelled);
             turn.record.writing = false;
+            turn.record.thinking = false;
             turn.record.written = super::Written::default();
             self.release(turn, cut)?;
         }
@@ -466,6 +471,7 @@ impl Prompts<'_> {
         let late = if own_cut || passes_cut {
             turn.record.cut = Cut::None;
             turn.record.writing = false;
+            turn.record.thinking = false;
             turn.record.written = super::Written::default();
             turn.record.keep_late = false;
             std::mem::take(&mut turn.record.late)
@@ -562,6 +568,7 @@ impl Prompts<'_> {
         // The answer ends the message being written, as the Host reads it: what agy writes
         // next is a message of its own.
         turn.record.writing = false;
+        turn.record.thinking = false;
         let stopped = turn.stopping.is_some();
         let own = held.covers.iter().any(|uuid| uuid == self.own)
             || (self.own.is_empty() && self.outcome.is_none());

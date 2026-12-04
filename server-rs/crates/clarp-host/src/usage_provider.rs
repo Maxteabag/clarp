@@ -349,22 +349,30 @@ impl Drop for Temporary {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
-async fn agy() -> Option<Reading> {
-    let temp = Temporary(crate::once::a_place("usage").ok()?);
-    let given = clarp_backend::by_id("agy")?.own_home()?;
-    let home = crate::once::own_home(&temp.0, &given).ok()?;
+async fn run_agy_usage(
+    args: &[&str],
+    home: &std::path::Path,
+    work_dir: &std::path::Path,
+) -> Option<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
     let mut proc = child("agy")?
-        .args(["--output-format", "json", "-p", "/usage"])
+        .args(args)
         .env("HOME", home)
-        .current_dir(temp.0.join("work"))
+        .current_dir(work_dir)
         .stdin(Stdio::null())
         .spawn()
         .ok()?;
     let group = Group(proc.id()? as i32);
     let mut bytes = Vec::new();
+    let mut err_bytes = Vec::new();
     let mut stdout = proc.stdout.take()?.take(LIMIT + 1);
+    let mut stderr = proc.stderr.take()?.take(4096);
     let finish = async {
-        stdout.read_to_end(&mut bytes).await.ok()?;
+        let (out_res, err_res) = tokio::join!(
+            stdout.read_to_end(&mut bytes),
+            stderr.read_to_end(&mut err_bytes),
+        );
+        out_res.ok()?;
+        let _ = err_res;
         if bytes.len() as u64 > LIMIT {
             return None;
         }
@@ -384,6 +392,27 @@ async fn agy() -> Option<Reading> {
             done
         }
     };
+    Some((status, bytes, err_bytes))
+}
+
+fn unknown_subcommand(stderr: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    text.contains("unknown command")
+        || text.contains("unrecognized")
+        || text.contains("unexpected argument")
+}
+
+async fn agy() -> Option<Reading> {
+    let temp = Temporary(crate::once::a_place("usage").ok()?);
+    let given = clarp_backend::by_id("agy")?.own_home()?;
+    let home = crate::once::own_home(&temp.0, &given).ok()?;
+    let work_dir = temp.0.join("work");
+    let (mut status, mut bytes, err_bytes) =
+        run_agy_usage(&["usage", "--json"], &home, &work_dir).await?;
+    if !status.success() && unknown_subcommand(&err_bytes) {
+        (status, bytes, _) =
+            run_agy_usage(&["--output-format", "json", "-p", "/usage"], &home, &work_dir).await?;
+    }
     if !status.success() || bytes.len() as u64 > LIMIT {
         return None;
     }

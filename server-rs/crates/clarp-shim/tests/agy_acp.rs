@@ -1447,6 +1447,31 @@ fn a_reply_that_already_ends_a_line_is_cut_at_once() {
 }
 
 #[test]
+fn a_message_that_comes_while_agy_thinks_cuts_immediately() {
+    let place = Place::new("cut-thinking", "steer");
+    let (mut input, mut child, mut printed) = start_steer(&place, "case-thinking");
+    wait_file(&place.dir.join("working-thinking"));
+    printed.until("agy's first thought", |line| {
+        line["params"]["update"]["sessionUpdate"] == "agent_thought_chunk"
+    });
+    steer(&mut input, "u-add", "add-thinking");
+    printed.until("immediate cancel while thinking", |line| {
+        line["clarp"] == "cut" && line["stage"] == "cancel"
+    });
+    drop(input);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "{status}");
+    let seen = printed.end();
+    // No visible text was written yet, so the steer goes verbatim without a reply wrapper.
+    assert_eq!(kept_prompt(&place, "thinking"), "add-thinking");
+    assert_eq!(pieces(&seen), ["KIWI"]);
+    assert_eq!(
+        settled(&seen)[0]["user_message_uuids"],
+        json!(["u-own", "u-add"])
+    );
+}
+
+#[test]
 fn a_message_that_comes_while_one_is_held_goes_after_it_in_order() {
     let (seen, place) = held_for("twice", |input, printed| {
         steer(input, "u-add2", "add-twice-2");
