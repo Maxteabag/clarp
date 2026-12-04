@@ -74,7 +74,8 @@ pub fn apply(app: &App, pane: &PaneState, view: &mut PaneView) {
 pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
     let active = usize::try_from(cursor).ok().and_then(|at| mention::active(text, at));
     if active.is_none() {
-        let fast_handled = app.with_pane(pane, |pane| {
+        let mut fast_handled = false;
+        app.change_pane(pane, |pane| {
             let no_at = !text.contains('@') && !pane.draft.contains('@');
             let unchanged_text = pane.draft == text;
             if pane.mention.is_none() && (no_at || unchanged_text) {
@@ -83,11 +84,11 @@ pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
                     pane.draft.push_str(text);
                 }
                 pane.mention_dismissed = None;
-                return true;
+                fast_handled = true;
             }
             false
         });
-        if fast_handled == Some(true) {
+        if fast_handled {
             return;
         }
     }
