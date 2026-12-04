@@ -95,7 +95,7 @@ const GOAL_REPLAY_WINDOW: usize = 64;
 /// Bounded page size for replaying `ARTIFACT` records (HTML/JSON payloads).
 const ARTIFACT_REPLAY_WINDOW: usize = 64;
 /// Bounded page size for replaying `PROVIDER_JOBS`, `JOB`, `MEDIA`, and `LINE` books.
-const BOOK_REPLAY_WINDOW: usize = 256;
+const BOOK_REPLAY_WINDOW: usize = 128;
 /// How many messages of a conversation are read at a time by what looks back through them.
 const MESSAGES_AT_A_TIME: usize = 32;
 
@@ -1821,10 +1821,10 @@ impl Actor {
                 let page = self.recorder.log().read_after(
                     after,
                     Kinds::only(kind::PROVIDER_JOBS),
-                    WINDOW,
+                    BOOK_REPLAY_WINDOW,
                 )?;
                 let Some(last) = page.last() else { break };
-                let done = page.len() < WINDOW;
+                let done = page.len() < BOOK_REPLAY_WINDOW;
                 after = last.seq;
                 for item in page {
                     let Ok(header) = serde_json::from_slice::<ProviderCursorHeader>(&item.body)
@@ -4388,10 +4388,10 @@ impl Actor {
             let page = self.recorder.log().read_before(
                 before,
                 Kinds::only(kind::PROVIDER_JOBS),
-                WINDOW,
+                BOOK_REPLAY_WINDOW,
             )?;
             let Some(first) = page.first() else { break };
-            let done = page.len() < WINDOW;
+            let done = page.len() < BOOK_REPLAY_WINDOW;
             before = first.seq;
             for item in page.iter().rev() {
                 let entry: clarp_kernel::provider_tasks::JournalEntry =

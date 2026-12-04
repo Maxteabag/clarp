@@ -5,9 +5,8 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 
 const PRAGMAS: &str = "
-PRAGMA journal_mode=WAL;
-PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
+PRAGMA synchronous=NORMAL;
 PRAGMA cache_size=-1024;
 PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
@@ -139,15 +138,16 @@ impl Store {
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(|error| error.to_string())?;
+        connection
+            .execute_batch(PRAGMAS)
+            .map_err(|error| error.to_string())?;
         let page_count: i64 = connection
             .query_row("PRAGMA page_count", [], |row| row.get(0))
             .unwrap_or(1);
         if page_count == 0 {
             let _ = connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;");
         }
-        connection
-            .execute_batch(PRAGMAS)
-            .map_err(|error| error.to_string())?;
+        crate::ensure_wal_mode(&connection).map_err(|error| error.to_string())?;
         connection
             .execute_batch(SCHEMA)
             .map_err(|error| error.to_string())?;

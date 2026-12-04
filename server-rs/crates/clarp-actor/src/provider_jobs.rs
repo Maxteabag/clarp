@@ -23,7 +23,7 @@ impl Actor {
             let page = self.recorder.log().read_after(
                 after,
                 clarp_ports::log::Kinds::only(kind::AGENT_EVENT),
-                WINDOW,
+                BOOK_REPLAY_WINDOW,
             )?;
             let Some(last) = page.last() else {
                 return Ok(None);

@@ -257,13 +257,43 @@ async fn serve(config: Config) -> Result<(), String> {
     steps.mark("generation");
     clarp_host::once::sweep_routing(&config.run_dir, std::time::SystemTime::now());
     steps.mark("routing");
-    let mut store = tables
-        .open(&config.data_dir.join("fleet.db"))
-        .map_err(|error| error.to_string())?;
     let blobs = blob_engine(&config.blobs)
         .ok_or_else(|| format!("there is no store of files named `{}`", config.blobs))?
         .open(&config.data_dir.join("media"))
         .map_err(|error| error.to_string())?;
+    // Open the independent SQLite stores (`fleet.db`, `gallery.db`, `teams.db`) concurrently
+    // so warm boot pays max(fleet, gallery, teams) instead of their sum.
+    let tables_ref = tables.as_ref();
+    let data_dir = &config.data_dir;
+    let (store_res, gallery_res, teams_res) = std::thread::scope(|scope| {
+        let gallery_blobs = blobs.clone();
+        let gallery_handle = scope.spawn(move || {
+            let gallery_db = tables_ref
+                .open(&data_dir.join("gallery.db"))
+                .map_err(|error| error.to_string())?;
+            clarp_host::gallery::Store::open(gallery_db, gallery_blobs)
+                .map_err(|error| error.words().to_owned())
+        });
+        let teams_handle = scope.spawn(move || {
+            let team_disk = tables_ref
+                .open(&data_dir.join("teams.db"))
+                .map_err(|error| error.to_string())?;
+            clarp_host::teams::Desk::open(team_disk)
+                .map(Arc::new)
+                .map_err(|error| error.to_string())
+        });
+        let store_res = tables_ref
+            .open(&data_dir.join("fleet.db"))
+            .map_err(|error| error.to_string());
+        let gallery_res = gallery_handle
+            .join()
+            .unwrap_or_else(|_| Err("the gallery store thread panicked".to_string()));
+        let teams_res = teams_handle
+            .join()
+            .unwrap_or_else(|_| Err("the teams store thread panicked".to_string()));
+        (store_res, gallery_res, teams_res)
+    });
+    let mut store = store_res?;
     // A Host is the same Host for as long as it has its data.
     let server_id = match store.get("setting", SERVER_ID).map_err(|e| e.to_string())? {
         Some(known) => String::from_utf8_lossy(&known).into_owned(),
@@ -356,17 +386,9 @@ async fn serve(config: Config) -> Result<(), String> {
             Vec::new()
         };
     let (opening_gate, opening_requests) = clarp_host::calls::opening_launch::channel();
-    let gallery_db = tables
-        .open(&config.data_dir.join("gallery.db"))
-        .map_err(|error| error.to_string())?;
-    let gallery = clarp_host::gallery::Store::open(gallery_db, blobs.clone())
-        .map_err(|error| error.words().to_owned())?;
-    let gallery = clarp_host::gallery::Writer::start(gallery).map_err(|error| error.to_string())?;
-    let team_disk = tables
-        .open(&config.data_dir.join("teams.db"))
-        .map_err(|error| error.to_string())?;
-    let teams =
-        Arc::new(clarp_host::teams::Desk::open(team_disk).map_err(|error| error.to_string())?);
+    let gallery =
+        clarp_host::gallery::Writer::start(gallery_res?).map_err(|error| error.to_string())?;
+    let teams = teams_res?;
     // Where a plain send of the owner's is kept while its agent is opened (issue 935): made
     // before any agent opens, which takes what was kept for it. Its store is opened by its own
     // thread, beside the start: a disk that is slow to make it holds no answer of the Host's.

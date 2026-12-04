@@ -833,9 +833,10 @@ const ARCHIVED_IDLE_RETIRE: Duration = Duration::from_secs(30);
 const ACTIVE_IDLE_RETIRE: Duration = Duration::from_secs(120);
 
 /// Maximum number of idle non-janitor active agents kept warm immediately after Host boot.
-/// All remaining idle active agents and idle janitors park straight to dormant state once their
-/// initial view is populated, releasing their OS threads, SQLite handles, and actor state.
-pub(crate) const WARM_ACTIVE_AT_BOOT: usize = 4;
+/// Set to 0 so every completely idle active agent (including heavy ones) parks straight to
+/// dormant state once its initial view is populated and writes `boot-view.json` for sub-second
+/// warm restarts, while busy agents (live turns, active timers, unpaused queues) keep running.
+pub(crate) const WARM_ACTIVE_AT_BOOT: usize = 0;
 
 /// Active idle retirement window, overridden by `CLARP_ACTIVE_IDLE_RETIRE_SECS` (`0` disables).
 fn active_idle_retire() -> Option<Duration> {
@@ -2218,15 +2219,49 @@ impl Unopened {
         self.worker.glance.set(None);
     }
 
-    /// Opens this agent on a shared boot opener thread. Agents that are completely idle after
-    /// opening (and beyond `warm_budget`) park straight into [`ChannelState::Dormant`] without
-    /// ever spawning a dedicated OS thread or leaving their SQLite `log.db` open.
-    pub(crate) fn open_for_boot(self, warm_budget: &AtomicUsize) {
+    /// Phase 1 fast path: if this agent has a valid persisted `boot-view.json`, publishes its
+    /// authoritative `View` and parks it straight into [`ChannelState::Dormant`] without opening
+    /// `log.db`. Returns `None` if handled, or `Some(self)` on cache miss for Phase 2.
+    pub(crate) fn try_fast_boot_cached(self) -> Option<Self> {
+        let Self { mut worker, rx } = self;
+        worker.glance_read = true;
+        worker.glance.set(None);
+        let slot = worker.slot.clone();
+        let close = worker.close.clone();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || match worker
+            .try_boot_from_cached_view(&rx)
+        {
+            FastBoot::Parked => None,
+            FastBoot::Spawn(stay, pending_ask) => {
+                stay.spawn_worker(rx, None, pending_ask);
+                None
+            }
+            FastBoot::Miss(worker) => Some(Self {
+                worker: *worker,
+                rx,
+            }),
+        }));
+        match outcome {
+            Ok(miss) => miss,
+            Err(_) => {
+                let mut state = close.lock();
+                *slot.lock().unwrap_or_else(PoisonError::into_inner) = ChannelState::Closed;
+                *state = Closing::Closed;
+                close.changed.notify_all();
+                None
+            }
+        }
+    }
+
+    /// Phase 2 boot path for agents that missed `boot-view.json`: opens `log.db` on a shared
+    /// boot opener thread, parking idle agents straight into [`ChannelState::Dormant`] without
+    /// spawning a dedicated OS thread or leaving their SQLite `log.db` open.
+    pub(crate) fn open_for_boot_uncached(self, warm_budget: &AtomicUsize) {
         let Self { worker, rx } = self;
         let slot = worker.slot.clone();
         let close = worker.close.clone();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            worker.boot_step(rx, warm_budget);
+            worker.boot_open_uncached(rx, warm_budget);
         }));
         if outcome.is_err() {
             let mut state = close.lock();
@@ -2875,8 +2910,7 @@ struct LogStamp {
     wal: Option<FileSig>,
 }
 
-fn file_sig(path: &std::path::Path) -> Option<FileSig> {
-    let meta = std::fs::metadata(path).ok()?;
+fn file_sig_from_meta(meta: &std::fs::Metadata) -> Option<FileSig> {
     let modified = meta
         .modified()
         .ok()?
@@ -2889,11 +2923,20 @@ fn file_sig(path: &std::path::Path) -> Option<FileSig> {
     })
 }
 
+fn file_sig(path: &std::path::Path) -> Option<FileSig> {
+    let meta = std::fs::metadata(path).ok()?;
+    file_sig_from_meta(&meta)
+}
+
 fn log_stamp(dir: &std::path::Path) -> Option<LogStamp> {
     let log = file_sig(&dir.join("log.db"))?;
     let wal_path = dir.join("log.db-wal");
+    // A 0-byte WAL file contains zero SQLite frames (SQLite creates an empty `-wal` on any
+    // WAL-mode open and leaves it behind on SIGTERM). Treating 0-byte WAL identically to
+    // absent prevents read-only wakes from invalidating `boot-view.json` across restarts.
     let wal = match std::fs::metadata(&wal_path) {
-        Ok(_) => Some(file_sig(&wal_path)?),
+        Ok(meta) if meta.len() == 0 => None,
+        Ok(meta) => Some(file_sig_from_meta(&meta)?),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
@@ -2989,7 +3032,6 @@ struct BootViewCache {
     cwd: String,
     is_janitor: bool,
     hides_coordination: bool,
-    valid_until_ms: Option<i64>,
     team_activity_ms: i64,
     last_real_message_ms: i64,
     latest_turn_start: i64,
@@ -3040,25 +3082,6 @@ fn persist_boot_view(
     let Some(stamp) = log_stamp(dir) else {
         return;
     };
-    let job_expiry = view
-        .jobs
-        .iter()
-        .map(|job| job.updated_at_ms.saturating_add(JOB_SHOWN_FOR_MS))
-        .min();
-    let speech_expiry = view
-        .speech
-        .lines()
-        .iter()
-        .map(|line| {
-            line.ended_at_ms
-                .unwrap_or(line.queued_at_ms)
-                .saturating_add(clarp_kernel::spoken::KEPT_FOR_MS)
-        })
-        .min();
-    let valid_until_ms = match (job_expiry, speech_expiry) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    };
     let cache = BootViewCache {
         version: BOOT_VIEW_VERSION,
         stamp: stamp.clone(),
@@ -3067,7 +3090,6 @@ fn persist_boot_view(
         cwd: cwd.to_owned(),
         is_janitor,
         hides_coordination,
-        valid_until_ms,
         team_activity_ms: view.team_activity_ms,
         last_real_message_ms: view.last_real_message_ms,
         latest_turn_start: view.latest_turn_start,
@@ -3122,9 +3144,15 @@ fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<Arc<View>> {
     {
         return None;
     }
-    if cache.valid_until_ms.is_some_and(|until| now_ms >= until) {
-        return None;
-    }
+    let shown_since = now_ms - JOB_SHOWN_FOR_MS;
+    let mut jobs: Vec<Job> = cache
+        .jobs
+        .into_iter()
+        .filter(|job| job.status.is_active() || job.updated_at_ms >= shown_since)
+        .collect();
+    jobs.shrink_to_fit();
+    let mut provider_bindings = cache.provider_bindings;
+    provider_bindings.shrink_to_fit();
     let mut media = clarp_kernel::media::MediaBook::new();
     for asset in cache.media {
         media.apply_owned(asset);
@@ -3135,7 +3163,9 @@ fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<Arc<View>> {
         goals: GoalBook::from_snapshot(cache.goals),
         media: Arc::new(media),
     });
-    let speech = Arc::new(SpeechBook::from_lines(cache.speech));
+    let mut speech = SpeechBook::from_lines(cache.speech);
+    speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);
+    let speech = Arc::new(speech);
     Some(Arc::new(View {
         team_activity_ms: cache.team_activity_ms,
         last_real_message_ms: cache.last_real_message_ms,
@@ -3151,9 +3181,9 @@ fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<Arc<View>> {
         ended: cache.ended,
         finished: cache.finished.map(Arc::new),
         backend: setup.backend.id(),
-        jobs: cache.jobs,
+        jobs,
         provider_mirrors: cache.provider_mirrors,
-        provider_bindings: cache.provider_bindings,
+        provider_bindings,
         books,
         speech,
         broken: None,
@@ -3188,13 +3218,8 @@ enum FastBoot {
 }
 
 impl Worker {
-    fn try_boot_from_cached_view(
-        self,
-        rx: &mpsc::Receiver<Ask>,
-        warm_budget: &AtomicUsize,
-    ) -> FastBoot {
+    fn try_boot_from_cached_view(self, rx: &mpsc::Receiver<Ask>) -> FastBoot {
         let can_fast_park = active_idle_retire().is_some()
-            && (self.setup.record.is_janitor || warm_budget.load(Ordering::Acquire) == 0)
             && self.setup.engine.name() == "sqlite"
             && self.setup.record.archived_at_ms.is_none()
             && self.setup.record.backend != clarp_backend::LEGACY_AGY
@@ -3267,21 +3292,11 @@ impl Worker {
         FastBoot::Parked
     }
 
-    fn boot_step(mut self, rx: mpsc::Receiver<Ask>, warm_budget: &AtomicUsize) {
+    fn boot_open_uncached(mut self, rx: mpsc::Receiver<Ask>, warm_budget: &AtomicUsize) {
         // Direct writable open on the bounded boot pool avoids 3x SQLite opens per agent
         // (read-only glance -> RW open -> pending-FD reopen) and 257-way thread contention.
         self.glance_read = true;
         self.glance.set(None);
-        match self.try_boot_from_cached_view(&rx, warm_budget) {
-            FastBoot::Parked => return,
-            FastBoot::Spawn(stay, pending_ask) => {
-                stay.spawn_worker(rx, None, pending_ask);
-                return;
-            }
-            FastBoot::Miss(worker) => {
-                self = *worker;
-            }
-        }
         let thread = self.thread_name();
         let opened = {
             let _held = crate::held::Held::new(&thread, "its opening");
@@ -3303,11 +3318,11 @@ impl Worker {
                 || warm_budget
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
                     .is_err());
-        // Retain Arc-shared `BooksSnapshot` at boot only for recently-active heavy non-janitor
-        // agents (active within 48h and `last_seq >= 15,000`) so hot heavy agents wake in <2ms
-        // while dozens of older heavy agents release their RecorderState and JobBook memory.
+        // Retain Arc-shared `BooksSnapshot` at boot only for unpaused recently-active heavy
+        // non-janitor agents (active within 12h and `last_seq >= 15,000`) so hot heavy agents
+        // wake in <2ms while older or paused heavy agents release their RecorderState/JobBook.
         const HEAVY_AGENT_SEQ: u64 = 15_000;
-        const HEAVY_RECENT_MS: i64 = 48 * 60 * 60 * 1_000;
+        const HEAVY_RECENT_MS: i64 = 12 * 60 * 60 * 1_000;
         if should_park {
             let recently_active = self
                 .newest
@@ -3315,10 +3330,9 @@ impl Worker {
                 .is_some_and(|row| self.now_ms().saturating_sub(row.ts_ms) <= HEAVY_RECENT_MS);
             let keep_books = !self.setup.record.is_janitor
                 && recently_active
-                && self
-                    .actor
-                    .as_ref()
-                    .is_some_and(|actor| actor.last_seq() >= HEAVY_AGENT_SEQ);
+                && self.actor.as_ref().is_some_and(|actor| {
+                    actor.last_seq() >= HEAVY_AGENT_SEQ && !actor.status().paused
+                });
             match self.try_retire_to_dormant(&rx, false, keep_books) {
                 Ok(()) => return,
                 Err((stay, pending_ask)) => {
@@ -3564,7 +3578,7 @@ impl Worker {
                     && self
                         .actor
                         .as_ref()
-                        .is_some_and(|actor| actor.last_seq() >= 5_000);
+                        .is_some_and(|actor| actor.last_seq() >= 15_000 && !actor.status().paused);
                 match self.try_retire_to_dormant(rx, true, keep_books) {
                     Ok(()) => return,
                     Err((stay, Some(pending))) => {
@@ -3788,6 +3802,7 @@ impl Worker {
         // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
         // subsequent wake never contends with the closing connection.
         self.actor = None;
+        self.setup.profile.told = None;
         let Self { setup, view, .. } = self;
         *slot = ChannelState::Dormant(Box::new(Dormant {
             setup,
@@ -4092,6 +4107,9 @@ impl Worker {
         self.helper_owner = None;
         self.helper_generation += 1;
         self.helper_change_session = None;
+        // Compute fresh telling clauses lazily on open rather than eagerly for every dormant
+        // agent at fleet load time.
+        self.setup.profile.told = Some(self.setup.telling.of(&self.setup.record));
         let log = self
             .setup
             .engine
