@@ -71,8 +71,11 @@ pub(crate) fn fd_path(directory: &File) -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         let mut out = PathBuf::new();
-        if nix::fcntl::fcntl(directory.as_raw_fd(), nix::fcntl::FcntlArg::F_GETPATH(&mut out))
-            .is_ok()
+        if nix::fcntl::fcntl(
+            directory.as_raw_fd(),
+            nix::fcntl::FcntlArg::F_GETPATH(&mut out),
+        )
+        .is_ok()
         {
             out
         } else {
@@ -140,7 +143,7 @@ pub(crate) fn listed(root: &Path, relative: &str) -> Result<Value, ApiError> {
     let (resolved, directory) = open_beneath(root, relative, true)?;
     let unreadable = |error: std::io::Error| refused(StatusCode::BAD_REQUEST, &error.to_string());
     let children = std::fs::read_dir(beneath(&directory, "")).map_err(unreadable)?;
-    let under: Vec<&str> = parts(relative)?;
+    let prefix = parts(relative)?.join("/");
     let mut rows: Vec<(bool, String, Value)> = Vec::new();
     let mut truncated = false;
     for (index, child) in children.enumerate() {
@@ -149,6 +152,13 @@ pub(crate) fn listed(root: &Path, relative: &str) -> Result<Value, ApiError> {
             break;
         }
         let Ok(child) = child else { continue };
+        // Fast skip via directory entry `d_type` when available to avoid unnecessary `lstat`
+        // calls on symlinks or special entries; `metadata()` below still re-verifies.
+        if let Ok(entry_type) = child.file_type()
+            && (entry_type.is_symlink() || !(entry_type.is_dir() || entry_type.is_file()))
+        {
+            continue;
+        }
         let Ok(found) = child.metadata() else {
             continue;
         };
@@ -157,11 +167,14 @@ pub(crate) fn listed(root: &Path, relative: &str) -> Result<Value, ApiError> {
             continue;
         }
         let name = child.file_name().to_string_lossy().into_owned();
-        let mut path = under.clone();
-        path.push(&name);
+        let entry_path = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
         let row = json!({
             "name": name,
-            "path": path.join("/"),
+            "path": entry_path,
             "is_directory": is_directory,
             "size": if is_directory { 0 } else { found.len() },
             "modified_at": changed_at(&found),
@@ -196,7 +209,10 @@ pub(crate) fn read(root: &Path, relative: &str) -> Result<Value, ApiError> {
         return Err(too_large());
     }
     // One byte more than is taken: a file that grew while it was read is too large too.
-    let mut raw = Vec::new();
+    let initial_cap = usize::try_from(found.len().min(FILE_MOST))
+        .unwrap_or(0)
+        .saturating_add(1);
+    let mut raw = Vec::with_capacity(initial_cap);
     let taken = (&mut file).take(FILE_MOST + 1).read_to_end(&mut raw);
     taken.map_err(unreadable)?;
     if raw.len() as u64 > FILE_MOST {
@@ -218,40 +234,56 @@ pub(crate) fn read(root: &Path, relative: &str) -> Result<Value, ApiError> {
     }))
 }
 
-/// One value of a query as it was written: `%` and two signs are a byte, and a plus is a
-/// plus. A path may have a plus in it, which a form's reading of a query would make a space.
-fn raw_value(query: &str, key: &str) -> String {
-    let decoded = |text: &str| -> String {
-        let bytes = text.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut at = 0;
-        while at < bytes.len() {
-            let hex = |index: usize| {
-                bytes
-                    .get(index)
-                    .and_then(|byte| (*byte as char).to_digit(16))
-            };
-            match (bytes[at], hex(at + 1), hex(at + 2)) {
-                (b'%', Some(high), Some(low)) => {
-                    out.push(u8::try_from(high * 16 + low).unwrap_or(b'?'));
-                    at += 3;
-                }
-                (byte, _, _) => {
-                    out.push(byte);
-                    at += 1;
-                }
+/// Decodes `%XX` escapes while preserving `+` literally (paths may contain `+`).
+fn decode_percent(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = |index: usize| {
+            bytes
+                .get(index)
+                .and_then(|byte| (*byte as char).to_digit(16))
+        };
+        match (bytes[at], hex(at + 1), hex(at + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push(u8::try_from(high * 16 + low).unwrap_or(b'?'));
+                at += 3;
+            }
+            (byte, _, _) => {
+                out.push(byte);
+                at += 1;
             }
         }
-        String::from_utf8_lossy(&out).into_owned()
-    };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Extracts `(session, path, root)` in a single pass over the raw query string, preserving
+/// first-occurrence precedence and literal `+` characters.
+fn raw_query_fields(query: &str) -> (String, String, String) {
+    let mut session: Option<String> = None;
+    let mut path: Option<String> = None;
+    let mut root: Option<String> = None;
     for field in query.split('&') {
-        if let Some((name, value)) = field.split_once('=')
-            && decoded(name) == key
-        {
-            return decoded(value);
+        let Some((name, value)) = field.split_once('=') else {
+            continue;
+        };
+        match decode_percent(name).as_str() {
+            "session" if session.is_none() => session = Some(decode_percent(value)),
+            "path" if path.is_none() => path = Some(decode_percent(value)),
+            "root" if root.is_none() => root = Some(decode_percent(value)),
+            _ => {}
+        }
+        if session.is_some() && path.is_some() && root.is_some() {
+            break;
         }
     }
-    String::new()
+    (
+        session.unwrap_or_default(),
+        path.unwrap_or_default(),
+        root.unwrap_or_default(),
+    )
 }
 
 /// A root as it was asked for, with `~` as the home of whoever runs this Host.
@@ -300,32 +332,34 @@ fn root_of(cwd: String, asked: &str) -> Result<PathBuf, ApiError> {
 /// agent's directory and the owner's home, or any directory by its whole path.
 async fn files(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<Value>, ApiError> {
     let query = query.unwrap_or_default();
-    let (session, relative) = (raw_value(&query, "session"), raw_value(&query, "path"));
-    let mut asked = raw_value(&query, "root");
+    let (session, relative, mut asked) = raw_query_fields(&query);
     let session = session.trim();
     if session.is_empty() {
         return Err(refused(StatusCode::BAD_REQUEST, "session required"));
     }
     let cwd = working_dir(&app, session)?;
-    if asked.starts_with('@') {
-        let (alias, under) = asked.split_once('/').unwrap_or((asked.as_str(), ""));
-        let base = match alias {
-            "@workspace" => PathBuf::from(&cwd),
-            "@home" => crate::config::home(),
-            _ => return Err(refused(StatusCode::BAD_REQUEST, "unknown directory root")),
-        };
-        // Where the name leads when every link and every `..` in it is taken: it has to be
-        // beneath the base as that really is.
-        let base = std::fs::canonicalize(&base).unwrap_or(base);
-        let joined = base.join(under);
-        let candidate = std::fs::canonicalize(&joined).unwrap_or_else(|_| lexical(&joined));
-        if !candidate.starts_with(&base) {
-            return Err(refused(StatusCode::FORBIDDEN, "directory escapes root"));
+    let listed = tokio::task::spawn_blocking(move || {
+        if asked.starts_with('@') {
+            let (alias, under) = asked.split_once('/').unwrap_or((asked.as_str(), ""));
+            let base = match alias {
+                "@workspace" => PathBuf::from(&cwd),
+                "@home" => crate::config::home(),
+                _ => return Err(refused(StatusCode::BAD_REQUEST, "unknown directory root")),
+            };
+            // Where the name leads when every link and every `..` in it is taken: it has to be
+            // beneath the base as that really is.
+            let base = std::fs::canonicalize(&base).unwrap_or(base);
+            let joined = base.join(under);
+            let candidate = std::fs::canonicalize(&joined).unwrap_or_else(|_| lexical(&joined));
+            if !candidate.starts_with(&base) {
+                return Err(refused(StatusCode::FORBIDDEN, "directory escapes root"));
+            }
+            asked = candidate.display().to_string();
         }
-        asked = candidate.display().to_string();
-    }
-    let root = root_of(cwd, &asked)?;
-    let listed = tokio::task::spawn_blocking(move || listed(&root, &relative)).await;
+        let root = root_of(cwd, &asked)?;
+        listed(&root, &relative)
+    })
+    .await;
     listed
         .map_err(|_| refused(StatusCode::BAD_REQUEST, "the directory could not be read"))?
         .map(Json)
@@ -351,8 +385,7 @@ fn lexical(path: &Path) -> PathBuf {
 /// beneath a directory the owner names by its whole path.
 async fn file(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<Value>, ApiError> {
     let query = query.unwrap_or_default();
-    let (session, relative) = (raw_value(&query, "session"), raw_value(&query, "path"));
-    let asked = raw_value(&query, "root");
+    let (session, relative, asked) = raw_query_fields(&query);
     let session = session.trim();
     if session.is_empty() || relative.is_empty() {
         return Err(refused(
@@ -360,8 +393,12 @@ async fn file(State(app): State<App>, RawQuery(query): RawQuery) -> Result<Json<
             "session and path required",
         ));
     }
-    let root = root_of(working_dir(&app, session)?, &asked)?;
-    let read = tokio::task::spawn_blocking(move || read(&root, &relative)).await;
+    let cwd = working_dir(&app, session)?;
+    let read = tokio::task::spawn_blocking(move || {
+        let root = root_of(cwd, &asked)?;
+        read(&root, &relative)
+    })
+    .await;
     read.map_err(|_| refused(StatusCode::BAD_REQUEST, "the file could not be read"))?
         .map(Json)
 }
@@ -376,6 +413,17 @@ pub fn routes() -> Router<App> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    fn raw_value(query: &str, key: &str) -> String {
+        for field in query.split('&') {
+            if let Some((name, value)) = field.split_once('=')
+                && decode_percent(name) == key
+            {
+                return decode_percent(value);
+            }
+        }
+        String::new()
+    }
 
     fn why<T: std::fmt::Debug>(result: Result<T, ApiError>) -> (u16, String) {
         let error = result.unwrap_err();
@@ -505,6 +553,14 @@ mod tests {
         assert_eq!(raw_value(query, "root"), "@home/x");
         assert_eq!(raw_value(query, "empty"), "");
         assert_eq!(raw_value(query, "nothing"), "");
+        assert_eq!(
+            raw_query_fields(query),
+            (
+                "echo".to_owned(),
+                "src/a+b c.md".to_owned(),
+                "@home/x".to_owned()
+            )
+        );
         assert_eq!(raw_value("path=100%25%zz", "path"), "100%%zz");
         assert_eq!(parts("a//./b/").unwrap(), ["a", "b"]);
         assert_eq!(parts("").unwrap(), Vec::<&str>::new());
