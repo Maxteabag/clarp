@@ -18,6 +18,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
@@ -95,6 +96,7 @@ struct Kept {
 pub struct Shelf {
     kept: std::sync::Mutex<Option<Kept>>,
     reading: tokio::sync::Mutex<()>,
+    generation: AtomicU64,
 }
 
 /// Where a tool's program is: a path that is a file, or the first of that name on the
@@ -271,10 +273,15 @@ impl Shelf {
     /// provider was signed in or out, and OpenCode may run other models
     /// (`harness_providers`).
     pub fn forget(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
         *self
             .kept
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
     }
 
     /// Why a tool has no model of this name, checked against its observed list. The
@@ -378,6 +385,9 @@ impl Shelf {
 pub(crate) async fn default_for(app: &App, backend: &str) -> Option<String> {
     if let Some(model) = crate::telling::configured_model(&app.mouth.owners(), backend) {
         return Some(model);
+    }
+    if !matches!(backend, "claude" | "codex") {
+        return None;
     }
     let backend = backend.to_owned();
     tokio::task::spawn_blocking(move || {

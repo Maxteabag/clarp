@@ -51,7 +51,7 @@ const ZSTD_LEVEL: i32 = 3;
 /// `lgwin = 20` (1 MiB window) matches `lgwin = 22` closely on JSON payloads while cutting
 /// per-compression scratch RSS by 4x on worker threads.
 const BROTLI_QUALITY: u32 = 4;
-const BROTLI_FAST_QUALITY: u32 = 3;
+const BROTLI_FAST_QUALITY: u32 = 2;
 const BROTLI_LGWIN: u32 = 20;
 const BROTLI_BUF_SIZE: usize = 16 * 1024;
 /// Above this, level 1. Measured on 25 Nov 2026: this packer took about 1.2 s of CPU for a
@@ -195,18 +195,41 @@ pub(crate) fn takes_plain(accept: &str) -> bool {
 /// split over several (RFC 9110, 5.2), and `gzip` in one with `identity;q=0` in the next
 /// refuses plain. A field that is no text keeps the answer packed.
 fn plain_taken(headers: &HeaderMap) -> bool {
-    let fields: Option<Vec<&str>> = headers
-        .get_all(header::ACCEPT_ENCODING)
-        .iter()
-        .map(|value| value.to_str().ok())
-        .collect();
-    fields.is_some_and(|fields| !fields.is_empty() && takes_plain(&fields.join(",")))
+    let mut saw_any = false;
+    let (mut identity, mut star) = (None::<bool>, None::<bool>);
+    for value in headers.get_all(header::ACCEPT_ENCODING) {
+        let Ok(text) = value.to_str() else {
+            return false;
+        };
+        saw_any = true;
+        for part in text.split(',') {
+            let mut fields = part.split(';');
+            let name = fields.next().unwrap_or_default().trim();
+            let weight = fields.find_map(|field| {
+                let (key, value) = field.split_once('=')?;
+                key.trim().eq_ignore_ascii_case("q").then_some(value.trim())
+            });
+            let taken = weight.is_none_or(|weight| weight.parse::<f32>().is_ok_and(|q| q > 0.0));
+            let held = if name.eq_ignore_ascii_case("identity") {
+                &mut identity
+            } else if name == "*" {
+                &mut star
+            } else {
+                continue;
+            };
+            *held = Some(held.unwrap_or(true) && taken);
+        }
+    }
+    saw_any && identity.or(star).unwrap_or(true)
 }
 
-/// Effective RFC 9110 quality weight for `token` across all `Accept-Encoding` headers.
-/// Returns `None` when not mentioned, or `Some(0.0)` when explicitly rejected (`q=0` or invalid).
-fn encoding_weight(headers: &HeaderMap, token: &str) -> Option<f32> {
-    let mut weight: Option<f32> = None;
+/// Parses RFC 9110 quality weights for `zstd`, `br`, and `gzip` in a single allocation-free pass
+/// across all `Accept-Encoding` header values.
+fn chosen_encoding(method: &Method, headers: &HeaderMap) -> Option<Encoding> {
+    if method == Method::HEAD || headers.contains_key(header::RANGE) {
+        return None;
+    }
+    let (mut zstd_q, mut br_q, mut gzip_q) = (None::<f32>, None::<f32>, None::<f32>);
     for value in headers.get_all(header::ACCEPT_ENCODING) {
         let Ok(text) = value.to_str() else {
             continue;
@@ -214,9 +237,15 @@ fn encoding_weight(headers: &HeaderMap, token: &str) -> Option<f32> {
         for part in text.split(',') {
             let mut fields = part.split(';');
             let name = fields.next().unwrap_or_default().trim();
-            if !name.eq_ignore_ascii_case(token) {
+            let slot = if name.eq_ignore_ascii_case("zstd") {
+                &mut zstd_q
+            } else if name.eq_ignore_ascii_case("br") {
+                &mut br_q
+            } else if name.eq_ignore_ascii_case("gzip") {
+                &mut gzip_q
+            } else {
                 continue;
-            }
+            };
             let parsed = fields.find_map(|field| {
                 let (key, value) = field.split_once('=')?;
                 key.trim().eq_ignore_ascii_case("q").then_some(value.trim())
@@ -228,23 +257,16 @@ fn encoding_weight(headers: &HeaderMap, token: &str) -> Option<f32> {
                     _ => 0.0,
                 },
             };
-            weight = Some(match weight {
+            *slot = Some(match *slot {
                 Some(prev) => prev.min(q),
                 None => q,
             });
         }
     }
-    weight
-}
-
-fn chosen_encoding(method: &Method, headers: &HeaderMap) -> Option<Encoding> {
-    if method == Method::HEAD || headers.contains_key(header::RANGE) {
-        return None;
-    }
     let candidates = [
-        (Encoding::Zstd, encoding_weight(headers, "zstd")),
-        (Encoding::Brotli, encoding_weight(headers, "br")),
-        (Encoding::Gzip, encoding_weight(headers, "gzip")),
+        (Encoding::Zstd, zstd_q),
+        (Encoding::Brotli, br_q),
+        (Encoding::Gzip, gzip_q),
     ];
     let mut best: Option<(Encoding, f32)> = None;
     for (enc, q) in candidates {
@@ -271,8 +293,11 @@ pub fn asked(method: &Method, headers: &HeaderMap) -> bool {
 
 pub async fn layer(request: Request, next: Next) -> Response {
     let encoding = chosen_encoding(request.method(), request.headers());
-    let gzip_asked = asked(request.method(), request.headers());
-    let streamed = gzip_asked && stream_asked(request.uri().query());
+    let streamed = request
+        .uri()
+        .query()
+        .is_some_and(|query| query.contains("gzip") && stream_asked(Some(query)))
+        && asked(request.method(), request.headers());
     let plain_here =
         encoding.is_some() && from_this_machine(&request) && plain_taken(request.headers());
     let response = next.run(request).await;
@@ -444,11 +469,15 @@ pub fn packable(status: StatusCode, headers: &HeaderMap, body: &Body) -> bool {
 /// The kinds the Python Host packs: JSON, text and scripts. An event stream is text but no
 /// answer that ends; it is refused here as well as by its unknown size.
 fn text(content_type: &str) -> bool {
-    let kind = content_type.trim_start().to_ascii_lowercase();
-    !kind.starts_with("text/event-stream")
-        && (kind.starts_with("application/json")
-            || kind.starts_with("text/")
-            || kind.starts_with("application/javascript"))
+    let kind = content_type.trim_start();
+    let starts_icase = |prefix: &str| {
+        kind.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    !starts_icase("text/event-stream")
+        && (starts_icase("application/json")
+            || starts_icase("text/")
+            || starts_icase("application/javascript"))
 }
 
 fn trim_vec(mut buf: Vec<u8>) -> Vec<u8> {

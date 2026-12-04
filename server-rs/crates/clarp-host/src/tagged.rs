@@ -59,13 +59,24 @@ pub async fn layer(request: Request, next: Next) -> Response {
         return next.run(request).await;
     }
     let ignore_clock_fields = request.uri().path() == "/artifacts";
-    let held = request
-        .headers()
-        .get_all(header::IF_NONE_MATCH)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .collect::<Vec<_>>()
-        .join(",");
+    let held: Option<String> = {
+        let mut iter = request
+            .headers()
+            .get_all(header::IF_NONE_MATCH)
+            .iter()
+            .filter_map(|value| value.to_str().ok());
+        match iter.next() {
+            None => None,
+            Some(first) => {
+                let mut combined = first.to_owned();
+                for next_val in iter {
+                    combined.push(',');
+                    combined.push_str(next_val);
+                }
+                Some(combined)
+            }
+        }
+    };
     let response = next.run(request).await;
     let whole = response.body().size_hint().exact().is_some();
     if response.status() != StatusCode::OK
@@ -85,7 +96,8 @@ pub async fn layer(request: Request, next: Next) -> Response {
     let hashed = bytes.clone();
     let Ok((tag, exact_digest)) = tokio::task::spawn_blocking(move || {
         if ignore_clock_fields {
-            (tag_ignoring_clock_fields(&caller, &hashed), None)
+            let (tag, exact) = tag_and_exact_ignoring_clock(&caller, &hashed);
+            (tag, Some(exact))
         } else {
             let raw = tag_raw(&caller, &hashed);
             (hex16(&raw), Some(ExactDigest(raw)))
@@ -95,7 +107,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
     else {
         return Response::from_parts(parts, Body::from(bytes));
     };
-    if matches(&held, &tag) {
+    if held.as_deref().is_some_and(|held| matches(held, &tag)) {
         return not_modified(&tag);
     }
     if let Some(exact) = exact_digest {
@@ -160,30 +172,37 @@ pub(crate) fn tag_raw(caller: &Caller, body: &[u8]) -> [u8; 16] {
     out
 }
 
-const CLOCK_KEYS: [&[u8]; 2] = [b"\"server_now\":", b"\"elapsed_ms\":"];
-
 fn find_next_clock_key(bytes: &[u8]) -> Option<(usize, usize)> {
-    let mut best: Option<(usize, usize)> = None;
-    for key in CLOCK_KEYS {
-        if bytes.len() < key.len() {
-            continue;
+    const K1: &[u8] = b"\"server_now\":";
+    const K2: &[u8] = b"\"elapsed_ms\":";
+    let mut offset = 0;
+    while offset + 13 <= bytes.len() {
+        let rel = bytes[offset..].iter().position(|&b| b == b'"')?;
+        let pos = offset + rel;
+        if pos + 13 > bytes.len() {
+            return None;
         }
-        let limit = best.map_or(bytes.len(), |(pos, _)| (pos + key.len()).min(bytes.len()));
-        let haystack = &bytes[..limit];
-        if let Some(pos) = haystack.windows(key.len()).position(|w| w == key) {
-            best = match best {
-                Some((prev, _)) if prev <= pos => best,
-                _ => Some((pos, key.len())),
-            };
+        let slice = &bytes[pos..pos + 13];
+        if slice == K1 || slice == K2 {
+            return Some((pos, 13));
         }
+        offset = pos + 1;
     }
-    best
+    None
 }
 
-fn update_ignoring_clock_fields(digest: &mut Sha256, mut rest: &[u8]) {
+/// Computes both the clock-field-insensitive caller `ETag` and the exact body digest in a single
+/// pass over `body`, attaching `ExactDigest` for `/artifacts` so `packed::layer` never re-hashes.
+pub(crate) fn tag_and_exact_ignoring_clock(caller: &Caller, body: &[u8]) -> (String, ExactDigest) {
+    let mut tag_digest = Sha256::new();
+    digest_caller(&mut tag_digest, caller);
+    let mut exact_digest = Sha256::new();
+    let mut rest = body;
     while let Some((pos, key_len)) = find_next_clock_key(rest) {
         let after_key = pos + key_len;
-        digest.update(&rest[..after_key]);
+        let head = &rest[..after_key];
+        tag_digest.update(head);
+        exact_digest.update(head);
         rest = &rest[after_key..];
         let ws = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
         let after_ws = &rest[ws..];
@@ -194,25 +213,29 @@ fn update_ignoring_clock_fields(digest: &mut Sha256, mut rest: &[u8]) {
             .take_while(|b| b.is_ascii_digit())
             .count();
         if num_len > usize::from(has_minus) {
-            digest.update(b"*");
+            exact_digest.update(&rest[..ws + num_len]);
+            tag_digest.update(b"*");
             rest = &after_ws[num_len..];
         }
     }
     if !rest.is_empty() {
-        digest.update(rest);
+        tag_digest.update(rest);
+        exact_digest.update(rest);
     }
+    let tag_final = tag_digest.finalize();
+    let mut tag_raw = [0u8; 16];
+    tag_raw.copy_from_slice(&tag_final[..16]);
+    let exact_final = exact_digest.finalize();
+    let mut exact_raw = [0u8; 16];
+    exact_raw.copy_from_slice(&exact_final[..16]);
+    (hex16(&tag_raw), ExactDigest(exact_raw))
 }
 
 /// Tag for `/artifacts`, ignoring wall-clock `server_now` and ticking `elapsed_ms` digits so
 /// unchanged artifact lists return `304 Not Modified` instead of churning every millisecond.
+#[cfg(test)]
 pub(crate) fn tag_ignoring_clock_fields(caller: &Caller, body: &[u8]) -> String {
-    let mut digest = Sha256::new();
-    digest_caller(&mut digest, caller);
-    update_ignoring_clock_fields(&mut digest, body);
-    let finalized = digest.finalize();
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&finalized[..16]);
-    hex16(&out)
+    tag_and_exact_ignoring_clock(caller, body).0
 }
 
 /// Exact 128-bit digest of response bytes (independent of caller), used to key pre-compressed
