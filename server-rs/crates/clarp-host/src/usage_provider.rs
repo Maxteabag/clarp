@@ -351,7 +351,7 @@ impl Drop for Temporary {
 }
 async fn run_agy_usage(
     args: &[&str],
-    home: &std::path::Path,
+    home: &str,
     work_dir: &std::path::Path,
 ) -> Option<(std::process::ExitStatus, Vec<u8>, Vec<u8>)> {
     let mut proc = child("agy")?
