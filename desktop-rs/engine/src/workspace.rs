@@ -96,11 +96,10 @@ impl Engine {
         let sessions: Vec<String> = self
             .panes
             .tree
-            .view_layout()
-            .iter()
-            .filter(|pane| pane.get("shown").and_then(serde_json::Value::as_bool) == Some(true))
-            .filter_map(|pane| pane.get("session").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .visible_sessions()
+            .into_iter()
             .filter(|session| !session.is_empty())
+            .map(str::to_owned)
             .collect();
         self.live_shown(&sessions);
         for session in sessions {

@@ -167,13 +167,24 @@ impl Presented {
     pub fn anchors(&self, rows: &[&Message]) -> Vec<usize> {
         let mut at = self.anchor(rows);
         let read = self.below_read(rows);
+        let push_times: Vec<(usize, i64)> = if self.started_at_ms.is_some()
+            && self.entries.iter().any(|e| e.started_at_ms.is_some())
+        {
+            rows.iter()
+                .enumerate()
+                .filter(|(_, r)| self.pushes(r))
+                .filter_map(|(i, r)| written(r).map(|ms| (i, ms)))
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.entries
             .iter()
             .map(|entry| {
                 if self.started_at_ms.is_some()
                     && let Some(began) = entry.started_at_ms
                 {
-                    let earlier = rows.iter().rposition(|r| self.pushes(r) && written(r).is_some_and(|ms| ms <= began));
+                    let earlier = push_times.iter().rev().find(|(_, ms)| *ms <= began).map(|(i, _)| *i);
                     at = at.max(earlier.map_or(0, |i| i + 1));
                 }
                 if working(entry)
@@ -330,22 +341,27 @@ pub fn status_line(view: &LiveView, host_now_ms: i64) -> Option<StatusLine> {
 
 /// The ids durable rows carry: their own and their tools' and cells'.
 struct Durable<'a> {
-    by_row: HashMap<&'a str, &'a str>,
-    by_call: HashMap<String, &'a str>,
+    by_row: HashMap<&'a str, &'a Message>,
+    by_call: HashMap<&'a str, &'a str>,
 }
 
 fn durable(rows: &[Message]) -> Durable<'_> {
-    let mut by_row = HashMap::new();
+    let mut by_row = HashMap::with_capacity(rows.len());
     let mut by_call = HashMap::new();
     for row in rows.iter().filter(|m| m.kind != "live" && !m.pending && !m.activity && !m.id.is_empty()) {
-        by_row.insert(row.id.as_str(), row.id.as_str());
+        by_row.insert(row.id.as_str(), row);
         for value in row.tools.iter().chain(&row.display_cells) {
             if let Some(id) = value.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
-                by_call.entry(id.to_owned()).or_insert(row.id.as_str());
+                by_call.entry(id).or_insert(row.id.as_str());
             }
         }
     }
     Durable { by_row, by_call }
+}
+
+fn message_spoken(item: &Object) -> bool {
+    item.get("spoken").and_then(Value::as_bool).unwrap_or(false)
+        || crate::text::has_speech(text(item, "text"))
 }
 
 fn known_kind(kind: &str) -> bool {
@@ -378,13 +394,26 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     // tool, the reasoning, the fold.
     let owner_of = |item: &Object| -> Option<&str> {
         match text(item, "kind") {
-            "message" => durable.by_row.get(text(item, "row_id")).copied(),
+            "message" => durable.by_row.get(text(item, "row_id")).map(|m| m.id.as_str()),
             "tool" => object(item, "tool").and_then(|t| durable.by_call.get(text(t, "call_id"))).copied(),
             _ => None,
         }
     };
-    // Rows that carry a message: they show, at its place.
-    let giving: HashSet<&str> = items.iter().filter(|i| text(i, "kind") == "message").filter_map(|i| owner_of(i)).collect();
+    // Rows that carry a message: they show, at its place. Pre-grouped in O(I).
+    let mut carried_by_row: HashMap<&str, Vec<&Object>> = HashMap::new();
+    let mut message_rows: HashSet<&str> = HashSet::new();
+    for &item in &items {
+        if text(item, "kind") == "message" {
+            let row_id = text(item, "row_id");
+            if !row_id.is_empty() {
+                message_rows.insert(row_id);
+            }
+            if let Some(row) = owner_of(item) {
+                carried_by_row.entry(row).or_default().push(item);
+            }
+        }
+    }
+    let giving: HashSet<&str> = carried_by_row.keys().copied().collect();
     // The entry of the message chosen to stand for its row, as its item
     // says, except that a row the Host has made its turn's answer (`final`
     // and the turn's anchor, `session_rows`) is the answer: an item that
@@ -393,10 +422,10 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     // (the first live final, else the first). Only ever towards the answer,
     // and only for the anchor: a row `/log` merely calls final (text said
     // along the way, #827) or one that says commentary keeps the item's phase.
-    let decided: HashSet<&str> = rows
+    let decided: HashSet<&str> = giving
         .iter()
-        .filter(|m| giving.contains(m.id.as_str()) && m.phase == "final" && m.session_rows.is_some())
-        .map(|m| m.id.as_str())
+        .copied()
+        .filter(|&id| durable.by_row.get(id).is_some_and(|m| m.phase == "final" && m.session_rows.is_some()))
         .collect();
     let message_entry = |item: &Object| {
         let mut entry = item_entry(item, options);
@@ -407,7 +436,8 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     };
     let mut placed: HashSet<&str> = HashSet::new();
     let mut rows_of: HashMap<&str, Entry> = HashMap::new();
-    let mut shown = Vec::new();
+    let mut shown = Vec::with_capacity(items.len());
+    let mut owned_seen: HashSet<&str> = HashSet::new();
     let mut owned_rows: Vec<&str> = Vec::new();
     for item in &items {
         let Some(row) = owner_of(item) else {
@@ -415,27 +445,28 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
             continue;
         };
         presented.taken_over.insert(text(item, "id").to_owned(), row.to_owned());
-        if !owned_rows.contains(&row) {
+        if owned_seen.insert(row) {
             owned_rows.push(row);
         }
         if let Some(tool) = object(item, "tool") {
             presented.stripped_calls.insert(text(tool, "call_id").to_owned());
         }
-        if text(item, "kind") == "message" && giving.contains(row) {
+        if text(item, "kind") == "message"
+            && let Some(carried) = carried_by_row.get(row)
+        {
             // The row's text holds every message it carries: it shows once. Where it
             // holds the answer it stands in the answer's place (and keeps the answer's
             // row there when it lands): it is the answer, it never folds (#653);
             // otherwise in its first message's place, spoken when one of them was.
-            let carried: Vec<&Object> = items.iter().copied()
-                .filter(|other| text(other, "kind") == "message" && owner_of(*other) == Some(row))
-                .collect();
-            let stands_for = carried.iter().copied()
-                .find(|other| item_entry(other, options).phase != "commentary")
+            let stands_for = carried
+                .iter()
+                .copied()
+                .find(|other| text(other, "phase") != "commentary")
                 .or_else(|| carried.first().copied());
             if stands_for.is_some_and(|chosen| text(chosen, "id") == text(item, "id")) && placed.insert(row) {
                 let mut entry = message_entry(item);
                 entry.row = row.to_owned();
-                entry.spoken = entry.spoken || carried.iter().any(|other| item_entry(*other, options).spoken);
+                entry.spoken = entry.spoken || carried.iter().any(|other| message_spoken(other));
                 rows_of.insert(text(item, "id"), entry);
                 shown.push(*item);
             }
@@ -447,19 +478,22 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     // exploration cell whose id joins its tools' call ids) is the fold's
     // work too: it is not shown again on its row beside the fold.
     let tool_calls: Vec<&str> = items.iter().filter_map(|i| object(i, "tool")).map(|t| text(t, "call_id")).filter(|c| !c.is_empty()).collect();
-    for row in rows.iter().filter(|m| !turn_id.is_empty() && m.trace_id == turn_id) {
-        for cell in &row.display_cells {
-            let id = cell.get("id").and_then(Value::as_str).unwrap_or_default();
-            if !id.is_empty() && !tool_calls.contains(&id) && tool_calls.iter().any(|call| id.contains(call)) {
-                presented.stripped_calls.insert(id.to_owned());
+    if !tool_calls.is_empty() {
+        let tool_call_set: HashSet<&str> = tool_calls.iter().copied().collect();
+        for row in rows.iter().filter(|m| !turn_id.is_empty() && m.trace_id == turn_id) {
+            for cell in &row.display_cells {
+                let id = cell.get("id").and_then(Value::as_str).unwrap_or_default();
+                if !id.is_empty() && !tool_call_set.contains(id) && tool_calls.iter().any(|call| id.contains(call)) {
+                    presented.stripped_calls.insert(id.to_owned());
+                }
             }
         }
     }
     // A row whose every part an item row shows is not shown again.
     let calls: HashSet<&str> = items.iter().filter_map(|i| object(i, "tool")).map(|t| text(t, "call_id")).collect();
     for id in owned_rows.into_iter().filter(|r| !giving.contains(r)) {
-        let Some(row) = rows.iter().find(|m| m.id == id) else { continue };
-        let carries_message = items.iter().any(|i| text(i, "kind") == "message" && text(i, "row_id") == id);
+        let Some(row) = durable.by_row.get(id).copied() else { continue };
+        let carries_message = message_rows.contains(id);
         let every_call = row.tools.iter().chain(&row.display_cells).all(|v| v.get("id").and_then(Value::as_str).is_some_and(|c| calls.contains(c)));
         if every_call && (carries_message || row.display_text.trim().is_empty()) {
             presented.absorbed_rows.push(id.to_owned());
@@ -569,7 +603,7 @@ pub(crate) fn arrange_parts(
     let mut part = 0;
     for &item in shown {
         if let Some(began) = at(item) {
-            part = part.max(cuts.iter().filter(|c| c.at_ms <= began).count());
+            part = part.max(cuts.partition_point(|c| c.at_ms <= began));
         }
         parts[part].push(item);
     }
@@ -699,10 +733,14 @@ fn arrange_part(key: &str, turn: &Object, settled: bool, last: bool, timed: bool
             let first_work = folded.first().copied()
                 .or_else(|| entries.iter().position(|e| matches!(e.kind, Kind::Tool | Kind::Explore)))
                 .unwrap_or(entries.len());
+            let mut is_folded = vec![false; entries.len()];
+            for &i in &folded {
+                is_folded[i] = true;
+            }
             let mut kept: Vec<Entry> = Vec::with_capacity(entries.len() + 1);
             let mut below: Vec<Entry> = Vec::new();
             for (i, entry) in entries.into_iter().enumerate() {
-                let folds = folded.contains(&i);
+                let folds = is_folded[i];
                 if i < first_work || (!folds && spoken(&entry)) {
                     kept.push(entry);
                 } else if open || !folds {
@@ -833,10 +871,10 @@ pub(crate) fn item_entry(item: &Object, options: &Options) -> Entry {
                 // i18n: chat, reasoning row title while the agent thinks; {} is the thought's own short title
                 (false, false) => tr!("Thinking: {}", title), // ui-text: allow (the Host's short headline for the thought, not its text; desktop wording kept as it was)
             };
-            let body: Vec<String> = text(item, "text").lines().map(str::to_owned).collect();
-            entry.expandable = !body.iter().all(|l| l.trim().is_empty());
+            let raw = text(item, "text");
+            entry.expandable = !raw.trim().is_empty();
             if expanded {
-                entry.lines = body;
+                entry.lines = raw.lines().map(str::to_owned).collect();
             }
         }
         "tool" => tool_entry(item, options, &mut entry),

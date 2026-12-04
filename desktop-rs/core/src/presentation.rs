@@ -7,6 +7,7 @@
 //! Qt adapter applies [`diff`] so unchanged rows keep their delegates and a
 //! streamed token touches one row.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
@@ -68,7 +69,7 @@ impl Settings {
 /// A cache-only explanation lookup: grouping must never create demand.
 pub type Lookup<'a> = &'a dyn Fn(&Object) -> String;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PresentedRow {
     pub source_row: usize,
     /// The source row; roles not overridden below read from it.
@@ -96,36 +97,62 @@ fn lifecycle_placeholder(message: &Message) -> bool {
     message.tool_name == "thinking" || message.tool_name == "compacting"
 }
 
-struct Pass<'a> {
-    rows: &'a [Message],
+trait AsMessage {
+    fn as_message(&self) -> &Message;
+}
+
+impl AsMessage for Message {
+    #[inline]
+    fn as_message(&self) -> &Message {
+        self
+    }
+}
+
+impl AsMessage for Cow<'_, Message> {
+    #[inline]
+    fn as_message(&self) -> &Message {
+        self.as_ref()
+    }
+}
+
+struct Pass<'a, M> {
+    rows: &'a [M],
     settings: &'a Settings,
     inline: Vec<bool>,
     grouped: Vec<bool>,
 }
 
-impl<'a> Pass<'a> {
-    fn new(rows: &'a [Message], settings: &'a mut Settings) -> Self {
+impl<'a, M: AsMessage> Pass<'a, M> {
+    fn new(rows: &'a [M], settings: &'a mut Settings) -> Self {
         // Observing is a side effect in the C++ model's lazy role reads; here
         // it runs once per pass, before anything depends on it.
         let inline: Vec<bool> = rows
             .iter()
-            .map(|message| match settings.activity_mode {
-                ALWAYS_VISIBLE => true,
-                GROUP_OLD => {
-                    let recent = parse_iso_date(&message.timestamp).is_some_and(|t| t >= settings.visit_started);
-                    if recent || message.kind == "live" || message.activity_status == "running" {
-                        settings.observed_live.insert(message.id.clone());
+            .map(|row| {
+                let message = row.as_message();
+                match settings.activity_mode {
+                    ALWAYS_VISIBLE => true,
+                    GROUP_OLD => {
+                        if settings.observed_live.contains(&message.id) {
+                            return true;
+                        }
+                        let recent = parse_iso_date(&message.timestamp).is_some_and(|t| t >= settings.visit_started);
+                        if recent || message.kind == "live" || message.activity_status == "running" {
+                            settings.observed_live.insert(message.id.clone());
+                            return true;
+                        }
+                        false
                     }
-                    settings.observed_live.contains(&message.id)
+                    _ => false,
                 }
-                _ => false,
             })
             .collect();
         let settings: &'a Settings = settings;
         let grouped = rows
             .iter()
             .zip(&inline)
-            .map(|(message, &inline)| {
+            .map(|(row, &inline)| {
+                let message = row.as_message();
                 if inline || settings.activity_mode == HIDE_WHEN_DONE {
                     return false;
                 }
@@ -166,18 +193,21 @@ impl<'a> Pass<'a> {
         }
         let count: i32 = self.rows[rows.clone()]
             .iter()
-            .map(|m| i32::from(m.activity).max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32))
+            .map(|row| {
+                let m = row.as_message();
+                i32::from(m.activity).max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32)
+            })
             .sum();
         if count == 0 {
             return String::new();
         }
         // i18n: chat, label of a group of tool calls in the transcript; {n} is how many
         let mut label = tr!("{n} tool call" | "{n} tool calls" % count);
-        let start = parse_iso_date(&self.rows[rows.start].timestamp);
-        let mut end = parse_iso_date(&self.rows[rows.end - 1].timestamp);
+        let start = parse_iso_date(&self.rows[rows.start].as_message().timestamp);
+        let mut end = parse_iso_date(&self.rows[rows.end - 1].as_message().timestamp);
         // The following assistant message closes the interval. Never count
         // time waiting for the next user or a teammate as tool execution.
-        if let Some(next) = self.rows.get(rows.end)
+        if let Some(next) = self.rows.get(rows.end).map(AsMessage::as_message)
             && next.role == "assistant" && own_turn(next) && !next.automated && next.kind != "live" && !next.activity
                 && let Some(boundary) = parse_iso_date(&next.timestamp)
                     && end.is_none_or(|e| boundary > e) {
@@ -206,12 +236,82 @@ impl<'a> Pass<'a> {
 
     /// Everything the view reads for a source row, before explanation runs.
     fn row(&self, index: usize) -> PresentedRow {
-        let message = &self.rows[index];
+        // Rows continuing a grouped run are skipped by explanation_runs and
+        // filtered out by accepts; avoid cloning their message/tools/cells.
+        if self.continues_group(index) {
+            return PresentedRow::default();
+        }
+        let message = self.rows[index].as_message();
         let group = if self.grouped(index) { self.group_rows(index) } else { index..index };
-        let mut row = PresentedRow {
+        if !group.is_empty() {
+            let expanded = self.settings.expanded.contains(&message.id);
+            let members = &self.rows[group.clone()];
+            let label = self.activity_label(group);
+            let mut tools = Vec::new();
+            let mut display_cells = Vec::new();
+            if expanded {
+                for member_row in members {
+                    let member = member_row.as_message();
+                    tools.extend(member.tools.iter().cloned());
+                    if member.activity {
+                        tools.push(json!({"name": member.tool_name, "summary": member.display_text}));
+                    }
+                    display_cells.extend(presented_display_cells(member));
+                }
+            }
+            return PresentedRow {
+                source_row: index,
+                message: message.clone(),
+                body: String::new(),
+                activity: false,
+                tools,
+                display_cells,
+                activity_count: members
+                    .iter()
+                    .map(|row| {
+                        let m = row.as_message();
+                        1.max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32)
+                    })
+                    .sum(),
+                group_ids: members
+                    .iter()
+                    .map(AsMessage::as_message)
+                    .filter(|m| m.tool_details_available)
+                    .map(|m| m.id.clone())
+                    .collect(),
+                group_label: label.clone(),
+                group_expanded: expanded,
+                activity_inline: self.inline[index],
+                activity_label: label,
+                explanation_repeat: 1,
+            };
+        }
+        let hide_provisional =
+            self.settings.show_when_ready && !message.activity && message.role == "assistant" && message.kind == "live";
+        if self.settings.activity_mode == HIDE_WHEN_DONE {
+            if !self.accepts_base(index) {
+                return PresentedRow::default();
+            }
+            return PresentedRow {
+                source_row: index,
+                message: message.clone(),
+                body: if hide_provisional { String::new() } else { message.display_text.clone() },
+                activity: false,
+                tools: Vec::new(),
+                display_cells: Vec::new(),
+                activity_count: 0,
+                group_ids: Vec::new(),
+                group_label: String::new(),
+                group_expanded: false,
+                activity_inline: false,
+                activity_label: String::new(),
+                explanation_repeat: 1,
+            };
+        }
+        PresentedRow {
             source_row: index,
             message: message.clone(),
-            body: message.display_text.clone(),
+            body: if hide_provisional { String::new() } else { message.display_text.clone() },
             activity: message.activity,
             tools: message.tools.clone(),
             display_cells: presented_display_cells(message),
@@ -220,57 +320,17 @@ impl<'a> Pass<'a> {
             group_label: String::new(),
             group_expanded: false,
             activity_inline: self.inline[index],
-            activity_label: self.activity_label(if group.is_empty() { index..index + 1 } else { group.clone() }),
+            activity_label: self.activity_label(index..index + 1),
             explanation_repeat: 1,
-        };
-        if !group.is_empty() {
-            let expanded = self.settings.expanded.contains(&message.id);
-            let members = &self.rows[group.clone()];
-            row.group_expanded = expanded;
-            row.group_ids = members.iter().filter(|m| m.tool_details_available).map(|m| m.id.clone()).collect();
-            row.activity_count = members
-                .iter()
-                .map(|m| 1.max(m.activity_count).max(m.tools.len() as i32).max(m.display_cells.len() as i32))
-                .sum();
-            row.group_label = self.activity_label(group);
-            row.body = String::new();
-            row.activity = false;
-            row.tools = Vec::new();
-            row.display_cells = Vec::new();
-            if expanded {
-                for member in members {
-                    row.tools.extend(member.tools.iter().cloned());
-                    if member.activity {
-                        row.tools.push(json!({"name": member.tool_name, "summary": member.display_text}));
-                    }
-                    row.display_cells.extend(presented_display_cells(member));
-                }
-            }
-            return row;
         }
-        if self.settings.show_when_ready && !message.activity && message.role == "assistant" && message.kind == "live" {
-            row.body = String::new();
-        }
-        if self.settings.activity_mode == HIDE_WHEN_DONE {
-            row.activity = false;
-            row.tools.clear();
-            row.display_cells.clear();
-            row.activity_count = 0;
-            row.group_ids.clear();
-            row.group_label.clear();
-            row.group_expanded = false;
-            row.activity_inline = false;
-            row.activity_label.clear();
-        }
-        row
     }
 
-    fn accepts(&self, index: usize, repeated: &HashSet<usize>) -> bool {
-        if repeated.contains(&index) || self.continues_group(index) {
+    fn accepts_base(&self, index: usize) -> bool {
+        if self.continues_group(index) {
             return false;
         }
         if self.settings.activity_mode == HIDE_WHEN_DONE {
-            let message = &self.rows[index];
+            let message = self.rows[index].as_message();
             if message.activity {
                 return false;
             }
@@ -287,7 +347,7 @@ impl<'a> Pass<'a> {
         if !self.settings.show_when_ready {
             return true;
         }
-        let message = &self.rows[index];
+        let message = self.rows[index].as_message();
         if message.activity {
             // The typing indicator already represents these placeholders.
             return !lifecycle_placeholder(message);
@@ -297,6 +357,10 @@ impl<'a> Pass<'a> {
         }
         let has_tools = !message.tools.is_empty() || !message.display_cells.is_empty() || message.activity_count > 0;
         has_tools || (message.kind != "live" && !message.display_text.is_empty())
+    }
+
+    fn accepts(&self, index: usize, repeated: &HashSet<usize>) -> bool {
+        !repeated.contains(&index) && self.accepts_base(index)
     }
 }
 
@@ -310,12 +374,13 @@ enum Slot {
 /// Consecutive ready explanations with identical text and status share the
 /// first displayed row, which gains `_explanationRepeat: N`; later rows get
 /// 0 and a tool-only transcript row that is entirely repeats is hidden.
-fn explanation_runs(pass: &Pass, rows: &mut [PresentedRow], lookup: Lookup) -> HashSet<usize> {
+fn explanation_runs<M: AsMessage>(pass: &Pass<'_, M>, rows: &mut [PresentedRow], lookup: Lookup) -> HashSet<usize> {
     let mut repeated = HashSet::new();
     let mut first: Option<Slot> = None;
     let mut previous = String::new();
     let mut previous_status = String::new();
     let mut count = 0;
+    let empty = Object::new();
     fn annotate(rows: &mut [PresentedRow], slot: Slot, repetitions: i32) {
         let set = |value: &mut Value| {
             if let Some(map) = value.as_object_mut() {
@@ -328,6 +393,12 @@ fn explanation_runs(pass: &Pass, rows: &mut [PresentedRow], lookup: Lookup) -> H
             Slot::Cells(row, offset) => set(&mut rows[row].display_cells[offset]),
         }
     }
+    let read_status = |obj: &Object| -> String {
+        match obj.get("status") {
+            None => "recorded".to_owned(),
+            Some(status) => status.as_str().unwrap_or_default().to_owned(),
+        }
+    };
     for index in 0..rows.len() {
         if pass.continues_group(index) {
             continue;
@@ -342,39 +413,34 @@ fn explanation_runs(pass: &Pass, rows: &mut [PresentedRow], lookup: Lookup) -> H
         if collapsed {
             continue;
         }
-        let mut entries: Vec<(Slot, Object)> = Vec::new();
+        let mut entries: Vec<(Slot, String, String)> = Vec::new();
         if activity {
             let message = &rows[index].message;
-            entries.push((
-                Slot::Repeat(index),
-                json!({"name": message.tool_name, "summary": message.display_text, "status": message.activity_status})
-                    .as_object()
-                    .cloned()
-                    .unwrap_or_default(),
-            ));
+            let mut obj = Object::with_capacity(3);
+            obj.insert("name".into(), Value::String(message.tool_name.clone()));
+            obj.insert("summary".into(), Value::String(message.display_text.clone()));
+            obj.insert("status".into(), Value::String(message.activity_status.clone()));
+            let text = lookup(&obj);
+            entries.push((Slot::Repeat(index), text, message.activity_status.clone()));
         } else {
             let has_cells = !rows[index].display_cells.is_empty();
             for (offset, value) in rows[index].display_cells.iter().enumerate() {
-                entries.push((Slot::Cells(index, offset), value.as_object().cloned().unwrap_or_default()));
+                let obj = value.as_object().unwrap_or(&empty);
+                entries.push((Slot::Cells(index, offset), lookup(obj), read_status(obj)));
             }
             for (offset, value) in rows[index].tools.iter().enumerate() {
-                let value = value.as_object().cloned().unwrap_or_default();
-                let name = value.get("name").and_then(Value::as_str).unwrap_or_default();
+                let obj = value.as_object().unwrap_or(&empty);
+                let name = obj.get("name").and_then(Value::as_str).unwrap_or_default();
                 // With display cells, only edits keep a separate tool entry.
                 if !grouped && has_cells && !matches!(name, "Edit" | "MultiEdit" | "Write") {
                     continue;
                 }
-                entries.push((Slot::Tools(index, offset), value));
+                entries.push((Slot::Tools(index, offset), lookup(obj), read_status(obj)));
             }
         }
         let any = !entries.is_empty();
         let mut retained = false;
-        for (slot, value) in entries {
-            let text = lookup(&value);
-            let status = match value.get("status") {
-                None => "recorded".to_owned(),
-                Some(status) => status.as_str().unwrap_or_default().to_owned(),
-            };
+        for (slot, text, status) in entries {
             if !text.is_empty() && text == previous && status == previous_status {
                 count += 1;
                 if let Some(first) = first {
@@ -411,8 +477,7 @@ pub struct Presentation {
     grouped: Vec<bool>,
 }
 
-/// The rows a view shows, in order.
-pub fn present(messages: &[Message], settings: &mut Settings, lookup: Option<Lookup>) -> Presentation {
+fn present_slice<M: AsMessage>(messages: &[M], settings: &mut Settings, lookup: Option<Lookup>) -> Presentation {
     let pass = Pass::new(messages, settings);
     let mut rows: Vec<PresentedRow> = (0..messages.len()).map(|index| pass.row(index)).collect();
     let repeated = match lookup {
@@ -421,6 +486,42 @@ pub fn present(messages: &[Message], settings: &mut Settings, lookup: Option<Loo
     };
     let rows = rows.into_iter().enumerate().filter(|(index, _)| pass.accepts(*index, &repeated)).map(|(_, row)| row).collect();
     Presentation { rows, repeated, grouped: pass.grouped }
+}
+
+/// The rows a view shows, in order.
+pub fn present(messages: &[Message], settings: &mut Settings, lookup: Option<Lookup>) -> Presentation {
+    present_slice(messages, settings, lookup)
+}
+
+/// Like [`present`], leaving out messages whose id is in `hide` and stripping
+/// tool/display_cell entries whose `"id"` is in `strip`, without cloning
+/// untouched messages ahead of presentation.
+pub fn present_filtered(
+    messages: &[Message],
+    hide: &HashSet<String>,
+    strip: &HashSet<String>,
+    settings: &mut Settings,
+    lookup: Option<Lookup>,
+) -> Presentation {
+    if hide.is_empty() && strip.is_empty() {
+        return present(messages, settings, lookup);
+    }
+    let stripped = |value: &Value| value.get("id").and_then(Value::as_str).is_some_and(|id| strip.contains(id));
+    let mut filtered: Vec<Cow<'_, Message>> = Vec::with_capacity(messages.len());
+    for message in messages {
+        if !hide.is_empty() && hide.contains(&message.id) {
+            continue;
+        }
+        if !strip.is_empty() && (message.tools.iter().any(&stripped) || message.display_cells.iter().any(&stripped)) {
+            let mut copy = message.clone();
+            copy.tools.retain(|v| !stripped(v));
+            copy.display_cells.retain(|v| !stripped(v));
+            filtered.push(Cow::Owned(copy));
+        } else {
+            filtered.push(Cow::Borrowed(message));
+        }
+    }
+    present_slice(&filtered, settings, lookup)
 }
 
 impl Presentation {
@@ -509,6 +610,9 @@ fn changed_roles(old: &PresentedRow, new: &PresentedRow) -> Vec<Role> {
 /// only in `old` are removed, rows only in `new` inserted, and matched rows
 /// updated with exactly the roles that changed. Never a reset.
 pub fn diff(old: &[PresentedRow], new: &[PresentedRow]) -> Vec<Op> {
+    if old == new {
+        return Vec::new();
+    }
     let wanted: HashSet<&str> = new.iter().map(|r| r.message.id.as_str()).collect();
     let mut mirror: Vec<PresentedRow> = old.to_vec();
     let mut ops = Vec::new();
@@ -533,8 +637,8 @@ pub fn diff(old: &[PresentedRow], new: &[PresentedRow]) -> Vec<Op> {
                 continue;
             }
         }
-        let roles = changed_roles(&mirror[index], row);
         if mirror[index] != *row {
+            let roles = changed_roles(&mirror[index], row);
             ops.push(Op::Update { first: index, items: vec![row.clone()], roles });
             mirror[index] = row.clone();
         }

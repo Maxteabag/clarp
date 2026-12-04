@@ -115,6 +115,30 @@ pub struct Sidebar {
     pub tree: Tree,
 }
 
+fn contains_case_insensitive(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        let h = haystack.as_bytes();
+        let n = needle_lower.as_bytes();
+        if h.len() < n.len() {
+            return false;
+        }
+        let first = n[0];
+        let limit = h.len() - n.len();
+        let mut i = 0;
+        while i <= limit {
+            if h[i].to_ascii_lowercase() == first && h[i..i + n.len()].eq_ignore_ascii_case(n) {
+                return true;
+            }
+            i += 1;
+        }
+        return false;
+    }
+    haystack.to_lowercase().contains(needle_lower)
+}
+
 impl Sidebar {
     /// Nesting applies only without a search or scope; those are flat.
     pub fn tree_active(&self) -> bool {
@@ -145,19 +169,27 @@ impl Sidebar {
     }
 
     pub fn accepts(&self, row: &FilterInput) -> bool {
+        let trimmed = self.query.trim();
+        if trimmed.is_empty() {
+            return self.accepts_with_needle(row, "");
+        }
+        let needle = trimmed.to_lowercase();
+        self.accepts_with_needle(row, &needle)
+    }
+
+    fn accepts_with_needle(&self, row: &FilterInput, needle_lower: &str) -> bool {
         if self.tree_active() && self.tree.hidden.contains(&row.session) {
             return false;
         }
         if self.unread_only && !row.unread {
             return false;
         }
-        let needle = self.query.trim().to_lowercase();
-        if needle.is_empty() {
+        if needle_lower.is_empty() {
             return true;
         }
         [&row.name, &row.backend, &row.session, &row.last_message, &row.working_directory]
             .iter()
-            .any(|field| field.to_lowercase().contains(&needle))
+            .any(|field| contains_case_insensitive(field, needle_lower))
     }
 
     /// Sort key: tree position, falling back to the source row.
@@ -175,10 +207,12 @@ impl Sidebar {
 
     /// The rows a proxy would show, in order (for tests and non-Qt callers).
     pub fn visible<'a>(&self, trees: &[TreeInput], filters: &'a [FilterInput]) -> Vec<&'a str> {
+        let trimmed = self.query.trim();
+        let needle = if trimmed.is_empty() { String::new() } else { trimmed.to_lowercase() };
         let mut rows: Vec<(usize, usize, &FilterInput)> = filters
             .iter()
             .enumerate()
-            .filter(|(_, f)| self.accepts(f))
+            .filter(|(_, f)| self.accepts_with_needle(f, &needle))
             .map(|(row, f)| (self.position(&trees[row].session, row), row, f))
             .collect();
         rows.sort_by_key(|(position, row, _)| (*position, *row));
@@ -190,7 +224,11 @@ impl Sidebar {
 /// with the team walk; finished ones sort after running siblings and collapse
 /// into one line on the nearest visible row above them unless expanded.
 pub fn build_tree(rows: &[TreeInput], tree_active: bool, expanded: &HashSet<String>) -> Tree {
-    let mut tree = Tree::default();
+    let mut tree = Tree {
+        position: HashMap::with_capacity(rows.len()),
+        depth: HashMap::with_capacity(rows.len()),
+        ..Tree::default()
+    };
     let mut nodes = Vec::with_capacity(rows.len());
     let mut finished = Vec::with_capacity(rows.len());
     for row in rows {

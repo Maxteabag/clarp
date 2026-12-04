@@ -8,7 +8,7 @@ use std::time::Duration;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, RANGE};
 
-use super::{ApiClient, auth_headers, http_status_text, same_origin};
+use super::{ApiClient, auth_headers_with_value, http_status_text, same_origin};
 
 /// How long one part may take, start to last byte: a read never hangs.
 const PART_TIMEOUT: Duration = Duration::from_secs(30);
@@ -37,14 +37,14 @@ impl ApiClient {
     /// `MAX_SKIP`.
     pub async fn media_range(&self, path: &str, start: u64, len: u64) -> Result<MediaRange, String> {
         let len = len.clamp(1, MAX_PART);
-        let (base, token) = self.snapshot();
+        let (base, auth) = self.snapshot();
         let url = self.resolve(path).filter(|url| base.as_ref().is_some_and(|b| same_origin(url, b)));
         let Some(url) = url else { return Err("Refusing cross-origin authenticated media".into()) };
         let last = start.saturating_add(len) - 1;
         let mut response = self
             .media
             .get(url)
-            .headers(auth_headers(&token, "video/*,audio/*,*/*"))
+            .headers(auth_headers_with_value(auth.as_ref(), "video/*,audio/*,*/*"))
             .header(RANGE, format!("bytes={start}-{last}"))
             .timeout(PART_TIMEOUT)
             .send()

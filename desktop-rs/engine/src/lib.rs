@@ -604,10 +604,8 @@ impl Engine {
         self.sync_viewport();
         self.pump_peers();
         self.watch_hosts();
-        let mut changes = std::mem::take(&mut self.changes);
-        let mut seen = HashSet::new();
-        changes.retain(|change| matches!(change, Change::Notification(_)) || seen.insert(format!("{change:?}")));
-        changes
+        let changes = std::mem::take(&mut self.changes);
+        dedup_changes(changes)
     }
 
     // ---- queries -------------------------------------------------------
@@ -944,11 +942,10 @@ impl Engine {
         let mut sessions: Vec<String> = self
             .panes
             .tree
-            .view_layout()
-            .iter()
-            .filter(|pane| pane.get("shown").and_then(Value::as_bool) == Some(true))
-            .filter_map(|pane| pane.get("session").and_then(Value::as_str).map(str::to_owned))
+            .visible_sessions()
+            .into_iter()
             .filter(|s| !s.is_empty())
+            .map(str::to_owned)
             .collect();
         if !self.selected.is_empty() && !sessions.contains(&self.selected) {
             sessions.push(self.selected.clone());
@@ -1020,11 +1017,10 @@ impl Engine {
             let shown: Vec<String> = self
                 .panes
                 .tree
-                .view_layout()
-                .iter()
-                .filter(|pane| pane.get("shown").and_then(Value::as_bool) == Some(true))
-                .filter_map(|pane| pane.get("session").and_then(Value::as_str).map(str::to_owned))
+                .visible_sessions()
+                .into_iter()
                 .filter(|s| !s.is_empty() && *s != selected)
+                .map(str::to_owned)
                 .collect();
             for session in shown {
                 self.open_log(&session);
@@ -1186,10 +1182,14 @@ impl Engine {
 
     fn apply_snapshot(&mut self, object: &Object) {
         self.restored_from_cache = false;
-        if let Some(cache) = &self.transcript_cache {
-            if let Err(error) = cache.save_roster(&self.cache_key, object) {
-                eprintln!("clarp-engine: roster cache: {error}");
-            }
+        if let Some(cache) = self.transcript_cache.clone() {
+            let key = self.cache_key.clone();
+            let snapshot = object.clone();
+            self.runtime.spawn_blocking(move || {
+                if let Err(error) = cache.save_roster(&key, &snapshot) {
+                    eprintln!("clarp-engine: roster cache: {error}");
+                }
+            });
         }
         if self.live.enabled {
             self.live_explanations(object.get("tool_explanations").and_then(Value::as_object));
@@ -1991,11 +1991,11 @@ impl Engine {
     }
 
     fn handle_event(&mut self, event: &Object) {
-        let kind = json::string(event, "type");
-        let session = json::string(event, "session");
-        self.lifecycle_event(&kind, &session);
-        self.send_while_working_event(&kind, &session, event);
-        match kind.as_str() {
+        let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+        let session = event.get("session").and_then(Value::as_str).unwrap_or("");
+        self.lifecycle_event(kind, session);
+        self.send_while_working_event(kind, session, event);
+        match kind {
             "audio" => {
                 // A clip for the chat means its voice works again: a later
                 // failure may say so once more. Speech is now set up here.
@@ -2003,9 +2003,9 @@ impl Engine {
                     self.settings.set(SPEECH_HEARD, true);
                 }
                 if !session.is_empty() {
-                    self.voice_errors_shown.remove(&session);
-                    self.ensure_conversation(&session);
-                    self.with_conversation(&session, |c| c.set_voice_error(""));
+                    self.voice_errors_shown.remove(session);
+                    self.ensure_conversation(session);
+                    self.with_conversation(session, |c| c.set_voice_error(""));
                 }
                 self.changes.push(Change::Clips(vec![event.clone()]));
             }
@@ -2013,15 +2013,15 @@ impl Engine {
                 // Speech that is muted here, or never worked on this desktop
                 // (a Host without a voice), is not an error the user asked
                 // to hear about; and a chat says it once, not every reply.
-                if self.muted || !self.settings.boolean(SPEECH_HEARD, false) || (!session.is_empty() && !self.voice_errors_shown.insert(session.clone())) {
+                if self.muted || !self.settings.boolean(SPEECH_HEARD, false) || (!session.is_empty() && !self.voice_errors_shown.insert(session.to_owned())) {
                     return;
                 }
                 let message = event.get("message").and_then(Value::as_str).map_or_else(|| json::string(event, "error"), str::to_owned);
                 if session.is_empty() {
                     self.set_error(&message);
                 } else {
-                    self.ensure_conversation(&session);
-                    self.with_conversation(&session, |c| c.set_voice_error(&message));
+                    self.ensure_conversation(session);
+                    self.with_conversation(session, |c| c.set_voice_error(&message));
                 }
             }
             "agent-transit" => self.transit_event(event),
@@ -2033,15 +2033,15 @@ impl Engine {
             "delivery-updated" => {
                 // F4: a send's delivery state changed without a new revision;
                 // the hint carries no state, so re-read the chat's tail.
-                if self.conversations.contains_key(&session) {
-                    self.request_tail(&session, false);
+                if self.conversations.contains_key(session) {
+                    self.request_tail(session, false);
                 }
             }
             "transcript-updated" => {
-                if self.conversations.contains_key(&session) {
-                    self.request_delta(&session);
+                if self.conversations.contains_key(session) {
+                    self.request_delta(session);
                 }
-                self.refresh_pair_conversations_for(&session);
+                self.refresh_pair_conversations_for(session);
             }
             "live" => self.live_event(event),
             "stream" => self.viewport_stream(event),
@@ -2049,39 +2049,41 @@ impl Engine {
             "lane-settings-updated" => self.lanes_event(),
             "agent-state" => {
                 self.mutate_roster(|r| r.apply_state_event(event));
-                self.stop_state_event(&session, event);
-                let state = json::string(event, "kind");
+                self.stop_state_event(session, event);
+                let state = event.get("kind").and_then(Value::as_str).unwrap_or("");
                 // Live items show what the agent does: no placeholder rows.
-                if self.live_owns(&session) {
+                if self.live_owns(session) {
                     return;
                 }
-                let persona = self.roster.find(&session).map(|a| display_name(a).to_owned()).unwrap_or(session.clone());
+                let persona = self.roster.find(session).map(|a| display_name(a).to_owned()).unwrap_or_else(|| session.to_owned());
                 if state == "thinking" {
-                    self.with_conversation(&session, |c| c.show_transient_thinking(&persona));
-                } else if matches!(state.as_str(), "tool" | "waiting" | "interrupted" | "done" | "idle" | "stopped") {
-                    self.with_conversation(&session, Conversation::clear_running_activity);
+                    self.with_conversation(session, |c| c.show_transient_thinking(&persona));
+                } else if matches!(state, "tool" | "waiting" | "interrupted" | "done" | "idle" | "stopped") {
+                    self.with_conversation(session, Conversation::clear_running_activity);
                 }
             }
             "agent-activity" => {
                 self.mutate_roster(|r| r.apply_activity_event(event));
-                self.stop_activity_event(&session, event);
-                let mut status =
-                    event.get("activity_status").and_then(Value::as_str).map_or_else(|| json::string(event, "status"), str::to_owned);
-                if status.is_empty() && clarp_core::protocol::is_busy_state(&json::string(event, "state")) {
-                    status = "running".into();
+                self.stop_activity_event(session, event);
+                let mut status = event
+                    .get("activity_status")
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| event.get("status").and_then(Value::as_str).unwrap_or(""));
+                if status.is_empty() && clarp_core::protocol::is_busy_state(event.get("state").and_then(Value::as_str).unwrap_or("")) {
+                    status = "running";
                 }
-                let busy = self.roster.find(&session).map(|a| a.busy);
-                if self.live_owns(&session) {
+                let busy = self.roster.find(session).map(|a| a.busy);
+                if self.live_owns(session) {
                     // The live items and the status line replace activity rows.
                 } else if status != "running" || busy.is_none_or(|b| b) {
-                    self.with_conversation(&session, |c| c.apply_activity_event(event));
+                    self.with_conversation(session, |c| c.apply_activity_event(event));
                 }
             }
             "agent-focus" => {
                 self.mutate_roster(|r| r.apply_focus_event(event));
-                self.chat_read_event(&session, event);
+                self.chat_read_event(session, event);
             }
-            clarp_core::notify_events::CHAT_READ => self.chat_read_event(&session, event),
+            clarp_core::notify_events::CHAT_READ => self.chat_read_event(session, event),
             clarp_core::notify_events::SETTINGS_CHANGED => self.notification_settings_event(event),
             "queue-updated" => self.mutate_roster(|r| r.apply_queue_event(event)),
             "chat-unread" if !self.notification_events_offered() => {}
@@ -2097,7 +2099,7 @@ impl Engine {
                     self.request_snapshot();
                 }
             }
-            "remote-action" if json::string(event, "action") == "stop-agent" => self.stop(),
+            "remote-action" if event.get("action").and_then(Value::as_str) == Some("stop-agent") => self.stop(),
             // Unknown types are ignored by contract (additive-only).
             _ => {}
         }
@@ -2125,4 +2127,74 @@ impl Drop for Engine {
 /// The name a roster row shows.
 pub fn agent_name(agent: &Agent) -> &str {
     display_name(agent)
+}
+
+#[inline]
+fn take_bit(mask: &mut u32, bit: u32) -> bool {
+    let flag = 1u32 << bit;
+    let fresh = (*mask & flag) == 0;
+    *mask |= flag;
+    fresh
+}
+
+/// Deduplicates a pump's changes while preserving order and keeping every
+/// `Change::Notification`, without `Debug`-formatting every variant.
+fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
+    if changes.len() <= 1 {
+        return changes;
+    }
+    let mut unit_mask: u32 = 0;
+    let mut keyed: HashSet<(u8, String)> = HashSet::new();
+    let mut out: Vec<Change> = Vec::with_capacity(changes.len());
+    for change in changes.drain(..) {
+        let keep = match &change {
+            Change::Notification(_) => true,
+            Change::Connection => take_bit(&mut unit_mask, 0),
+            Change::HostDown => take_bit(&mut unit_mask, 1),
+            Change::ServerInfo => take_bit(&mut unit_mask, 2),
+            Change::Hosts => take_bit(&mut unit_mask, 3),
+            Change::Roster => take_bit(&mut unit_mask, 4),
+            Change::Archive => take_bit(&mut unit_mask, 5),
+            Change::Rooms => take_bit(&mut unit_mask, 6),
+            Change::Selection => take_bit(&mut unit_mask, 7),
+            Change::Sending => take_bit(&mut unit_mask, 8),
+            Change::Error => take_bit(&mut unit_mask, 9),
+            Change::Preferences => take_bit(&mut unit_mask, 10),
+            Change::Panes => take_bit(&mut unit_mask, 11),
+            Change::Narrator => take_bit(&mut unit_mask, 12),
+            Change::Silence => take_bit(&mut unit_mask, 13),
+            Change::Endpoint => take_bit(&mut unit_mask, 14),
+            Change::HostStatus => take_bit(&mut unit_mask, 15),
+            Change::NotificationSettings => take_bit(&mut unit_mask, 16),
+            Change::Launch => take_bit(&mut unit_mask, 17),
+            Change::LaunchPoolEmpty => take_bit(&mut unit_mask, 18),
+            Change::Updates => take_bit(&mut unit_mask, 19),
+            Change::Processes => take_bit(&mut unit_mask, 20),
+            Change::Teams => take_bit(&mut unit_mask, 21),
+            Change::Profile => take_bit(&mut unit_mask, 22),
+            Change::Voices => take_bit(&mut unit_mask, 23),
+            Change::Media => take_bit(&mut unit_mask, 24),
+            Change::Publications => take_bit(&mut unit_mask, 25),
+            Change::Orchestrator => take_bit(&mut unit_mask, 26),
+            Change::Avatars => take_bit(&mut unit_mask, 27),
+            Change::Search => take_bit(&mut unit_mask, 28),
+            Change::RosterFreshness => take_bit(&mut unit_mask, 29),
+            Change::PeerRepaired(s) => keyed.insert((0, s.clone())),
+            Change::Conversation(s) => keyed.insert((1, s.clone())),
+            Change::Live(s) => keyed.insert((2, s.clone())),
+            Change::Composer(s) => keyed.insert((3, s.clone())),
+            Change::AgentMutated(s) => keyed.insert((4, s.clone())),
+            Change::Queue(s) => keyed.insert((5, s.clone())),
+            Change::AssignmentSucceeded(s) => keyed.insert((6, s.clone())),
+            Change::Stopped(s) => keyed.insert((7, s.clone())),
+            Change::AssignmentRequested { session, automatic } => {
+                keyed.insert((if *automatic { 8 } else { 9 }, session.clone()))
+            }
+            Change::NotificationRead(..) | Change::Clips(_) => !out.iter().any(|prev| prev == &change),
+        };
+        if keep {
+            out.push(change);
+        }
+    }
+    out
 }

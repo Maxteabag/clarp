@@ -5,6 +5,7 @@
 //! an `Error`; any other HTTP status is the Host's refusal, `Rejected`.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use clarp_core::endpoint::{SseCursor, SseTiming, normalize_base};
 use clarp_core::json::Object;
@@ -62,6 +63,8 @@ impl SseClient {
     pub fn new(runtime: Handle, timing: SseTiming, sink: impl Fn(SseSignal) + Send + Sync + 'static) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .tcp_nodelay(true)
+            .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
             .expect("HTTP client builds");
         Self { state: Arc::default(), http, runtime, timing, sink: Arc::new(sink), task: None }

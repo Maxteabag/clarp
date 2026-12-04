@@ -5,11 +5,19 @@
 //! so writes are an atomic replace, not a synced save.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::json::Object;
+
+static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_temp_suffix(kind: &str) -> String {
+    let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{kind}.tmp.{}.{seq}", std::process::id())
+}
 
 pub const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
 pub const SAVE_DELAY_MS: u64 = 250;
@@ -90,13 +98,19 @@ impl TranscriptCache {
             return Err("nothing to cache".into());
         }
         std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
-        let bytes = serde_json::to_vec(&json!({"schema": 1, "base_url": base_url, "session": session, "snapshot": snapshot}))
-            .map_err(|e| e.to_string())?;
+        let mut bytes = Vec::with_capacity(256);
+        bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
+        serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
+        bytes.extend_from_slice(br#","session":"#);
+        serde_json::to_writer(&mut bytes, session).map_err(|e| e.to_string())?;
+        bytes.extend_from_slice(br#","snapshot":"#);
+        serde_json::to_writer(&mut bytes, snapshot).map_err(|e| e.to_string())?;
+        bytes.push(b'}');
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("transcript too large to cache".into());
         }
         let path = self.path_for(base_url, session);
-        let temporary = path.with_extension(format!("json.tmp.{}", std::process::id()));
+        let temporary = path.with_extension(next_temp_suffix("json"));
         let written = std::fs::write(&temporary, &bytes)
             .and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)))
             .and_then(|()| std::fs::rename(&temporary, &path));
@@ -171,13 +185,17 @@ impl TranscriptCache {
             return Err("nothing to cache".into());
         }
         std::fs::create_dir_all(&self.root).map_err(|e| format!("{}: {e}", self.root.display()))?;
-        let bytes = serde_json::to_vec(&json!({"schema": 1, "base_url": base_url, "snapshot": snapshot}))
-            .map_err(|e| e.to_string())?;
+        let mut bytes = Vec::with_capacity(256);
+        bytes.extend_from_slice(br#"{"schema":1,"base_url":"#);
+        serde_json::to_writer(&mut bytes, base_url).map_err(|e| e.to_string())?;
+        bytes.extend_from_slice(br#","snapshot":"#);
+        serde_json::to_writer(&mut bytes, snapshot).map_err(|e| e.to_string())?;
+        bytes.push(b'}');
         if bytes.len() as u64 > MAX_CACHE_BYTES {
             return Err("roster snapshot too large to cache".into());
         }
         let path = self.roster_path_for(base_url);
-        let temporary = path.with_extension(format!("roster.tmp.{}", std::process::id()));
+        let temporary = path.with_extension(next_temp_suffix("roster"));
         let written = std::fs::write(&temporary, &bytes)
             .and_then(|()| std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600)))
             .and_then(|()| std::fs::rename(&temporary, &path));

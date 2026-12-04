@@ -296,19 +296,37 @@ impl Roster {
         self.ops.push(Op::Move { from, to });
         let agent = self.agents.remove(from);
         self.agents.insert(to, agent);
-        self.rebuild_index();
+        let lo = from.min(to);
+        let hi = from.max(to);
+        for row in lo..=hi {
+            if let Some(slot) = self.by_session.get_mut(&self.agents[row].session) {
+                *slot = row;
+            }
+        }
     }
 
     fn insert_row(&mut self, at: usize, agent: Agent) {
         self.ops.push(Op::Insert { at, rows: vec![self.present(&agent)] });
+        if at < self.agents.len() {
+            for slot in self.by_session.values_mut() {
+                if *slot >= at {
+                    *slot += 1;
+                }
+            }
+        }
+        self.by_session.insert(agent.session.clone(), at);
         self.agents.insert(at, agent);
-        self.rebuild_index();
     }
 
     fn remove_row(&mut self, at: usize) {
         self.ops.push(Op::Remove { at, count: 1 });
-        self.agents.remove(at);
-        self.rebuild_index();
+        let removed = self.agents.remove(at);
+        self.by_session.remove(&removed.session);
+        for slot in self.by_session.values_mut() {
+            if *slot > at {
+                *slot -= 1;
+            }
+        }
     }
 
     fn running_map(agents: &[Agent]) -> HashMap<String, i32> {
@@ -355,12 +373,11 @@ impl Roster {
     }
 
     pub fn apply_snapshot(&mut self, snapshot: &Object) {
+        let was_live = self.transport_available;
         self.transport_available = true;
         // A snapshot never says the Host is updating: read after the
         // stream dropped, it is the Host back up (every row is rewritten).
-        if std::mem::take(&mut self.host_updating_down) {
-            self.host_updating = None;
-        }
+        let cleared_host_updating = std::mem::take(&mut self.host_updating_down) && self.host_updating.take().is_some();
         let mut next: Vec<Agent> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for value in json::array(snapshot, "agents") {
@@ -393,18 +410,20 @@ impl Roster {
                 .then_with(|| left.session.cmp(&right.session))
         });
 
-        let desired: HashSet<String> = next.iter().map(|a| a.session.clone()).collect();
-        self.outgoing_ranks.retain(|session, _| desired.contains(session));
+        let desired: HashSet<&str> = next.iter().map(|a| a.session.as_str()).collect();
+        self.outgoing_ranks.retain(|session, _| desired.contains(session.as_str()));
         let mut structure_changed = false;
         for row in (0..self.agents.len()).rev() {
-            if !desired.contains(&self.agents[row].session) {
+            if !desired.contains(self.agents[row].session.as_str()) {
                 self.remove_row(row);
                 structure_changed = true;
             }
         }
+        drop(desired);
         // Parent rows count their helpers, so the counts must be current
         // before the first row notification below reaches a view.
-        self.running_helpers_by_parent = Self::running_map(&next);
+        let old_helpers = std::mem::replace(&mut self.running_helpers_by_parent, Self::running_map(&next));
+        let global_refresh = !was_live || cleared_host_updating;
 
         for (desired_row, agent) in next.into_iter().enumerate() {
             match self.index_of_session(&agent.session) {
@@ -417,8 +436,12 @@ impl Roster {
                         self.move_row(current_row, desired_row);
                         structure_changed = true;
                     }
-                    self.agents[desired_row] = agent;
-                    self.notify_row(desired_row, &ALL_ROLES);
+                    let helpers_changed =
+                        old_helpers.get(&agent.agent_id) != self.running_helpers_by_parent.get(&agent.agent_id);
+                    if global_refresh || helpers_changed || self.agents[desired_row] != agent {
+                        self.agents[desired_row] = agent;
+                        self.notify_row(desired_row, &ALL_ROLES);
+                    }
                 }
             }
         }

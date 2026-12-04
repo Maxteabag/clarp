@@ -81,6 +81,16 @@ pub struct Folded {
     pub details_wanted: Vec<String>,
 }
 
+/// Per-pass precomputed lookups shared across turns in `present`, eliminating
+/// repeated O(N) scans and RFC3339 timestamp parses per turn.
+struct Precomputed<'a> {
+    row_ms: Vec<Option<i64>>,
+    row_index_by_id: HashMap<&'a str, usize>,
+    steered_by_turn: HashMap<&'a str, Vec<usize>>,
+    user_timed: Vec<(usize, i64)>,
+    live_options: live_present::Options,
+}
+
 /// The settled turns of `rows` as folds. A turn is the agent's rows after
 /// a prompt (a user row) up to the next; it folds once it is over (a later
 /// prompt, or the agent idle) and when it used a tool. The turn live items
@@ -92,14 +102,51 @@ pub struct Folded {
 /// older one leaves it to when they were written (#851).
 pub fn present(rows: &[Message], live: Option<&LiveView>, options: &Options) -> Folded {
     let mut folded = Folded::default();
+    let row_ms: Vec<Option<i64>> = rows.iter().map(ms).collect();
+    let live_options = live_present::Options {
+        explanations: options.explanations,
+        expanded: options.expanded.clone(),
+        host_now_ms: 0,
+        fold_running: false,
+        hide_settled: options.hide_settled,
+        show_commentary: options.show_commentary,
+        veil: options.veil,
+        whole_turn: options.whole_turn,
+    };
     if !options.summaries {
-        retain_unfiled_messages(rows, live, options, &mut folded);
+        retain_unfiled_messages(rows, &row_ms, live, options, &live_options, &mut folded);
         return folded;
     }
     // A message read into another turn (`read_into`) started none: it is
     // not a prompt, so the work after it stays its turn's, also where the
     // turn's own message had no trace to match its rows by.
     let prompts: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].role == "user" && !(options.read_into && !rows[i].read_into.is_empty())).collect();
+    let mut prompt_by_trace: HashMap<&str, usize> = HashMap::with_capacity(prompts.len());
+    for (slot, &p) in prompts.iter().enumerate() {
+        let trace = rows[p].trace_id.as_str();
+        if !trace.is_empty() {
+            prompt_by_trace.entry(trace).or_insert(slot);
+        }
+    }
+    let mut row_index_by_id: HashMap<&str, usize> = HashMap::with_capacity(rows.len());
+    let mut steered_by_turn: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut user_timed: Vec<(usize, i64)> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if !row.id.is_empty() {
+            row_index_by_id.entry(row.id.as_str()).or_insert(i);
+        }
+        if !options.whole_turn && row.role == "user" {
+            if options.read_into {
+                if !row.read_into.is_empty() && row.read_into_at != "start" && row_ms[i].is_some() {
+                    steered_by_turn.entry(row.read_into.as_str()).or_default().push(i);
+                }
+            } else if !row.pending
+                && let Some(t) = row_ms[i]
+            {
+                user_timed.push((i, t));
+            }
+        }
+    }
     // Each agent row's turn: the prompt carrying its trace id, else the
     // last prompt written before it (the Host lands a turn's tool rows once
     // it is over, after a message sent meanwhile), else the one above it.
@@ -112,25 +159,26 @@ pub fn present(rows: &[Message], live: Option<&LiveView>, options: &Options) -> 
         if row.role == "user" || row.activity || row.kind == "note" {
             continue;
         }
-        let traced = (!row.trace_id.is_empty()).then(|| prompts.iter().position(|&p| rows[p].trace_id == row.trace_id)).flatten();
+        let traced = (!row.trace_id.is_empty()).then(|| prompt_by_trace.get(row.trace_id.as_str()).copied()).flatten();
         let timed = || {
-            let at = ms(row)?;
-            Some(prompts.iter().rposition(|&p| ms(&rows[p]).is_some_and(|t| t <= at)))
+            let at = row_ms[index]?;
+            Some(prompts.iter().rposition(|&p| row_ms[p].is_some_and(|t| t <= at)))
         };
-        let above = || prompts.iter().rposition(|&p| p < index);
+        let above = || prompts.partition_point(|&p| p < index).checked_sub(1);
         let turn = match traced {
             Some(turn) => Some(turn),
             None => timed().unwrap_or_else(above),
         };
         members[turn.map_or(0, |t| t + 1)].push(index);
     }
+    let pre = Precomputed { row_ms, row_index_by_id, steered_by_turn, user_timed, live_options };
     for (slot, members) in members.into_iter().enumerate() {
         let prompt = slot.checked_sub(1).map(|t| prompts[t]);
         let next = prompts.get(slot).copied();
-        let folds = turn(rows, prompt, &members, next, live, options, &mut folded);
+        let folds = turn(rows, prompt, &members, next, live, options, &pre, &mut folded);
         folded.folds.extend(folds);
     }
-    retain_unfiled_messages(rows, live, options, &mut folded);
+    retain_unfiled_messages(rows, &pre.row_ms, live, options, &pre.live_options, &mut folded);
     folded
 }
 
@@ -154,16 +202,37 @@ pub fn turn_order(fold: &Fold, position: impl Fn(&str) -> Option<usize>) -> Opti
 /// A new live turn can arrive before the previous reply's /log delta. Keep
 /// its already displayed completed messages until their exact durable ids
 /// arrive; no transcript row is created or changed by this projection.
-fn retain_unfiled_messages(rows: &[Message], live: Option<&LiveView>, options: &Options, folded: &mut Folded) {
+fn retain_unfiled_messages(
+    rows: &[Message],
+    row_ms: &[Option<i64>],
+    live: Option<&LiveView>,
+    options: &Options,
+    live_options: &live_present::Options,
+    folded: &mut Folded,
+) {
     let Some(live) = live else { return };
-    let known: HashSet<&str> = rows.iter().filter(|row| row.kind != "live" && !row.pending)
-        .map(|row| row.id.as_str()).collect();
-    let live_options = live_present::Options { explanations: options.explanations, expanded: options.expanded.clone(), host_now_ms: 0, fold_running: false, hide_settled: options.hide_settled, show_commentary: options.show_commentary, veil: options.veil, whole_turn: options.whole_turn };
-    for (turn, items) in live.retired_turns() {
+    let mut retired = live.retired_turns().peekable();
+    if retired.peek().is_none() {
+        return;
+    }
+    let mut known: HashSet<&str> = HashSet::with_capacity(rows.len());
+    let mut user_traces: HashSet<&str> = HashSet::new();
+    let mut live_ids: HashSet<&str> = HashSet::new();
+    for row in rows {
+        if row.kind != "live" && !row.pending {
+            known.insert(row.id.as_str());
+        } else if row.kind == "live" {
+            live_ids.insert(row.id.as_str());
+        }
+        if row.role == "user" && !row.trace_id.is_empty() {
+            user_traces.insert(row.trace_id.as_str());
+        }
+    }
+    for (turn, items) in retired {
         let trace = turn.get("turn_id").and_then(Value::as_str).unwrap_or_default();
         // A matching prompt admits this retained turn into this transcript.
         // A reset/new conversation must not revive a previous chat's reply.
-        if trace.is_empty() || !rows.iter().any(|row| row.role == "user" && row.trace_id == trace) {
+        if trace.is_empty() || !user_traces.contains(trace) {
             continue;
         }
         let pieces: Vec<Piece> = items.iter().filter(|item| {
@@ -179,10 +248,10 @@ fn retain_unfiled_messages(rows: &[Message], live: Option<&LiveView>, options: &
             // this same id. The completed item owns that slot until finality
             // arrives, so hide the prefix rather than drawing a second reply.
             if let Some(id) = item.get("row_id").and_then(Value::as_str)
-                && rows.iter().any(|row| row.id == id && row.kind == "live") {
+                && live_ids.contains(id) {
                 folded.hidden_rows.insert(id.to_owned());
             }
-            Piece::Entry(live_present::item_entry(item, &live_options))
+            Piece::Entry(live_present::item_entry(item, live_options))
         }).collect();
         if pieces.is_empty() {
             continue;
@@ -194,14 +263,14 @@ fn retain_unfiled_messages(rows: &[Message], live: Option<&LiveView>, options: &
             Piece::Entry(entry) => entry.started_at_ms,
             Piece::Row(_) => None,
         }).min().or_else(|| turn.get("started_at_ms").and_then(Value::as_i64));
-        let next = rows.iter().find(|row| row.role == "user" && row.trace_id != trace
-            && started.is_some_and(|start| ms(row).is_some_and(|time| time > start)));
+        let next = rows.iter().enumerate().find(|(i, row)| row.role == "user" && row.trace_id != trace
+            && started.is_some_and(|start| row_ms[*i].is_some_and(|time| time > start)));
         folded.folds.push(Fold {
             key: format!("live:handoff:{trace}"),
             // A final answer follows the turn's work, directly before its
             // next prompt; anchoring after the old prompt would move it up.
             prompt: None,
-            next: next.map(|row| row.id.clone()),
+            next: next.map(|(_, row)| row.id.clone()),
             pieces,
         });
     }
@@ -302,40 +371,49 @@ fn turn(
     next: Option<usize>,
     live: Option<&LiveView>,
     options: &Options,
+    pre: &Precomputed<'_>,
     folded: &mut Folded,
 ) -> Vec<Fold> {
-    // In the order they were written (a row without a time keeps its place
-    // after the one above it).
-    let mut members: Vec<&Message> = members.iter().map(|&i| &rows[i]).collect();
-    let mut last = i64::MIN;
-    let times: Vec<i64> = members.iter().map(|m| { last = ms(m).unwrap_or(last); last }).collect();
-    let mut order: Vec<usize> = (0..members.len()).collect();
-    order.sort_by_key(|&i| times[i]);
-    members = order.into_iter().map(|i| members[i]).collect();
-    // A streaming row: the turn is not over.
-    if members.is_empty() || members.iter().any(|m| m.kind == "live" || m.pending) {
+    if members.is_empty() {
         return Vec::new();
     }
-    let turn_id = prompt.map(|p| rows[p].trace_id.as_str()).filter(|t| !t.is_empty()).or_else(|| members.iter().map(|m| m.trace_id.as_str()).find(|t| !t.is_empty())).unwrap_or_default();
-    if (!turn_id.is_empty() && turn_id == options.open_turn) || members.iter().any(|m| options.held_rows.contains(&m.id)) {
+    // In the order they were written (a row without a time keeps its place
+    // after the one above it).
+    let mut last = i64::MIN;
+    let mut member_idx: Vec<(usize, i64)> = members
+        .iter()
+        .map(|&i| {
+            last = pre.row_ms[i].unwrap_or(last);
+            (i, last)
+        })
+        .collect();
+    member_idx.sort_by_key(|&(_, time)| time);
+    let members: Vec<(usize, &Message)> = member_idx.into_iter().map(|(i, _)| (i, &rows[i])).collect();
+    // A streaming row: the turn is not over.
+    if members.iter().any(|(_, m)| m.kind == "live" || m.pending) {
+        return Vec::new();
+    }
+    let turn_id = prompt
+        .map(|p| rows[p].trace_id.as_str())
+        .filter(|t| !t.is_empty())
+        .or_else(|| members.iter().map(|(_, m)| m.trace_id.as_str()).find(|t| !t.is_empty()))
+        .unwrap_or_default();
+    if (!turn_id.is_empty() && turn_id == options.open_turn) || members.iter().any(|(_, m)| options.held_rows.contains(&m.id)) {
         return Vec::new();
     }
     // The Host's summary of the turn, on its last row once it ended.
-    let logged = members.iter().rev().find_map(|m| m.turn.as_ref());
+    let logged = members.iter().rev().find_map(|(_, m)| m.turn.as_ref());
     let over = logged.is_some() || next.is_some_and(|n| !rows[n].pending) || !options.busy;
-    let mut seen = HashSet::new();
-    let listed = members.iter().flat_map(|m| calls(m)).filter(|(v, _)| seen.insert(text(v, "id").to_owned())).count();
-    // A row sent without its tool calls lists one and counts them all.
-    let unlisted: usize = members.iter().map(|m| (m.activity_count.max(0) as usize).saturating_sub(calls(m).count())).sum();
-    let tool_count = listed + unlisted;
-    // A turn without tool calls folds too when it has work to fold (commentary or
-    // reasoning) and a time, as live folds it, so nothing reappears at the handover
-    // (#653); arrange decides, and without a work row history keeps its rows.
     if !over {
         return Vec::new();
     }
+    let mut seen: HashSet<&str> = HashSet::new();
+    let listed = members.iter().flat_map(|(_, m)| calls(m)).filter(|(v, _)| seen.insert(text(v, "id"))).count();
+    // A row sent without its tool calls lists one and counts them all.
+    let unlisted: usize = members.iter().map(|(_, m)| (m.activity_count.max(0) as usize).saturating_sub(calls(m).count())).sum();
+    let tool_count = listed + unlisted;
     // Without a phase (an older row) the last text is the answer.
-    let answer = members.iter().rposition(|m| !m.display_text.trim().is_empty());
+    let answer = members.iter().rposition(|(_, m)| !m.display_text.trim().is_empty());
     // Text written with its own tool calls, with more words after it in the
     // turn, was said along the way: the live turn shows it as commentary
     // the moment its tool begins. The Host's /log can still call it final (a
@@ -366,16 +444,16 @@ fn turn(
     // then its tool calls.
     let mut items: Vec<Object> = Vec::new();
     let mut rows_of: HashMap<String, Entry> = HashMap::new();
-    let mut emitted = HashSet::new();
+    let mut emitted: HashSet<&str> = HashSet::new();
     let mut unexplained: Vec<(String, Object)> = Vec::new();
-    let live_options = live_present::Options { explanations: options.explanations, expanded: options.expanded.clone(), host_now_ms: 0, fold_running: false, hide_settled: options.hide_settled, show_commentary: options.show_commentary, veil: options.veil, whole_turn: options.whole_turn };
+    let live_options = &pre.live_options;
     let mut message = |items: &mut Vec<Object>, row: &Message, phase: &str| {
         // The row's text as written says whether it was spoken (a `<speak>` block); the
         // entry takes the markup out and keeps the spoken gist apart (#823).
         let item = json!({"id": format!("log:{}", row.id), "kind": "message", "status": "completed", "phase": phase, "text": row.text, "row_id": row.id,
             "spoken": crate::text::has_speech(&row.text)});
         let item = item.as_object().cloned().unwrap_or_default();
-        let mut entry = live_present::item_entry(&item, &live_options);
+        let mut entry = live_present::item_entry(&item, live_options);
         entry.row = row.id.clone();
         rows_of.insert(format!("log:{}", row.id), entry);
         items.push(item);
@@ -398,7 +476,7 @@ fn turn(
             message(items, row, "commentary");
         }
     };
-    for (index, row) in members.iter().enumerate() {
+    for (index, &(_, row)) in members.iter().enumerate() {
         let has_text = !row.display_text.trim().is_empty();
         let is_answer = has_text && final_text(index, row);
         let text_first = text_before_tools(row);
@@ -407,7 +485,7 @@ fn turn(
         }
         for (value, cell) in calls(row) {
             let call = text(value, "id");
-            if !emitted.insert(call.to_owned()) {
+            if !emitted.insert(call) {
                 continue;
             }
             folded.stripped_calls.insert(call.to_owned());
@@ -438,13 +516,20 @@ fn turn(
         Some(turn) => turn.clone(),
         None => json!({"turn_id": turn_id, "status": "completed", "tool_count": tool_count}).as_object().cloned().unwrap_or_default(),
     };
-    let id = if turn_id.is_empty() { format!("row:{}", members[0].id) } else { turn_id.to_owned() };
+    let id = if turn_id.is_empty() { format!("row:{}", members[0].1.id) } else { turn_id.to_owned() };
     // When each item was written: a row's text and calls at the row's time,
     // a remembered item (reasoning) at its own.
     let mut when: HashMap<String, i64> = HashMap::new();
     let mut written = None;
-    for row in &members {
-        written = ms(row).or(written);
+    let mut first: Option<i64> = None;
+    let mut end: Option<i64> = None;
+    for &(row_index, row) in &members {
+        let row_time = pre.row_ms[row_index];
+        if let Some(t) = row_time {
+            first = Some(first.map_or(t, |f| f.min(t)));
+            end = Some(end.map_or(t, |e| e.max(t)));
+        }
+        written = row_time.or(written);
         let Some(at) = written else { continue };
         when.insert(format!("log:{}", row.id), at);
         for (value, _) in calls(row) {
@@ -464,45 +549,53 @@ fn turn(
     // without a trace, so never the prompt row's own empty trace). An older
     // Host: messages written while the turn worked, after its first row and
     // before its last.
-    let ids: HashSet<&str> = logged
-        .and_then(|t| t.get("turn_id")).and_then(Value::as_str)
-        .into_iter()
-        .chain([turn_id])
-        .chain(members.iter().map(|m| m.trace_id.as_str()))
-        .filter(|t| !t.is_empty())
-        .collect();
-    let first = members.iter().filter_map(|m| ms(m)).min();
-    let end = members.iter().filter_map(|m| ms(m)).max();
-    let mut cuts: Vec<live_present::Cut> = match (first, end) {
+    let cuts: Vec<live_present::Cut> = match (first, end) {
         _ if options.whole_turn => Vec::new(),
-        _ if options.read_into => rows
-            .iter()
-            .enumerate()
-            // Only a steer splits the work (contract 195): a message read at
-            // the turn's start belongs with its own message; an older Host
-            // says no `at`, and its read_into rows split as before.
-            .filter(|(i, r)| r.role == "user" && Some(*i) != prompt && ids.contains(r.read_into.as_str()) && r.read_into_at != "start")
-            .filter_map(|(_, r)| Some(live_present::Cut { row: r.id.clone(), at_ms: ms(r)? }))
-            .collect(),
-        (Some(first), Some(end)) => rows
-            .iter()
-            .enumerate()
-            .filter(|(i, r)| r.role == "user" && !r.pending && Some(*i) != prompt)
-            .filter_map(|(_, r)| Some(live_present::Cut { row: r.id.clone(), at_ms: ms(r).filter(|t| *t > first && *t < end)? }))
-            .collect(),
+        _ if options.read_into => {
+            let ids: HashSet<&str> = logged
+                .and_then(|t| t.get("turn_id")).and_then(Value::as_str)
+                .into_iter()
+                .chain([turn_id])
+                .chain(members.iter().map(|(_, m)| m.trace_id.as_str()))
+                .filter(|t| !t.is_empty())
+                .collect();
+            let mut matched: Vec<(usize, i64)> = Vec::new();
+            for tid in ids {
+                if let Some(indices) = pre.steered_by_turn.get(tid) {
+                    for &i in indices {
+                        if Some(i) != prompt
+                            && let Some(t) = pre.row_ms[i]
+                        {
+                            matched.push((i, t));
+                        }
+                    }
+                }
+            }
+            matched.sort_by_key(|&(i, t)| (t, i));
+            matched.into_iter().map(|(i, at_ms)| live_present::Cut { row: rows[i].id.clone(), at_ms }).collect()
+        }
+        (Some(first), Some(end)) => {
+            let mut cuts: Vec<live_present::Cut> = pre
+                .user_timed
+                .iter()
+                .filter(|&&(i, t)| Some(i) != prompt && t > first && t < end)
+                .map(|&(i, at_ms)| live_present::Cut { row: rows[i].id.clone(), at_ms })
+                .collect();
+            cuts.sort_by_key(|c| c.at_ms);
+            cuts
+        }
         _ => Vec::new(),
     };
-    cuts.sort_by_key(|c| c.at_ms);
     let shown: Vec<&Object> = items.iter().collect();
-    let parts = live_present::arrange_parts(&id, &summary, true, &shown, &at, &cuts, rows_of, &live_options);
+    let parts = live_present::arrange_parts(&id, &summary, true, &shown, &at, &cuts, rows_of, live_options);
     if tool_count == 0 && !parts.iter().flatten().any(|e| e.kind == live_present::Kind::Fold) {
         return Vec::new();
     }
     let opened = parts.iter().flatten().any(|e| e.kind == live_present::Kind::Fold && options.expanded.contains(&e.key));
     if opened || options.expanded.contains(&format!("live:fold:{id}")) {
-        folded.details_wanted.extend(members.iter().filter(|m| m.tool_details_available).map(|m| m.id.clone()));
+        folded.details_wanted.extend(members.iter().filter(|(_, m)| m.tool_details_available).map(|(_, m)| m.id.clone()));
     }
-    let position = |id: &str| rows.iter().position(|r| r.id == id);
+    let position = |id: &str| pre.row_index_by_id.get(id).copied();
     let mut folds = Vec::new();
     for (index, entries) in parts.into_iter().enumerate() {
         if entries.is_empty() {
@@ -531,7 +624,7 @@ fn turn(
     let visible: HashSet<&str> = folds.iter().flat_map(|f| &f.pieces).filter_map(|p| if let Piece::Entry(e) = p { Some(e.key.as_str()) } else { None }).collect();
     folded.unexplained.extend(unexplained.into_iter().filter(|(key, _)| visible.contains(key.as_str())).map(|(_, tool)| tool));
     let placed: HashSet<&str> = folds.iter().flat_map(|f| &f.pieces).filter_map(|p| if let Piece::Row(id) = p { Some(id.as_str()) } else { None }).collect();
-    for row in &members {
+    for &(_, row) in &members {
         let shown_here = !row.display_text.trim().is_empty() || calls(row).next().is_some();
         if shown_here && !placed.contains(row.id.as_str()) {
             folded.hidden_rows.insert(row.id.clone());
