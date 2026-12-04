@@ -248,7 +248,7 @@ pub(crate) fn conversation_in(entry: &Entry, session_rows: Option<usize>, helper
 }
 
 /// A thing of a conversation as it is now.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Versioned {
     pub entry: Entry,
     pub revision: u64,
@@ -279,7 +279,7 @@ pub struct Versioned {
 }
 
 /// The turn a message was read into, other than its own.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadInto {
     /// The turn's id as the live view names it (`turn_id`): the trace of its own message.
     pub trace_id: String,
@@ -290,7 +290,7 @@ pub struct ReadInto {
 }
 
 /// How a message was read into a turn other than its own (issue 859).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReadAt {
     /// With the turn's own message, in the prompt the turn started with: it waited behind
     /// that message and the turn took it along (`Join::together`). It stands above the turn's

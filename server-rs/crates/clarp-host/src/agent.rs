@@ -2857,12 +2857,431 @@ impl<T> Mailbox<T> {
     }
 }
 
+/// Sidecar cache file written beside `log.db` when a completely idle SQLite agent parks
+/// cleanly into `Dormant`, allowing subsequent Host boots to populate its authoritative
+/// `View` and keep it `Dormant` without opening `log.db` or replaying its journal.
+const BOOT_VIEW_FILE: &str = "boot-view.json";
+const BOOT_VIEW_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct FileSig {
+    len: u64,
+    mtime_ns: i128,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct LogStamp {
+    log: FileSig,
+    wal: Option<FileSig>,
+}
+
+fn file_sig(path: &std::path::Path) -> Option<FileSig> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    let mtime_ns = i128::try_from(modified.as_nanos()).ok()?;
+    Some(FileSig {
+        len: meta.len(),
+        mtime_ns,
+    })
+}
+
+fn log_stamp(dir: &std::path::Path) -> Option<LogStamp> {
+    let log = file_sig(&dir.join("log.db"))?;
+    let wal_path = dir.join("log.db-wal");
+    let wal = match std::fs::metadata(&wal_path) {
+        Ok(_) => Some(file_sig(&wal_path)?),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return None,
+    };
+    Some(LogStamp { log, wal })
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct IdleStatusCache {
+    moved: Option<clarp_kernel::agent_moves::Mark>,
+    last: Option<Settled>,
+    interrupted_since_ms: Option<i64>,
+    waiting: Vec<TurnId>,
+    queue_depth: usize,
+    listed_queue_depth: usize,
+    paused: bool,
+    queue_revision: u64,
+    stop_generation: u64,
+    head_revision: u64,
+    backend_session: Option<String>,
+    label: String,
+    label_at_ms: Option<i64>,
+    resting: Option<clarp_kernel::agent::Rest>,
+    context_tokens: Option<u64>,
+    last_compaction: Option<clarp_kernel::compaction::LastCompaction>,
+    completed_at_ms: Option<i64>,
+    answered_by: Option<String>,
+    arrived: bool,
+    note: Option<clarp_kernel::agent::Note>,
+}
+
+impl IdleStatusCache {
+    fn from_status(status: &Status) -> Option<Self> {
+        if status.live.is_some() {
+            return None;
+        }
+        Some(Self {
+            moved: status.moved.clone(),
+            last: status.last.clone(),
+            interrupted_since_ms: status.interrupted_since_ms,
+            waiting: status.waiting.clone(),
+            queue_depth: status.queue_depth,
+            listed_queue_depth: status.listed_queue_depth,
+            paused: status.paused,
+            queue_revision: status.queue_revision,
+            stop_generation: status.stop_generation,
+            head_revision: status.head_revision,
+            backend_session: status.backend_session.clone(),
+            label: status.label.clone(),
+            label_at_ms: status.label_at_ms,
+            resting: status.resting,
+            context_tokens: status.context_tokens,
+            last_compaction: status.last_compaction.clone(),
+            completed_at_ms: status.completed_at_ms,
+            answered_by: status.answered_by.clone(),
+            arrived: status.arrived,
+            note: status.note.clone(),
+        })
+    }
+
+    fn into_status(self) -> Status {
+        Status {
+            moved: self.moved,
+            live: None,
+            last: self.last,
+            interrupted_since_ms: self.interrupted_since_ms,
+            waiting: self.waiting,
+            queue_depth: self.queue_depth,
+            listed_queue_depth: self.listed_queue_depth,
+            paused: self.paused,
+            queue_revision: self.queue_revision,
+            stop_generation: self.stop_generation,
+            head_revision: self.head_revision,
+            backend_session: self.backend_session,
+            label: self.label,
+            label_at_ms: self.label_at_ms,
+            resting: self.resting,
+            context_tokens: self.context_tokens,
+            last_compaction: self.last_compaction,
+            completed_at_ms: self.completed_at_ms,
+            answered_by: self.answered_by,
+            arrived: self.arrived,
+            note: self.note,
+        }
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct BootViewCache {
+    version: u32,
+    stamp: LogStamp,
+    backend: String,
+    conversation_id: String,
+    cwd: String,
+    is_janitor: bool,
+    hides_coordination: bool,
+    valid_until_ms: Option<i64>,
+    team_activity_ms: i64,
+    last_real_message_ms: i64,
+    latest_turn_start: i64,
+    latest_turn_activity: Option<i64>,
+    status: IdleStatusCache,
+    newest: Option<Versioned>,
+    visible_previews: (Option<Versioned>, Option<Versioned>),
+    ended: Option<TurnEnd>,
+    finished: Option<Value>,
+    jobs: Vec<Job>,
+    provider_mirrors: BTreeMap<String, Option<String>>,
+    provider_bindings: Vec<(String, Option<i64>, Option<i64>)>,
+    artifacts: Vec<Artifact>,
+    goals: clarp_kernel::goals::GoalBookSnapshot,
+    media: Vec<Asset>,
+    speech: Vec<SpokenLine>,
+    owner_waits_ahead: usize,
+}
+
+fn persist_boot_view(
+    dir: &std::path::Path,
+    backend: &str,
+    conversation_id: &str,
+    cwd: &str,
+    is_janitor: bool,
+    hides_coordination: bool,
+    view: &View,
+) {
+    if view.broken.is_some()
+        || view.glanced
+        || view.native_goal.is_some()
+        || view.stalled_since.is_some()
+        || view.working.is_some()
+        || view.owner_waits.steer.is_some()
+        || view.owner_waits.after_turn.is_some()
+        || view.owner_waits.take_over.is_some()
+        || view.jobs.iter().any(|job| job.status.is_active())
+        || view.speech.has_active()
+        || view.books.goals.next_due().is_some()
+        || view.books.artifacts.next_expiry().is_some()
+        || view.books.artifacts.next_hold().is_some()
+    {
+        return;
+    }
+    let Some(status) = IdleStatusCache::from_status(&view.status) else {
+        return;
+    };
+    let Some(stamp) = log_stamp(dir) else {
+        return;
+    };
+    let job_expiry = view
+        .jobs
+        .iter()
+        .map(|job| job.updated_at_ms.saturating_add(JOB_SHOWN_FOR_MS))
+        .min();
+    let speech_expiry = view
+        .speech
+        .lines()
+        .iter()
+        .map(|line| {
+            line.ended_at_ms
+                .unwrap_or(line.queued_at_ms)
+                .saturating_add(clarp_kernel::spoken::KEPT_FOR_MS)
+        })
+        .min();
+    let valid_until_ms = match (job_expiry, speech_expiry) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let cache = BootViewCache {
+        version: BOOT_VIEW_VERSION,
+        stamp: stamp.clone(),
+        backend: backend.to_owned(),
+        conversation_id: conversation_id.to_owned(),
+        cwd: cwd.to_owned(),
+        is_janitor,
+        hides_coordination,
+        valid_until_ms,
+        team_activity_ms: view.team_activity_ms,
+        last_real_message_ms: view.last_real_message_ms,
+        latest_turn_start: view.latest_turn_start,
+        latest_turn_activity: view.latest_turn_activity,
+        status,
+        newest: view.newest.clone(),
+        visible_previews: view.visible_previews.clone(),
+        ended: view.ended.clone(),
+        finished: view.finished.as_deref().cloned(),
+        jobs: view.jobs.clone(),
+        provider_mirrors: view.provider_mirrors.clone(),
+        provider_bindings: view.provider_bindings.clone(),
+        artifacts: view.books.artifacts.artifacts().cloned().collect(),
+        goals: view.books.goals.to_snapshot(),
+        media: view.books.media.assets().cloned().collect(),
+        speech: view.speech.lines().to_vec(),
+        owner_waits_ahead: view.owner_waits.ahead,
+    };
+    let Ok(bytes) = serde_json::to_vec(&cache) else {
+        return;
+    };
+    static TMP_SEQ: AtomicUsize = AtomicUsize::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!("{BOOT_VIEW_FILE}.tmp.{}.{seq}", std::process::id()));
+    if std::fs::write(&tmp, &bytes).is_err() {
+        return;
+    }
+    if log_stamp(dir).as_ref() == Some(&stamp) {
+        if let Err(err) = std::fs::rename(&tmp, dir.join(BOOT_VIEW_FILE)) {
+            drop(err);
+            if let Err(rm_err) = std::fs::remove_file(&tmp) {
+                drop(rm_err);
+            }
+        }
+    } else if let Err(rm_err) = std::fs::remove_file(&tmp) {
+        drop(rm_err);
+    }
+}
+
+fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<Arc<View>> {
+    let dir = &setup.profile.dir;
+    let stamp = log_stamp(dir)?;
+    let bytes = std::fs::read(dir.join(BOOT_VIEW_FILE)).ok()?;
+    let cache: BootViewCache = serde_json::from_slice(&bytes).ok()?;
+    if cache.version != BOOT_VIEW_VERSION
+        || cache.stamp != stamp
+        || cache.backend != setup.record.backend
+        || cache.conversation_id != setup.record.conversation_id
+        || cache.cwd != setup.record.cwd
+        || cache.is_janitor != setup.record.is_janitor
+        || cache.hides_coordination != setup.profile.hides_coordination
+    {
+        return None;
+    }
+    if cache.valid_until_ms.is_some_and(|until| now_ms >= until) {
+        return None;
+    }
+    let mut media = clarp_kernel::media::MediaBook::new();
+    for asset in cache.media {
+        media.apply_owned(asset);
+    }
+    media.shrink_to_fit();
+    let books = Arc::new(Books {
+        artifacts: clarp_kernel::artifacts::ArtifactBook::from_artifacts(cache.artifacts),
+        goals: GoalBook::from_snapshot(cache.goals),
+        media: Arc::new(media),
+    });
+    let speech = Arc::new(SpeechBook::from_lines(cache.speech));
+    Some(Arc::new(View {
+        team_activity_ms: cache.team_activity_ms,
+        last_real_message_ms: cache.last_real_message_ms,
+        native_goal: None,
+        latest_turn_start: cache.latest_turn_start,
+        latest_turn_activity: cache.latest_turn_activity,
+        stalled_since: None,
+        status: cache.status.into_status(),
+        newest: cache.newest,
+        visible_previews: cache.visible_previews,
+        working: None,
+        can_leave_note: setup.profile.hides_coordination,
+        ended: cache.ended,
+        finished: cache.finished.map(Arc::new),
+        backend: setup.backend.id(),
+        jobs: cache.jobs,
+        provider_mirrors: cache.provider_mirrors,
+        provider_bindings: cache.provider_bindings,
+        books,
+        speech,
+        broken: None,
+        owner_waits: crate::availability::OwnerWaits {
+            steer: None,
+            after_turn: None,
+            take_over: None,
+            ahead: cache.owner_waits_ahead,
+        },
+        glanced: false,
+    }))
+}
+
+fn count_requests_for(record: &AgentRecord, hub: &Hub, books: &Books, now: i64) -> usize {
+    let shelf = Shelf {
+        maker: Maker {
+            agent_id: &record.agent_id,
+            session: &record.session,
+            persona: &record.persona,
+        },
+        artifacts: &books.artifacts,
+        goals: &books.goals,
+    };
+    let waiting = requests::attention(&[shelf], true, false, now).len();
+    hub.waiting_for_user(&record.agent_id, waiting)
+}
+
+enum FastBoot {
+    Parked,
+    Miss(Box<Worker>),
+    Spawn(Box<Worker>, Option<Ask>),
+}
+
 impl Worker {
+    fn try_boot_from_cached_view(
+        self,
+        rx: &mpsc::Receiver<Ask>,
+        warm_budget: &AtomicUsize,
+    ) -> FastBoot {
+        let can_fast_park = active_idle_retire().is_some()
+            && (self.setup.record.is_janitor || warm_budget.load(Ordering::Acquire) == 0)
+            && self.setup.engine.name() == "sqlite"
+            && self.setup.record.archived_at_ms.is_none()
+            && self.setup.record.backend != clarp_backend::LEGACY_AGY
+            && !crate::agent_transit::holds_mailbox(&self.setup.record.agent_id)
+            && !self
+                .setup
+                .delegation_rejoin
+                .has_principal(&self.setup.record.agent_id);
+        if !can_fast_park {
+            return FastBoot::Miss(Box::new(self));
+        }
+        let now_ms = self.now_ms();
+        let Some(view) = load_boot_view(&self.setup, now_ms) else {
+            return FastBoot::Miss(Box::new(self));
+        };
+        let route = self.route.clone();
+        let mut open = route.blocking_lock();
+        if !*open {
+            if let Some(desk) = crate::accepted::shared()
+                && !desk.waiting(&self.setup.record.agent_id).is_empty()
+            {
+                drop(open);
+                return FastBoot::Miss(Box::new(self));
+            }
+            *open = true;
+        }
+        drop(open);
+        count_requests_for(&self.setup.record, &self.setup.hub, &view.books, now_ms);
+        let prior_broken = self.view.borrow().broken.is_some();
+        self.view.send_replace(view);
+        if prior_broken {
+            self.setup
+                .hub
+                .availability_moved(&self.setup.record.agent_id);
+        }
+        let close = self.close.clone();
+        let slot_arc = self.slot.clone();
+        let close_state = close.lock();
+        if *close_state != Closing::Open {
+            drop(close_state);
+            return FastBoot::Spawn(Box::new(self), None);
+        }
+        let mut slot = slot_arc.lock().unwrap_or_else(PoisonError::into_inner);
+        match rx.try_recv() {
+            Ok(ask) => {
+                drop(slot);
+                drop(close_state);
+                return FastBoot::Spawn(Box::new(self), Some(ask));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                drop(slot);
+                drop(close_state);
+                return FastBoot::Parked;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if !matches!(*slot, ChannelState::Running(_)) {
+            drop(slot);
+            drop(close_state);
+            return FastBoot::Spawn(Box::new(self), None);
+        }
+        let Self { setup, view, .. } = self;
+        *slot = ChannelState::Dormant(Box::new(Dormant {
+            setup,
+            view_tx: view,
+            books: None,
+        }));
+        drop(slot);
+        drop(close_state);
+        FastBoot::Parked
+    }
+
     fn boot_step(mut self, rx: mpsc::Receiver<Ask>, warm_budget: &AtomicUsize) {
         // Direct writable open on the bounded boot pool avoids 3x SQLite opens per agent
         // (read-only glance -> RW open -> pending-FD reopen) and 257-way thread contention.
         self.glance_read = true;
         self.glance.set(None);
+        match self.try_boot_from_cached_view(&rx, warm_budget) {
+            FastBoot::Parked => return,
+            FastBoot::Spawn(stay, pending_ask) => {
+                stay.spawn_worker(rx, None, pending_ask);
+                return;
+            }
+            FastBoot::Miss(worker) => {
+                self = *worker;
+            }
+        }
         let thread = self.thread_name();
         let opened = {
             let _held = crate::held::Held::new(&thread, "its opening");
@@ -2884,12 +3303,18 @@ impl Worker {
                 || warm_budget
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
                     .is_err());
-        // Minimum `last_seq` for a boot-parked active non-janitor agent to keep its Arc-shared
-        // `BooksSnapshot` in dormant state so its first cold wake (`/log`, `POST /prompt`) opens
-        // in <2ms without replaying tens of thousands of journal events.
-        const HEAVY_AGENT_SEQ: u64 = 5_000;
+        // Retain Arc-shared `BooksSnapshot` at boot only for recently-active heavy non-janitor
+        // agents (active within 48h and `last_seq >= 15,000`) so hot heavy agents wake in <2ms
+        // while dozens of older heavy agents release their RecorderState and JobBook memory.
+        const HEAVY_AGENT_SEQ: u64 = 15_000;
+        const HEAVY_RECENT_MS: i64 = 48 * 60 * 60 * 1_000;
         if should_park {
+            let recently_active = self
+                .newest
+                .as_ref()
+                .is_some_and(|row| self.now_ms().saturating_sub(row.ts_ms) <= HEAVY_RECENT_MS);
             let keep_books = !self.setup.record.is_janitor
+                && recently_active
                 && self
                     .actor
                     .as_ref()
@@ -3135,7 +3560,12 @@ impl Worker {
                 && retire_due.is_some_and(|at| at <= Instant::now())
                 && self.can_retire_idle(has_active_timers)
             {
-                match self.try_retire_to_dormant(rx, true, true) {
+                let keep_books = !self.setup.record.is_janitor
+                    && self
+                        .actor
+                        .as_ref()
+                        .is_some_and(|actor| actor.last_seq() >= 5_000);
+                match self.try_retire_to_dormant(rx, true, keep_books) {
                     Ok(()) => return,
                     Err((stay, Some(pending))) => {
                         self = stay;
@@ -3274,7 +3704,7 @@ impl Worker {
         };
         let status = actor.status();
         status.live.is_none()
-            && status.waiting.is_empty()
+            && (status.waiting.is_empty() || status.paused)
             && actor.jobs().active().next().is_none()
             && actor.retry_at().is_none()
             && actor.linger_due_at().is_none()
@@ -3336,6 +3766,25 @@ impl Worker {
         } else {
             None
         };
+        let persist_meta = (self.setup.engine.name() == "sqlite"
+            && self.setup.record.archived_at_ms.is_none()
+            && self.setup.record.backend != clarp_backend::LEGACY_AGY
+            && !crate::agent_transit::holds_mailbox(&self.setup.record.agent_id)
+            && !self
+                .setup
+                .delegation_rejoin
+                .has_principal(&self.setup.record.agent_id))
+        .then(|| {
+            (
+                self.setup.profile.dir.clone(),
+                self.setup.record.backend.clone(),
+                self.setup.record.conversation_id.clone(),
+                self.setup.record.cwd.clone(),
+                self.setup.record.is_janitor,
+                self.setup.profile.hides_coordination,
+                self.view.borrow().clone(),
+            )
+        });
         // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
         // subsequent wake never contends with the closing connection.
         self.actor = None;
@@ -3347,6 +3796,19 @@ impl Worker {
         }));
         drop(slot);
         drop(close_state);
+        if let Some((dir, backend, conversation_id, cwd, is_janitor, hides_coordination, view)) =
+            persist_meta
+        {
+            persist_boot_view(
+                &dir,
+                &backend,
+                &conversation_id,
+                &cwd,
+                is_janitor,
+                hides_coordination,
+                &view,
+            );
+        }
         Ok(())
     }
 
@@ -4001,18 +4463,7 @@ impl Worker {
     /// Says how many of the agent's requests wait for the user, and answers how many wait
     /// in all.
     fn count_requests(&self, now: i64) -> usize {
-        let record = &self.setup.record;
-        let shelf = Shelf {
-            maker: Maker {
-                agent_id: &record.agent_id,
-                session: &record.session,
-                persona: &record.persona,
-            },
-            artifacts: &self.books.artifacts,
-            goals: &self.books.goals,
-        };
-        let waiting = requests::attention(&[shelf], true, false, now).len();
-        self.setup.hub.waiting_for_user(&record.agent_id, waiting)
+        count_requests_for(&self.setup.record, &self.setup.hub, &self.books, now)
     }
 
     fn request_transit_checkpoint(&self, offer: clarp_actor::takeover::TransitOffer) {

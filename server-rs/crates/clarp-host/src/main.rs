@@ -241,9 +241,10 @@ async fn serve(config: Config) -> Result<(), String> {
     std::fs::create_dir_all(&config.data_dir)
         .and_then(|()| std::fs::create_dir_all(&config.run_dir))
         .map_err(|error| format!("the Host's directories cannot be made: {error}"))?;
-    // Before anything in them is opened: what SQLite writes there from now on is written in
-    // place, without compression (issue 848).
-    clarp_host::data_flags::tell(&clarp_host::data_flags::at_start(&config.data_dir));
+    // Mark the root data/agents/search folders synchronously so every newly created file or
+    // agent folder inherits no-compression / no-CoW immediately (issue 848); existing per-agent
+    // folders are marked in a low-priority background task once startup is ready.
+    clarp_host::data_flags::tell(&clarp_host::data_flags::at_start_roots(&config.data_dir));
     steps.mark("directories");
 
     if let Err(reason) = clarp_host::calls::generation::bootstrap(&config.data_dir) {
@@ -649,33 +650,11 @@ async fn serve(config: Config) -> Result<(), String> {
         // before's skills, which install-host keeps until the links have moved.
         clarp_host::managed_skills::at_start(&app).await;
         steps.mark("skills");
-        // What follows needs the agents opened: it waits for them, twenty seconds at most,
-        // waking on their watch channels rather than polling.
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-            loop {
-                let pending: Vec<_> = {
-                    let directory = app.fleet.directory();
-                    directory
-                        .members
-                        .iter()
-                        .filter(|member| {
-                            member.agent.view().broken.as_deref()
-                                == Some(clarp_host::agent::OPENING)
-                        })
-                        .map(|member| member.agent.clone())
-                        .collect()
-                };
-                if pending.is_empty() {
-                    break;
-                }
-                for agent in pending {
-                    agent.opened().await;
-                }
-            }
-        })
-        .await;
+        // Do not stall startup behind a 20-second synchronous agent-open barrier: voice names,
+        // voice shape migration, portrait recovery, call binding recovery, and background services
+        // can start immediately while the bounded boot opener pool finishes in parallel.
         steps.mark("door");
-        // How many agents were still being opened when the start's wait for them ended, and when
+        // How many agents were still being opened when the start passed the door, and when
         // the last of them was (issue 935): one line, from beside the start, which goes on.
         {
             let app = app.clone();
@@ -717,15 +696,9 @@ async fn serve(config: Config) -> Result<(), String> {
         steps.mark("voice_names");
         clarp_host::profile::migrate_at_start(&app).await;
         steps.mark("voice_shapes");
-        clarp_host::media_manage::import_history(&app)
-            .await
-            .map_err(|e| e.words().to_owned())?;
-        steps.mark("gallery");
         clarp_host::portrait_generation::recover(&app)
             .await
             .map_err(|e| e.0)?;
-        clarp_host::media_manage::recover(&app).await;
-        steps.mark("media");
         // A ring that rang when the Host stopped has its time again, or is missed now: the apps
         // and its agent are told without anybody having to ask first.
         // Repair admissions before speech queued by surviving shims can be voiced.
@@ -846,13 +819,27 @@ async fn serve(config: Config) -> Result<(), String> {
                 pool.tool()
             );
         }
-        // The start is done once every agent is open too: what waits for that is answered now.
+        // The start is done once every agent is open and gallery history/recovery has run
+        // against the opened agent views: what waits for Stage::Started is answered now.
         app.start.reached(clarp_host::start::Stage::Agents).await;
+        clarp_host::media_manage::import_history(&app)
+            .await
+            .map_err(|e| e.words().to_owned())?;
+        steps.mark("gallery");
+        clarp_host::media_manage::recover(&app).await;
+        steps.mark("media");
         app.start.reach(clarp_host::start::Stage::Started);
         steps.mark("ready");
         // Replaying a legacy turn needs no provider discovery. Start the
-        // transport changes beside ordinary service after startup is reported.
+        // transport changes and the existing-agent directory flag sweep beside ordinary
+        // service after startup is reported.
         clarp_host::agent_transit::retire_legacy_agy(&app);
+        {
+            let data = config.data_dir.clone();
+            tokio::task::spawn_blocking(move || {
+                clarp_host::data_flags::tell(&clarp_host::data_flags::mark_existing_agents(&data));
+            });
+        }
         // Said last of its start, after every line the start has always said.
         eprintln!("{}", steps.line());
         Ok::<(), String>(())

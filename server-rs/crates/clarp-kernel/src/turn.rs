@@ -658,7 +658,7 @@ pub struct Parked {
 }
 
 /// A turn that is over. Nothing moves it again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settled {
     pub id: TurnId,
     pub message_seq: u64,

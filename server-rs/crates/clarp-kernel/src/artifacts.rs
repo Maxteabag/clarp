@@ -1003,6 +1003,15 @@ impl ArtifactBook {
         Self::default()
     }
 
+    /// Reconstructs an `ArtifactBook` from a persisted list of artifacts.
+    pub fn from_artifacts(artifacts: Vec<Artifact>) -> Self {
+        let mut map = BTreeMap::new();
+        for artifact in artifacts {
+            map.insert(artifact.artifact_id.clone(), Arc::new(artifact));
+        }
+        Self { artifacts: map }
+    }
+
     /// The artifact with this id, also one that was discarded.
     pub fn any(&self, artifact_id: &str) -> Option<&Artifact> {
         self.artifacts.get(artifact_id).map(Arc::as_ref)

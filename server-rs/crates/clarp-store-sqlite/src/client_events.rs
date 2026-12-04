@@ -18,6 +18,7 @@ PRAGMA wal_autocheckpoint=2000;
 const MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
 PRAGMA incremental_vacuum(256);
+PRAGMA analysis_limit=400;
 PRAGMA optimize;
 PRAGMA shrink_memory;
 ";

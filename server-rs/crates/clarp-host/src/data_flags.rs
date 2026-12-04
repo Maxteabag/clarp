@@ -123,8 +123,8 @@ pub struct Done {
     pub failed: Vec<(PathBuf, String)>,
 }
 
-#[cfg(target_os = "linux")]
 impl Done {
+    #[cfg(target_os = "linux")]
     fn count(&mut self, dir: &Path, marked: Result<Marked, Errno>) {
         match marked {
             Ok(Marked::Set) => self.set += 1,
@@ -133,13 +133,20 @@ impl Done {
             Err(why) => self.failed.push((dir.to_path_buf(), why.to_string())),
         }
     }
+
+    fn merge(&mut self, other: Self) {
+        self.set += other.set;
+        self.already += other.already;
+        self.unsupported += other.unsupported;
+        self.failed.extend(other.failed);
+    }
 }
 
-/// Marks the Host's data folders at its start, before anything in them is opened: the data
-/// folder, the agents' folder and each agent's without compression, and the search index's own
-/// folder (made here) without copy-on-write.
+/// Marks the root data folders synchronously at startup before anything in them is opened:
+/// `data/`, `data/agents/` (no compression), and `data/search/` (no copy-on-write).
+/// Any file or agent directory created afterwards inherits these flags immediately.
 #[cfg(target_os = "linux")]
-pub fn at_start(data: &Path) -> Done {
+pub fn at_start_roots(data: &Path) -> Done {
     let mut done = Done::default();
     let agents = data.join("agents");
     let search = data.join(SEARCH_FOLDER);
@@ -154,6 +161,31 @@ pub fn at_start(data: &Path) -> Done {
     }
     // A file made in it from now on takes it from the folder; one made before keeps what it has.
     done.count(&search, mark_search(&search));
+    done
+}
+
+/// Non-Linux hosts create the expected root data folders without Linux filesystem ioctl flags.
+#[cfg(not(target_os = "linux"))]
+pub fn at_start_roots(data: &Path) -> Done {
+    let mut done = Done::default();
+    let agents = data.join("agents");
+    let search = data.join(SEARCH_FOLDER);
+    for dir in [&agents, &search] {
+        if let Err(why) = std::fs::create_dir_all(dir) {
+            done.failed.push((dir.clone(), why.to_string()));
+        }
+    }
+    done.unsupported = 3;
+    done
+}
+
+/// Marks existing per-agent subdirectories under `data/agents/` without compression.
+/// Safe to run in a background task after startup since newly created folders inherit the flag
+/// from `data/agents/` synchronously via [`at_start_roots`].
+#[cfg(target_os = "linux")]
+pub fn mark_existing_agents(data: &Path) -> Done {
+    let mut done = Done::default();
+    let agents = data.join("agents");
     if let Ok(each) = std::fs::read_dir(&agents) {
         for entry in each.flatten() {
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -165,18 +197,18 @@ pub fn at_start(data: &Path) -> Done {
     done
 }
 
-/// Non-Linux hosts create the expected data folders without Linux filesystem ioctl flags.
+/// Non-Linux hosts perform no per-agent ioctl directory walk.
 #[cfg(not(target_os = "linux"))]
+pub fn mark_existing_agents(_data: &Path) -> Done {
+    Done::default()
+}
+
+/// Marks the Host's data folders at its start, before anything in them is opened: the data
+/// folder, the agents' folder and each agent's without compression, and the search index's own
+/// folder (made here) without copy-on-write.
 pub fn at_start(data: &Path) -> Done {
-    let mut done = Done::default();
-    let agents = data.join("agents");
-    let search = data.join(SEARCH_FOLDER);
-    for dir in [&agents, &search] {
-        if let Err(why) = std::fs::create_dir_all(dir) {
-            done.failed.push((dir.clone(), why.to_string()));
-        }
-    }
-    done.unsupported = 3;
+    let mut done = at_start_roots(data);
+    done.merge(mark_existing_agents(data));
     done
 }
 
@@ -315,5 +347,26 @@ mod tests {
     fn a_folder_that_is_not_there_is_an_error_not_a_panic() {
         let place = scratch("absent");
         assert!(mark(&place.0.join("absent"), no_compression()).is_err());
+    }
+
+    #[test]
+    fn roots_and_existing_agents_split_matches_full_start() {
+        let place = scratch("split");
+        let data = place.0.join("data");
+        std::fs::create_dir_all(data.join("agents").join("a1")).unwrap();
+        let roots = at_start_roots(&data);
+        assert!(roots.failed.is_empty(), "{roots:?}");
+        assert_eq!(
+            roots.set + roots.already + roots.unsupported,
+            3,
+            "{roots:?}"
+        );
+        let agents = mark_existing_agents(&data);
+        assert!(agents.failed.is_empty(), "{agents:?}");
+        assert_eq!(
+            agents.set + agents.already + agents.unsupported,
+            1,
+            "{agents:?}"
+        );
     }
 }

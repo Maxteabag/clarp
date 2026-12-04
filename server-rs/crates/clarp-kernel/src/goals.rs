@@ -173,7 +173,7 @@ pub struct Document {
 }
 
 /// A goal: what it was given, how its work goes on, and the newest of what happened to it.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Goal {
     /// The outcome, the limits, the criteria with their evidence, the last checkpoint, and
     /// whatever else the goal carries.
@@ -441,6 +441,37 @@ pub struct World<'a> {
     pub token_hex: &'a mut dyn FnMut(usize) -> String,
     /// Whether the owner has a background job with this id in this generation.
     pub has_job: &'a dyn Fn(&str, u64) -> bool,
+}
+
+/// Serializable snapshot of a [`Plan`] for persisted idle boot-view caching.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanSnapshot {
+    pub plan_id: String,
+    pub agent_id: String,
+    pub session: String,
+    pub title: String,
+    pub status: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub completed_at: Option<i64>,
+    pub revision: i64,
+    pub recovery_enabled: i64,
+    pub goal: Option<Goal>,
+    pub subgoals: Vec<Value>,
+    pub history: Vec<Value>,
+    pub items: Vec<Item>,
+    pub event_count: i64,
+    pub last_event_at: Option<i64>,
+    pub order: u64,
+}
+
+/// Serializable snapshot of a [`GoalBook`] for persisted idle boot-view caching.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct GoalBookSnapshot {
+    pub accounting: BTreeMap<String, Vec<Value>>,
+    pub plans: BTreeMap<String, PlanSnapshot>,
+    pub documents: Vec<Document>,
+    pub made: u64,
 }
 
 /// The goals and plans of one agent.
@@ -880,6 +911,90 @@ impl GoalBook {
     /// Releases unused document vector capacity after log replay.
     pub fn shrink_to_fit(&mut self) {
         self.documents.shrink_to_fit();
+    }
+
+    /// Captures a serializable snapshot of this book's current state.
+    pub fn to_snapshot(&self) -> GoalBookSnapshot {
+        GoalBookSnapshot {
+            accounting: self
+                .accounting
+                .iter()
+                .map(|(k, v)| (k.clone(), v.iter().cloned().collect()))
+                .collect(),
+            plans: self
+                .plans
+                .iter()
+                .map(|(k, p)| {
+                    (
+                        k.clone(),
+                        PlanSnapshot {
+                            plan_id: p.plan_id.clone(),
+                            agent_id: p.agent_id.clone(),
+                            session: p.session.clone(),
+                            title: p.title.clone(),
+                            status: p.status.clone(),
+                            created_at: p.created_at,
+                            updated_at: p.updated_at,
+                            completed_at: p.completed_at,
+                            revision: p.revision,
+                            recovery_enabled: p.recovery_enabled,
+                            goal: p.goal.clone(),
+                            subgoals: (*p.subgoals).clone(),
+                            history: p.history.clone(),
+                            items: p.items.clone(),
+                            event_count: p.event_count,
+                            last_event_at: p.last_event_at,
+                            order: p.order,
+                        },
+                    )
+                })
+                .collect(),
+            documents: self.documents.iter().map(|d| (**d).clone()).collect(),
+            made: self.made,
+        }
+    }
+
+    /// Reconstructs a `GoalBook` from a previously persisted [`GoalBookSnapshot`].
+    pub fn from_snapshot(snapshot: GoalBookSnapshot) -> Self {
+        let mut book = Self {
+            accounting: snapshot
+                .accounting
+                .into_iter()
+                .map(|(k, v)| (k, Arc::new(std::collections::VecDeque::from(v))))
+                .collect(),
+            plans: snapshot
+                .plans
+                .into_iter()
+                .map(|(k, p)| {
+                    (
+                        k,
+                        Arc::new(Plan {
+                            plan_id: p.plan_id,
+                            agent_id: p.agent_id,
+                            session: p.session,
+                            title: p.title,
+                            status: p.status,
+                            created_at: p.created_at,
+                            updated_at: p.updated_at,
+                            completed_at: p.completed_at,
+                            revision: p.revision,
+                            recovery_enabled: p.recovery_enabled,
+                            goal: p.goal,
+                            subgoals: Arc::new(p.subgoals),
+                            history: p.history,
+                            items: p.items,
+                            event_count: p.event_count,
+                            last_event_at: p.last_event_at,
+                            order: p.order,
+                        }),
+                    )
+                })
+                .collect(),
+            documents: snapshot.documents.into_iter().map(Arc::new).collect(),
+            made: snapshot.made,
+        };
+        book.shrink_to_fit();
+        book
     }
 
     pub fn plan(&self, plan_id: &str) -> Option<&Plan> {

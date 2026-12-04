@@ -490,7 +490,7 @@ pub struct Imported {
 }
 
 /// Any one thing a conversation holds.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Entry {
     Message(Message),
     Reply(Reply),
