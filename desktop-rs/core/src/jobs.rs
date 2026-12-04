@@ -117,7 +117,9 @@ impl JobTracker {
             })
             .collect();
         jobs.sort_by(|a, b| {
-            let job_id = |o: &Object| o.get("job_id").and_then(Value::as_str).unwrap_or_default();
+            fn job_id(o: &Object) -> &str {
+                o.get("job_id").and_then(Value::as_str).unwrap_or_default()
+            }
             json::integer(a, "started_at")
                 .cmp(&json::integer(b, "started_at"))
                 .then_with(|| job_id(a).cmp(job_id(b)))
