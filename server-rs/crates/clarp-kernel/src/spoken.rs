@@ -363,6 +363,23 @@ impl SpeechBook {
         }
     }
 
+    /// Takes an owned line during sequential log replay using an external id -> slot index so
+    /// replaying large speech histories stays O(N) instead of O(N^2).
+    pub fn apply_replay(
+        &mut self,
+        index: &mut std::collections::HashMap<String, usize>,
+        line: Line,
+    ) {
+        let lines = Arc::make_mut(&mut self.lines);
+        if let Some(&slot) = index.get(&line.id) {
+            lines[slot] = line;
+        } else {
+            let slot = lines.len();
+            index.insert(line.id.clone(), slot);
+            lines.push(line);
+        }
+    }
+
     pub fn get(&self, id: &str) -> Option<&Line> {
         self.lines.iter().find(|line| line.id == id)
     }
@@ -398,6 +415,13 @@ impl SpeechBook {
             .find(|line| line.state == LineState::Queued)
     }
 
+    /// Whether any line is currently queued or being spoken aloud.
+    pub fn has_active(&self) -> bool {
+        self.lines
+            .iter()
+            .any(|line| matches!(line.state, LineState::Queued | LineState::Speaking))
+    }
+
     /// The lines that still wait.
     pub fn waiting(&self) -> impl Iterator<Item = &Line> {
         self.lines
@@ -418,9 +442,9 @@ impl SpeechBook {
     pub fn after_a_restart(&self, now_ms: i64) -> Vec<Line> {
         let mut changed = Vec::new();
         for line in self.lines.iter() {
-            let mut line = line.clone();
             match line.state {
                 LineState::Speaking => {
+                    let mut line = line.clone();
                     let begun = line.claimed_at_ms.unwrap_or(line.queued_at_ms);
                     if now_ms - begun <= BEGUN_AGAIN_WITHIN_MS {
                         line.state = LineState::Queued;
@@ -433,15 +457,17 @@ impl SpeechBook {
                         line.error = Some(CUT_OFF.to_string());
                         line.ended_at_ms = Some(now_ms);
                     }
+                    changed.push(line);
                 }
                 LineState::Queued if now_ms - line.queued_at_ms > WAITS_AT_MOST_MS => {
+                    let mut line = line.clone();
                     line.state = LineState::Dropped;
                     line.error = Some(WAITED_TOO_LONG.to_string());
                     line.ended_at_ms = Some(now_ms);
+                    changed.push(line);
                 }
-                _ => continue,
+                _ => {}
             }
-            changed.push(line);
         }
         changed
     }
@@ -451,9 +477,11 @@ impl SpeechBook {
         if self.lines.iter().any(|line| {
             line.state.is_over() && line.ended_at_ms.unwrap_or(line.queued_at_ms) < before_ms
         }) {
-            Arc::make_mut(&mut self.lines).retain(|line| {
+            let lines = Arc::make_mut(&mut self.lines);
+            lines.retain(|line| {
                 !line.state.is_over() || line.ended_at_ms.unwrap_or(line.queued_at_ms) >= before_ms
             });
+            lines.shrink_to_fit();
         }
     }
 }

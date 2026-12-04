@@ -988,7 +988,12 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     clarp_host::set_lane_limits_default(config.lane_limits_default.as_deref());
+    let worker_threads = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(4)
+        .clamp(4, 8);
     let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(worker_threads)
         .enable_all()
         .build()
     {
