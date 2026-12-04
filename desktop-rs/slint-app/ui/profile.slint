@@ -317,6 +317,11 @@ export component AgentProfile inherits Modal {
     }
     // Holds the keyboard while no choice has it (the window reads the keys).
     holder := FocusScope { width: 0; height: 0; }
+    init => {
+        model-box.current-index = root.info.model-index;
+        effort-box.current-index = root.info.effort-index;
+        holder.focus();
+    }
     property <int> focus-request: ProfileBridge.focus-request;
     changed focus-request => { holder.focus(); }
     // The cursor's row, scrolled into view with a little room around it.

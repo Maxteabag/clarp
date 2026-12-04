@@ -582,6 +582,7 @@ export component Pane inherits Rectangle {
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
             pane-id: root.pane.id;
+            pane-shown: root.pane.shown;
             measure: root.pane.measure;
             before: root.pane.before;
             marked: root.pane.marked;

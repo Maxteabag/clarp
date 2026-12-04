@@ -355,6 +355,7 @@ export component AppWindow inherits Window {
     // What the report is, when it is not a document's body (PLAN...).
     in property <string> report-kind;
     in property <[MessageBlock]> report-blocks;
+    property <[MessageBlock]> empty-blocks;
     out property <length> report-offset: ArtifactPanelBridge.open ? artifact-panel.report-offset : report-view.offset;
     // The enlarged image: its block's pictures, which one, of how many.
     in property <[MessageImage]> image-view-images;
@@ -367,6 +368,7 @@ export component AppWindow inherits Window {
     in property <MessageBlock> block-view;
     in property <TableRow> block-view-head;
     in property <[TableRow]> block-view-body;
+    property <[TableRow]> empty-table-rows;
     out property <bool> artifact-panel-focused: ArtifactPanelBridge.open
         && (ArtifactPanelBridge.fullscreen ? artifact-panel-full.panel-focused : artifact-panel.panel-focused);
     public function focus-artifact-panel() {
@@ -978,7 +980,7 @@ export component AppWindow inherits Window {
             summary: root.report-summary;
             html: root.report-html;
             kind: root.report-kind;
-            blocks: root.report-blocks;
+            blocks: root.overlay == "report" && !ArtifactPanelBridge.open ? root.report-blocks : root.empty-blocks;
             links: root.report-links;
             open-link(index) => { root.report-link(index); }
             browser: root.report-browser;
@@ -1001,7 +1003,7 @@ export component AppWindow inherits Window {
             height: parent.height;
             block: root.block-view;
             head: root.block-view-head;
-            body: root.block-view-body;
+            body: root.overlay == "block" && !ArtifactPanelBridge.open ? root.block-view-body : root.empty-table-rows;
             link-clicked(url) => { root.link-clicked(url); }
             done => { root.overlay-closed(); }
         }
@@ -1028,8 +1030,7 @@ export component AppWindow inherits Window {
             save(name, colour, leader) => { root.team-saved(name, colour, leader); }
             done => { root.overlay-closed(); }
         }
-        TeamMemberDialog {
-            visible: root.overlay == "team-member";
+        if root.overlay == "team-member": TeamMemberDialog {
             width: parent.width;
             height: parent.height;
             agents: root.team-agents;
@@ -1037,8 +1038,7 @@ export component AppWindow inherits Window {
             add(index) => { root.team-member-added(index); }
             done => { root.overlay-closed(); }
         }
-        TeamDeleteDialog {
-            visible: root.overlay == "team-delete";
+        if root.overlay == "team-delete": TeamDeleteDialog {
             width: parent.width;
             height: parent.height;
             team: root.team-title;
@@ -1077,45 +1077,38 @@ export component AppWindow inherits Window {
             answered(stop) => { root.process-answered(stop); }
             dismissed => { root.overlay-closed(); }
         }
-        // ---- launch dialogs
-        NewSessionHub {
-            visible: root.overlay == "new-session";
+        // ---- launch dialogs (lazily mounted so startup and idle frames skip
+        // instantiating hidden modal trees and their drop-shadow surfaces)
+        if root.overlay == "new-session": NewSessionHub {
             width: parent.width;
             height: parent.height;
         }
-        StartAgentDialog {
-            visible: root.overlay == "start-agent";
+        if root.overlay == "start-agent": StartAgentDialog {
             width: parent.width;
             height: parent.height;
         }
-        RenameAgentDialog {
-            visible: root.overlay == "rename-agent";
+        if root.overlay == "rename-agent": RenameAgentDialog {
             width: parent.width;
             height: parent.height;
         }
-        PrefEditorDialog {
-            visible: root.overlay == "pref-editor";
+        if root.overlay == "pref-editor": PrefEditorDialog {
             width: parent.width;
             height: parent.height;
         }
-        PrefConfirmDialog {
-            visible: root.overlay == "pref-confirm";
+        if root.overlay == "pref-confirm": PrefConfirmDialog {
             width: parent.width;
             height: parent.height;
         }
         // A native form's button asks its question (form_view.rs).
-        FormConfirmDialog {
-            visible: root.overlay == "form-confirm";
+        if root.overlay == "form-confirm": FormConfirmDialog {
             width: parent.width;
             height: parent.height;
         }
-        AssignAgentDialog {
-            visible: root.overlay == "assign-agent";
+        if root.overlay == "assign-agent": AssignAgentDialog {
             width: parent.width;
             height: parent.height;
         }
-        QueueDialog {
-            visible: root.overlay == "queue";
+        if root.overlay == "queue": QueueDialog {
             width: parent.width;
             height: parent.height;
         }
@@ -1134,34 +1127,28 @@ export component AppWindow inherits Window {
             choose(hash) => { root.preview-choose(hash); }
             done => { root.overlay-closed(); }
         }
-        // ---- profile and overview
-        AgentOverview {
-            visible: root.overlay == "overview";
+        // ---- profile and overview (lazily mounted)
+        if root.overlay == "overview": AgentOverview {
             width: parent.width;
             height: parent.height;
         }
-        AgentProfile {
-            visible: root.overlay == "profile";
+        if root.overlay == "profile": AgentProfile {
             width: parent.width;
             height: parent.height;
         }
-        ProfileLayers {
-            visible: root.overlay == "profile";
+        if root.overlay == "profile": ProfileLayers {
             width: parent.width;
             height: parent.height;
         }
-        PublicationsPanel {
-            visible: root.overlay == "publications";
+        if root.overlay == "publications": PublicationsPanel {
             width: parent.width;
             height: parent.height;
         }
-        VoiceDialog {
-            visible: root.overlay == "voices";
+        if root.overlay == "voices": VoiceDialog {
             width: parent.width;
             height: parent.height;
         }
-        OrchestratorDialog {
-            visible: root.overlay == "orchestrator";
+        if root.overlay == "orchestrator": OrchestratorDialog {
             width: parent.width;
             height: parent.height;
         }

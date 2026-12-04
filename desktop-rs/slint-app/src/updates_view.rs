@@ -9,7 +9,7 @@ use std::time::Duration;
 use clarp_core::json::{self, Object};
 use clarp_engine::Change;
 use serde_json::Value;
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc};
 
 use crate::{App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, commands, pump_now};
 use clarp_core::tr;
@@ -23,6 +23,21 @@ thread_local! {
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     /// Artifact armed for two-click deletion on Updates.
     static ARMED_DELETE: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Fingerprint of the last rendered report so background `Change::Updates`
+    /// ticks skip re-converting HTML, re-parsing Markdown, and rebuilding
+    /// `MessageBlock` models when the open report did not change.
+    static LAST_REPORT: RefCell<Option<ReportFingerprint>> = const { RefCell::new(None) };
+}
+
+#[derive(PartialEq, Eq)]
+struct ReportFingerprint {
+    id: String,
+    title: String,
+    summary: String,
+    kind: String,
+    html: bool,
+    raw_source: String,
+    body: String,
 }
 
 fn text(object: &Object, key: &str) -> String {
@@ -136,10 +151,6 @@ fn artifact_view(engine: &clarp_engine::Engine, artifact: &Object) -> ArtifactVi
     }
 }
 
-fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(rows))
-}
-
 fn objects(values: &[Value]) -> impl Iterator<Item = &Object> {
     values.iter().filter_map(Value::as_object)
 }
@@ -166,7 +177,10 @@ pub fn clear_if_hidden(window: &AppWindow) {
 /// off-surface, only keeps the nav-rail attention badge current.
 pub fn show(app: &App, window: &AppWindow) {
     let engine = app.engine.borrow();
-    window.set_attention(engine.attention_count() as i32);
+    let attention_count = engine.attention_count() as i32;
+    if window.get_attention() != attention_count {
+        window.set_attention(attention_count);
+    }
     if window.get_surface() != "updates" {
         clear_if_hidden(window);
         return;
@@ -177,8 +191,14 @@ pub fn show(app: &App, window: &AppWindow) {
     crate::model_sync::sync_model_rc(&window.get_update_attention(), attention, |m| window.set_update_attention(m));
     crate::model_sync::sync_model_rc(&window.get_update_jobs(), jobs, |m| window.set_update_jobs(m));
     crate::model_sync::sync_model_rc(&window.get_update_artifacts(), artifacts, |m| window.set_update_artifacts(m));
-    window.set_updates_loading(engine.updates_loading());
-    window.set_updates_error(engine.updates_error().into());
+    let loading = engine.updates_loading();
+    if window.get_updates_loading() != loading {
+        window.set_updates_loading(loading);
+    }
+    let err = engine.updates_error();
+    if window.get_updates_error() != err {
+        window.set_updates_error(err.into());
+    }
 }
 
 /// Ctrl+2 or the rail: shows the surface, reloads it and keeps it fresh.
@@ -314,6 +334,7 @@ pub fn current_report() -> String {
 /// clobbers the panel with an earlier report.
 pub fn clear_current_report() {
     REPORT.with(|r| r.borrow_mut().clear());
+    LAST_REPORT.with(|r| *r.borrow_mut() = None);
 }
 
 /// 1-9 in the report: opens its link.
@@ -347,6 +368,22 @@ fn show_report(app: &App, window: &AppWindow) {
         t.len() >= 4 && t[..4].eq_ignore_ascii_case("<svg")
     };
     let html = html_flag || is_svg;
+    let title = text(&report, "title");
+    let summary = text(&report, "summary");
+    let kind = text(&report, "kind");
+    let fingerprint = ReportFingerprint {
+        id: id.clone(),
+        title: title.clone(),
+        summary: summary.clone(),
+        kind: kind.clone(),
+        html,
+        raw_source: raw_source.clone(),
+        body: body.clone(),
+    };
+    let panel_open = window.global::<crate::ArtifactPanelBridge>().get_open();
+    if panel_open && LAST_REPORT.with(|r| r.borrow().as_ref() == Some(&fingerprint)) {
+        return;
+    }
     let markdown = if html_flag && !json::boolean(&report, "converted") { html_markdown(&body) } else { body };
     let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
         clarp_engine::blocks::blocks(&markdown)
@@ -356,19 +393,29 @@ fn show_report(app: &App, window: &AppWindow) {
     );
     let found = links(&markdown);
     let link_count = found.len() as i32;
-    let title = text(&report, "title");
-    let summary = text(&report, "summary");
-    let kind = text(&report, "kind");
-    let blocks_model = model(blocks);
-    window.set_report_links(link_count);
+    crate::model_sync::sync_model_rc(&window.get_report_blocks(), blocks, |m| window.set_report_blocks(m));
+    let blocks_model = window.get_report_blocks();
+    if window.get_report_links() != link_count {
+        window.set_report_links(link_count);
+    }
     REPORT_LINKS.with(|l| *l.borrow_mut() = found);
-    window.set_report_title(title.clone().into());
-    window.set_report_summary(summary.clone().into());
-    window.set_report_html(html);
+    if window.get_report_title() != title.as_str() {
+        window.set_report_title(title.clone().into());
+    }
+    if window.get_report_summary() != summary.as_str() {
+        window.set_report_summary(summary.clone().into());
+    }
+    if window.get_report_html() != html {
+        window.set_report_html(html);
+    }
     // Its whole page, with pictures and layout, is a key away.
-    window.set_report_browser(html);
-    window.set_report_kind(kind.clone().into());
-    window.set_report_blocks(blocks_model.clone());
+    if window.get_report_browser() != html {
+        window.set_report_browser(html);
+    }
+    if window.get_report_kind() != kind.as_str() {
+        window.set_report_kind(kind.clone().into());
+    }
+    LAST_REPORT.with(|r| *r.borrow_mut() = Some(fingerprint));
     crate::artifact_panel::show_report(
         app,
         window,
@@ -407,14 +454,15 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
         _ => tr!("Loading…"),
     };
     let title = row.get("title").and_then(Value::as_str).unwrap_or_default();
-    let empty_blocks = model(Vec::new());
+    LAST_REPORT.with(|r| *r.borrow_mut() = None);
+    crate::model_sync::clear_model_rc(&window.get_report_blocks(), |m| window.set_report_blocks(m));
+    let empty_blocks = ModelRc::default();
     window.set_report_title(title.into());
     window.set_report_summary(said.clone().into());
     window.set_report_html(false);
     window.set_report_browser(false);
     window.set_report_links(0);
     REPORT_LINKS.with(|l| l.borrow_mut().clear());
-    window.set_report_blocks(empty_blocks.clone());
     crate::artifact_panel::show_report(app, window, id, title, &said, "REPORT", false, false, 0, empty_blocks, "");
     false
 }

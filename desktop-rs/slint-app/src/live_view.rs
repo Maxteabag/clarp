@@ -229,9 +229,23 @@ fn conversation_history(folded: &mut clarp_core::history_fold::Folded, expanded:
 
 /// The status line: its text, whether the agent works, the interrupt key.
 pub(crate) fn status(engine: &Engine, session: &str) -> (String, bool, String) {
+    status_with_stop_key(engine, session, None)
+}
+
+/// Like [`status`], reusing a pre-resolved stop-agent key label so multi-pane
+/// 30 Hz `tick_live` passes never re-parse keymap overrides per pane.
+pub(crate) fn status_with_stop_key(engine: &Engine, session: &str, stop: Option<&str>) -> (String, bool, String) {
     let Some(view) = engine.live_view(session).filter(|_| engine.live_active(session)) else { return Default::default() };
     match clarp_core::live_present::status_line(view, view.host_now_ms(now_ms())) {
-        Some(line) => (line.text, line.busy, if line.busy { stop_key(engine) } else { String::new() }),
+        Some(line) => (
+            line.text,
+            line.busy,
+            if line.busy {
+                stop.map_or_else(|| stop_key(engine), str::to_owned)
+            } else {
+                String::new()
+            },
+        ),
         None => Default::default(),
     }
 }
@@ -312,7 +326,12 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
     // lines over the rows around it.
     let title = crate::view::one_line(&entry.title);
     let secondary = crate::view::one_line(&entry.secondary);
-    let letters: Vec<SharedString> = if tone.is_empty() { Vec::new() } else { title.chars().map(|c| c.to_string().into()).collect() };
+    let letters: Vec<SharedString> = if tone.is_empty() {
+        Vec::new()
+    } else {
+        let mut buf = [0u8; 4];
+        title.chars().map(|c| SharedString::from(&*c.encode_utf8(&mut buf))).collect()
+    };
     let has_rich_text = blocks.iter().any(|b| matches!(b.kind.as_str(), "prose" | "heading" | "quote") && !b.plain);
     let can_open_panel = message && (blocks.len() > 1 || blocks.iter().any(|b| matches!(b.kind.as_str(), "code" | "table")));
     let blocks = crate::view::coalesce_plain_prose(blocks);

@@ -33,11 +33,20 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
 }
 
 pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool) {
-    window.global::<OverviewBridge>().set_reduced_motion(reduced);
+    let bridge = window.global::<OverviewBridge>();
+    if bridge.get_reduced_motion() != reduced {
+        bridge.set_reduced_motion(reduced);
+    }
+    if *app.overlay.borrow() != "overview" {
+        crate::model_sync::clear_model_rc(&bridge.get_cards(), |m| bridge.set_cards(m));
+        crate::model_sync::clear_model_rc(&bridge.get_archived(), |m| bridge.set_archived(m));
+        crate::model_sync::clear_model_rc(&bridge.get_contacts(), |m| bridge.set_contacts(m));
+        return;
+    }
     let relevant = changes.iter().any(|c| {
         matches!(c, Change::Roster | Change::Archive | Change::Selection | Change::Launch | Change::Avatars | Change::AgentMutated(_) | Change::Connection)
     });
-    if relevant && *app.overlay.borrow() == "overview" {
+    if relevant {
         fill(app, window);
     }
 }
@@ -104,14 +113,22 @@ fn fill(app: &App, window: &AppWindow) {
             }
         })
         .collect();
-    bridge.set_total_count(if needle.is_empty() { total_active as i32 } else { total_matching as i32 });
-    bridge.set_has_more(total_matching > shown_count);
+    let total_count = if needle.is_empty() { total_active as i32 } else { total_matching as i32 };
+    if bridge.get_total_count() != total_count {
+        bridge.set_total_count(total_count);
+    }
+    let has_more = total_matching > shown_count;
+    if bridge.get_has_more() != has_more {
+        bridge.set_has_more(has_more);
+    }
     crate::model_sync::sync_model_rc_with(
         &bridge.get_cards(),
         cards,
         |old, new| {
             if old.session == new.session {
-                crate::model_sync::reuse_nested_model_rc(&old.schedules, &mut new.schedules);
+                crate::model_sync::reuse_nested_model_rc(&old.schedules, &mut new.schedules)
+            } else {
+                false
             }
         },
         |m| bridge.set_cards(m),
@@ -160,7 +177,10 @@ fn fill(app: &App, window: &AppWindow) {
         })
         .collect();
     crate::model_sync::sync_model_rc(&bridge.get_contacts(), contacts, |m| bridge.set_contacts(m));
-    bridge.set_starting(!starting.is_empty());
+    let is_starting = !starting.is_empty();
+    if bridge.get_starting() != is_starting {
+        bridge.set_starting(is_starting);
+    }
 }
 
 fn with_app(act: impl FnOnce(&Rc<App>, &AppWindow)) {
