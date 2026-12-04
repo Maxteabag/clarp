@@ -1125,7 +1125,7 @@ mod tests {
         assert!(catalogue(Some(b"[1, 2, 3]")).is_empty());
         assert!(catalogue(Some(b"{\"a\":{}} trailing")).is_empty());
 
-        let streamed = catalogue_reader(std::io::Cursor::new(raw.as_bytes()));
+        let streamed = catalogue_reader(std::io::Cursor::new(raw.as_slice()));
         assert_eq!(streamed, cat);
         assert!(catalogue_reader(std::io::Cursor::new(b"[1, 2, 3]".as_slice())).is_empty());
     }

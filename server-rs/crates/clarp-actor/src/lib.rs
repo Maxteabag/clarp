@@ -1925,7 +1925,7 @@ impl Actor {
     pub fn dormant_log_meta(&self) -> DormantLogMeta {
         DormantLogMeta {
             floor: self.recorder.floor(),
-            has_fork: self.fork.record.is_some(),
+            has_fork: self.fork.has_record(),
             helper_chat_marked: self.helper_chat_marked(),
             turn_sessions: self.recorder.turn_session_runs().clone(),
         }
