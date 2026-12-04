@@ -25,11 +25,11 @@
 
 pub mod held;
 mod names;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path as FilePath, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -74,7 +74,19 @@ const CHUNK: usize = 256 * 1024;
 
 /// How many engines speak at once on this Host. An agent has one line spoken at a time;
 /// this is how many agents are spoken for together.
-const AT_ONCE: usize = 4;
+const AT_ONCE: usize = 8;
+
+/// Cap for the in-memory byte mirror of an actively growing clip. Clips within this cap
+/// stream directly from RAM without per-chunk `spawn_blocking` + `pread` syscalls.
+const GROWING_MEM_CAP: usize = 4 * 1024 * 1024;
+
+/// Cache-Control header for completed immutable clips under `/audio/<name>`.
+const AUDIO_IMMUTABLE_CACHE: &str = "private, max-age=86400, immutable";
+/// Cache-Control header for content-addressed router phrase blobs under `/audio/phrase-*.mp3`.
+const PHRASE_IMMUTABLE_CACHE: &str = "private, max-age=604800, immutable";
+
+/// Maximum entries in the bounded `clip_id -> agent_id` lookup hint table.
+const CLIP_OWNER_CAP: usize = 4096;
 
 /// How often clips nobody will play again are cleared away.
 const SWEPT_EVERY: Duration = Duration::from_secs(60 * 60);
@@ -177,13 +189,55 @@ struct Growing {
     name: String,
     path: PathBuf,
     progress: watch::Sender<Progress>,
+    bytes: Mutex<Option<Vec<u8>>>,
 }
 
 impl Growing {
     fn now(&self) -> Progress {
         *self.progress.borrow()
     }
+
+    fn push_bytes(&self, piece: &[u8]) {
+        let mut guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(mem) = guard.as_mut() {
+            if mem.len().saturating_add(piece.len()) <= GROWING_MEM_CAP {
+                mem.extend_from_slice(piece);
+            } else {
+                *guard = None;
+            }
+        }
+    }
+
+    fn read_mem(&self, at: u64, most: usize) -> Option<Bytes> {
+        let start = usize::try_from(at).ok()?;
+        let guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mem = guard.as_ref()?;
+        if start >= mem.len() {
+            return Some(Bytes::new());
+        }
+        let end = start.saturating_add(most).min(mem.len());
+        Some(Bytes::copy_from_slice(&mem[start..end]))
+    }
+
+    fn whole_mem(&self) -> Option<Bytes> {
+        let guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.as_ref().map(|mem| Bytes::copy_from_slice(mem))
+    }
 }
+
+struct CachedSpeechView {
+    stamp: Option<owner::FileStamp>,
+    directory: Weak<Directory>,
+    env_mask: u8,
+    owners: Arc<Table>,
+    view: Arc<voice_profile::HostView>,
+}
+
+type CartesiaCache = (
+    std::time::Instant,
+    Arc<Vec<Value>>,
+    BTreeMap<String, String>,
+);
 
 /// A clip the herald holds for its agent's turn: what it takes to announce it then.
 #[derive(Debug, Clone)]
@@ -211,6 +265,12 @@ pub struct Mouth {
     pub(crate) binding_admission: tokio::sync::RwLock<()>,
     /// Where the owner's choices and keys are read.
     owner: OwnerFile,
+    /// Path to the owner's speech keys file, for cache-stamp checks without cloning `OwnerFile`.
+    speech_keys_path: Option<PathBuf>,
+    /// Cached `(owners, HostView)` for fast `can_speak` and `say` when config & directory are unchanged.
+    speech_cache: Mutex<Option<CachedSpeechView>>,
+    /// Agents with an active `speak_for` worker (`false` = running, `true` = woke again while running).
+    speaking_agents: Mutex<HashMap<String, bool>>,
     /// Where clips are kept: `<data>/audio`.
     audio: PathBuf,
     /// The language the agents of this Host speak.
@@ -231,8 +291,8 @@ pub struct Mouth {
     fleet: FleetHandle,
     hub: Arc<Hub>,
     clock: Arc<dyn Clock + Send + Sync>,
-    /// Cartesia's own list of voices as it was last fetched, and when.
-    cartesia_voices: Mutex<Option<(std::time::Instant, Arc<Vec<Value>>)>>,
+    /// Cartesia's own list of voices as it was last fetched, its timestamp, and pre-indexed names.
+    cartesia_voices: Mutex<Option<CartesiaCache>>,
     voice_names: names::Desk,
     /// Where the previews of voices are kept: `<data>/voice-previews`.
     previews: PathBuf,
@@ -253,6 +313,62 @@ pub struct Mouth {
 
 /// How long Cartesia's list of voices is good for.
 const LIST_KEPT: Duration = Duration::from_secs(15 * 60);
+
+pub(crate) fn env_keys_mask() -> u8 {
+    const VARS: [&str; 8] = [
+        "TYPESAFE_API_KEY",
+        "ELEVEN_API_KEY",
+        "CARTESIA_API_KEY",
+        "DEEPGRAM_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_VERTEX_API_KEY",
+    ];
+    let mut mask = 0u8;
+    for (bit, name) in VARS.iter().enumerate() {
+        if std::env::var(name)
+            .ok()
+            .is_some_and(|value| !value.trim().is_empty())
+        {
+            mask |= 1u8 << bit;
+        }
+    }
+    mask
+}
+
+/// Zero-allocation `If-None-Match` check against an unquoted ETag value.
+pub(crate) fn etag_matches(headers: &HeaderMap, tag: &str) -> bool {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|held| crate::tagged::matches(held, tag))
+}
+
+fn member_by_agent_id<'a>(directory: &'a Directory, agent_id: &str) -> Option<&'a Arc<Member>> {
+    if let Some(member) = directory
+        .named(agent_id)
+        .filter(|member| member.record.agent_id == agent_id)
+    {
+        return Some(member);
+    }
+    directory
+        .members
+        .iter()
+        .find(|member| member.record.agent_id == agent_id)
+}
+
+fn google_named_in(voices: &said::Voices) -> bool {
+    let google = |text: &str| text == "google";
+    google(&voices.provider)
+        || google(&voices.fallback)
+        || voices.agents.iter().any(|(_, entry)| {
+            entry
+                .iter()
+                .any(|(key, value)| key == "provider" && google(value))
+        })
+}
 
 impl Mouth {
     pub(crate) fn queue_counts(&self) -> (usize, usize) {
@@ -277,28 +393,125 @@ impl Mouth {
         file
     }
 
+    /// Shared view of `config.toml` with zero cloning when no `speech.*` directory settings override it.
+    pub(crate) fn owners_shared(&self, directory: &Directory) -> Arc<Table> {
+        let has_override = ["speech.provider", "speech.fallback", "speech.local_voice"]
+            .iter()
+            .any(|key| directory.setting(key).is_some());
+        if !has_override && let Some(shared) = self.owner.read_shared() {
+            return shared;
+        }
+        Arc::new(self.owners_from(directory))
+    }
+
+    /// Checks Google TTS credential error using the shared `OwnerFile` table without cloning.
+    pub(crate) fn google_voice_error_shared(&self) -> Option<&'static str> {
+        match self.owner.read_shared() {
+            Some(shared) => owner::google_voice_error(&shared),
+            None => owner::google_voice_error(&Table::new()),
+        }
+    }
+
+    /// Cartesia language code for preview ETag derivation.
+    pub(crate) fn cartesia_preview_language(
+        &self,
+        directory: &Directory,
+        owners: &Table,
+    ) -> String {
+        self.cartesia_language(directory, Who::default(), &owner::cartesia_model(owners))
+            .code
+            .to_string()
+    }
+
+    fn speech_cache_stamp(&self) -> Option<Option<owner::FileStamp>> {
+        let Some(path) = self.speech_keys_path.as_deref() else {
+            return Some(None);
+        };
+        if let Some(stamp) = owner::FileStamp::cacheable(path) {
+            return Some(Some(stamp));
+        }
+        match std::fs::metadata(path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
+            _ => None,
+        }
+    }
+
+    fn cached_speech_snapshot(
+        &self,
+        directory: &Arc<Directory>,
+    ) -> Option<(Arc<Table>, Arc<voice_profile::HostView>)> {
+        let stamp = self.speech_cache_stamp()?;
+        let env_mask = env_keys_mask();
+        let dir_ptr = Arc::as_ptr(directory);
+        let guard = self
+            .speech_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let entry = guard.as_ref()?;
+        if entry.stamp == stamp
+            && entry.env_mask == env_mask
+            && entry.directory.as_ptr() == dir_ptr
+            && entry.directory.strong_count() > 0
+        {
+            Some((Arc::clone(&entry.owners), Arc::clone(&entry.view)))
+        } else {
+            None
+        }
+    }
+
+    fn store_speech_snapshot(
+        &self,
+        stamp: Option<owner::FileStamp>,
+        directory: &Arc<Directory>,
+        env_mask: u8,
+        owners: Arc<Table>,
+        view: Arc<voice_profile::HostView>,
+    ) {
+        if self.speech_cache_stamp() == Some(stamp) {
+            *self
+                .speech_cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(CachedSpeechView {
+                stamp,
+                directory: Arc::downgrade(directory),
+                env_mask,
+                owners,
+                view,
+            });
+        }
+    }
+
     /// What the speaker and the profile resolve every agent's voice from, as the owner's
     /// file, the app's choice of provider and the keys are now. Google's refusal is looked
     /// for only where an engine of Google's may speak.
     pub(crate) fn speech_view(&self, owners: &Table) -> voice_profile::HostView {
         let voices = owner::voices(owners);
-        let google = |text: &str| text == "google";
-        let named = google(&voices.provider)
-            || google(&voices.fallback)
-            || voices.agents.iter().any(|(_, entry)| {
-                entry
-                    .iter()
-                    .any(|(key, value)| key == "provider" && google(value))
-            });
+        let named = google_named_in(&voices);
         let refusal = named.then(|| self.owner.google_refusal(owners)).flatten();
-        speech_view(owners, &|provider| self.has_key(provider, owners), refusal)
+        speech_view_with(
+            owners,
+            voices,
+            &|provider| self.has_key(provider, owners),
+            refusal,
+        )
     }
 
     pub async fn google_refusal(&self) -> Option<&'static str> {
         let owner = self.owner.clone();
-        tokio::task::spawn_blocking(move || owner.google_refusal(&owner.read().unwrap_or_default()))
-            .await
-            .unwrap_or(Some("google_id_unverifiable"))
+        tokio::task::spawn_blocking(move || {
+            let shared = owner.read_shared();
+            let empty;
+            let table: &Table = match shared.as_deref() {
+                Some(table) => table,
+                None => {
+                    empty = Table::new();
+                    &empty
+                }
+            };
+            owner.google_refusal(table)
+        })
+        .await
+        .unwrap_or(Some("google_id_unverifiable"))
     }
 
     /// Whether this agent's turns can be answered aloud: not where nothing on this Host could
@@ -310,6 +523,11 @@ impl Mouth {
     /// taken as one that names none. The journal is told once, until the file reads again.
     pub(crate) async fn can_speak(self: &Arc<Self>, record: &AgentRecord) -> bool {
         use std::sync::atomic::Ordering;
+        let directory = self.fleet.directory();
+        if let Some((_, view)) = self.cached_speech_snapshot(&directory) {
+            self.unreadable_told.store(false, Ordering::Release);
+            return !voice_profile::unspeakable(&view, speaker(record));
+        }
         let mouth = Arc::clone(self);
         let record = record.clone();
         tokio::task::spawn_blocking(move || {
@@ -330,8 +548,25 @@ impl Mouth {
                 return !voice_profile::speech_off(&view, speaker(&record));
             }
             mouth.unreadable_told.store(false, Ordering::Release);
-            let owners = mouth.owners();
-            !voice_profile::unspeakable(&mouth.speech_view(&owners), speaker(&record))
+            let stamp = mouth.speech_cache_stamp();
+            let env_mask = env_keys_mask();
+            let owners = mouth.owners_shared(&directory);
+            let voices = owner::voices(&owners);
+            let named_google = google_named_in(&voices);
+            let refusal = named_google
+                .then(|| mouth.owner.google_refusal(&owners))
+                .flatten();
+            let view = Arc::new(speech_view_with(
+                &owners,
+                voices,
+                &|provider| mouth.has_key(provider, &owners),
+                refusal,
+            ));
+            let result = !voice_profile::unspeakable(&view, speaker(&record));
+            if !named_google && let Some(stamp) = stamp {
+                mouth.store_speech_snapshot(stamp, &directory, env_mask, owners, view);
+            }
+            result
         })
         .await
         .unwrap_or(true)
@@ -348,20 +583,12 @@ impl Mouth {
 
     /// The names of Cartesia's voices as this Host last listed them, by id, without asking
     /// anybody: what a profile calls a voice of Cartesia's. Never listed: none.
-    pub(crate) fn cartesia_names(&self) -> std::collections::BTreeMap<String, String> {
-        let kept = self
-            .cartesia_voices
+    pub(crate) fn cartesia_names(&self) -> BTreeMap<String, String> {
+        self.cartesia_voices
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let listed = kept.iter().flat_map(|(_, voices)| voices.iter());
-        listed
-            .filter_map(|voice| {
-                Some((
-                    voice["id"].as_str()?.to_string(),
-                    voice["name"].as_str()?.to_string(),
-                ))
-            })
-            .collect()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map_or_else(BTreeMap::new, |(_, _, names)| names.clone())
     }
 
     /// The shared `Arc` of Cartesia's last listed voices for zero-allocation cache identity checks.
@@ -370,7 +597,7 @@ impl Mouth {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .map(|(_, voices)| Arc::clone(voices))
+            .map(|(_, voices, _)| Arc::clone(voices))
     }
 
     fn cartesia_list_at(&self) -> String {
@@ -402,14 +629,16 @@ impl Mouth {
         force: bool,
         cached_preview: bool,
     ) -> Result<Arc<Vec<Value>>, String> {
-        let kept = |mouth: &Self| {
-            let kept = mouth
+        let kept = {
+            let guard = self
                 .cartesia_voices
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            kept.clone()
+            guard
+                .as_ref()
+                .map(|(at, voices, _)| (*at, Arc::clone(voices)))
         };
-        if let Some((at, voices)) = kept(self)
+        if let Some((at, voices)) = kept
             && !force
             && (cached_preview || at.elapsed() < LIST_KEPT)
         {
@@ -423,8 +652,17 @@ impl Mouth {
             tokio::task::spawn_blocking(move || clarp_speech::cartesia::voices(&key, &list_at));
         match fetched.await {
             Ok(Ok(voices)) => {
+                let names: BTreeMap<String, String> = voices
+                    .iter()
+                    .filter_map(|voice| {
+                        Some((
+                            voice["id"].as_str()?.to_string(),
+                            voice["name"].as_str()?.to_string(),
+                        ))
+                    })
+                    .collect();
                 let voices = Arc::new(voices);
-                let now = (std::time::Instant::now(), voices.clone());
+                let now = (std::time::Instant::now(), Arc::clone(&voices), names);
                 *self
                     .cartesia_voices
                     .lock()
@@ -520,37 +758,18 @@ impl Mouth {
         let cartesia = (provider == said::CARTESIA || voices.fallback == said::CARTESIA)
             .then(|| self.cartesia_language(&directory, who, &owner::cartesia_model(owners)));
 
-        let directory_handle = if name.is_some() {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&self.previews)
-                .map_err(|e| {
-                    if self.previews.is_symlink() {
-                        "preview cache unavailable".to_string()
-                    } else {
-                        e.to_string()
-                    }
-                })?;
-            Some(
-                crate::files::open(&self.previews, true)
-                    .map_err(|_| "preview cache unavailable".to_string())?,
-            )
-        } else {
-            None
-        };
         let prefix = if matches!(audition, Audition::Narration(_)) {
             "narration-"
         } else {
             ""
         };
-        let file = name.zip(directory_handle.as_ref()).map(|(key, dir)| {
-            let name = match cartesia.as_ref().filter(|_| provider == said::CARTESIA) {
-                Some(language) => format!("{prefix}{key}-{}.mp3", language.code),
-                None => format!("{prefix}{key}.mp3"),
-            };
-            crate::files::beneath(dir, &name)
-        });
+        let cache_filename =
+            name.map(
+                |key| match cartesia.as_ref().filter(|_| provider == said::CARTESIA) {
+                    Some(language) => format!("{prefix}{key}-{}.mp3", language.code),
+                    None => format!("{prefix}{key}.mp3"),
+                },
+            );
         let _lock = if let Some(name) = name {
             let bucket =
                 name.bytes().next().unwrap_or_default() as usize % self.preview_locks.len();
@@ -558,11 +777,57 @@ impl Mouth {
         } else {
             None
         };
-        if let Some(file) = &file
-            && let Some(hit) = preview_hit(file, nix::unistd::geteuid().as_raw())
-        {
-            return Ok(hit);
-        }
+        let (directory_handle, file) = if let Some(cache_filename) = cache_filename {
+            let previews = self.previews.clone();
+            let owner_uid = nix::unistd::geteuid().as_raw();
+            let probed = tokio::task::spawn_blocking(move || {
+                let dir = match crate::files::open(&previews, true) {
+                    Ok(dir) => dir,
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                        std::fs::DirBuilder::new()
+                            .recursive(true)
+                            .mode(0o700)
+                            .create(&previews)
+                            .map_err(|e| {
+                                if previews.is_symlink() {
+                                    "preview cache unavailable".to_string()
+                                } else {
+                                    e.to_string()
+                                }
+                            })?;
+                        crate::files::open(&previews, true)
+                            .map_err(|_| "preview cache unavailable".to_string())?
+                    }
+                    Err(_) => return Err("preview cache unavailable".to_string()),
+                };
+                let file = crate::files::beneath(&dir, &cache_filename);
+                if let Some(hit) = preview_hit(&file, owner_uid) {
+                    let hit = match hit {
+                        Preview::Cached(opened, total) if total <= CHUNK as u64 => {
+                            if let Ok(len) = usize::try_from(total)
+                                && let Ok(bytes) = read_from_open(&opened, 0, len)
+                                && bytes.len() == len
+                            {
+                                Preview::Temporary(Bytes::from(bytes))
+                            } else {
+                                Preview::Cached(opened, total)
+                            }
+                        }
+                        other => other,
+                    };
+                    return Ok((Some(dir), Some(file), Some(hit)));
+                }
+                Ok((Some(dir), Some(file), None))
+            })
+            .await
+            .map_err(|_| "preview cache thread ended".to_string())??;
+            if let Some(hit) = probed.2 {
+                return Ok(hit);
+            }
+            (probed.0, probed.1)
+        } else {
+            (None, None)
+        };
         let primary = self
             .engine(
                 owners,
@@ -697,7 +962,15 @@ fn preview_hit(path: &FilePath, owner: u32) -> Option<Preview> {
 
 impl Preview {
     pub fn send(self, range: &str) -> Response {
-        match self {
+        self.send_inner(range, None, None)
+    }
+
+    pub(crate) fn send_tagged(self, range: &str, etag: &str, cache_control: &str) -> Response {
+        self.send_inner(range, Some(etag), Some(cache_control))
+    }
+
+    fn send_inner(self, range: &str, etag: Option<&str>, cache_control: Option<&str>) -> Response {
+        let mut response = match self {
             Self::Cached(file, total) => {
                 let part = media::byte_range(range, total);
                 if matches!(part, Part::Missing) {
@@ -711,10 +984,7 @@ impl Preview {
                     &total.to_string(),
                     |first, length| {
                         chunked_body(first, length, move |at, most| {
-                            let mut bytes = vec![0; most];
-                            let read = file.read_at(&mut bytes, at)?;
-                            bytes.truncate(read);
-                            Ok(bytes)
+                            read_from_open(&file, at, most)
                         })
                     },
                 )
@@ -743,8 +1013,32 @@ impl Preview {
                 headers.push((header::CONTENT_LENGTH, body.len().to_string()));
                 answer(status, headers, Body::from(body))
             }
+        };
+        if let Some(tag) = etag
+            && let Ok(value) = HeaderValue::from_str(&format!("\"{tag}\""))
+        {
+            response.headers_mut().insert(header::ETAG, value);
         }
+        if let Some(cc) = cache_control
+            && let Ok(value) = HeaderValue::from_str(cc)
+        {
+            response.headers_mut().insert(header::CACHE_CONTROL, value);
+        }
+        response
     }
+}
+
+pub(crate) fn preview_not_modified(tag: &str, cache_control: &'static str) -> Response {
+    let mut response = StatusCode::NOT_MODIFIED.into_response();
+    let headers = response.headers_mut();
+    if let Ok(value) = HeaderValue::from_str(&format!("\"{tag}\"")) {
+        headers.insert(header::ETAG, value);
+    }
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static(cache_control),
+    );
+    response
 }
 
 impl Waiting {
@@ -755,7 +1049,10 @@ impl Waiting {
             counts: self.counts.clone(),
             bindings_ready: Default::default(),
             binding_admission: Default::default(),
+            speech_keys_path: works.config.speech_keys.clone(),
             owner: OwnerFile::new(works.config.speech_keys.clone()),
+            speech_cache: Mutex::default(),
+            speaking_agents: Mutex::default(),
             unreadable_told: std::sync::atomic::AtomicBool::new(false),
             newest: Mutex::new(newest_clip(&audio)),
             audio,
@@ -783,7 +1080,9 @@ impl Waiting {
         tokio::spawn(async move {
             speaking.bindings_ready.notified().await;
             while let Some(agent_id) = self.rx.recv().await {
-                tokio::spawn(speaking.clone().speak_for(agent_id));
+                if speaking.claim_speaker(&agent_id) {
+                    tokio::spawn(speaking.clone().speak_for(agent_id));
+                }
             }
         });
         let sweeping = mouth.clone();
@@ -924,15 +1223,14 @@ enum Chosen {
     By(Vec<(String, String)>),
 }
 
-/// The voices the owner's file and the agent give each engine, and which engines can speak:
-/// what the speaker and the profile both resolve from. Read now: nothing of it is kept.
-pub(crate) fn speech_view(
+fn speech_view_with(
     file: &Table,
+    voices: said::Voices,
     has_key: &dyn Fn(&str) -> bool,
     google_refusal: Option<&str>,
 ) -> voice_profile::HostView {
     voice_profile::HostView {
-        voices: owner::voices(file),
+        voices,
         deepgram_model: owner::text_at(file, &["deepgram", "model"])
             .unwrap_or_else(|| "flux-haley-en".into()),
         keys: BUILT
@@ -943,6 +1241,16 @@ pub(crate) fn speech_view(
         google_refusal: google_refusal.map(str::to_string),
         ..voice_profile::HostView::default()
     }
+}
+
+/// The voices the owner's file and the agent give each engine, and which engines can speak:
+/// what the speaker and the profile both resolve from. Read now: nothing of it is kept.
+pub(crate) fn speech_view(
+    file: &Table,
+    has_key: &dyn Fn(&str) -> bool,
+    google_refusal: Option<&str>,
+) -> voice_profile::HostView {
+    speech_view_with(file, owner::voices(file), has_key, google_refusal)
 }
 
 /// An agent as the resolver needs it.
@@ -1189,16 +1497,47 @@ impl Mouth {
         }
     }
 
-    /// A new clip of this agent's: its number, its name, and its file, which is empty.
-    fn new_clip(&self, session: &str) -> std::io::Result<(u64, String, PathBuf, std::fs::File)> {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.audio)?;
+    fn claim_speaker(&self, agent_id: &str) -> bool {
+        let mut active = self
+            .speaking_agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(pending) = active.get_mut(agent_id) {
+            *pending = true;
+            return false;
+        }
+        active.insert(agent_id.to_owned(), false);
+        true
+    }
+
+    fn finish_speaker(&self, agent_id: &str) -> bool {
+        let mut active = self
+            .speaking_agents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(pending) = active.get_mut(agent_id)
+            && *pending
+        {
+            *pending = false;
+            return true;
+        }
+        active.remove(agent_id);
+        false
+    }
+
+    fn next_clip_number(&self) -> u64 {
         let mut newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
         let now = u64::try_from(self.now_ms()).unwrap_or(0);
-        let mut number = now.max(*newest + 1);
+        let number = now.max(*newest + 1);
+        *newest = number;
+        number
+    }
+
+    /// A new clip of this agent's: its number, its name, and its file, which is empty.
+    fn new_clip(&self, session: &str) -> std::io::Result<(u64, String, PathBuf, std::fs::File)> {
+        let mut ensured_dir = false;
         loop {
+            let number = self.next_clip_number();
             let name = said::clip_name(Some(session), i64::try_from(number).unwrap_or(i64::MAX));
             let path = self.audio.join(&name);
             let made = std::fs::OpenOptions::new()
@@ -1207,11 +1546,15 @@ impl Mouth {
                 .mode(0o600)
                 .open(&path);
             match made {
-                Ok(file) => {
-                    *newest = number;
-                    return Ok((number, name, path, file));
+                Ok(file) => return Ok((number, name, path, file)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) if !ensured_dir && error.kind() == std::io::ErrorKind::NotFound => {
+                    std::fs::DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o700)
+                        .create(&self.audio)?;
+                    ensured_dir = true;
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => number += 1,
                 Err(error) => return Err(error),
             }
         }
@@ -1221,19 +1564,23 @@ impl Mouth {
     /// taken one at a time, so whoever else speaks for it meanwhile finds nothing to take.
     async fn speak_for(self: Arc<Self>, agent_id: String) {
         loop {
-            // A few at once: the rest wait here, before a line is taken, so that a line
-            // that was taken is one that is being said.
-            let _slot = self.at_once.acquire().await;
-            let directory = self.fleet.directory();
-            let mut members = directory.members.iter();
-            let Some(member) = members.find(|member| member.record.agent_id == agent_id) else {
+            loop {
+                // A few at once: the rest wait here, before a line is taken, so that a line
+                // that was taken is one that is being said.
+                let _slot = self.at_once.acquire().await;
+                let directory = self.fleet.directory();
+                let Some(member) = member_by_agent_id(&directory, &agent_id) else {
+                    break;
+                };
+                let Ok(Some(claimed)) = member.agent.claim_line().await else {
+                    break;
+                };
+                let looked_at = directory.focus.as_deref() == Some(agent_id.as_str());
+                Self::say(&self, member, claimed.line, claimed.owner_reply, looked_at).await;
+            }
+            if !self.finish_speaker(&agent_id) {
                 return;
-            };
-            let Ok(Some(claimed)) = member.agent.claim_line().await else {
-                return;
-            };
-            let looked_at = directory.focus.as_deref() == Some(agent_id.as_str());
-            Self::say(&self, member, claimed.line, claimed.owner_reply, looked_at).await;
+            }
         }
     }
 
@@ -1316,6 +1663,49 @@ impl Mouth {
         add_opening_tag(event, &tag);
     }
 
+    async fn speech_snapshot(
+        self: &Arc<Self>,
+        directory: &Arc<Directory>,
+    ) -> (Arc<Table>, Arc<voice_profile::HostView>) {
+        if let Some(hit) = self.cached_speech_snapshot(directory) {
+            return hit;
+        }
+        let mouth = Arc::clone(self);
+        let dir = Arc::clone(directory);
+        tokio::task::spawn_blocking(move || {
+            let stamp = mouth.speech_cache_stamp();
+            let env_mask = env_keys_mask();
+            let owners = mouth.owners_shared(&dir);
+            let voices = owner::voices(&owners);
+            let named_google = google_named_in(&voices);
+            let refusal = named_google
+                .then(|| mouth.owner.google_refusal(&owners))
+                .flatten();
+            let view = Arc::new(speech_view_with(
+                &owners,
+                voices,
+                &|provider| mouth.has_key(provider, &owners),
+                refusal,
+            ));
+            if !named_google && let Some(stamp) = stamp {
+                mouth.store_speech_snapshot(
+                    stamp,
+                    &dir,
+                    env_mask,
+                    Arc::clone(&owners),
+                    Arc::clone(&view),
+                );
+            }
+            (owners, view)
+        })
+        .await
+        .unwrap_or_else(|_| {
+            let owners = self.owners_shared(directory);
+            let view = Arc::new(self.speech_view(&owners));
+            (owners, view)
+        })
+    }
+
     /// Says one line. Replies to the owner and bound call openings are offered at
     /// once. The herald decides when to offer the other lines.
     async fn say(
@@ -1344,7 +1734,12 @@ impl Mouth {
                 .unsaid(member, &line, None, "opening lookup unavailable", None)
                 .await;
         }
-        let opening = match self.opening_audio(&record.agent_id, line.turn).await {
+        let directory = self.fleet.directory();
+        let (opening_res, (owners, view)) = tokio::join!(
+            self.opening_audio(&record.agent_id, line.turn),
+            self.speech_snapshot(&directory),
+        );
+        let opening = match opening_res {
             Ok(None) => None,
             Ok(Some(tag)) if tag["skip"] != true => Some(tag),
             Ok(Some(_)) => {
@@ -1358,8 +1753,6 @@ impl Mouth {
                     .await;
             }
         };
-        let owners = self.owners();
-        let view = self.speech_view(&owners);
         let (by, unavailable) = match chosen(&view, &owners, speaker(record)) {
             Chosen::Silent => return self.unsaid(member, &line, None, SPEECH_OFF, None).await,
             Chosen::Nobody {
@@ -1379,7 +1772,6 @@ impl Mouth {
             }
             Chosen::By(by) => (by, None),
         };
-        let directory = self.fleet.directory();
         let engines: Vec<(Box<dyn Speaker>, String, String)> = by
             .iter()
             .filter_map(|(provider, voice)| {
@@ -1391,7 +1783,12 @@ impl Mouth {
             })
             .collect();
         let text = said::announced(&line.text, line.first, &record.persona, looked_at);
-        let (clip, name, path, mut file) = match self.new_clip(&record.session) {
+        let mouth_clip = Arc::clone(self);
+        let session_name = record.session.clone();
+        let new_clip = tokio::task::spawn_blocking(move || mouth_clip.new_clip(&session_name))
+            .await
+            .unwrap_or_else(|_| Err(std::io::Error::other("clip creation thread ended")));
+        let (clip, name, path, mut file) = match new_clip {
             Ok(new) => new,
             Err(error) => {
                 let why = format!("the clip's file could not be made: {error}");
@@ -1399,6 +1796,7 @@ impl Mouth {
                 return self.unsaid(member, &line, None, &why, told).await;
             }
         };
+        remember_clip_owner(clip, &record.agent_id);
         let start = Progress {
             bytes: 0,
             made: Made::Making,
@@ -1407,6 +1805,7 @@ impl Mouth {
             name: name.clone(),
             path: path.clone(),
             progress: watch::channel(start).0,
+            bytes: Mutex::new(Some(Vec::new())),
         });
         self.held().insert(clip, growing.clone());
         let direct = owner_reply || opening.is_some();
@@ -1496,6 +1895,7 @@ impl Mouth {
                 match file.write_all(piece) {
                     Ok(()) => {
                         written += piece.len() as u64;
+                        sink.push_bytes(piece);
                         sink.progress.send_replace(Progress {
                             bytes: written,
                             made: Made::Making,
@@ -1583,10 +1983,10 @@ fn add_opening_tag(event: &mut Value, tag: &Value) {
 
 /// The session of the agent that is open; empty when none is.
 fn open_session(directory: &Directory) -> String {
-    let open = directory.focus.as_deref().and_then(|open| {
-        let mut members = directory.members.iter();
-        members.find(|member| member.record.agent_id == open)
-    });
+    let open = directory
+        .focus
+        .as_deref()
+        .and_then(|open| member_by_agent_id(directory, open));
     open.map_or_else(String::new, |member| member.record.session.clone())
 }
 
@@ -1623,10 +2023,7 @@ impl Mouth {
                 Play::Clip {
                     clip: held, across, ..
                 } => {
-                    let mut members = directory.members.iter();
-                    let Some(member) =
-                        members.find(|member| member.record.agent_id == held.agent_id)
-                    else {
+                    let Some(member) = member_by_agent_id(directory, &held.agent_id) else {
                         continue;
                     };
                     let trace = held.trace_id.as_deref();
@@ -1858,6 +2255,46 @@ impl Mouth {
 
 // ---- finding a clip ---------------------------------------------------------------------------
 
+#[derive(Default)]
+struct ClipOwners {
+    by_clip: HashMap<u64, String>,
+    order: VecDeque<u64>,
+}
+
+fn clip_owners() -> &'static Mutex<ClipOwners> {
+    static OWNERS: OnceLock<Mutex<ClipOwners>> = OnceLock::new();
+    OWNERS.get_or_init(|| Mutex::new(ClipOwners::default()))
+}
+
+fn remember_clip_owner(clip: u64, agent_id: &str) {
+    let mut index = clip_owners().lock().unwrap_or_else(PoisonError::into_inner);
+    if index
+        .by_clip
+        .get(&clip)
+        .is_some_and(|known| known == agent_id)
+    {
+        return;
+    }
+    if index.by_clip.insert(clip, agent_id.to_owned()).is_none() {
+        index.order.push_back(clip);
+        while index.by_clip.len() > CLIP_OWNER_CAP {
+            let Some(oldest) = index.order.pop_front() else {
+                break;
+            };
+            index.by_clip.remove(&oldest);
+        }
+    }
+}
+
+fn clip_owner_hint(clip: u64) -> Option<String> {
+    clip_owners()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .by_clip
+        .get(&clip)
+        .cloned()
+}
+
 /// The session of the agent whose speech a clip is; `None` for a clip no agent has (one
 /// being made is not yet any agent's line).
 pub(crate) fn speaker_of(directory: &Directory, clip: u64) -> Option<String> {
@@ -1867,15 +2304,32 @@ pub(crate) fn speaker_of(directory: &Directory, clip: u64) -> Option<String> {
 /// The line that became the clip with this number, and whose it is, as the agents' logs
 /// have it.
 fn clip_of(directory: &Directory, clip: u64) -> Option<(Arc<Member>, Line)> {
-    directory.members.iter().find_map(|member| {
+    if let Some(hint) = clip_owner_hint(clip)
+        && let Some(member) = member_by_agent_id(directory, &hint)
+        && let Some(line) = member.agent.view().speech.by_clip(clip)
+    {
+        return Some((member.clone(), line.clone()));
+    }
+    let found = directory.members.iter().find_map(|member| {
         let view = member.agent.view();
         let line = view.speech.by_clip(clip)?;
         Some((member.clone(), line.clone()))
-    })
+    });
+    if let Some((member, _)) = &found {
+        remember_clip_owner(clip, &member.record.agent_id);
+    }
+    found
 }
 
 /// The line whose clip's file has this name, and whose it is.
 fn clip_named(directory: &Directory, name: &str) -> Option<(Arc<Member>, Line)> {
+    let bare = name.strip_prefix(HERALD_FILE).unwrap_or(name);
+    if let Some((_, Some(session))) = said::clip_named(bare)
+        && let Some(member) = directory.by_session(&session)
+        && let Some(line) = member.agent.view().speech.by_file(name)
+    {
+        return Some((member.clone(), line.clone()));
+    }
     directory.members.iter().find_map(|member| {
         let view = member.agent.view();
         let line = view.speech.by_file(name)?;
@@ -2024,24 +2478,9 @@ fn no_such_part(of: &str, as_a_file: bool) -> Response {
     answer(StatusCode::RANGE_NOT_SATISFIABLE, said, Body::empty())
 }
 
-/// A file as the Python Host sends any file (`_send_file`): all of it, or the part a
-/// `Range` header asks for, read the way that Host reads one.
-pub(crate) fn send_file(path: PathBuf, range: &str) -> Response {
-    let total = match std::fs::symlink_metadata(&path) {
-        Ok(found) if found.is_file() => found.len(),
-        _ => return plain(StatusCode::NOT_FOUND, "not found"),
-    };
-    match media::byte_range(range, total) {
-        Part::Missing => no_such_part(&total.to_string(), true),
-        part => part_of_file(path, part, total, &total.to_string()),
-    }
-}
-
 /// Serve a file already opened under a confined directory, using the same
 /// range and chunked response as a path-based file.
 pub(crate) fn send_open_file(file: std::fs::File, kind: &str, range: &str) -> Response {
-    use std::os::unix::fs::FileExt;
-
     let Ok(found) = file.metadata() else {
         return plain(StatusCode::NOT_FOUND, "not found");
     };
@@ -2053,45 +2492,245 @@ pub(crate) fn send_open_file(file: std::fs::File, kind: &str, range: &str) -> Re
     let file = Arc::new(file);
     part_of(kind, part, total, &total.to_string(), |first, length| {
         chunked_body(first, length, move |at, most| {
-            let mut bytes = vec![0; most];
-            let read = file.read_at(&mut bytes, at)?;
-            bytes.truncate(read);
-            Ok(bytes)
+            read_from_open(&file, at, most)
         })
     })
 }
 
+fn file_etag(meta: &std::fs::Metadata) -> String {
+    format!(
+        "{:x}-{:x}-{:x}-{:x}",
+        meta.ino(),
+        meta.len(),
+        meta.mtime(),
+        meta.mtime_nsec()
+    )
+}
+
+enum LoadedFile {
+    NotFound,
+    StatFailed,
+    NotModified(String),
+    RangeMissing {
+        total: u64,
+        as_a_file: bool,
+    },
+    Inline {
+        kind: &'static str,
+        part: Part,
+        total: u64,
+        bytes: Bytes,
+        etag: Option<String>,
+    },
+    Stream {
+        kind: &'static str,
+        part: Part,
+        total: u64,
+        file: Arc<std::fs::File>,
+        etag: Option<String>,
+    },
+}
+
+fn finish_loaded_file(loaded: LoadedFile, cache_control: Option<&'static str>) -> Response {
+    match loaded {
+        LoadedFile::NotFound => plain(StatusCode::NOT_FOUND, "not found"),
+        LoadedFile::StatFailed => plain(StatusCode::INTERNAL_SERVER_ERROR, "stat failed"),
+        LoadedFile::NotModified(tag) => {
+            preview_not_modified(&tag, cache_control.unwrap_or(AUDIO_IMMUTABLE_CACHE))
+        }
+        LoadedFile::RangeMissing { total, as_a_file } => {
+            no_such_part(&total.to_string(), as_a_file)
+        }
+        LoadedFile::Inline {
+            kind,
+            part,
+            total,
+            bytes,
+            etag,
+        } => {
+            let mut response = part_of(kind, part, total, &total.to_string(), |_, _| {
+                Body::from(bytes)
+            });
+            attach_cache_headers(&mut response, etag.as_deref(), cache_control);
+            response
+        }
+        LoadedFile::Stream {
+            kind,
+            part,
+            total,
+            file,
+            etag,
+        } => {
+            let mut response = part_of(kind, part, total, &total.to_string(), |first, length| {
+                chunked_body(first, length, move |at, most| {
+                    read_from_open(&file, at, most)
+                })
+            });
+            attach_cache_headers(&mut response, etag.as_deref(), cache_control);
+            response
+        }
+    }
+}
+
+fn attach_cache_headers(
+    response: &mut Response,
+    etag: Option<&str>,
+    cache_control: Option<&'static str>,
+) {
+    if let Some(tag) = etag
+        && let Ok(value) = HeaderValue::from_str(&format!("\"{tag}\""))
+    {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    if let Some(cc) = cache_control {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(cc));
+    }
+}
+
+async fn send_file_async(
+    path: PathBuf,
+    range: String,
+    headers: Option<&HeaderMap>,
+    cache_control: Option<&'static str>,
+) -> Response {
+    let if_none_match: Vec<String> = if range.is_empty() && cache_control.is_some() {
+        headers
+            .into_iter()
+            .flat_map(|h| h.get_all(header::IF_NONE_MATCH).iter())
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let with_etag = cache_control.is_some();
+    let loaded = tokio::task::spawn_blocking(move || {
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(found) if found.is_file() => found,
+            _ => return LoadedFile::NotFound,
+        };
+        let total = meta.len();
+        let etag = with_etag.then(|| file_etag(&meta));
+        if let Some(tag) = &etag
+            && if_none_match
+                .iter()
+                .any(|held| crate::tagged::matches(held, tag))
+        {
+            return LoadedFile::NotModified(tag.clone());
+        }
+        let part = media::byte_range(&range, total);
+        let (first, length) = match part {
+            Part::Missing => {
+                return LoadedFile::RangeMissing {
+                    total,
+                    as_a_file: true,
+                };
+            }
+            Part::Whole => (0, total),
+            Part::Bytes { first, last } => (first, last - first + 1),
+        };
+        let kind = kind_of(&path);
+        let Ok(file) = std::fs::File::open(&path) else {
+            return LoadedFile::NotFound;
+        };
+        if length <= CHUNK as u64
+            && let Ok(len) = usize::try_from(length)
+            && let Ok(bytes) = read_from_open(&file, first, len)
+            && bytes.len() == len
+        {
+            return LoadedFile::Inline {
+                kind,
+                part,
+                total,
+                bytes: Bytes::from(bytes),
+                etag,
+            };
+        }
+        LoadedFile::Stream {
+            kind,
+            part,
+            total,
+            file: Arc::new(file),
+            etag,
+        }
+    })
+    .await
+    .unwrap_or(LoadedFile::StatFailed);
+    finish_loaded_file(loaded, cache_control)
+}
+
 /// A clip that is whole, as the Python Host serves one by its number: all of it, or the
 /// part a player asks for, read the way that Host reads it for a clip.
-fn send_clip(path: PathBuf, range: Option<(u64, Option<u64>)>) -> Response {
-    let Ok(found) = std::fs::metadata(&path) else {
-        return plain(StatusCode::INTERNAL_SERVER_ERROR, "stat failed");
-    };
-    let total = found.len();
-    part_of_file(
-        path,
-        said::clip_part(range, total),
-        total,
-        &total.to_string(),
-    )
+async fn send_clip_async(path: PathBuf, range: Option<(u64, Option<u64>)>) -> Response {
+    let loaded = tokio::task::spawn_blocking(move || {
+        let Ok(found) = std::fs::metadata(&path) else {
+            return LoadedFile::StatFailed;
+        };
+        let total = found.len();
+        let part = said::clip_part(range, total);
+        let (first, length) = match part {
+            Part::Missing => {
+                return LoadedFile::RangeMissing {
+                    total,
+                    as_a_file: false,
+                };
+            }
+            Part::Whole => (0, total),
+            Part::Bytes { first, last } => (first, last - first + 1),
+        };
+        let kind = kind_of(&path);
+        let Ok(file) = std::fs::File::open(&path) else {
+            return LoadedFile::StatFailed;
+        };
+        if length <= CHUNK as u64
+            && let Ok(len) = usize::try_from(length)
+            && let Ok(bytes) = read_from_open(&file, first, len)
+            && bytes.len() == len
+        {
+            return LoadedFile::Inline {
+                kind,
+                part,
+                total,
+                bytes: Bytes::from(bytes),
+                etag: None,
+            };
+        }
+        LoadedFile::Stream {
+            kind,
+            part,
+            total,
+            file: Arc::new(file),
+            etag: None,
+        }
+    })
+    .await
+    .unwrap_or(LoadedFile::StatFailed);
+    finish_loaded_file(loaded, None)
 }
 
 /// A clip that is being made, from its first byte on, as its bytes come: for a player that
 /// takes sound as a stream. It ends when the clip is whole, when no engine will finish it,
 /// or when nothing came for too long.
 fn as_it_grows(growing: Arc<Growing>) -> Response {
-    let opened: Arc<std::sync::OnceLock<std::fs::File>> = Arc::default();
-    let parts = stream::unfold(0_u64, move |at| {
+    let opened: Arc<OnceLock<std::fs::File>> = Arc::default();
+    let heard = growing.progress.subscribe();
+    let parts = stream::unfold((0_u64, heard), move |(at, mut heard)| {
         let growing = growing.clone();
         let opened = opened.clone();
         async move {
-            let mut heard = growing.progress.subscribe();
             let until = Instant::now() + WAITS;
             loop {
                 let progress = *heard.borrow_and_update();
                 if progress.bytes > at {
                     let left = progress.bytes - at;
                     let most = usize::try_from(left).map_or(CHUNK, |left| left.min(CHUNK));
+                    if let Some(part) = growing.read_mem(at, most)
+                        && !part.is_empty()
+                    {
+                        let next = at + part.len() as u64;
+                        return Some((Ok::<Bytes, std::io::Error>(part), (next, heard)));
+                    }
                     let path = growing.path.clone();
                     let opened = opened.clone();
                     let read = tokio::task::spawn_blocking(move || {
@@ -2113,7 +2752,10 @@ fn as_it_grows(growing: Arc<Growing>) -> Response {
                     return match read {
                         Ok(Ok(part)) if !part.is_empty() => {
                             let next = at + part.len() as u64;
-                            Some((Ok::<Bytes, std::io::Error>(Bytes::from(part)), next))
+                            Some((
+                                Ok::<Bytes, std::io::Error>(Bytes::from(part)),
+                                (next, heard),
+                            ))
                         }
                         _ => None,
                     };
@@ -2163,7 +2805,22 @@ async fn part_as_it_grows(growing: Arc<Growing>, range: (u64, Option<u64>)) -> R
     };
     match said::clip_part(Some(range), progress.bytes) {
         Part::Missing => no_such_part(&of, false),
-        part => part_of_file(growing.path.clone(), part, progress.bytes, &of),
+        part => {
+            let (first, length) = match part {
+                Part::Whole => (0, progress.bytes),
+                Part::Bytes { first, last } => (first, last - first + 1),
+                Part::Missing => unreachable!(),
+            };
+            if let Ok(len) = usize::try_from(length)
+                && let Some(bytes) = growing.read_mem(first, len)
+                && bytes.len() == len
+            {
+                return part_of(kind_of(&growing.path), part, progress.bytes, &of, |_, _| {
+                    Body::from(bytes)
+                });
+            }
+            part_of_file(growing.path.clone(), part, progress.bytes, &of)
+        }
     }
 }
 
@@ -2194,16 +2851,28 @@ async fn audio(State(app): State<App>, Path(name): Path<String>, headers: Header
     if name.contains(['/', '\0']) {
         return plain(StatusCode::NOT_FOUND, "not found");
     }
+    let range = header_text(&headers, "range");
     if clarp_kernel::router::phrases::blob_name(&name) {
         return match app.router.phrases.audio(&app, &name).await {
-            Some(bytes) => Preview::Temporary(bytes.into()).send(&header_text(&headers, "range")),
+            Some(bytes) => {
+                if range.is_empty() && etag_matches(&headers, &name) {
+                    return preview_not_modified(&name, PHRASE_IMMUTABLE_CACHE);
+                }
+                Preview::Temporary(bytes.into()).send_tagged(&range, &name, PHRASE_IMMUTABLE_CACHE)
+            }
             None => plain(StatusCode::NOT_FOUND, "not found"),
         };
     }
     if let Some(growing) = app.mouth.growing_named(&name) {
         return as_it_grows(growing);
     }
-    send_file(app.mouth.audio.join(&name), &header_text(&headers, "range"))
+    send_file_async(
+        app.mouth.audio.join(&name),
+        range,
+        Some(&headers),
+        Some(AUDIO_IMMUTABLE_CACHE),
+    )
+    .await
 }
 
 /// `GET /clips/<number>/stream`: a clip by its number, in the shape the player asks for.
@@ -2234,7 +2903,7 @@ async fn clip_stream(
         Some(app.mouth.audio.join(line.clip?))
     });
     match path.filter(|path| path.is_file()) {
-        Some(path) => send_clip(path, range),
+        Some(path) => send_clip_async(path, range).await,
         None => {
             let said = vec![
                 (header::CONTENT_TYPE, "text/plain".to_string()),
@@ -2269,7 +2938,12 @@ async fn clip_complete(
                 _ => Made::Making,
             };
             return match made {
-                Made::Whole => send_file(growing.path.clone(), &range),
+                Made::Whole => {
+                    if let Some(bytes) = growing.whole_mem() {
+                        return Preview::Temporary(bytes).send(&range);
+                    }
+                    send_file_async(growing.path.clone(), range, None, None).await
+                }
                 Made::Failed => plain(StatusCode::GONE, "clip failed"),
                 Made::Making => plain(StatusCode::GATEWAY_TIMEOUT, "clip not complete"),
             };
@@ -2283,7 +2957,7 @@ async fn clip_complete(
             _ => None,
         };
         if let Some(path) = whole.filter(|path| path.is_file()) {
-            return send_file(path, &range);
+            return send_file_async(path, range, None, None).await;
         }
         if Instant::now() >= until {
             return plain(StatusCode::GATEWAY_TIMEOUT, "clip not complete");
@@ -2413,11 +3087,24 @@ async fn recoverable(
         })
         .collect();
     let lines: Vec<&Line> = shown.iter().map(AsRef::as_ref).collect();
+    let mut opening_cache: HashMap<(String, u64), Option<Value>> = HashMap::new();
     let mut events = Vec::new();
     for place in spoken::offered_again(&lines, app.clock.now_ms()) {
         let (record, line) = clips[place];
         if let Some(mut event) = wire::audio_of(record, line) {
-            app.mouth.tag_opening(&mut event, line.turn).await;
+            let key = (record.agent_id.clone(), line.turn);
+            if !opening_cache.contains_key(&key) {
+                let fetched = app
+                    .mouth
+                    .opening_audio(&record.agent_id, line.turn)
+                    .await
+                    .ok()
+                    .flatten();
+                opening_cache.insert(key.clone(), fetched);
+            }
+            if let Some(Some(tag)) = opening_cache.get(&key) {
+                add_opening_tag(&mut event, tag);
+            }
             events.push(event);
         }
     }
@@ -2448,16 +3135,38 @@ async fn of_message(
     if lines.is_empty() || lines.len() > 128 {
         return Err(unavailable());
     }
+    let mut paths = Vec::with_capacity(lines.len());
+    for line in &lines {
+        if line.state != LineState::Spoken {
+            return Err(unavailable());
+        }
+        let Some(name) = line.clip.as_ref() else {
+            return Err(unavailable());
+        };
+        paths.push(app.mouth.audio.join(name));
+    }
+    let all_kept = tokio::task::spawn_blocking(move || paths.iter().all(|path| path.is_file()))
+        .await
+        .unwrap_or(false);
+    if !all_kept {
+        return Err(unavailable());
+    }
+    let mut opening_cache: HashMap<u64, Option<Value>> = HashMap::new();
     let mut events = Vec::with_capacity(lines.len());
     for line in lines {
-        let kept = line.state == LineState::Spoken
-            && line
-                .clip
-                .as_ref()
-                .is_some_and(|name| app.mouth.audio.join(name).is_file());
-        let event = kept.then(|| wire::audio_kept(&member.record, line));
-        let mut event = event.flatten().ok_or_else(unavailable)?;
-        app.mouth.tag_opening(&mut event, line.turn).await;
+        let mut event = wire::audio_kept(&member.record, line).ok_or_else(unavailable)?;
+        if !opening_cache.contains_key(&line.turn) {
+            let fetched = app
+                .mouth
+                .opening_audio(&member.record.agent_id, line.turn)
+                .await
+                .ok()
+                .flatten();
+            opening_cache.insert(line.turn, fetched);
+        }
+        if let Some(Some(tag)) = opening_cache.get(&line.turn) {
+            add_opening_tag(&mut event, tag);
+        }
         events.push(event);
     }
     Ok(Json(json!({ "events": events })))

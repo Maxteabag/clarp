@@ -11,11 +11,25 @@ use serde_json::{Value, json};
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::Directory;
 
+const SETTING_PREFIX: &str = "chat_view.";
+
 pub(crate) fn preference(directory: &Directory, agent: &str) -> View {
-    directory
-        .setting(&setting_key(agent))
-        .and_then(View::parse)
-        .unwrap_or_default()
+    if directory.settings.is_empty() {
+        return View::default();
+    }
+    let total = SETTING_PREFIX.len() + agent.len();
+    let stored = if total <= 128 {
+        let mut buf = [0u8; 128];
+        buf[..SETTING_PREFIX.len()].copy_from_slice(SETTING_PREFIX.as_bytes());
+        buf[SETTING_PREFIX.len()..total].copy_from_slice(agent.as_bytes());
+        std::str::from_utf8(&buf[..total])
+            .ok()
+            .and_then(|key| directory.setting(key))
+    } else {
+        let key = setting_key(agent);
+        directory.setting(&key)
+    };
+    stored.and_then(View::parse).unwrap_or_default()
 }
 
 pub(crate) async fn set(

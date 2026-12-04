@@ -115,7 +115,10 @@ fn write_call(
         .mode(0o600)
         .open(&temp)?;
     let result = (|| -> io::Result<()> {
-        serde_json::to_writer_pretty(&mut output, &doc)?;
+        let mut writer = io::BufWriter::new(&mut output);
+        serde_json::to_writer_pretty(&mut writer, &doc)?;
+        writer.flush()?;
+        drop(writer);
         output.sync_all()?;
         fs::rename(&temp, root.join(format!("{name}.json")))?;
         directory.sync_all()?;

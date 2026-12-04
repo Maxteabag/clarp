@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -128,7 +128,8 @@ pub fn engines(owners: &Table, has_key: &dyn Fn(&str) -> bool) -> Value {
 /// `GET /tts/providers`: the engines that speak, for the old settings screen. An engine
 /// this Host has not built cannot be used here, as in the catalogue.
 async fn engines_told(State(app): State<App>) -> Json<Value> {
-    let owners = app.mouth.owners();
+    let directory = app.fleet.directory();
+    let owners = app.mouth.owners_shared(&directory);
     let has_key = |provider: &str| app.mouth.has_key(provider, &owners);
     let mut told = engines(&owners, &has_key);
     let refusal = app.mouth.google_refusal().await;
@@ -209,6 +210,7 @@ fn here(mut catalogue: Value) -> Value {
 }
 
 const CATALOG_CACHE_MAX: usize = 32;
+const CARTESIA_LIST_CACHE_MAX: usize = 8;
 
 #[derive(Clone, PartialEq, Eq)]
 struct CatalogCacheKey {
@@ -236,31 +238,41 @@ fn catalog_cache() -> &'static CatalogCache {
     CACHE.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-fn env_keys_mask() -> u8 {
-    const VARS: [&str; 8] = [
-        "TYPESAFE_API_KEY",
-        "ELEVEN_API_KEY",
-        "CARTESIA_API_KEY",
-        "DEEPGRAM_API_KEY",
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_VERTEX_API_KEY",
-    ];
-    let mut mask = 0u8;
-    for (bit, name) in VARS.iter().enumerate() {
-        if std::env::var(name)
-            .ok()
-            .is_some_and(|value| !value.trim().is_empty())
-        {
-            mask |= 1u8 << bit;
-        }
-    }
-    mask
+struct CachedCartesiaList {
+    mouth: Weak<crate::voice::Mouth>,
+    directory: Weak<Directory>,
+    cartesia: Weak<Vec<Value>>,
+    speech_stamp: Option<owner::FileStamp>,
+    env_keys_mask: u8,
+    cartesia_len: usize,
+    body: Bytes,
+    digest: crate::tagged::ExactDigest,
 }
 
-fn json_bytes_response(body: Bytes, digest: crate::tagged::ExactDigest) -> Response {
+type CartesiaListCache = Mutex<Vec<CachedCartesiaList>>;
+
+fn cartesia_list_cache() -> &'static CartesiaListCache {
+    static CACHE: OnceLock<CartesiaListCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn tagged_json_response(
+    headers: &HeaderMap,
+    body: Bytes,
+    digest: crate::tagged::ExactDigest,
+) -> Response {
+    let tag = crate::tagged::hex16(&digest.0);
+    if crate::voice::etag_matches(headers, &tag) {
+        return crate::tagged::not_modified(&tag);
+    }
     let mut response = ([(header::CONTENT_TYPE, "application/json")], body).into_response();
+    if let Ok(value) = HeaderValue::from_str(&format!("W/\"{tag}\"")) {
+        response.headers_mut().insert(header::ETAG, value);
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(crate::tagged::KEEP),
+        );
+    }
     response.extensions_mut().insert(digest);
     response
 }
@@ -287,32 +299,20 @@ fn catalogue_with(
     here(found)
 }
 
-/// The catalogue for one agent (`for`), or for nobody in particular.
-async fn catalogue_for(app: &App, current: &str) -> Value {
-    let directory = app.fleet.directory();
-    let owners = app.mouth.owners_from(&directory);
-    let cartesia = app.mouth.cartesia_list().await;
-    let google_refusal = app.mouth.google_refusal().await;
-    catalogue_with(app, &owners, &directory, &cartesia, google_refusal, current)
-}
-
 /// `GET /voice-catalog?for=<session>`.
-async fn catalog(State(app): State<App>, Query(asked): Query<HashMap<String, String>>) -> Response {
+async fn catalog(
+    State(app): State<App>,
+    Query(asked): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+) -> Response {
     let current = asked.get("for").map_or("", |session| session.trim());
     let directory = app.fleet.directory();
-    let owners = app.mouth.owners_from(&directory);
-    let cartesia = app.mouth.cartesia_list().await;
-    let google_refusal = app.mouth.google_refusal().await;
+    let (cartesia, google_refusal) =
+        tokio::join!(app.mouth.cartesia_list(), app.mouth.google_refusal());
     let speech_stamp = owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref());
-    let cache_key = speech_stamp.map(|speech_stamp| CatalogCacheKey {
-        speech_stamp,
-        google_refusal,
-        google_error: owner::google_voice_error(&owners),
-        env_keys_mask: env_keys_mask(),
-        cartesia_len: cartesia.len(),
-        current: current.to_owned(),
-    });
-    if let Some(key) = &cache_key {
+    let env_mask = crate::voice::env_keys_mask();
+    let google_error = app.mouth.google_voice_error_shared();
+    if let Some(speech_stamp) = speech_stamp {
         let mouth_ptr = Arc::as_ptr(&app.mouth);
         let dir_ptr = Arc::as_ptr(&directory);
         let cartesia_ptr = Arc::as_ptr(&cartesia);
@@ -323,11 +323,17 @@ async fn catalog(State(app): State<App>, Query(asked): Query<HashMap<String, Str
             entry.mouth.as_ptr() == mouth_ptr
                 && entry.directory.as_ptr() == dir_ptr
                 && (cartesia.is_empty() || entry.cartesia.as_ptr() == cartesia_ptr)
-                && entry.key == *key
+                && entry.key.speech_stamp == speech_stamp
+                && entry.key.google_refusal == google_refusal
+                && entry.key.google_error == google_error
+                && entry.key.env_keys_mask == env_mask
+                && entry.key.cartesia_len == cartesia.len()
+                && entry.key.current == current
         }) {
-            return json_bytes_response(hit.body.clone(), hit.digest);
+            return tagged_json_response(&headers, hit.body.clone(), hit.digest);
         }
     }
+    let owners = app.mouth.owners_shared(&directory);
     let value = catalogue_with(
         &app,
         &owners,
@@ -340,7 +346,15 @@ async fn catalog(State(app): State<App>, Query(asked): Query<HashMap<String, Str
         Ok(raw) => {
             let digest = crate::tagged::body_exact_digest(&raw);
             let body = Bytes::from(raw);
-            if let Some(key) = cache_key {
+            if let Some(speech_stamp) = speech_stamp {
+                let key = CatalogCacheKey {
+                    speech_stamp,
+                    google_refusal,
+                    google_error,
+                    env_keys_mask: env_mask,
+                    cartesia_len: cartesia.len(),
+                    current: current.to_owned(),
+                };
                 let mut cache = catalog_cache()
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
@@ -368,7 +382,7 @@ async fn catalog(State(app): State<App>, Query(asked): Query<HashMap<String, Str
                     digest,
                 });
             }
-            json_bytes_response(body, digest)
+            tagged_json_response(&headers, body, digest)
         }
         Err(_) => Json(value).into_response(),
     }
@@ -468,6 +482,48 @@ async fn agent_voice(
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
+/// Resolves the display name of a single built-in voice without constructing the entire
+/// multi-provider catalogue or scanning the agent roster.
+async fn preview_voice_name(
+    app: &App,
+    owners: &Table,
+    provider: &str,
+    voice: &str,
+) -> Option<String> {
+    if !BUILT.contains(&provider) || !app.mouth.has_key(provider, owners) {
+        return None;
+    }
+    match provider {
+        said::CARTESIA => {
+            let rows = app.mouth.cartesia_list().await;
+            rows.iter()
+                .find(|row| row["id"].as_str().unwrap_or("") == voice)
+                .map(|row| row["name"].as_str().unwrap_or("").to_owned())
+        }
+        said::GEMINI => {
+            let chosen = owner::voices(owners);
+            voices::gemini_voices(&chosen)
+                .into_iter()
+                .find(|(id, _, _)| id == voice)
+                .map(|(_, name, _)| name)
+        }
+        "google" => {
+            voices::google_has(voice).then(|| voice.rsplit('-').next().unwrap_or(voice).to_owned())
+        }
+        _ => {
+            let only_this = |candidate: &str| candidate == provider;
+            let catalogue = told(owners, &[], "", &only_this, &[]);
+            catalogue["providers"]
+                .as_array()?
+                .iter()
+                .find(|row| row["id"] == provider && row["available"] == true)
+                .and_then(|row| row["voices"].as_array())
+                .and_then(|rows| rows.iter().find(|listed| listed["id"] == voice))
+                .map(|listed| listed["name"].as_str().unwrap_or("").to_owned())
+        }
+    }
+}
+
 /// `GET /voice-preview?provider=&id=`: a voice saying who it is. Made once and kept: the
 /// same voice is not paid for twice.
 async fn preview(
@@ -485,29 +541,41 @@ async fn preview(
     {
         return ApiError::new(StatusCode::CONFLICT, code).into_response();
     }
-    let catalogue = catalogue_for(&app, "").await;
-    let rows = catalogue["providers"].as_array().into_iter().flatten();
-    let row = rows.clone().find(|row| row["id"] == provider.as_str());
-    let listed = row.filter(|row| row["available"] == true).and_then(|row| {
-        let voices = row["voices"].as_array().into_iter().flatten();
-        voices.clone().find(|listed| listed["id"] == voice)
-    });
-    let Some(listed) = listed else {
+    let directory = app.fleet.directory();
+    let owners = app.mouth.owners_shared(&directory);
+    let Some(name) = preview_voice_name(&app, &owners, &provider, voice).await else {
         return ApiError::plain(StatusCode::NOT_FOUND, "voice unavailable").into_response();
     };
-    let name = listed["name"].as_str().unwrap_or("");
     let said = format!("Hello, I'm {name}. This is how I'll sound in Clarp.");
     // What can change the sound is in the name the preview is kept under.
     let kept_as: String = Sha256::digest(format!("v3\0{provider}\0{voice}\0\0{said}").as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
+    let range = header_text(&headers, "range");
+    let etag = if provider == said::CARTESIA {
+        format!(
+            "{kept_as}-{}",
+            app.mouth.cartesia_preview_language(&directory, &owners)
+        )
+    } else {
+        kept_as.clone()
+    };
+    if range.is_empty() && crate::voice::etag_matches(&headers, &etag) {
+        return crate::voice::preview_not_modified(&etag, crate::tagged::KEEP);
+    }
     match app
         .mouth
-        .preview(&provider, voice, &said, Audition::Catalogue(&kept_as))
+        .preview_with(
+            &owners,
+            &provider,
+            voice,
+            &said,
+            Audition::Catalogue(&kept_as),
+        )
         .await
     {
-        Ok(preview) => preview.send(&header_text(&headers, "range")),
+        Ok(preview) => preview.send_tagged(&range, &etag, crate::tagged::KEEP),
         Err(why) => {
             eprintln!("clarp-host: a preview of a voice could not be made: {why}");
             ApiError::plain(StatusCode::BAD_GATEWAY, "preview unavailable").into_response()
@@ -519,7 +587,8 @@ async fn preview(
 async fn cartesia_voices(
     State(app): State<App>,
     Query(asked): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, ApiError> {
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let force = asked
         .get("force")
         .is_some_and(|s| matches!(s.as_str(), "1" | "true"));
@@ -529,30 +598,107 @@ async fn cartesia_voices(
             "Cartesia voice library unavailable",
         )
     })?;
-    let owners = app.mouth.owners();
-    let settings = owner::voices(&owners);
-    let available = settings.provider == "cartesia" && app.mouth.has_key("cartesia", &owners);
     let directory = app.fleet.directory();
-    let mut occupied = HashMap::new();
-    for agent in agents_of(&directory) {
-        let voice = resolve_voice(Some(agent.voice_id), "cartesia")
-            .or_else(|| settings.cartesia_voice_for(agent.name).map(str::to_string));
-        if let Some(id) = voice {
-            occupied.insert(id, agent.name);
+    let speech_stamp = owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref());
+    let env_mask = crate::voice::env_keys_mask();
+    if let Some(speech_stamp) = speech_stamp {
+        let mouth_ptr = Arc::as_ptr(&app.mouth);
+        let dir_ptr = Arc::as_ptr(&directory);
+        let cartesia_ptr = Arc::as_ptr(&rows);
+        let cache = cartesia_list_cache()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(hit) = cache.iter().find(|entry| {
+            entry.mouth.as_ptr() == mouth_ptr
+                && entry.directory.as_ptr() == dir_ptr
+                && (rows.is_empty() || entry.cartesia.as_ptr() == cartesia_ptr)
+                && entry.speech_stamp == speech_stamp
+                && entry.env_keys_mask == env_mask
+                && entry.cartesia_len == rows.len()
+        }) {
+            return Ok(tagged_json_response(&headers, hit.body.clone(), hit.digest));
         }
     }
-    let voices=rows.iter().filter(|_|available).filter_map(|r|{
-        let id=r["id"].as_str().filter(|s|!s.is_empty())?;
-        let mut row=json!({"id":id,"name":r["name"].as_str().filter(|s|!s.is_empty()).unwrap_or(id),
-            "taken_by":occupied.get(id),"selection_value":json!({"cartesia":id}).to_string()});
-        let mut quoted=String::new();
-        use std::fmt::Write as _;
-        for byte in id.bytes(){if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte){quoted.push(byte.into());}else{let _=write!(quoted,"%{byte:02X}");}}
-        row["preview_url"]=json!(format!("/cartesia-voice-preview?id={quoted}"));
-        for key in ["tagline","description","gender","language","country"]{row[key]=json!(r[key].as_str().unwrap_or(""));}
-        Some(row)
-    }).collect::<Vec<_>>();
-    Ok(Json(json!({"available":available,"voices":voices})))
+    let owners = app.mouth.owners_shared(&directory);
+    let settings = owner::voices(&owners);
+    let available = settings.provider == "cartesia" && app.mouth.has_key("cartesia", &owners);
+    let voices = if available {
+        let mut occupied = HashMap::new();
+        for agent in agents_of(&directory) {
+            let voice = resolve_voice(Some(agent.voice_id), "cartesia")
+                .or_else(|| settings.cartesia_voice_for(agent.name).map(str::to_string));
+            if let Some(id) = voice {
+                occupied.insert(id, agent.name);
+            }
+        }
+        rows.iter()
+            .filter_map(|r| {
+                let id = r["id"].as_str().filter(|s| !s.is_empty())?;
+                let mut row = json!({
+                    "id": id,
+                    "name": r["name"].as_str().filter(|s| !s.is_empty()).unwrap_or(id),
+                    "taken_by": occupied.get(id),
+                    "selection_value": json!({"cartesia": id}).to_string()
+                });
+                let mut quoted = String::with_capacity(id.len());
+                use std::fmt::Write as _;
+                for byte in id.bytes() {
+                    if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) {
+                        quoted.push(byte.into());
+                    } else {
+                        let _ = write!(quoted, "%{byte:02X}");
+                    }
+                }
+                row["preview_url"] = json!(format!("/cartesia-voice-preview?id={quoted}"));
+                for key in ["tagline", "description", "gender", "language", "country"] {
+                    row[key] = json!(r[key].as_str().unwrap_or(""));
+                }
+                Some(row)
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let payload = json!({"available": available, "voices": voices});
+    match serde_json::to_vec(&payload) {
+        Ok(raw) => {
+            let digest = crate::tagged::body_exact_digest(&raw);
+            let body = Bytes::from(raw);
+            if let Some(speech_stamp) = speech_stamp {
+                let mut cache = cartesia_list_cache()
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let mouth_ptr = Arc::as_ptr(&app.mouth);
+                let dir_ptr = Arc::as_ptr(&directory);
+                let cartesia_ptr = Arc::as_ptr(&rows);
+                cache.retain(|entry| {
+                    entry.mouth.strong_count() > 0
+                        && entry.directory.strong_count() > 0
+                        && !(entry.mouth.as_ptr() == mouth_ptr
+                            && entry.directory.as_ptr() == dir_ptr
+                            && (rows.is_empty() || entry.cartesia.as_ptr() == cartesia_ptr)
+                            && entry.speech_stamp == speech_stamp
+                            && entry.env_keys_mask == env_mask
+                            && entry.cartesia_len == rows.len())
+                });
+                if cache.len() >= CARTESIA_LIST_CACHE_MAX {
+                    cache.remove(0);
+                }
+                cache.push(CachedCartesiaList {
+                    mouth: Arc::downgrade(&app.mouth),
+                    directory: Arc::downgrade(&directory),
+                    cartesia: Arc::downgrade(&rows),
+                    speech_stamp,
+                    env_keys_mask: env_mask,
+                    cartesia_len: rows.len(),
+                    body: body.clone(),
+                    digest,
+                });
+            }
+            Ok(tagged_json_response(&headers, body, digest))
+        }
+        Err(_) => Ok(Json(payload).into_response()),
+    }
 }
 
 async fn controller_narration(
@@ -568,7 +714,8 @@ async fn controller_narration(
         )
         .into_response();
     };
-    let owners = app.mouth.owners();
+    let directory = app.fleet.directory();
+    let owners = app.mouth.owners_shared(&directory);
     let settings = owner::voices(&owners);
     let voice = settings.cartesia_voice_for(PERSONA);
     let Some(voice) = voice.filter(|_| app.mouth.has_key("cartesia", &owners)) else {
@@ -616,17 +763,27 @@ async fn cartesia_preview(
         .take(80)
         .collect();
     let prompt = format!("Hello, I'm {name}. This is how I'll sound in Clarp.");
-    let model = owner::cartesia_model(&app.mouth.owners());
+    let directory = app.fleet.directory();
+    let owners = app.mouth.owners_shared(&directory);
+    let model = owner::cartesia_model(&owners);
     let key = format!(
         "{:x}",
         Sha256::digest(format!("v1\0{id}\0{name}\0{model}\0{prompt}").as_bytes())
     );
+    let range = header_text(&headers, "range");
+    let etag = format!(
+        "{key}-{}",
+        app.mouth.cartesia_preview_language(&directory, &owners)
+    );
+    if range.is_empty() && crate::voice::etag_matches(&headers, &etag) {
+        return crate::voice::preview_not_modified(&etag, crate::tagged::KEEP);
+    }
     match app
         .mouth
-        .preview("cartesia", id, &prompt, Audition::Catalogue(&key))
+        .preview_with(&owners, "cartesia", id, &prompt, Audition::Catalogue(&key))
         .await
     {
-        Ok(p) => p.send(&header_text(&headers, "range")),
+        Ok(p) => p.send_tagged(&range, &etag, crate::tagged::KEEP),
         Err(why) if why == "preview cache unavailable" => ApiError::plain(
             StatusCode::INTERNAL_SERVER_ERROR,
             "preview cache unavailable",
@@ -707,7 +864,7 @@ async fn timeline(app: App, raw: Option<String>, grouped: bool) -> Result<Json<V
             })?;
             rows.push(row);
         }
-        rows.sort_by_key(|r| std::cmp::Reverse((r["ts"].as_i64(), r["event_id"].as_u64())));
+        rows.sort_by_cached_key(|r| std::cmp::Reverse((r["ts"].as_i64(), r["event_id"].as_u64())));
         let selected = q.rows(rows.iter(), grouped);
         Ok(Json(if grouped {
             json!({"utterances":q.utterances(&selected)})

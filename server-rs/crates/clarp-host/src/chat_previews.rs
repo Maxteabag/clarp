@@ -169,6 +169,8 @@ pub struct Previews {
     pub visible: HashSet<String>,
     /// The chats whose preview is due, by [`Chat::key`], and when.
     pending: HashMap<String, (Chat, Instant)>,
+    /// Cached earliest deadline in `pending` so `next_due()` is O(1) on every SSE loop tick.
+    earliest_due: Option<Instant>,
     /// What the last preview of each chat said, and when it was sent, by [`Chat::key`].
     sent: HashMap<String, Sent>,
 }
@@ -178,6 +180,7 @@ impl Previews {
         Self {
             visible,
             pending: HashMap::new(),
+            earliest_due: None,
             sent: HashMap::new(),
         }
     }
@@ -189,34 +192,50 @@ impl Previews {
 
     /// The chat changed: its preview is due a moment from now, or [`EVERY`] after its last one.
     pub fn changed(&mut self, chat: Chat, now: Instant) {
-        let key = chat.key().to_string();
-        if self.pending.contains_key(&key) {
+        let key_str = chat.key();
+        if self.pending.contains_key(key_str) {
             return;
         }
         let soonest = now + SETTLE;
         let due = self
             .sent
-            .get(&key)
+            .get(key_str)
             .map_or(soonest, |sent| soonest.max(sent.at + EVERY));
+        let key = key_str.to_string();
+        if self.pending.is_empty() {
+            self.earliest_due = Some(due);
+        } else {
+            self.earliest_due = Some(self.earliest_due.map_or(due, |prev| prev.min(due)));
+        }
         self.pending.insert(key, (chat, due));
     }
 
     /// When the next preview is due.
     pub fn next_due(&self) -> Option<Instant> {
-        self.pending.values().map(|(_, due)| *due).min()
+        if self.pending.is_empty() {
+            return None;
+        }
+        self.earliest_due
     }
 
     /// The previews due by `now`, as events, each made from the agent as the Host holds it
     /// now. A chat whose preview says nothing its last one did not is sent none; a chat the
     /// Host no longer has is let go.
     pub fn take_due(&mut self, directory: &Directory, now: Instant) -> Vec<Value> {
+        if self.pending.is_empty() || self.earliest_due.is_none_or(|at| at > now) {
+            return Vec::new();
+        }
         let due: Vec<String> = self
             .pending
             .iter()
             .filter(|(_, (_, due))| *due <= now)
             .map(|(key, _)| key.clone())
             .collect();
-        let mut out = Vec::new();
+        if due.is_empty() {
+            self.earliest_due = self.pending.values().map(|(_, due)| *due).min();
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(due.len());
         for key in due {
             let Some((chat, _)) = self.pending.remove(&key) else {
                 continue;
@@ -238,6 +257,7 @@ impl Previews {
                 out.push(event);
             }
         }
+        self.earliest_due = self.pending.values().map(|(_, due)| *due).min();
         out
     }
 
@@ -248,16 +268,23 @@ impl Previews {
         if last == Some(&fields) {
             return None;
         }
-        let mut told = fields.clone();
-        if let (Some(last), Some(told)) = (last, told.as_object_mut())
-            && MESSAGE_FIELDS
+        let omit_message = last.is_some_and(|last| {
+            MESSAGE_FIELDS
                 .iter()
                 .all(|field| last[*field] == fields[*field])
-        {
-            for field in MESSAGE_FIELDS {
-                told.remove(field);
+        });
+        let told = if omit_message && let Some(map) = fields.as_object() {
+            let mut filtered =
+                serde_json::Map::with_capacity(map.len().saturating_sub(MESSAGE_FIELDS.len()));
+            for (k, v) in map {
+                if !MESSAGE_FIELDS.contains(&k.as_str()) {
+                    filtered.insert(k.clone(), v.clone());
+                }
             }
-        }
+            Value::Object(filtered)
+        } else {
+            fields.clone()
+        };
         let event = json!({
             "type": "agent-roster",
             "kind": "preview",
@@ -265,14 +292,20 @@ impl Previews {
             "session": chat.session,
             "fields": told,
         });
-        self.sent.insert(
-            key,
-            Sent {
-                chat,
-                at: now,
-                fields,
-            },
-        );
+        if let Some(sent) = self.sent.get_mut(&key) {
+            sent.chat = chat;
+            sent.at = now;
+            sent.fields = fields;
+        } else {
+            self.sent.insert(
+                key,
+                Sent {
+                    chat,
+                    at: now,
+                    fields,
+                },
+            );
+        }
         Some(event)
     }
 
@@ -280,6 +313,7 @@ impl Previews {
     /// preview says all of it, and none is due for what came before.
     pub fn resynced(&mut self) {
         self.pending.clear();
+        self.earliest_due = None;
         self.sent.clear();
     }
 
@@ -290,8 +324,12 @@ impl Previews {
     pub fn moved(&mut self, live: Option<&HashSet<String>>, visible: HashSet<String>) {
         self.visible = visible;
         let visible = &self.visible;
+        let before = self.pending.len();
         self.pending
             .retain(|_, (chat, _)| !shown_whole(live, visible, chat));
+        if self.pending.len() != before {
+            self.earliest_due = self.pending.values().map(|(_, due)| *due).min();
+        }
         self.sent
             .retain(|_, sent| !shown_whole(live, visible, &sent.chat));
     }
