@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -830,7 +830,12 @@ const ARCHIVED_IDLE_RETIRE: Duration = Duration::from_secs(30);
 
 /// How long an idle active agent's thread stays warm after its last request before retiring
 /// back to dormant storage when it has no running turn, queue, jobs, speech, or pending timers.
-const ACTIVE_IDLE_RETIRE: Duration = Duration::from_secs(300);
+const ACTIVE_IDLE_RETIRE: Duration = Duration::from_secs(120);
+
+/// Maximum number of idle non-janitor active agents kept warm immediately after Host boot.
+/// All remaining idle active agents and idle janitors park straight to dormant state once their
+/// initial view is populated, releasing their OS threads, SQLite handles, and actor state.
+pub(crate) const WARM_ACTIVE_AT_BOOT: usize = 4;
 
 /// Active idle retirement window, overridden by `CLARP_ACTIVE_IDLE_RETIRE_SECS` (`0` disables).
 fn active_idle_retire() -> Option<Duration> {
@@ -2191,6 +2196,45 @@ impl Unopened {
             eprintln!("clarp-host: an agent's thread could not be started: {error}");
         }
     }
+
+    /// Sort key for boot opening: non-janitors before janitors, newest `log.db` mtime first,
+    /// breaking ties by newest `created_at_ms`.
+    pub(crate) fn boot_sort_key(&self) -> (bool, std::cmp::Reverse<u64>, std::cmp::Reverse<i64>) {
+        let log_mtime_ms = std::fs::metadata(self.worker.setup.profile.dir.join("log.db"))
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |dur| u64::try_from(dur.as_millis()).unwrap_or(u64::MAX));
+        (
+            self.worker.setup.record.is_janitor,
+            std::cmp::Reverse(log_mtime_ms),
+            std::cmp::Reverse(self.worker.setup.record.created_at_ms),
+        )
+    }
+
+    /// Marks the initial read-only glance absent upfront so early boot requests queue directly
+    /// onto the agent's mailbox while the bounded boot opener opens its log directly.
+    pub(crate) fn clear_glance(&self) {
+        self.worker.glance.set(None);
+    }
+
+    /// Opens this agent on a shared boot opener thread. Agents that are completely idle after
+    /// opening (and beyond `warm_budget`) park straight into [`ChannelState::Dormant`] without
+    /// ever spawning a dedicated OS thread or leaving their SQLite `log.db` open.
+    pub(crate) fn open_for_boot(self, warm_budget: &AtomicUsize) {
+        let Self { worker, rx } = self;
+        let slot = worker.slot.clone();
+        let close = worker.close.clone();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            worker.boot_step(rx, warm_budget);
+        }));
+        if outcome.is_err() {
+            let mut state = close.lock();
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = ChannelState::Closed;
+            *state = Closing::Closed;
+            close.changed.notify_all();
+        }
+    }
 }
 
 /// Creates a handle for an archived agent without spawning an OS thread or opening its log.
@@ -2814,9 +2858,120 @@ impl<T> Mailbox<T> {
 }
 
 impl Worker {
-    fn run(mut self, rx: &mpsc::Receiver<Ask>) {
+    fn boot_step(mut self, rx: mpsc::Receiver<Ask>, warm_budget: &AtomicUsize) {
+        // Direct writable open on the bounded boot pool avoids 3x SQLite opens per agent
+        // (read-only glance -> RW open -> pending-FD reopen) and 257-way thread contention.
+        self.glance_read = true;
+        self.glance.set(None);
+        let thread = self.thread_name();
+        let opened = {
+            let _held = crate::held::Held::new(&thread, "its opening");
+            self.open()
+        };
+        if let Err(why) = opened {
+            eprintln!(
+                "clarp-host: agent {} cannot be opened: {why}",
+                self.setup.record.session
+            );
+            self.show_broken(&why);
+            self.spawn_worker(rx, Some(why), None);
+            return;
+        }
+        self.idle_retire_at = idle_retire_for(&self.setup.record);
+        let has_active_timers = self.check_active_timers();
+        let should_park = self.can_retire_idle(has_active_timers)
+            && (self.setup.record.is_janitor
+                || warm_budget
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+                    .is_err());
+        if should_park {
+            match self.try_retire_to_dormant(&rx, false, false) {
+                Ok(()) => return,
+                Err((stay, pending_ask)) => {
+                    stay.spawn_worker(rx, None, pending_ask);
+                    return;
+                }
+            }
+        }
+        self.spawn_worker(rx, None, None);
+    }
+
+    fn spawn_worker(
+        self,
+        rx: mpsc::Receiver<Ask>,
+        initial_broken: Option<String>,
+        initial_ask: Option<Ask>,
+    ) {
+        let name = format!("agent-{}", self.setup.record.session);
+        let slot = self.slot.clone();
+        let close = self.close.clone();
+        let spawned = std::thread::Builder::new()
+            .name(name)
+            .spawn(move || self.run_loop(&rx, initial_broken, initial_ask));
+        if let Err(error) = spawned {
+            eprintln!("clarp-host: an agent's thread could not be started: {error}");
+            let mut state = close.lock();
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = ChannelState::Closed;
+            *state = Closing::Closed;
+            close.changed.notify_all();
+        }
+    }
+
+    /// Read-only check for any pending worker timer right after opening at boot.
+    fn check_active_timers(&self) -> bool {
+        if self.transcript_due.is_some()
+            || self.stall.due.is_some()
+            || self.native.folder_look.is_some()
+            || self.provider_requested
+            || self.provider_retry_at.is_some()
+        {
+            return true;
+        }
+        let Some(actor) = self.actor.as_ref() else {
+            return true;
+        };
+        let has_jobs = actor.jobs().active().next().is_some();
+        let has_goals = actor.moved().is_none()
+            && actor
+                .goals()
+                .next_due()
+                .is_some_and(|due| due > self.goals_looked_at);
+        let has_requests = actor.artifacts().next_expiry().is_some()
+            || (actor.moved().is_none() && actor.artifacts().next_hold().is_some());
+        let has_provider_final = self.setup.record.backend == "claude"
+            && actor
+                .provider_sessions()
+                .any(|(_, session)| session.final_read.is_some());
+        has_jobs
+            || has_goals
+            || has_requests
+            || has_provider_final
+            || actor.retry_at().is_some()
+            || actor.linger_due_at().is_some()
+            || actor.shown_due_ms().is_some()
+    }
+
+    fn run(self, rx: &mpsc::Receiver<Ask>) {
+        self.run_loop(rx, None, None);
+    }
+
+    fn run_loop(
+        mut self,
+        rx: &mpsc::Receiver<Ask>,
+        initial_broken: Option<String>,
+        initial_ask: Option<Ask>,
+    ) {
         let mut wait = REOPEN_FIRST;
         let mut mailbox = Mailbox::default();
+        if let Some(ask) = initial_ask {
+            mailbox.buffered.push_back(ask);
+        }
+        if let Some(why) = initial_broken {
+            if !refuse_for(rx, wait, &why, &mut |record| self.amended(record)) {
+                return;
+            }
+            wait = (wait * 2).min(REOPEN_MOST);
+        }
         // How the journal names this thread when one request holds it long.
         let thread = self.thread_name();
         loop {
@@ -2971,7 +3126,7 @@ impl Worker {
                 && retire_due.is_some_and(|at| at <= Instant::now())
                 && self.can_retire_idle(has_active_timers)
             {
-                match self.try_retire_to_dormant(rx) {
+                match self.try_retire_to_dormant(rx, true, true) {
                     Ok(()) => return,
                     Err((stay, Some(pending))) => {
                         self = stay;
@@ -3116,10 +3271,10 @@ impl Worker {
             && actor.linger_due_at().is_none()
             && actor.selected_takeover().is_none()
             && !actor.fork_runs()
-            && (is_archived || actor.speech().next().is_none())
+            && (is_archived || !actor.speech().has_active())
     }
 
-    /// Atomically parks an idle archived worker back into [`ChannelState::Dormant`], respecting
+    /// Atomically parks an idle worker back into [`ChannelState::Dormant`], respecting
     /// the global `close -> slot` lock order and draining any concurrently enqueued request.
     /// - `Ok(())`: retired cleanly; caller must return and end the thread.
     /// - `Err((self, Some(ask)))`: a concurrent ask arrived in `rx`; caller keeps running and handles it.
@@ -3127,10 +3282,13 @@ impl Worker {
     fn try_retire_to_dormant(
         mut self,
         rx: &mpsc::Receiver<Ask>,
+        prune_cursors: bool,
+        keep_books: bool,
     ) -> Result<(), (Self, Option<Ask>)> {
         // Prune obsolete historical spool cursors before taking the retirement locks (no disk I/O
-        // under locks) so `log.db` stays compact and `last_seq()` remains unchanged.
-        if let Some(actor) = self.actor.as_mut() {
+        // under locks) so `log.db` stays compact and `last_seq()` remains unchanged. Skipped on
+        // boot-time parking so startup remains read-only for idle agents.
+        if prune_cursors && let Some(actor) = self.actor.as_mut() {
             let _ = actor.prune_obsolete_cursors();
         }
         let close = self.close.clone();
@@ -3162,9 +3320,9 @@ impl Worker {
         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
             pool.disowned(&self.setup.record.agent_id);
         }
-        // Keep a lightweight BooksSnapshot for active agents so waking them is instantaneous
-        // (<2ms, zero log replay); archived agents release all memory.
-        let books = if self.setup.record.archived_at_ms.is_none() {
+        // Keep a lightweight BooksSnapshot for recently-used active agents so waking them is
+        // instantaneous (<2ms, zero log replay); boot-parked and archived agents release all memory.
+        let books = if keep_books && self.setup.record.archived_at_ms.is_none() {
             self.actor.as_ref().map(Actor::snapshot_books)
         } else {
             None
@@ -6689,11 +6847,15 @@ impl Worker {
         const HIDDEN_PREVIEW_ROWS: usize = 200;
 
         self.newest = self.newest_row(Which::All);
-        self.listed_preview = match &self.newest {
-            Some(row) if clarp_kernel::artifacts::forms::is_answer_row(row.entry.id()) => {
-                self.newest_row(Which::chat(true))
-            }
-            _ => self.newest.clone(),
+        let Some(newest) = &self.newest else {
+            self.listed_preview = None;
+            self.visible_previews = Default::default();
+            return;
+        };
+        self.listed_preview = if clarp_kernel::artifacts::forms::is_answer_row(newest.entry.id()) {
+            self.newest_row(Which::chat(true))
+        } else {
+            Some(newest.clone())
         };
         self.visible_previews = self
             .actor
@@ -6715,7 +6877,11 @@ impl Worker {
 
     /// How the last turn ended, as the log has it.
     fn last_end(&self) -> Option<TurnEnd> {
-        self.actor.as_ref()?.last_end().ok()?
+        let actor = self.actor.as_ref()?;
+        if actor.status().head_revision == 0 {
+            return None;
+        }
+        actor.last_end().ok()?
     }
 
     /// What the agent last finished for its user, as the log has it and as the agent is
@@ -6723,11 +6889,15 @@ impl Worker {
     /// was told of nothing, or where it is too long ago for anyone to be shown it.
     fn last_finished(&self) -> Option<Arc<Value>> {
         let actor = self.actor.as_ref()?;
+        let status = actor.status();
+        if status.head_revision == 0 {
+            return None;
+        }
         let since = self.now_ms() - attention::FINISHED_SHOWN_FOR_MS;
         let (asked, answer) = actor
             .last_finished_for(attention::for_the_user, since)
             .ok()??;
-        let finished = wire::finished(&self.setup.record, &actor.status(), &asked, &answer);
+        let finished = wire::finished(&self.setup.record, &status, &asked, &answer);
         finished.map(Arc::new)
     }
 

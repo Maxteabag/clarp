@@ -2299,10 +2299,52 @@ fn bound_as(
     ))
 }
 
+/// Shared per-Host resources built once during fleet startup and reused across all agent setups.
+struct SharedSetup {
+    teams: Option<Arc<crate::teams::runtime::TurnTeams>>,
+    network: Arc<dyn crate::network::Check>,
+    cold_starts: Arc<crate::cold_starts::ColdStarts>,
+    delegation_dir: String,
+    epoch: String,
+}
+
+impl SharedSetup {
+    fn from_works(works: &Works) -> Self {
+        Self {
+            teams: works.teams.as_ref().map(|desk| {
+                Arc::new(crate::teams::runtime::TurnTeams {
+                    desk: desk.clone(),
+                    hub: works.hub.clone(),
+                })
+            }),
+            network: crate::network::checker(works.config.network_down_file.clone()),
+            cold_starts: crate::cold_starts::shared(),
+            delegation_dir: works
+                .config
+                .data_dir
+                .join("delegations")
+                .to_string_lossy()
+                .into_owned(),
+            epoch: works.hub.epoch().to_string(),
+        }
+    }
+}
+
 fn setup(
     works: &Works,
     desk: &delegations::Desk,
     versions: &Arc<crate::cli_version::Cache>,
+    record: &AgentRecord,
+) -> Result<Setup, String> {
+    let shared = SharedSetup::from_works(works);
+    setup_with_shared(works, desk, versions, &shared, record)
+}
+
+fn setup_with_shared(
+    works: &Works,
+    desk: &delegations::Desk,
+    versions: &Arc<crate::cli_version::Cache>,
+    shared: &SharedSetup,
     record: &AgentRecord,
 ) -> Result<Setup, String> {
     let backend = backend_of(record)?;
@@ -2330,12 +2372,7 @@ fn setup(
             .cloned()
             .chain(std::iter::once((
                 "CLARP_DELEGATION_DIR".into(),
-                works
-                    .config
-                    .data_dir
-                    .join("delegations")
-                    .to_string_lossy()
-                    .into_owned(),
+                shared.delegation_dir.clone(),
             )))
             .chain(std::iter::once((
                 "CLARP_SESSION".into(),
@@ -2346,7 +2383,7 @@ fn setup(
         stop_grace_ms: STOP_GRACE_MS,
         keep_spools: works.config.keep_spools,
         accounts: works.config.accounts,
-        epoch: works.hub.epoch().to_string(),
+        epoch: shared.epoch.clone(),
         hides_coordination: clarp_kernel::coordination::can_leave_note(
             &record.agent_id,
             Some(&record.backend),
@@ -2354,12 +2391,7 @@ fn setup(
         ),
     };
     Ok(Setup {
-        teams: works.teams.as_ref().map(|desk| {
-            Arc::new(crate::teams::runtime::TurnTeams {
-                desk: desk.clone(),
-                hub: works.hub.clone(),
-            })
-        }),
+        teams: shared.teams.clone(),
         versions: versions.clone(),
         delegation_rejoin: desk.for_worker(),
         runtime: works.runtime.clone(),
@@ -2383,8 +2415,8 @@ fn setup(
         tally: works.tally.clone(),
         turns: works.turns.clone(),
         pools: works.pools.clone(),
-        network: crate::network::checker(works.config.network_down_file.clone()),
-        cold_starts: crate::cold_starts::shared(),
+        network: shared.network.clone(),
+        cold_starts: shared.cold_starts.clone(),
     })
 }
 
@@ -2416,10 +2448,58 @@ pub fn start(works: Works, store: Box<dyn KeyValue>) -> Result<FleetHandle, Stri
 pub struct Unopened(Vec<agent::Unopened>);
 
 impl Unopened {
-    /// Starts every agent's thread: each reads its agent and then opens it, beside the others.
-    pub fn begin(self) {
-        for agent in self.0 {
-            agent.begin();
+    /// Opens every active agent using a bounded pool of boot opener threads. Idle active agents
+    /// beyond the warm budget (and idle janitors) park directly to dormant state once their initial
+    /// view is populated, avoiding a startup thread/FD storm and releasing SQLite/actor memory.
+    pub fn begin(mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        self.0.sort_by_cached_key(agent::Unopened::boot_sort_key);
+        for unopened in &self.0 {
+            unopened.clear_glance();
+        }
+        let workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(4)
+            .clamp(4, 8)
+            .min(self.0.len());
+        let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
+            self.0,
+        )));
+        let warm_budget = Arc::new(std::sync::atomic::AtomicUsize::new(
+            agent::WARM_ACTIVE_AT_BOOT,
+        ));
+        let mut started = 0usize;
+        for idx in 0..workers {
+            let queue = queue.clone();
+            let warm_budget = warm_budget.clone();
+            let spawned = std::thread::Builder::new()
+                .name(format!("boot-open-{idx}"))
+                .spawn(move || {
+                    while let Some(unopened) = queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .pop_front()
+                    {
+                        unopened.open_for_boot(&warm_budget);
+                    }
+                });
+            match spawned {
+                Ok(_) => started += 1,
+                Err(error) => {
+                    eprintln!("clarp-host: a boot opener thread could not be started: {error}");
+                }
+            }
+        }
+        if started == 0 {
+            while let Some(unopened) = queue
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .pop_front()
+            {
+                unopened.open_for_boot(&warm_budget);
+            }
         }
     }
 }
@@ -2484,6 +2564,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     let tx = Arc::new(tx);
     let delegation_desk = delegations::Desk::open(&works, store.as_mut(), &tx)?;
     let versions = Arc::new(crate::cli_version::Cache::default());
+    let shared_setup = SharedSetup::from_works(&works);
     let mut members = Vec::new();
     let mut unopened = Vec::new();
     let mut gone = BTreeMap::new();
@@ -2534,7 +2615,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
                 .put(AGENTS, &agent_id, &value)
                 .map_err(|e| e.to_string())?;
         }
-        match setup(&works, &delegation_desk, &versions, &record) {
+        match setup_with_shared(&works, &delegation_desk, &versions, &shared_setup, &record) {
             Ok(setup) => {
                 // Archived agents stay dormant with no OS thread or open log.db until read or
                 // restored on demand.
@@ -2610,6 +2691,10 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         peers.insert(name, peer);
     }
     let legacy_peers = Arc::new(peers);
+    // Shrink fleet.db's SQLite pager cache right after the one-time full startup scan.
+    if let Err(why) = store.maintain() {
+        drop(why);
+    }
     let (roster, janitors) = apart(&members);
     let cwd_owners = Arc::new(owners);
     let (directory, read) = watch::channel(Arc::new(Directory {
