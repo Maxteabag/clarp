@@ -349,6 +349,14 @@ impl SpeechBook {
         Self::default()
     }
 
+    /// Reconstructs a `SpeechBook` from a persisted list of speech lines.
+    pub fn from_lines(mut lines: Vec<Line>) -> Self {
+        lines.shrink_to_fit();
+        Self {
+            lines: Arc::new(lines),
+        }
+    }
+
     /// Takes a line as a change left it.
     pub fn apply(&mut self, line: &Line) {
         self.apply_owned(line.clone());

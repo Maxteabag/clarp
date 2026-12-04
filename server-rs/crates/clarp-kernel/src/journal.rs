@@ -151,7 +151,7 @@ pub mod kind {
     pub const HELPER_CHAT_KEY: &str = "helper-chat";
 }
 
-const PAGE: usize = 1_000;
+const PAGE: usize = 256;
 
 /// How far into a turn's spool the log has got: everything before `offset` is in the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
