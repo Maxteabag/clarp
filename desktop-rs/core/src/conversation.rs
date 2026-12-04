@@ -99,6 +99,26 @@ pub struct Conversation {
     coordination: Option<Object>,
     /// Rows the Host left out after the newest visible row.
     hidden_after: Option<Object>,
+    /// Monotonically bumped on any row mutation; lets callers memoize derived views.
+    version: u64,
+    /// Monotonically bumped only when durable transcript cache data changes.
+    durable_version: u64,
+}
+
+/// Owned durable data extracted from a [`Conversation`] for off-thread cache
+/// serialization without building intermediate `serde_json::Value` maps on the UI thread.
+#[derive(Debug, Clone)]
+pub struct CacheData {
+    pub conversation_id: String,
+    pub turns: Vec<Message>,
+    pub latest_revision: i64,
+    pub has_more: bool,
+    pub coordination: Option<Object>,
+    pub hidden_after: Option<Object>,
+}
+
+fn is_durable(message: &Message) -> bool {
+    !message.activity && !message.pending && message.kind != "live"
 }
 
 /// QJsonValue::toString(fallback): the value when it is a string.
@@ -150,6 +170,14 @@ impl Conversation {
     pub fn index_of(&self, id: &str) -> Option<usize> {
         self.by_id.get(id).copied()
     }
+    /// Monotonically increasing revision of `self.messages` for view memoization.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+    /// Monotonically increasing revision of durable cacheable transcript state.
+    pub fn durable_version(&self) -> u64 {
+        self.durable_version
+    }
 
     /// Ops recorded since the last call, in the order they must be applied.
     pub fn take_ops(&mut self) -> Vec<Op> {
@@ -181,6 +209,10 @@ impl Conversation {
     }
 
     fn insert(&mut self, at: usize, rows: Vec<Message>) {
+        if rows.iter().any(is_durable) {
+            self.durable_version += 1;
+        }
+        self.version += 1;
         self.ops.push(Op::Insert { at, rows: rows.clone() });
         if at < self.messages.len() {
             self.shift_index(at, rows.len() as isize);
@@ -192,8 +224,12 @@ impl Conversation {
     }
 
     fn remove(&mut self, at: usize) {
+        self.version += 1;
         self.ops.push(Op::Remove { at, count: 1 });
         let removed = self.messages.remove(at);
+        if is_durable(&removed) {
+            self.durable_version += 1;
+        }
         if self.by_id.get(&removed.id) == Some(&at) {
             self.by_id.remove(&removed.id);
         }
@@ -201,11 +237,17 @@ impl Conversation {
     }
 
     fn update(&mut self, row: usize, message: Message, roles: Vec<Role>) {
+        if is_durable(&self.messages[row]) || is_durable(&message) {
+            self.durable_version += 1;
+        }
+        self.version += 1;
         self.ops.push(Op::Update { first: row, items: vec![message.clone()], roles });
         self.messages[row] = message;
     }
 
     fn reset(&mut self, rows: Vec<Message>) {
+        self.version += 1;
+        self.durable_version += 1;
         self.ops.push(Op::Reset(rows.clone()));
         self.messages = rows;
         self.rebuild_index();
@@ -257,19 +299,27 @@ impl Conversation {
         // shows them, so one that comes anyway (a delta, a cached snapshot, a
         // row the Host marked automated later) is left out, and a row held
         // from before it was marked goes.
-        let all = json::array(response, "turns");
-        let automated = |row: &Value| row.as_object().is_some_and(crate::protocol::automated_row);
-        let marked: std::collections::HashSet<String> =
-            all.iter().filter(|row| automated(row)).filter_map(|row| row.get("id").and_then(Value::as_str)).map(str::to_owned).collect();
-        if !marked.is_empty() {
-            self.remove_where(|message| marked.contains(&message.id));
+        let all = response.get("turns").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let automated = |row: &Object| crate::protocol::automated_row(row);
+        let mut marked: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let mut turns: Vec<&Object> = Vec::with_capacity(all.len());
+        for object in all.iter().filter_map(Value::as_object) {
+            if automated(object) {
+                if let Some(id) = object.get("id").and_then(Value::as_str) {
+                    marked.insert(id);
+                }
+            } else {
+                turns.push(object);
+            }
         }
-        let turns: Vec<Value> = all.into_iter().filter(|row| !automated(row)).collect();
+        if !marked.is_empty() {
+            self.remove_where(|message| marked.contains(message.id.as_str()));
+        }
         let replaces = kind == LoadKind::Replace
             || (kind == LoadKind::Tail
                 && (self.conversation_id.is_empty() || next_id != self.conversation_id));
         if replaces {
-            let rows = turns.iter().filter_map(Value::as_object).map(Message::from_json).collect();
+            let rows = turns.iter().map(|object| Message::from_json(object)).collect();
             self.replace_rows(rows);
         } else if kind == LoadKind::Older {
             self.prepend_rows(&turns);
@@ -285,15 +335,24 @@ impl Conversation {
         // older page leaves both as they are.
         if kind != LoadKind::Older {
             if let Some(echo) = response.get("coordination").and_then(Value::as_object) {
-                self.coordination = Some(echo.clone());
-                self.hidden_after = response.get("hidden_after").and_then(Value::as_object).cloned();
-            } else if replaces {
+                if self.coordination.as_ref() != Some(echo) {
+                    self.coordination = Some(echo.clone());
+                    self.durable_version += 1;
+                }
+                let next_hidden = response.get("hidden_after").and_then(Value::as_object);
+                if self.hidden_after.as_ref() != next_hidden {
+                    self.hidden_after = next_hidden.cloned();
+                    self.durable_version += 1;
+                }
+            } else if replaces && (self.coordination.is_some() || self.hidden_after.is_some()) {
                 self.coordination = None;
                 self.hidden_after = None;
+                self.durable_version += 1;
             }
         }
         if self.conversation_id != next_id {
             self.conversation_id = next_id;
+            self.durable_version += 1;
             self.emit(Signal::ConversationIdChanged);
         }
         let response_revision = json::integer(response, "latest_revision");
@@ -301,6 +360,7 @@ impl Conversation {
             if replaces { response_revision } else { self.latest_revision.max(response_revision) };
         if self.latest_revision != revision {
             self.latest_revision = revision;
+            self.durable_version += 1;
             self.emit(Signal::LatestRevisionChanged);
         }
         // `has_more` says whether older history exists only on a full or
@@ -310,6 +370,7 @@ impl Conversation {
         let more = if kind == LoadKind::Delta { self.has_more } else { json::boolean(response, "has_more") };
         if self.has_more != more {
             self.has_more = more;
+            self.durable_version += 1;
             self.emit(Signal::HasMoreChanged);
         }
         self.set_loading(false);
@@ -322,7 +383,7 @@ impl Conversation {
         let turns: Vec<Value> = self
             .messages
             .iter()
-            .filter(|m| !m.activity && !m.pending && m.kind != "live")
+            .filter(|m| is_durable(m))
             .map(message_to_json)
             .collect();
         let mut snapshot = json!({
@@ -342,6 +403,19 @@ impl Conversation {
             }
         }
         snapshot
+    }
+
+    /// Lightweight clone of durable rows for off-thread streaming JSON cache
+    /// persistence without constructing `serde_json::Value` maps on the UI thread.
+    pub fn cache_data(&self) -> CacheData {
+        CacheData {
+            conversation_id: self.conversation_id.clone(),
+            turns: self.messages.iter().filter(|m| is_durable(m)).cloned().collect(),
+            latest_revision: self.latest_revision,
+            has_more: self.has_more,
+            coordination: self.coordination.clone(),
+            hidden_after: self.coordination.as_ref().and_then(|_| self.hidden_after.clone()),
+        }
     }
 
     /// The `coordination` echo the rows were read under.
@@ -624,10 +698,11 @@ impl Conversation {
         self.drop_superseded_live_turns();
     }
 
-    fn merge_rows(&mut self, rows: &[Value]) {
+    fn merge_rows(&mut self, rows: &[&Object]) {
         let mut inserted = false;
         let mut appended = false;
-        for incoming in rows.iter().filter_map(Value::as_object).map(Message::from_json) {
+        for object in rows {
+            let incoming = Message::from_json(object);
             if incoming.id.is_empty() {
                 continue;
             }
@@ -645,6 +720,9 @@ impl Conversation {
                 // F4: a read that omits the receipt (unknown) keeps the last state.
                 if incoming.send_state.is_empty() {
                     incoming.send_state = previous.send_state.clone();
+                }
+                if previous == &incoming {
+                    continue;
                 }
                 let roles = changed_roles(previous, &incoming);
                 self.update(existing, incoming, roles);
@@ -709,43 +787,56 @@ impl Conversation {
     /// sends) go by their time among them. A row without a time, and local
     /// rows still on their way (unconfirmed sends, streaming and activity
     /// rows), keep their place. Nothing is reset when nothing moves.
-    fn adopt_tail_order(&mut self, turns: &[Value]) {
-        let ms = |m: &Message| crate::time_format::epoch_ms(&m.timestamp);
-        let transient = |m: &Message| m.pending || m.activity || m.kind == "live";
+    fn adopt_tail_order(&mut self, turns: &[&Object]) {
         let tail: Vec<&str> = turns.iter().filter_map(|t| t.get("id").and_then(Value::as_str)).filter(|id| !id.is_empty()).collect();
         if tail.is_empty() {
             return;
         }
         let in_tail: std::collections::HashSet<&str> = tail.iter().copied().collect();
-        // The tail's rows in the Host's order, in the slots they hold.
-        let mut host = tail.iter().filter_map(|id| self.index_of(id).map(|i| self.messages[i].clone()));
-        let mut ordered: Vec<Message> = self
+        // Compute the desired permutation by index without cloning any `Message`.
+        let mut host = tail.iter().filter_map(|id| self.index_of(id));
+        let ordered: Vec<usize> = self
             .messages
             .iter()
-            .map(|m| if in_tail.contains(m.id.as_str()) { host.next().unwrap_or_else(|| m.clone()) } else { m.clone() })
+            .enumerate()
+            .map(|(i, m)| if in_tail.contains(m.id.as_str()) { host.next().unwrap_or(i) } else { i })
             .collect();
-        // The other durable rows with a time go by their time.
-        let movable = |m: &Message| !in_tail.contains(m.id.as_str()) && !transient(m) && ms(m).is_some();
-        let moving: Vec<Message> = ordered.iter().filter(|m| movable(m)).cloned().collect();
-        ordered.retain(|m| !movable(m));
-        for message in moving {
-            let at = ms(&message);
-            let place = ordered
-                .iter()
-                .position(|r| !transient(r) && ms(r).is_some_and(|t| Some(t) > at))
-                .unwrap_or_else(|| ordered.iter().rposition(|r| !transient(r)).map_or(0, |i| i + 1));
-            ordered.insert(place, message);
+        // Precompute timestamps once per row instead of re-parsing inside O(M*N) scans.
+        let row_ms: Vec<Option<i64>> = self.messages.iter().map(|m| crate::time_format::epoch_ms(&m.timestamp)).collect();
+        let transient = |i: usize| {
+            let m = &self.messages[i];
+            m.pending || m.activity || m.kind == "live"
+        };
+        let movable = |i: usize| !in_tail.contains(self.messages[i].id.as_str()) && !transient(i) && row_ms[i].is_some();
+        let mut kept: Vec<usize> = Vec::with_capacity(ordered.len());
+        let mut moving: Vec<usize> = Vec::new();
+        for idx in ordered {
+            if movable(idx) {
+                moving.push(idx);
+            } else {
+                kept.push(idx);
+            }
         }
-        if ordered.iter().map(|m| m.id.as_str()).eq(self.messages.iter().map(|m| m.id.as_str())) {
+        for idx in moving {
+            let at = row_ms[idx];
+            let place = kept
+                .iter()
+                .position(|&r| !transient(r) && row_ms[r].is_some_and(|t| Some(t) > at))
+                .unwrap_or_else(|| kept.iter().rposition(|&r| !transient(r)).map_or(0, |i| i + 1));
+            kept.insert(place, idx);
+        }
+        if kept.iter().enumerate().all(|(i, &idx)| i == idx) {
             return;
         }
-        self.reset(ordered);
+        let rebuilt: Vec<Message> = kept.into_iter().map(|idx| self.messages[idx].clone()).collect();
+        self.reset(rebuilt);
         self.emit(Signal::CountChanged);
     }
 
-    fn prepend_rows(&mut self, rows: &[Value]) {
+    fn prepend_rows(&mut self, rows: &[&Object]) {
         let mut older: Vec<Message> = Vec::new();
-        for incoming in rows.iter().filter_map(Value::as_object).map(Message::from_json) {
+        for object in rows {
+            let incoming = Message::from_json(object);
             if incoming.id.is_empty() || self.by_id.contains_key(&incoming.id) {
                 continue;
             }
@@ -884,4 +975,44 @@ pub fn presented_display_cells(message: &Message) -> Vec<Value> {
             Value::Object(object)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn durable_version_skips_unchanged_deltas_and_transient_activity() {
+        let mut c = Conversation::new();
+        c.open_session("rachel");
+        let tail = json!({
+            "conversation_id": "c-1",
+            "latest_revision": 2,
+            "has_more": false,
+            "turns": [
+                {"id": "m1", "role": "user", "text": "hi", "revision": 1, "timestamp": "2026-11-25T10:00:00Z"},
+                {"id": "m2", "role": "assistant", "text": "hello", "revision": 2, "timestamp": "2026-11-25T10:00:01Z"}
+            ]
+        });
+        c.apply_log(tail.as_object().unwrap(), LoadKind::Tail);
+        let v_after_tail = c.version();
+        let dv_after_tail = c.durable_version();
+
+        // Empty delta with same revision must not bump durable_version or version.
+        let empty_delta = json!({"conversation_id": "c-1", "latest_revision": 2, "turns": []});
+        c.apply_log(empty_delta.as_object().unwrap(), LoadKind::Delta);
+        assert_eq!(c.version(), v_after_tail);
+        assert_eq!(c.durable_version(), dv_after_tail);
+
+        // Identical row re-delivered in tail must not bump version or durable_version.
+        c.apply_log(tail.as_object().unwrap(), LoadKind::Tail);
+        assert_eq!(c.version(), v_after_tail);
+        assert_eq!(c.durable_version(), dv_after_tail);
+
+        // Transient activity bumps version (for presentation) but not durable_version.
+        c.show_transient_thinking("Rachel");
+        assert!(c.version() > v_after_tail);
+        assert_eq!(c.durable_version(), dv_after_tail);
+    }
 }

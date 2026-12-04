@@ -120,7 +120,7 @@ fn occurrences(haystack: &str, needle: &str) -> (Option<usize>, bool) {
 /// How well `folded` matches: the whole phrase at a word start (3), the
 /// phrase anywhere (2), every term at a word start (1.5), every term (1);
 /// None when a term is missing.
-fn quality(folded: &str, phrase: &str, terms: &[String]) -> Option<f64> {
+fn quality(folded: &str, phrase: &str, terms: &[&str]) -> Option<f64> {
     let mut all_words = true;
     for term in terms {
         let (first, word) = occurrences(folded, term);
@@ -154,7 +154,12 @@ impl SearchIndex {
         if source == Source::Cache && chat.source == Some(Source::Memory) {
             return 0;
         }
-        let mut old: HashMap<String, Entry> = std::mem::take(&mut chat.entries).into_iter().map(|e| (e.id.clone(), e)).collect();
+        let mut old: HashMap<String, Entry> = if chat.entries.is_empty() {
+            HashMap::new()
+        } else {
+            std::mem::take(&mut chat.entries).into_iter().map(|e| (e.id.clone(), e)).collect()
+        };
+        chat.entries.reserve(rows.len());
         let mut folded = 0;
         chat.source = Some(source);
         for message in rows {
@@ -195,7 +200,7 @@ impl SearchIndex {
     /// The best `limit` rows holding every term of `query`.
     pub fn search(&self, query: &str, limit: usize, now_ms: i64) -> Vec<Hit> {
         let phrase = fold(&collapse(query));
-        let terms: Vec<String> = phrase.split(' ').filter(|t| !t.is_empty()).map(str::to_owned).collect();
+        let terms: Vec<&str> = phrase.split(' ').filter(|t| !t.is_empty()).collect();
         if terms.is_empty() || limit == 0 {
             return Vec::new();
         }
@@ -220,7 +225,7 @@ impl SearchIndex {
                 epoch_ms: entry.epoch_ms,
                 source,
                 score,
-                snippet: snippet(&entry.text, &terms, 140),
+                snippet: snippet_collapsed(&entry.text, &terms, 140),
             })
             .collect()
     }
@@ -231,8 +236,13 @@ impl SearchIndex {
 /// was cut.
 pub fn snippet(text: &str, terms: &[String], width: usize) -> Vec<Segment> {
     let text = collapse(text);
-    let chars: Vec<char> = text.chars().collect();
-    let folded: Vec<char> = chars.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+    let refs: Vec<&str> = terms.iter().map(String::as_str).collect();
+    snippet_collapsed(&text, &refs, width)
+}
+
+fn snippet_collapsed(text: &str, terms: &[&str], width: usize) -> Vec<Segment> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let folded: Vec<char> = chars.iter().map(|(_, c)| c.to_lowercase().next().unwrap_or(*c)).collect();
     let terms: Vec<Vec<char>> = terms.iter().filter(|t| !t.is_empty()).map(|t| t.chars().collect()).collect();
     let mut marks = vec![false; chars.len()];
     let mut first = None;
@@ -250,19 +260,28 @@ pub fn snippet(text: &str, terms: &[String], width: usize) -> Vec<Segment> {
     }
     // A third of the width before the match, cut at a space when one is near.
     let mut start = first.unwrap_or(0).saturating_sub(width / 3);
-    if start > 0 && let Some(space) = (start..first.unwrap_or(start)).find(|&i| chars[i] == ' ') {
+    if start > 0 && let Some(space) = (start..first.unwrap_or(start)).find(|&i| chars[i].1 == ' ') {
         start = space + 1;
     }
     let mut end = (start + width).min(chars.len());
-    if end < chars.len() && let Some(space) = (start..end).rev().find(|&i| chars[i] == ' ').filter(|&i| i > start + width * 2 / 3) {
+    if end < chars.len() && let Some(space) = (start..end).rev().find(|&i| chars[i].1 == ' ').filter(|&i| i > start + width * 2 / 3) {
         end = space;
     }
     let mut segments: Vec<Segment> = Vec::new();
     if start > 0 {
         push(&mut segments, "…", false);
     }
-    for (c, mark) in chars[start..end].iter().zip(&marks[start..end]) {
-        push(&mut segments, c.encode_utf8(&mut [0; 4]), *mark);
+    let mut run = start;
+    while run < end {
+        let mark = marks[run];
+        let mut next = run + 1;
+        while next < end && marks[next] == mark {
+            next += 1;
+        }
+        let byte_start = chars[run].0;
+        let byte_end = if next < chars.len() { chars[next].0 } else { text.len() };
+        push(&mut segments, &text[byte_start..byte_end], mark);
+        run = next;
     }
     if end < chars.len() {
         push(&mut segments, "…", false);
@@ -312,8 +331,9 @@ pub struct HostPage {
 
 impl HostPage {
     pub fn from_json(object: &crate::json::Object) -> Self {
-        use crate::json::{array, boolean, integer, string};
-        let hits = array(object, "hits")
+        use crate::json::{boolean, integer, string};
+        let raw_hits = object.get("hits").and_then(serde_json::Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let hits = raw_hits
             .iter()
             .filter_map(serde_json::Value::as_object)
             .filter_map(|hit| {
@@ -325,14 +345,16 @@ impl HostPage {
                 // The pieces as the Host cut them; the plain snippet when it
                 // sent none.
                 let mut snippet: Vec<Segment> = Vec::new();
-                for part in array(hit, "parts").iter().filter_map(serde_json::Value::as_object) {
-                    let text = string(part, "text");
+                let raw_parts = hit.get("parts").and_then(serde_json::Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+                for part in raw_parts.iter().filter_map(serde_json::Value::as_object) {
+                    let text = part.get("text").and_then(serde_json::Value::as_str).unwrap_or_default();
                     if !text.is_empty() {
-                        push(&mut snippet, &text, boolean(part, "match"));
+                        push(&mut snippet, text, boolean(part, "match"));
                     }
                 }
                 if snippet.is_empty() {
-                    let text = collapse(&string(hit, "snippet"));
+                    let raw = hit.get("snippet").and_then(serde_json::Value::as_str).unwrap_or_default();
+                    let text = collapse(raw);
                     if !text.is_empty() {
                         snippet.push(Segment { text, mark: false });
                     }

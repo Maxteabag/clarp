@@ -52,6 +52,7 @@ impl Engine {
         self.archived.take_ops();
         self.rooms.clear();
         self.conversations.clear();
+        self.cache_saved_version.clear();
         if !self.selected.is_empty() {
             self.selected.clear();
             self.changes.push(Change::Selection);

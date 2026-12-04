@@ -345,14 +345,31 @@ struct Durable<'a> {
     by_call: HashMap<&'a str, &'a str>,
 }
 
-fn durable(rows: &[Message]) -> Durable<'_> {
-    let mut by_row = HashMap::with_capacity(rows.len());
-    let mut by_call = HashMap::new();
+fn durable_for<'a>(rows: &'a [Message], wanted_rows: &HashSet<&str>, wanted_calls: &HashSet<&str>) -> Durable<'a> {
+    if wanted_rows.is_empty() && wanted_calls.is_empty() {
+        return Durable { by_row: HashMap::new(), by_call: HashMap::new() };
+    }
+    let mut by_row = HashMap::with_capacity(wanted_rows.len());
+    let mut by_call = HashMap::with_capacity(wanted_calls.len());
+    let check_calls = !wanted_calls.is_empty();
     for row in rows.iter().filter(|m| m.kind != "live" && !m.pending && !m.activity && !m.id.is_empty()) {
-        by_row.insert(row.id.as_str(), row);
-        for value in row.tools.iter().chain(&row.display_cells) {
-            if let Some(id) = value.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
-                by_call.entry(id).or_insert(row.id.as_str());
+        let row_id = row.id.as_str();
+        let mut matched = false;
+        if wanted_rows.contains(row_id) {
+            by_row.insert(row_id, row);
+            matched = true;
+        }
+        if check_calls {
+            for value in row.tools.iter().chain(&row.display_cells) {
+                if let Some(id) = value.get("id").and_then(Value::as_str)
+                    && wanted_calls.contains(id)
+                {
+                    by_call.entry(id).or_insert(row_id);
+                    if !matched {
+                        by_row.entry(row_id).or_insert(row);
+                        matched = true;
+                    }
+                }
             }
         }
     }
@@ -385,7 +402,25 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
         .filter(|i| text(i, "turn_id") == turn_id && known_kind(text(i, "kind")))
         .filter(|i| !(options.veil && turn.is_some_and(|t| view.veiled(t, i))))
         .collect();
-    let durable = durable(rows);
+    let mut wanted_rows: HashSet<&str> = HashSet::new();
+    let mut wanted_calls: HashSet<&str> = HashSet::new();
+    for &item in &items {
+        match text(item, "kind") {
+            "message" => {
+                let row_id = text(item, "row_id");
+                if !row_id.is_empty() {
+                    wanted_rows.insert(row_id);
+                }
+            }
+            "tool" => {
+                if let Some(call_id) = object(item, "tool").map(|t| text(t, "call_id")).filter(|c| !c.is_empty()) {
+                    wanted_calls.insert(call_id);
+                }
+            }
+            _ => {}
+        }
+    }
+    let durable = durable_for(rows, &wanted_rows, &wanted_calls);
     let settled = turn.is_some_and(|t| !matches!(text(t, "status"), "running" | ""));
     // Taken over (§7.5): a durable row with the message's row_id, or a
     // tool or cell with the tool's call_id. A message (it never folds) is
@@ -501,7 +536,9 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     }
     // A live /log row an item shows (its row_id) is hidden.
     let claimed: HashSet<&str> = shown.iter().filter(|i| text(i, "kind") == "message").map(|i| text(i, "row_id")).filter(|r| !r.is_empty()).collect();
-    presented.hidden_rows = rows.iter().filter(|m| m.kind == "live" && claimed.contains(m.id.as_str())).map(|m| m.id.clone()).collect();
+    if !claimed.is_empty() {
+        presented.hidden_rows = rows.iter().filter(|m| m.kind == "live" && claimed.contains(m.id.as_str())).map(|m| m.id.clone()).collect();
+    }
 
     let rows_of = rows_of.into_iter().map(|(id, entry)| (id.to_owned(), entry)).collect();
     // A settled turn's work row takes its time from the Host's /log summary
@@ -525,7 +562,7 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     let steered: Vec<&String> = read_rows.iter().enumerate().filter(|(i, _)| read_at.get(*i).map(String::as_str) != Some("start")).map(|(_, id)| id).collect();
     // The work splits at each message steered into the turn, by when it was
     // written, as history splits it at that row (`history_fold`).
-    let cuts: Vec<Cut> = if options.whole_turn {
+    let cuts: Vec<Cut> = if options.whole_turn || steered.is_empty() {
         Vec::new()
     } else {
         let mut cuts: Vec<Cut> = rows
@@ -600,12 +637,16 @@ pub(crate) fn arrange_parts(
     options: &Options,
 ) -> Vec<Vec<Entry>> {
     let mut parts: Vec<Vec<&Object>> = vec![Vec::new(); cuts.len() + 1];
-    let mut part = 0;
-    for &item in shown {
-        if let Some(began) = at(item) {
-            part = part.max(cuts.partition_point(|c| c.at_ms <= began));
+    if cuts.is_empty() {
+        parts[0].extend_from_slice(shown);
+    } else {
+        let mut part = 0;
+        for &item in shown {
+            if let Some(began) = at(item) {
+                part = part.max(cuts.partition_point(|c| c.at_ms <= began));
+            }
+            parts[part].push(item);
         }
-        parts[part].push(item);
     }
     let last = cuts.len();
     let mut timed = true;
@@ -963,10 +1004,16 @@ fn tool_entry(item: &Object, options: &Options, entry: &mut Entry) {
     } else {
         entry.secondary = tool.get("command").and_then(Value::as_str).filter(|c| *c != label).unwrap_or_default().to_owned();
     }
-    let tail: Vec<String> = output.and_then(|o| o.get("tail")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    let tail: Vec<&str> = output
+        .and_then(|o| o.get("tail"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
     // A tool the agent's runtime refused: its reason is one quiet line
     // under the title, in plain words; the output box stays folded.
-    if let Some(reason) = refusal(&tail.join("\n")) {
+    if let Some(reason) = refusal_from_lines(&tail) {
         entry.secondary = reason;
         entry.explaining = false;
         entry.reserve_secondary = false;
@@ -974,15 +1021,16 @@ fn tool_entry(item: &Object, options: &Options, entry: &mut Entry) {
         return;
     }
     let total = output.and_then(|o| int(o, "total_lines")).unwrap_or(tail.len() as i64).max(tail.len() as i64) as usize;
-    let preview: Vec<String> = diff.map(|d| text(d, "preview").lines().map(str::to_owned).collect()).unwrap_or_default();
+    let preview_raw = diff.map(|d| text(d, "preview")).unwrap_or_default();
+    let has_preview = !preview_raw.is_empty();
     let command = tool.get("command").and_then(Value::as_str).filter(|command| !command.is_empty()).unwrap_or(label);
     let multiline_command = command.lines().nth(1).is_some();
-    entry.expandable = multiline_command || !tail.is_empty() || !preview.is_empty();
+    entry.expandable = multiline_command || !tail.is_empty() || has_preview;
     if entry.expanded {
-        if !preview.is_empty() {
-            entry.lines = preview;
+        if has_preview {
+            entry.lines = preview_raw.lines().map(str::to_owned).collect();
         } else {
-            entry.lines = tail.clone();
+            entry.lines = tail.iter().map(|s| (*s).to_owned()).collect();
             if total > tail.len() {
                 // i18n: chat, opened tool output: how many earlier lines are not shown; {n} is the count
                 entry.more = tr!("+{n} earlier line" | "+{n} earlier lines" % (total - tail.len()));
@@ -997,12 +1045,23 @@ fn tool_entry(item: &Object, options: &Options, entry: &mut Entry) {
     } else if !tail.is_empty() && (status == "running" || status == "failed" || !exit.is_empty()) {
         // A running or failed command shows its last lines; a clean one folds.
         let start = tail.len().saturating_sub(TAIL_COLLAPSED);
-        entry.lines = tail[start..].to_vec();
+        entry.lines = tail[start..].iter().map(|s| (*s).to_owned()).collect();
         if total > entry.lines.len() {
             // i18n: chat, folded tool output: how many more lines there are; {n} is the count
             entry.more = tr!("+{n} line" | "+{n} lines" % (total - entry.lines.len()));
         }
     }
+}
+
+/// Zero-allocation fast path for checking whether a tool's tail lines carry a
+/// runtime refusal (`<tool_use_error>…`). Only joins lines when the first
+/// non-blank line actually begins with `<tool_use_error>`.
+fn refusal_from_lines(lines: &[&str]) -> Option<String> {
+    let first = lines.iter().find(|line| !line.trim().is_empty())?;
+    if !first.trim_start().starts_with("<tool_use_error>") {
+        return None;
+    }
+    refusal(&lines.join("\n"))
 }
 
 /// The reason a tool was refused, when `output` is the refusal the agent's
@@ -1084,5 +1143,24 @@ fn explore_entry(group: &str, members: &[&Object], options: &Options) -> Entry {
         started_at_ms: members.iter().filter_map(|m| int(m, "started_at_ms")).min(),
         meta: if running { members.iter().filter_map(|m| int(m, "started_at_ms")).min().filter(|_| options.host_now_ms > 0).map(|s| clock(options.host_now_ms - s)).unwrap_or_default() } else { String::new() },
         ..Entry::default()
+    }
+}
+
+#[cfg(test)]
+mod fast_path_tests {
+    use super::*;
+
+    #[test]
+    fn refusal_from_lines_matches_refusal_on_joined_output() {
+        let cases: &[&[&str]] = &[
+            &[],
+            &["ok", "done"],
+            &["  ", "<tool_use_error>Denied by policy</tool_use_error>"],
+            &["  <tool_use_error>Line one", "line two</tool_use_error>  "],
+            &["prefix <tool_use_error>not leading</tool_use_error>"],
+        ];
+        for lines in cases {
+            assert_eq!(refusal_from_lines(lines), refusal(&lines.join("\n")), "lines={lines:?}");
+        }
     }
 }

@@ -240,22 +240,25 @@ fn media_url_of(row: &Value, asset_id: &str) -> String {
     }
 }
 
+fn starts_with_ascii_ci(text: &str, prefix: &[u8]) -> bool {
+    text.len() >= prefix.len() && text.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix)
+}
+
 /// What kind an artifact is, by its type and (for a file) its MIME type.
 pub fn kind_of(artifact_type: &str, mime_type: &str) -> Kind {
-    let mime = mime_type.to_ascii_lowercase();
     match artifact_type {
         "video" => Kind::Video,
         "audio" => Kind::Audio,
         "image" | "image_gallery" => Kind::Image,
-        "file" if mime.starts_with("image/") => Kind::Image,
-        "file" if mime.starts_with("video/") => Kind::Video,
-        "file" if mime.starts_with("audio/") => Kind::Audio,
+        "file" if starts_with_ascii_ci(mime_type, b"image/") => Kind::Image,
+        "file" if starts_with_ascii_ci(mime_type, b"video/") => Kind::Video,
+        "file" if starts_with_ascii_ci(mime_type, b"audio/") => Kind::Audio,
         "document" | "research" | "html_form" | "file" => Kind::Document,
         "data" => Kind::Data,
         "decision" | "question" => Kind::Decision,
-        "" if mime.starts_with("image/") => Kind::Image,
-        "" if mime.starts_with("video/") => Kind::Video,
-        "" if mime.starts_with("audio/") => Kind::Audio,
+        "" if starts_with_ascii_ci(mime_type, b"image/") => Kind::Image,
+        "" if starts_with_ascii_ci(mime_type, b"video/") => Kind::Video,
+        "" if starts_with_ascii_ci(mime_type, b"audio/") => Kind::Audio,
         "" => Kind::Document,
         _ => Kind::Other,
     }
@@ -337,9 +340,12 @@ pub fn merge(media: &[Value], artifacts: &[Value], horizon: Option<i64>) -> Vec<
     let newer = |held: &Option<Publication>, item: &Publication, id: fn(&Publication) -> &str| {
         held.as_ref().is_none_or(|held| (item.created_at, id(item)) > (held.created_at, id(held)))
     };
-    let mut parts: HashMap<String, Parts> = HashMap::new();
+    let mut parts: HashMap<String, Parts> = HashMap::with_capacity(media.len() + artifacts.len());
     for item in media.iter().filter_map(from_media) {
-        let part = parts.entry(item.key.clone()).or_default();
+        let part = match parts.get_mut(&item.key) {
+            Some(part) => part,
+            None => parts.entry(item.key.clone()).or_default(),
+        };
         part.newest = part.newest.max(item.created_at);
         part.bytes = part.bytes.max(item.bytes);
         if newer(&part.file, &item, |p| p.asset_id.as_str()) {
@@ -347,7 +353,10 @@ pub fn merge(media: &[Value], artifacts: &[Value], horizon: Option<i64>) -> Vec<
         }
     }
     for item in artifacts.iter().filter_map(from_artifact) {
-        let part = parts.entry(item.key.clone()).or_default();
+        let part = match parts.get_mut(&item.key) {
+            Some(part) => part,
+            None => parts.entry(item.key.clone()).or_default(),
+        };
         part.newest = part.newest.max(item.created_at);
         part.bytes = part.bytes.max(item.bytes);
         if newer(&part.artifact, &item, |p| p.artifact_id.as_str()) {
@@ -464,17 +473,18 @@ impl Book {
         let feed = if media { &mut self.media } else { &mut self.artifacts };
         feed.pending = None;
         feed.error.clear();
-        let rows = json::array(object, if media { "assets" } else { "artifacts" });
+        let rows = object.get(if media { "assets" } else { "artifacts" }).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         let asked = if media { MEDIA_PAGE } else { ARTIFACT_PAGE };
         let id_key = if media { "asset_id" } else { "artifact_id" };
         let count = rows.len();
         let mut fresh = 0;
         for row in rows {
-            let id = text(&row, id_key).to_owned();
-            if id.is_empty() || !feed.seen.insert(id) {
+            let id = text(row, id_key);
+            if id.is_empty() || feed.seen.contains(id) {
                 continue;
             }
-            let at = number(&row, "created_at");
+            feed.seen.insert(id.to_owned());
+            let at = number(row, "created_at");
             match feed.oldest {
                 Some(oldest) if at > oldest => {}
                 Some(oldest) if at == oldest => feed.at_oldest += 1,
@@ -484,7 +494,7 @@ impl Book {
                 }
             }
             fresh += 1;
-            feed.rows.push(row);
+            feed.rows.push(row.clone());
         }
         if media {
             feed.cursor = json::string(object, "next_before");

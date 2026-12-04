@@ -147,9 +147,46 @@ impl Engine {
         if self.peer || !self.host_down.started {
             return;
         }
-        let states = self.host_states();
         let now = Instant::now();
         let wall = now_ms();
+        // Zero-allocation steady-state fast path when every watched Host is
+        // live, settled, and within the `LAST_OK_SAVE` write window.
+        let expected_count = usize::from(!self.base_url.is_empty()) + self.peers.list.len();
+        if self.host_down.watches.len() == expected_count
+            && (self.base_url.is_empty() || self.connection_state == "live")
+            && self.peers.list.iter().all(|p| p.engine.connection_state() == "live")
+        {
+            let mut offset = 0usize;
+            let mut steady = true;
+            if !self.base_url.is_empty() {
+                let w = &self.host_down.watches[0];
+                steady = w.url == self.base_url
+                    && w.seen_live
+                    && w.down.is_none()
+                    && w.saved_at.is_some_and(|at| now.duration_since(at) < LAST_OK_SAVE);
+                offset = 1;
+            }
+            if steady {
+                for (i, peer) in self.peers.list.iter().enumerate() {
+                    let w = &self.host_down.watches[offset + i];
+                    if w.url != peer.url
+                        || !w.seen_live
+                        || w.down.is_some()
+                        || !w.saved_at.is_some_and(|at| now.duration_since(at) < LAST_OK_SAVE)
+                    {
+                        steady = false;
+                        break;
+                    }
+                }
+            }
+            if steady {
+                for w in &mut self.host_down.watches {
+                    w.last_ok_ms = Some(wall);
+                }
+                return;
+            }
+        }
+        let states = self.host_states();
         self.host_down.watches.retain(|w| states.iter().any(|(url, _)| *url == w.url));
         let mut probe = Vec::new();
         let mut timers = Vec::new();

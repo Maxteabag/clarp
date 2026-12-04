@@ -211,6 +211,7 @@ impl Engine {
                     for (session, _) in chats {
                         cache.remove(&self.cache_key, &session);
                     }
+                    self.cache_saved_version.clear();
                 }
                 Err(error) => eprintln!("Engine: could not list the cached chats to read them afresh: {error}"),
             }

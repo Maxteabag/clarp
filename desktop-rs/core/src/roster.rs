@@ -378,22 +378,24 @@ impl Roster {
         // A snapshot never says the Host is updating: read after the
         // stream dropped, it is the Host back up (every row is rewritten).
         let cleared_host_updating = std::mem::take(&mut self.host_updating_down) && self.host_updating.take().is_some();
-        let mut next: Vec<Agent> = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
-        for value in json::array(snapshot, "agents") {
-            let Some(object) = value.as_object() else { continue };
+        let raw_agents = snapshot.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let mut next: Vec<Agent> = Vec::with_capacity(raw_agents.len());
+        let mut seen: HashSet<&str> = HashSet::with_capacity(raw_agents.len());
+        for object in raw_agents.iter().filter_map(Value::as_object) {
             self.turn_clock |= object.contains_key("turn_started_at");
-            let mut agent = Agent::from_json(object);
-            self.gate(&mut agent);
-            if agent.session.is_empty() || agent.archived != self.archived_only {
+            let session = object.get("session").and_then(Value::as_str).unwrap_or_default();
+            let archived = !matches!(object.get("archived_at"), None | Some(Value::Null));
+            if session.is_empty() || archived != self.archived_only {
                 continue;
             }
             // A session is one row: a snapshot listing it twice keeps the
             // first (reordering assumes unique sessions).
-            if !seen.insert(agent.session.clone()) {
-                eprintln!("Roster: the snapshot lists {} more than once; keeping the first", agent.session);
+            if !seen.insert(session) {
+                eprintln!("Roster: the snapshot lists {session} more than once; keeping the first");
                 continue;
             }
+            let mut agent = Agent::from_json(object);
+            self.gate(&mut agent);
             if self.outgoing_ranks.get(&agent.session).is_some_and(|(_, at)| agent.last_activity > *at) {
                 self.outgoing_ranks.remove(&agent.session);
             }

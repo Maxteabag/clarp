@@ -71,13 +71,13 @@ impl Engine {
     /// The cached explanation of an activity ("" until the Host has one).
     pub fn explanation_for(&self, session: &str, activity: &Object) -> String {
         on_peer!(self.peer_ref(session), |engine, local| engine.explanation_for(local, activity));
-        self.narrator.borrow_mut().explanation(&with_session(session, activity))
+        self.narrator.borrow_mut().explanation_for_session(session, activity)
     }
 
     /// The Host could not explain this activity.
     pub fn explanation_failed(&self, session: &str, activity: &Object) -> bool {
         on_peer!(self.peer_ref(session), |engine, local| engine.explanation_failed(local, activity));
-        self.narrator.borrow_mut().failed(&with_session(session, activity))
+        self.narrator.borrow_mut().failed_for_session(session, activity)
     }
 
     /// Asks for an activity's explanation (one the reader opened).
@@ -101,17 +101,34 @@ impl Engine {
     }
 
     /// Presents `session` with the narrator's cached explanations (never
-    /// asking the Host: presenting must not create demand).
+    /// asking the Host: presenting must not create demand). Memoizes the
+    /// result per session so streaming live tokens do not re-present unchanged
+    /// durable transcript rows on every frame.
     pub(crate) fn present_with_explanations(&mut self, session: &str, hide: &HashSet<String>, strip: &HashSet<String>) -> Vec<clarp_core::presentation::PresentedRow> {
         let Some(conversation) = self.conversations.get(session) else { return Vec::new() };
-        let explaining = {
+        let conv_version = conversation.version();
+        let (explaining, narrator_revision) = {
             let narrator = self.narrator.borrow();
-            narrator.enabled() && !narrator.unavailable()
+            (narrator.enabled() && !narrator.unavailable(), narrator.revision())
         };
+        let lang = clarp_core::i18n::current();
+        if let Some(cached) = self.presentation_cache.get(session)
+            && cached.matches(conv_version, &self.presentation, explaining, narrator_revision, lang, hide, strip)
+        {
+            return cached.rows.clone();
+        }
         let narrator = &self.narrator;
-        let lookup = |activity: &Object| -> String { narrator.borrow_mut().explanation(&with_session(session, activity)) };
+        let lookup = |activity: &Object| -> String { narrator.borrow_mut().explanation_for_session(session, activity) };
         let lookup = explaining.then_some(&lookup as &dyn Fn(&Object) -> String);
-        clarp_core::presentation::present_filtered(conversation.rows(), hide, strip, &mut self.presentation, lookup).rows
+        let rows = clarp_core::presentation::present_filtered(conversation.rows(), hide, strip, &mut self.presentation, lookup).rows;
+        if self.presentation_cache.len() >= 16 && !self.presentation_cache.contains_key(session) {
+            self.presentation_cache.clear();
+        }
+        self.presentation_cache.insert(
+            session.to_owned(),
+            crate::CachedPresentation::new(conv_version, &self.presentation, explaining, narrator_revision, lang, hide, strip, rows.clone()),
+        );
+        rows
     }
 
     pub(crate) fn narrator_json(&mut self, tag: &str, object: &Object) -> bool {

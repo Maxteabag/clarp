@@ -24,9 +24,9 @@ pub use media_range::MediaRange;
 const JSON_ACCEPT: &str = "application/json";
 const MEDIA_ACCEPT: &str = "image/png,image/jpeg,image/webp,image/gif,image/*";
 
-const JSON_ETAG_MAX_ENTRIES: usize = 64;
-const JSON_ETAG_MAX_BYTES: usize = 8 * 1024 * 1024;
-const JSON_ETAG_MAX_ITEM_BYTES: usize = 2 * 1024 * 1024;
+const JSON_ETAG_MAX_ENTRIES: usize = 128;
+const JSON_ETAG_MAX_BYTES: usize = 16 * 1024 * 1024;
+const JSON_ETAG_MAX_ITEM_BYTES: usize = 4 * 1024 * 1024;
 
 const MEDIA_ETAG_MAX_ENTRIES: usize = 128;
 const MEDIA_ETAG_MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -178,7 +178,7 @@ fn is_coalesceable_get(url: &Url) -> bool {
     let third = segments.next();
     matches!(
         (first, second, third),
-        ("agents", Some("snapshot"), None)
+        ("agents", Some(_), None)
             | ("artifacts", None, None)
             | ("attention", None, None)
             | ("attention", Some("inbox"), None)
@@ -188,6 +188,16 @@ fn is_coalesceable_get(url: &Url) -> bool {
             | ("agent-conversations", None, None)
             | ("server-info", None, None)
             | ("tool-explanations", Some("settings"), None)
+            | ("notification-settings", None, None)
+            | ("coordination-settings", None, None)
+            | ("lane-settings", None, None)
+            | ("send-settings", None, None)
+            | ("orchestrator", Some("settings"), None)
+            | ("voices", None, None)
+            | ("teams", None, None)
+            | ("diagnostics", Some("health"), None)
+            | ("transcription-capabilities", None, None)
+            | ("tts", Some("providers"), None)
     )
 }
 
@@ -293,15 +303,21 @@ impl ApiClient {
 
     pub fn set_endpoint(&self, base: Url, token: &str) {
         self.generation.fetch_add(1, Ordering::SeqCst);
+        let normalized = normalize_base(base);
         let auth_header = (!token.is_empty())
             .then(|| HeaderValue::from_str(&format!("Bearer {token}")).ok())
             .flatten();
-        let mut endpoint = self.endpoint.write().expect("endpoint lock");
-        endpoint.base = Some(normalize_base(base));
-        endpoint.auth_header = auth_header;
-        drop(endpoint);
-        self.json_etag.lock().expect("etag lock").clear();
-        self.bytes_etag.lock().expect("etag lock").clear();
+        let changed = {
+            let mut endpoint = self.endpoint.write().expect("endpoint lock");
+            let same = endpoint.base.as_ref() == Some(&normalized) && endpoint.auth_header == auth_header;
+            endpoint.base = Some(normalized);
+            endpoint.auth_header = auth_header;
+            !same
+        };
+        if changed {
+            self.json_etag.lock().expect("etag lock").clear();
+            self.bytes_etag.lock().expect("etag lock").clear();
+        }
         self.in_flight_json.lock().expect("in-flight lock").clear();
         self.in_flight_bytes.lock().expect("in-flight lock").clear();
     }
@@ -785,6 +801,7 @@ mod tests {
     fn coalesceable_routes_exclude_boundary_fenced_reads() {
         let ok = |path: &str| is_coalesceable_get(&Url::parse(&format!("http://h{path}")).unwrap());
         assert!(ok("/agents/snapshot"));
+        assert!(ok("/agents/rachel"));
         assert!(ok("/artifacts?limit=50"));
         assert!(!ok("/artifacts/a1"));
         assert!(ok("/attention"));
@@ -792,6 +809,13 @@ mod tests {
         assert!(ok("/background-jobs"));
         assert!(ok("/agent-model-options"));
         assert!(ok("/backend-usage"));
+        assert!(ok("/notification-settings"));
+        assert!(ok("/coordination-settings"));
+        assert!(ok("/lane-settings"));
+        assert!(ok("/send-settings"));
+        assert!(ok("/orchestrator/settings"));
+        assert!(ok("/voices?for=rachel"));
+        assert!(ok("/teams"));
         assert!(!ok("/live?session=rachel"));
         assert!(!ok("/log?session=rachel&limit=100"));
         assert!(!ok("/search?q=hello"));

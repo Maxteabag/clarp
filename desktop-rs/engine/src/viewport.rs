@@ -241,10 +241,67 @@ impl Engine {
         }
     }
 
+    /// Zero-allocation check whether `self.wanted_sets()` equals `expected`.
+    fn wanted_sets_match(&self, expected: &Sets) -> bool {
+        let mut live_count = 0usize;
+        for key in self.live.views.keys() {
+            if key.starts_with("pair:") {
+                continue;
+            }
+            if !expected.live.contains(key.as_str()) {
+                return false;
+            }
+            live_count += 1;
+        }
+        if live_count != expected.live.len() {
+            return false;
+        }
+        let valid = |s: &str| !s.is_empty() && !s.starts_with("pair:") && clarp_core::all_hosts::split(s).is_none();
+        let selected_valid = valid(&self.selected);
+        if selected_valid && !expected.visible.contains(self.selected.as_str()) {
+            return false;
+        }
+        if self.peer {
+            for s in &self.live.shown {
+                if valid(s) && !expected.visible.contains(s.as_str()) {
+                    return false;
+                }
+            }
+            expected
+                .visible
+                .iter()
+                .all(|s| (selected_valid && s == &self.selected) || (valid(s) && self.live.shown.contains(s.as_str())))
+        } else {
+            let shown = self.panes.tree.visible_sessions();
+            for &s in &shown {
+                if valid(s) && !expected.visible.contains(s) {
+                    return false;
+                }
+            }
+            expected
+                .visible
+                .iter()
+                .all(|s| (selected_valid && s == &self.selected) || (valid(s) && shown.iter().any(|&v| v == s.as_str())))
+        }
+    }
+
     /// Once per pump: posts the wanted sets when they differ from what the
     /// Host was last asked, one POST at a time.
     pub(crate) fn sync_viewport(&mut self) {
         if !self.viewport_streaming() {
+            return;
+        }
+        let gzip = self.live.events_gzip;
+        if self
+            .live
+            .viewport
+            .last_query_key
+            .as_ref()
+            .is_some_and(|(sets, gz)| *gz == gzip && self.wanted_sets_match(sets))
+            && (self.live.viewport.stream_id.is_none()
+                || self.live.viewport.in_flight.is_some()
+                || self.live.viewport.sent.as_ref().is_some_and(|sent| self.wanted_sets_match(sent)))
+        {
             return;
         }
         let wanted = self.wanted_sets();

@@ -514,21 +514,21 @@ impl Engine {
         }
         if let Some(view) = self.live.views.get_mut(session) {
             let effects = view.apply_snapshot(object);
-            if effects.contains(&FETCH_LIVE) {
-                self.get_live(session);
-            }
-            let Some(view) = self.live.views.get_mut(session) else { return true };
             let server_now = object.get("server_now_ms").and_then(Value::as_i64).unwrap_or(0);
-            view.observe_clock(server_now, now_ms());
+            let now = now_ms();
+            view.observe_clock(server_now, now);
+            let state_idle = matches!(view.activity().get("state").and_then(Value::as_str).unwrap_or("idle"), "idle" | "");
+            let heard = !view.items().is_empty() || !state_idle;
             if server_now > 0 {
-                self.live.host_offset_ms = server_now - now_ms();
+                self.live.host_offset_ms = server_now - now;
             }
-            // An idle, empty snapshot is what a silent Host answers too.
-            let state = view.activity().get("state").and_then(Value::as_str).unwrap_or("idle");
-            if !view.items().is_empty() || !matches!(state, "idle" | "") {
+            if heard && !self.live.heard.contains(session) {
                 self.live.heard.insert(session.to_owned());
             }
             self.changes.push(Change::Live(session.to_owned()));
+            if effects.contains(&FETCH_LIVE) {
+                self.get_live(session);
+            }
         }
         // Following the panes, an answer not before the chat's boundary is
         // read from it on, whatever older reads are still on their way.
