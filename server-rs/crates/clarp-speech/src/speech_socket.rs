@@ -24,6 +24,7 @@ pub(crate) fn open(
                 .ok()
         })
         .ok_or("WS connect failed")?;
+    let _ = socket.set_nodelay(true);
     socket
         .set_read_timeout(Some(timeout))
         .and_then(|()| socket.set_write_timeout(Some(timeout)))

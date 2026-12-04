@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -165,6 +165,7 @@ enum State {
 pub struct Whisper {
     worker: Worker,
     state: Arc<Mutex<State>>,
+    available: Arc<Condvar>,
     clips: AtomicU64,
 }
 
@@ -260,6 +261,7 @@ impl Whisper {
         Self {
             worker,
             state: Arc::new(Mutex::new(State::Down)),
+            available: Arc::new(Condvar::new()),
             clips: AtomicU64::new(0),
         }
     }
@@ -311,7 +313,11 @@ impl Whisper {
     /// Has a worker loaded on a thread of its own. The state says `Loading` until it is.
     fn start(&self, state: &mut State) {
         *state = State::Loading;
-        let (worker, shared) = (self.worker.clone(), Arc::clone(&self.state));
+        let (worker, shared, available) = (
+            self.worker.clone(),
+            Arc::clone(&self.state),
+            Arc::clone(&self.available),
+        );
         std::thread::spawn(move || {
             let loaded = load(&worker);
             let mut state = locked(&shared);
@@ -322,43 +328,52 @@ impl Whisper {
                     at: Instant::now(),
                 },
             };
+            drop(state);
+            available.notify_all();
         });
     }
 
     /// The worker, for one clip. It is waited for when it hears another, as long as `wait`.
     fn take(&self, wait: Duration) -> Result<Running, Deaf> {
         let until = Instant::now() + wait;
+        let mut state = locked(&self.state);
         loop {
-            {
-                let mut state = locked(&self.state);
-                match std::mem::replace(&mut *state, State::Hearing) {
-                    State::Up(running) => return Ok(running),
-                    State::Hearing => {}
-                    State::Loading => {
-                        *state = State::Loading;
-                        return Err(Deaf::Loading);
+            match std::mem::replace(&mut *state, State::Hearing) {
+                State::Up(running) => return Ok(running),
+                State::Hearing => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(Deaf::Busy);
                     }
-                    State::Down => {
+                    let (guard, result) = self
+                        .available
+                        .wait_timeout(state, left)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    state = guard;
+                    if result.timed_out() && matches!(*state, State::Hearing) {
+                        return Err(Deaf::Busy);
+                    }
+                }
+                State::Loading => {
+                    *state = State::Loading;
+                    return Err(Deaf::Loading);
+                }
+                State::Down => {
+                    self.start(&mut state);
+                    return Err(Deaf::Loading);
+                }
+                State::Broken { why, at } => {
+                    if at.elapsed() >= TRIED_AGAIN_AFTER {
                         self.start(&mut state);
                         return Err(Deaf::Loading);
                     }
-                    State::Broken { why, at } => {
-                        if at.elapsed() >= TRIED_AGAIN_AFTER {
-                            self.start(&mut state);
-                            return Err(Deaf::Loading);
-                        }
-                        *state = State::Broken {
-                            why: why.clone(),
-                            at,
-                        };
-                        return Err(Deaf::Failed(why));
-                    }
+                    *state = State::Broken {
+                        why: why.clone(),
+                        at,
+                    };
+                    return Err(Deaf::Failed(why));
                 }
             }
-            if Instant::now() >= until {
-                return Err(Deaf::Busy);
-            }
-            std::thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -371,12 +386,23 @@ impl Whisper {
             suffix(clip.content_type)
         );
         let path = self.worker.scratch.join(name);
-        std::fs::create_dir_all(&self.worker.scratch)?;
-        let mut file = std::fs::OpenOptions::new()
+        let mut file = match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&path)?;
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir_all(&self.worker.scratch)?;
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&path)?
+            }
+            Err(error) => return Err(error),
+        };
         file.write_all(clip.audio)?;
         file.flush()?;
         Ok(path)
@@ -396,6 +422,7 @@ impl Whisper {
         };
         let Ok(path) = self.written(clip) else {
             *locked(&self.state) = State::Up(running);
+            self.available.notify_one();
             return None;
         };
         let id = format!("p{}", self.clips.load(Ordering::Relaxed));
@@ -404,13 +431,16 @@ impl Whisper {
             .say(&request)
             .map_err(|_| Unheard::Gone(ENDED))
             .and_then(|()| running.reply(&id, Duration::from_secs(6)));
-        let _ = std::fs::remove_file(path);
         if matches!(answer, Err(Unheard::Gone(_))) {
             drop(running);
             *locked(&self.state) = State::Down;
+            self.available.notify_all();
+            let _ = std::fs::remove_file(path);
             return None;
         }
         *locked(&self.state) = State::Up(running);
+        self.available.notify_one();
+        let _ = std::fs::remove_file(path);
         answer
             .ok()
             .and_then(|v| v["seconds"].as_f64())
@@ -471,16 +501,17 @@ impl Listener for Whisper {
             Ok(path) => path,
             Err(error) => {
                 *locked(&self.state) = State::Up(running);
+                self.available.notify_one();
                 return Err(Deaf::Failed(format!(
                     "the clip could not be written for the transcription worker: {error}"
                 )));
             }
         };
         let answered = self.ask(&mut running, &path, asked, &mut observed.handed);
-        let _ = std::fs::remove_file(&path);
-        match answered {
+        let result = match answered {
             Ok(segments) => {
                 *locked(&self.state) = State::Up(running);
+                self.available.notify_one();
                 Ok(Heard {
                     segments,
                     seconds: started.elapsed().as_secs_f64(),
@@ -488,15 +519,19 @@ impl Listener for Whisper {
             }
             Err(Unheard::Said(why)) => {
                 *locked(&self.state) = State::Up(running);
+                self.available.notify_one();
                 Err(Deaf::Failed(why))
             }
             Err(Unheard::Gone(why)) => {
                 // Gone or stuck: it is ended, and the next clip starts another.
                 drop(running);
                 *locked(&self.state) = State::Down;
+                self.available.notify_all();
                 Err(Deaf::Failed(why.to_string()))
             }
-        }
+        };
+        let _ = std::fs::remove_file(&path);
+        result
     }
 
     fn ready(&self) -> bool {
@@ -508,6 +543,7 @@ impl Drop for Whisper {
     fn drop(&mut self) {
         // The worker goes with the engine. One that is still loading ends when it has.
         *locked(&self.state) = State::Down;
+        self.available.notify_all();
     }
 }
 

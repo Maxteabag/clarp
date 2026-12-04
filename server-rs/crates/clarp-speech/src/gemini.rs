@@ -13,6 +13,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{ChildStdin, Stdio};
 use std::time::Duration;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
 use crate::scribe::Key;
@@ -85,6 +86,9 @@ fn voice_config(voice: &str) -> Value {
 /// The bytes a text in base 64 stands for. A sign that is none of its alphabet is passed
 /// over, as the Python Host's reader passes it over.
 fn from_base64(text: &str) -> Vec<u8> {
+    if let Ok(decoded) = STANDARD.decode(text.as_bytes()) {
+        return decoded;
+    }
     let value = |sign: u8| -> Option<u32> {
         Some(u32::from(match sign {
             b'A'..=b'Z' => sign - b'A',
@@ -143,8 +147,12 @@ impl Gemini {
     pub fn new(model: impl Into<String>, surface: Surface, key: Key) -> Self {
         let encoder = [
             "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
             "-loglevel",
             "error",
+            "-threads",
+            "1",
             "-f",
             "s16le",
             "-ar",
@@ -209,19 +217,16 @@ impl Gemini {
                 "speechConfig": { "voiceConfig": voice_config(line.voice) },
             },
         });
-        let config = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_recv_response(Some(self.timeout))
-            // A line is minutes at most: an answer that never ends is cut.
-            .timeout_recv_body(Some(Duration::from_secs(600)))
-            .http_status_as_error(false)
-            .build();
-        let agent: ureq::Agent = config.into();
         let mut waits = self.tried_again_after.iter();
         let mut response = loop {
-            let mut response = agent
+            let mut response = crate::speak::http_agent()
                 .post(&address)
+                .config()
+                .timeout_connect(Some(Duration::from_secs(10)))
+                .timeout_recv_response(Some(self.timeout))
+                // A line is minutes at most: an answer that never ends is cut.
+                .timeout_recv_body(Some(Duration::from_secs(600)))
+                .build()
                 .header("x-goog-api-key", key)
                 .send_json(&body)
                 .map_err(|error| format!("Gemini request failed: {error}"))?;
@@ -239,8 +244,16 @@ impl Gemini {
             }
         };
         let mut any = false;
-        for line in BufReader::new(response.body_mut().as_reader()).lines() {
-            let line = line.map_err(|error| format!("Gemini request failed: {error}"))?;
+        let mut reader = BufReader::new(response.body_mut().as_reader());
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let read = reader
+                .read_line(&mut line)
+                .map_err(|error| format!("Gemini request failed: {error}"))?;
+            if read == 0 {
+                break;
+            }
             for piece in sound_in(&line)? {
                 any = true;
                 encoder

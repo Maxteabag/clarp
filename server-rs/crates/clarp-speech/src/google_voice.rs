@@ -129,31 +129,6 @@ impl Speaker for GoogleVoice {
         } else {
             &self.token_url
         };
-        let (token, _) = crate::chirp::Chirp::refresh_token(&path, token_url).map_err(|error| {
-            let code = match error
-                .split_once("Google token HTTP ")
-                .and_then(|(_, after)| after.get(..3))
-                .and_then(|s| s.parse::<u16>().ok())
-            {
-                Some(429) => "google_quota",
-                Some(500..) => "google_http_error",
-                Some(_) => "google_auth_failed",
-                None if error.contains("timed out") => "google_timeout",
-                None if error.contains("request failed") => "google_request_failed",
-                None => "google_auth_failed",
-            };
-            failed(code)
-        })?;
-        let Some(remaining) = until.checked_duration_since(Instant::now()) else {
-            return Err(failed("google_timeout"));
-        };
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .timeout_global(Some(remaining))
-            .timeout_recv_body(Some(Duration::from_secs(10)))
-            .http_status_as_error(false)
-            .build()
-            .into();
         let url = if self.endpoint.is_empty() {
             ENDPOINT
         } else {
@@ -164,18 +139,52 @@ impl Speaker for GoogleVoice {
             .rsplit_once("-Chirp3-HD-")
             .map_or(line.voice, |(lang, _)| lang);
         let request = json!({"input":input,"voice":{"languageCode":lang,"name":line.voice},"audioConfig":{"audioEncoding":"MP3"}});
-        let mut response = agent
-            .post(url)
-            .header("Authorization", format!("Bearer {token}"))
-            .header("x-goog-user-project", project)
-            .send_json(request)
-            .map_err(|e| {
-                failed(if matches!(e, ureq::Error::Timeout(_)) {
-                    "google_timeout"
-                } else {
-                    "google_request_failed"
-                })
-            })?;
+        let mut response = {
+            let mut attempt = 0u8;
+            loop {
+                let (token, from_cache) = crate::chirp::cached_google_token(&path, token_url)
+                    .map_err(|error| {
+                        let code = match error
+                            .split_once("Google token HTTP ")
+                            .and_then(|(_, after)| after.get(..3))
+                            .and_then(|s| s.parse::<u16>().ok())
+                        {
+                            Some(429) => "google_quota",
+                            Some(500..) => "google_http_error",
+                            Some(_) => "google_auth_failed",
+                            None if error.contains("timed out") => "google_timeout",
+                            None if error.contains("request failed") => "google_request_failed",
+                            None => "google_auth_failed",
+                        };
+                        failed(code)
+                    })?;
+                let Some(remaining) = until.checked_duration_since(Instant::now()) else {
+                    return Err(failed("google_timeout"));
+                };
+                let response = crate::speak::http_agent()
+                    .post(url)
+                    .config()
+                    .timeout_global(Some(remaining))
+                    .timeout_recv_body(Some(Duration::from_secs(10)))
+                    .build()
+                    .header("Authorization", format!("Bearer {token}"))
+                    .header("x-goog-user-project", project.as_str())
+                    .send_json(&request)
+                    .map_err(|e| {
+                        failed(if matches!(e, ureq::Error::Timeout(_)) {
+                            "google_timeout"
+                        } else {
+                            "google_request_failed"
+                        })
+                    })?;
+                if response.status().as_u16() == 401 && from_cache && attempt == 0 {
+                    crate::chirp::invalidate_google_token(&path, token_url);
+                    attempt = 1;
+                    continue;
+                }
+                break response;
+            }
+        };
         status_ok(response.status().as_u16()).map_err(failed)?;
         let mut raw = Vec::new();
         response
@@ -185,9 +194,7 @@ impl Speaker for GoogleVoice {
             .read_to_end(&mut raw)
             .map_err(|_| failed("google_request_failed"))?;
         let bytes = decode(&raw).map_err(failed)?;
-        for chunk in bytes.chunks(64 * 1024) {
-            sink(chunk);
-        }
+        sink(&bytes);
         Ok(bytes.len() as u64)
     }
 }

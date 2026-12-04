@@ -43,15 +43,12 @@ impl Speaker for DeepgramVoice {
             },
             line.voice,
         );
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .http_status_as_error(false)
-            .build()
-            .into();
         let failed = |why: String, begun: bool| Mute::Failed { why, begun };
-        let mut response = agent
+        let mut response = crate::speak::http_agent()
             .post(endpoint)
+            .config()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
             .header("Authorization", format!("Token {key}"))
             .header("Accept", "audio/mpeg")
             .send_json(json!({"text":strip_ssml_for_plain_tts(line.text)}))

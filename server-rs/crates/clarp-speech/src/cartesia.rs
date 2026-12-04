@@ -144,17 +144,14 @@ impl Speaker for Cartesia {
             "language": self.language,
             "output_format": { "container": "mp3", "sample_rate": 44_100, "bit_rate": 128_000 },
         });
-        let config = ureq::Agent::config_builder()
-            .max_redirects(0)
+        let failed = |why: String, begun: bool| Mute::Failed { why, begun };
+        let mut response = crate::speak::http_agent()
+            .post(&self.endpoint)
+            .config()
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_recv_response(Some(self.timeout))
             .timeout_recv_body(Some(Duration::from_secs(600)))
-            .http_status_as_error(false)
-            .build();
-        let agent: ureq::Agent = config.into();
-        let failed = |why: String, begun: bool| Mute::Failed { why, begun };
-        let mut response = agent
-            .post(&self.endpoint)
+            .build()
             .header("X-API-Key", key.as_str())
             .header("Cartesia-Version", VERSION)
             .send_json(&body)

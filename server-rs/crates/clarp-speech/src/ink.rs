@@ -5,7 +5,9 @@ use tungstenite::{Message, client::IntoClientRequest};
 
 use crate::{
     chirp,
-    listen::{Asked, Clip, Deaf, Heard, Listener, Observation, file_name, http_agent, terms},
+    listen::{
+        Asked, Clip, Deaf, Heard, Listener, Observation, file_name, shared_http_agent, terms,
+    },
     scribe,
 };
 
@@ -52,9 +54,11 @@ impl Listener for Ink {
         } else {
             self.base.trim_end_matches('/')
         };
-        let agent = http_agent(Duration::from_secs(60));
-        let request = agent
+        let request = shared_http_agent()
             .post(format!("{base}/stt"))
+            .config()
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build()
             .header("Authorization", format!("Bearer {key}"))
             .header("Cartesia-Version", VERSION)
             .header(
@@ -149,14 +153,23 @@ impl Ink {
         let mut ws = crate::speech_socket::open(req, Duration::from_secs(30))
             .map_err(|e| Deaf::Failed(e.into()))?;
         let failed = |_| Deaf::Failed("Cartesia speech socket failed".into());
-        for chunk in pcm.chunks(3200) {
+        // Pipeline binary PCM frames in batches before flushing to eliminate per-3.2KB flush syscalls.
+        const FLUSH_BATCH: usize = 16;
+        for (idx, chunk) in pcm.chunks(3200).enumerate() {
             observed
-                .send_socket(|| ws.send(Message::Binary(chunk.to_vec().into())))
+                .send_socket(|| {
+                    ws.write(Message::Binary(chunk.to_vec().into()))?;
+                    if (idx + 1).is_multiple_of(FLUSH_BATCH) {
+                        ws.flush()?;
+                    }
+                    Ok(())
+                })
                 .map_err(failed)?;
         }
         for op in ["finalize", "close"] {
-            ws.send(Message::Text(op.into())).map_err(failed)?;
+            ws.write(Message::Text(op.into())).map_err(failed)?;
         }
+        ws.flush().map_err(failed)?;
         let mut text = String::new();
         loop {
             let frame = ws.read().map_err(failed)?;

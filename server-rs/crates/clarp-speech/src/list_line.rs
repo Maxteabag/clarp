@@ -226,8 +226,30 @@ struct Held {
 
 /// A text on one line, its runs of white space one space.
 fn one_line(text: &str) -> String {
-    let s = SPACES.replace_all(text.trim(), " ");
-    SPACE_BEFORE_PUNCT.replace_all(&s, "$1").into_owned()
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let needs_space_collapse = trimmed
+        .bytes()
+        .any(|b| b != b' ' && (b.is_ascii_whitespace() || b >= 0x80))
+        || trimmed.contains("  ");
+    let collapsed = if needs_space_collapse {
+        SPACES.replace_all(trimmed, " ")
+    } else {
+        std::borrow::Cow::Borrowed(trimmed)
+    };
+    let has_space_before_punct = collapsed
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0] == b' ' && matches!(w[1], b',' | b'.' | b';' | b':' | b'!' | b'?'));
+    if has_space_before_punct {
+        SPACE_BEFORE_PUNCT
+            .replace_all(&collapsed, "$1")
+            .into_owned()
+    } else {
+        collapsed.into_owned()
+    }
 }
 
 const SPAN_START: char = '\u{E001}';
@@ -243,6 +265,10 @@ fn save_span(words: &str, out: &mut String, kept: &mut Vec<String>) {
 /// Keep escaped punctuation and literal occurrences of the two markers outside the
 /// Markdown passes, just like inline code.
 fn protect_prose(text: &str, out: &mut String, kept: &mut Vec<String>) {
+    if !text.contains('\\') && !text.contains(SPAN_START) && !text.contains(SPAN_END) {
+        out.push_str(text);
+        return;
+    }
     let mut at = 0;
     for captures in ESCAPED.captures_iter(text) {
         let Some(found) = captures.get(0) else {
@@ -259,6 +285,9 @@ fn protect_prose(text: &str, out: &mut String, kept: &mut Vec<String>) {
 /// Render a piece of the protected line. Captions and file names can contain the same
 /// literal spans as the surrounding words.
 fn shown_inline(text: &str, kept: &[String]) -> String {
+    if kept.is_empty() {
+        return one_line(text);
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(open) = rest.find(SPAN_START) {
@@ -286,22 +315,39 @@ fn plain_line(line: &str, held: &mut Held) -> String {
     // It is taken out of the line as written, before any escape is read, and put back last.
     let mut kept: Vec<String> = Vec::new();
     let mut s = protect_inline(line, &mut kept);
-    if REFERENCE.is_match(&s) || RULE.is_match(&s) || TABLE_DIVIDER.is_match(&s) {
+    let lead = s.trim_start();
+    if (lead.starts_with('[') && REFERENCE.is_match(&s))
+        || (lead.starts_with(['-', '*', '_', '=']) && RULE.is_match(&s))
+        || (s.contains("--") && TABLE_DIVIDER.is_match(&s))
+    {
         return String::new();
     }
     // The marks that open a line, as often as they are nested.
-    let heading = HEADING.is_match(&s);
+    let heading = lead.starts_with('#') && HEADING.is_match(&s);
     loop {
         let before = s.len();
-        s = HEADING.replace(&s, "").into_owned();
-        s = QUOTE.replace(&s, "").into_owned();
-        s = LIST_MARK.replace(&s, "").into_owned();
-        s = TASK_BOX.replace(&s, "").into_owned();
+        let first = s.trim_start().chars().next();
+        if first == Some('#') {
+            s = HEADING.replace(&s, "").into_owned();
+        }
+        if s.trim_start().starts_with('>') {
+            s = QUOTE.replace(&s, "").into_owned();
+        }
+        if s.trim_start()
+            .chars()
+            .next()
+            .is_some_and(|c| matches!(c, '-' | '*' | '+' | '•') || c.is_numeric())
+        {
+            s = LIST_MARK.replace(&s, "").into_owned();
+        }
+        if s.starts_with('[') {
+            s = TASK_BOX.replace(&s, "").into_owned();
+        }
         if s.len() == before {
             break;
         }
     }
-    if heading {
+    if heading && s.contains('#') {
         s = HEADING_TAIL.replace(&s, "").into_owned();
     }
     // A table's row: its cells, apart.
@@ -314,37 +360,53 @@ fn plain_line(line: &str, held: &mut Held) -> String {
             .collect::<Vec<_>>()
             .join(" · ");
     }
-    s = IMAGE
-        .replace_all(&s, |caps: &Captures| {
-            held.images.push(shown_inline(&caps[1], &kept));
-            String::new()
-        })
-        .into_owned();
+    if s.contains("![") {
+        s = IMAGE
+            .replace_all(&s, |caps: &Captures| {
+                held.images.push(shown_inline(&caps[1], &kept));
+                String::new()
+            })
+            .into_owned();
+    }
     let mut words = 0usize;
     let mut linked_files = Vec::new();
-    s = LINK
-        .replace_all(&s, |caps: &Captures| {
-            let text = caps[1].to_string();
-            let address = caps.get(2).map_or("", |m| m.as_str());
-            if is_kept_file(address) {
-                let named = if text.trim().is_empty() {
-                    address.rsplit('/').next().unwrap_or("").to_string()
-                } else {
-                    text.clone()
-                };
-                linked_files.push((text.clone(), named));
-            }
-            words += 1;
-            text
-        })
-        .into_owned();
-    s = AUTOLINK.replace_all(&s, "$1").into_owned();
-    s = HTML_TAG.replace_all(&s, " ").into_owned();
-    s = STRONG_STARS.replace_all(&s, "$1").into_owned();
-    s = STRONG_UNDERSCORES.replace_all(&s, "$1").into_owned();
-    s = STRIKE.replace_all(&s, "$1").into_owned();
-    s = EMPHASIS_STAR.replace_all(&s, "$1").into_owned();
-    s = EMPHASIS_UNDERSCORE.replace_all(&s, "$1$2$3").into_owned();
+    if s.contains('[') {
+        s = LINK
+            .replace_all(&s, |caps: &Captures| {
+                let text = caps[1].to_string();
+                let address = caps.get(2).map_or("", |m| m.as_str());
+                if is_kept_file(address) {
+                    let named = if text.trim().is_empty() {
+                        address.rsplit('/').next().unwrap_or("").to_string()
+                    } else {
+                        text.clone()
+                    };
+                    linked_files.push((text.clone(), named));
+                }
+                words += 1;
+                text
+            })
+            .into_owned();
+    }
+    if s.contains('<') {
+        s = AUTOLINK.replace_all(&s, "$1").into_owned();
+        s = HTML_TAG.replace_all(&s, " ").into_owned();
+    }
+    if s.contains("**") {
+        s = STRONG_STARS.replace_all(&s, "$1").into_owned();
+    }
+    if s.contains("__") {
+        s = STRONG_UNDERSCORES.replace_all(&s, "$1").into_owned();
+    }
+    if s.contains("~~") {
+        s = STRIKE.replace_all(&s, "$1").into_owned();
+    }
+    if s.contains('*') {
+        s = EMPHASIS_STAR.replace_all(&s, "$1").into_owned();
+    }
+    if s.contains('_') {
+        s = EMPHASIS_UNDERSCORE.replace_all(&s, "$1$2$3").into_owned();
+    }
     // A line that is only links to kept files is those files.
     if !linked_files.is_empty() && words == linked_files.len() {
         let mut rest = s.clone();
@@ -370,6 +432,13 @@ fn plain_line(line: &str, held: &mut Held) -> String {
 /// run of the opening width. An unmatched run stays literal, and an escaped backtick never
 /// opens a span.
 fn protect_inline(line: &str, kept: &mut Vec<String>) -> String {
+    if !line.contains('`')
+        && !line.contains('\\')
+        && !line.contains(SPAN_START)
+        && !line.contains(SPAN_END)
+    {
+        return line.to_owned();
+    }
     let run_at = |text: &str, at: usize| text[at..].bytes().take_while(|b| *b == b'`').count();
     let mut out = String::with_capacity(line.len());
     let mut at = 0;

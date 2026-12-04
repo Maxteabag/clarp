@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::listen::{
-    Asked, Clip, Deaf, Heard, Listener, Observation, file_name, http_agent, terms,
+    Asked, Clip, Deaf, Heard, Listener, Observation, file_name, shared_http_agent, terms,
 };
 
 /// Where ElevenLabs takes a clip.
@@ -144,9 +144,11 @@ impl Listener for Scribe {
             content_type,
             clip.audio,
         );
-        let agent = http_agent(self.timeout);
-        let request = agent
+        let request = shared_http_agent()
             .post(&self.endpoint)
+            .config()
+            .timeout_global(Some(self.timeout))
+            .build()
             .header("xi-api-key", key.as_str())
             .header(
                 "Content-Type",

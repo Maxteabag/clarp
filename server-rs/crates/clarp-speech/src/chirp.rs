@@ -20,12 +20,13 @@ use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, http_agent, strip};
+use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, shared_http_agent, strip};
 
 /// Where a token that renews itself buys a short-lived one.
 pub const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -122,29 +123,7 @@ pub fn pieces(sound: &[u8], seconds: usize) -> Vec<Vec<u8>> {
 
 /// Bytes as text in base 64.
 fn to_base64(bytes: &[u8]) -> String {
-    const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for three in bytes.chunks(3) {
-        let held = [
-            three[0],
-            three.get(1).copied().unwrap_or(0),
-            three.get(2).copied().unwrap_or(0),
-        ];
-        let sixes = [
-            held[0] >> 2,
-            ((held[0] & 0x03) << 4) | (held[1] >> 4),
-            ((held[1] & 0x0f) << 2) | (held[2] >> 6),
-            held[2] & 0x3f,
-        ];
-        for (place, six) in sixes.iter().enumerate() {
-            if place <= three.len() {
-                out.push(char::from(SIGNS[usize::from(*six)]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+    STANDARD.encode(bytes)
 }
 
 /// Names and values as a form is sent: what is no letter, digit or one of `_.-~` by its
@@ -220,9 +199,12 @@ fn refused(what: &str, status: u16, said: &str) -> String {
 pub(crate) fn pcm_decoder() -> Vec<String> {
     [
         "ffmpeg",
+        "-nostdin",
         "-hide_banner",
         "-loglevel",
         "error",
+        "-threads",
+        "1",
         "-i",
         "pipe:0",
         "-ac",
@@ -238,8 +220,66 @@ pub(crate) fn pcm_decoder() -> Vec<String> {
     .collect()
 }
 
+/// Zero-spawn fast path for clips already encoded as 16 kHz mono 16-bit PCM WAV.
+fn try_extract_pcm_16k_mono_s16le(audio: &[u8]) -> Option<Vec<u8>> {
+    if audio.len() < 44 || &audio[..4] != b"RIFF" || &audio[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut fmt_ok = false;
+    let mut data_slice: Option<&[u8]> = None;
+    while pos + 8 <= audio.len() {
+        let id = &audio[pos..pos + 4];
+        let size = u32::from_le_bytes([
+            audio[pos + 4],
+            audio[pos + 5],
+            audio[pos + 6],
+            audio[pos + 7],
+        ]) as usize;
+        let body_start = pos + 8;
+        let body_end = body_start.checked_add(size)?;
+        if body_end > audio.len() {
+            return None;
+        }
+        if id == b"fmt " {
+            if size < 16 {
+                return None;
+            }
+            let format = u16::from_le_bytes([audio[body_start], audio[body_start + 1]]);
+            let channels = u16::from_le_bytes([audio[body_start + 2], audio[body_start + 3]]);
+            let rate = u32::from_le_bytes([
+                audio[body_start + 4],
+                audio[body_start + 5],
+                audio[body_start + 6],
+                audio[body_start + 7],
+            ]);
+            let bits = u16::from_le_bytes([audio[body_start + 14], audio[body_start + 15]]);
+            if format != 1 || channels != 1 || rate != SAMPLE_RATE || bits != 16 {
+                return None;
+            }
+            fmt_ok = true;
+        } else if id == b"data" {
+            data_slice = Some(&audio[body_start..body_end]);
+            if fmt_ok {
+                break;
+            }
+        }
+        pos = body_end.checked_add(size & 1)?;
+    }
+    if fmt_ok {
+        data_slice.map(<[u8]>::to_vec)
+    } else {
+        None
+    }
+}
+
 /// A clip as plain sound, whatever it was recorded as.
 pub(crate) fn pcm(decoder: &[String], audio: &[u8]) -> Result<Vec<u8>, String> {
+    if decoder.first().map(String::as_str) == Some("ffmpeg")
+        && let Some(raw) = try_extract_pcm_16k_mono_s16le(audio)
+    {
+        return Ok(raw);
+    }
     let Some((program, given)) = decoder.split_first() else {
         return Err("ffmpeg is not installed".to_string());
     };
@@ -268,7 +308,7 @@ pub(crate) fn pcm(decoder: &[String], audio: &[u8]) -> Result<Vec<u8>, String> {
             let _ = to.write_all(audio);
         });
         scope.spawn(move || {
-            let mut sound = Vec::new();
+            let mut sound = Vec::with_capacity(audio.len().saturating_mul(8).min(4 * 1024 * 1024));
             let read = from.read_to_end(&mut sound).map(|_| sound);
             let mut said = String::new();
             let _ = complaints.read_to_string(&mut said);
@@ -337,8 +377,11 @@ impl Chirp {
         what: &str,
         audio: Option<&Observation>,
     ) -> Result<Value, String> {
-        let agent = http_agent(timeout);
-        let mut request = agent.post(url);
+        let mut request = shared_http_agent()
+            .post(url)
+            .config()
+            .timeout_global(Some(timeout))
+            .build();
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
@@ -424,7 +467,64 @@ impl Chirp {
         let lasts = bought["expires_in"].as_f64().filter(|lasts| *lasts > 0.0);
         Ok((token.to_string(), lasts))
     }
+}
 
+type GoogleTokenMap = HashMap<(PathBuf, String), (String, Instant)>;
+
+fn google_tokens() -> &'static Mutex<GoogleTokenMap> {
+    static TOKENS: OnceLock<Mutex<GoogleTokenMap>> = OnceLock::new();
+    TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn google_token_buying() -> &'static Mutex<()> {
+    static BUYING: OnceLock<Mutex<()>> = OnceLock::new();
+    BUYING.get_or_init(|| Mutex::new(()))
+}
+
+/// Process-wide cached OAuth access token for Google TTS, keyed by `(credentials, token_url)`.
+/// Returns `(token, from_cache)` so callers retry on HTTP 401 only when a cached token was used.
+pub(crate) fn cached_google_token(
+    credentials: &Path,
+    token_url: &str,
+) -> Result<(String, bool), String> {
+    let key = (credentials.to_path_buf(), token_url.to_owned());
+    if let Some((token, runs_out)) = google_tokens()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        && *runs_out > Instant::now() + Duration::from_secs(60)
+    {
+        return Ok((token.clone(), true));
+    }
+    let _buying = google_token_buying()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some((token, runs_out)) = google_tokens()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        && *runs_out > Instant::now() + Duration::from_secs(60)
+    {
+        return Ok((token.clone(), true));
+    }
+    let (token, lasts) = Chirp::refresh_token(credentials, token_url)?;
+    let runs_out = Instant::now() + Duration::from_secs_f64(lasts.unwrap_or(3_600.0));
+    google_tokens()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(key, (token.clone(), runs_out));
+    Ok((token, false))
+}
+
+/// Evicts a cached Google OAuth access token after an HTTP 401 refusal.
+pub(crate) fn invalidate_google_token(credentials: &Path, token_url: &str) {
+    google_tokens()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&(credentials.to_path_buf(), token_url.to_owned()));
+}
+
+impl Chirp {
     /// The text of one piece. A token that is refused is bought anew once, and a request
     /// that is stuck or meets a busy provider is made once more.
     fn recognised(
@@ -526,6 +626,12 @@ impl Listener for Chirp {
         }
         let languages = languages_asked(asked.language.unwrap_or("en"));
         let files = pieces(&sound, self.piece_seconds);
+        if files.len() == 1 {
+            let text = self
+                .recognised(&files[0], &account, &languages, observed)
+                .map_err(Deaf::Failed)?;
+            return Ok(Heard::text(text, seconds));
+        }
         let mut texts: Vec<String> = Vec::with_capacity(files.len());
         let observed: &Observation = observed;
         // A few pieces at a time, and their texts in the order of the clip.
@@ -1099,5 +1205,31 @@ mod tests {
                 "could not decode audio: no audio in it".to_string()
             ))
         );
+    }
+
+    #[test]
+    fn pcm_fast_path_extracts_16k_mono_s16le_wav_without_ffmpeg() {
+        let samples: Vec<u8> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+        let wav = pieces(&samples, PIECE_SECONDS).remove(0);
+        assert_eq!(try_extract_pcm_16k_mono_s16le(&wav), Some(samples.clone()));
+
+        // Extra odd-length metadata chunk before `data` is skipped with RIFF word alignment.
+        let mut with_junk = Vec::new();
+        with_junk.extend_from_slice(&wav[..36]);
+        with_junk.extend_from_slice(b"JUNK");
+        with_junk.extend_from_slice(&3_u32.to_le_bytes());
+        with_junk.extend_from_slice(b"abc\0");
+        with_junk.extend_from_slice(&wav[36..]);
+        assert_eq!(try_extract_pcm_16k_mono_s16le(&with_junk), Some(samples));
+
+        // Non-16kHz, stereo, non-WAV, and truncated inputs decline the fast path.
+        let mut stereo = wav.clone();
+        stereo[22..24].copy_from_slice(&2_u16.to_le_bytes());
+        assert_eq!(try_extract_pcm_16k_mono_s16le(&stereo), None);
+        let mut rate_44k = wav.clone();
+        rate_44k[24..28].copy_from_slice(&44_100_u32.to_le_bytes());
+        assert_eq!(try_extract_pcm_16k_mono_s16le(&rate_44k), None);
+        assert_eq!(try_extract_pcm_16k_mono_s16le(b"not a wav"), None);
+        assert_eq!(try_extract_pcm_16k_mono_s16le(&wav[..wav.len() - 1]), None);
     }
 }
