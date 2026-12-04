@@ -95,6 +95,7 @@ const MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
 PRAGMA incremental_vacuum(256);
 PRAGMA optimize;
+PRAGMA shrink_memory;
 ";
 
 struct HeldHit {
@@ -297,8 +298,8 @@ impl SearchIndex {
         db.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
-             PRAGMA cache_size=-32768;
-             PRAGMA mmap_size=268435456;
+             PRAGMA cache_size=-4096;
+             PRAGMA mmap_size=0;
              PRAGMA temp_store=MEMORY;
              PRAGMA journal_size_limit=8388608;
              PRAGMA wal_autocheckpoint=2000;",
@@ -471,10 +472,18 @@ impl SearchIndex {
         Ok(())
     }
 
-    /// Runs non-blocking WAL checkpointing, bounded incremental vacuum, and planner optimize.
+    /// Runs non-blocking WAL checkpointing, bounded incremental vacuum, planner optimize,
+    /// and releases unused SQLite pager cache memory.
     pub fn maintain(&mut self) -> Result<(), SearchError> {
         self.db.execute_batch(MAINTENANCE_PRAGMAS)?;
         Ok(())
+    }
+
+    /// Releases clean pages from this connection's SQLite pager cache back to the allocator.
+    pub fn shrink_memory(&self) {
+        if let Err(error) = self.db.execute_batch("PRAGMA shrink_memory;") {
+            drop(error);
+        }
     }
 
     /// Takes everything of an agent out of the index: it was removed, moved away, or its
@@ -520,14 +529,22 @@ impl SearchReader {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch(
             "PRAGMA query_only=ON;
-             PRAGMA cache_size=-32768;
-             PRAGMA mmap_size=268435456;
+             PRAGMA cache_size=-2048;
+             PRAGMA mmap_size=0;
              PRAGMA temp_store=MEMORY;",
         )?;
         Ok(Some(Self {
             db,
             tables_ready: std::cell::Cell::new(false),
         }))
+    }
+
+    /// Releases clean pages from this reader's SQLite pager cache back to the allocator while
+    /// keeping the connection and prepared statement cache warm.
+    pub fn shrink_memory(&self) {
+        if let Err(error) = self.db.execute_batch("PRAGMA shrink_memory;") {
+            drop(error);
+        }
     }
 
     /// The rows of these agents that have every word asked, newest first. An index whose

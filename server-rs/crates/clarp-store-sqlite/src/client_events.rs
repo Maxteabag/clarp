@@ -8,8 +8,8 @@ const PRAGMAS: &str = "
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-8192;
-PRAGMA mmap_size=67108864;
+PRAGMA cache_size=-1024;
+PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=4194304;
 PRAGMA wal_autocheckpoint=2000;
@@ -19,6 +19,7 @@ const MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
 PRAGMA incremental_vacuum(256);
 PRAGMA optimize;
+PRAGMA shrink_memory;
 ";
 
 const SCHEMA: &str = "
@@ -150,6 +151,9 @@ impl Store {
             .execute_batch(SCHEMA)
             .map_err(|error| error.to_string())?;
         let usage = load_usage(&connection).map_err(|error| error.to_string())?;
+        if let Err(error) = connection.execute_batch("PRAGMA shrink_memory;") {
+            drop(error);
+        }
         Ok(Self {
             connection,
             total: (50_000, 50 * 1024 * 1024),

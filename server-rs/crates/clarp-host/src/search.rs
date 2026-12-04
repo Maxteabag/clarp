@@ -70,6 +70,10 @@ const AFTER_START: Duration = Duration::from_secs(5);
 const LIMIT: usize = 20;
 /// How many searches read at once.
 const READERS: usize = 4;
+/// Maximum warm read-only connections kept pooled between searches.
+const POOLED_READERS: usize = 2;
+/// How long after its last command the search writer waits before shrinking its SQLite cache.
+const WRITER_IDLE_SHRINK: Duration = Duration::from_secs(30);
 /// How long an agent with history to read may work before it is read while it works.
 const BUSY_AFTER: Duration = Duration::from_secs(10 * 60);
 /// How often an agent that works is read then: one page a minute.
@@ -120,8 +124,9 @@ impl ReaderPool {
         if self.generation.load(Ordering::Acquire) != epoch {
             return;
         }
+        reader.shrink_memory();
         let mut guard = self.readers.lock().unwrap_or_else(PoisonError::into_inner);
-        if self.generation.load(Ordering::Acquire) == epoch && guard.len() < READERS {
+        if self.generation.load(Ordering::Acquire) == epoch && guard.len() < POOLED_READERS {
             guard.push(reader);
         }
     }
@@ -335,9 +340,21 @@ impl Writer {
     fn serve(mut self, rx: &mpsc::Receiver<Command>) {
         let mut pending: Option<Command> = None;
         let mut batches_since_maintain: u32 = 0;
+        let mut dirty_since_shrink = true;
         loop {
             let command = match pending.take() {
                 Some(cmd) => cmd,
+                None if dirty_since_shrink => match rx.recv_timeout(WRITER_IDLE_SHRINK) {
+                    Ok(cmd) => cmd,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        if let Some(index) = self.index.as_ref() {
+                            index.shrink_memory();
+                        }
+                        dirty_since_shrink = false;
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                },
                 None => match rx.recv() {
                     Ok(cmd) => cmd,
                     Err(_) => return,
@@ -347,6 +364,7 @@ impl Writer {
                 Command::Marks(answer) => {
                     let done = self.index().and_then(|index| index.marks());
                     let _ = answer.send(self.done(done));
+                    dirty_since_shrink = true;
                 }
                 Command::Apply {
                     agent_id,
@@ -391,21 +409,27 @@ impl Writer {
                     for item in batch {
                         let _ = item.answer.send(result.clone());
                     }
+                    dirty_since_shrink = true;
                     batches_since_maintain = batches_since_maintain.saturating_add(1);
                     if batches_since_maintain >= 100 {
                         batches_since_maintain = 0;
                         if let Some(index) = self.index.as_mut() {
                             let _ = index.maintain();
+                            dirty_since_shrink = false;
                         }
                     }
                 }
                 Command::Forget { agent_id, answer } => {
                     let done = self.index().and_then(|index| index.forget(&agent_id));
                     let _ = answer.send(self.done(done));
+                    dirty_since_shrink = true;
                 }
                 Command::Discard => {
                     self.discard("a search found it damaged");
-                    let _ = self.index();
+                    if let Err(error) = self.index() {
+                        drop(error);
+                    }
+                    dirty_since_shrink = true;
                 }
             }
         }
