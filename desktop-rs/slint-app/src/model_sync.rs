@@ -265,6 +265,34 @@ impl<K: Eq + Hash + Clone, V> LruCache<K, V> {
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// Evicts the least-recently-used evictable entries (never `keep_key`)
+    /// until the sum of `weight(value)` across all entries is at most `budget`.
+    pub(crate) fn evict_to_budget(
+        &mut self,
+        budget: usize,
+        keep_key: &K,
+        weight: impl Fn(&V) -> usize,
+        evictable: impl Fn(&V) -> bool,
+    ) {
+        let mut total: usize = self.entries.values().map(|(v, _)| weight(v)).sum();
+        while total > budget {
+            let victim = self
+                .entries
+                .iter()
+                .filter(|(k, (v, _))| *k != keep_key && evictable(v))
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(k, _)| k.clone());
+            let Some(victim) = victim else { break };
+            if let Some((removed, _)) = self.entries.remove(&victim) {
+                total = total.saturating_sub(weight(&removed));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -373,5 +401,19 @@ mod tests {
         assert!(!cache.contains_key(&"b"));
         assert!(cache.contains_key(&"c"));
         assert_eq!(cache.len(), 2);
+    }
+
+    #[test]
+    fn lru_cache_evict_to_budget_respects_byte_cap_and_keep_key() {
+        let mut cache = LruCache::new(10);
+        cache.insert("old", (10usize, true));
+        cache.insert("pinned", (10usize, false));
+        cache.insert("mid", (10usize, true));
+        cache.insert("new", (10usize, true));
+        cache.evict_to_budget(25, &"new", |v| v.0, |v| v.1);
+        assert!(!cache.contains_key(&"old"), "oldest evictable entry dropped");
+        assert!(!cache.contains_key(&"mid"), "second oldest evictable entry dropped");
+        assert!(cache.contains_key(&"pinned"), "non-evictable entry preserved");
+        assert!(cache.contains_key(&"new"), "keep_key preserved");
     }
 }

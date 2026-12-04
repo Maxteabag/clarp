@@ -153,9 +153,8 @@ export component TypingIndicator inherits Rectangle {
             height: 6px;
             y: (parent.height - self.height) / 2;
             border-radius: 3px;
-            background: Palette.accent;
             // Each dot brightens in turn, 140 ms after the one before.
-            opacity: root.reduced-motion ? 0.7 : 0.4 + 0.6 * Math.max(0, 1 - Math.abs(root.phase * 3 - index - 0.5) * 2);
+            background: Palette.accent.with-alpha(root.reduced-motion ? 0.7 : 0.4 + 0.6 * Math.max(0, 1 - Math.abs(root.phase * 3 - index - 0.5) * 2));
         }
     }
 }

@@ -121,6 +121,14 @@ fn row_signature(
 /// How many of a chat's latest rows get their tool calls explained.
 const NARRATED_ROWS: usize = 40;
 
+/// Cached transcript state for a recently viewed chat so switching back
+/// restores parsed Markdown `MessageRow`s (`RowCache`) and measured
+/// `HeightBook` heights without re-parsing Markdown or re-measuring off screen.
+pub(crate) struct StashedChat {
+    rows: RowCache,
+    heights: crate::scroll_book::SavedHeights,
+}
+
 pub struct PaneState {
     pub id: String,
     pub session: String,
@@ -174,10 +182,11 @@ pub struct PaneState {
     /// The chat's latest row as last presented (its key and signature):
     /// a change while the reader is scrolled up is news (`view.news`).
     tail: Option<(String, String)>,
-    /// Cached O(1) flags for `motion::sync` and `artifacts_view::sync_clock` so
-    /// neither scans every `MessageRow` on every refresh or timer tick.
+    /// Cached O(1) flags for `motion::sync`, `artifacts_view::sync_clock`, and
+    /// in-place decoded picture patching so none of them scan unrelated panes.
     pub has_shimmer: bool,
     pub has_clock_artifact: bool,
+    pub has_images: bool,
     /// Deferred refresh flags for panes in hidden workspace tabs (`!view.shown`),
     /// flushed immediately when the user switches back to that workspace.
     dirty_messages: bool,
@@ -237,6 +246,7 @@ impl PaneState {
             tail: None,
             has_shimmer: false,
             has_clock_artifact: false,
+            has_images: false,
             dirty_messages: false,
             dirty_chrome: false,
             last_live_shape: None,
@@ -421,6 +431,18 @@ fn splice_turn_reasons(lines: &[clarp_core::turn_reason::Line], fresh: &mut Vec<
     }
 }
 
+/// Whether a live-row update changed only its non-empty elapsed-time metadata
+/// (`live.meta`), which lives in a single fixed-height header line and cannot
+/// alter the row's height.
+fn same_height_live_tick(prev: &MessageRow, next: &MessageRow) -> bool {
+    if prev.live.meta == next.live.meta || prev.live.meta.is_empty() != next.live.meta.is_empty() {
+        return false;
+    }
+    let mut probe = next.clone();
+    probe.live.meta = prev.live.meta.clone();
+    *prev == probe
+}
+
 impl App {
     /// Brings every visible pane's scroll book up to its rows; true while rows
     /// remain to be measured. A pane busy elsewhere or in a hidden workspace
@@ -432,7 +454,7 @@ impl App {
             if !pane.view.shown {
                 continue;
             }
-            busy |= pane.book.update(&pane.messages);
+            busy |= pane.book.update_if_dirty(&pane.messages);
         }
         busy
     }
@@ -506,7 +528,12 @@ impl App {
         }
         let Ok(panes) = self.pane_state.try_borrow() else { return false };
         panes.iter().find(|p| p.id == pane).is_some_and(|p| {
-            p.messages.iter().find(|row| row.id == id).is_some_and(|row| row.author == "live" || row.pending || row.failed || row.stopped)
+            let count = p.messages.row_count();
+            (0..count)
+                .rev()
+                .filter_map(|i| p.messages.row_data(i))
+                .find(|row| row.id == id)
+                .is_some_and(|row| row.author == "live" || row.pending || row.failed || row.stopped)
         })
     }
 
@@ -517,6 +544,7 @@ impl App {
     /// Rebuilds every transcript from scratch: a view setting (timestamps)
     /// changes rows their source rows do not.
     pub fn rebuild_transcripts(&self) {
+        self.chat_stash.borrow_mut().clear();
         for pane in self.pane_state.borrow_mut().iter_mut() {
             crate::scroll_journal::reset(&pane.id, "rebuild", pane.messages.row_count());
             pane.shown.clear();
@@ -527,6 +555,7 @@ impl App {
             pane.messages.set_vec(Vec::new());
             pane.has_shimmer = false;
             pane.has_clock_artifact = false;
+            pane.has_images = false;
             pane.dirty_messages = !pane.view.shown;
             pane.last_live_shape = None;
             pane.had_live_error = false;
@@ -1124,6 +1153,7 @@ impl App {
             }
             pane.tail = tail;
             crate::scroll_journal::event(&pane.id, &format!("rows -0 +0 ~{updated}"));
+            pane.book.mark_rows_changed();
             crate::scroll_book::measure_soon();
         }
         true
@@ -1403,6 +1433,7 @@ impl App {
         pane.had_live_error = errors.live.is_some();
         pane.has_shimmer = rows.iter().any(|row| !row.live.shimmer.is_empty());
         pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.media_started >= 0));
+        pane.has_images = rows.iter().any(|row| row.blocks.iter().any(|b| b.kind == "images"));
         let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows, |id| pane.book.invalidate(id));
         // The latest row changed while the reader does not follow the end
         // (scrolled up, whether or not the end shows for a frame): news.
@@ -1413,6 +1444,7 @@ impl App {
         }
         pane.tail = tail;
         if removed + inserted + updated > 0 {
+            pane.book.mark_rows_changed();
             crate::scroll_journal::event(&pane.id, &format!("rows -{removed} +{inserted} ~{updated}"));
         }
         crate::scroll_book::measure_soon();
@@ -1619,7 +1651,15 @@ impl App {
             }
             let session = pane.session.clone();
             let engine = self.engine.borrow();
-            running |= crate::live_view::ticking(&engine, &session);
+            let pane_ticking = crate::live_view::ticking(&engine, &session);
+            running |= pane_ticking;
+            if !pane_ticking
+                && pane.view.live_status.is_empty()
+                && !pane.view.live_busy
+                && engine.live_view(&session).is_none()
+            {
+                continue;
+            }
             let stop_ref = if engine.live_active(&session) {
                 Some(stop_key_cache.get_or_insert_with(|| crate::live_view::stop_key(&engine)).as_str())
             } else {
@@ -1647,8 +1687,9 @@ impl App {
                     let mut row = pane.rows.live_row(entry);
                     let next_shimmer = !row.live.shimmer.is_empty();
                     row.work_box = edge;
-                    crate::view::reuse_message_row_models(&prev_row, &mut row);
-                    pane.messages.set_row_data(at, row);
+                    let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
+                    let same_height = !nested_changed && same_height_live_tick(&prev_row, &row);
+                    pane.messages.set_row_data(at, row.clone());
                     let had_shimmer = pane.has_shimmer;
                     if next_shimmer {
                         pane.has_shimmer = true;
@@ -1659,7 +1700,10 @@ impl App {
                         motion_changed = true;
                     }
                     crate::scroll_journal::event(&pane.id, "live");
-                    crate::scroll_book::measure_soon();
+                    if !same_height || !pane.book.refresh_row_same_height(&row) {
+                        pane.book.mark_rows_changed();
+                        crate::scroll_book::measure_soon();
+                    }
                 }
             }
             drop(engine);
@@ -1677,6 +1721,85 @@ impl App {
         crate::live_view::keep_ticking(running);
         if motion_changed {
             crate::motion::sync_now();
+        }
+    }
+
+    /// Patches matching `MessageImage` entries in place across visible panes
+    /// (and the open lightbox, if any) when an off-thread picture decode lands,
+    /// avoiding a full sidebar rebuild and transcript re-presentation.
+    pub fn refresh_picture_panes(&self, host: &str, path: &str, image: Option<slint::Image>, failed: bool) {
+        let mut panes = self.pane_state.borrow_mut();
+        for pane in panes.iter_mut() {
+            if !pane.view.shown {
+                if pane.has_images {
+                    pane.dirty_messages = true;
+                }
+                continue;
+            }
+            if !pane.has_images {
+                continue;
+            }
+            let pane_host = self.engine.borrow().transcript_image_host(&pane.session).map(str::to_owned);
+            if pane_host.as_deref() != Some(host) {
+                continue;
+            }
+            for row_idx in 0..pane.messages.row_count() {
+                if let Some(shown) = pane.shown.get(row_idx)
+                    && !shown.0.body.contains("![")
+                    && !shown.0.message.text.contains("![")
+                {
+                    continue;
+                }
+                let Some(row) = pane.messages.row_data(row_idx) else { continue };
+                for block_idx in 0..row.blocks.row_count() {
+                    let Some(block) = row.blocks.row_data(block_idx) else { continue };
+                    if block.kind != "images" {
+                        continue;
+                    }
+                    let Some(images_model) = block.images.as_any().downcast_ref::<VecModel<crate::MessageImage>>() else {
+                        continue;
+                    };
+                    for img_idx in 0..images_model.row_count() {
+                        let Some(mut item) = images_model.row_data(img_idx) else { continue };
+                        if !crate::artifacts_view::matches_media_path(&item.url, host, path) {
+                            continue;
+                        }
+                        if let Some(pic) = &image {
+                            item.image = pic.clone();
+                            item.loaded = true;
+                            item.failed = false;
+                        } else if failed {
+                            item.failed = true;
+                        }
+                        images_model.set_row_data(img_idx, item);
+                    }
+                }
+            }
+        }
+        drop(panes);
+        if let Some(window) = self.window.upgrade()
+            && window.get_overlay() == "image"
+        {
+            let image_view_images = window.get_image_view_images();
+            if let Some(images_model) = image_view_images
+                .as_any()
+                .downcast_ref::<VecModel<crate::MessageImage>>()
+            {
+                for img_idx in 0..images_model.row_count() {
+                    let Some(mut item) = images_model.row_data(img_idx) else { continue };
+                    if !crate::artifacts_view::matches_media_path(&item.url, host, path) {
+                        continue;
+                    }
+                    if let Some(pic) = &image {
+                        item.image = pic.clone();
+                        item.loaded = true;
+                        item.failed = false;
+                    } else if failed {
+                        item.failed = true;
+                    }
+                    images_model.set_row_data(img_idx, item);
+                }
+            }
         }
     }
 
@@ -1699,24 +1822,40 @@ impl App {
                 };
                 let session = text(row, "session");
                 if pane.session != session {
-                    // Another chat: its rows, its draft, from its latest message.
-                    pane.session = session.clone();
-                    crate::scroll_journal::reset(&pane.id, "chat", pane.messages.row_count());
+                    // Another chat: stash the previous chat's parsed rows and
+                    // measured heights so switching back is instant, then
+                    // restore any cached state for the newly selected session.
+                    let previous = std::mem::replace(&mut pane.session, session.clone());
+                    let prev_count = pane.messages.row_count();
+                    crate::scroll_journal::reset(&pane.id, "chat", prev_count);
+                    if !previous.is_empty() && prev_count > 0 {
+                        let stashed = StashedChat {
+                            rows: std::mem::take(&mut pane.rows),
+                            heights: pane.book.take_saved(),
+                        };
+                        self.chat_stash.borrow_mut().insert(previous, stashed);
+                    } else {
+                        pane.rows.clear();
+                        pane.book.clear();
+                    }
+                    if let Some(restored) = self.chat_stash.borrow_mut().remove(&session) {
+                        pane.rows = restored.rows;
+                        pane.book.restore_saved(restored.heights);
+                    }
                     pane.shown.clear();
                     pane.tail = None;
                     pane.view.news = false;
-                    pane.rows.clear();
                     pane.presented_with = None;
                     pane.cards.clear();
-                            pane.slots.clear();
+                    pane.slots.clear();
                     pane.messages.set_vec(Vec::new());
                     pane.has_shimmer = false;
                     pane.has_clock_artifact = false;
+                    pane.has_images = false;
                     pane.dirty_messages = false;
                     pane.dirty_chrome = false;
                     pane.last_live_shape = None;
                     pane.had_live_error = false;
-                    pane.book.clear();
                     pane.draft = self.engine.borrow().draft(&session);
                     pane.draft_set += 1;
                     pane.draft_cursor = 0;

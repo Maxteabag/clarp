@@ -1584,7 +1584,7 @@ component TranscriptRow inherits HorizontalLayout {
             width: 22px * ChatText.scale;
             height: 22px * ChatText.scale;
             border-radius: 6px;
-            opacity: self.bright ? 1 : !Look.keyboard-focus ? 0.38 : 0;
+            opacity: self.active ? 1 : 0;
             background: user-copy-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
             accessible-id: "msg-copy:" + root.message.id;
@@ -1598,7 +1598,7 @@ component TranscriptRow inherits HorizontalLayout {
                 source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
                 width: 13px * ChatText.scale;
                 height: 13px * ChatText.scale;
-                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.faint;
+                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : (user-copy.bright ? Palette.faint : Palette.faint.with-alpha(0.38));
             }
             user-copy-touch := TouchArea {
                 enabled: user-copy.active;
@@ -1766,7 +1766,8 @@ component TranscriptRow inherits HorizontalLayout {
                 if root.has-icons && !root.measuring: action-strip := HorizontalLayout {
                     property <bool> bright: hover.has-hover || copy-touch.has-hover || panel-touch.has-hover || save-touch.has-hover || root.copied || root.saved-artifact || root.vim-selected;
                     property <bool> active: !Look.keyboard-focus || self.bright;
-                    opacity: self.bright ? 1 : !Look.keyboard-focus ? 0.80 : 0;
+                    property <color> icon-muted: self.bright ? Palette.muted : Palette.muted.with-alpha(0.80);
+                    opacity: self.active ? 1 : 0;
                     spacing: 4px;
                     // Copy full message text with 1.5s checkmark feedback.
                     Rectangle {
@@ -1786,7 +1787,7 @@ component TranscriptRow inherits HorizontalLayout {
                             source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
                             width: 14px * ChatText.scale;
                             height: 14px * ChatText.scale;
-                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.muted;
+                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : action-strip.icon-muted;
                         }
                         copy-touch := TouchArea {
                             enabled: action-strip.active;
@@ -1813,7 +1814,7 @@ component TranscriptRow inherits HorizontalLayout {
                             source: @image-url("icons/expand.svg");
                             width: 14px * ChatText.scale;
                             height: 14px * ChatText.scale;
-                            colorize: panel-touch.has-hover ? Palette.accent : Palette.muted;
+                            colorize: panel-touch.has-hover ? Palette.accent : action-strip.icon-muted;
                         }
                         panel-touch := TouchArea {
                             enabled: action-strip.active && parent.visible;
@@ -1840,7 +1841,7 @@ component TranscriptRow inherits HorizontalLayout {
                             source: root.saved-artifact ? @image-url("icons/check.svg") : @image-url("icons/artifacts.svg");
                             width: 14px * ChatText.scale;
                             height: 14px * ChatText.scale;
-                            colorize: root.saved-artifact ? Palette.success : save-touch.has-hover ? Palette.accent : Palette.muted;
+                            colorize: root.saved-artifact ? Palette.success : save-touch.has-hover ? Palette.accent : action-strip.icon-muted;
                         }
                         save-touch := TouchArea {
                             enabled: action-strip.active && parent.visible;
@@ -1939,11 +1940,13 @@ export component Transcript inherits FocusScope {
     // Mirrors the list's height so a streaming row that grows is followed.
     property <length> list-height: list.content-height;
     // What the chat would draw, for the dashcam (ScrollBook.frame).
+    // Uses top-id / bottom-id captured by TranscriptRow::mark() rather than
+    // indexing root.rows[...] (which clones a whole MessageRow on every tick).
     property <{offset: length, content: length, viewport: length, top: string, top-index: int, follow: bool, reading: bool, rows: int}> shot: {
         offset: list.content-y,
         content: list.content-height,
         viewport: list.visible-height,
-        top: root.top-index < root.rows.length ? root.rows[root.top-index].id : "",
+        top: root.top-index < root.rows.length ? root.top-id : "",
         top-index: root.top-index,
         follow: root.follow,
         reading: root.settling || root.dragging,
@@ -1954,7 +1957,7 @@ export component Transcript inherits FocusScope {
     property <{top-y: length, top-h: length, bottom: string, bottom-y: length, bottom-h: length}> edges: {
         top-y: root.top-y,
         top-h: root.top-h,
-        bottom: root.bottom-index < root.rows.length ? root.rows[root.bottom-index].id : "",
+        bottom: root.bottom-index < root.rows.length ? root.bottom-id : "",
         bottom-y: root.bottom-y,
         bottom-h: root.bottom-h,
     };
@@ -2009,7 +2012,6 @@ export component Transcript inherits FocusScope {
             // The row across the viewport's bottom edge (or ending on it).
             property <bool> on-bottom: self.on-screen < list.visible-height && self.on-screen + self.height >= list.visible-height;
             property <int> at: index;
-            property <length> scrolled-to: list.content-y;
             // The first row of a reply being followed tells the list where
             // it is drawn (rules at `reply-id`).
             property <bool> reply: row.id == root.reply-id && row.id != "";
@@ -2019,17 +2021,22 @@ export component Transcript inherits FocusScope {
                     root.reply-placed(self.on-screen, self.height);
                 }
                 if (self.on-top) {
-                    root.top-index = index;
-                    root.top-y = self.on-screen;
-                    root.top-h = self.height;
+                    if (root.top-index != index) { root.top-index = index; }
+                    if (root.top-id != row.id) { root.top-id = row.id; }
+                    if (root.top-y != self.on-screen) { root.top-y = self.on-screen; }
+                    if (root.top-h != self.height) { root.top-h = self.height; }
                 }
                 if (self.on-bottom) {
-                    root.bottom-index = index;
-                    root.bottom-y = self.on-screen;
-                    root.bottom-h = self.height;
+                    if (root.bottom-index != index) { root.bottom-index = index; }
+                    if (root.bottom-id != row.id) { root.bottom-id = row.id; }
+                    if (root.bottom-y != self.on-screen) { root.bottom-y = self.on-screen; }
+                    if (root.bottom-h != self.height) { root.bottom-h = self.height; }
                 }
             }
-            changed on-screen => { self.mark(); self.report-marked(); }
+            changed on-screen => {
+                self.mark();
+                if (self.marked || root.marked-drawn) { self.report-marked(); }
+            }
             changed marked => { self.report-marked(); }
             // The marked row tells a reveal where it is drawn.
             function report-marked() {
@@ -2044,12 +2051,11 @@ export component Transcript inherits FocusScope {
             changed on-top => { self.mark(); }
             changed on-bottom => { self.mark(); }
             changed at => { self.mark(); }
-            changed scrolled-to => { self.mark(); }
             // Drawn, the row's height is the truth (an artifact card that
             // grows in place changes it without a new row), and a row that
             // changes on screen needs no measuring off screen.
             changed height => { ScrollBook.shown(root.pane-id, row.id, self.height, list.visible-width); self.mark(); }
-            changed message => { ScrollBook.shown(root.pane-id, row.id, self.height, list.visible-width); }
+            changed message => { ScrollBook.shown(root.pane-id, row.id, self.height, list.visible-width); self.mark(); }
         }
     }
     // Rows measured off screen, a batch at a time, at the chat's width:
@@ -2083,10 +2089,12 @@ export component Transcript inherits FocusScope {
     // are: neither changes as the list re-estimates rows while scrolling,
     // so the thumb keeps its size and moves only as the reader does.
     property <int> top-index;
+    property <string> top-id;
     property <length> top-y;
     property <length> top-h;
     // The row across the bottom, for the dashcam.
     property <int> bottom-index;
+    property <string> bottom-id;
     property <length> bottom-y;
     property <length> bottom-h;
     property <bool> measured: root.before.length > 1;
@@ -2472,7 +2480,10 @@ export component Transcript inherits FocusScope {
     // ten frames: the list keeps correcting its estimates for a while).
     // Once it has moved and shows the end, the reader follows again.
     property <bool> settling;
-    changed settling => { Motion.held = root.settling; }
+    changed settling => {
+        Motion.held = root.settling;
+        Motion.held-changed(root.settling);
+    }
     property <length> start-y;
     property <length> settled-y;
     property <int> still-ticks;

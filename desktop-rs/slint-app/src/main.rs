@@ -109,6 +109,13 @@ pub struct App {
     archived: Rc<VecModel<ChatRow>>,
     panes: Rc<VecModel<PaneView>>,
     pane_state: RefCell<Vec<panes::PaneState>>,
+    /// Recently switched-away chats (parsed `RowCache` + measured `HeightBook`
+    /// heights) for instant cached chat switching.
+    pub(crate) chat_stash: RefCell<model_sync::LruCache<String, panes::StashedChat>>,
+    /// Cached O(1) sidebar activity flags updated on each `chats` sync so
+    /// `tick_turn_stamps` and `motion::sync` avoid cloning every `ChatRow`.
+    pub(crate) has_busy_chat: std::cell::Cell<bool>,
+    pub(crate) has_running_process_chat: std::cell::Cell<bool>,
     sidebar: RefCell<clarp_core::sidebar::Sidebar>,
     workspaces: RefCell<clarp_core::workspace::WorkspaceContext>,
     /// Messages whose tool calls the reader opened (not groups).
@@ -422,7 +429,7 @@ impl App {
                 return;
             }
         }
-        if !self.chats.iter().any(|chat| chat.busy) {
+        if !self.has_busy_chat.get() {
             return;
         }
         let Ok(engine) = self.engine.try_borrow() else {
@@ -626,6 +633,9 @@ impl App {
                 }
                 laps.lap("compact width");
                 let chats = self.frozen_order(&self.chats, chats);
+                self.has_busy_chat.set(chats.iter().any(|chat| chat.busy));
+                self.has_running_process_chat
+                    .set(chats.iter().any(|chat| chat.busy || chat.running_processes > 0));
                 sync_rows(&self.chats, chats);
                 laps.lap("set");
             }
@@ -1173,9 +1183,9 @@ fn main() {
         std::process::exit(pair::run(parsed, settings()));
     }
     // An agent's terminal on its Host, in the system terminal: no window.
-    let terminal_settings = settings();
-    if let Some(parsed) = agent_terminal::arguments(&args, &terminal_settings) {
-        std::process::exit(agent_terminal::run(parsed, terminal_settings));
+    let settings = settings();
+    if let Some(parsed) = agent_terminal::arguments(&args, &settings) {
+        std::process::exit(agent_terminal::run(parsed, settings));
     }
     let e2e_out = args
         .iter()
@@ -1233,7 +1243,7 @@ fn main() {
     // (DISPLAY) is available (unless the user explicitly requested Wayland).
     #[cfg(all(target_os = "linux", feature = "embedded-webview"))]
     let saved_wayland_display = if !headless
-        && clarp_core::prefs::in_panel_webview_enabled(&terminal_settings)
+        && clarp_core::prefs::in_panel_webview_enabled(&settings)
         && std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
         && std::env::var("WINIT_UNIX_BACKEND").ok().as_deref() != Some("wayland")
     {
@@ -1270,7 +1280,6 @@ fn main() {
     if !headless {
         font_warm::start(window.window());
     }
-    let settings = settings();
     // The window's language, before anything draws text (Settings → Language).
     language::start(&settings);
     let theme = std::env::args()
@@ -1343,6 +1352,9 @@ fn main() {
         archived,
         panes: pane_views,
         pane_state: RefCell::new(Vec::new()),
+        chat_stash: RefCell::new(model_sync::LruCache::new(4)),
+        has_busy_chat: std::cell::Cell::new(false),
+        has_running_process_chat: std::cell::Cell::new(false),
         sidebar: RefCell::new(clarp_core::sidebar::Sidebar::default()),
         unfolded: RefCell::new(std::collections::HashSet::new()),
         recent: RefCell::new(Vec::new()),
@@ -1581,6 +1593,7 @@ fn main() {
         }
     });
     book.on_row_at(|pane, y| app().map_or(0, |app| app.row_at(&pane, y)));
+    window.global::<Motion>().on_held_changed(motion::on_held_changed);
     book.on_frame(
         |pane,
          top,
@@ -1597,10 +1610,13 @@ fn main() {
          bottom_y,
          bottom_h| {
             artifacts_view::wake_tracking();
+            scroll_journal::view(&pane, offset, content, viewport);
+            if !scroll_journal::on() {
+                return;
+            }
             if reading {
                 scroll_journal::event(&pane, "reader");
             }
-            scroll_journal::view(&pane, offset, content, viewport);
             let bottom_trailing = app().is_some_and(|app| app.row_trailing(&pane, &bottom));
             let shot = scroll_journal::Shot {
                 offset,
@@ -1622,6 +1638,9 @@ fn main() {
     );
     window.on_scroll_journal(
         |pane, cause, old, new, old_place, new_place, content, viewport, at_end, follow, rows| {
+            if cause == "reader" {
+                motion::note_scroll();
+            }
             // Following stopped at a new reply's first line: more of it below.
             // (After this frame's callbacks: the panes may be borrowed now.)
             if cause == "follow-stop" {
@@ -1658,7 +1677,8 @@ fn main() {
                 top,
             };
             let changed = app.reported(&pane, report);
-            let cancelled = link_hints::reported(&window, &pane, offset, &app.active_id());
+            let cancelled = link_hints::active()
+                && link_hints::reported(&window, &pane, offset, &app.active_id());
             // A scroll alone reports every frame: the hints change with it
             // only while the keyboard is on a card (which may scroll away),
             // and working them out walks the chat's rows.
@@ -2005,6 +2025,9 @@ fn main() {
         state.engine.borrow_mut().pump();
     }
     platform::runtime::set(state.engine.borrow().runtime());
+    // Start initial Host reads (server-info, snapshot, active chat log) right
+    // away so network I/O overlaps with auxiliary subsystem startup below.
+    state.engine.borrow_mut().start();
     let muted = state.engine.borrow().muted();
     platform::audio::start(muted);
     platform::serve_mpris();
@@ -2025,7 +2048,6 @@ fn main() {
     if let Some(socket) = &socket {
         launch::listen(socket);
     }
-    state.engine.borrow_mut().start();
     pump_now(&state);
     let setting = state
         .engine

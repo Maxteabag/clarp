@@ -60,16 +60,31 @@ fn look() {
     WATCH.with(|timer| timer.start(slint::TimerMode::SingleShot, LATE / 4, look));
 }
 
+/// Snapshot of measured heights for a chat switched away from, so switching
+/// back restores scrollbar geometry without re-measuring every row off screen.
+pub struct SavedHeights {
+    heights: HashMap<SharedString, (MessageRow, f32, u32, u64)>,
+    width: f32,
+    epoch: u32,
+    rows_version: u64,
+}
+
 #[derive(Default)]
 pub struct HeightBook {
-    /// Row id → the row as it was measured, its height, and the layout
-    /// (`epoch`) it was measured in. One measured for another row or layout
-    /// stands in for its row until the row is measured again.
-    heights: HashMap<SharedString, (MessageRow, f32, u32)>,
+    /// Row id → the row as it was measured, its height, the layout (`epoch`)
+    /// it was measured in, and the `rows_version` when it was last verified
+    /// equal. One measured for another row or layout stands in for its row
+    /// until the row is measured again.
+    heights: HashMap<SharedString, (MessageRow, f32, u32, u64)>,
     /// The chat's width, and its layout: the width or text size changed
     /// this many times.
     width: f32,
     epoch: u32,
+    /// Monotonic counter bumped whenever the pane's `messages` model mutates
+    /// so `shown()` can verify unchanged rows in O(1) without cloning them.
+    rows_version: u64,
+    /// True when rows, layout, or measurements changed since the last clean pass.
+    dirty: bool,
     /// Rows measured as they are now, and rows waiting, at the last update;
     /// when the rows waiting began to, and how long the last such pass took.
     known: usize,
@@ -96,13 +111,65 @@ pub struct HeightBook {
 
 impl HeightBook {
     pub fn new() -> Self {
-        Self { grace: GRACE, ..Self::default() }
+        Self { grace: GRACE, dirty: true, ..Self::default() }
+    }
+
+    /// Notes that the pane's `messages` model was mutated.
+    pub fn mark_rows_changed(&mut self) {
+        self.rows_version = self.rows_version.wrapping_add(1);
+        self.dirty = true;
+    }
+
+    /// Updates the stored row snapshot for `row.id` in place without invalidating
+    /// its height or marking the book dirty (used for fixed-height live elapsed
+    /// ticks). Returns `false` if the row has no measured height yet.
+    pub fn refresh_row_same_height(&mut self, row: &MessageRow) -> bool {
+        if let Some((seen, _, epoch, ver)) = self.heights.get_mut(&row.id)
+            && *epoch == self.epoch
+            && !self.stale.contains_key(&row.id)
+        {
+            *seen = row.clone();
+            *ver = self.rows_version;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Takes the measured height map for caching when switching away from a chat.
+    pub fn take_saved(&mut self) -> SavedHeights {
+        let saved = SavedHeights {
+            heights: std::mem::take(&mut self.heights),
+            width: self.width,
+            epoch: self.epoch,
+            rows_version: self.rows_version,
+        };
+        self.clear();
+        saved
+    }
+
+    /// Restores a previously saved height map when switching back to a chat.
+    pub fn restore_saved(&mut self, saved: SavedHeights) {
+        self.heights = saved.heights;
+        self.width = saved.width;
+        self.epoch = saved.epoch;
+        self.rows_version = saved.rows_version.wrapping_add(1);
+        self.dirty = true;
+        self.asked.clear();
+        self.reported.clear();
+        self.sent = None;
+        self.stale.clear();
+        self.index.clear();
+        if self.measure.row_count() > 0 {
+            self.measure.set_vec(Vec::new());
+        }
     }
 
     /// The chat's width or text size changed: every row is measured again,
     /// its old height standing in meanwhile.
     pub fn relayout(&mut self) {
         self.epoch += 1;
+        self.dirty = true;
         self.asked.clear();
         self.reported.clear();
         self.sent = None;
@@ -113,16 +180,25 @@ impl HeightBook {
         self.heights.clear();
         self.asked.clear();
         self.reported.clear();
+        self.stale.clear();
+        self.index.clear();
         self.sent = None;
-        self.measure.set_vec(Vec::new());
+        self.known = 0;
+        self.missing = 0;
+        self.rows_version = self.rows_version.wrapping_add(1);
+        self.dirty = true;
+        if self.measure.row_count() > 0 {
+            self.measure.set_vec(Vec::new());
+        }
     }
 
     /// Marks row `id` as needing a fresh height measurement (e.g. after an
     /// in-place nested `VecModel` mutation that kept its `ModelRc` handle),
     /// retaining its prior height as a fallback until re-measured.
     pub fn invalidate(&mut self, id: &str) {
-        if let Some((_, _, epoch)) = self.heights.get_mut(id) {
+        if let Some((_, _, epoch, _)) = self.heights.get_mut(id) {
             *epoch = epoch.wrapping_sub(1);
+            self.dirty = true;
         }
     }
 
@@ -136,8 +212,9 @@ impl HeightBook {
         }
         self.at_width(width);
         let Some(row) = self.asked.get(id) else { return };
-        self.heights.insert(row.id.clone(), (row.clone(), height, self.epoch));
+        self.heights.insert(row.id.clone(), (row.clone(), height, self.epoch, self.rows_version));
         self.reported.insert(row.id.clone());
+        self.dirty = true;
     }
 
     /// A row drawn in the chat at `height`: true when that is news (it
@@ -147,11 +224,28 @@ impl HeightBook {
             return false;
         }
         self.at_width(width);
-        let Some(row) = self.index.get(id).and_then(|&i| rows.row_data(i)).filter(|r| r.id == id) else { return false };
-        if self.heights.get(id).is_some_and(|(seen, h, epoch)| *seen == row && *epoch == self.epoch && (h - height).abs() < 0.5) {
+        // Fast path during scrolling: when `rows` has not changed since this
+        // row's height was verified at the current width & epoch and its drawn
+        // height matches within 0.5 px, return in O(1) without cloning the row.
+        if !self.stale.contains_key(id)
+            && self
+                .heights
+                .get(id)
+                .is_some_and(|(_, h, epoch, ver)| *epoch == self.epoch && *ver == self.rows_version && (h - height).abs() < 0.5)
+        {
             return false;
         }
-        self.heights.insert(row.id.clone(), (row, height, self.epoch));
+        let Some(row) = self.index.get(id).and_then(|&i| rows.row_data(i)).filter(|r| r.id == id) else { return false };
+        if let Some((seen, h, epoch, ver)) = self.heights.get_mut(id)
+            && *seen == row
+            && *epoch == self.epoch
+            && (h - height).abs() < 0.5
+        {
+            *ver = self.rows_version;
+            return false;
+        }
+        self.heights.insert(row.id.clone(), (row, height, self.epoch, self.rows_version));
+        self.dirty = true;
         true
     }
 
@@ -159,7 +253,17 @@ impl HeightBook {
         if (width - self.width).abs() >= 0.5 {
             self.width = width;
             self.epoch += 1;
+            self.dirty = true;
         }
+    }
+
+    /// Brings the book up to `rows` only when rows, layout, or measurements
+    /// changed since the last complete pass (O(1) no-op for clean panes).
+    pub fn update_if_dirty(&mut self, rows: &VecModel<MessageRow>) -> bool {
+        if !self.dirty && self.missing == 0 && self.asked.is_empty() && self.before.row_count() == rows.row_count() + 1 {
+            return false;
+        }
+        self.update(rows)
     }
 
     /// Brings the book up to `rows`: publishes where each row starts (a row
@@ -178,9 +282,12 @@ impl HeightBook {
         self.index.clear();
         for i in 0..count {
             let Some(row) = rows.row_data(i) else { continue };
-            match self.heights.get(&row.id) {
-                Some((seen, height, epoch)) if *seen == row && *epoch == self.epoch => heights.push(Height::Measured(*height)),
-                Some((_, height, _)) => {
+            match self.heights.get_mut(&row.id) {
+                Some((seen, height, epoch, ver)) if *seen == row && *epoch == self.epoch => {
+                    *ver = self.rows_version;
+                    heights.push(Height::Measured(*height));
+                }
+                Some((_, height, _, _)) => {
                     heights.push(Height::Was(*height));
                     let since = *self.stale.get(&row.id).unwrap_or(&now);
                     stale.insert(row.id.clone(), since);
@@ -205,11 +312,14 @@ impl HeightBook {
             (n, None) if n > 0 => self.pass = Some(now),
             _ => {}
         }
-        let index = &self.index;
-        self.heights.retain(|id, _| index.contains_key(id));
+        if self.heights.len() > heights.len().saturating_sub(unknown) {
+            let index = &self.index;
+            self.heights.retain(|id, _| index.contains_key(id));
+        }
         let before = starts(&heights);
         crate::model_sync::sync_vec_model(&self.before, before);
         if self.reported.len() < self.asked.len() && self.sent.is_some_and(|sent| sent.elapsed() < LATE) {
+            self.dirty = true;
             return true;
         }
         if missing.is_empty() {
@@ -220,6 +330,7 @@ impl HeightBook {
                 self.measure.set_vec(Vec::new());
             }
             // Changed rows wait out their grace (or their drawn report).
+            self.dirty = waiting > 0;
             return waiting > 0;
         }
         self.batch += 1;
@@ -229,6 +340,7 @@ impl HeightBook {
         self.reported.clear();
         self.sent = Some(Instant::now());
         self.measure.set_vec(batch.into_iter().map(|row| MeasureRow { row, batch: self.batch }).collect::<Vec<_>>());
+        self.dirty = true;
         true
     }
 
@@ -250,7 +362,7 @@ impl HeightBook {
 
     /// The height the book holds for row `id` (for the checks).
     pub fn height(&self, id: &str) -> Option<f32> {
-        self.heights.get(id).map(|(_, h, _)| *h)
+        self.heights.get(id).map(|(_, h, _, _)| *h)
     }
 
     /// Rows measured as they are now, and rows waiting to be, at the last
@@ -441,5 +553,44 @@ mod tests {
         assert_eq!(sent, vec![SharedString::from("r2")]);
         measure_all(&mut book, &model, |id| if id == "r2" { 220.0 } else { 100.0 });
         assert_eq!(book.before.row_data(5), Some(620.0));
+    }
+
+    #[test]
+    fn update_if_dirty_skips_clean_book_and_shown_fast_path_recognises_unchanged_rows() {
+        let model = rows(8);
+        let mut book = HeightBook::new();
+        measure_all(&mut book, &model, |_| 100.0);
+        assert!(!book.update_if_dirty(&model), "clean book is an O(1) no-op");
+        assert!(!book.shown(&model, "r3", 100.0, 800.0), "unchanged drawn height hits O(1) fast path");
+        assert!(book.shown(&model, "r3", 140.0, 800.0), "drawn height change marks dirty");
+        assert!(!book.update_if_dirty(&model));
+        assert_eq!(book.before.row_data(8), Some(7.0 * 100.0 + 140.0));
+    }
+
+    #[test]
+    fn refresh_row_same_height_keeps_clean_book_without_remeasuring() {
+        let model = rows(4);
+        let mut book = HeightBook::new();
+        measure_all(&mut book, &model, |_| 100.0);
+        let mut ticked = model.row_data(3).unwrap();
+        ticked.live.meta = "0:05".into();
+        model.set_row_data(3, ticked.clone());
+        assert!(book.refresh_row_same_height(&ticked));
+        assert!(!book.update_if_dirty(&model), "same-height live tick does not re-measure");
+        assert!(!book.update(&model), "full update agrees the refreshed row is still current");
+    }
+
+    #[test]
+    fn saved_heights_restore_scrollbar_without_remeasuring() {
+        let model = rows(12);
+        let mut book = HeightBook::new();
+        measure_all(&mut book, &model, |_| 90.0);
+        let saved = book.take_saved();
+        assert_eq!(book.progress(), (0, 0));
+        book.restore_saved(saved);
+        assert!(!book.update_if_dirty(&model), "restored heights match all rows immediately");
+        assert_eq!(book.progress(), (12, 0));
+        assert_eq!(book.before.row_data(12), Some(12.0 * 90.0));
+        assert_eq!(book.measure.row_count(), 0);
     }
 }
