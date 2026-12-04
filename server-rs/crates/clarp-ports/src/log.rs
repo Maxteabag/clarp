@@ -156,6 +156,25 @@ pub trait AgentLog: Send {
         self.read_before(Seq::MAX, kinds, limit)
     }
 
+    /// Reads up to `limit` newest items of a single `kind` strictly before `before` (newest
+    /// first), invoking `need_body(key)` before decoding each row's body blob. Only rows where
+    /// `need_body` returns `true` are decoded and returned, alongside `(scanned_rows, oldest_seq)`
+    /// for pagination.
+    fn read_before_filtered(
+        &self,
+        before: Seq,
+        kind: u16,
+        limit: usize,
+        need_body: &mut dyn FnMut(Option<&str>) -> bool,
+    ) -> Result<(Vec<Item>, usize, Option<Seq>), LogError> {
+        let mut page = self.read_before(before, Kinds::only(kind), limit)?;
+        let scanned = page.len();
+        let oldest = page.first().map(|item| item.seq);
+        page.reverse();
+        page.retain(|item| need_body(item.key.as_deref()));
+        Ok((page, scanned, oldest))
+    }
+
     /// Removes obsolete rows of a single kind older than the newest `keep_latest` rows of that
     /// kind without ever changing [`Self::last_seq`]. Returns how many rows were removed.
     fn prune_kind(&mut self, _kind: u16, _keep_latest: usize) -> Result<usize, LogError> {

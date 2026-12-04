@@ -872,6 +872,9 @@ struct Dormant {
     /// Replayed journal and book state captured when an active idle worker retired so its next
     /// wake at the same `last_seq()` opens in <2ms without replaying `log.db`.
     books: Option<clarp_actor::BooksSnapshot>,
+    /// Minimal read-only log metadata so `/log` reads on an idle dormant agent can read committed
+    /// SQLite rows directly without waking the agent's OS thread or replaying its books.
+    dormant_log: Option<clarp_actor::DormantLogMeta>,
 }
 
 /// The way to an agent's thread (or its dormant record when archived).
@@ -1091,6 +1094,7 @@ impl AgentHandle {
                     setup,
                     view_tx,
                     books,
+                    dormant_log: _,
                 } = *dormant;
                 let (tx, rx) = mpsc::channel();
                 let name = format!("agent-{}", setup.record.session);
@@ -1681,12 +1685,80 @@ impl AgentHandle {
         self.ask(|answer| Ask::Note { id, text, answer }).await
     }
 
+    /// Reads conversation pages from a committed read-only snapshot of an idle dormant agent
+    /// without waking its OS thread, creating a `-wal` file, or replaying its journal and books.
+    /// Returns `None` if the agent is awake, opening, missing metadata, needs a first-time helper
+    /// chat mark, or wakes concurrently while reading (falling back cleanly to the live actor).
+    async fn read_dormant_log<T: Send + 'static>(
+        &self,
+        which: Which,
+        read: impl FnOnce(
+            &dyn clarp_ports::log::AgentLog,
+            &clarp_actor::DormantLogMeta,
+            u64,
+            Which,
+        ) -> Result<T, ActorError>
+        + Send
+        + 'static,
+    ) -> Option<T> {
+        let (view, engine, dir, codecs, meta) = {
+            let view = self.view.borrow().clone();
+            if view.broken.is_some()
+                || view.glanced
+                || view.status.live.is_some()
+                || !view.status.waiting.is_empty()
+            {
+                return None;
+            }
+            let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+            let ChannelState::Dormant(dormant) = &*slot else {
+                return None;
+            };
+            let meta = dormant.dormant_log.as_ref()?;
+            if which.is_helper_chat() && !meta.helper_chat_marked {
+                return None;
+            }
+            (
+                view,
+                dormant.setup.engine.clone(),
+                dormant.setup.profile.dir.clone(),
+                dormant.setup.codecs.clone(),
+                meta.clone(),
+            )
+        };
+        let head_revision = view.status.head_revision;
+        let effective_which = if matches!(which, Which::Chat { .. }) {
+            which.of_helper(which.is_helper_chat() || meta.helper_chat_marked)
+        } else {
+            which
+        };
+        let result = crate::packed::run_heavy(move || {
+            let log = engine.read_committed(&dir, codecs).ok()?;
+            read(&*log, &meta, head_revision, effective_which).ok()
+        })
+        .await
+        .flatten()?;
+        if self.is_dormant() && Arc::ptr_eq(&self.view(), &view) {
+            Some(result)
+        } else {
+            None
+        }
+    }
+
     pub async fn tail(&self, limit: usize, which: Which) -> Result<Page, Unavailable> {
         if let Some(read) = self
             .read_glance(move |actor, _| actor.tail_of(limit, actor.chat_read(which)))
             .await
         {
             return read;
+        }
+        if let Some(page) = self
+            .read_dormant_log(which, move |log, meta, head, eff| {
+                clarp_actor::dormant_tail(log, meta, head, limit, eff)
+            })
+            .await
+        {
+            return Ok(page);
         }
         self.ask(|answer| Ask::Tail {
             limit,
@@ -1707,6 +1779,14 @@ impl AgentHandle {
             .await
         {
             return read;
+        }
+        if let Some(page) = self
+            .read_dormant_log(which, move |log, meta, head, eff| {
+                clarp_actor::dormant_after(log, meta, head, revision, limit, eff)
+            })
+            .await
+        {
+            return Ok(page);
         }
         self.ask(|answer| Ask::After {
             revision,
@@ -1729,6 +1809,15 @@ impl AgentHandle {
             .await
         {
             return read;
+        }
+        let dormant_id = id.clone();
+        if let Some(page) = self
+            .read_dormant_log(which, move |log, meta, head, eff| {
+                clarp_actor::dormant_before(log, meta, head, &dormant_id, limit, eff)
+            })
+            .await
+        {
+            return Ok(page);
         }
         self.ask(|answer| Ask::Before {
             id,
@@ -1826,7 +1915,7 @@ impl AgentHandle {
     /// theirs, and the fields of the answer, as the query asks.
     pub async fn delivery(
         &self,
-        turns: Vec<Value>,
+        mut turns: Vec<Value>,
         query: clarp_kernel::delivery::Query,
         scope: clarp_kernel::delivery::Scope,
     ) -> Result<(Vec<Value>, serde_json::Map<String, Value>), Unavailable> {
@@ -1842,6 +1931,35 @@ impl AgentHandle {
             {
                 return read;
             }
+        }
+        let dormant_delivery = {
+            let view = self.view.borrow().clone();
+            if view.broken.is_none()
+                && !view.glanced
+                && view.status.live.is_none()
+                && view.status.waiting.is_empty()
+            {
+                let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                match &*slot {
+                    ChannelState::Dormant(dormant) => Some((
+                        dormant.setup.record.agent_id.clone(),
+                        view.status.stop_generation,
+                    )),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        };
+        if let Some((agent_id, stop_generation)) = dormant_delivery {
+            let top = clarp_actor::dormant_delivery(
+                &agent_id,
+                stop_generation,
+                &mut turns,
+                &query,
+                &scope,
+            );
+            return Ok((turns, top));
         }
         self.ask(|answer| Ask::Delivery {
             turns,
@@ -2306,6 +2424,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
         setup,
         view_tx,
         books: None,
+        dormant_log: None,
     }))));
     AgentHandle {
         slot,
@@ -3049,8 +3168,11 @@ struct BootViewCache {
     media: Vec<Asset>,
     speech: Vec<SpokenLine>,
     owner_waits_ahead: usize,
+    #[serde(default)]
+    dormant_log: Option<clarp_actor::DormantLogMeta>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn persist_boot_view(
     dir: &std::path::Path,
     backend: &str,
@@ -3059,6 +3181,7 @@ fn persist_boot_view(
     is_janitor: bool,
     hides_coordination: bool,
     view: &View,
+    dormant_log: Option<clarp_actor::DormantLogMeta>,
 ) {
     if view.broken.is_some()
         || view.glanced
@@ -3107,6 +3230,7 @@ fn persist_boot_view(
         media: view.books.media.assets().cloned().collect(),
         speech: view.speech.lines().to_vec(),
         owner_waits_ahead: view.owner_waits.ahead,
+        dormant_log,
     };
     let Ok(bytes) = serde_json::to_vec(&cache) else {
         return;
@@ -3129,7 +3253,10 @@ fn persist_boot_view(
     }
 }
 
-fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<Arc<View>> {
+fn load_boot_view(
+    setup: &Setup,
+    now_ms: i64,
+) -> Option<(Arc<View>, Option<clarp_actor::DormantLogMeta>)> {
     let dir = &setup.profile.dir;
     let stamp = log_stamp(dir)?;
     let bytes = std::fs::read(dir.join(BOOT_VIEW_FILE)).ok()?;
@@ -3166,35 +3293,38 @@ fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<Arc<View>> {
     let mut speech = SpeechBook::from_lines(cache.speech);
     speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);
     let speech = Arc::new(speech);
-    Some(Arc::new(View {
-        team_activity_ms: cache.team_activity_ms,
-        last_real_message_ms: cache.last_real_message_ms,
-        native_goal: None,
-        latest_turn_start: cache.latest_turn_start,
-        latest_turn_activity: cache.latest_turn_activity,
-        stalled_since: None,
-        status: cache.status.into_status(),
-        newest: cache.newest,
-        visible_previews: cache.visible_previews,
-        working: None,
-        can_leave_note: setup.profile.hides_coordination,
-        ended: cache.ended,
-        finished: cache.finished.map(Arc::new),
-        backend: setup.backend.id(),
-        jobs,
-        provider_mirrors: cache.provider_mirrors,
-        provider_bindings,
-        books,
-        speech,
-        broken: None,
-        owner_waits: crate::availability::OwnerWaits {
-            steer: None,
-            after_turn: None,
-            take_over: None,
-            ahead: cache.owner_waits_ahead,
-        },
-        glanced: false,
-    }))
+    Some((
+        Arc::new(View {
+            team_activity_ms: cache.team_activity_ms,
+            last_real_message_ms: cache.last_real_message_ms,
+            native_goal: None,
+            latest_turn_start: cache.latest_turn_start,
+            latest_turn_activity: cache.latest_turn_activity,
+            stalled_since: None,
+            status: cache.status.into_status(),
+            newest: cache.newest,
+            visible_previews: cache.visible_previews,
+            working: None,
+            can_leave_note: setup.profile.hides_coordination,
+            ended: cache.ended,
+            finished: cache.finished.map(Arc::new),
+            backend: setup.backend.id(),
+            jobs,
+            provider_mirrors: cache.provider_mirrors,
+            provider_bindings,
+            books,
+            speech,
+            broken: None,
+            owner_waits: crate::availability::OwnerWaits {
+                steer: None,
+                after_turn: None,
+                take_over: None,
+                ahead: cache.owner_waits_ahead,
+            },
+            glanced: false,
+        }),
+        cache.dormant_log,
+    ))
 }
 
 fn count_requests_for(record: &AgentRecord, hub: &Hub, books: &Books, now: i64) -> usize {
@@ -3232,7 +3362,7 @@ impl Worker {
             return FastBoot::Miss(Box::new(self));
         }
         let now_ms = self.now_ms();
-        let Some(view) = load_boot_view(&self.setup, now_ms) else {
+        let Some((view, dormant_log)) = load_boot_view(&self.setup, now_ms) else {
             return FastBoot::Miss(Box::new(self));
         };
         let route = self.route.clone();
@@ -3286,6 +3416,7 @@ impl Worker {
             setup,
             view_tx: view,
             books: None,
+            dormant_log,
         }));
         drop(slot);
         drop(close_state);
@@ -3780,6 +3911,7 @@ impl Worker {
         } else {
             None
         };
+        let dormant_log = self.actor.as_ref().map(Actor::dormant_log_meta);
         let persist_meta = (self.setup.engine.name() == "sqlite"
             && self.setup.record.archived_at_ms.is_none()
             && self.setup.record.backend != clarp_backend::LEGACY_AGY
@@ -3797,6 +3929,7 @@ impl Worker {
                 self.setup.record.is_janitor,
                 self.setup.profile.hides_coordination,
                 self.view.borrow().clone(),
+                dormant_log.clone(),
             )
         });
         // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
@@ -3808,11 +3941,20 @@ impl Worker {
             setup,
             view_tx: view,
             books,
+            dormant_log,
         }));
         drop(slot);
         drop(close_state);
-        if let Some((dir, backend, conversation_id, cwd, is_janitor, hides_coordination, view)) =
-            persist_meta
+        if let Some((
+            dir,
+            backend,
+            conversation_id,
+            cwd,
+            is_janitor,
+            hides_coordination,
+            view,
+            dormant_log,
+        )) = persist_meta
         {
             persist_boot_view(
                 &dir,
@@ -3822,6 +3964,7 @@ impl Worker {
                 is_janitor,
                 hides_coordination,
                 &view,
+                dormant_log,
             );
         }
         Ok(())

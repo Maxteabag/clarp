@@ -670,6 +670,12 @@ impl Recorder {
         self.turn_sessions.get(turn)
     }
 
+    /// Run-length encoded map of turn ranges to bound native sessions, suitable for persisting
+    /// lightweight dormant read metadata without replaying `AGENT_EVENT`s.
+    pub fn turn_session_runs(&self) -> &std::collections::BTreeMap<u64, Option<String>> {
+        self.turn_sessions.runs()
+    }
+
     /// The launch evidence for a failed turn written before its end carried that evidence.
     /// Called only for a legacy refusal; new ends carry the result by key.
     pub fn never_ran_before(&self, turn: u64, mut before: Seq) -> Result<bool, JournalError> {

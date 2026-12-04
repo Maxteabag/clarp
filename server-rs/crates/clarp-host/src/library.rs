@@ -799,8 +799,8 @@ struct PageCache {
     total_bytes: usize,
 }
 
-const PAGE_CACHE_MAX_ENTRIES: usize = 64;
-const PAGE_CACHE_MAX_BYTES: usize = 8 << 20;
+const PAGE_CACHE_MAX_ENTRIES: usize = 32;
+const PAGE_CACHE_MAX_BYTES: usize = 4 << 20;
 const PAGE_CACHE_SINGLE_MAX: usize = 2 << 20;
 
 fn page_cache() -> &'static Mutex<PageCache> {
@@ -1023,7 +1023,7 @@ async fn fill_pages(app: &App, rows: Vec<Value>, representation: &str) -> Vec<Va
         }
         let blobs = app.blobs.clone();
         let read_pages = to_read.clone();
-        let fetched = tokio::task::spawn_blocking(move || {
+        let fetched = crate::packed::run_heavy(move || {
             read_pages
                 .into_iter()
                 .map(|page| {
@@ -1123,7 +1123,7 @@ fn representation(query: &std::collections::HashMap<String, String>) -> Result<&
 
 const LIBRARY_CACHE_MAX: usize = 8;
 const LIBRARY_CACHE_MAX_BYTES: usize = 12 << 20;
-const LIBRARY_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
+const LIBRARY_CACHE_TOTAL_MAX_BYTES: usize = 12 << 20;
 const LIBRARY_TTL_QUIET_MS: i64 = 15_000;
 const LIBRARY_TTL_ACTIVE_MS: i64 = 1_000;
 
@@ -1553,7 +1553,7 @@ async fn load_pages_for_selected(
         }
         let blobs = app.blobs.clone();
         let read_pages = to_read.clone();
-        let fetched = tokio::task::spawn_blocking(move || {
+        let fetched = crate::packed::run_heavy(move || {
             read_pages
                 .into_iter()
                 .map(|page| {
@@ -2123,7 +2123,7 @@ async fn list_artifacts(
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
     if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
-        let built = tokio::task::spawn_blocking(move || {
+        let built = crate::packed::run_heavy(move || {
             let envelope = WireArtifactsEnvelope {
                 artifacts: WireArtifactSlice {
                     items: &selected,
@@ -2147,7 +2147,6 @@ async fn list_artifacts(
             Some((axum::body::Bytes::from(serialized), etag, exact_digest))
         })
         .await
-        .ok()
         .flatten();
         if let Some((bytes, etag, exact_digest)) = built {
             if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
@@ -2179,7 +2178,7 @@ async fn list_artifacts(
             "failed to serialize artifacts",
         ));
     }
-    let bytes = tokio::task::spawn_blocking(move || {
+    let bytes = crate::packed::run_heavy(move || {
         let envelope = WireArtifactsEnvelope {
             artifacts: WireArtifactSlice {
                 items: &selected,
@@ -2197,7 +2196,6 @@ async fn list_artifacts(
         Some(axum::body::Bytes::from(serialized))
     })
     .await
-    .ok()
     .flatten()
     .ok_or_else(|| {
         refused(
@@ -2252,7 +2250,7 @@ async fn pinned_artifacts(
     let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
-    let built = tokio::task::spawn_blocking(move || {
+    let built = crate::packed::run_heavy(move || {
         let envelope = WireArtifactsEnvelope {
             artifacts: WireArtifactSlice {
                 items: &selected,
@@ -2271,7 +2269,6 @@ async fn pinned_artifacts(
         Some((axum::body::Bytes::from(serialized), exact_digest))
     })
     .await
-    .ok()
     .flatten();
     if let Some((bytes, exact_digest)) = built {
         if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
@@ -3595,7 +3592,7 @@ async fn updates_page(
     let snapshot_revision = page.snapshot_revision;
     let total = page.total;
     if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
-        let built = tokio::task::spawn_blocking(move || {
+        let built = crate::packed::run_heavy(move || {
             let envelope = WireInboxEnvelope {
                 artifacts: WireArtifactSlice {
                     items: &selected,
@@ -3623,7 +3620,6 @@ async fn updates_page(
             Some((axum::body::Bytes::from(serialized), etag, exact_digest))
         })
         .await
-        .ok()
         .flatten();
         if let Some((bytes, etag, exact_digest)) = built {
             if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
@@ -3655,7 +3651,7 @@ async fn updates_page(
             "failed to serialize attention inbox",
         ));
     }
-    let bytes = tokio::task::spawn_blocking(move || {
+    let bytes = crate::packed::run_heavy(move || {
         let envelope = WireInboxEnvelope {
             artifacts: WireArtifactSlice {
                 items: &selected,
@@ -3677,7 +3673,6 @@ async fn updates_page(
         Some(axum::body::Bytes::from(serialized))
     })
     .await
-    .ok()
     .flatten()
     .ok_or_else(|| {
         refused(

@@ -45,14 +45,18 @@ pub const LARGEST: u64 = 64 << 20;
 const LEVEL: u32 = 5;
 /// Fast level for live SSE frames compressed inline per event.
 const STREAM_LEVEL: u32 = 1;
-/// Zstd compression level when a client explicitly advertises `Accept-Encoding: zstd`.
+/// Zstd compression level and bounded window when a client explicitly advertises `zstd`.
+/// `window_log = 18` (256 KiB window) keeps per-compression CCtx scratch near ~1.5 MiB instead
+/// of retaining ~10 MiB+ contexts across worker threads.
 const ZSTD_LEVEL: i32 = 3;
+const ZSTD_WINDOW_LOG: u32 = 18;
 /// Brotli quality and window for clients advertising `br` (including iOS `URLSession`).
-/// `lgwin = 20` (1 MiB window) matches `lgwin = 22` closely on JSON payloads while cutting
-/// per-compression scratch RSS by 4x on worker threads.
-const BROTLI_QUALITY: u32 = 4;
+/// `quality = 3` (`H3`, 256 KiB buckets instead of 4.2 MiB `H54`) and `lgwin = 18` (256 KiB
+/// ring buffer) cut per-compression scratch RSS by ~6x and roughly double cold compression speed
+/// while keeping repetitive JSON payloads ~85-90% smaller than plain.
+const BROTLI_QUALITY: u32 = 3;
 const BROTLI_FAST_QUALITY: u32 = 2;
-const BROTLI_LGWIN: u32 = 20;
+const BROTLI_LGWIN: u32 = 18;
 const BROTLI_BUF_SIZE: usize = 16 * 1024;
 /// Above this, level 1. Measured on 25 Nov 2026: this packer took about 1.2 s of CPU for a
 /// 16 MB list at level 5, about 75 ms a MB. On a real list of 7.4 MB, level 1 packs to 34%
@@ -61,12 +65,54 @@ const BROTLI_BUF_SIZE: usize = 16 * 1024;
 const FAST_ABOVE: usize = 2 << 20;
 const PACKED_CACHE_MAX: usize = 32;
 const PACKED_CACHE_MAX_BYTES: usize = 4 << 20;
-const PACKED_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
-const ZSTD_POOL_MAX: usize = 4;
+const PACKED_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
 /// Bodies at or above this size without an upstream `ExactDigest` (such as `/attention/inbox`,
-/// `/agents/archived`, `/voice-catalog`, `/log`) hash the exact bytes on a worker thread before
-/// compressing so repeated fetches reuse pre-compressed `Bytes`.
+/// `/agents/archived`, `/voice-catalog`, `/log`) hash the exact bytes on the heavy worker thread
+/// before compressing so repeated fetches reuse pre-compressed `Bytes`.
 const HASH_FOR_CACHE_MIN: usize = 64 << 10;
+
+type HeavyJob = Box<dyn FnOnce() + Send + 'static>;
+
+fn heavy_worker() -> Option<&'static tokio::sync::mpsc::UnboundedSender<HeavyJob>> {
+    static WORKER: OnceLock<Option<tokio::sync::mpsc::UnboundedSender<HeavyJob>>> = OnceLock::new();
+    WORKER
+        .get_or_init(|| {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<HeavyJob>();
+            std::thread::Builder::new()
+                .name("clarp-heavy".to_owned())
+                .spawn(move || {
+                    while let Some(job) = rx.blocking_recv() {
+                        job();
+                    }
+                })
+                .ok()
+                .map(|_| tx)
+        })
+        .as_ref()
+}
+
+/// Runs CPU-heavy or large-buffer work (compression, multi-MB JSON serialization, SHA-256
+/// hashing, dormant log reads) on a single dedicated worker thread so large transient buffers
+/// reuse one glibc allocator arena instead of scattering 64 MiB arenas across Tokio's blocking
+/// pool threads.
+pub(crate) async fn run_heavy<F, R>(job: F) -> Option<R>
+where
+    F: FnOnce() -> R + Send + 'static,
+    R: Send + 'static,
+{
+    if let Some(tx) = heavy_worker() {
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        if tx
+            .send(Box::new(move || {
+                let _ = reply_tx.send(job());
+            }))
+            .is_ok()
+        {
+            return reply_rx.await.ok();
+        }
+    }
+    tokio::task::spawn_blocking(job).await.ok()
+}
 
 fn body_digest(plain: &[u8]) -> ExactDigest {
     use sha2::{Digest as _, Sha256};
@@ -339,9 +385,10 @@ pub async fn layer(request: Request, next: Next) -> Response {
     let Ok(plain) = axum::body::to_bytes(body, usize::MAX).await else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    // Packing a large list is work for a worker thread, not for the runtime's.
+    // Packing a large list runs on the single heavy worker thread so transient compressor scratch
+    // buffers stay in one glibc arena instead of inflating Tokio's blocking pool.
     let packing = plain.clone();
-    let packed = tokio::task::spawn_blocking(move || {
+    let packed = run_heavy(move || {
         let key =
             digest.or_else(|| (packing.len() >= HASH_FOR_CACHE_MIN).then(|| body_digest(&packing)));
         if let Some(key) = key
@@ -363,7 +410,6 @@ pub async fn layer(request: Request, next: Next) -> Response {
         Some(bytes)
     })
     .await
-    .ok()
     .flatten();
     match packed {
         Some(packed) if packed.len() < plain.len() => {
@@ -501,7 +547,7 @@ pub(crate) fn brotli_compress(plain: &[u8]) -> Option<Vec<u8>> {
         BROTLI_QUALITY
     };
     let mut encoder = brotli::CompressorWriter::new(
-        Vec::with_capacity(plain.len() / 5),
+        Vec::with_capacity((plain.len() / 6).max(512)),
         BROTLI_BUF_SIZE,
         quality,
         BROTLI_LGWIN,
@@ -510,26 +556,17 @@ pub(crate) fn brotli_compress(plain: &[u8]) -> Option<Vec<u8>> {
     Some(trim_vec(encoder.into_inner()))
 }
 
-fn zstd_pool() -> &'static Mutex<Vec<zstd::bulk::Compressor<'static>>> {
-    static POOL: OnceLock<Mutex<Vec<zstd::bulk::Compressor<'static>>>> = OnceLock::new();
-    POOL.get_or_init(|| Mutex::new(Vec::with_capacity(ZSTD_POOL_MAX)))
-}
-
-/// Compresses with a bounded pool of reusable Zstd compressor contexts instead of per-thread
-/// TLS on tokio's blocking pool, avoiding both per-request CCtx init cost and unbounded RSS
-/// retention across idle worker threads.
+/// Compresses via a bounded-window streaming Zstd encoder without allocating a full-size
+/// `ZSTD_compressBound` buffer or retaining multi-MB `ZSTD_CCtx` contexts in a global pool.
 fn zstd_compress(plain: &[u8]) -> Option<Vec<u8>> {
-    let mut compressor = {
-        let mut pool = zstd_pool().lock().unwrap_or_else(PoisonError::into_inner);
-        pool.pop()
-    }
-    .or_else(|| zstd::bulk::Compressor::new(ZSTD_LEVEL).ok())?;
-    let out = compressor.compress(plain).ok();
-    let mut pool = zstd_pool().lock().unwrap_or_else(PoisonError::into_inner);
-    if pool.len() < ZSTD_POOL_MAX {
-        pool.push(compressor);
-    }
-    out.map(trim_vec)
+    let mut encoder = zstd::stream::write::Encoder::new(
+        Vec::with_capacity((plain.len() / 6).max(512)),
+        ZSTD_LEVEL,
+    )
+    .ok()?;
+    let _ = encoder.window_log(ZSTD_WINDOW_LOG);
+    encoder.write_all(plain).ok()?;
+    encoder.finish().ok().map(trim_vec)
 }
 
 #[cfg(test)]
@@ -961,5 +998,24 @@ mod tests {
         let (fallback, gz_packed) = fetch("/big", Some("zstd;q=0, gzip")).await;
         assert_eq!(encoding(&fallback), Some("gzip"));
         assert_eq!(decoded(&gz_packed), big_json().into_bytes());
+    }
+
+    #[tokio::test]
+    async fn run_heavy_executes_jobs_and_bounded_window_zstd_and_brotli_roundtrip() {
+        let sum = run_heavy(|| 21usize + 21usize).await;
+        assert_eq!(sum, Some(42));
+
+        let medium = medium_json().into_bytes();
+        let zstd_out = zstd_compress(&medium).unwrap();
+        assert!(zstd_out.len() * 4 < medium.len());
+        assert_eq!(zstd::decode_all(&zstd_out[..]).unwrap(), medium);
+
+        let br_out = brotli_compress(&medium).unwrap();
+        assert!(br_out.len() * 4 < medium.len());
+        let mut decoded = Vec::new();
+        brotli::Decompressor::new(&br_out[..], 4096)
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, medium);
     }
 }

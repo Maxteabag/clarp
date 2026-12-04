@@ -767,7 +767,7 @@ pub struct App {
 
 const LOG_CACHE_MAX: usize = 32;
 const LOG_CACHE_MAX_BYTES: usize = 4 << 20;
-const LOG_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
+const LOG_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
 const LOG_INLINE_DIGEST_MAX: usize = 256 << 10;
 
 #[derive(PartialEq, Eq)]
@@ -799,7 +799,7 @@ struct CachedLogEntry {
 pub struct LogCache(Mutex<Vec<CachedLogEntry>>);
 
 const SNAPSHOT_CACHE_MAX: usize = 4;
-const SNAPSHOT_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
+const SNAPSHOT_CACHE_TOTAL_MAX_BYTES: usize = 6 << 20;
 const SNAPSHOT_TTL_QUIET_MS: i64 = 60_000;
 const ONE_AGENT_CACHE_MAX: usize = 32;
 const BG_JOBS_CACHE_MAX: usize = 4;
@@ -809,6 +809,11 @@ const HOT_ROUTE_CACHE_MAX: usize = 16;
 const HOT_ROUTE_CACHE_MAX_BYTES: usize = 4 << 20;
 const HOT_ROUTE_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
 const MODEL_OPTIONS_TTL_MS: i64 = 300_000;
+/// Bounded wait budget for a cold `/agent-model-options` live CLI probe when no disk cache
+/// exists yet. Fast local/test probes complete in ~10-40 ms and return live discovery on the
+/// first request; slow external CLIs continue in the background while the HTTP caller receives
+/// an immediate file/catalogue baseline and subsequent requests hit RAM in <1 ms.
+const MODEL_OPTIONS_COLD_WAIT: Duration = Duration::from_millis(400);
 const MODEL_OPTIONS_DISK_CACHE_FILE: &str = "model-options-cache.json";
 const MODEL_OPTIONS_DISK_SCHEMA: u32 = 1;
 const HARNESS_PROVIDERS_TTL_MS: i64 = 30_000;
@@ -1739,27 +1744,37 @@ fn spawn_persist_model_options_disk(
     tokio::task::spawn_blocking(move || write_model_options_disk(&path, &record));
 }
 
-/// Deduplicated background stale-while-revalidate refresh for `/agent-model-options` after TTL
-/// expiry so HTTP callers never block waiting on external CLI subprocesses.
+/// Deduplicated background stale-while-revalidate refresh for `/agent-model-options` so HTTP
+/// callers never block indefinitely waiting on slow external CLI subprocesses.
 fn spawn_model_options_refresh(
     app: App,
     key: HotRouteKey,
     directory: Arc<Directory>,
     availability_quota: Arc<crate::quota::Rows>,
 ) {
+    let _ = spawn_model_options_refresh_notify(app, key, directory, availability_quota);
+}
+
+fn spawn_model_options_refresh_notify(
+    app: App,
+    key: HotRouteKey,
+    directory: Arc<Directory>,
+    availability_quota: Arc<crate::quota::Rows>,
+) -> Option<tokio::sync::oneshot::Receiver<(String, crate::tagged::ExactDigest, axum::body::Bytes)>>
+{
     if app
         .snapshot_cache
         .model_options_refreshing
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
-        return;
+        return None;
     }
+    let (notify_tx, notify_rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
         use axum::body::HttpBody as _;
         use tower::ServiceExt as _;
         let _reset = ResetModelOptionsRefresh(Arc::clone(&app.snapshot_cache));
-        let _fill_guard = app.snapshot_cache.model_options_fill.lock().await;
         let uri = if key.query.is_empty() {
             "/agent-model-options".to_owned()
         } else {
@@ -1812,15 +1827,17 @@ fn spawn_model_options_refresh(
                     from_disk: false,
                     directory: Arc::downgrade(&directory),
                     availability_quota: Arc::downgrade(&availability_quota),
-                    etag,
+                    etag: etag.clone(),
                     exact_digest,
-                    body: bytes,
+                    body: bytes.clone(),
                     cached_at_ms: filled_at_ms,
                     ttl_ms: MODEL_OPTIONS_TTL_MS,
                 },
             );
         }
+        let _ = notify_tx.send((etag, exact_digest, bytes));
     });
+    Some(notify_rx)
 }
 
 fn claude_config_dir(home: &std::path::Path) -> std::path::PathBuf {
@@ -2144,7 +2161,7 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
             let expected_seats = key.seats_told;
             let expected_keeps_sign_in = crate::logins::sign_in::keeps(&app);
             let expected_sig = model_options_disk_sig(&key.stamps);
-            let loaded = tokio::task::spawn_blocking(move || {
+            let loaded = crate::packed::run_heavy(move || {
                 read_model_options_disk(
                     &path,
                     HOST_CONTRACT,
@@ -2155,7 +2172,6 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
                 )
             })
             .await
-            .ok()
             .flatten();
             if let Some((bytes, saved_at_ms)) = loaded {
                 let caller = crate::tagged::Caller {
@@ -2193,6 +2209,71 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
                         Arc::clone(&availability_quota),
                     );
                 }
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, bytes);
+            }
+        }
+        // Cold miss with no disk cache yet for default `/agent-model-options`: kick off full live
+        // CLI discovery in the background and wait up to `MODEL_OPTIONS_COLD_WAIT`. Fast local/test
+        // probes finish well within the window and return live discovery immediately; slow external
+        // CLIs continue in the background while we return an immediate baseline catalogue.
+        if kind == HotRouteKind::ModelOptions && !forced_refresh && key.query.is_empty() {
+            if let Some(rx) = spawn_model_options_refresh_notify(
+                app.clone(),
+                key.clone(),
+                Arc::clone(&directory),
+                Arc::clone(&availability_quota),
+            ) && let Ok(Ok((etag, exact_digest, bytes))) =
+                tokio::time::timeout(MODEL_OPTIONS_COLD_WAIT, rx).await
+            {
+                drop(fill_guard);
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, bytes);
+            }
+            let fallback = crate::models::told_fast_fallback(&app).await;
+            if let Ok(serialized) = serde_json::to_vec(&fallback)
+                && serialized.len() <= HOT_ROUTE_CACHE_MAX_BYTES
+            {
+                let bytes = axum::body::Bytes::from(serialized);
+                let caller = crate::tagged::Caller {
+                    reader: crate::bound_privacy::Reader::Owner,
+                    limited: false,
+                };
+                let raw = crate::tagged::tag_raw(&caller, &bytes);
+                let etag = crate::tagged::hex16(&raw);
+                let exact_digest = crate::tagged::ExactDigest(raw);
+                let current_limits = app.limits.version();
+                let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
+                let filled_at_ms = app.clock.now_ms();
+                if app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == key.mutation_epoch
+                    && app.fleet.directory_epoch() == key.directory_epoch
+                    && app.models.generation() == key.models_generation
+                {
+                    // Store with `ttl_ms: 0` and `from_disk: true` (never persisted to disk) so
+                    // follow-up requests hit RAM immediately via `StaleModelOptions` while the
+                    // background live probe finishes and replaces this entry with full CLI results.
+                    store_hot_route(
+                        &app.snapshot_cache,
+                        CachedHotRoute {
+                            key: key.clone(),
+                            limits_version: current_limits,
+                            quota_content_epoch,
+                            from_disk: true,
+                            directory: Arc::downgrade(&directory),
+                            availability_quota: Arc::downgrade(&availability_quota),
+                            etag: etag.clone(),
+                            exact_digest,
+                            body: bytes.clone(),
+                            cached_at_ms: filled_at_ms,
+                            ttl_ms: 0,
+                        },
+                    );
+                }
+                drop(fill_guard);
                 if if_none_match_hits(request.headers(), &etag) {
                     return crate::tagged::not_modified(&etag);
                 }
@@ -4867,7 +4948,7 @@ async fn snapshot(
         )
         .await;
         let ttl_ms = snapshot_ttl_ms(&agents, &directory, now_ms);
-        let mut roster: Vec<&str> = Vec::new();
+        let mut roster: Vec<String> = Vec::new();
         let mut offered: HashSet<String> = HashSet::new();
         let of_personas = personas
             .iter()
@@ -4879,11 +4960,13 @@ async fn snapshot(
         for name in of_personas.chain(of_agents) {
             let name = name.trim();
             if !name.is_empty() && offered.insert(name.to_lowercase()) {
-                roster.push(name);
+                roster.push(name.to_owned());
             }
         }
+        drop(offered);
         let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
-        let available_mcp_servers = tokio::task::spawn_blocking(crate::mcp::available)
+        drop(voices);
+        let available_mcp_servers = crate::packed::run_heavy(crate::mcp::available)
             .await
             .unwrap_or_default();
         let (archived_count, archived_parents) = if without_archived {
@@ -4893,100 +4976,105 @@ async fn snapshot(
         } else {
             (None, None)
         };
-        let wire_snapshot = WireSnapshot {
-            agents: &agents,
-            focus: &directory.focus,
-            roster: &roster,
-            voice_defaults: &voice_defaults,
-            voice_profile_version: &voice_profile_version,
-            personas: &personas,
-            available_mcp_servers: &available_mcp_servers,
-            model_avatars: clarp_kernel::portraits::model_avatars(
-                directory.setting(clarp_kernel::portraits::MODEL_SETTING),
-            ),
-            tool_explanations: apps::explanations_told(&app),
-            archived_count,
-            archived_parents,
-        };
-        let mut serialized = Vec::with_capacity(agents.len().saturating_mul(2400).max(16 * 1024));
-        let ok = serde_json::to_writer(&mut serialized, &wire_snapshot).is_ok();
-        // Release intermediate snapshot rows and persona DOM before hashing across `.await`.
-        drop(wire_snapshot);
-        drop(roster);
-        drop(offered);
-        drop(agents);
-        drop(personas);
-        drop(voices);
-        drop(available_mcp_servers);
-        if ok {
+        let focus = directory.focus.clone();
+        let model_avatars = clarp_kernel::portraits::model_avatars(
+            directory.setting(clarp_kernel::portraits::MODEL_SETTING),
+        );
+        let tool_explanations = apps::explanations_told(&app);
+        let should_tag = cache_probe.is_some() && miss_views_and_alive.is_some();
+        let built = crate::packed::run_heavy(move || {
+            let roster_refs: Vec<&str> = roster.iter().map(String::as_str).collect();
+            let wire_snapshot = WireSnapshot {
+                agents: &agents,
+                focus: &focus,
+                roster: &roster_refs,
+                voice_defaults: &voice_defaults,
+                voice_profile_version: &voice_profile_version,
+                personas: &personas,
+                available_mcp_servers: &available_mcp_servers,
+                model_avatars,
+                tool_explanations,
+                archived_count,
+                archived_parents,
+            };
+            let mut serialized =
+                Vec::with_capacity(agents.len().saturating_mul(1950).max(16 * 1024));
+            let ok = serde_json::to_writer(&mut serialized, &wire_snapshot).is_ok();
+            drop(wire_snapshot);
+            drop(roster_refs);
+            drop(roster);
+            drop(agents);
+            drop(personas);
+            drop(available_mcp_servers);
+            if !ok {
+                return None;
+            }
             if serialized.capacity() > serialized.len() + serialized.len() / 8 {
                 serialized.shrink_to_fit();
             }
-            let bytes = axum::body::Bytes::from(serialized);
-            if let (Some(mut probe), Some((views, alive_hash))) =
-                (cache_probe, miss_views_and_alive)
-            {
+            let digested = should_tag.then(|| {
                 let caller = crate::tagged::Caller {
                     reader: crate::bound_privacy::Reader::Owner,
                     limited,
                 };
-                let hashed = bytes.clone();
-                if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
-                    let raw = crate::tagged::tag_raw(&caller, &hashed);
-                    (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
-                })
-                .await
+                let raw = crate::tagged::tag_raw(&caller, &serialized);
+                (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+            });
+            Some((axum::body::Bytes::from(serialized), digested))
+        })
+        .await
+        .flatten();
+        if let Some((bytes, digested)) = built {
+            if let (Some(mut probe), Some((views, alive_hash)), Some((etag, exact_digest))) =
+                (cache_probe, miss_views_and_alive, digested)
+            {
+                if ttl_ms > 0
+                    && let Some(quota_epoch) = quota_epoch
+                    && app.limits.version() == limits_after
+                    && app.fleet.directory_epoch() == probe.key.directory_epoch
+                    && (!app.config.contact_pictures
+                        || app.fleet.computer_jobs_epoch() == probe.key.computer_jobs_epoch)
+                    && (directory.janitors.is_empty()
+                        || app.fleet.janitors_kept_epoch() == probe.key.janitors_kept_epoch)
                 {
-                    if ttl_ms > 0
-                        && let Some(quota_epoch) = quota_epoch
-                        && app.limits.version() == limits_after
-                        && app.fleet.directory_epoch() == probe.key.directory_epoch
-                        && (!app.config.contact_pictures
-                            || app.fleet.computer_jobs_epoch() == probe.key.computer_jobs_epoch)
-                        && (directory.janitors.is_empty()
-                            || app.fleet.janitors_kept_epoch() == probe.key.janitors_kept_epoch)
+                    probe.key.quota_epoch = quota_epoch;
+                    let mut entries = app
+                        .snapshot_cache
+                        .snapshots
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    entries.retain(|entry| {
+                        !(entry.key.without_archived == probe.key.without_archived
+                            && entry.key.limited == probe.key.limited)
+                    });
+                    let mut total_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
+                    while entries.len() >= SNAPSHOT_CACHE_MAX
+                        || total_bytes.saturating_add(bytes.len()) > SNAPSHOT_CACHE_TOTAL_MAX_BYTES
                     {
-                        probe.key.quota_epoch = quota_epoch;
-                        let mut entries = app
-                            .snapshot_cache
-                            .snapshots
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        entries.retain(|entry| {
-                            !(entry.key.without_archived == probe.key.without_archived
-                                && entry.key.limited == probe.key.limited)
-                        });
-                        let mut total_bytes: usize =
-                            entries.iter().map(|entry| entry.body.len()).sum();
-                        while entries.len() >= SNAPSHOT_CACHE_MAX
-                            || total_bytes.saturating_add(bytes.len())
-                                > SNAPSHOT_CACHE_TOTAL_MAX_BYTES
-                        {
-                            if entries.is_empty() {
-                                break;
-                            }
-                            let evicted = entries.remove(0);
-                            total_bytes = total_bytes.saturating_sub(evicted.body.len());
+                        if entries.is_empty() {
+                            break;
                         }
-                        entries.push(CachedSnapshot {
-                            key: probe.key,
-                            directory: Arc::downgrade(&directory),
-                            availability_quota: Arc::downgrade(&probe.availability_quota),
-                            cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
-                            views,
-                            alive_hash,
-                            etag: etag.clone(),
-                            exact_digest,
-                            body: bytes.clone(),
-                            cached_at_ms: now_ms,
-                            ttl_ms,
-                        });
+                        let evicted = entries.remove(0);
+                        total_bytes = total_bytes.saturating_sub(evicted.body.len());
                     }
-                    if if_none_match_hits(&headers, &etag) {
-                        return crate::tagged::not_modified(&etag);
-                    }
-                    return cached_snapshot_response(&etag, exact_digest, bytes);
+                    entries.push(CachedSnapshot {
+                        key: probe.key,
+                        directory: Arc::downgrade(&directory),
+                        availability_quota: Arc::downgrade(&probe.availability_quota),
+                        cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
+                        views,
+                        alive_hash,
+                        etag: etag.clone(),
+                        exact_digest,
+                        body: bytes.clone(),
+                        cached_at_ms: now_ms,
+                        ttl_ms,
+                    });
                 }
+                if if_none_match_hits(&headers, &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, bytes);
             }
             return Response::builder()
                 .status(StatusCode::OK)
@@ -6045,15 +6133,21 @@ async fn log(
                 Some((crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw)))
             } else {
                 let hashed = bytes.clone();
-                tokio::task::spawn_blocking(move || {
+                crate::packed::run_heavy(move || {
                     let raw = crate::tagged::tag_raw(&caller, &hashed);
                     (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
                 })
                 .await
-                .ok()
             };
             if let Some((etag, exact_digest)) = digested {
-                let still_clean = Arc::ptr_eq(&member.agent.view(), &view)
+                let post_view = member.agent.view();
+                let view_ok = Arc::ptr_eq(&post_view, &view)
+                    || (!post_view.glanced
+                        && post_view.broken.is_none()
+                        && post_view.status.head_revision == key.head_revision
+                        && post_view.status.live.is_none()
+                        && post_view.status.queue_depth == 0);
+                let still_clean = view_ok
                     && Arc::ptr_eq(&app.fleet.directory(), &directory)
                     && app.snapshot_cache.mutation_epoch.load(Ordering::Acquire)
                         == key.mutation_epoch
@@ -6093,7 +6187,7 @@ async fn log(
                     }
                     entries.push(CachedLogEntry {
                         key,
-                        view: Arc::downgrade(&view),
+                        view: Arc::downgrade(&post_view),
                         directory: Arc::downgrade(&directory),
                         etag: etag.clone(),
                         exact_digest,

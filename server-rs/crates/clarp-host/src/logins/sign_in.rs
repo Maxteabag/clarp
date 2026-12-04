@@ -431,6 +431,30 @@ pub async fn read(
     Ok(Json(told))
 }
 
+/// File-only login status rows with zero external subprocess probes, used for instant cold
+/// `/agent-model-options` fallback while full CLI probes complete in the background.
+pub(crate) async fn rows_local(app: &App, every: bool) -> Result<Value, ApiError> {
+    let now = app.clock.now_ms();
+    let keeps = keeps(app);
+    let told = crate::packed::run_heavy(move || {
+        let home = crate::config::home();
+        let mut told = crate::logins::told(&home, every, now);
+        if keeps && let Some(rows) = told["backends"].as_array_mut() {
+            for row in rows {
+                signs_in_here(row, every);
+            }
+        }
+        told
+    })
+    .await;
+    told.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the logins could not be read",
+        )
+    })
+}
+
 /// The rows of the tools, as `GET /backend-auth` answers them.
 pub(crate) async fn rows(app: &App, every: bool, verify: bool) -> Result<Value, ApiError> {
     let now = app.clock.now_ms();
@@ -466,18 +490,25 @@ pub(crate) async fn rows(app: &App, every: bool, verify: bool) -> Result<Value, 
         )
     })?;
     if let Some(rows) = told["backends"].as_array_mut() {
-        for row in rows {
+        let taken = std::mem::take(rows);
+        let probed = futures_util::future::join_all(taken.into_iter().map(|mut row| async move {
             if row["installed"] == true {
                 if row["id"] == "grok" {
-                    app.sign_ins.grok_status.tell(app.clock.as_ref(), row).await;
+                    app.sign_ins
+                        .grok_status
+                        .tell(app.clock.as_ref(), &mut row)
+                        .await;
                 } else if keeps && verify {
-                    super::status::observe(app, &app.sign_ins.agy_status, row).await;
+                    super::status::observe(app, &app.sign_ins.agy_status, &mut row).await;
                 }
             }
             if keeps {
-                signs_in_here(row, every);
+                signs_in_here(&mut row, every);
             }
-        }
+            row
+        }))
+        .await;
+        *rows = probed;
     }
     Ok(told)
 }
