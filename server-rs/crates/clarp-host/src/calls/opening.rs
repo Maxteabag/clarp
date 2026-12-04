@@ -288,14 +288,8 @@ impl super::Desk {
         let Some(waiting) = unbound.remove(agent_id) else {
             return true;
         };
-        let Some(member) = app
-            .fleet
-            .directory()
-            .members
-            .iter()
-            .find(|m| m.record.agent_id == agent_id)
-            .cloned()
-        else {
+        let directory = app.fleet.directory();
+        let Some(member) = super::member_by_agent_id(&directory, agent_id).cloned() else {
             unbound.insert(agent_id.to_string(), waiting);
             return false;
         };
@@ -658,7 +652,14 @@ impl Desk {
     /// A process may stop between the intent commit and the agent's idempotent
     /// admission. Recover only the reservation that is still current.
     pub async fn recover_openings(&self, app: &App) -> Result<(), Unavailable> {
+        use std::sync::atomic::Ordering;
+        if self.openings_recovered.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let _guard = self.opening_turn.lock().await;
+        if self.openings_recovered.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let pending = {
             let mut held = self.books.lock().await;
             let books = Self::read(&mut held, app).await?;
@@ -678,12 +679,18 @@ impl Desk {
                 .map(|r| r.opening.clone())
                 .collect::<Vec<_>>()
         };
+        let mut all_settled = true;
         for op in pending {
-            if let Err(why) = self.materialize(app, &op).await
-                && !matches!(why.1, Some(clarp_kernel::agent::Refusal::Moved(_)))
-            {
-                return Err(why);
+            if let Err(why) = self.materialize(app, &op).await {
+                if matches!(why.1, Some(clarp_kernel::agent::Refusal::Moved(_))) {
+                    all_settled = false;
+                } else {
+                    return Err(why);
+                }
             }
+        }
+        if all_settled {
+            self.openings_recovered.store(true, Ordering::Release);
         }
         Ok(())
     }
@@ -749,6 +756,9 @@ impl Desk {
             ));
         }
         app.fleet.change_together(writes, deletes).await?;
+        if hot_changed {
+            self.bump_rings_generation();
+        }
         books.rings = rings;
         Ok(())
     }

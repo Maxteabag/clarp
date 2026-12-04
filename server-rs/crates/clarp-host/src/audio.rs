@@ -138,19 +138,22 @@ impl Desk {
     ) -> Result<tokio::sync::MutexGuard<'_, Option<Held>>, Unavailable> {
         let mut held = self.held.lock().await;
         if held.is_none() {
-            let kept = app.fleet.kept_all(FACTS).await?;
-            let facts = kept.iter();
-            let facts =
-                facts.filter_map(|(_, written)| serde_json::from_slice::<Fact>(written).ok());
-            let named = app.janitors.read(app, |book, _, _| {
-                let numbers = book.runs.keys().filter_map(|run_id| {
-                    let number = run_id.strip_prefix(RUN)?;
-                    number.parse::<u64>().ok()
-                });
-                numbers.max().unwrap_or(0)
-            });
+            let (kept, named) = tokio::join!(
+                app.fleet.kept_all(FACTS),
+                app.janitors.read(app, |book, _, _| {
+                    let numbers = book.runs.keys().filter_map(|run_id| {
+                        let number = run_id.strip_prefix(RUN)?;
+                        number.parse::<u64>().ok()
+                    });
+                    numbers.max().unwrap_or(0)
+                }),
+            );
+            let kept = kept?;
+            let facts = kept
+                .iter()
+                .filter_map(|(_, written)| serde_json::from_slice::<Fact>(written).ok());
             *held = Some(Held {
-                seen: Seen::new(facts.collect::<Vec<Fact>>(), named.await?),
+                seen: Seen::new(facts.collect::<Vec<Fact>>(), named?),
                 looked: HashMap::new(),
                 forgot_at: 0,
             });
@@ -224,8 +227,14 @@ pub(crate) async fn keep(app: &App) {
         held.looked.insert(agent_id.clone(), lines);
     }
     held.looked.retain(|agent_id, _| {
-        let mut members = directory.members.iter();
-        members.any(|member| member.record.agent_id == *agent_id)
+        directory.by_id(agent_id).is_some()
+            && (directory
+                .named(agent_id)
+                .is_some_and(|member| member.record.agent_id == *agent_id)
+                || directory
+                    .members
+                    .iter()
+                    .any(|member| member.record.agent_id == *agent_id))
     });
     // The pass is made where somebody keeps the books for an agent something waits of:
     // asked first without touching the book, since most ticks find nothing.
@@ -255,24 +264,33 @@ pub(crate) async fn keep(app: &App) {
         Err(why) => app.fleet.unkept(FACTS, &why.0),
     }
     // Each fact is kept as it now stands: once, also where it was seen and written down
-    // on the same tick.
+    // on the same tick. Batch writes and expiry deletes into one fleet transaction.
     let mut last: HashMap<String, &Fact> = HashMap::new();
     for fact in &changed {
         last.insert(place(fact), fact);
     }
-    for fact in last.into_values() {
-        keep_fact(app, fact).await;
+    let mut writes: Vec<(&'static str, String, Vec<u8>)> = Vec::with_capacity(last.len());
+    for (key, fact) in last {
+        if let Ok(written) = serde_json::to_vec(fact) {
+            writes.push((FACTS, key, written));
+        }
     }
-    if now - held.forgot_at >= FORGETS_EVERY_MS {
+    let mut deletes: Vec<(&'static str, String)> = Vec::new();
+    let forgot = now - held.forgot_at >= FORGETS_EVERY_MS;
+    if forgot {
         held.forgot_at = now;
         for gone in held.seen.forget_before(now - spoken::KEPT_FOR_MS) {
-            app.fleet.keep_said(FACTS, place(&gone), None).await;
+            deletes.push((FACTS, place(&gone)));
         }
-        if let Some(receipts) = playback
-            && let Err(why) = receipts.forget_before(now - spoken::KEPT_FOR_MS).await
-        {
-            app.fleet.unkept("playback receipts", &why.0);
-        }
+    }
+    if let Err(why) = app.fleet.change_together(writes, deletes).await {
+        app.fleet.unkept(FACTS, &why.0);
+    }
+    if forgot
+        && let Some(receipts) = playback
+        && let Err(why) = receipts.forget_before(now - spoken::KEPT_FOR_MS).await
+    {
+        app.fleet.unkept("playback receipts", &why.0);
     }
 }
 

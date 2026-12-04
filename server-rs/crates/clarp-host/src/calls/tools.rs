@@ -11,7 +11,7 @@ use clarp_kernel::{
 };
 use serde_json::{Value, json};
 use std::sync::{
-    Arc,
+    Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
@@ -160,7 +160,7 @@ impl Worker {
         let eligible = self
             .app
             .calls
-            .rings(&self.app, |rings, _, with, _| {
+            .rings_light(&self.app, |rings, _, with, _| {
                 rings.callback_recipient(&principal, &with.world)
             })
             .await
@@ -463,13 +463,7 @@ impl Worker {
                 encode(receipt["intent"].as_str().unwrap_or(""))
             );
             let answer = tokio::task::spawn_blocking(move || {
-                let agent: ureq::Agent = ureq::Agent::config_builder()
-                    .proxy(None)
-                    .max_redirects(0)
-                    .timeout_global(Some(Duration::from_secs(30)))
-                    .build()
-                    .into();
-                let mut response = agent.get(&url).call().ok()?;
+                let mut response = reconcile_agent().get(&url).call().ok()?;
                 response
                     .body_mut()
                     .with_config()
@@ -528,11 +522,13 @@ impl Worker {
         if !self.current().await {
             return None;
         }
-        self.prune().await;
-        if !self.current().await {
-            return None;
-        }
-        let response = crate::oracle::route_voice(&self.app, key, route.body.clone()).await?;
+        // Run 24h ledger pruning concurrently with the remote router LLM call so
+        // SQLite reads add zero latency while still finishing before `execute()`.
+        let ((), response) = tokio::join!(
+            self.prune(),
+            crate::oracle::route_voice(&self.app, key, route.body.clone()),
+        );
+        let response = response?;
         let mut receipts = Vec::new();
         for item in response["output"]
             .as_array()
@@ -618,25 +614,53 @@ enum FailedPost {
     Unconfirmed(String),
 }
 
+fn reconcile_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
+            .into()
+    })
+}
+
+fn director_agent(seconds: u64) -> &'static ureq::Agent {
+    static FAST: OnceLock<ureq::Agent> = OnceLock::new();
+    static STANDARD: OnceLock<ureq::Agent> = OnceLock::new();
+    let build = |secs| {
+        ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(secs)))
+            .http_status_as_error(false)
+            .build()
+            .into()
+    };
+    if seconds <= 10 {
+        FAST.get_or_init(|| build(10))
+    } else {
+        STANDARD.get_or_init(|| build(30))
+    }
+}
+
 fn post(url: &Value, body: &Value, seconds: u64) -> Result<(u16, Value), FailedPost> {
     use FailedPost::{Unconfirmed, Unreachable};
     let Some(url) = live_call::on_this_machine(Some(url)) else {
         return Ok((400, json!({})));
     };
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut result = agent.post(url).send_json(body).map_err(|err| match err {
-        ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
-            Unreachable("connection refused".into())
-        }
-        ureq::Error::Timeout(_) => Unconfirmed("TimeoutError".into()),
-        _ => Unconfirmed("connection to director failed".into()),
-    })?;
+    let mut result =
+        director_agent(seconds)
+            .post(url)
+            .send_json(body)
+            .map_err(|err| match err {
+                ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                    Unreachable("connection refused".into())
+                }
+                ureq::Error::Timeout(_) => Unconfirmed("TimeoutError".into()),
+                _ => Unconfirmed("connection to director failed".into()),
+            })?;
     let code = result.status().as_u16();
     if matches!(code, 404 | 405) {
         return Err(Unreachable(format!("HTTP {code}")));

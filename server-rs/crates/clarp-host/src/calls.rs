@@ -20,6 +20,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -130,6 +131,14 @@ pub struct Desk {
     unbound: tokio::sync::Mutex<Unbound>,
     tool_slots: std::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>,
     books: tokio::sync::Mutex<Option<Books>>,
+    /// Monotonic generation bumped whenever `books.rings` mutates, enabling lock-free steady-state
+    /// live-voice audio frames when `books.rings` is unchanged since last verified.
+    rings_generation: AtomicU64,
+    /// Set once `recover_openings` confirms no pending unretired openings exist; cleared whenever
+    /// an opening is written to `opening_history` or enters `admitted`/`intended`.
+    openings_recovered: AtomicBool,
+    /// Cached `live::Shelf::taking` scan keyed by `DirStamp` + per-profile `FileStamp`s.
+    taking_cache: std::sync::Mutex<Option<live::CachedTaking>>,
     /// One ring is placed at a time: from the moment it is admitted until it rings, while
     /// its opening line is voiced. Reading and answering wait for nobody's voice.
     placing: tokio::sync::Mutex<()>,
@@ -164,6 +173,22 @@ impl With<'_> {
     }
 }
 
+pub(super) fn member_by_agent_id<'a>(
+    directory: &'a Directory,
+    agent_id: &str,
+) -> Option<&'a std::sync::Arc<crate::fleet::Member>> {
+    if let Some(member) = directory
+        .named(agent_id)
+        .filter(|member| member.record.agent_id == agent_id)
+    {
+        return Some(member);
+    }
+    directory
+        .members
+        .iter()
+        .find(|member| member.record.agent_id == agent_id)
+}
+
 /// The agents that may be asked into a call: the ones an app shows as contacts.
 fn roster(directory: &Directory) -> Vec<Contact> {
     let shown = directory
@@ -182,6 +207,14 @@ fn roster(directory: &Directory) -> Vec<Contact> {
 }
 
 impl Desk {
+    pub(super) fn rings_generation(&self) -> u64 {
+        self.rings_generation.load(Ordering::Acquire)
+    }
+
+    pub(super) fn bump_rings_generation(&self) {
+        self.rings_generation.fetch_add(1, Ordering::Release);
+    }
+
     /// One request on the calls. `ask` is given the calls, the moment, the agents that may
     /// be asked in, a new id for a call, and where to put what the request does beside its
     /// answer. What it did is done before this answers: kept, told, noted.
@@ -191,6 +224,17 @@ impl Desk {
         ask: impl FnOnce(&mut Calls, At, (&[Contact], &str), &mut Effects) -> T,
     ) -> Result<T, Unavailable> {
         self.rings(app, |_, calls, with, (_, out)| {
+            ask(calls, with.at, (with.roster, with.new_id), out)
+        })
+        .await
+    }
+
+    async fn ask_light<T>(
+        &self,
+        app: &App,
+        ask: impl FnOnce(&mut Calls, At, (&[Contact], &str), &mut Effects) -> T,
+    ) -> Result<T, Unavailable> {
+        self.rings_light(app, |_, calls, with, (_, out)| {
             ask(calls, with.at, (with.roster, with.new_id), out)
         })
         .await
@@ -206,6 +250,29 @@ impl Desk {
                 .map(|answer| crate::heard::call::project(app, calls, answer))
         })
         .await
+    }
+
+    async fn ask_public_light(
+        &self,
+        app: &App,
+        ask: impl FnOnce(&mut Calls, At, (&[Contact], &str), &mut Effects) -> Result<Value, Refused>,
+    ) -> Result<Result<Value, Refused>, Unavailable> {
+        self.ask_light(app, |calls, at, roster, out| {
+            ask(calls, at, roster, out)
+                .map(|answer| crate::heard::call::project(app, calls, answer))
+        })
+        .await
+    }
+
+    /// Read-only access to the rings book with zero cloning, roster construction, or serialization.
+    async fn read_rings<T>(
+        &self,
+        app: &App,
+        read: impl FnOnce(&Rings) -> T,
+    ) -> Result<T, Unavailable> {
+        let mut held = self.books.lock().await;
+        let books = Self::read(&mut held, app).await?;
+        Ok(read(&books.rings))
     }
 
     /// The books, read where they are kept when this is the first request since the Host
@@ -299,9 +366,18 @@ impl Desk {
         id: &str,
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<T, Unavailable> {
-        let (answer, pushes) = self.ask_rings(app, Some(id), ask).await?;
+        let (answer, pushes) = self.ask_rings_with(app, Some(id), false, ask).await?;
         self.push(app, pushes).await;
         Ok(answer)
+    }
+
+    async fn ask_rings<T>(
+        &self,
+        app: &App,
+        opening_id: Option<&str>,
+        ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
+    ) -> Result<(T, Vec<rings::Pushed>), RecordFailure> {
+        self.ask_rings_with(app, opening_id, true, ask).await
     }
 
     /// One request on the rings. `ask` is given the rings, the calls an answer starts one
@@ -309,10 +385,11 @@ impl Desk {
     /// What it did is done before this answers: kept, told, noted; and the phones are told
     /// on the side, except of what `waited_for` picks: that push is handed back, for the
     /// one who placed a ring and waits to hear what became of it.
-    async fn ask_rings<T>(
+    async fn ask_rings_with<T>(
         &self,
         app: &App,
         opening_id: Option<&str>,
+        need_roster: bool,
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<(T, Vec<rings::Pushed>), RecordFailure> {
         let mut held = self.books.lock().await;
@@ -326,7 +403,11 @@ impl Desk {
         }
         let mut calls = books.calls.clone();
         let directory = app.fleet.directory();
-        let roster = roster(&directory);
+        let roster = if need_roster {
+            roster(&directory)
+        } else {
+            Vec::new()
+        };
         let now_ms = app.clock.now_ms();
         let (mut out, mut of_calls) = (rings::Effects::default(), Effects::default());
         let shelf = live::Shelf::of(app, books.taking.clone());
@@ -352,8 +433,7 @@ impl Desk {
                 live_model_min_client: &app.config.live_model_min_client,
             };
             let known = |agent_id: &str| -> Option<rings::Caller> {
-                let mut members = directory.members.iter();
-                let member = members.find(|member| member.record.agent_id == agent_id)?;
+                let member = member_by_agent_id(&directory, agent_id)?;
                 let record = &member.record;
                 Some(rings::Caller {
                     session: record.session.clone(),
@@ -455,41 +535,44 @@ impl Desk {
                     .map_err(|e| RecordFailure::Write(Unavailable::new(e.to_string())))?,
             ));
         }
-        for (changed, name, bytes) in [
-            (
-                out.changed.rings,
-                RINGS_KEPT,
-                serde_json::to_vec(rings.rings()),
-            ),
-            (
-                out.changed.audit,
-                AUDIT_KEPT,
-                serde_json::to_vec(rings.audit()),
-            ),
-            (
-                out.changed.settings,
-                SETTINGS_KEPT,
-                serde_json::to_vec(&rings.settings()),
-            ),
-            (
-                out.changed.voip,
-                VOIP_KEPT,
-                serde_json::to_vec(rings.voip()),
-            ),
-            (
-                out.changed.prefs,
-                PREFS_KEPT,
-                serde_json::to_vec(rings.prefs()),
-            ),
-        ] {
-            if changed {
-                rows.push((
-                    RINGS,
-                    name.to_string(),
-                    bytes.map_err(|e| RecordFailure::Write(Unavailable::new(e.to_string())))?,
-                ));
-            }
+        let write_err =
+            |e: serde_json::Error| RecordFailure::Write(Unavailable::new(e.to_string()));
+        if out.changed.rings {
+            rows.push((
+                RINGS,
+                RINGS_KEPT.to_string(),
+                serde_json::to_vec(rings.rings()).map_err(write_err)?,
+            ));
         }
+        if out.changed.audit {
+            rows.push((
+                RINGS,
+                AUDIT_KEPT.to_string(),
+                serde_json::to_vec(rings.audit()).map_err(write_err)?,
+            ));
+        }
+        if out.changed.settings {
+            rows.push((
+                RINGS,
+                SETTINGS_KEPT.to_string(),
+                serde_json::to_vec(&rings.settings()).map_err(write_err)?,
+            ));
+        }
+        if out.changed.voip {
+            rows.push((
+                RINGS,
+                VOIP_KEPT.to_string(),
+                serde_json::to_vec(rings.voip()).map_err(write_err)?,
+            ));
+        }
+        if out.changed.prefs {
+            rows.push((
+                RINGS,
+                PREFS_KEPT.to_string(),
+                serde_json::to_vec(rings.prefs()).map_err(write_err)?,
+            ));
+        }
+        let mut opening_changed = false;
         // A clip may be synthesized after the opening changes. Keep a trace
         // index with the state change, so the voice worker needs one lookup.
         if out.changed.rings {
@@ -503,6 +586,14 @@ impl Desk {
                     .or_else(|| archived.get(&ring.ring_id));
                 if previous == Some(&ring.opening) {
                     continue;
+                }
+                if ring.opening["retired"].is_null()
+                    && matches!(
+                        ring.opening["intent"]["state"].as_str(),
+                        Some("admitted" | "intended")
+                    )
+                {
+                    opening_changed = true;
                 }
                 if let Some(entries) = ring.opening["clip_bindings"].as_array() {
                     for entry in entries {
@@ -526,6 +617,7 @@ impl Desk {
                 !old.opening.is_null() && !rings.rings().iter().any(|r| r.ring_id == old.ring_id)
             }) {
                 if let Some(token) = dropped.opening["token"].as_str().filter(|s| !s.is_empty()) {
+                    opening_changed = true;
                     rows.push((
                         "opening_by_token",
                         token.into(),
@@ -547,6 +639,14 @@ impl Desk {
         }
         for ring in rings.detach_openings() {
             if archived.get(&ring.ring_id) != Some(&ring.opening) {
+                if ring.opening["retired"].is_null()
+                    && matches!(
+                        ring.opening["intent"]["state"].as_str(),
+                        Some("admitted" | "intended")
+                    )
+                {
+                    opening_changed = true;
+                }
                 rows.push((
                     "opening_history",
                     ring.ring_id.clone(),
@@ -555,10 +655,18 @@ impl Desk {
                 ));
             }
         }
-        app.fleet
-            .keep_together(rows)
-            .await
-            .map_err(RecordFailure::Write)?;
+        if !rows.is_empty() {
+            app.fleet
+                .keep_together(rows)
+                .await
+                .map_err(RecordFailure::Write)?;
+        }
+        if out.changed.rings {
+            self.bump_rings_generation();
+        }
+        if opening_changed {
+            self.openings_recovered.store(false, Ordering::Release);
+        }
         books.calls = calls;
         books.rings = rings;
         if let Some(taking) = taking {
@@ -581,14 +689,24 @@ impl Desk {
         for event in of_calls.events {
             app.hub.publish(event, now_ms);
         }
-        for notice in of_calls.notices {
-            note(&directory, &notice.agent_id, &notice.id, notice.text).await;
-        }
         for event in out.events {
             app.hub.publish(event, now_ms);
         }
-        for notice in out.notices {
-            note(&directory, &notice.agent_id, &notice.id, notice.text).await;
+        drop(held);
+        let notice_count = of_calls.notices.len() + out.notices.len();
+        if notice_count == 1 {
+            if let Some(notice) = of_calls.notices.into_iter().chain(out.notices).next() {
+                note(&directory, &notice.agent_id, &notice.id, notice.text).await;
+            }
+        } else if notice_count > 1 {
+            futures_util::future::join_all(
+                of_calls
+                    .notices
+                    .into_iter()
+                    .chain(out.notices)
+                    .map(|notice| note(&directory, &notice.agent_id, &notice.id, notice.text)),
+            )
+            .await;
         }
         Ok((answer, out.pushes))
     }
@@ -642,6 +760,16 @@ impl Desk {
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<T, Unavailable> {
         let (answer, pushes) = self.ask_rings(app, None, ask).await?;
+        self.push(app, pushes).await;
+        Ok(answer)
+    }
+
+    pub(super) async fn rings_light<T>(
+        &self,
+        app: &App,
+        ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
+    ) -> Result<T, Unavailable> {
+        let (answer, pushes) = self.ask_rings_with(app, None, false, ask).await?;
         self.push(app, pushes).await;
         Ok(answer)
     }
@@ -830,7 +958,7 @@ impl Desk {
             ..Asker::default()
         };
         let routed = self
-            .ask(app, |calls, at, _, out| {
+            .ask_light(app, |calls, at, _, out| {
                 calls.route(asker, session, at, out)
             })
             .await?;
@@ -855,7 +983,7 @@ impl Desk {
             call_id,
             ..Asker::default()
         };
-        self.ask(app, |calls, at, _, out| {
+        self.ask_light(app, |calls, at, _, out| {
             calls.routed(asker, session, at, out)
         })
         .await
@@ -887,8 +1015,7 @@ impl Desk {
 
 /// A quiet word in an agent's conversation about its call or its ring, written once.
 async fn note(directory: &Directory, agent_id: &str, id: &str, text: String) {
-    let mut members = directory.members.iter();
-    if let Some(member) = members.find(|member| member.record.agent_id == agent_id) {
+    if let Some(member) = member_by_agent_id(directory, agent_id) {
         let _ = member.agent.note(format!("call:{id}"), text).await;
     }
 }
@@ -922,7 +1049,7 @@ async fn look_at_rings<F: std::future::Future<Output = ()>>(
         }
         match app
             .calls
-            .ask_rings(&app, None, |rings, _, with, (out, _)| {
+            .ask_rings_with(&app, None, false, |rings, _, with, (out, _)| {
                 rings.timer(with.at.now_ms, out)
             })
             .await
@@ -952,36 +1079,55 @@ impl Desk {
         use clarp_kernel::calls::Said;
         use clarp_speech::markup;
 
-        let found = self
-            .ask(app, |calls, at, _, _| {
-                calls.turn_of(session, at.now_ms).cloned()
-            })
-            .await;
-        let Ok(Some(call)) = found else {
-            return String::new();
+        let now_ms = app.clock.now_ms();
+        let (call, opening) = {
+            let mut held = self.books.lock().await;
+            let Ok(books) = Self::read(&mut held, app).await else {
+                return String::new();
+            };
+            let Some(call) = books.calls.turn_of(session, now_ms).cloned() else {
+                return String::new();
+            };
+            let opening = books
+                .rings
+                .rings()
+                .iter()
+                .find(|r| r.call_id == call.call_id && !r.opening.is_null())
+                .and_then(|r| r.opening["state"].as_str())
+                .map(str::to_owned);
+            (call, opening)
         };
         // What was said in the call's agents' conversations since it began, by people and
         // by the agents at the end of their turns, as a reader sees it, the oldest first.
         let directory = app.fleet.directory();
+        let targets: Vec<(&str, &crate::fleet::Member)> = call
+            .participants
+            .iter()
+            .filter_map(|part| {
+                let member = member_by_agent_id(&directory, &part.agent_id)?;
+                // What an agent bound to a model provider of its own said goes to no other agent's
+                // model: only that agent itself is told it.
+                if member.record.bound() && member.record.session != session {
+                    return None;
+                }
+                Some((part.agent_id.as_str(), member.as_ref()))
+            })
+            .collect();
+        let pages = futures_util::future::join_all(
+            targets
+                .iter()
+                .map(|(_, member)| member.agent.tail(LOOKED_AT, Which::WithoutAutomated)),
+        )
+        .await;
         let mut said: Vec<(i64, usize, String, bool, String)> = Vec::new();
-        for part in &call.participants {
-            let mut members = directory.members.iter();
-            let Some(member) = members.find(|member| member.record.agent_id == part.agent_id)
-            else {
-                continue;
-            };
-            // What an agent bound to a model provider of its own said goes to no other agent's
-            // model: only that agent itself is told it.
-            if member.record.bound() && member.record.session != session {
-                continue;
-            }
-            let Ok(page) = member.agent.tail(LOOKED_AT, Which::WithoutAutomated).await else {
+        for ((agent_id, _), page) in targets.into_iter().zip(pages) {
+            let Ok(page) = page else {
                 continue;
             };
             for (at, by_user, text) in said_in_the_call(&page.entries, call.started_at) {
                 let text = markup::clean_for_display(text, true);
                 if !text.is_empty() {
-                    said.push((at, said.len(), part.agent_id.clone(), by_user, text));
+                    said.push((at, said.len(), agent_id.to_owned(), by_user, text));
                 }
             }
         }
@@ -994,18 +1140,6 @@ impl Desk {
                 text,
             })
             .collect();
-        let opening = {
-            let held = self.books.lock().await;
-            held.as_ref()
-                .and_then(|b| {
-                    b.rings
-                        .rings()
-                        .iter()
-                        .find(|r| r.call_id == call.call_id && !r.opening.is_null())
-                })
-                .and_then(|r| r.opening["state"].as_str())
-                .map(str::to_owned)
-        };
         call.header_with_opening(session, &said, opening.as_deref())
     }
 }
@@ -1140,7 +1274,7 @@ async fn snapshot(
     };
     let desk = app.calls.clone();
     answered(
-        desk.ask_public(&app, |calls, at, _, out| calls.snapshot(asker, at, out))
+        desk.ask_public_light(&app, |calls, at, _, out| calls.snapshot(asker, at, out))
             .await,
     )
 }
@@ -1218,11 +1352,16 @@ async fn change(
         by: &by,
     };
     let desk = app.calls.clone();
-    let asked = desk.ask_public(&app, |calls, at, (roster, _), out| match action.as_str() {
-        "end" => calls.end(asker, at, out),
-        action => calls.change(asker, (action, &agent), roster, at, out),
-    });
-    answered(asked.await)
+    let asked = if action == "end" {
+        desk.ask_public_light(&app, |calls, at, _, out| calls.end(asker, at, out))
+            .await
+    } else {
+        desk.ask_public(&app, |calls, at, (roster, _), out| {
+            calls.change(asker, (action.as_str(), &agent), roster, at, out)
+        })
+        .await
+    };
+    answered(asked)
 }
 
 // ---- rings ---------------------------------------------------------------------------------
@@ -1270,7 +1409,7 @@ async fn ring_look(
     if let Err(why) = desk.recover_openings(&app).await {
         return ApiError::from(why).into_response();
     }
-    let looked = desk.rings(&app, |rings, _, with, (out, _)| {
+    let looked = desk.rings_light(&app, |rings, _, with, (out, _)| {
         rings.look_as((&ring_id, &caller), &with.world, with.at.now_ms, out)
     });
     answered(looked.await)
@@ -1334,7 +1473,7 @@ async fn ring_decline(
     };
     let ring_id = text(&said, "ring_id");
     let desk = app.calls.clone();
-    let declined = desk.rings(&app, |rings, _, with, (out, _)| {
+    let declined = desk.rings_light(&app, |rings, _, with, (out, _)| {
         rings.decline((&caller, &ring_id), with.at.now_ms, out)
     });
     answered(declined.await)
@@ -1353,7 +1492,7 @@ async fn ring_cancel(
     };
     let ring_id = text(&said, "ring_id");
     let desk = app.calls.clone();
-    let cancelled = desk.rings(&app, |rings, _, with, (out, _)| {
+    let cancelled = desk.rings_light(&app, |rings, _, with, (out, _)| {
         rings.cancel(("", &ring_id), with.at.now_ms, out)
     });
     answered(cancelled.await)
@@ -1368,7 +1507,7 @@ async fn ring_settings(
         return refused.into_response();
     }
     let desk = app.calls.clone();
-    let shown = desk.rings(&app, |rings, _, _, _| Ok(rings.shown()));
+    let shown = desk.read_rings(&app, |rings| Ok(rings.shown()));
     answered(shown.await)
 }
 
@@ -1395,7 +1534,7 @@ async fn ring_settings_change(
         return answered(Err(unkept));
     }
     let desk = app.calls.clone();
-    let changed = desk.rings(&app, |rings, _, with, (out, _)| {
+    let changed = desk.rings_light(&app, |rings, _, with, (out, _)| {
         rings.change(&said, with.at.now_ms, out)
     });
     let changed = changed.await;
@@ -1419,7 +1558,7 @@ async fn ring_voip_token(
     };
     let (token, environment) = (text(&said, "token"), text(&said, "environment"));
     let desk = app.calls.clone();
-    let left = desk.rings(&app, |rings, _, with, (out, _)| {
+    let left = desk.rings_light(&app, |rings, _, with, (out, _)| {
         let modes = &said["supported_conversation_modes"];
         rings.voip_token(&caller, (&token, &environment, modes), with.at.now_ms, out)
     });
