@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, http_agent, terms};
+use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Observation, shared_http_agent, terms};
 use crate::scribe::Key;
 
 /// Where Deepgram takes a clip.
@@ -117,10 +117,12 @@ impl Listener for Nova {
             "" => "audio/webm",
             given => given,
         };
-        let agent = http_agent(self.timeout);
         let address = format!("{}?{}", self.endpoint, self.asked_for(&asked));
-        let request = agent
+        let request = shared_http_agent()
             .post(&address)
+            .config()
+            .timeout_global(Some(self.timeout))
+            .build()
             .header("Authorization", format!("Token {key}"))
             .header("Content-Type", content_type);
         let mut response = observed

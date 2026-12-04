@@ -79,6 +79,12 @@ const AT_ONCE: usize = 8;
 /// Cap for the in-memory byte mirror of an actively growing clip. Clips within this cap
 /// stream directly from RAM without per-chunk `spawn_blocking` + `pread` syscalls.
 const GROWING_MEM_CAP: usize = 4 * 1024 * 1024;
+/// Initial RAM buffer reservation for a growing clip (avoids early doubling copies for typical MP3s).
+const GROWING_INITIAL_CAP: usize = 64 * 1024;
+/// Bounded LRU cache of recently completed clips in RAM so immediate phone fetches avoid disk I/O.
+const RECENT_CLIPS_CAP: usize = 64;
+const RECENT_CLIPS_MAX_BYTES: usize = 8 * 1024 * 1024;
+const RECENT_CLIP_ENTRY_MAX: usize = 2 * 1024 * 1024;
 
 /// Cache-Control header for completed immutable clips under `/audio/<name>`.
 const AUDIO_IMMUTABLE_CACHE: &str = "private, max-age=86400, immutable";
@@ -184,12 +190,18 @@ struct Progress {
     made: Made,
 }
 
+enum GrowingBytes {
+    Building(Vec<u8>),
+    Whole(Bytes),
+    Overflowed,
+}
+
 /// A clip that is being made: its file grows, and whoever plays it is told when it has.
 struct Growing {
     name: String,
     path: PathBuf,
     progress: watch::Sender<Progress>,
-    bytes: Mutex<Option<Vec<u8>>>,
+    bytes: Mutex<GrowingBytes>,
 }
 
 impl Growing {
@@ -199,29 +211,113 @@ impl Growing {
 
     fn push_bytes(&self, piece: &[u8]) {
         let mut guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(mem) = guard.as_mut() {
+        if let GrowingBytes::Building(mem) = &mut *guard {
             if mem.len().saturating_add(piece.len()) <= GROWING_MEM_CAP {
                 mem.extend_from_slice(piece);
             } else {
-                *guard = None;
+                *guard = GrowingBytes::Overflowed;
             }
+        }
+    }
+
+    /// Freezes the completed in-memory buffer into a ref-counted `Bytes` with zero memcpy.
+    fn freeze(&self) -> Option<Bytes> {
+        let mut guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
+        match std::mem::replace(&mut *guard, GrowingBytes::Overflowed) {
+            GrowingBytes::Building(mem) => {
+                let frozen = Bytes::from(mem);
+                *guard = GrowingBytes::Whole(frozen.clone());
+                Some(frozen)
+            }
+            GrowingBytes::Whole(frozen) => {
+                *guard = GrowingBytes::Whole(frozen.clone());
+                Some(frozen)
+            }
+            GrowingBytes::Overflowed => None,
         }
     }
 
     fn read_mem(&self, at: u64, most: usize) -> Option<Bytes> {
         let start = usize::try_from(at).ok()?;
         let guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
-        let mem = guard.as_ref()?;
-        if start >= mem.len() {
-            return Some(Bytes::new());
+        match &*guard {
+            GrowingBytes::Building(mem) => {
+                if start >= mem.len() {
+                    return Some(Bytes::new());
+                }
+                let end = start.saturating_add(most).min(mem.len());
+                Some(Bytes::copy_from_slice(&mem[start..end]))
+            }
+            GrowingBytes::Whole(frozen) => {
+                if start >= frozen.len() {
+                    return Some(Bytes::new());
+                }
+                let end = start.saturating_add(most).min(frozen.len());
+                Some(frozen.slice(start..end))
+            }
+            GrowingBytes::Overflowed => None,
         }
-        let end = start.saturating_add(most).min(mem.len());
-        Some(Bytes::copy_from_slice(&mem[start..end]))
     }
 
     fn whole_mem(&self) -> Option<Bytes> {
         let guard = self.bytes.lock().unwrap_or_else(PoisonError::into_inner);
-        guard.as_ref().map(|mem| Bytes::copy_from_slice(mem))
+        match &*guard {
+            GrowingBytes::Whole(frozen) => Some(frozen.clone()),
+            GrowingBytes::Building(mem) => Some(Bytes::copy_from_slice(mem)),
+            GrowingBytes::Overflowed => None,
+        }
+    }
+}
+
+struct RecentClip {
+    name: String,
+    bytes: Bytes,
+    etag: Option<String>,
+}
+
+#[derive(Default)]
+struct RecentClips {
+    by_clip: HashMap<u64, RecentClip>,
+    by_name: HashMap<String, u64>,
+    order: VecDeque<u64>,
+    total_bytes: usize,
+}
+
+impl RecentClips {
+    fn insert(&mut self, clip: u64, name: String, bytes: Bytes, etag: Option<String>) {
+        let size = bytes.len();
+        if size == 0 || size > RECENT_CLIP_ENTRY_MAX {
+            return;
+        }
+        if let Some(old) = self.by_clip.remove(&clip) {
+            self.by_name.remove(&old.name);
+            self.total_bytes = self.total_bytes.saturating_sub(old.bytes.len());
+        }
+        while self.by_clip.len() >= RECENT_CLIPS_CAP
+            || self.total_bytes.saturating_add(size) > RECENT_CLIPS_MAX_BYTES
+        {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.by_clip.remove(&oldest) {
+                self.by_name.remove(&evicted.name);
+                self.total_bytes = self.total_bytes.saturating_sub(evicted.bytes.len());
+            }
+        }
+        self.by_name.insert(name.clone(), clip);
+        self.by_clip.insert(clip, RecentClip { name, bytes, etag });
+        self.order.push_back(clip);
+        self.total_bytes = self.total_bytes.saturating_add(size);
+    }
+
+    fn by_clip(&self, clip: u64) -> Option<Bytes> {
+        self.by_clip.get(&clip).map(|entry| entry.bytes.clone())
+    }
+
+    fn by_name(&self, name: &str) -> Option<(Bytes, Option<String>)> {
+        let clip = self.by_name.get(name)?;
+        let entry = self.by_clip.get(clip)?;
+        Some((entry.bytes.clone(), entry.etag.clone()))
     }
 }
 
@@ -284,6 +380,8 @@ pub struct Mouth {
     gemini_at: String,
     /// The clips that are being made now, by their number.
     growing: Mutex<HashMap<u64, Arc<Growing>>>,
+    /// Recently completed clips kept in RAM for zero-disk-read playback immediately after synthesis.
+    recent: Mutex<RecentClips>,
     /// The number of the newest clip. A clip's number is the moment it was begun, and no
     /// two clips of this Host have the same.
     newest: Mutex<u64>,
@@ -680,15 +778,14 @@ impl Mouth {
         voice: &str,
         text: &str,
     ) -> Result<String, String> {
-        let owners = self.owners();
+        let directory = self.fleet.directory();
+        let owners = self.owners_shared(&directory);
         let provider = owner::voices(&owners).provider;
         if provider == "none" {
             return Err("server audio is disabled: no voice provider".into());
         }
         // A text played for an agent whose words stay off the cloud is not sent to be spoken.
-        let kept_off = self
-            .fleet
-            .directory()
+        let kept_off = directory
             .named(session)
             .is_some_and(|member| !member.record.speaks_to_cloud());
         if kept_off {
@@ -721,7 +818,8 @@ impl Mouth {
         text: &str,
         audition: Audition<'_>,
     ) -> Result<Preview, String> {
-        self.preview_with(&self.owners(), provider, voice, text, audition)
+        let owners = self.owners_shared(&self.fleet.directory());
+        self.preview_with(&owners, provider, voice, text, audition)
             .await
     }
 
@@ -1064,6 +1162,7 @@ impl Waiting {
             google_token_at: works.config.google_token_endpoint.clone(),
             gemini_at: works.config.gemini_endpoint.clone(),
             growing: Mutex::default(),
+            recent: Mutex::default(),
             at_once: Semaphore::new(AT_ONCE),
             fleet: works.fleet,
             hub: works.hub,
@@ -1396,6 +1495,20 @@ impl Mouth {
             .cloned()
     }
 
+    fn recent_by_clip(&self, clip: u64) -> Option<Bytes> {
+        self.recent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .by_clip(clip)
+    }
+
+    fn recent_by_name(&self, name: &str) -> Option<(Bytes, Option<String>)> {
+        self.recent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .by_name(name)
+    }
+
     fn cartesia_language(&self, directory: &Directory, who: Who<'_>, model: &str) -> Language {
         let overrides = languages::languages(directory.setting(languages::AGENT_LANGUAGES_KEY));
         let default =
@@ -1441,11 +1554,19 @@ impl Mouth {
                     token_url: self.google_token_at.clone(),
                     allowed: clarp_kernel::voices::google_has,
                     account: Box::new(move || {
-                        let file = owner.read().unwrap_or_default();
-                        if let Some(code) = owner.google_refusal(&file) {
+                        let shared = owner.read_shared();
+                        let empty;
+                        let file: &Table = match shared.as_deref() {
+                            Some(table) => table,
+                            None => {
+                                empty = Table::new();
+                                &empty
+                            }
+                        };
+                        if let Some(code) = owner.google_refusal(file) {
                             return Err(code.into());
                         }
-                        owner::google_voice_account(&file).map_err(str::to_string)
+                        owner::google_voice_account(file).map_err(str::to_string)
                     }),
                 }))
             }
@@ -1805,7 +1926,9 @@ impl Mouth {
             name: name.clone(),
             path: path.clone(),
             progress: watch::channel(start).0,
-            bytes: Mutex::new(Some(Vec::new())),
+            bytes: Mutex::new(GrowingBytes::Building(Vec::with_capacity(
+                GROWING_INITIAL_CAP,
+            ))),
         });
         self.held().insert(clip, growing.clone());
         let direct = owner_reply || opening.is_some();
@@ -1880,7 +2003,7 @@ impl Mouth {
             .map(|_| std::time::Instant::now());
         let made = tokio::task::spawn_blocking(move || {
             if let Some(why) = unavailable {
-                return (Err((why, false)), 0);
+                return (Err((why, false)), 0, None);
             }
             let listed: Vec<(&dyn Speaker, &str)> = engines
                 .iter()
@@ -1909,15 +2032,29 @@ impl Mouth {
                 (Ok((place, _)), None) => Ok((engines[place].2.clone(), engines[place].1.clone())),
                 (Err(Mute::Unavailable(why) | Mute::Failed { why, .. }), None) => Err((why, false)),
             };
-            (spoke, written)
+            let etag = if spoke.is_ok() {
+                file.metadata().ok().map(|meta| file_etag(&meta))
+            } else {
+                None
+            };
+            (spoke, written, etag)
         });
-        let (spoke, written) = match made.await {
+        let (spoke, written, etag) = match made.await {
             Ok(made) => made,
-            Err(_) => (Err(("the engine's thread ended".to_string(), true)), 0),
+            Err(_) => (
+                Err(("the engine's thread ended".to_string(), true)),
+                0,
+                None,
+            ),
         };
         if let Some(c) = &self.hub.capture {
             c.synthesis(self.now_ms(), spoke.is_ok(), written, started);
         }
+        let frozen = if spoke.is_ok() {
+            growing.freeze()
+        } else {
+            None
+        };
         // Whoever plays the clip as it grows hears at once that it grows no more.
         growing.progress.send_replace(Progress {
             bytes: written,
@@ -1926,6 +2063,12 @@ impl Mouth {
                 Err(_) => Made::Failed,
             },
         });
+        if let Some(bytes) = frozen {
+            self.recent
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(clip, growing.name.clone(), bytes, etag);
+        }
         match spoke {
             Ok((provider, voice)) => {
                 let trace = line.trace_id.as_deref().unwrap_or("");
@@ -2129,8 +2272,15 @@ impl Mouth {
         if !record.speaks_to_cloud() {
             return None;
         }
-        let owners = self.owners();
-        let view = self.speech_view(&owners);
+        let directory = self.fleet.directory();
+        let (owners, view) = match self.cached_speech_snapshot(&directory) {
+            Some(hit) => hit,
+            None => {
+                let owners = self.owners_shared(&directory);
+                let view = Arc::new(self.speech_view(&owners));
+                (owners, view)
+            }
+        };
         let mut agent = speaker(record);
         let prefix = match purpose {
             OutsideClip::Herald => {
@@ -2151,7 +2301,6 @@ impl Mouth {
         let Chosen::By(by) = chosen(&view, &owners, agent) else {
             return None;
         };
-        let directory = self.fleet.directory();
         let engines = by
             .iter()
             .filter_map(|(provider, voice)| {
@@ -2660,12 +2809,39 @@ async fn send_file_async(
     finish_loaded_file(loaded, cache_control)
 }
 
+fn send_clip_bytes(bytes: Bytes, range: Option<(u64, Option<u64>)>) -> Response {
+    let total = bytes.len() as u64;
+    let part = said::clip_part(range, total);
+    part_of(
+        "audio/mpeg",
+        part,
+        total,
+        &total.to_string(),
+        |first, length| {
+            let start = usize::try_from(first).unwrap_or(0);
+            let end = start
+                .saturating_add(usize::try_from(length).unwrap_or(0))
+                .min(bytes.len());
+            Body::from(bytes.slice(start..end))
+        },
+    )
+}
+
+fn no_such_clip_response() -> Response {
+    let said = vec![
+        (header::CONTENT_TYPE, "text/plain".to_string()),
+        (header::CONNECTION, "close".to_string()),
+    ];
+    answer(StatusCode::NOT_FOUND, said, Body::from("no such clip"))
+}
+
 /// A clip that is whole, as the Python Host serves one by its number: all of it, or the
 /// part a player asks for, read the way that Host reads it for a clip.
 async fn send_clip_async(path: PathBuf, range: Option<(u64, Option<u64>)>) -> Response {
     let loaded = tokio::task::spawn_blocking(move || {
-        let Ok(found) = std::fs::metadata(&path) else {
-            return LoadedFile::StatFailed;
+        let found = match std::fs::metadata(&path) {
+            Ok(found) if found.is_file() => found,
+            _ => return LoadedFile::NotFound,
         };
         let total = found.len();
         let part = said::clip_part(range, total);
@@ -2681,7 +2857,7 @@ async fn send_clip_async(path: PathBuf, range: Option<(u64, Option<u64>)>) -> Re
         };
         let kind = kind_of(&path);
         let Ok(file) = std::fs::File::open(&path) else {
-            return LoadedFile::StatFailed;
+            return LoadedFile::NotFound;
         };
         if length <= CHUNK as u64
             && let Ok(len) = usize::try_from(length)
@@ -2706,6 +2882,9 @@ async fn send_clip_async(path: PathBuf, range: Option<(u64, Option<u64>)>) -> Re
     })
     .await
     .unwrap_or(LoadedFile::StatFailed);
+    if matches!(loaded, LoadedFile::NotFound) {
+        return no_such_clip_response();
+    }
     finish_loaded_file(loaded, None)
 }
 
@@ -2866,6 +3045,22 @@ async fn audio(State(app): State<App>, Path(name): Path<String>, headers: Header
     if let Some(growing) = app.mouth.growing_named(&name) {
         return as_it_grows(growing);
     }
+    if let Some((bytes, etag)) = app.mouth.recent_by_name(&name) {
+        if range.is_empty()
+            && let Some(tag) = etag.as_deref()
+            && etag_matches(&headers, tag)
+        {
+            return preview_not_modified(tag, AUDIO_IMMUTABLE_CACHE);
+        }
+        return match etag.as_deref() {
+            Some(tag) => Preview::Temporary(bytes).send_tagged(&range, tag, AUDIO_IMMUTABLE_CACHE),
+            None => {
+                let mut response = Preview::Temporary(bytes).send(&range);
+                attach_cache_headers(&mut response, None, Some(AUDIO_IMMUTABLE_CACHE));
+                response
+            }
+        };
+    }
     send_file_async(
         app.mouth.audio.join(&name),
         range,
@@ -2890,27 +3085,32 @@ async fn clip_stream(
     let clip = u64::try_from(number).ok();
     let range = said::clip_range(&header_text(&headers, "range"));
     let growing = clip.and_then(|clip| app.mouth.growing(clip));
-    if let Some(growing) = &growing
-        && growing.now().made == Made::Making
-    {
-        return match range {
-            Some(range) => part_as_it_grows(growing.clone(), range).await,
-            None => as_it_grows(growing.clone()),
-        };
+    if let Some(growing) = &growing {
+        match growing.now().made {
+            Made::Making => {
+                return match range {
+                    Some(range) => part_as_it_grows(growing.clone(), range).await,
+                    None => as_it_grows(growing.clone()),
+                };
+            }
+            Made::Whole => {
+                if let Some(bytes) = growing.whole_mem() {
+                    return send_clip_bytes(bytes, range);
+                }
+            }
+            Made::Failed => {}
+        }
+    }
+    if let Some(bytes) = clip.and_then(|clip| app.mouth.recent_by_clip(clip)) {
+        return send_clip_bytes(bytes, range);
     }
     let path = growing.map(|growing| growing.path.clone()).or_else(|| {
         let (_, line) = clip_of(&app.fleet.directory(), clip?)?;
         Some(app.mouth.audio.join(line.clip?))
     });
-    match path.filter(|path| path.is_file()) {
+    match path {
         Some(path) => send_clip_async(path, range).await,
-        None => {
-            let said = vec![
-                (header::CONTENT_TYPE, "text/plain".to_string()),
-                (header::CONNECTION, "close".to_string()),
-            ];
-            answer(StatusCode::NOT_FOUND, said, Body::from("no such clip"))
-        }
+        None => no_such_clip_response(),
     }
 }
 
@@ -2928,6 +3128,9 @@ async fn clip_complete(
         return plain(StatusCode::NOT_FOUND, "not found");
     };
     let range = header_text(&headers, "range");
+    if let Some(bytes) = app.mouth.recent_by_clip(clip) {
+        return Preview::Temporary(bytes).send(&range);
+    }
     let until = Instant::now() + WAITS;
     loop {
         if let Some(growing) = app.mouth.growing(clip) {
@@ -2948,6 +3151,9 @@ async fn clip_complete(
                 Made::Making => plain(StatusCode::GATEWAY_TIMEOUT, "clip not complete"),
             };
         }
+        if let Some(bytes) = app.mouth.recent_by_clip(clip) {
+            return Preview::Temporary(bytes).send(&range);
+        }
         let Some((_, line)) = clip_of(&app.fleet.directory(), clip) else {
             return plain(StatusCode::NOT_FOUND, "not found");
         };
@@ -2956,7 +3162,11 @@ async fn clip_complete(
             LineState::Spoken => line.clip.map(|name| app.mouth.audio.join(name)),
             _ => None,
         };
-        if let Some(path) = whole.filter(|path| path.is_file()) {
+        if let Some(path) = whole
+            && tokio::fs::metadata(&path)
+                .await
+                .is_ok_and(|meta| meta.is_file())
+        {
             return send_file_async(path, range, None, None).await;
         }
         if Instant::now() >= until {
@@ -3053,9 +3263,15 @@ async fn ack(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiErro
 /// The clips of the agents a request is about, with whose they are: every agent's, or one
 /// session's.
 fn lines_of(directory: &Directory, session: &str) -> Vec<(Arc<Member>, Arc<View>)> {
-    let members = directory.members.iter();
-    members
-        .filter(|member| session.is_empty() || member.record.session == session)
+    if !session.is_empty() {
+        return directory
+            .by_session(session)
+            .map(|member| vec![(member.clone(), member.agent.view())])
+            .unwrap_or_default();
+    }
+    directory
+        .members
+        .iter()
         .map(|member| (member.clone(), member.agent.view()))
         .collect()
 }

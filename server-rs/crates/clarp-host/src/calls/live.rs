@@ -37,6 +37,7 @@ use clarp_kernel::live_session::{self as rules, Book, Session, Wire};
 use clarp_kernel::python;
 use clarp_kernel::rings::{self, Android, Claim, Joined, Minted, Profiles, Rings};
 use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -239,7 +240,9 @@ struct ToTell {
 
 enum Said {
     Phone(Value),
+    PhoneRaw(String),
     Voice(Value),
+    VoiceRaw(String),
     VoiceOver,
     PhoneOver,
 }
@@ -338,14 +341,115 @@ impl Book for ReadOnlyHoldBook {
     }
 }
 
-fn valid_phone_audio(event: &Value) -> bool {
-    let Some(audio) = event["audio"].as_str() else {
-        return false;
-    };
-    if !(1..=rules::SOUND_SIGNS).contains(&audio.chars().count()) {
+/// Zero-allocation validation matching `python::b64decode` + non-empty even PCM sample length.
+fn valid_b64_pcm(audio: &str) -> bool {
+    let bytes = audio.as_bytes();
+    let len = bytes.len();
+    if len == 0 || len > rules::SOUND_SIGNS || !len.is_multiple_of(4) {
         return false;
     }
-    python::b64decode(audio).is_some_and(|bytes| !bytes.is_empty() && bytes.len().is_multiple_of(2))
+    let padded = bytes.iter().rev().take_while(|&&b| b == b'=').count();
+    if padded > 2 {
+        return false;
+    }
+    let body = &bytes[..len - padded];
+    if !body
+        .iter()
+        .all(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+    {
+        return false;
+    }
+    let decoded = (len / 4) * 3 - padded;
+    decoded > 0 && decoded.is_multiple_of(2)
+}
+
+/// Decodes standard base64 matching `python::b64decode` into a reusable scratch buffer.
+fn decode_b64_into(text: &str, out: &mut Vec<u8>) -> bool {
+    out.clear();
+    let signs = text.as_bytes();
+    if !signs.len().is_multiple_of(4) {
+        return false;
+    }
+    let padded = signs.iter().rev().take_while(|&&b| b == b'=').count();
+    if padded > 2 {
+        return false;
+    }
+    let value = |sign: u8| -> Option<u32> {
+        Some(u32::from(match sign {
+            b'A'..=b'Z' => sign - b'A',
+            b'a'..=b'z' => sign - b'a' + 26,
+            b'0'..=b'9' => sign - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        }))
+    };
+    let last = signs.len() / 4;
+    out.reserve(last * 3);
+    for (place, four) in signs.chunks(4).enumerate() {
+        let mut bits = 0u32;
+        let filled = if place + 1 == last { 4 - padded } else { 4 };
+        for (at, sign) in four.iter().enumerate() {
+            let Some(digit) = (if at < filled { value(*sign) } else { Some(0) }) else {
+                out.clear();
+                return false;
+            };
+            bits = (bits << 6) | digit;
+        }
+        let whole = [(bits >> 16) as u8, (bits >> 8) as u8, bits as u8];
+        out.extend_from_slice(&whole[..filled - 1]);
+    }
+    true
+}
+
+fn is_plain_json_ascii(text: &str) -> bool {
+    text.bytes()
+        .all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\')
+}
+
+/// Formats `session.output_audio.delta` matching `python::compact_ascii` with `preserve_order`.
+fn encode_voice_audio_delta(piece: &str) -> String {
+    if is_plain_json_ascii(piece) {
+        let mut out = String::with_capacity(piece.len() + 47);
+        out.push_str(r#"{"type":"session.output_audio.delta","delta":""#);
+        out.push_str(piece);
+        out.push_str(r#""}"#);
+        out
+    } else {
+        python::compact_ascii(&json!({
+            "type": "session.output_audio.delta",
+            "delta": piece,
+        }))
+    }
+}
+
+/// Formats `session.input_audio.append` matching `python::dumps_ascii` with `preserve_order`.
+fn encode_phone_audio_append(audio: &str) -> String {
+    let mut out = String::with_capacity(audio.len() + 49);
+    out.push_str(r#"{"type": "session.input_audio.append", "audio": ""#);
+    out.push_str(audio);
+    out.push_str(r#""}"#);
+    out
+}
+
+#[derive(Deserialize)]
+struct VoiceAudioDelta<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    #[serde(default, borrow)]
+    delta: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct PhoneAudioAppend<'a> {
+    #[serde(rename = "type")]
+    kind: &'a str,
+    #[serde(default, borrow)]
+    audio: Option<&'a str>,
+}
+
+fn valid_phone_audio(event: &Value) -> bool {
+    event["audio"].as_str().is_some_and(valid_b64_pcm)
 }
 
 impl Desk {
@@ -781,8 +885,8 @@ async fn receiving(State(app): State<App>, Extension(principal): Extension<Princ
     };
     let unbound = unbound_alerts(&app.fleet.directory());
     let desk = app.calls.clone();
-    let told = desk.rings_light(&app, |rings, _, with, _| {
-        rings.receiving(&caller, &with.world, unbound)
+    let told = desk.read_rings_world(&app, |rings, world| {
+        rings.receiving(&caller, world, unbound)
     });
     answered(told.await)
 }
@@ -1041,6 +1145,7 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
     // The kinds of event of the voice no part of this Host reads, said once a call.
     let mut unread: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut last_output = f64::NEG_INFINITY;
+    let mut audible_scratch: Vec<u8> = Vec::new();
     loop {
         // What the step before this told is said now, in its order, the books let go of.
         for said in std::mem::take(&mut told.said) {
@@ -1048,12 +1153,22 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                 Said::Phone(said) => {
                     line.tell(written(&said)).await;
                 }
+                Said::PhoneRaw(raw) => {
+                    line.tell(Told::Text(raw)).await;
+                }
                 Said::Voice(said) => {
                     let sent = match voice.as_mut() {
                         Some(voice) => voice
                             .send(Message::Text(python::dumps_ascii(&said).into()))
                             .await
                             .is_ok(),
+                        None => false,
+                    };
+                    told.voice_gone |= !sent;
+                }
+                Said::VoiceRaw(raw) => {
+                    let sent = match voice.as_mut() {
+                        Some(voice) => voice.send(Message::Text(raw.into())).await.is_ok(),
                         None => false,
                     };
                     told.voice_gone |= !sent;
@@ -1168,8 +1283,8 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                 worker=Some(owned);
             }
             said = from_voice => {
-                let event = match said {
-                    Some(Ok(Message::Text(text))) => serde_json::from_str::<Value>(text.as_str()).ok(),
+                let raw_text = match said {
+                    Some(Ok(Message::Text(text))) => Some(text),
                     Some(Ok(Message::Close(_)) | Err(_)) | None => {
                         voice = None;
                         told.voice_gone = true;
@@ -1179,56 +1294,99 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                     }
                     Some(Ok(_)) => None,
                 };
-                if let Some(event) = event.filter(Value::is_object) {
-                    // A kind of event nothing here reads (a session's standby, a kind to come)
-                    // is passed over, and said once by its type alone.
-                    if let Some(kind) = live_call::unread_voice_event(&event)
-                        && unread.insert(kind.clone())
-                    {
-                        eprintln!("agentLiveEventUnread type={kind}");
-                    }
-                    if configured {
-                        routing.observe(&event,seconds(began));
-                        if event["type"]=="session.input_transcript.delta" && event["delta"].as_str().is_some_and(|s|!python::strip(s).is_empty()){last_user=seconds(began);}
-                        if event["type"]=="session.output_audio.delta" && event["delta"].as_str().and_then(python::b64decode).is_some_and(|s|clarp_kernel::oracle::conversation::audible(&s)){last_output=seconds(began);}
-                    }
-                    if let Some(transcript)=&transcript && let Some(delta)=event["delta"].as_str().filter(|text| !python::strip(text).is_empty()) {
-                        let role=match event["type"].as_str(){
-                            Some("session.input_transcript.delta")=>Some("user"),
-                            Some("session.output_transcript.delta")=>Some("assistant"),
-                            _=>None,
-                        };
-                        if let Some(role)=role {transcript.add("text",json!({"role":role,"text":delta}),app.clock.now_ms());}
-                    }
+                if let Some(text) = raw_text {
                     let steady = machine.accepts_tool_note()
                         && !told.voice_gone
                         && active.load(Ordering::Acquire)
                         && desk.rings_generation() == last_verified_gen;
-                    let kind = event["type"].as_str().unwrap_or("");
-                    if steady {
-                        match kind {
-                            "session.output_audio.delta" | "session.output_audio.interrupted" => {
-                                machine.voice(&event, &mut ReadOnlyHoldBook, &mut told, now);
-                            }
-                            "session.started"
-                            | "session.instructions.appended"
-                            | "session.closed"
-                            | "error" => {
-                                let said = desk.step_with_gen(app, call, |book| {
-                                    machine.voice(&event, book, &mut told, now)
-                                });
-                                if let Ok((_, generation)) = said.await {
-                                    last_verified_gen = generation;
-                                }
-                            }
-                            _ => {}
+                    // Zero-DOM steady-state fast path for 50/sec output audio delta frames.
+                    if steady
+                        && text.as_str().contains("\"session.output_audio.delta\"")
+                        && let Ok(frame) = serde_json::from_str::<VoiceAudioDelta<'_>>(text.as_str())
+                        && frame.kind == "session.output_audio.delta"
+                        && let Some(piece) = frame.delta
+                    {
+                        if configured
+                            && decode_b64_into(piece, &mut audible_scratch)
+                            && clarp_kernel::oracle::conversation::audible(&audible_scratch)
+                        {
+                            last_output = seconds(began);
                         }
-                    } else {
-                        let said = desk.step_with_gen(app, call, |book| {
-                            machine.voice(&event, book, &mut told, now)
-                        });
-                        if let Ok((_, generation)) = said.await {
-                            last_verified_gen = generation;
+                        told.said.push(Said::PhoneRaw(encode_voice_audio_delta(piece)));
+                        continue;
+                    }
+                    let event = serde_json::from_str::<Value>(text.as_str()).ok();
+                    if let Some(event) = event.filter(Value::is_object) {
+                        // A kind of event nothing here reads (a session's standby, a kind to come)
+                        // is passed over, and said once by its type alone.
+                        if let Some(kind) = live_call::unread_voice_event(&event)
+                            && unread.insert(kind.clone())
+                        {
+                            eprintln!("agentLiveEventUnread type={kind}");
+                        }
+                        if configured {
+                            routing.observe(&event, seconds(began));
+                            if event["type"] == "session.input_transcript.delta"
+                                && event["delta"]
+                                    .as_str()
+                                    .is_some_and(|s| !python::strip(s).is_empty())
+                            {
+                                last_user = seconds(began);
+                            }
+                            if event["type"] == "session.output_audio.delta"
+                                && event["delta"]
+                                    .as_str()
+                                    .is_some_and(|s| decode_b64_into(s, &mut audible_scratch))
+                                && clarp_kernel::oracle::conversation::audible(&audible_scratch)
+                            {
+                                last_output = seconds(began);
+                            }
+                        }
+                        if let Some(transcript) = &transcript
+                            && let Some(delta) = event["delta"]
+                                .as_str()
+                                .filter(|text| !python::strip(text).is_empty())
+                        {
+                            let role = match event["type"].as_str() {
+                                Some("session.input_transcript.delta") => Some("user"),
+                                Some("session.output_transcript.delta") => Some("assistant"),
+                                _ => None,
+                            };
+                            if let Some(role) = role {
+                                transcript.add(
+                                    "text",
+                                    json!({"role":role,"text":delta}),
+                                    app.clock.now_ms(),
+                                );
+                            }
+                        }
+                        let kind = event["type"].as_str().unwrap_or("");
+                        if steady {
+                            match kind {
+                                "session.output_audio.delta"
+                                | "session.output_audio.interrupted" => {
+                                    machine.voice(&event, &mut ReadOnlyHoldBook, &mut told, now);
+                                }
+                                "session.started"
+                                | "session.instructions.appended"
+                                | "session.closed"
+                                | "error" => {
+                                    let said = desk.step_with_gen(app, call, |book| {
+                                        machine.voice(&event, book, &mut told, now)
+                                    });
+                                    if let Ok((_, generation)) = said.await {
+                                        last_verified_gen = generation;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        } else {
+                            let said = desk.step_with_gen(app, call, |book| {
+                                machine.voice(&event, book, &mut told, now)
+                            });
+                            if let Ok((_, generation)) = said.await {
+                                last_verified_gen = generation;
+                            }
                         }
                     }
                 }
@@ -1242,12 +1400,24 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
                 signs_seen = signs;
                 match heard {
                     Ok(Some(Heard::Text(text))) => {
+                        let steady = machine.accepts_tool_note()
+                            && !told.voice_gone
+                            && active.load(Ordering::Acquire)
+                            && desk.rings_generation() == last_verified_gen;
+                        // Zero-DOM, zero-decode-alloc steady-state fast path for 50/sec mic frames.
+                        if steady
+                            && phone_forwarding
+                            && text.contains("\"session.input_audio.append\"")
+                            && let Ok(frame) = serde_json::from_str::<PhoneAudioAppend<'_>>(&text)
+                            && frame.kind == "session.input_audio.append"
+                            && let Some(audio) = frame.audio
+                            && valid_b64_pcm(audio)
+                        {
+                            told.said.push(Said::VoiceRaw(encode_phone_audio_append(audio)));
+                            continue;
+                        }
                         let event = serde_json::from_str::<Value>(&text).ok();
                         if let Some(event) = event.filter(Value::is_object) {
-                            let steady = machine.accepts_tool_note()
-                                && !told.voice_gone
-                                && active.load(Ordering::Acquire)
-                                && desk.rings_generation() == last_verified_gen;
                             let kind = event["type"].as_str().unwrap_or("");
                             if steady
                                 && (kind == "oracle_v2.interrupt"
@@ -1438,5 +1608,42 @@ mod tests {
         let shelf = Shelf::at(profiles, None);
         assert_eq!(shelf.takes_calls("theo-97e5"), Ok(None));
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn fast_audio_frame_helpers_match_kernel_wire_format_and_validation() {
+        for piece in ["AAA=", "AAAA", "cGNt", "a\"b\\c\n"] {
+            assert_eq!(
+                encode_voice_audio_delta(piece),
+                python::compact_ascii(&json!({
+                    "type": "session.output_audio.delta",
+                    "delta": piece,
+                }))
+            );
+        }
+        for audio in ["AAA=", "AAAAAAAA", "////AA=="] {
+            assert_eq!(
+                encode_phone_audio_append(audio),
+                python::dumps_ascii(&json!({
+                    "type": "session.input_audio.append",
+                    "audio": audio,
+                }))
+            );
+        }
+        let mut scratch = Vec::new();
+        for sample in [
+            "", "====", "AA==", "AAA=", "AAAA", "AAAAAAAA", "A=AA", "bad!", "////AA==",
+        ] {
+            let reference = python::b64decode(sample);
+            let expected_valid = reference
+                .as_ref()
+                .is_some_and(|b| !b.is_empty() && b.len().is_multiple_of(2));
+            assert_eq!(valid_b64_pcm(sample), expected_valid, "{sample:?}");
+            let ok = decode_b64_into(sample, &mut scratch);
+            assert_eq!(ok, reference.is_some(), "{sample:?}");
+            if let Some(expected) = reference {
+                assert_eq!(scratch, expected, "{sample:?}");
+            }
+        }
     }
 }

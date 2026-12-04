@@ -93,9 +93,24 @@ fn replace_emotion_tags(text: &str, with: &str) -> String {
     out
 }
 
+fn has_inline_ws_run(text: &str) -> bool {
+    text.as_bytes()
+        .windows(2)
+        .any(|w| matches!(w[0], b' ' | b'\t') && matches!(w[1], b' ' | b'\t'))
+}
+
+fn has_space_before_punct(text: &str) -> bool {
+    text.as_bytes().windows(2).any(|w| {
+        matches!(w[0], b' ' | b'\t') && matches!(w[1], b',' | b'.' | b';' | b':' | b'!' | b'?')
+    })
+}
+
 /// Removes the blocks that are metadata and never conversation, also one that is still
 /// arriving and has no end yet.
 pub fn strip_hidden_blocks(text: &str) -> String {
+    if !text.contains('<') {
+        return text.to_string();
+    }
     let closed = HIDDEN_BLOCK.replace_all(text, "");
     HIDDEN_OPEN_TAIL.replace_all(&closed, "").into_owned()
 }
@@ -106,6 +121,9 @@ pub fn strip_hidden_blocks(text: &str) -> String {
 /// (issue 824). Only the start of a tag the Host hides or strips is held, and only for a short
 /// tail: `i<n` or `a<b` in what an agent writes is text, and shows as it comes.
 pub fn growing_display(text: &str) -> String {
+    if !text.contains('<') {
+        return text.to_string();
+    }
     let shown = strip_hidden_blocks(text);
     match tag_being_written(&shown) {
         Some(at) => shown[..at].to_string(),
@@ -157,6 +175,9 @@ fn tag_being_written(text: &str) -> Option<usize> {
 
 /// Hides team messages from users, including an open tail in a streaming reply.
 pub fn strip_team_blocks(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('<') {
+        return std::borrow::Cow::Borrowed(text);
+    }
     let closed = TEAM_BLOCK.replace_all(text, "");
     if TEAM_OPEN_TAIL.is_match(&closed) {
         let result = TEAM_OPEN_TAIL.replace_all(&closed, "").into_owned();
@@ -327,6 +348,9 @@ fn drop_vox_for_display(text: &str) -> String {
 /// What a reply says in writing: its text without its `<speak>` blocks, a block still arriving
 /// included. Empty for a reply that is only spoken.
 pub fn written_part(text: &str) -> String {
+    if !text.contains('<') {
+        return text.to_string();
+    }
     SPEAK_REGION.replace_all(text, "").into_owned()
 }
 
@@ -335,6 +359,9 @@ pub fn written_part(text: &str) -> String {
 /// only a bare `<speak>` counts. A turn's spoken blocks are read without attributes, as the
 /// Python Host reads them.
 pub fn speak_blocks(text: &str, attributes: bool) -> Vec<String> {
+    if !text.contains('<') {
+        return Vec::new();
+    }
     let blocks = if attributes {
         &*SPEAK_BLOCK_ATTR
     } else {
@@ -382,18 +409,28 @@ pub fn clean_for_display(text: &str, oneline: bool) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let s = strip_hidden_blocks(text);
-    let s = TEAM_BLOCK.replace_all(&s, "");
-    let s = drop_spoken_emotion_tags(&s);
-    let s = SPEAK_TAG.replace_all(&s, "");
-    let s = SSML.replace_all(&s, "");
-    let s = drop_vox_for_display(&s);
+    let s = if text.contains('<') {
+        let s = strip_hidden_blocks(text);
+        let s = TEAM_BLOCK.replace_all(&s, "");
+        let s = drop_spoken_emotion_tags(&s);
+        let s = SPEAK_TAG.replace_all(&s, "");
+        let s = SSML.replace_all(&s, "");
+        std::borrow::Cow::Owned(drop_vox_for_display(&s))
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
     let s = if oneline {
         s.split_whitespace().collect::<Vec<_>>().join(" ")
-    } else {
+    } else if has_inline_ws_run(&s) {
         INLINE_WS.replace_all(&s, " ").trim().to_string()
+    } else {
+        s.trim().to_string()
     };
-    SPACE_BEFORE_PUNCT.replace_all(&s, "$1").into_owned()
+    if has_space_before_punct(&s) {
+        SPACE_BEFORE_PUNCT.replace_all(&s, "$1").into_owned()
+    } else {
+        s
+    }
 }
 
 /// A spoken text as a speech engine is given it: the fillers' words stay, the pauses stay,
@@ -403,12 +440,25 @@ pub fn spoken_for_tts(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let s = strip_hidden_blocks(text);
-    let s = TEAM_BLOCK.replace_all(&s, "");
-    let s = VOX_TAG.replace_all(&s, "");
-    let s = TTS_DROP_SSML.replace_all(&s, "");
-    let s = INLINE_WS.replace_all(&s, " ");
-    SPACE_BEFORE_PUNCT.replace_all(s.trim(), "$1").into_owned()
+    let s = if text.contains('<') {
+        let s = strip_hidden_blocks(text);
+        let s = TEAM_BLOCK.replace_all(&s, "");
+        let s = VOX_TAG.replace_all(&s, "");
+        std::borrow::Cow::Owned(TTS_DROP_SSML.replace_all(&s, "").into_owned())
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    let s = if has_inline_ws_run(&s) {
+        INLINE_WS.replace_all(&s, " ")
+    } else {
+        s
+    };
+    let trimmed = s.trim();
+    if has_space_before_punct(trimmed) {
+        SPACE_BEFORE_PUNCT.replace_all(trimmed, "$1").into_owned()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 /// Removes every pause and style tag for an engine that does not read SSML. Each becomes one
@@ -417,9 +467,17 @@ pub fn strip_ssml_for_plain_tts(text: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let s = SSML.replace_all(text, " ");
+    let s = if text.contains('<') {
+        SSML.replace_all(text, " ")
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    SPACE_BEFORE_PUNCT.replace_all(&s, "$1").into_owned()
+    if has_space_before_punct(&s) {
+        SPACE_BEFORE_PUNCT.replace_all(&s, "$1").into_owned()
+    } else {
+        s
+    }
 }
 
 /// Cuts a text into sentences: after a mark that ends one, at the white space that follows.

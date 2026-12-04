@@ -223,10 +223,13 @@ impl Desk {
         app: &App,
         ask: impl FnOnce(&mut Calls, At, (&[Contact], &str), &mut Effects) -> T,
     ) -> Result<T, Unavailable> {
-        self.rings(app, |_, calls, with, (_, out)| {
-            ask(calls, with.at, (with.roster, with.new_id), out)
-        })
-        .await
+        let (answer, pushes) = self
+            .ask_rings_with(app, None, true, false, |_, calls, with, (_, out)| {
+                ask(calls, with.at, (with.roster, with.new_id), out)
+            })
+            .await?;
+        self.push(app, pushes).await;
+        Ok(answer)
     }
 
     async fn ask_light<T>(
@@ -234,10 +237,13 @@ impl Desk {
         app: &App,
         ask: impl FnOnce(&mut Calls, At, (&[Contact], &str), &mut Effects) -> T,
     ) -> Result<T, Unavailable> {
-        self.rings_light(app, |_, calls, with, (_, out)| {
-            ask(calls, with.at, (with.roster, with.new_id), out)
-        })
-        .await
+        let (answer, pushes) = self
+            .ask_rings_with(app, None, false, false, |_, calls, with, (_, out)| {
+                ask(calls, with.at, (with.roster, with.new_id), out)
+            })
+            .await?;
+        self.push(app, pushes).await;
+        Ok(answer)
     }
 
     pub(crate) async fn ask_public(
@@ -275,6 +281,33 @@ impl Desk {
         Ok(read(&books.rings))
     }
 
+    /// Read-only access to the rings book with a lightweight `rings::World` (zero book cloning
+    /// or JSON/key work) for read-only device/ring queries.
+    pub(super) async fn read_rings_world<T>(
+        &self,
+        app: &App,
+        read: impl FnOnce(&Rings, &rings::World<'_>) -> T,
+    ) -> Result<T, Unavailable> {
+        let mut held = self.books.lock().await;
+        let books = Self::read(&mut held, app).await?;
+        let directory = app.fleet.directory();
+        let shelf = live::Shelf::of(app, None);
+        let paired = |principal: &str| directory.can_receive(principal);
+        let world = rings::World {
+            profiles: &shelf,
+            android: &[],
+            opening: None,
+            can_push_android: app.android.configured(),
+            device_ok: &paired,
+            host_id: &app.server_id,
+            has_key: false,
+            runs_tools: true,
+            live_model: app.config.live_model,
+            live_model_min_client: &app.config.live_model_min_client,
+        };
+        Ok(read(&books.rings, &world))
+    }
+
     /// The books, read where they are kept when this is the first request since the Host
     /// started. A ring that rang when the Host stopped is given its timer again.
     async fn read<'a>(
@@ -283,22 +316,20 @@ impl Desk {
     ) -> Result<&'a mut Books, RecordFailure> {
         if held.is_none() {
             let mut books: BTreeMap<String, Vec<Call>> = BTreeMap::new();
+            // Load call history and ring state concurrently on cold start.
+            let (calls, rings_kept) = tokio::join!(
+                app.fleet.kept_rows::<Vec<Call>>(KIND),
+                app.fleet.kept_all(RINGS),
+            );
             // What cannot be read is no call: the phone starts a new one, and its own new
             // call is what is kept under that phone again. Until then it is counted
             // (`kept.rs`).
-            let calls = app
-                .fleet
-                .kept_rows::<Vec<Call>>(KIND)
-                .await
-                .map_err(RecordFailure::Read)?;
+            let calls = calls.map_err(RecordFailure::Read)?;
             for (principal, calls) in calls.read {
                 books.insert(principal, calls);
             }
             // And of the rings what can be read: the rest begins anew.
-            let kept: HashMap<String, Vec<u8>> = app
-                .fleet
-                .kept_all(RINGS)
-                .await
+            let kept: HashMap<String, Vec<u8>> = rings_kept
                 .map_err(RecordFailure::Read)?
                 .into_iter()
                 .collect();
@@ -366,7 +397,7 @@ impl Desk {
         id: &str,
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<T, Unavailable> {
-        let (answer, pushes) = self.ask_rings_with(app, Some(id), false, ask).await?;
+        let (answer, pushes) = self.ask_rings_with(app, Some(id), false, true, ask).await?;
         self.push(app, pushes).await;
         Ok(answer)
     }
@@ -377,7 +408,7 @@ impl Desk {
         opening_id: Option<&str>,
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<(T, Vec<rings::Pushed>), RecordFailure> {
-        self.ask_rings_with(app, opening_id, true, ask).await
+        self.ask_rings_with(app, opening_id, true, true, ask).await
     }
 
     /// One request on the rings. `ask` is given the rings, the calls an answer starts one
@@ -390,6 +421,7 @@ impl Desk {
         app: &App,
         opening_id: Option<&str>,
         need_roster: bool,
+        need_world: bool,
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<(T, Vec<rings::Pushed>), RecordFailure> {
         let mut held = self.books.lock().await;
@@ -415,19 +447,24 @@ impl Desk {
         // What the request is given lives no longer than the request: nothing of it waits
         // with what is done afterwards.
         let answer = {
-            let androids = live::androids(&directory);
+            let androids = if need_world {
+                live::androids(&directory)
+            } else {
+                Vec::new()
+            };
             let paired = |principal: &str| directory.can_receive(principal);
+            let evidence = generation::Evidence {
+                root: &app.config.data_dir,
+                directory: &directory,
+            };
             let world = rings::World {
                 profiles: &shelf,
                 android: &androids,
-                opening: Some(&generation::Evidence {
-                    root: &app.config.data_dir,
-                    directory: &directory,
-                }),
-                can_push_android: app.android.configured(),
+                opening: need_world.then_some(&evidence),
+                can_push_android: need_world && app.android.configured(),
                 device_ok: &paired,
                 host_id: &app.server_id,
-                has_key: app.ears.key("openai").is_some(),
+                has_key: need_world && app.ears.key("openai").is_some(),
                 runs_tools: true,
                 live_model: app.config.live_model,
                 live_model_min_client: &app.config.live_model_min_client,
@@ -775,7 +812,7 @@ impl Desk {
         app: &App,
         ask: impl FnOnce(&mut Rings, &mut Calls, &With, (&mut rings::Effects, &mut Effects)) -> T,
     ) -> Result<T, Unavailable> {
-        let (answer, pushes) = self.ask_rings_with(app, None, false, ask).await?;
+        let (answer, pushes) = self.ask_rings_with(app, None, false, true, ask).await?;
         self.push(app, pushes).await;
         Ok(answer)
     }
@@ -1055,7 +1092,7 @@ async fn look_at_rings<F: std::future::Future<Output = ()>>(
         }
         match app
             .calls
-            .ask_rings_with(&app, None, false, |rings, _, with, (out, _)| {
+            .ask_rings_with(&app, None, false, true, |rings, _, with, (out, _)| {
                 rings.timer(with.at.now_ms, out)
             })
             .await

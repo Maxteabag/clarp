@@ -43,16 +43,13 @@ impl Speaker for ElevenVoice {
                 self.base.trim_end_matches('/')
             };
             let url = format!("{base}/v1/text-to-speech/{}", line.voice);
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(20)))
-                .build()
-                .into();
             let fail = |why: String| Mute::Failed { why, begun: false };
             let body = json!({"text":line.text,"model_id":self.model,"voice_settings":{"stability":0.5,"similarity_boost":0.75,"speed":self.speed}});
-            let mut r = agent
+            let mut r = crate::speak::http_agent()
                 .post(url)
+                .config()
+                .timeout_global(Some(Duration::from_secs(20)))
+                .build()
                 .header("xi-api-key", key)
                 .header("Accept", "audio/mpeg")
                 .send_json(body)
@@ -92,36 +89,50 @@ impl Speaker for ElevenVoice {
         let mut ws = crate::speech_socket::open(request, Duration::from_secs(30))
             .map_err(|why| failed(why, false))?;
         for frame in frames(line.text, &key, self.speed) {
-            ws.send(Message::Text(frame.to_string().into()))
+            ws.write(Message::Text(frame.to_string().into()))
                 .map_err(|_| failed("WS send failed", false))?;
         }
+        ws.flush().map_err(|_| failed("WS send failed", false))?;
         let mut produced = 0;
+        let mut decoded = Vec::new();
+        let mut cleaned = Vec::new();
         loop {
             let begun = produced > 0;
             let frame = ws
                 .read()
                 .map_err(|_| failed("WS closed before isFinal", begun))?;
-            let bytes = match frame {
-                Message::Text(s) => s.as_bytes().to_vec(),
-                Message::Binary(b) => b.to_vec(),
+            let bytes: &[u8] = match &frame {
+                Message::Text(s) => s.as_bytes(),
+                Message::Binary(b) => b.as_ref(),
                 Message::Ping(_) | Message::Pong(_) => continue,
                 _ => return Err(failed("WS closed before isFinal", begun)),
             };
             if bytes.is_empty() {
                 return Err(failed("empty frame from server", begun));
             }
-            let msg: Value = serde_json::from_slice(&bytes)
+            let msg: Value = serde_json::from_slice(bytes)
                 .map_err(|_| failed("server sent non-JSON frame", begun))?;
             let audio = msg
                 .get("audio")
                 .ok_or_else(|| failed("ElevenLabs refused synthesis", begun))?;
             if let Some(encoded) = audio.as_str().filter(|s| !s.is_empty()) {
-                let cleaned: Vec<u8> = encoded
-                    .bytes()
-                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
-                    .collect();
-                let decoded = STANDARD
-                    .decode(cleaned)
+                decoded.clear();
+                let raw = encoded.as_bytes();
+                let src =
+                    if raw
+                        .iter()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+                    {
+                        raw
+                    } else {
+                        cleaned.clear();
+                        cleaned.extend(raw.iter().copied().filter(|c| {
+                            c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'=')
+                        }));
+                        cleaned.as_slice()
+                    };
+                STANDARD
+                    .decode_vec(src, &mut decoded)
                     .map_err(|_| failed("bad base64 from server", begun))?;
                 sink(&decoded);
                 produced += decoded.len() as u64;
