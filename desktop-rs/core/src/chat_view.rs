@@ -57,10 +57,13 @@ pub const MENU: [(&str, &str); 3] = [("default", "Follow Settings"), (CONVERSATI
 /// A value from the Host or the settings file: `conversation`, `session`,
 /// or None for anything else (missing, empty, unknown).
 pub fn decoded(value: &str) -> Option<&'static str> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        CONVERSATION => Some(CONVERSATION),
-        SESSION => Some(SESSION),
-        _ => None,
+    let trimmed = value.trim();
+    if trimmed.eq_ignore_ascii_case(CONVERSATION) {
+        Some(CONVERSATION)
+    } else if trimmed.eq_ignore_ascii_case(SESSION) {
+        Some(SESSION)
+    } else {
+        None
     }
 }
 
@@ -539,19 +542,38 @@ pub struct WorkBox {
 /// row's band in that order. A box whose anchor is not drawn leaves its
 /// rows where they are, unboxed.
 pub fn gather(ids: &[&str], boxes: &[WorkBox]) -> (Vec<usize>, Vec<Edge>) {
-    let anchored: Vec<&WorkBox> = boxes.iter().filter(|b| ids.contains(&b.anchor.as_str())).collect();
-    let moved = |i: usize| anchored.iter().any(|b| b.anchor != ids[i] && b.members.contains(ids[i]));
-    let mut order: Vec<usize> = (0..ids.len()).filter(|&i| !moved(i)).collect();
-    let mut edges = vec![Edge::None; order.len()];
+    if boxes.is_empty() {
+        return ((0..ids.len()).collect(), vec![Edge::None; ids.len()]);
+    }
+    let id_set: HashSet<&str> = ids.iter().copied().collect();
+    let anchored: Vec<&WorkBox> = boxes.iter().filter(|b| id_set.contains(b.anchor.as_str())).collect();
+    if anchored.is_empty() {
+        return ((0..ids.len()).collect(), vec![Edge::None; ids.len()]);
+    }
+    let mut placed = vec![false; ids.len()];
+    let mut order = Vec::with_capacity(ids.len());
+    for (i, &id) in ids.iter().enumerate() {
+        let moved = anchored.iter().any(|b| b.anchor != id && b.members.contains(id));
+        if !moved {
+            placed[i] = true;
+            order.push(i);
+        }
+    }
+    let mut edges = Vec::with_capacity(ids.len());
+    edges.resize(order.len(), Edge::None);
     for boxed in anchored {
         let Some(at) = order.iter().position(|&i| ids[i] == boxed.anchor) else { continue };
-        let members: Vec<usize> = (0..ids.len()).filter(|&i| ids[i] != boxed.anchor && boxed.members.contains(ids[i]) && !order.contains(&i)).collect();
-        let first = if boxed.inside { at } else { at + 1 };
-        let count = members.len() + usize::from(boxed.inside);
-        for (offset, member) in members.into_iter().enumerate() {
-            order.insert(at + 1 + offset, member);
-            edges.insert(at + 1 + offset, Edge::None);
+        let members: Vec<usize> = (0..ids.len())
+            .filter(|&i| !placed[i] && ids[i] != boxed.anchor && boxed.members.contains(ids[i]))
+            .collect();
+        for &member in &members {
+            placed[member] = true;
         }
+        let member_count = members.len();
+        let first = if boxed.inside { at } else { at + 1 };
+        let count = member_count + usize::from(boxed.inside);
+        order.splice(at + 1..at + 1, members);
+        edges.splice(at + 1..at + 1, std::iter::repeat_n(Edge::None, member_count));
         for (offset, edge) in edges[first..first + count].iter_mut().enumerate() {
             *edge = match (count, offset) {
                 (1, _) => Edge::Only,

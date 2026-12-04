@@ -292,69 +292,104 @@ impl Agent {
     /// keeps its value. The session is the row's key and never changes; a
     /// field this desktop does not read is passed over.
     pub fn patch(&mut self, fields: &Object) {
-        let new = Self::from_json(fields);
-        for key in fields.keys() {
+        for (key, value) in fields {
             match key.as_str() {
-                "agent_id" => self.agent_id = new.agent_id.clone(),
-                "persona" => self.persona = new.persona.clone(),
-                "backend" => self.backend = new.backend.clone(),
-                "cwd" => self.working_directory = new.working_directory.clone(),
-                "model" => self.model = new.model.clone(),
-                "effort" => self.effort = new.effort.clone(),
-                "avatar_url" => self.avatar_url = new.avatar_url.clone(),
-                "avatar_symbol" => self.avatar_symbol = new.avatar_symbol.clone(),
-                "status_text" => self.status_text = new.status_text.clone(),
-                "last_message" => self.last_message = new.last_message.clone(),
-                "last_message_preview" => self.last_message_preview = new.last_message_preview.clone(),
-                "last_completed_message" => self.last_completed_message = new.last_completed_message.clone(),
-                "conversation_id" => self.conversation_id = new.conversation_id.clone(),
-                "voice_id" => self.voice_id = new.voice_id.clone(),
-                "parent_agent_id" => self.parent_agent_id = new.parent_agent_id.clone(),
-                "role" => self.role = new.role.clone(),
-                "helper_state" => self.helper_state = new.helper_state.clone(),
+                "agent_id" => self.agent_id = value.as_str().unwrap_or_default().to_owned(),
+                "persona" => self.persona = value.as_str().unwrap_or_default().to_owned(),
+                "backend" => self.backend = value.as_str().unwrap_or_default().to_owned(),
+                "cwd" => self.working_directory = value.as_str().unwrap_or_default().to_owned(),
+                "model" => self.model = value.as_str().unwrap_or_default().to_owned(),
+                "effort" => self.effort = value.as_str().unwrap_or_default().to_owned(),
+                "avatar_url" => self.avatar_url = value.as_str().unwrap_or_default().to_owned(),
+                "avatar_symbol" => self.avatar_symbol = value.as_str().unwrap_or_default().to_owned(),
+                "status_text" => self.status_text = value.as_str().unwrap_or_default().to_owned(),
+                "last_message" => {
+                    self.last_message = crate::decision_receipt::preview_line(value.as_str().unwrap_or_default());
+                }
+                "last_message_preview" => self.last_message_preview = value.as_object().cloned(),
+                "last_completed_message" => {
+                    self.last_completed_message =
+                        crate::decision_receipt::preview_line(value.as_str().unwrap_or_default());
+                }
+                "conversation_id" => self.conversation_id = value.as_str().unwrap_or_default().to_owned(),
+                "voice_id" => self.voice_id = value.as_str().unwrap_or_default().to_owned(),
+                "parent_agent_id" => self.parent_agent_id = value.as_str().unwrap_or_default().to_owned(),
+                "role" => {
+                    let role = value.as_str().unwrap_or_default();
+                    self.role = if role.is_empty() { "agent".into() } else { role.to_owned() };
+                }
+                "helper_state" => self.helper_state = value.as_str().unwrap_or_default().to_owned(),
                 "background_jobs" => {
-                    self.background_job_count = new.background_job_count;
-                    self.background_sub_agent_count = new.background_sub_agent_count;
+                    let jobs = value.as_object();
+                    self.background_job_count = non_negative(jobs.map_or(0, |j| json::integer(j, "count")));
+                    self.background_sub_agent_count = non_negative(jobs.map_or(0, |j| json::integer(j, "sub_agents")));
                 }
-                "child_count" => self.child_count = new.child_count,
-                "running_children" => self.running_children = new.running_children,
-                "schedules" => self.schedules = new.schedules.clone(),
-                "mcp_servers" => self.mcp_servers = new.mcp_servers.clone(),
-                "team_ids" => self.team_ids = new.team_ids.clone(),
+                "child_count" => self.child_count = non_negative(json::integer(fields, "child_count")),
+                "running_children" => self.running_children = non_negative(json::integer(fields, "running_children")),
+                "schedules" => self.schedules = value.as_array().cloned().unwrap_or_default(),
+                "mcp_servers" => self.mcp_servers = value.as_array().cloned().unwrap_or_default(),
+                "team_ids" => self.team_ids = value.as_array().cloned().unwrap_or_default(),
                 "backend_quota" => {
-                    self.backend_quota = new.backend_quota.clone();
-                    self.quota_near = new.quota_near.clone();
+                    let quota = value.as_object().cloned().unwrap_or_default();
+                    let state = quota.get("state").and_then(Value::as_str);
+                    self.quota_near = if state == Some("near") { quota.clone() } else { Object::new() };
+                    self.backend_quota = if state == Some("exhausted") { quota } else { Object::new() };
                 }
-                "latest_state_ts" => self.latest_state_timestamp = new.latest_state_timestamp,
-                "turn_started_at" => self.turn_started_at = new.turn_started_at,
-                "stalled_since" => self.stalled_since = new.stalled_since,
-                "stalled_action" => self.stalled_action = new.stalled_action.clone(),
-                crate::availability::FIELD => self.availability = new.availability.clone(),
-                "working_audience" => self.working_audience = new.working_audience.clone(),
-                "working_with" => self.working_with = new.working_with.clone(),
-                "last_activity" => self.last_activity = new.last_activity,
-                "head_revision" => self.head_revision = new.head_revision,
-                "context_tokens" => self.context_tokens = new.context_tokens,
-                "context_window" => self.context_window = new.context_window,
-                "queue_revision" => self.queue_revision = new.queue_revision,
-                "queued_turn_count" => self.queued_turn_count = new.queued_turn_count,
-                "queue_paused" => self.queue_paused = new.queue_paused,
-                "alive" => self.alive = new.alive,
-                "focused" => self.focused = new.focused,
-                "muted" => self.muted = new.muted,
-                "heartbeat_enabled" => self.heartbeat_enabled = new.heartbeat_enabled,
-                "archived_at" => self.archived = new.archived,
-                "is_janitor" => self.janitor = new.janitor,
-                "coordination_visibility" => self.coordination_visibility = new.coordination_visibility.clone(),
-                "coordination_override" => self.coordination_override = new.coordination_override.clone(),
-                "chat_view" => self.chat_view = new.chat_view.clone(),
-                "conversation_fork" => self.conversation_fork = new.conversation_fork,
-                "helper_chat" => self.helper_chat = new.helper_chat,
+                "latest_state_ts" => self.latest_state_timestamp = json::integer(fields, "latest_state_ts"),
+                "turn_started_at" => self.turn_started_at = value.as_i64().filter(|t| *t > 0),
+                "stalled_since" => self.stalled_since = crate::stall::since(fields),
+                "stalled_action" => self.stalled_action = crate::stall::action(fields),
+                crate::availability::FIELD => self.availability = crate::availability::read(fields),
+                "working_audience" => {
+                    self.working_audience = value.as_str().unwrap_or_default().trim().to_ascii_lowercase();
+                }
+                "working_with" => {
+                    self.working_with = value
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned();
+                }
+                "last_activity" => self.last_activity = json::integer(fields, "last_activity"),
+                "head_revision" => self.head_revision = json::integer(fields, "head_revision"),
+                "context_tokens" => self.context_tokens = value.as_i64(),
+                "context_window" => self.context_window = json::integer(fields, "context_window"),
+                "queue_revision" => self.queue_revision = json::integer(fields, "queue_revision"),
+                "queued_turn_count" => self.queued_turn_count = json::integer(fields, "queued_turn_count") as i32,
+                "queue_paused" => self.queue_paused = value.as_bool().unwrap_or(false),
+                "alive" => self.alive = value.as_bool().unwrap_or(false),
+                "focused" => self.focused = value.as_bool().unwrap_or(false),
+                "muted" => self.muted = value.as_bool().unwrap_or(false),
+                "heartbeat_enabled" => self.heartbeat_enabled = value.as_bool().unwrap_or(false),
+                "archived_at" => self.archived = !matches!(value, Value::Null),
+                "is_janitor" => self.janitor = value.as_bool().unwrap_or(false),
+                "coordination_visibility" => {
+                    self.coordination_visibility = value.as_str().unwrap_or_default().to_owned();
+                }
+                "coordination_override" => {
+                    self.coordination_override = value.as_str().unwrap_or_default().to_owned();
+                }
+                "chat_view" => self.chat_view = value.as_str().unwrap_or_default().trim().to_ascii_lowercase(),
+                "conversation_fork" => self.conversation_fork = value.as_bool().unwrap_or(false),
+                "helper_chat" => self.helper_chat = value.as_bool().unwrap_or(false),
                 "moved" => {
-                    self.moved_to = new.moved_to.clone();
-                    self.moved_to_host = new.moved_to_host.clone();
+                    self.moved_to = value
+                        .get("to")
+                        .and_then(|to| to.get("id"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned();
+                    self.moved_to_host = value
+                        .get("to")
+                        .and_then(|to| to.get("host"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned();
                 }
-                "transit" => self.transit = new.transit.clone(),
+                "transit" => self.transit = value.as_object().cloned(),
                 _ => {}
             }
         }
@@ -363,8 +398,8 @@ impl Agent {
         }
         // Busy as the row says it: its own flag, or a state that works.
         if fields.contains_key("latest_state") || fields.contains_key("busy") {
-            if fields.contains_key("latest_state") {
-                self.latest_state = new.latest_state.clone();
+            if let Some(state) = fields.get("latest_state") {
+                self.latest_state = state.as_str().unwrap_or_default().to_owned();
             }
             self.busy = json::boolean(fields, "busy") || is_busy_state(&self.latest_state);
             if !self.busy {
@@ -604,8 +639,8 @@ pub const ENDED_FROM_OUTSIDE: &str = "ended_from_outside";
 pub fn automated_row(object: &Object) -> bool {
     json::boolean(object, "automated")
         || json::boolean(object, "is_automated")
-        || json::string(object, "origin") == "made-way"
-        || json::string(object, "id").starts_with("u-made-way-")
+        || object.get("origin").and_then(Value::as_str) == Some("made-way")
+        || object.get("id").and_then(Value::as_str).is_some_and(|id| id.starts_with("u-made-way-"))
 }
 
 impl Message {
@@ -647,7 +682,10 @@ impl Message {
             automated: automated_row(object),
             tool_details_available: json::boolean(object, "tool_details_available"),
             failure_kind: s("failure_kind"),
-            turn_error: object.get("error").filter(|_| json::string(object, "role") != "user").and_then(crate::turn_error::TurnError::from_json),
+            turn_error: object
+                .get("error")
+                .filter(|_| object.get("role").and_then(Value::as_str) != Some("user"))
+                .and_then(crate::turn_error::TurnError::from_json),
             delivery_failed: json::boolean(object, "delivery_failed"),
             send_state: send_state(object),
             tools: json::array(object, "tools"),
@@ -662,9 +700,11 @@ impl Message {
 /// `send_delivery_state` sends no object: unknown.
 fn send_state(object: &Object) -> String {
     let Some(delivery) = object.get("delivery").and_then(Value::as_object) else { return String::new() };
-    let id = json::string(object, "id");
-    let own = delivery.get("for").and_then(Value::as_object)
-        .is_some_and(|f| id.strip_prefix("u-") == Some(json::string(f, "client_msg_id").as_str()));
+    let id = object.get("id").and_then(Value::as_str).unwrap_or_default();
+    let own = delivery
+        .get("for")
+        .and_then(Value::as_object)
+        .is_some_and(|f| id.strip_prefix("u-") == f.get("client_msg_id").and_then(Value::as_str));
     if own { json::string(delivery, "state") } else { String::new() }
 }
 

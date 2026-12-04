@@ -3,7 +3,7 @@
 //! Host's reference reducer (`server/lib/live_items.py`) by the recorded
 //! streams in `contract/live/`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{Value, json};
 
@@ -45,12 +45,23 @@ fn append_output(item: &mut Object, lines: &[Value], total_lines: i64) {
         *output = json!({"tail": [], "total_lines": 0, "truncated": false, "exit_code": null});
     }
     let output = output.as_object_mut().expect("an object");
-    let mut tail: Vec<Value> = output.get("tail").and_then(Value::as_array).cloned().unwrap_or_default();
-    tail.extend(lines.iter().cloned());
-    let keep = tail.len().saturating_sub(OUTPUT_TAIL_LINES);
-    tail.drain(..keep);
-    let held = tail.len() as i64;
-    output.insert("tail".into(), Value::Array(tail));
+    let held = match output.get_mut("tail") {
+        Some(Value::Array(tail)) => {
+            tail.extend(lines.iter().cloned());
+            let keep = tail.len().saturating_sub(OUTPUT_TAIL_LINES);
+            if keep > 0 {
+                tail.drain(..keep);
+            }
+            tail.len() as i64
+        }
+        _ => {
+            let start = lines.len().saturating_sub(OUTPUT_TAIL_LINES);
+            let tail = lines[start..].to_vec();
+            let len = tail.len() as i64;
+            output.insert("tail".into(), Value::Array(tail));
+            len
+        }
+    };
     output.insert("total_lines".into(), json!(total_lines));
     output.insert("truncated".into(), json!(total_lines > held));
 }
@@ -75,7 +86,7 @@ fn turn_id(turn: Option<&Object>) -> &str {
 #[derive(Debug, Clone, Default)]
 struct Veil {
     /// Turns the user has seen (`audience` `user`), newest last.
-    seen: Vec<String>,
+    seen: VecDeque<String>,
     /// Items that began in a seen turn while it was for other agents.
     items: HashSet<String>,
 }
@@ -93,9 +104,9 @@ impl Veil {
         if turn.is_none() || id.is_empty() || for_agents(turn) || self.seen(id) {
             return;
         }
-        self.seen.push(id.to_owned());
+        self.seen.push_back(id.to_owned());
         if self.seen.len() > SEEN_TURNS {
-            self.seen.remove(0);
+            self.seen.pop_front();
         }
     }
     /// Item `id` began while the turn stood as `turn`.
@@ -122,7 +133,7 @@ pub struct LiveView {
     /// Events that came while a `GET /live` was outstanding: those above
     /// the snapshot's lseq apply once it lands. The snapshot may have been
     /// taken before they happened, and nothing else may follow them.
-    held_back: Vec<Object>,
+    held_back: VecDeque<Object>,
     tool_explanations: Option<Object>,
     /// Host clock minus this machine's, from the last `server_now_ms`.
     clock_offset_ms: i64,
@@ -130,7 +141,7 @@ pub struct LiveView {
     generation: u64,
     /// Turns a newer one replaced, with their items (oldest first): history
     /// folds them as they read live.
-    retired: Vec<(Object, Vec<Object>)>,
+    retired: VecDeque<(Object, Vec<Object>)>,
     veil: Veil,
 }
 
@@ -150,11 +161,11 @@ impl Default for LiveView {
             main_turn: None,
             items: HashMap::new(),
             awaiting_snapshot: false,
-            held_back: Vec::new(),
+            held_back: VecDeque::new(),
             tool_explanations: None,
             clock_offset_ms: 0,
             generation: 0,
-            retired: Vec::new(),
+            retired: VecDeque::new(),
             veil: Veil::default(),
         }
     }
@@ -196,8 +207,8 @@ impl LiveView {
         let mut items: Vec<&Object> = self.items.values().collect();
         items.sort_by(|a, b| {
             let ordinal = |i: &Object| i.get("ordinal").and_then(Value::as_i64).unwrap_or(0);
-            let id = |i: &Object| i.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-            ordinal(a).cmp(&ordinal(b)).then_with(|| id(a).cmp(&id(b)))
+            let id = |i: &Object| i.get("id").and_then(Value::as_str).unwrap_or_default();
+            ordinal(a).cmp(&ordinal(b)).then_with(|| id(a).cmp(id(b)))
         });
         items
     }
@@ -236,16 +247,18 @@ impl LiveView {
 
     /// Keeps the held turn and its items when `next` is another turn.
     fn retire(&mut self, next: Option<&Object>) {
-        let id = |t: &Object| t.get("turn_id").and_then(Value::as_str).map(str::to_owned);
+        let id = |t: &Object| t.get("turn_id").and_then(Value::as_str);
         let Some(held) = self.turn.as_ref() else { return };
-        if id(held).is_none() || next.is_none_or(|n| id(n) == id(held)) {
+        let Some(held_id) = id(held) else { return };
+        if next.is_none_or(|n| id(n) == Some(held_id)) {
             return;
         }
+        let held = held.clone();
         let items = self.items().into_iter().cloned().collect();
-        self.retired.retain(|(turn, _)| id(turn) != id(held));
-        self.retired.push((held.clone(), items));
+        self.retired.retain(|(turn, _)| id(turn) != id(&held));
+        self.retired.push_back((held, items));
         if self.retired.len() > RETIRED_TURNS {
-            self.retired.remove(0);
+            self.retired.pop_front();
         }
     }
 
@@ -335,9 +348,9 @@ impl LiveView {
     pub fn apply_event(&mut self, event: &Object) -> Vec<&'static str> {
         if self.awaiting_snapshot {
             if self.held_back.len() >= HELD_BACK {
-                self.held_back.remove(0);
+                self.held_back.pop_front();
             }
-            self.held_back.push(event.clone());
+            self.held_back.push_back(event.clone());
             return Vec::new();
         }
         let lseq = event.get("lseq").and_then(Value::as_i64).unwrap_or(0);
@@ -351,33 +364,36 @@ impl LiveView {
         if lseq != held + 1 {
             return self.need_snapshot();
         }
-        let mut staged = (self.activity.clone(), self.turn.clone(), self.items.clone());
-        let mut main_turn = self.main_turn.clone();
-        let mut veil = self.veil.clone();
-        for op in event.get("ops").and_then(Value::as_array).into_iter().flatten() {
+        let ops = event.get("ops").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        // Validate every op before mutating so an inconsistent event leaves
+        // state untouched without deep-cloning `self.items` on every token.
+        let Some(final_turn) = validate_ops(self.turn.as_ref(), &self.items, ops) else {
+            return self.need_snapshot();
+        };
+        if let Some(next_turn) = final_turn {
+            self.retire(next_turn);
+        }
+        let mut items_cleared = false;
+        for op in ops {
             let Some(op) = op.as_object() else { continue };
             let name = op.get("op").and_then(Value::as_str).unwrap_or_default();
             // The agent's own turn beside a fork's: replaced whole (null: gone).
             if name == "main_turn" {
-                main_turn = op.get("main_turn").and_then(Value::as_object).cloned();
+                self.main_turn = op.get("main_turn").and_then(Value::as_object).cloned();
                 continue;
             }
             let id = op.get("id").and_then(Value::as_str).unwrap_or_default();
-            let begins = name == "upsert" && !id.is_empty() && !staged.2.contains_key(id);
-            if !apply_op(&mut staged, op) {
-                return self.need_snapshot();
-            }
+            let begins = name == "upsert" && !id.is_empty() && !self.items.contains_key(id);
+            items_cleared |= apply_op_in_place(&mut self.activity, &mut self.turn, &mut self.items, op);
             if name == "turn" {
-                veil.follow(staged.1.as_ref());
+                self.veil.follow(self.turn.as_ref());
             } else if begins {
-                veil.begin(staged.1.as_ref(), id);
+                self.veil.begin(self.turn.as_ref(), id);
             }
         }
-        self.retire(staged.1.as_ref());
-        (self.activity, self.turn, self.items) = staged;
-        self.veil = veil;
-        self.prune_veil();
-        self.main_turn = main_turn;
+        if items_cleared || final_turn.is_some() {
+            self.prune_veil();
+        }
         self.lseq = Some(lseq);
         self.generation += 1;
         Vec::new()
@@ -389,52 +405,115 @@ impl LiveView {
     }
 }
 
-type Staged = (Object, Option<Object>, HashMap<String, Object>);
+/// Read-only pre-validation of `ops`: returns `None` when any op would fail
+/// (revision out of step or patch for an unknown item), or `Some(final_turn)`
+/// where `final_turn` is `Some(next)` if any `"turn"` op ran in `ops`.
+fn validate_ops<'t, 'a: 't>(
+    turn: Option<&'t Object>,
+    items: &HashMap<String, Object>,
+    ops: &'a [Value],
+) -> Option<Option<Option<&'a Object>>> {
+    let mut cur_turn: Option<&'t Object> = turn;
+    let mut turn_changed: Option<Option<&'a Object>> = None;
+    let mut cleared = false;
+    let mut touched: HashMap<&'a str, i64> = HashMap::new();
+    for op in ops {
+        let Some(op) = op.as_object() else { continue };
+        let name = op.get("op").and_then(Value::as_str).unwrap_or_default();
+        match name {
+            "status" | "main_turn" => continue,
+            "turn" => {
+                let next = op.get("turn").and_then(Value::as_object);
+                if let (Some(held), Some(new)) = (cur_turn, next)
+                    && held.get("turn_id") != new.get("turn_id")
+                {
+                    cleared = true;
+                    touched.clear();
+                }
+                cur_turn = next;
+                turn_changed = Some(next);
+                continue;
+            }
+            "upsert" | "append" | "done" => {}
+            _ => continue,
+        }
+        let Some(id) = op.get("id").and_then(Value::as_str) else { continue };
+        let rev = op.get("rev").and_then(Value::as_i64);
+        let existing = if let Some(&r) = touched.get(id) {
+            Some(r)
+        } else if cleared {
+            None
+        } else {
+            items.get(id).map(|item| item.get("rev").and_then(Value::as_i64).unwrap_or(0))
+        };
+        let next_rev = match existing {
+            Some(held) => {
+                if rev != Some(held + 1) {
+                    return None;
+                }
+                rev.unwrap_or(held + 1)
+            }
+            None if name != "upsert" => return None,
+            None => {
+                let patch_rev = op.get("item").and_then(Value::as_object).and_then(|p| p.get("rev")).and_then(Value::as_i64).unwrap_or(0);
+                rev.unwrap_or(patch_rev + 1)
+            }
+        };
+        touched.insert(id, next_rev);
+    }
+    Some(turn_changed)
+}
 
-/// One op; false when it shows something was missed (a revision out of
-/// step, a patch for an unknown item).
-fn apply_op((activity, turn, items): &mut Staged, op: &Object) -> bool {
+/// Applies one pre-validated op in place. Returns true when `items` was cleared.
+fn apply_op_in_place(
+    activity: &mut Object,
+    turn: &mut Option<Object>,
+    items: &mut HashMap<String, Object>,
+    op: &Object,
+) -> bool {
     let name = op.get("op").and_then(Value::as_str).unwrap_or_default();
     match name {
         "status" => {
             *activity = op.get("activity").and_then(Value::as_object).cloned().unwrap_or_else(idle);
-            return true;
+            return false;
         }
         "turn" => {
             let next = op.get("turn").and_then(Value::as_object).cloned();
-            let id = |t: &Object| t.get("turn_id").cloned();
+            let mut cleared = false;
             // A new turn: the last one's items now live in /log.
             if let (Some(held), Some(new)) = (turn.as_ref(), next.as_ref())
-                && id(held) != id(new)
+                && held.get("turn_id") != new.get("turn_id")
             {
                 items.clear();
+                cleared = true;
             }
             *turn = next;
-            return true;
+            return cleared;
         }
         "upsert" | "append" | "done" => {}
         // Unknown ops are ignored.
-        _ => return true,
+        _ => return false,
     }
-    let Some(id) = op.get("id").and_then(Value::as_str) else { return true };
+    let Some(id) = op.get("id").and_then(Value::as_str) else { return false };
     let rev = op.get("rev").and_then(Value::as_i64);
     let item = match items.get_mut(id) {
-        Some(item) => {
-            let held = item.get("rev").and_then(Value::as_i64).unwrap_or(0);
-            if rev != Some(held + 1) {
-                return false;
-            }
-            item
-        }
-        None if name != "upsert" => return false,
+        Some(item) => item,
         None => {
             let kind = op.get("kind").cloned().unwrap_or(Value::Null);
-            items.insert(id.to_owned(), json!({"id": id, "kind": kind, "rev": 0}).as_object().cloned().unwrap_or_default());
+            let mut created = Object::with_capacity(4);
+            created.insert("id".into(), Value::String(id.to_owned()));
+            created.insert("kind".into(), kind);
+            created.insert("rev".into(), json!(0));
+            items.insert(id.to_owned(), created);
             items.get_mut(id).expect("just inserted")
         }
     };
-    let before = item.get("status").cloned().unwrap_or(Value::Null);
-    let settled = is_terminal(before.as_str().unwrap_or_default());
+    let before = if name == "append" {
+        None
+    } else {
+        Some(item.get("status").cloned().unwrap_or(Value::Null))
+    };
+    let settled = before.as_ref().is_some_and(|b| is_terminal(b.as_str().unwrap_or_default()));
     let patch = op.get("item").and_then(Value::as_object);
     match name {
         "upsert" => {
@@ -444,13 +523,20 @@ fn apply_op((activity, turn, items): &mut Staged, op: &Object) -> bool {
         }
         "append" => match op.get("field").and_then(Value::as_str) {
             Some("text") => {
-                let mut text = item.get("text").and_then(Value::as_str).unwrap_or_default().to_owned();
-                text.push_str(op.get("chunk").and_then(Value::as_str).unwrap_or_default());
-                item.insert("text".into(), json!(text));
+                let chunk = op.get("chunk").and_then(Value::as_str).unwrap_or_default();
+                match item.get_mut("text") {
+                    Some(Value::String(existing)) => existing.push_str(chunk),
+                    _ => {
+                        item.insert("text".into(), Value::String(chunk.to_owned()));
+                    }
+                }
             }
             Some("tool.output") => {
-                let lines = op.get("lines").and_then(Value::as_array).cloned().unwrap_or_default();
-                append_output(item, &lines, op.get("total_lines").and_then(Value::as_i64).unwrap_or(0));
+                if let Some(lines) = op.get("lines").and_then(Value::as_array) {
+                    append_output(item, lines, op.get("total_lines").and_then(Value::as_i64).unwrap_or(0));
+                } else {
+                    append_output(item, &[], op.get("total_lines").and_then(Value::as_i64).unwrap_or(0));
+                }
             }
             _ => {}
         },
@@ -467,9 +553,11 @@ fn apply_op((activity, turn, items): &mut Staged, op: &Object) -> bool {
         }
     }
     // Terminal statuses are final: nothing moves a settled item back.
-    if settled && !is_terminal(item.get("status").and_then(Value::as_str).unwrap_or_default()) {
+    if settled && !is_terminal(item.get("status").and_then(Value::as_str).unwrap_or_default())
+        && let Some(before) = before
+    {
         item.insert("status".into(), before);
     }
     item.insert("rev".into(), json!(rev.unwrap_or_else(|| item.get("rev").and_then(Value::as_i64).unwrap_or(0) + 1)));
-    true
+    false
 }

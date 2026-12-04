@@ -116,6 +116,9 @@ pub(crate) struct Viewport {
     seq: u64,
     /// The query the stream is opened with from its next connection on.
     pub query: Vec<(String, String)>,
+    /// Key of the last query installed on `self.sse`, avoiding rebuilding the
+    /// query Vec on every pump when neither the sets nor gzip flag changed.
+    last_query_key: Option<(Sets, bool)>,
     /// Chats no pane shows whose `/log` read waits for them to be shown.
     pub deferred: HashMap<String, Read>,
     /// Reconciliations waiting for a `/log` read made before their boundary.
@@ -193,14 +196,7 @@ impl Engine {
         let mut shown: BTreeSet<String> = if self.peer {
             self.live.shown.iter().cloned().collect()
         } else {
-            let zoomed = self.panes.tree.zoomed_pane_id();
-            self.panes
-                .tree
-                .pane_layout()
-                .iter()
-                .filter(|pane| zoomed.is_empty() || pane.get("id").and_then(Value::as_str) == Some(zoomed))
-                .filter_map(|pane| pane.get("session").and_then(Value::as_str).map(str::to_owned))
-                .collect()
+            self.panes.tree.visible_sessions().into_iter().map(str::to_owned).collect()
         };
         if !self.selected.is_empty() {
             shown.insert(self.selected.clone());
@@ -228,7 +224,17 @@ impl Engine {
     /// Keeps the stream's opening query on the wanted sets, so a reconnect
     /// opens with what the screen shows now. Never reopens a running stream.
     pub(crate) fn viewport_query(&mut self) {
-        let query = self.wanted_sets().query(self.live.events_gzip);
+        let wanted = self.wanted_sets();
+        self.viewport_query_for(&wanted);
+    }
+
+    fn viewport_query_for(&mut self, wanted: &Sets) {
+        let gzip = self.live.events_gzip;
+        if self.live.viewport.last_query_key.as_ref().is_some_and(|(s, gz)| s == wanted && *gz == gzip) {
+            return;
+        }
+        let query = wanted.query(gzip);
+        self.live.viewport.last_query_key = Some((wanted.clone(), gzip));
         if query != self.live.viewport.query {
             self.sse.set_query(query.clone());
             self.live.viewport.query = query;
@@ -241,9 +247,9 @@ impl Engine {
         if !self.viewport_streaming() {
             return;
         }
-        self.viewport_query();
-        let Some(stream) = self.live.viewport.stream_id.clone() else { return };
         let wanted = self.wanted_sets();
+        self.viewport_query_for(&wanted);
+        let Some(stream) = self.live.viewport.stream_id.clone() else { return };
         let viewport = &mut self.live.viewport;
         if viewport.in_flight.is_some() || viewport.sent.as_ref() == Some(&wanted) {
             return;
@@ -484,19 +490,19 @@ impl Engine {
     /// A `kind:"preview"` roster patch: the chat list row changes, and
     /// nothing else (no `/log`, no timeline cursor, no unread mark).
     pub(crate) fn preview_event(&mut self, event: &Object) {
-        let session = json::string(event, "session");
+        let session = event.get("session").and_then(Value::as_str).unwrap_or("");
         let Some(fields) = event.get("fields").and_then(Value::as_object) else { return };
         if session.is_empty() {
             return;
         }
-        let held = self.roster.find(&session).cloned().or_else(|| self.archived.find(&session).cloned());
-        let fields = preview_fields(fields, held.as_ref());
+        let held = self.roster.find(session).or_else(|| self.archived.find(session));
+        let fields = preview_fields(fields, held);
         if fields.is_empty() {
             return;
         }
-        let mut change = self.mutate_roster(|r| r.patch_row(&session, &fields));
+        let mut change = self.mutate_roster(|r| r.patch_row(session, &fields));
         if change == RowChange::NotHeld {
-            change = self.archived.patch_row(&session, &fields);
+            change = self.archived.patch_row(session, &fields);
             if !self.archived.take_ops().is_empty() {
                 self.changes.push(Change::Archive);
             }
@@ -508,7 +514,7 @@ impl Engine {
                     self.schedule_agent_conversations();
                 }
             }
-            RowChange::NotHeld => self.read_row(&session),
+            RowChange::NotHeld => self.read_row(session),
             RowChange::Moved => self.request_snapshot(),
         }
     }
