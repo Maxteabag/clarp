@@ -706,11 +706,12 @@ impl Desk {
                 note(&directory, &agent_id, &id, text).await;
             }
         } else if notices.len() > 1 {
-            futures_util::future::join_all(notices.into_iter().map(
-                |(agent_id, id, text)| async move {
+            futures_util::future::join_all(notices.into_iter().map(|(agent_id, id, text)| {
+                let directory = Arc::clone(&directory);
+                async move {
                     note(&directory, &agent_id, &id, text).await;
-                },
-            ))
+                }
+            }))
             .await;
         }
         Ok((answer, out.pushes))
