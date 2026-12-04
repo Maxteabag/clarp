@@ -47,13 +47,19 @@ const LEVEL: u32 = 5;
 const STREAM_LEVEL: u32 = 1;
 /// Zstd compression level when a client explicitly advertises `Accept-Encoding: zstd`.
 const ZSTD_LEVEL: i32 = 3;
+/// Brotli quality and window for clients advertising `br` (including iOS `URLSession`).
+const BROTLI_QUALITY: u32 = 4;
+const BROTLI_FAST_QUALITY: u32 = 3;
+const BROTLI_LGWIN: u32 = 22;
+const BROTLI_BUF_SIZE: usize = 16 * 1024;
 /// Above this, level 1. Measured on 25 Nov 2026: this packer took about 1.2 s of CPU for a
 /// 16 MB list at level 5, about 75 ms a MB. On a real list of 7.4 MB, level 1 packs to 34%
 /// where level 5 packs to 27%, in less than half the time; a snapshot of 1.25 MB stays at
 /// level 5 (11%).
 const FAST_ABOVE: usize = 2 << 20;
-const PACKED_CACHE_MAX: usize = 32;
+const PACKED_CACHE_MAX: usize = 64;
 const PACKED_CACHE_MAX_BYTES: usize = 8 << 20;
+const PACKED_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
 /// Bodies at or above this size without an upstream `ExactDigest` (such as `/attention/inbox`,
 /// `/agents/archived`, `/voice-catalog`, `/log`) hash the exact bytes on a worker thread before
 /// compressing so repeated fetches reuse pre-compressed `Bytes`.
@@ -70,6 +76,7 @@ fn body_digest(plain: &[u8]) -> ExactDigest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Encoding {
     Gzip,
+    Brotli,
     Zstd,
 }
 
@@ -77,17 +84,27 @@ impl Encoding {
     fn header_value(self) -> HeaderValue {
         match self {
             Self::Gzip => HeaderValue::from_static("gzip"),
+            Self::Brotli => HeaderValue::from_static("br"),
             Self::Zstd => HeaderValue::from_static("zstd"),
         }
     }
 }
 
 type PackedEntry = ((ExactDigest, Encoding), Bytes);
-type PackedCache = VecDeque<PackedEntry>;
+
+struct PackedCache {
+    entries: VecDeque<PackedEntry>,
+    total_bytes: usize,
+}
 
 fn packed_cache() -> &'static Mutex<PackedCache> {
     static CACHE: OnceLock<Mutex<PackedCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(VecDeque::with_capacity(PACKED_CACHE_MAX)))
+    CACHE.get_or_init(|| {
+        Mutex::new(PackedCache {
+            entries: VecDeque::with_capacity(PACKED_CACHE_MAX),
+            total_bytes: 0,
+        })
+    })
 }
 
 fn cached_packed(digest: ExactDigest, encoding: Encoding) -> Option<Bytes> {
@@ -95,6 +112,7 @@ fn cached_packed(digest: ExactDigest, encoding: Encoding) -> Option<Bytes> {
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     cache
+        .entries
         .iter()
         .find(|(key, _)| *key == (digest, encoding))
         .map(|(_, bytes)| bytes.clone())
@@ -107,13 +125,23 @@ fn store_packed(digest: ExactDigest, encoding: Encoding, bytes: Bytes) {
     let mut cache = packed_cache()
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    if cache.iter().any(|(key, _)| *key == (digest, encoding)) {
+    if cache
+        .entries
+        .iter()
+        .any(|(key, _)| *key == (digest, encoding))
+    {
         return;
     }
-    if cache.len() >= PACKED_CACHE_MAX {
-        cache.pop_front();
+    while cache.entries.len() >= PACKED_CACHE_MAX
+        || cache.total_bytes.saturating_add(bytes.len()) > PACKED_CACHE_TOTAL_MAX_BYTES
+    {
+        let Some((_, evicted)) = cache.entries.pop_front() else {
+            break;
+        };
+        cache.total_bytes = cache.total_bytes.saturating_sub(evicted.len());
     }
-    cache.push_back(((digest, encoding), bytes));
+    cache.total_bytes = cache.total_bytes.saturating_add(bytes.len());
+    cache.entries.push_back(((digest, encoding), bytes));
 }
 
 /// Whether a request comes from this machine, handed on by nobody (`trust::local_request`),
@@ -169,9 +197,10 @@ fn plain_taken(headers: &HeaderMap) -> bool {
     fields.is_some_and(|fields| !fields.is_empty() && takes_plain(&fields.join(",")))
 }
 
-/// Whether a client explicitly accepts `zstd` (non-zero quality, not later zeroed out).
-fn accepts_zstd(headers: &HeaderMap) -> bool {
-    let mut accepted: Option<bool> = None;
+/// Effective RFC 9110 quality weight for `token` across all `Accept-Encoding` headers.
+/// Returns `None` when not mentioned, or `Some(0.0)` when explicitly rejected (`q=0` or invalid).
+fn encoding_weight(headers: &HeaderMap, token: &str) -> Option<f32> {
+    let mut weight: Option<f32> = None;
     for value in headers.get_all(header::ACCEPT_ENCODING) {
         let Ok(text) = value.to_str() else {
             continue;
@@ -179,31 +208,48 @@ fn accepts_zstd(headers: &HeaderMap) -> bool {
         for part in text.split(',') {
             let mut fields = part.split(';');
             let name = fields.next().unwrap_or_default().trim();
-            if !name.eq_ignore_ascii_case("zstd") {
+            if !name.eq_ignore_ascii_case(token) {
                 continue;
             }
-            let weight = fields.find_map(|field| {
+            let parsed = fields.find_map(|field| {
                 let (key, value) = field.split_once('=')?;
                 key.trim().eq_ignore_ascii_case("q").then_some(value.trim())
             });
-            let taken = weight.is_none_or(|weight| weight.parse::<f32>().is_ok_and(|q| q > 0.0));
-            accepted = Some(accepted.unwrap_or(true) && taken);
+            let q = match parsed {
+                None => 1.0_f32,
+                Some(raw) => match raw.parse::<f32>() {
+                    Ok(q) if q.is_finite() && q > 0.0 => q.min(1.0),
+                    _ => 0.0,
+                },
+            };
+            weight = Some(match weight {
+                Some(prev) => prev.min(q),
+                None => q,
+            });
         }
     }
-    accepted.unwrap_or(false)
+    weight
 }
 
 fn chosen_encoding(method: &Method, headers: &HeaderMap) -> Option<Encoding> {
     if method == Method::HEAD || headers.contains_key(header::RANGE) {
         return None;
     }
-    if accepts_zstd(headers) {
-        Some(Encoding::Zstd)
-    } else if asked(method, headers) {
-        Some(Encoding::Gzip)
-    } else {
-        None
+    let candidates = [
+        (Encoding::Zstd, encoding_weight(headers, "zstd")),
+        (Encoding::Brotli, encoding_weight(headers, "br")),
+        (Encoding::Gzip, encoding_weight(headers, "gzip")),
+    ];
+    let mut best: Option<(Encoding, f32)> = None;
+    for (enc, q) in candidates {
+        let Some(q) = q.filter(|q| *q > 0.0) else {
+            continue;
+        };
+        if best.is_none_or(|(_, best_q)| q > best_q) {
+            best = Some((enc, q));
+        }
     }
+    best.map(|(enc, _)| enc)
 }
 
 /// Whether a request takes its answer gzipped: one with a body, whole, from a client that
@@ -268,6 +314,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
         }
         let compressed = match encoding {
             Encoding::Gzip => gzip(&packing),
+            Encoding::Brotli => brotli_compress(&packing),
             Encoding::Zstd => zstd_compress(&packing),
         }?;
         let bytes = Bytes::from(compressed);
@@ -327,7 +374,7 @@ fn packed_stream(response: Response) -> Response {
     parts
         .headers
         .append(header::VARY, HeaderValue::from_static("Accept-Encoding"));
-    let encoder = GzEncoder::new(Vec::new(), Compression::new(STREAM_LEVEL));
+    let encoder = GzEncoder::new(Vec::with_capacity(256), Compression::new(STREAM_LEVEL));
     let parts_of = futures_util::stream::unfold(
         (body.into_data_stream(), Some(encoder)),
         |(mut inner, encoder)| async move {
@@ -340,10 +387,10 @@ fn packed_stream(response: Response) -> Response {
                         if packed.is_err() {
                             return None;
                         }
-                        let out = std::mem::take(encoder.get_mut());
-                        if out.is_empty() {
+                        if encoder.get_ref().is_empty() {
                             continue;
                         }
+                        let out = std::mem::replace(encoder.get_mut(), Vec::with_capacity(256));
                         let out = axum::body::Bytes::from(out);
                         return Some((Ok::<_, axum::Error>(out), (inner, Some(encoder))));
                     }
@@ -397,6 +444,22 @@ pub(crate) fn gzip(plain: &[u8]) -> Option<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::with_capacity(plain.len() / 4), Compression::new(level));
     encoder.write_all(plain).ok()?;
     encoder.finish().ok()
+}
+
+pub(crate) fn brotli_compress(plain: &[u8]) -> Option<Vec<u8>> {
+    let quality = if plain.len() > FAST_ABOVE {
+        BROTLI_FAST_QUALITY
+    } else {
+        BROTLI_QUALITY
+    };
+    let mut encoder = brotli::CompressorWriter::new(
+        Vec::with_capacity(plain.len() / 5),
+        BROTLI_BUF_SIZE,
+        quality,
+        BROTLI_LGWIN,
+    );
+    encoder.write_all(plain).ok()?;
+    Some(encoder.into_inner())
 }
 
 /// Compresses with a thread-local reusable Zstd compressor context on tokio's blocking pool,
@@ -555,7 +618,7 @@ mod tests {
             "Accept-Encoding"
         );
 
-        let (packed_response, packed) = fetch("/big", Some("gzip, deflate, br")).await;
+        let (packed_response, packed) = fetch("/big", Some("gzip, deflate")).await;
         assert_eq!(encoding(&packed_response), Some("gzip"));
         assert_eq!(
             packed_response.headers().get(header::VARY).unwrap(),
@@ -572,6 +635,37 @@ mod tests {
             .read_to_end(&mut decoded)
             .unwrap();
         assert_eq!(decoded, plain);
+    }
+
+    #[tokio::test]
+    async fn brotli_is_negotiated_for_ios_default_and_respects_quality_weights() {
+        let plain = big_json().into_bytes();
+        let (br_response, br_body) = fetch("/big", Some("gzip, deflate, br")).await;
+        assert_eq!(encoding(&br_response), Some("br"));
+        assert_eq!(
+            br_response.headers().get(header::VARY).unwrap(),
+            "Accept-Encoding"
+        );
+        let mut decoded = Vec::new();
+        brotli::Decompressor::new(&br_body[..], 4096)
+            .read_to_end(&mut decoded)
+            .unwrap();
+        assert_eq!(decoded, plain);
+        assert!(
+            br_body.len() * 4 < plain.len(),
+            "{} of {}",
+            br_body.len(),
+            plain.len()
+        );
+
+        let (no_br, _) = fetch("/big", Some("br;q=0, gzip")).await;
+        assert_eq!(encoding(&no_br), Some("gzip"));
+
+        let (prefer_gz, _) = fetch("/big", Some("br;q=0.5, gzip;q=1.0")).await;
+        assert_eq!(encoding(&prefer_gz), Some("gzip"));
+
+        let (prefer_zstd, _) = fetch("/big", Some("zstd, br, gzip")).await;
+        assert_eq!(encoding(&prefer_zstd), Some("zstd"));
     }
 
     #[tokio::test]

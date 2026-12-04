@@ -104,6 +104,7 @@ hmac = "0.12"
 # step off on a fraction of seventeen digits, and a number an agent published comes back as
 # another (found by the form vectors: 9.999999900000001e-05 was read as 9.9999999e-05).
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+brotli = { version = "9", default-features = false, features = ["std"] }
 zstd = "0.13"
 
 [workspace.lints.rust]

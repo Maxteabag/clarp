@@ -1091,6 +1091,7 @@ struct CachedInboxEntry {
     key: InboxCacheKey,
     directory: Weak<Directory>,
     books: Vec<Weak<Books>>,
+    etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
     cached_at_ms: i64,
@@ -1273,8 +1274,7 @@ async fn list_artifacts(
                 .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
         };
         if let Some((etag, exact_digest, body)) = hit {
-            let held = crate::edge::held_if_none_match(&headers);
-            if crate::tagged::matches(&held, &etag) {
+            if crate::edge::if_none_match_hits(&headers, &etag) {
                 return Ok(crate::tagged::not_modified(&etag));
             }
             return Ok(cached_library_response(Some(&etag), exact_digest, body));
@@ -1329,8 +1329,7 @@ async fn list_artifacts(
                     ttl_ms,
                 });
             }
-            let held = crate::edge::held_if_none_match(&headers);
-            if crate::tagged::matches(&held, &etag) {
+            if crate::edge::if_none_match_hits(&headers, &etag) {
                 return Ok(crate::tagged::not_modified(&etag));
             }
             return Ok(cached_library_response(Some(&etag), exact_digest, bytes));
@@ -2673,10 +2672,13 @@ async fn updates_page(
                         && now_ms >= entry.cached_at_ms
                         && now_ms - entry.cached_at_ms < entry.ttl_ms
                 })
-                .map(|entry| (entry.exact_digest, entry.body.clone()))
+                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
         };
-        if let Some((exact_digest, body)) = hit {
-            return Ok(cached_library_response(None, exact_digest, body));
+        if let Some((etag, exact_digest, body)) = hit {
+            if crate::edge::if_none_match_hits(&headers, &etag) {
+                return Ok(crate::tagged::not_modified(&etag));
+            }
+            return Ok(cached_library_response(Some(&etag), exact_digest, body));
         }
     }
     let miss_books = cache_state
@@ -2705,9 +2707,17 @@ async fn updates_page(
         && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
     {
         let bytes = axum::body::Bytes::from(serialized);
+        let caller = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited,
+        };
         let hashed = bytes.clone();
-        if let Ok(exact_digest) =
-            tokio::task::spawn_blocking(move || crate::tagged::body_exact_digest(&hashed)).await
+        if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
+            let tag = crate::tagged::tag_ignoring_clock_fields(&caller, &hashed);
+            let exact = crate::tagged::body_exact_digest(&hashed);
+            (tag, exact)
+        })
+        .await
         {
             {
                 let mut entries = app
@@ -2723,13 +2733,17 @@ async fn updates_page(
                     key,
                     directory: Arc::downgrade(&directory),
                     books,
+                    etag: etag.clone(),
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: now_ms,
                     ttl_ms,
                 });
             }
-            return Ok(cached_library_response(None, exact_digest, bytes));
+            if crate::edge::if_none_match_hits(&headers, &etag) {
+                return Ok(crate::tagged::not_modified(&etag));
+            }
+            return Ok(cached_library_response(Some(&etag), exact_digest, bytes));
         }
     }
     Ok(Json(body).into_response())

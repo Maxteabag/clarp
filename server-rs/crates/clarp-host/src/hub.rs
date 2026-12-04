@@ -6,6 +6,7 @@
 //! is told to look at everything again, and the conversations themselves tell it what is new.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::body::Bytes;
@@ -171,6 +172,30 @@ pub struct Resumed {
     pub head: u64,
 }
 
+/// Extracts the UTF-8 JSON slice inside a pre-framed SSE `data: <json>\n\n` buffer.
+fn frame_json(frame: &Bytes) -> &str {
+    let trimmed = frame
+        .strip_prefix(b"data: ")
+        .and_then(|rest| rest.strip_suffix(b"\n\n"))
+        .unwrap_or(frame.as_ref());
+    std::str::from_utf8(trimmed).unwrap_or("")
+}
+
+/// Serializes a JSON value directly into a single-allocation SSE frame (`data: <json>\n\n`).
+fn format_sse_value_frame(value: &Value) -> Bytes {
+    let mut buf = Vec::with_capacity(256);
+    buf.extend_from_slice(b"data: ");
+    if serde_json::to_writer(&mut buf, value).is_err() {
+        return Bytes::from_static(b"data: null\n\n");
+    }
+    if buf[6..].iter().any(|&b| b == b'\n' || b == b'\r') {
+        let json = std::str::from_utf8(&buf[6..]).unwrap_or("null");
+        return format_sse_frame(json, "");
+    }
+    buf.extend_from_slice(b"\n\n");
+    Bytes::from(buf)
+}
+
 /// What an agent's turn shows right now, as it is sent to those who asked to be shown
 /// (`/events?live=`, `docs/live-items.md`). It has no number and is never kept: a client that
 /// missed some asks for all of it (`GET /live`).
@@ -178,17 +203,16 @@ pub struct Resumed {
 pub struct Shown {
     pub session: String,
     pub agent_id: String,
-    /// The event whole, for a connection that follows this agent.
+    /// The event whole, for a connection that follows this agent (and `explain.rs`).
     pub whole: String,
+    /// The event whole, pre-framed for SSE, for a connection that follows this agent.
     pub whole_frame: Bytes,
     /// The same with only what a list of agents shows of it: the status line and the turn.
     /// `None` when it has nothing of that: a connection that does not follow the agent is
     /// sent nothing then.
-    pub summary: Option<String>,
     pub summary_frame: Option<Bytes>,
     /// The same with its `turn` ops alone: what a stream that shows previews is sent of a chat
     /// it does not show whole (feature `events_chat_previews`). `None` when it has none.
-    pub turns: Option<String>,
     pub turns_frame: Option<Bytes>,
 }
 
@@ -200,7 +224,7 @@ impl Shown {
         if wanted.contains("*") || named(&self.session) || named(&self.agent_id) {
             Some(&self.whole)
         } else {
-            self.summary.as_deref()
+            self.summary_frame.as_ref().map(frame_json)
         }
     }
 
@@ -220,7 +244,7 @@ impl Shown {
         if whole {
             Some(&self.whole)
         } else {
-            self.turns.as_deref()
+            self.turns_frame.as_ref().map(frame_json)
         }
     }
 
@@ -281,6 +305,10 @@ pub struct Hub {
     /// The initial reservation is written beside the start. Until it is ready,
     /// numbered events are kept in the usual recent history without being sent.
     event_numbers_ready: watch::Sender<bool>,
+    /// Monotonic counter bumped on every published event or ended turn for lock-free cache probes.
+    activity_seq: AtomicU64,
+    /// Latest event or turn-end timestamp observed by this Hub.
+    last_activity_ms: AtomicI64,
 }
 
 impl Hub {
@@ -322,6 +350,8 @@ impl Hub {
             availability_quota: watch::Sender::new(Arc::new(crate::quota::Rows::unasked())),
             reserved: None,
             event_numbers_ready: watch::Sender::new(true),
+            activity_seq: AtomicU64::new(0),
+            last_activity_ms: AtomicI64::new(0),
         }
     }
 
@@ -508,8 +538,20 @@ impl Hub {
         }
     }
 
+    /// Monotonic counter bumped on every published event or ended turn.
+    pub(crate) fn activity_seq(&self) -> u64 {
+        self.activity_seq.load(Ordering::Acquire)
+    }
+
+    /// Latest event or turn-end timestamp recorded on this Hub (0 if none yet).
+    pub(crate) fn last_activity_ms(&self) -> i64 {
+        self.last_activity_ms.load(Ordering::Acquire)
+    }
+
     /// An agent's turn ended: kept for the experience watcher. Does not wait.
     pub(crate) fn turn_ended(&self, ended: crate::experience_watch::Ended) {
+        self.last_activity_ms.fetch_max(ended.at, Ordering::Release);
+        self.activity_seq.fetch_add(1, Ordering::Release);
         let mut ends = self
             .turn_ends
             .lock()
@@ -580,6 +622,8 @@ impl Hub {
     /// Numbers an event, keeps it for those who reconnect and sends it to those who listen.
     /// The event is the object a client will read; its number is added to it here.
     pub fn publish(&self, event: Value, now_ms: i64) -> u64 {
+        self.last_activity_ms.fetch_max(now_ms, Ordering::Release);
+        self.activity_seq.fetch_add(1, Ordering::Release);
         // A helper that starts or stops can move the rows of the helpers above it, which are
         // shown at work while it works (issue 936): each is told after it, as its own event.
         let directory = (event["type"] == "agent-roster")
@@ -709,47 +753,66 @@ impl Hub {
         event["server_now_ms"] = json!(now_ms);
         let whole = event.to_string();
         let whole_frame = format_sse_frame(&whole, "");
-        let of_all: Vec<Value> = event["ops"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|op| matches!(op["op"].as_str(), Some("status" | "turn")))
-            .cloned()
-            .collect();
-        let all_turns = !of_all.is_empty() && of_all.iter().all(|op| op["op"] == "turn");
-        let turn_ops: Vec<Value> = if all_turns {
-            Vec::new()
+        let (total_ops, status_or_turn_count, turn_count) =
+            event["ops"]
+                .as_array()
+                .map_or((0usize, 0usize, 0usize), |ops| {
+                    let mut st = 0usize;
+                    let mut t = 0usize;
+                    for op in ops {
+                        match op["op"].as_str() {
+                            Some("turn") => {
+                                st += 1;
+                                t += 1;
+                            }
+                            Some("status") => st += 1,
+                            _ => {}
+                        }
+                    }
+                    (ops.len(), st, t)
+                });
+        let session = event["session"].as_str().unwrap_or("").to_string();
+        let agent_id = event["agent_id"].as_str().unwrap_or("").to_string();
+        let (summary_frame, turns_frame) = if status_or_turn_count == 0 {
+            // Fast path for streaming text/tool deltas: zero extra allocations or serializations.
+            (None, None)
         } else {
-            of_all
-                .iter()
-                .filter(|op| op["op"] == "turn")
-                .cloned()
-                .collect()
-        };
-        let summary = (!of_all.is_empty()).then(|| {
-            event["ops"] = Value::Array(of_all);
-            event.to_string()
-        });
-        let summary_frame = summary.as_deref().map(|s| format_sse_frame(s, ""));
-        let (turns, turns_frame) = if all_turns {
-            (summary.clone(), summary_frame.clone())
-        } else {
-            let turns = (!turn_ops.is_empty()).then(|| {
+            let summary_frame = if status_or_turn_count == total_ops {
+                Some(whole_frame.clone())
+            } else {
+                let of_all: Vec<Value> = event["ops"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|op| matches!(op["op"].as_str(), Some("status" | "turn")))
+                    .cloned()
+                    .collect();
+                event["ops"] = Value::Array(of_all);
+                Some(format_sse_value_frame(&event))
+            };
+            let turns_frame = if turn_count == 0 {
+                None
+            } else if turn_count == status_or_turn_count {
+                summary_frame.clone()
+            } else {
+                let turn_ops: Vec<Value> = event["ops"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|op| op["op"] == "turn")
+                    .cloned()
+                    .collect();
                 event["ops"] = Value::Array(turn_ops);
-                event.to_string()
-            });
-            let turns_frame = turns.as_deref().map(|s| format_sse_frame(s, ""));
-            (turns, turns_frame)
+                Some(format_sse_value_frame(&event))
+            };
+            (summary_frame, turns_frame)
         };
-        let text = |name: &str| event[name].as_str().unwrap_or("").to_string();
         let _ = self.shown.send(Arc::new(Shown {
-            session: text("session"),
-            agent_id: text("agent_id"),
+            session,
+            agent_id,
             whole,
             whole_frame,
-            summary,
             summary_frame,
-            turns,
             turns_frame,
         }));
     }
