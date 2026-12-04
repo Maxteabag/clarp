@@ -513,3 +513,51 @@ async fn api_client_coalesces_concurrent_poll_gets_and_shares_one_request() {
     assert_eq!(tags, ["snap:1", "snap:2"]);
     assert_eq!(*count.lock().unwrap(), 1, "both callers shared one HTTP request");
 }
+
+#[tokio::test]
+async fn api_client_keeps_etag_on_same_endpoint_reconnect_and_clears_on_token_change() {
+    let (server, url) = listen().await;
+    let seen_inm = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen_inm.clone();
+    tokio::spawn(async move {
+        let mut index = 0;
+        while let Ok((mut socket, _)) = server.accept().await {
+            let request = read_request(&mut socket).await;
+            recorded.lock().unwrap().push(header(&request, "if-none-match").map(str::to_owned));
+            let response = if index == 1 {
+                "HTTP/1.1 304 Not Modified\r\nETag: \"row-v1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+            } else {
+                let body = r#"{"session":"rachel","persona":"Rachel"}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"row-v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            index += 1;
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url.clone(), "tok-1");
+    client.get("row:1", "/agents/rachel", &[]);
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "row:1"));
+
+    // Reconnecting to the same Host and token keeps the cached ETag.
+    client.set_endpoint(url.clone(), "tok-1");
+    client.get("row:2", "/agents/rachel", &[]);
+    match next(&mut replies).await {
+        ApiReply::Json { tag, object } => {
+            assert_eq!(tag, "row:2");
+            assert_eq!(object["persona"], "Rachel");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    // Rotating the token clears the cache so no prior credential's entry is reused.
+    client.set_endpoint(url, "tok-2");
+    client.get("row:3", "/agents/rachel", &[]);
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "row:3"));
+
+    let headers = seen_inm.lock().unwrap();
+    assert_eq!(headers.as_slice(), &[None, Some("\"row-v1\"".to_owned()), None]);
+}

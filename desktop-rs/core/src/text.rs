@@ -50,18 +50,32 @@ pub fn simplified(text: &str) -> String {
     out
 }
 
+fn write_html_escaped(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let mut last = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        let rep = match b {
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'&' => "&amp;",
+            b'"' => "&quot;",
+            _ => continue,
+        };
+        if last < i {
+            out.push_str(&text[last..i]);
+        }
+        out.push_str(rep);
+        last = i + 1;
+    }
+    if last < text.len() {
+        out.push_str(&text[last..]);
+    }
+}
+
 /// Qt's QString::toHtmlEscaped.
 pub fn html_escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '&' => out.push_str("&amp;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
+    write_html_escaped(&mut out, text);
     out
 }
 
@@ -428,24 +442,44 @@ pub fn plain_preview_text(markdown: &str) -> String {
     static EMPHASIS: LazyLock<Regex> = LazyLock::new(|| re(r"(\*\*|__|~~|`)"));
     static SINGLE_EMPHASIS: LazyLock<Regex> =
         LazyLock::new(|| re(r"(^|\W)[*_](\S(?:[^*_]*\S)?)[*_](?=\W|$)"));
-    let mut parts = Vec::new();
+    let mut text = String::with_capacity(markdown.len());
     for line in markdown.split('\n') {
         let line = line.trim();
-        if line.starts_with("```") || TABLE_SEPARATOR.is_match(line).unwrap_or(false) {
+        if line.is_empty()
+            || line.starts_with("```")
+            || (line.contains("--") && TABLE_SEPARATOR.is_match(line).unwrap_or(false))
+        {
             continue;
         }
-        let mut line = replace_all(&LINE_PREFIX, line, "");
-        if line.starts_with('|') || line.ends_with('|') {
-            line = line.replace('|', " ");
+        let cleaned = if matches!(line.as_bytes().first(), Some(b'#' | b'>' | b'-' | b'*' | b'+')) {
+            LINE_PREFIX.replace_all(line, "")
+        } else {
+            std::borrow::Cow::Borrowed(line)
+        };
+        let piece = cleaned.as_ref();
+        if piece.is_empty() {
+            continue;
         }
-        if !line.is_empty() {
-            parts.push(line);
+        if !text.is_empty() {
+            text.push(' ');
+        }
+        if piece.starts_with('|') || piece.ends_with('|') {
+            for ch in piece.chars() {
+                text.push(if ch == '|' { ' ' } else { ch });
+            }
+        } else {
+            text.push_str(piece);
         }
     }
-    let mut text = parts.join(" ");
-    text = replace_all(&LINK, &text, "$1");
-    text = replace_all(&EMPHASIS, &text, "");
-    text = replace_all(&SINGLE_EMPHASIS, &text, "$1$2");
+    if text.contains('[') && text.contains("](") {
+        text = replace_all(&LINK, &text, "$1");
+    }
+    if text.contains("**") || text.contains("__") || text.contains("~~") || text.contains('`') {
+        text = replace_all(&EMPHASIS, &text, "");
+    }
+    if text.contains('*') || text.contains('_') {
+        text = replace_all(&SINGLE_EMPHASIS, &text, "$1$2");
+    }
     simplified(&text)
 }
 
@@ -485,6 +519,11 @@ pub fn linkified_plain_text(text: &str) -> String {
     static CANDIDATE: LazyLock<Regex> = LazyLock::new(|| re(r#"(?:https?://|www\.)[^\s<>"']+"#));
     let mut result = String::with_capacity(text.len() + 64);
     result.push_str("<div style=\"white-space: pre-wrap;\">");
+    if !text.contains("http://") && !text.contains("https://") && !text.contains("www.") {
+        write_html_escaped(&mut result, text);
+        result.push_str("</div>");
+        return result;
+    }
     let mut cursor = 0;
     for found in CANDIDATE.find_iter(text).filter_map(Result::ok) {
         // Stop before the closing punctuation that usually follows a URL in
@@ -498,11 +537,15 @@ pub fn linkified_plain_text(text: &str) -> String {
         if !is_openable_link(&target) {
             continue;
         }
-        result += &html_escaped(&text[cursor..found.start()]);
-        result += &format!("<a href=\"{}\">{}</a>", html_escaped(&target), html_escaped(url));
+        write_html_escaped(&mut result, &text[cursor..found.start()]);
+        result.push_str("<a href=\"");
+        write_html_escaped(&mut result, &target);
+        result.push_str("\">");
+        write_html_escaped(&mut result, url);
+        result.push_str("</a>");
         cursor = found.start() + url.len();
     }
-    result += &html_escaped(&text[cursor..]);
+    write_html_escaped(&mut result, &text[cursor..]);
     result.push_str("</div>");
     result
 }
@@ -514,6 +557,9 @@ pub fn markdown_with_explicit_autolinks(markdown: &str) -> String {
     static PORTED: LazyLock<Regex> = LazyLock::new(|| {
         re(r#"https?://[^\s<>"'`\]\)]*:\d{1,5}(?:/[^\s<>"'`\]\)]*)?"#)
     });
+    if !markdown.contains("http://") && !markdown.contains("https://") {
+        return markdown.to_owned();
+    }
     let mut output = Vec::new();
     let mut in_fence = false;
     for line in markdown.split('\n') {

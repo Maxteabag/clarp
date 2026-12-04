@@ -259,6 +259,74 @@ pub const TRANSCRIPT_SAVE_COOLDOWN: Duration = Duration::from_secs(2);
 /// While its agent is busy a chat's write is put off by this much.
 const TRANSCRIPT_SAVE_BUSY_RETRY: Duration = Duration::from_secs(2);
 
+pub(crate) struct CachedPresentation {
+    conv_version: u64,
+    activity_mode: i32,
+    show_when_ready: bool,
+    visit_started: chrono::DateTime<chrono::Utc>,
+    expanded: HashSet<String>,
+    observed_live: HashSet<String>,
+    explaining: bool,
+    narrator_revision: u64,
+    lang: &'static str,
+    hide: HashSet<String>,
+    strip: HashSet<String>,
+    pub(crate) rows: Vec<clarp_core::presentation::PresentedRow>,
+}
+
+impl CachedPresentation {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        conv_version: u64,
+        settings: &clarp_core::presentation::Settings,
+        explaining: bool,
+        narrator_revision: u64,
+        lang: &'static str,
+        hide: &HashSet<String>,
+        strip: &HashSet<String>,
+        rows: Vec<clarp_core::presentation::PresentedRow>,
+    ) -> Self {
+        Self {
+            conv_version,
+            activity_mode: settings.activity_mode,
+            show_when_ready: settings.show_when_ready,
+            visit_started: settings.visit_started,
+            expanded: settings.expanded.clone(),
+            observed_live: settings.observed_live.clone(),
+            explaining,
+            narrator_revision,
+            lang,
+            hide: hide.clone(),
+            strip: strip.clone(),
+            rows,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn matches(
+        &self,
+        conv_version: u64,
+        settings: &clarp_core::presentation::Settings,
+        explaining: bool,
+        narrator_revision: u64,
+        lang: &'static str,
+        hide: &HashSet<String>,
+        strip: &HashSet<String>,
+    ) -> bool {
+        self.conv_version == conv_version
+            && self.activity_mode == settings.activity_mode
+            && self.show_when_ready == settings.show_when_ready
+            && self.visit_started == settings.visit_started
+            && self.explaining == explaining
+            && self.narrator_revision == narrator_revision
+            && self.lang == lang
+            && self.expanded == settings.expanded
+            && self.observed_live == settings.observed_live
+            && self.hide == *hide
+            && self.strip == *strip
+    }
+}
+
 pub struct Engine {
     base_url: String,
     token: String,
@@ -299,6 +367,9 @@ pub struct Engine {
     conversations: HashMap<String, Conversation>,
     muted: bool,
     presentation: clarp_core::presentation::Settings,
+    presentation_cache: HashMap<String, CachedPresentation>,
+    roster_loaded: bool,
+    roster_saved: bool,
 
     snapshot_generation: u64,
     snapshot_in_flight: bool,
@@ -326,9 +397,11 @@ pub struct Engine {
     /// One agent's change patched or read alone (issue 841).
     roster_rows: roster_rows::RosterRows,
     transcript_cache: Option<clarp_core::transcript_cache::TranscriptCache>,
-    /// Chats with a cache write scheduled, and when each was last written.
+    /// Chats with a cache write scheduled, when each was last written, and the
+    /// durable conversation version last queued for persistence.
     cache_save_due: HashSet<String>,
     cache_saved_at: HashMap<String, Instant>,
+    cache_saved_version: HashMap<String, u64>,
     deliveries: HashMap<String, (String, u64)>,
     /// The chat each /send in flight belongs to and how many POSTs for that
     /// client id are still unanswered. Outlives the delivery timer: a late
@@ -479,6 +552,9 @@ impl Engine {
             conversations: HashMap::new(),
             muted,
             presentation,
+            presentation_cache: HashMap::new(),
+            roster_loaded: false,
+            roster_saved: false,
             snapshot_generation: 0,
             snapshot_in_flight: false,
             snapshot_dirty: false,
@@ -500,6 +576,7 @@ impl Engine {
             transcript_cache: config.transcript_cache.clone().map(clarp_core::transcript_cache::TranscriptCache::new),
             cache_save_due: HashSet::new(),
             cache_saved_at: HashMap::new(),
+            cache_saved_version: HashMap::new(),
             tool_detail_requests: HashMap::new(),
             pending_drafts: HashMap::new(),
             draft_flush_token: 0,
@@ -1030,6 +1107,9 @@ impl Engine {
 
     fn reset_transient_state(&mut self) {
         self.reset_transcript_images();
+        self.presentation_cache.clear();
+        self.roster_loaded = false;
+        self.roster_saved = false;
         self.snapshot_generation += 1;
         self.snapshot_in_flight = false;
         self.snapshot_dirty = false;
@@ -1182,7 +1262,28 @@ impl Engine {
 
     fn apply_snapshot(&mut self, object: &Object) {
         self.restored_from_cache = false;
-        if let Some(cache) = self.transcript_cache.clone() {
+        if self.live.enabled {
+            self.live_explanations(object.get("tool_explanations").and_then(Value::as_object));
+        }
+        let changes_before = self.changes.len();
+        self.mutate_roster(|r| r.apply_snapshot(object));
+        self.restore_notification_badges();
+        let roster_changed = self.changes.len() > changes_before;
+        if !self.roster_loaded {
+            self.roster_loaded = true;
+            if !roster_changed {
+                self.changes.push(Change::Roster);
+            }
+        }
+        self.archived.apply_snapshot(object);
+        let archive_changed = !self.archived.take_ops().is_empty();
+        if archive_changed {
+            self.changes.push(Change::Archive);
+        }
+        if (!self.roster_saved || roster_changed || archive_changed)
+            && let Some(cache) = self.transcript_cache.clone()
+        {
+            self.roster_saved = true;
             let key = self.cache_key.clone();
             let snapshot = object.clone();
             self.runtime.spawn_blocking(move || {
@@ -1190,16 +1291,6 @@ impl Engine {
                     eprintln!("clarp-engine: roster cache: {error}");
                 }
             });
-        }
-        if self.live.enabled {
-            self.live_explanations(object.get("tool_explanations").and_then(Value::as_object));
-        }
-        self.mutate_roster(|r| r.apply_snapshot(object));
-        self.restore_notification_badges();
-        self.changes.push(Change::Roster);
-        self.archived.apply_snapshot(object);
-        if !self.archived.take_ops().is_empty() {
-            self.changes.push(Change::Archive);
         }
         self.schedule_agent_conversations();
         self.coordination_reloads();
@@ -1412,9 +1503,16 @@ impl Engine {
     }
 
     /// A chat's rows changed from the Host: cache them a moment later, at
-    /// most once per cooldown.
+    /// most once per cooldown. Skips scheduling when nothing durable changed.
     fn schedule_cache_save(&mut self, session: &str) {
-        if self.transcript_cache.is_none() || session.is_empty() || !self.coordination_cacheable(session) || !self.cache_save_due.insert(session.to_owned()) {
+        if self.transcript_cache.is_none() || session.is_empty() || !self.coordination_cacheable(session) {
+            return;
+        }
+        let Some(conversation) = self.conversations.get(session) else { return };
+        if conversation.latest_revision() <= 0 || self.cache_saved_version.get(session) == Some(&conversation.durable_version()) {
+            return;
+        }
+        if !self.cache_save_due.insert(session.to_owned()) {
             return;
         }
         let delay = Duration::from_millis(clarp_core::transcript_cache::SAVE_DELAY_MS);
@@ -1437,11 +1535,16 @@ impl Engine {
         if conversation.latest_revision() <= 0 {
             return;
         }
-        let snapshot = conversation.cache_snapshot();
+        let version = conversation.durable_version();
+        if self.cache_saved_version.get(session) == Some(&version) {
+            return;
+        }
+        let data = conversation.cache_data();
+        self.cache_saved_version.insert(session.to_owned(), version);
         self.cache_saved_at.insert(session.to_owned(), Instant::now());
         let (base, session) = (self.cache_key.clone(), session.to_owned());
         self.runtime.spawn_blocking(move || {
-            if let Err(error) = cache.save(&base, &session, &snapshot) {
+            if let Err(error) = cache.save_cache_data(&base, &session, &data) {
                 eprintln!("clarp-engine: transcript cache: {error}");
             }
         });
@@ -1743,7 +1846,8 @@ impl Engine {
             if std::mem::take(&mut self.rooms_dirty) {
                 self.schedule_agent_conversations();
             }
-            self.apply_agent_conversations(&json::array(object, "conversations"));
+            let conversations = object.get("conversations").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+            self.apply_agent_conversations(conversations);
             return;
         }
         if tag.starts_with("composer-upload:") {

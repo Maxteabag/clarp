@@ -109,6 +109,9 @@ pub(crate) struct Updates {
     /// job id -> its latest `GET /background-jobs/<id>` (timeline, log
     /// tail), or why it could not be read.
     job_details: std::collections::HashMap<String, Result<Object, String>>,
+    /// Bumped whenever `attention_items` or `artifacts` actually change, so
+    /// multi-host merging skips deep-cloning unchanged lists.
+    data_version: u64,
     /// job id -> how its latest stop went ("Stopping…", "Stopped", "Not
     /// stopped: …").
     job_outcomes: std::collections::HashMap<String, String>,
@@ -124,7 +127,12 @@ impl Updates {
     }
 
     pub(crate) fn artifacts_mut(&mut self) -> &mut Vec<Value> {
+        self.data_version += 1;
         &mut self.artifacts
+    }
+
+    pub(crate) fn data_version(&self) -> u64 {
+        self.data_version
     }
 
     fn feed(&mut self, feed: Feed) -> &mut FeedState {
@@ -662,12 +670,19 @@ impl Engine {
 
     /// True when an item read meanwhile left it unlike the Host's.
     fn apply_artifact_list(&mut self, object: &Object) -> bool {
-        let mut list = json::array(object, "artifacts");
-        let cap = list.len().max(update_feeds::ARTIFACT_LIST_LIMIT);
+        let incoming = object.get("artifacts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        let cap = incoming.len().max(update_feeds::ARTIFACT_LIST_LIMIT);
+        let overrides = std::mem::take(&mut self.updates.item_overrides);
+        if overrides.is_empty() && self.updates.artifacts.as_slice() == incoming {
+            self.updates.artifact_cap = cap;
+            self.artifact_list_applied();
+            return false;
+        }
+        let mut list = incoming.to_vec();
         let mut stale = false;
         // Items read after this list was asked for are newer than it,
         // unless the list has a later version of them.
-        for (id, item) in std::mem::take(&mut self.updates.item_overrides) {
+        for (id, item) in overrides {
             let listed = list.iter().find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id.as_str()));
             let stamp = |a: &Value| a.get("updated_at").and_then(Value::as_i64);
             if let (Some(listed), Some(item)) = (listed, item.as_ref())
@@ -677,7 +692,10 @@ impl Engine {
             }
             stale |= update_feeds::patch_artifact(&mut list, &id, item, cap).needs_reload();
         }
-        self.updates.artifacts = list;
+        if self.updates.artifacts != list {
+            self.updates.artifacts = list;
+            self.updates.data_version += 1;
+        }
         self.updates.artifact_cap = cap;
         self.artifact_list_applied();
         stale
@@ -691,6 +709,7 @@ impl Engine {
         let cap = self.updates.artifact_cap.max(update_feeds::ARTIFACT_LIST_LIMIT);
         let patch = update_feeds::patch_artifact(&mut self.updates.artifacts, artifact_id, item, cap);
         if patch != Patch::Unchanged {
+            self.updates.data_version += 1;
             self.changes.push(Change::Updates);
             self.artifact_list_applied();
         }
@@ -709,7 +728,10 @@ impl Engine {
     }
 
     fn apply_job_list(&mut self, object: &Object) {
-        self.updates.background_jobs = json::array(object, "jobs");
+        let incoming = object.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        if self.updates.background_jobs.as_slice() != incoming {
+            self.updates.background_jobs = incoming.to_vec();
+        }
         if self.updates.jobs.apply_list(object) {
             self.jobs_changed();
         }
@@ -731,7 +753,13 @@ impl Engine {
             let Some(feed) = current else { return true };
             let mut stale = false;
             match feed {
-                Feed::Attention => self.updates.attention_items = json::array(object, "items"),
+                Feed::Attention => {
+                    let incoming = object.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+                    if self.updates.attention_items.as_slice() != incoming {
+                        self.updates.attention_items = incoming.to_vec();
+                        self.updates.data_version += 1;
+                    }
+                }
                 Feed::Jobs => self.apply_job_list(object),
                 Feed::Artifacts => stale = self.apply_artifact_list(object),
             }
@@ -912,7 +940,7 @@ impl Engine {
                 self.updates.plain_artifacts = false;
                 self.after(FIRST_UPDATES_DELAY, Message::UpdatesDue);
             }
-            SseSignal::Event(event) => match json::string(event, "type").as_str() {
+            SseSignal::Event(event) => match event.get("type").and_then(Value::as_str).unwrap_or("") {
                 "background-job-updated" => {
                     // Apply the event's job at once so rows and the header
                     // change without waiting for the refetch; the list stays
@@ -926,16 +954,16 @@ impl Engine {
                 "attention-updated" => self.request_list(Feed::Attention, false),
                 // The Host names the artifact: read it alone. Before the
                 // first list there is nothing to patch; that list has it.
-                "artifact-updated" => match json::string(event, "artifact_id") {
-                    id if id.is_empty() => self.request_list(Feed::Artifacts, false),
+                "artifact-updated" => match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                    "" => self.request_list(Feed::Artifacts, false),
                     // Before the first list only an open question's card is
                     // read (its popup closes once it is answered elsewhere).
                     id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
-                        if self.question_popup_on(&id) {
-                            self.fetch_artifact(&id);
+                        if self.question_popup_on(id) {
+                            self.fetch_artifact(id);
                         }
                     }
-                    id => self.fetch_artifact(&id),
+                    id => self.fetch_artifact(id),
                 },
                 _ => {}
             },

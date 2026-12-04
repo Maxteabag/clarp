@@ -8,6 +8,7 @@
 //! adapter performs (a Host request, a debounce, a poll, a timeout).
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use fancy_regex::Regex;
@@ -79,6 +80,17 @@ fn variant_string(value: Option<&Value>) -> String {
     }
 }
 
+fn push_variant_string(out: &mut String, value: Option<&Value>) {
+    match value {
+        Some(Value::String(s)) => out.push_str(s),
+        Some(Value::Number(n)) => {
+            let _ = write!(out, "{n}");
+        }
+        Some(Value::Bool(b)) => out.push_str(if *b { "true" } else { "false" }),
+        _ => {}
+    }
+}
+
 /// Bounded text with common inline credentials removed. Results and chat
 /// history are never included; this is not a general secret scanner.
 pub fn snippet(text: &str, limit: usize) -> String {
@@ -97,8 +109,14 @@ pub fn snippet(text: &str, limit: usize) -> String {
 /// are excluded: a streaming result must not trigger another request or
 /// change what a command means. `None` when there is nothing to explain.
 pub fn payload(activity: &Object) -> Option<Object> {
+    payload_with_session(None, activity)
+}
+
+fn payload_with_session(session: Option<&str>, activity: &Object) -> Option<Object> {
     let mut object = Map::new();
-    if activity.contains_key("_session") {
+    if let Some(session) = session {
+        object.insert("_session".into(), Value::from(session));
+    } else if activity.contains_key("_session") {
         object.insert("_session".into(), Value::from(variant_string(activity.get("_session"))));
     }
     if activity.contains_key("id") {
@@ -135,16 +153,18 @@ pub fn payload(activity: &Object) -> Option<Object> {
     // Grouped cells carry their operation in labeled lines; never forward
     // stdout, stderr, diffs or media.
     let mut operations = Vec::new();
-    for line in json::array(activity, "lines").iter().filter_map(Value::as_object) {
-        let label = json::string(line, "label");
+    let lines = activity.get("lines").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    for line in lines.iter().filter_map(Value::as_object) {
+        let label = line.get("label").and_then(Value::as_str).unwrap_or_default();
         if label.is_empty() || operations.len() >= 6 {
             continue;
         }
-        let kind = json::string(line, "kind");
+        let kind = line.get("kind").and_then(Value::as_str).unwrap_or_default();
         if kind.starts_with("diff") || kind == "output" {
             continue;
         }
-        let text: String = snippet(&format!("{label}: {}", json::string(line, "text")), 1600).chars().take(240).collect();
+        let text_val = line.get("text").and_then(Value::as_str).unwrap_or_default();
+        let text: String = snippet(&format!("{label}: {text_val}"), 1600).chars().take(240).collect();
         operations.push(Value::from(text));
     }
     if !operations.is_empty() {
@@ -160,8 +180,12 @@ pub fn payload(activity: &Object) -> Option<Object> {
 /// The explanation id: SHA-256 of the compact payload (keys sorted).
 pub fn key(payload: Option<&Object>) -> String {
     use sha2::{Digest, Sha256};
-    let bytes = payload.map(|p| Value::Object(p.clone()).to_string()).unwrap_or_default();
-    Sha256::digest(bytes.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    let bytes = payload.and_then(|p| serde_json::to_vec(p).ok()).unwrap_or_default();
+    let mut out = String::with_capacity(64);
+    for b in Sha256::digest(&bytes) {
+        let _ = write!(out, "{b:02x}");
+    }
+    out
 }
 
 #[derive(Debug, Clone)]
@@ -255,18 +279,28 @@ impl Narrator {
 
     /// `key(payload(activity))`, memoized on the raw fields payload reads.
     pub fn cache_key(&mut self, activity: &Object) -> String {
+        self.cache_key_with_session(None, activity)
+    }
+
+    fn cache_key_with_session(&mut self, session: Option<&str>, activity: &Object) -> String {
         const SEPARATOR: char = '\u{1f}';
         let mut raw = String::with_capacity(256);
-        for field in ["_session", "id", "kind", "name", "summary", "description", "command", "file_path", "title"] {
+        raw.push(SEPARATOR);
+        if let Some(session) = session {
+            raw.push_str(session);
+        } else {
+            push_variant_string(&mut raw, activity.get("_session"));
+        }
+        for field in ["id", "kind", "name", "summary", "description", "command", "file_path", "title"] {
             raw.push(SEPARATOR);
-            raw += &variant_string(activity.get(field));
+            push_variant_string(&mut raw, activity.get(field));
         }
         match activity.get("input") {
             Some(Value::String(input)) => {
                 raw.push(SEPARATOR);
                 raw.push('s');
                 raw.push(SEPARATOR);
-                raw += input;
+                raw.push_str(input);
             }
             Some(Value::Object(arguments)) => {
                 raw.push(SEPARATOR);
@@ -275,16 +309,17 @@ impl Narrator {
                     raw.push(SEPARATOR);
                     if let Some(Value::String(value)) = arguments.get(field) {
                         raw.push('=');
-                        raw += value;
+                        raw.push_str(value);
                     }
                 }
             }
             _ => {}
         }
-        for line in json::array(activity, "lines").iter().filter_map(Value::as_object) {
+        let lines = activity.get("lines").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        for line in lines.iter().filter_map(Value::as_object) {
             for field in ["label", "kind", "text"] {
                 raw.push(SEPARATOR);
-                raw += &variant_string(line.get(field));
+                push_variant_string(&mut raw, line.get(field));
             }
         }
         if let Some(found) = self.key_memo.get(&raw) {
@@ -293,7 +328,7 @@ impl Narrator {
         if self.key_memo.len() >= 8192 {
             self.key_memo.clear();
         }
-        let id = key(payload(activity).as_ref());
+        let id = key(payload_with_session(session, activity).as_ref());
         self.key_memo.insert(raw, id.clone());
         id
     }
@@ -309,6 +344,18 @@ impl Narrator {
         }
     }
 
+    /// Like [`Self::explanation`], supplying `session` without cloning `activity`.
+    pub fn explanation_for_session(&mut self, session: &str, activity: &Object) -> String {
+        if !self.enabled {
+            return String::new();
+        }
+        let id = self.cache_key_with_session(Some(session), activity);
+        match self.cache.get(&id) {
+            Some(text) if text != FAILURE_MARKER => text.clone(),
+            _ => String::new(),
+        }
+    }
+
     /// True once this row's explanation definitively failed, so the view can
     /// fall back to the original tool call instead of a dead end.
     pub fn failed(&mut self, activity: &Object) -> bool {
@@ -316,6 +363,15 @@ impl Narrator {
             return false;
         }
         let id = self.cache_key(activity);
+        self.cache.get(&id).is_some_and(|text| text == FAILURE_MARKER)
+    }
+
+    /// Like [`Self::failed`], supplying `session` without cloning `activity`.
+    pub fn failed_for_session(&mut self, session: &str, activity: &Object) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let id = self.cache_key_with_session(Some(session), activity);
         self.cache.get(&id).is_some_and(|text| text == FAILURE_MARKER)
     }
 
@@ -454,7 +510,7 @@ impl Narrator {
         if !self.is_own_tag(tag) || !self.enabled {
             return Vec::new();
         }
-        let rows = json::array(result, "items");
+        let rows = result.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         if rows.len() != self.remote_items.len() {
             // i18n: tool explanations, error: the Host's answer could not be read
             return self.fail(&tr!("Invalid Host explanation response."));
@@ -589,5 +645,30 @@ impl Narrator {
 
     pub fn cache_size(&self) -> usize {
         self.cache.len()
+    }
+}
+
+#[cfg(test)]
+mod session_lookup_tests {
+    use super::*;
+
+    #[test]
+    fn session_key_matches_cloned_with_session_object() {
+        let mut narrator = Narrator::new();
+        narrator.set_detail_level(3);
+        let base = json!({
+            "id": "call-1",
+            "name": "Bash",
+            "command": "ls -la",
+            "lines": [{"label": "cmd", "kind": "info", "text": "list"}]
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+        let mut with_session = base.clone();
+        with_session.insert("_session".into(), Value::String("rachel".into()));
+        let direct = narrator.cache_key_with_session(Some("rachel"), &base);
+        let legacy = narrator.cache_key(&with_session);
+        assert_eq!(direct, legacy);
     }
 }

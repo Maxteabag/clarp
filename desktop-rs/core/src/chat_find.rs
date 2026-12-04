@@ -89,11 +89,58 @@ fn folded(text: &str) -> Vec<(Range<usize>, char)> {
     out
 }
 
+fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.len() < needle.len() {
+        return false;
+    }
+    let first = needle[0].to_ascii_lowercase();
+    let limit = haystack.len() - needle.len();
+    let mut i = 0;
+    while i <= limit {
+        if haystack[i].to_ascii_lowercase() == first && haystack[i..i + needle.len()].eq_ignore_ascii_case(needle) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Where in `text` (bytes) a word of `terms` starts a word, in order, none
 /// overlapping (the longest at a place wins).
 pub fn ranges(text: &str, terms: &[String]) -> Vec<Range<usize>> {
+    if text.is_empty() || terms.iter().all(String::is_empty) {
+        return Vec::new();
+    }
+    if text.is_ascii() && terms.iter().all(|t| t.is_ascii()) {
+        let b = text.as_bytes();
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < b.len() {
+            let word_start = at == 0 || !b[at - 1].is_ascii_alphanumeric();
+            let hit = word_start
+                .then(|| {
+                    terms
+                        .iter()
+                        .filter(|t| !t.is_empty() && b.len() - at >= t.len() && b[at..at + t.len()].eq_ignore_ascii_case(t.as_bytes()))
+                        .map(String::len)
+                        .max()
+                })
+                .flatten();
+            match hit {
+                Some(len) => {
+                    found.push(at..at + len);
+                    at += len;
+                }
+                None => at += 1,
+            }
+        }
+        return found;
+    }
     let terms: Vec<Vec<char>> = terms.iter().filter(|t| !t.is_empty()).map(|t| t.chars().collect()).collect();
-    if terms.is_empty() || text.is_empty() {
+    if terms.is_empty() {
         return Vec::new();
     }
     let folded = folded(text);
@@ -120,6 +167,28 @@ pub fn matches(text: &str, terms: &[String]) -> bool {
     if terms.is_empty() {
         return false;
     }
+    if text.is_ascii() && terms.iter().all(|t| t.is_ascii()) {
+        let b = text.as_bytes();
+        return terms.iter().filter(|t| !t.is_empty()).all(|term| {
+            let tb = term.as_bytes();
+            if b.len() < tb.len() {
+                return false;
+            }
+            let first = tb[0].to_ascii_lowercase();
+            let limit = b.len() - tb.len();
+            let mut at = 0;
+            while at <= limit {
+                if (at == 0 || !b[at - 1].is_ascii_alphanumeric())
+                    && b[at].to_ascii_lowercase() == first
+                    && b[at..at + tb.len()].eq_ignore_ascii_case(tb)
+                {
+                    return true;
+                }
+                at += 1;
+            }
+            false
+        });
+    }
     let folded = folded(text);
     terms.iter().filter(|t| !t.is_empty()).all(|term| {
         let term: Vec<char> = term.chars().collect();
@@ -134,7 +203,17 @@ pub fn matches(text: &str, terms: &[String]) -> bool {
 /// Code, link addresses and autolinks are left alone: only words that show
 /// as text are marked.
 pub fn highlight_markdown(markdown: &str, terms: &[String], open: &str, close: &str) -> String {
-    if terms.is_empty() {
+    if markdown.is_empty() || terms.iter().all(String::is_empty) {
+        return markdown.to_owned();
+    }
+    // Fast prefilter: when plain ASCII markdown has no escapes or HTML entities
+    // and no search term appears anywhere in it, skip `pulldown_cmark` parsing.
+    if markdown.is_ascii()
+        && terms.iter().all(|t| t.is_ascii())
+        && !markdown.as_bytes().contains(&b'\\')
+        && !markdown.as_bytes().contains(&b'&')
+        && !terms.iter().filter(|t| !t.is_empty()).any(|t| contains_ascii_ci(markdown.as_bytes(), t.as_bytes()))
+    {
         return markdown.to_owned();
     }
     let mut inserts: Vec<(usize, bool)> = Vec::new();
@@ -248,6 +327,10 @@ mod tests {
         assert_eq!(mark("<https://oslo.no> Oslo", "oslo"), "<https://oslo.no> <u>Oslo</u>", "not in an autolink");
         assert_eq!(mark("a \\*Oslo\\* b", "oslo"), "a \\*<u>Oslo</u>\\* b", "escaped text still marked");
         assert_eq!(mark("nothing here", "oslo"), "nothing here");
+        // Direct mixed-case terms also match via the ASCII fast path.
+        assert!(matches("Hello Oslo world", &["Oslo".to_owned()]));
+        assert_eq!(ranges("Hello Oslo world", &["Oslo".to_owned()]), [6..10]);
+        assert_eq!(highlight_markdown("Hello **Oslo**", &["Oslo".to_owned()], "<u>", "</u>"), "Hello **<u>Oslo</u>**");
     }
 
     #[test]
