@@ -266,11 +266,14 @@ mod tests {
     #[test]
     fn sync_model_rc_reuses_backing_vec_model_identity() {
         let mut prop = ModelRc::<i32>::default();
-        assert!(!sync_model_rc(&prop, Vec::new(), |m| prop = m));
-        assert!(sync_model_rc(&prop, vec![1, 2, 3], |m| prop = m));
+        let cur = prop.clone();
+        assert!(!sync_model_rc(&cur, Vec::new(), |m| prop = m));
+        let cur = prop.clone();
+        assert!(sync_model_rc(&cur, vec![1, 2, 3], |m| prop = m));
         let original = prop.clone();
         let mut attached = false;
-        assert!(sync_model_rc(&prop, vec![1, 4, 3, 5], |m| {
+        let cur = prop.clone();
+        assert!(sync_model_rc(&cur, vec![1, 4, 3, 5], |m| {
             attached = true;
             prop = m;
         }));
@@ -280,7 +283,8 @@ mod tests {
             "ModelRc pointer identity must stay unchanged"
         );
         assert_eq!(prop.iter().collect::<Vec<_>>(), vec![1, 4, 3, 5]);
-        assert!(!sync_model_rc(&prop, vec![1, 4, 3, 5], |m| prop = m));
+        let cur = prop.clone();
+        assert!(!sync_model_rc(&cur, vec![1, 4, 3, 5], |m| prop = m));
     }
 
     #[test]
@@ -301,7 +305,8 @@ mod tests {
     fn clear_model_rc_empties_in_place() {
         let mut prop = ModelRc::new(VecModel::from(vec![7i32, 8]));
         let original = prop.clone();
-        clear_model_rc(&prop, |m| prop = m);
+        let cur = prop.clone();
+        clear_model_rc(&cur, |m| prop = m);
         assert_eq!(prop, original);
         assert_eq!(prop.row_count(), 0);
     }
