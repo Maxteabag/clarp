@@ -13,6 +13,7 @@
 //! provider collectors. Their windows and limits share the same quota desk.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::extract::State;
 use axum::routing::get;
@@ -74,6 +75,18 @@ pub enum Told {
     },
 }
 
+/// Monotonic epoch bumped whenever turn usage or tool-end quota observations are queued or persisted.
+static USAGE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+/// Current usage mutation epoch for `/backend-usage` cache invalidation.
+pub(crate) fn epoch() -> u64 {
+    USAGE_EPOCH.load(Ordering::Acquire)
+}
+
+fn bump_epoch() {
+    USAGE_EPOCH.fetch_add(1, Ordering::Release);
+}
+
 /// The way to the tally, for an agent's thread.
 #[derive(Clone)]
 pub struct Tally {
@@ -91,6 +104,7 @@ impl Tally {
     pub fn ended(&self, agent_id: &str, turn: u64, used: Used) {
         // Named by when it ended first, so that the oldest are found first.
         let name = format!("{:013}-{agent_id}-{turn}", used.at_ms.max(0));
+        bump_epoch();
         let _ = self.tx.send(Told::Used(name, used));
     }
 
@@ -98,6 +112,7 @@ impl Tally {
     /// a tool that writes what is left of its account wrote it there. Does not wait.
     pub fn over(&self, tool: &str, session: &str, how: quota::Ending, said: Option<LimitsSaid>) {
         let (tool, session) = (tool.to_string(), session.to_string());
+        bump_epoch();
         let _ = self.tx.send(Told::Over {
             tool,
             session,
@@ -165,6 +180,7 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
                 };
                 let ended = works.limits.turn_ended(with, &tool, &session, how, said);
                 ended.await;
+                bump_epoch();
                 continue;
             }
         };
@@ -172,6 +188,7 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
             continue;
         };
         fleet.keep_said(KIND, name, Some(written)).await;
+        bump_epoch();
         since_looked += 1;
         if since_looked < LOOKED_OVER_EVERY {
             continue;
@@ -187,10 +204,12 @@ pub async fn keep(fleet: FleetHandle, mut told: mpsc::UnboundedReceiver<Told>, w
             .take_while(|(name, _)| *name < too_old)
             .map(|(name, _)| (KIND, name))
             .collect();
-        if !deletes.is_empty()
-            && let Err(why) = fleet.change_together(Vec::new(), deletes).await
-        {
-            fleet.unkept(KIND, &why.0);
+        if !deletes.is_empty() {
+            if let Err(why) = fleet.change_together(Vec::new(), deletes).await {
+                fleet.unkept(KIND, &why.0);
+            } else {
+                bump_epoch();
+            }
         }
     }
 }
@@ -454,5 +473,21 @@ mod tests {
             said: None,
         };
         assert_eq!(told.try_recv().unwrap(), over);
+    }
+
+    #[test]
+    fn tally_notifications_advance_usage_epoch() {
+        let (tally, mut told) = tally();
+        let e0 = epoch();
+        let used =
+            Used::said("claude", 1_800_000_000_123, (Some(5), Some(7)), None, false).unwrap();
+        tally.ended("a1b2", 1, used);
+        let e1 = epoch();
+        assert!(e1 > e0);
+        tally.over("codex", "a-thread", quota::Ending::Completed(7), None);
+        let e2 = epoch();
+        assert!(e2 > e1);
+        assert!(told.try_recv().is_ok());
+        assert!(told.try_recv().is_ok());
     }
 }
