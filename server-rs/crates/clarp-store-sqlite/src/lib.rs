@@ -50,7 +50,7 @@ PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
 PRAGMA cache_size=-512;
-PRAGMA mmap_size=16777216;
+PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=4194304;
 PRAGMA wal_autocheckpoint=2000;
@@ -59,7 +59,7 @@ PRAGMA wal_autocheckpoint=2000;
 const LOG_READER_PRAGMAS: &str = "
 PRAGMA busy_timeout=5000;
 PRAGMA cache_size=-256;
-PRAGMA mmap_size=16777216;
+PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 ";
 
@@ -67,8 +67,8 @@ const KV_WRITER_PRAGMAS: &str = "
 PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-32768;
-PRAGMA mmap_size=268435456;
+PRAGMA cache_size=-2048;
+PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=8388608;
 PRAGMA wal_autocheckpoint=2000;
@@ -78,12 +78,13 @@ const MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
 PRAGMA incremental_vacuum(256);
 PRAGMA optimize;
+PRAGMA shrink_memory;
 ";
 
 const KV_EXISTING_PRAGMAS: &str = "
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-8192;
-PRAGMA mmap_size=67108864;
+PRAGMA cache_size=-1024;
+PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 ";
 
@@ -301,8 +302,11 @@ impl SqliteLog {
     ) -> Result<Vec<Item>, LogError> {
         let mut statement = self.conn()?.prepare_cached(sql).map_err(storage)?;
         let mut rows = statement.query(params).map_err(storage)?;
-        let mut items = Vec::with_capacity(cap_hint);
+        let mut items = Vec::new();
         while let Some(row) = rows.next().map_err(storage)? {
+            if items.is_empty() && cap_hint > 0 {
+                items.reserve(cap_hint.min(64));
+            }
             items.push(self.decode_row(row)?);
         }
         Ok(items)
@@ -686,7 +690,11 @@ impl KeyValueEngine for SqliteKeyValue {
                 ))
                 .map_err(failed)?,
             KV_SCHEMA_VERSION => {
-                let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;");
+                if let Err(error) = conn.execute_batch(
+                    "PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize; PRAGMA shrink_memory;",
+                ) {
+                    drop(error);
+                }
             }
             newer => {
                 return Err(StoreError(format!(

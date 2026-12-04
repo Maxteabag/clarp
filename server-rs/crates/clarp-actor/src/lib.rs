@@ -1989,6 +1989,24 @@ impl Actor {
     ) -> Result<(Self, std::collections::BTreeMap<String, i64>), ActorError> {
         phases.begin("recorder");
         let recorder = Recorder::open(log)?;
+        if recorder.last_seq() == 0 {
+            phases.end();
+            let actor = Self::from_books(
+                profile,
+                backend,
+                recorder,
+                teams,
+                launch_defaults,
+                JobBook::new(),
+                std::collections::BTreeMap::new(),
+                GoalBook::new(),
+                ArtifactBook::new(),
+                MediaBook::new(),
+                SpeechBook::new(),
+                None,
+            );
+            return Ok((actor, std::collections::BTreeMap::new()));
+        }
         phases.begin("jobs");
         let mut jobs = JobBook::new();
         let mut provider_sessions = std::collections::BTreeMap::new();
@@ -2044,6 +2062,7 @@ impl Actor {
                 goals.apply_owned(record);
             },
         )?;
+        goals.shrink_to_fit();
         phases.begin("artifacts");
         let mut artifacts = ArtifactBook::new();
         records(
@@ -2064,16 +2083,19 @@ impl Actor {
                 media.apply_owned(asset);
             },
         )?;
+        media.shrink_to_fit();
         phases.begin("speech");
         let mut speech = SpeechBook::new();
+        let mut speech_index = std::collections::HashMap::new();
         records(
             recorder.log(),
             Kinds::only(kind::LINE),
             kind::LINE,
             |line: Spoken| {
-                speech.apply_owned(line);
+                speech.apply_replay(&mut speech_index, line);
             },
         )?;
+        drop(speech_index);
         // What was over long ago is in the log and nowhere else.
         speech.forget_before(now_ms - KEPT_FOR_MS);
         phases.begin("delegation");
