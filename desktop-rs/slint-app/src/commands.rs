@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use clarp_core::tr;
 use clarp_engine::Change;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc};
 
 use crate::keymap::{self, Facts};
 use crate::{App, AppWindow, Focus, Hint, SwitcherRow, pump_now, switcher};
@@ -309,13 +309,10 @@ pub fn show_hints(app: &App, window: &AppWindow) {
     window.set_keyboard_mode(mode.into());
     // The one focus ring follows the same state.
     window.global::<Focus>().set_mode(state.into());
-    // Every scroll report comes here: a new model for the same hints would
-    // rebuild the shortcut bar and repaint it with the chat's every frame
-    // (merged with the chat's repaint into a box over most of the window).
-    let current = window.get_hints();
-    if current.row_count() != hints.len() || current.iter().zip(hints.iter()).any(|(a, b)| a != *b) {
-        window.set_hints(ModelRc::new(VecModel::from(hints)));
-    }
+    // Every scroll report comes here: updating the persistent VecModel in place
+    // keeps the shortcut bar untouched when hints are unchanged and updates
+    // only changed entries otherwise.
+    crate::model_sync::sync_model_rc(&window.get_hints(), hints, |m| window.set_hints(m));
 }
 
 thread_local! {
@@ -673,7 +670,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "escape" if !app.overlay.borrow().is_empty() => close_overlay(app, window),
         "escape" if crate::artifact_panel::is_open(window) => crate::artifact_panel::close(app, window),
         "connection" => {
-            window.set_saved_hosts(crate::saved_host_rows(&app.engine.borrow()));
+            crate::sync_saved_hosts(&app.engine.borrow(), window);
             open_overlay(app, window, "connection");
             window.invoke_open_connection_page();
         }
@@ -1174,7 +1171,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         window.set_switcher_tabs_more(counts.more);
         let language = clarp_core::i18n::current();
         let counts: Vec<slint::SharedString> = [counts.all, counts.chats, counts.messages].into_iter().map(|n| clarp_core::i18n::format::number(language, n as i64).into()).collect();
-        window.set_switcher_tabs(ModelRc::new(VecModel::from(counts)));
+        crate::model_sync::sync_model_rc(&window.get_switcher_tabs(), counts, |m| window.set_switcher_tabs(m));
         window.set_switcher_tab(tab as i32);
         items
     } else if recent_only {
@@ -1238,7 +1235,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         .collect();
     state.items = items;
     drop(state);
-    window.set_switcher_rows(ModelRc::new(VecModel::from(rows)));
+    crate::model_sync::sync_model_rc(&window.get_switcher_rows(), rows, |m| window.set_switcher_rows(m));
     window.set_switcher_current(current);
 }
 

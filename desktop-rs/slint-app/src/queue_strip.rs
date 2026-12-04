@@ -165,7 +165,8 @@ pub fn fill_send_choices(engine: &Engine, session: &str, window: &crate::AppWind
     } else {
         Vec::new()
     };
-    window.global::<crate::SendChoice>().set_options(slint::ModelRc::new(slint::VecModel::from(options)));
+    let send_choice = window.global::<crate::SendChoice>();
+    crate::model_sync::sync_model_rc(&send_choice.get_options(), options, |m| send_choice.set_options(m));
 }
 
 /// Once a second with the turn clock: the open chat's queue is read again
@@ -195,14 +196,19 @@ pub fn follow(app: &App) {
     }
     let (session, count, loaded) = {
         let Ok(engine) = app.engine.try_borrow() else { return };
-        let session = engine.selected_session().to_owned();
-        let count = engine.queue_count(&session);
-        (session, count, engine.turn_queue_session().to_owned())
+        let session = engine.selected_session();
+        let count = if session.is_empty() || session.starts_with("pair:") { 0 } else { engine.queue_count(session) };
+        if count == 0 {
+            FOLLOWED.with(|f| {
+                let mut followed = f.borrow_mut();
+                if followed.1 != 0 || !followed.0.is_empty() {
+                    *followed = (String::new(), 0);
+                }
+            });
+            return;
+        }
+        (session.to_owned(), count, engine.turn_queue_session().to_owned())
     };
-    if session.is_empty() || session.starts_with("pair:") || count == 0 {
-        FOLLOWED.with(|f| *f.borrow_mut() = (String::new(), 0));
-        return;
-    }
     let key = (session.clone(), count);
     // Read again when the count changes, and every half minute while
     // anything shows, so the strip follows the Host even when an event

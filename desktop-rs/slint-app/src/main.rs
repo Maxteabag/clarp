@@ -15,79 +15,87 @@
 mod agent_terminal;
 mod catalogue;
 mod chat_menu;
-mod host_down_view;
 mod commands;
 #[cfg(feature = "e2e")]
 mod driver;
 #[cfg(feature = "e2e")]
 mod headless;
+mod host_down_view;
 mod keymap;
 mod keymap_view;
+mod language;
+mod launch;
 mod link_hints;
 mod live_view;
-mod launch;
+mod model_sync;
+mod motion;
 mod pair;
 mod panes;
-mod queue_strip;
-mod triage;
 mod perf;
+mod platform;
 mod playback;
-mod motion;
+mod preview_view;
+mod queue_strip;
 mod scroll_book;
 mod scroll_journal;
-mod unasked;
-mod preview_view;
-mod platform;
 mod settings_view;
-mod language;
+mod triage;
+mod unasked;
 // ---- every preference, applied (Settings, Ctrl+K, :set, the settings file)
-mod look;
-mod switcher;
-mod search_view;
 mod find_view;
-mod select_text;
-mod mention_view;
-mod view;
-mod turn_error_view;
-mod vim;
-mod vim_view;
 mod help;
 mod help_view;
+mod look;
+mod mention_view;
+mod search_view;
+mod select_text;
+mod switcher;
+mod turn_error_view;
+mod view;
+mod vim;
+mod vim_view;
 // ---- updates and teams
+mod processes_view;
 mod teams_view;
 mod updates_view;
-mod processes_view;
 // ---- launch dialogs
 mod agent_dialogs_view;
 mod launch_view;
 // ---- profile and overview
-mod artifacts_view;
 mod artifact_panel;
-mod panel_webview;
-mod block_view;
-mod form_chart;
-mod form_view;
-mod form_server;
-mod cells_view;
-mod orchestrator_view;
-mod overview_view;
-mod profile_view;
-mod publications_view;
+mod artifacts_view;
 mod avatar_view;
-mod voice_view;
+mod block_view;
+mod cells_view;
 mod font_view;
 mod font_warm;
+mod form_chart;
+mod form_server;
+mod form_view;
+mod orchestrator_view;
+mod overview_view;
+mod panel_webview;
+mod profile_view;
+mod publications_view;
+mod voice_view;
 
 use view::{apply_theme, chat_row, initial, open_link};
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use clarp_core::settings::Settings;
 use clarp_engine::{Change, Config, Engine};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
+
+/// Coalesces rapid engine wakes so a burst of SSE events schedules a single
+/// `pump` pass on the Slint event loop instead of flooding it with redundant
+/// wakeups.
+static PUMP_SCHEDULED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
@@ -131,6 +139,8 @@ pub struct App {
     pub artifact_editing: RefCell<String>,
     /// Decision cards this window has shown pending.
     pub artifact_seen_pending: RefCell<std::collections::HashSet<String>>,
+    /// True once all startup perf milestones have been recorded.
+    milestones_done: std::cell::Cell<bool>,
 }
 
 /// View preferences the window keeps (the Qt controller's names).
@@ -191,27 +201,54 @@ fn settings() -> Settings {
 
 /// The saved Hosts as the connection page lists them, the one in use marked:
 /// the six most recent, the one in use always among them.
-pub(crate) fn saved_host_rows(engine: &Engine) -> ModelRc<SavedHostRow> {
+fn saved_host_items(engine: &Engine) -> Vec<SavedHostRow> {
     const SHOWN: usize = 6;
     let current = engine.base_url().to_owned();
     let hosts = engine.saved_hosts();
-    let mut shown: Vec<_> = hosts.iter().filter(|h| h.url == current).chain(hosts.iter().filter(|h| h.url != current)).take(SHOWN).collect();
-    shown.sort_by_key(|h| hosts.iter().position(|x| x.url == h.url));
-    let rows: Vec<SavedHostRow> = shown
-        .into_iter()
-        .map(|host| SavedHostRow { url: host.url.clone().into(), name: host.label().into(), current: host.url == current })
+    let mut shown: Vec<_> = hosts
+        .iter()
+        .filter(|h| h.url == current)
+        .chain(hosts.iter().filter(|h| h.url != current))
+        .take(SHOWN)
         .collect();
-    ModelRc::new(VecModel::from(rows))
+    shown.sort_by_key(|h| hosts.iter().position(|x| x.url == h.url));
+    shown
+        .into_iter()
+        .map(|host| SavedHostRow {
+            url: host.url.clone().into(),
+            name: host.label().into(),
+            current: host.url == current,
+        })
+        .collect()
+}
+
+pub(crate) fn sync_saved_hosts(engine: &Engine, window: &AppWindow) {
+    let rows = saved_host_items(engine);
+    model_sync::sync_model_rc(&window.get_saved_hosts(), rows, |m| {
+        window.set_saved_hosts(m)
+    });
 }
 
 /// The compact explorer's width: an average row (avatar and name), so most
 /// names fit and the longest are elided. The chrome is a monospace face,
 /// about 0.6 em per character.
 fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) -> f32 {
-    let names: Vec<usize> = chats.iter().map(|c| c.name.chars().count()).filter(|n| *n > 0).collect();
-    let average = if names.is_empty() { 8.0 } else { names.iter().sum::<usize>() as f32 / names.len() as f32 };
+    let names: Vec<usize> = chats
+        .iter()
+        .map(|c| c.name.chars().count())
+        .filter(|n| *n > 0)
+        .collect();
+    let average = if names.is_empty() {
+        8.0
+    } else {
+        names.iter().sum::<usize>() as f32 / names.len() as f32
+    };
     let char_width = window.global::<Palette>().get_body_size() * 0.6;
-    let queue_badge = if chats.iter().any(|c| c.queue > 0) { 22.0 } else { 0.0 };
+    let queue_badge = if chats.iter().any(|c| c.queue > 0) {
+        22.0
+    } else {
+        0.0
+    };
     // Sidebar and frame padding, row padding, the avatar and its gap.
     let chrome = 16.0 + 12.0 + 20.0 + avatar + 10.0 + 12.0;
     (chrome + queue_badge + average.ceil() * char_width).clamp(120.0, 320.0)
@@ -225,10 +262,7 @@ impl App {
         let mut laps = perf::Laps::new();
         let rows = engine.roster().rows();
         laps.lap("roster rows");
-        let trees: Vec<TreeInput> = rows
-            .iter()
-            .map(TreeInput::from)
-            .collect();
+        let trees: Vec<TreeInput> = rows.iter().map(TreeInput::from).collect();
         let filters: Vec<FilterInput> = rows
             .iter()
             .map(|r| FilterInput {
@@ -252,29 +286,48 @@ impl App {
         // they stand, sub-agents left to their parents.
         let scope = window.get_scope().to_string();
         let pending = triage::pending(engine);
-        let snoozes: std::collections::HashMap<String, String> = rows
-            .iter()
-            .filter_map(|row| triage::snooze_of(engine, row).map(|s| (row.session.clone(), triage::label(&s))))
-            .collect();
+        let snoozes = triage::active_snoozes(engine, &rows);
+        let by_session: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
+            rows.iter().map(|r| (r.session.as_str(), r)).collect();
+        let mut by_agent_id: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
+            std::collections::HashMap::with_capacity(rows.len());
+        for row in &rows {
+            by_agent_id.entry(row.agent_id.as_str()).or_insert(row);
+        }
         let visible: Vec<&clarp_core::roster::AgentRow> = sidebar
             .visible(&trees, &filters)
             .into_iter()
-            .filter_map(|session| rows.iter().find(|r| r.session == session))
-            .filter(|row| triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session)))
+            .filter_map(|session| by_session.get(session).copied())
+            .filter(|row| {
+                triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session))
+            })
             .collect();
-        let (working, needs, snoozed) = triage::counts(engine);
-        window.set_triage_working(working);
-        window.set_triage_needs(needs);
-        window.set_triage_snoozed(snoozed);
+        let (working, needs, snoozed) = triage::counts_from(&rows, &pending, &snoozes);
+        if window.get_triage_working() != working {
+            window.set_triage_working(working);
+        }
+        if window.get_triage_needs() != needs {
+            window.set_triage_needs(needs);
+        }
+        if window.get_triage_snoozed() != snoozed {
+            window.set_triage_snoozed(snoozed);
+        }
         laps.lap("visible");
         // Sub-agents fold under their chat unless it is unfolded; the open
         // chat's own ancestors stay open so it is always in the list.
-        let parent_of = |row: &clarp_core::roster::AgentRow| -> Option<&clarp_core::roster::AgentRow> {
-            if !row.is_helpers_chat() || row.parent_agent_id.is_empty() {
-                return None;
-            }
-            rows.iter().find(|r| r.agent_id == row.parent_agent_id && r.session != row.session)
-        };
+        let parent_of =
+            |row: &clarp_core::roster::AgentRow| -> Option<&clarp_core::roster::AgentRow> {
+                if !row.is_helpers_chat() || row.parent_agent_id.is_empty() {
+                    return None;
+                }
+                match by_agent_id.get(row.parent_agent_id.as_str()).copied() {
+                    Some(parent) if parent.session != row.session => Some(parent),
+                    Some(_) => rows
+                        .iter()
+                        .find(|r| r.agent_id == row.parent_agent_id && r.session != row.session),
+                    None => None,
+                }
+            };
         let ancestors = |row: &clarp_core::roster::AgentRow| -> Vec<String> {
             let (mut chain, mut current) = (Vec::new(), parent_of(row));
             while let Some(parent) = current {
@@ -287,17 +340,28 @@ impl App {
             chain
         };
         let mut unfolded = self.unfolded.borrow().clone();
-        if let Some(open) = rows.iter().find(|r| r.session == selected) {
+        if let Some(open) = by_session.get(selected).copied() {
             unfolded.extend(ancestors(open));
         }
         let queue = engine.attention_queue();
+        let queue_pos: std::collections::HashMap<&str, i32> = queue
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.as_str(), i as i32 + 1))
+            .collect();
         laps.lap("queue");
-        let mut folded_under: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+        let mut folded_under: std::collections::HashMap<String, i32> =
+            std::collections::HashMap::new();
         // Of those, the helpers still at work.
-        let mut working_under: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+        let mut working_under: std::collections::HashMap<String, i32> =
+            std::collections::HashMap::new();
         let mut shown = Vec::new();
         for row in &visible {
-            let chain = if tree_active { ancestors(row) } else { Vec::new() };
+            let chain = if tree_active {
+                ancestors(row)
+            } else {
+                Vec::new()
+            };
             if let Some(first) = chain.first() {
                 *folded_under.entry(first.clone()).or_default() += 1;
                 if !clarp_core::sidebar::helper_finished(&row.helper_state, row.busy) {
@@ -312,18 +376,32 @@ impl App {
         let chats = shown
             .into_iter()
             .map(|row| {
-                let mut chat = chat_row(row, sidebar.depth(&row.session), selected, engine.host_clock_offset_ms(&row.session));
+                let mut chat = chat_row(
+                    row,
+                    sidebar.depth(&row.session),
+                    selected,
+                    engine.host_clock_offset_ms(&row.session),
+                );
                 chat.host = engine.host_badge(&row.session).into();
                 chat.fold_count = folded_under.get(&row.session).copied().unwrap_or(0);
-                (chat.running_helpers, chat.running_processes) = view::running_work(&chat, working_under.get(&row.session).copied().unwrap_or(0));
-                chat.queue = queue.iter().position(|s| *s == row.session).map_or(0, |i| i as i32 + 1);
-                if row.busy {
-                    let letters: Vec<slint::SharedString> = row.name.chars().map(|c| c.to_string().into()).collect();
-                    chat.letters = ModelRc::new(VecModel::from(letters));
-                }
+                (chat.running_helpers, chat.running_processes) = view::running_work(
+                    &chat,
+                    working_under.get(&row.session).copied().unwrap_or(0),
+                );
+                chat.queue = queue_pos.get(row.session.as_str()).copied().unwrap_or(0);
+                // `letters` for busy rows are populated/reused inside `sync_rows`
+                // so steady-state refreshes do not allocate a fresh VecModel per busy row.
                 chat.folded = !unfolded.contains(&row.session);
-                chat.snoozed = snoozes.get(&row.session).cloned().unwrap_or_default().into();
-                if let Some(line) = sidebar.footers(&row.session).first().filter(|_| !chat.folded) {
+                chat.snoozed = snoozes
+                    .get(&row.session)
+                    .cloned()
+                    .unwrap_or_default()
+                    .into();
+                if let Some(line) = sidebar
+                    .footers(&row.session)
+                    .first()
+                    .filter(|_| !chat.folded)
+                {
                     chat.done_parent = line.parent_agent_id.clone().into();
                     chat.done_count = line.count as i32;
                     chat.done_expanded = line.expanded;
@@ -347,15 +425,25 @@ impl App {
         if !self.chats.iter().any(|chat| chat.busy) {
             return;
         }
-        let Ok(engine) = self.engine.try_borrow() else { return };
+        let Ok(engine) = self.engine.try_borrow() else {
+            return;
+        };
         let roster = engine.roster();
         for index in 0..self.chats.row_count() {
-            let Some(mut chat) = self.chats.row_data(index) else { continue };
+            let Some(mut chat) = self.chats.row_data(index) else {
+                continue;
+            };
             if !chat.busy {
                 continue;
             }
-            let Some(agent) = roster.find(chat.session.as_str()) else { continue };
-            let stamp = view::row_stamp(chat.busy && agent.busy, agent.turn_started_at, agent.last_activity);
+            let Some(agent) = roster.find(chat.session.as_str()) else {
+                continue;
+            };
+            let stamp = view::row_stamp(
+                chat.busy && agent.busy,
+                agent.turn_started_at,
+                agent.last_activity,
+            );
             if chat.stamp != stamp.as_str() {
                 chat.stamp = stamp.into();
                 self.chats.set_row_data(index, chat);
@@ -367,14 +455,28 @@ impl App {
     /// answer counts its wait (#918), so only the rows and panes whose line
     /// changed are rewritten; nothing runs while no line shows.
     pub fn tick_availability(&self) {
-        let Ok(engine) = self.engine.try_borrow() else { return };
+        if let Some(window) = self.window.upgrade() {
+            if !window.global::<ChatLook>().get_window_shown() {
+                return;
+            }
+        }
+        let Ok(engine) = self.engine.try_borrow() else {
+            return;
+        };
         let roster = engine.roster();
         for index in 0..self.chats.row_count() {
-            let Some(mut chat) = self.chats.row_data(index) else { continue };
-            let session = chat.session.to_string();
-            let Some(availability) = roster.availability(&session) else { continue };
-            let clock = clarp_core::availability::Clock::now(engine.host_clock_offset_ms(&session));
-            let Some(line) = clarp_core::availability::line(availability, clock) else { continue };
+            let Some(mut chat) = self.chats.row_data(index) else {
+                continue;
+            };
+            let Some(availability) = roster.availability(chat.session.as_str()) else {
+                continue;
+            };
+            let clock = clarp_core::availability::Clock::now(
+                engine.host_clock_offset_ms(chat.session.as_str()),
+            );
+            let Some(line) = clarp_core::availability::line(availability, clock) else {
+                continue;
+            };
             if chat.activity != line.as_str() {
                 chat.activity = line.into();
                 self.chats.set_row_data(index, chat);
@@ -389,7 +491,11 @@ impl App {
     pub fn fold(&self, session: &str, open: Option<bool>) {
         let mut unfolded = self.unfolded.borrow_mut();
         let open = open.unwrap_or(!unfolded.contains(session));
-        let changed = if open { unfolded.insert(session.to_owned()) } else { unfolded.remove(session) };
+        let changed = if open {
+            unfolded.insert(session.to_owned())
+        } else {
+            unfolded.remove(session)
+        };
         drop(unfolded);
         if changed {
             self.refresh(&[Change::Roster]);
@@ -400,13 +506,24 @@ impl App {
     /// agents' in one (from `pair:<agent>:<agent>`), at the explorer's size.
     fn with_portraits(&self, window: &AppWindow, mut rows: Vec<ChatRow>) -> Vec<ChatRow> {
         let sizes = avatar_view::sizes(self);
-        let logical = if window.get_explorer_compact() { sizes.compact } else { sizes.row };
+        let logical = if window.get_explorer_compact() {
+            sizes.compact
+        } else {
+            sizes.row
+        };
         for row in &mut rows {
             let session = row.session.to_string();
             if let Some(pair) = session.strip_prefix("pair:") {
                 let sessions: Vec<String> = {
                     let engine = self.engine.borrow();
-                    pair.split(':').filter_map(|id| engine.roster().find_by_agent_id(id).map(|a| a.session.clone())).collect()
+                    pair.split(':')
+                        .filter_map(|id| {
+                            engine
+                                .roster()
+                                .find_by_agent_id(id)
+                                .map(|a| a.session.clone())
+                        })
+                        .collect()
                 };
                 if let [first, second] = sessions.as_slice() {
                     row.portrait = avatar_view::pair_portrait(self, first, second, logical);
@@ -427,11 +544,18 @@ impl App {
             return rows;
         }
         let shown: Vec<String> = model.iter().map(|row| row.session.to_string()).collect();
-        clarp_core::sidebar::keep_order(&shown, rows, |row| row.session.as_str(), |row| row.depth > 0)
+        clarp_core::sidebar::keep_order(
+            &shown,
+            rows,
+            |row| row.session.as_str(),
+            |row| row.depth > 0,
+        )
     }
 
     fn refresh(&self, changes: &[Change]) {
-        let Some(window) = self.window.upgrade() else { return };
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
         let mut whole = perf::Laps::new();
         let engine = self.engine.borrow();
         if changes.contains(&Change::Preferences) {
@@ -439,7 +563,12 @@ impl App {
             look::apply(self, &window);
         }
         let selected = engine.selected_session().to_owned();
-        if changes.iter().any(|c| matches!(c, Change::Preferences | Change::Selection | Change::ServerInfo)) {
+        if changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Preferences | Change::Selection | Change::ServerInfo
+            )
+        }) {
             queue_strip::fill_send_choices(&engine, &selected, &window);
         }
         if changes.contains(&Change::Selection) && !selected.is_empty() {
@@ -447,62 +576,118 @@ impl App {
             recent.retain(|s| *s != selected);
             recent.insert(0, selected.clone());
         }
-        let mut list_changed = changes.iter().any(|c| matches!(c, Change::Roster | Change::Selection | Change::Rooms | Change::Archive | Change::Avatars | Change::Updates));
+        let mut chats_changed = changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Roster | Change::Selection | Change::Avatars | Change::Updates
+            )
+        });
+        let mut rooms_changed = changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Rooms | Change::Roster | Change::Selection | Change::Avatars
+            )
+        });
+        let mut archived_changed = changes
+            .iter()
+            .any(|c| matches!(c, Change::Archive | Change::Selection | Change::Avatars));
         drop(engine);
         // New portraits alone: the list changes once they are decoded, at
         // most every 100 ms.
-        let portraits_only = changes.iter().all(|c| !matches!(c, Change::Roster | Change::Selection | Change::Rooms | Change::Archive | Change::Updates));
-        if list_changed && portraits_only && !avatar_view::portraits_due(self, window.get_explorer_compact()) {
-            list_changed = false;
+        let portraits_only = changes.iter().all(|c| {
+            !matches!(
+                c,
+                Change::Roster
+                    | Change::Selection
+                    | Change::Rooms
+                    | Change::Archive
+                    | Change::Updates
+            )
+        });
+        if (chats_changed || rooms_changed || archived_changed)
+            && portraits_only
+            && !avatar_view::portraits_due(self, window.get_explorer_compact())
+        {
+            chats_changed = false;
+            rooms_changed = false;
+            archived_changed = false;
         }
-        if list_changed {
+        if chats_changed || rooms_changed || archived_changed {
             let started = std::time::Instant::now();
             let mut laps = perf::Laps::new();
-            let chats = self.chat_rows(&self.engine.borrow(), &window);
-            laps.lap("chat rows");
-            let chats = self.with_portraits(&window, chats);
-            laps.lap("portraits");
-            window.set_explorer_compact_width(compact_width(&window, &chats, avatar_view::sizes(self).compact));
-            laps.lap("compact width");
-            let chats = self.frozen_order(&self.chats, chats);
-            sync_rows(&self.chats, chats);
-            laps.lap("set");
-            let engine = self.engine.borrow();
-            let rooms: Vec<ChatRow> = engine
-                .rooms()
-                .iter()
-                .filter_map(|room| room.as_object())
-                .map(|room| {
-                    let session = clarp_core::json::string(room, "conversation_id");
-                    let title = engine.chat_name(&session);
-                    ChatRow {
-                        initial: "↔".into(),
-                        name: title.into(),
-                        stamp: String::new().into(),
-                        preview: clarp_core::json::string(room, "preview").into(),
-                        unread: room.get("unread").and_then(|v| v.as_bool()).unwrap_or(false),
-                        selected: session == selected,
-                        session: session.into(),
-                        ..ChatRow::default()
-                    }
-                })
-                .collect();
-            let archived: Vec<ChatRow> = engine
-                .archived()
-                .rows()
-                .iter()
-                .map(|row| ChatRow { archived: true, ..chat_row(row, 0, &selected, 0) })
-                .collect();
-            window.set_unread_rooms(engine.unread_rooms() as i32);
-            drop(engine);
-            let rooms = self.frozen_order(&self.rooms, self.with_portraits(&window, rooms));
-            sync_rows(&self.rooms, rooms);
-            let archived = self.frozen_order(&self.archived, self.with_portraits(&window, archived));
-            sync_rows(&self.archived, archived);
+            if chats_changed {
+                let chats = self.chat_rows(&self.engine.borrow(), &window);
+                laps.lap("chat rows");
+                let chats = self.with_portraits(&window, chats);
+                laps.lap("portraits");
+                let next_width = compact_width(&window, &chats, avatar_view::sizes(self).compact);
+                if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
+                    window.set_explorer_compact_width(next_width);
+                }
+                laps.lap("compact width");
+                let chats = self.frozen_order(&self.chats, chats);
+                sync_rows(&self.chats, chats);
+                laps.lap("set");
+            }
+            if rooms_changed {
+                let (rooms, unread_rooms) = {
+                    let engine = self.engine.borrow();
+                    let rooms: Vec<ChatRow> = engine
+                        .rooms()
+                        .iter()
+                        .filter_map(|room| room.as_object())
+                        .map(|room| {
+                            let session = clarp_core::json::string(room, "conversation_id");
+                            let title = engine.chat_name(&session);
+                            ChatRow {
+                                initial: "↔".into(),
+                                name: title.into(),
+                                stamp: String::new().into(),
+                                preview: clarp_core::json::string(room, "preview").into(),
+                                unread: room
+                                    .get("unread")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false),
+                                selected: session == selected,
+                                session: session.into(),
+                                ..ChatRow::default()
+                            }
+                        })
+                        .collect();
+                    (rooms, engine.unread_rooms() as i32)
+                };
+                if window.get_unread_rooms() != unread_rooms {
+                    window.set_unread_rooms(unread_rooms);
+                }
+                let rooms = self.frozen_order(&self.rooms, self.with_portraits(&window, rooms));
+                sync_rows(&self.rooms, rooms);
+            }
+            if archived_changed {
+                let archived: Vec<ChatRow> = {
+                    let engine = self.engine.borrow();
+                    engine
+                        .archived()
+                        .rows()
+                        .iter()
+                        .map(|row| ChatRow {
+                            archived: true,
+                            ..chat_row(row, 0, &selected, 0)
+                        })
+                        .collect()
+                };
+                let archived =
+                    self.frozen_order(&self.archived, self.with_portraits(&window, archived));
+                sync_rows(&self.archived, archived);
+            }
             laps.lap("rooms and archive");
             laps.done("list");
-            perf::rebuilt(started, format!("{} rows; {}", self.chats.row_count(), change_names(changes)));
-            self.startup_milestones();
+            if chats_changed {
+                perf::rebuilt(
+                    started,
+                    format!("{} rows; {}", self.chats.row_count(), change_names(changes)),
+                );
+                self.startup_milestones();
+            }
         }
         whole.lap("list");
         self.refresh_panes(&window, changes);
@@ -510,65 +695,133 @@ impl App {
         queue_strip::follow(self);
         whole.lap("panes");
         // A chat opens ready to type into, unless the reader is scrolling.
-        if changes.contains(&Change::Selection) && !self.active_report().transcript_focused && !self.previewing.get() {
+        if changes.contains(&Change::Selection)
+            && !self.active_report().transcript_focused
+            && !self.previewing.get()
+        {
             self.focus_composer();
         }
         let engine = self.engine.borrow();
-        window.set_selected_name(if selected.is_empty() { String::new() } else { engine.chat_name(&selected) }.into());
-        window.set_connection(engine.connection_state().into());
-        window.set_base_url(engine.base_url().into());
-        if changes.iter().any(|c| matches!(c, Change::Hosts | Change::ServerInfo | Change::Endpoint)) {
-            let next = saved_host_rows(&engine);
-            let current = window.get_saved_hosts();
-            if current.row_count() != next.row_count() || current.iter().zip(next.iter()).any(|(a, b)| a != b) {
-                window.set_saved_hosts(next);
-            }
+        let selected_name = if selected.is_empty() {
+            String::new()
+        } else {
+            engine.chat_name(&selected)
+        };
+        if window.get_selected_name() != selected_name.as_str() {
+            window.set_selected_name(selected_name.into());
         }
-        window.set_connecting(matches!(engine.connection_state(), "connecting" | "pairing"));
-        window.set_stored_credential(engine.has_stored_credential());
-        window.set_has_agents(!engine.roster().agents().is_empty());
+        let conn = engine.connection_state();
+        if window.get_connection() != conn {
+            window.set_connection(conn.into());
+        }
+        if window.get_base_url() != engine.base_url() {
+            window.set_base_url(engine.base_url().into());
+        }
+        if changes
+            .iter()
+            .any(|c| matches!(c, Change::Hosts | Change::ServerInfo | Change::Endpoint))
+        {
+            sync_saved_hosts(&engine, &window);
+        }
+        let connecting = matches!(conn, "connecting" | "pairing");
+        if window.get_connecting() != connecting {
+            window.set_connecting(connecting);
+        }
+        let stored_credential = engine.has_stored_credential();
+        if window.get_stored_credential() != stored_credential {
+            window.set_stored_credential(stored_credential);
+        }
+        let has_agents = !engine.roster().agents().is_empty();
+        if window.get_has_agents() != has_agents {
+            window.set_has_agents(has_agents);
+        }
         // No Host and no agents: the connection page asks for one (as the
         // Qt app does), and goes once the Host answers.
-        let state = engine.connection_state().to_owned();
+        let state = conn.to_owned();
         let repair_target = window.get_repair_target();
         let peer_dialog = !repair_target.is_empty();
-        let dialog = if peer_dialog { engine.repair_state(&repair_target) } else { Some((state.as_str(), engine.error())) };
-        window.set_dialog_error(match dialog {
-            Some((_, detail)) => detail.into(),
+        let dialog = if peer_dialog {
+            engine.repair_state(&repair_target)
+        } else {
+            Some((state.as_str(), engine.error()))
+        };
+        let dialog_error = match dialog {
+            Some((_, detail)) => detail.to_owned(),
             // i18n: peer repair dialog when the original saved Host disappeared during editing
-            None => clarp_core::tr!("This Host is no longer available.").into(),
-        });
-        window.set_dialog_state(dialog.map_or("", |d| d.0).into());
-        let empty = engine.roster().agents().is_empty();
+            None => clarp_core::tr!("This Host is no longer available."),
+        };
+        if window.get_dialog_error() != dialog_error.as_str() {
+            window.set_dialog_error(dialog_error.into());
+        }
+        let dialog_state = dialog.map_or("", |d| d.0);
+        if window.get_dialog_state() != dialog_state {
+            window.set_dialog_state(dialog_state.into());
+        }
+        let empty = !has_agents;
         let overlay = self.overlay.borrow().clone();
         // A Host that answered before has its own page (host_down_view)
         // instead: the connection page is for a desktop without one.
         let host_down_page = engine.host_down(engine.base_url()).is_some();
-        let close_connection = overlay == "connection" && !window.get_choosing_host() &&
-            if peer_dialog { changes.iter().any(|c| matches!(c, Change::PeerRepaired(url) if url == repair_target.as_str())) }
-            else { self.auto_connection_page.get() && state == "live" && !empty && changes.contains(&Change::Roster) };
-        if overlay.is_empty() && empty && !host_down_page && matches!(state.as_str(), "offline" | "unauthorized") && changes.contains(&Change::Connection) {
+        let close_connection = overlay == "connection"
+            && !window.get_choosing_host()
+            && if peer_dialog {
+                changes.iter().any(
+                    |c| matches!(c, Change::PeerRepaired(url) if url == repair_target.as_str()),
+                )
+            } else {
+                self.auto_connection_page.get()
+                    && state == "live"
+                    && !empty
+                    && changes.contains(&Change::Roster)
+            };
+        if overlay.is_empty()
+            && empty
+            && !host_down_page
+            && matches!(state.as_str(), "offline" | "unauthorized")
+            && changes.contains(&Change::Connection)
+        {
             commands::open_overlay(self, &window, "connection");
             self.auto_connection_page.set(true);
             window.invoke_open_connection_page();
         }
-        window.set_muted(engine.muted());
+        let muted = engine.muted();
+        if window.get_muted() != muted {
+            window.set_muted(muted);
+        }
         let name = engine.server_name();
-        window.set_server_initial(initial(if name.is_empty() { "C" } else { name }));
+        let server_initial = initial(if name.is_empty() { "C" } else { name });
+        if window.get_server_initial() != server_initial {
+            window.set_server_initial(server_initial);
+        }
         let conversation_error = engine.conversation(&selected).map(|c| {
-            if c.error().is_empty() { c.voice_error().to_owned() } else { c.error().to_owned() }
+            if c.error().is_empty() {
+                c.voice_error().to_owned()
+            } else {
+                c.error().to_owned()
+            }
         });
         // A Host that does not answer has its panel: its raw connection
         // error is not shown over the chats (only in its diagnostics).
         let primary_down = engine.host_down(engine.base_url()).is_some();
         let chat_down = engine.host_down_for_session(&selected).is_some();
         let conversation_error = conversation_error.filter(|_| !chat_down);
-        let error = if engine.error().is_empty() || primary_down { conversation_error.unwrap_or_default() } else { engine.error().to_owned() };
-        window.set_error(SharedString::from(error));
+        let error = if engine.error().is_empty() || primary_down {
+            conversation_error.unwrap_or_default()
+        } else {
+            engine.error().to_owned()
+        };
+        if window.get_error() != error.as_str() {
+            window.set_error(SharedString::from(error));
+        }
         drop(engine);
-        if close_connection { commands::close_overlay(self, &window); }
+        if close_connection {
+            commands::close_overlay(self, &window);
+        }
         // Live items say when the agent works: the bar names Stop.
-        if changes.iter().any(|c| matches!(c, Change::Selection | Change::Panes | Change::Composer(_)) || matches!(c, Change::Live(s) if *s == selected)) {
+        if changes.iter().any(|c| {
+            matches!(c, Change::Selection | Change::Panes | Change::Composer(_))
+                || matches!(c, Change::Live(s) if *s == selected)
+        }) {
             commands::show_hints(self, &window);
         }
         whole.lap("status");
@@ -580,7 +833,12 @@ impl App {
         // Message search searches again as a chat's messages arrive (its
         // older page, loaded from the switcher).
         let searching = self.switcher.borrow().open && self.switcher.borrow().messages_only;
-        if changes.iter().any(|c| matches!(c, Change::Roster | Change::RosterFreshness | Change::Preferences | Change::Search) || (searching && matches!(c, Change::Conversation(_)))) {
+        if changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Roster | Change::RosterFreshness | Change::Preferences | Change::Search
+            ) || (searching && matches!(c, Change::Conversation(_)))
+        }) {
             commands::refresh_switcher(self, &window);
         }
         if let Some(app) = app() {
@@ -588,7 +846,16 @@ impl App {
         }
         whole.lap("switcher");
         self.voice(changes);
-        if changes.iter().any(|c| matches!(c, Change::HostStatus | Change::Preferences | Change::Connection | Change::ServerInfo | Change::NotificationSettings)) {
+        if changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::HostStatus
+                    | Change::Preferences
+                    | Change::Connection
+                    | Change::ServerInfo
+                    | Change::NotificationSettings
+            )
+        }) {
             settings_view::show(self, &window);
         }
         // ---- updates and teams
@@ -610,11 +877,17 @@ impl App {
         profile_view::refresh(self, &window, changes);
         publications_view::refresh(self, &window, changes);
         whole.lap("profile");
-        if changes.iter().any(|c| matches!(c, Change::Conversation(_) | Change::Selection | Change::Panes | Change::Updates)) {
+        if changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Conversation(_) | Change::Selection | Change::Panes | Change::Updates
+            )
+        }) {
             artifacts_view::wake_tracking();
-            artifact_panel::sync_chat_artifacts(self, &window);
+            artifact_panel::sync_chat_artifacts_if_open(self, &window);
         }
         motion::sync(self, &window);
+        artifacts_view::sync_clock(self);
         whole.done("refresh");
         if self.active_messages().is_some_and(|m| m.row_count() > 0) {
             perf::reached(|s| &mut s.first_chat, "first chat");
@@ -624,51 +897,100 @@ impl App {
     /// The `perf` milestones the chat list reached: the roster, every agent
     /// listed (helpers under their chat), every portrait shown.
     fn startup_milestones(&self) {
+        if self.milestones_done.get() {
+            return;
+        }
         let engine = self.engine.borrow();
         let agents = engine.roster().agents();
         if agents.is_empty() {
             return;
         }
         perf::reached(|s| &mut s.snapshot, "roster");
-        let listed: std::collections::HashMap<String, bool> =
-            self.chats.iter().map(|c| (c.session.to_string(), c.portrait.size().width > 0)).collect();
-        if agents.iter().filter(|a| !a.is_helpers_chat()).all(|a| listed.contains_key(&a.session)) {
+        let listed: std::collections::HashMap<String, bool> = self
+            .chats
+            .iter()
+            .map(|c| (c.session.to_string(), c.portrait.size().width > 0))
+            .collect();
+        let explorer_done = agents
+            .iter()
+            .filter(|a| !a.is_helpers_chat())
+            .all(|a| listed.contains_key(&a.session));
+        if explorer_done {
             perf::reached(|s| &mut s.explorer_complete, "explorer complete");
         }
         let with_portrait = |a: &&clarp_core::protocol::Agent| {
-            !clarp_core::media::avatar_url(&a.avatar_url, clarp_core::protocol::display_name(a)).is_empty()
+            !clarp_core::media::avatar_url(&a.avatar_url, clarp_core::protocol::display_name(a))
+                .is_empty()
         };
-        if agents.iter().filter(with_portrait).all(|a| listed.get(&a.session).is_none_or(|shown| *shown)) {
+        let portraits_done = agents
+            .iter()
+            .filter(with_portrait)
+            .all(|a| listed.get(&a.session).is_none_or(|shown| *shown));
+        if portraits_done {
             perf::reached(|s| &mut s.portraits_complete, "portraits complete");
+        }
+        if explorer_done && portraits_done {
+            self.milestones_done.set(true);
         }
     }
 }
 
+fn name_letters(name: &str) -> ModelRc<SharedString> {
+    let mut buf = [0u8; 4];
+    let letters: Vec<SharedString> = name
+        .chars()
+        .map(|c| SharedString::from(&*c.encode_utf8(&mut buf)))
+        .collect();
+    ModelRc::new(VecModel::from(letters))
+}
+
 /// Puts `rows` in `model`, changing only the rows that differ: replacing
 /// the whole list makes the view build every row again. A busy row keeps
-/// its shimmer letters while its name stays.
-fn sync_rows(model: &VecModel<ChatRow>, mut rows: Vec<ChatRow>) {
-    for (index, row) in rows.iter_mut().enumerate() {
-        let Some(old) = model.row_data(index) else { break };
-        if old.session == row.session && old.name == row.name && old.letters.row_count() > 0 && row.letters.row_count() > 0 {
-            row.letters = old.letters.clone();
-        }
-        if old != *row {
-            model.set_row_data(index, row.clone());
+/// its shimmer letters while its name stays, avoiding VecModel allocations on
+/// unchanged refreshes.
+fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
+    let old_len = model.row_count();
+    let new_len = rows.len();
+    let shared = old_len.min(new_len);
+    let mut iter = rows.into_iter();
+    for (index, mut row) in iter.by_ref().take(shared).enumerate() {
+        if let Some(old) = model.row_data(index) {
+            if row.busy {
+                if old.session == row.session && old.name == row.name && old.letters.row_count() > 0
+                {
+                    row.letters = old.letters.clone();
+                } else {
+                    row.letters = name_letters(row.name.as_str());
+                }
+            }
+            if old != row {
+                model.set_row_data(index, row);
+            }
         }
     }
-    let shared = model.row_count().min(rows.len());
-    for _ in shared..model.row_count() {
+    for _ in shared..old_len {
         model.remove(model.row_count() - 1);
     }
-    for row in rows.into_iter().skip(shared) {
+    for mut row in iter {
+        if row.busy {
+            row.letters = name_letters(row.name.as_str());
+        }
         model.push(row);
     }
 }
 
 /// `Roster, Updates, Conversation` for a perf log line.
 fn change_names(changes: &[Change]) -> String {
-    let names: Vec<String> = changes.iter().map(|c| format!("{c:?}").split(['(', ' ', '{']).next().unwrap_or_default().to_owned()).collect();
+    let names: Vec<String> = changes
+        .iter()
+        .map(|c| {
+            format!("{c:?}")
+                .split(['(', ' ', '{'])
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
     names.join(", ")
 }
 
@@ -701,7 +1023,9 @@ impl App {
                     platform::desktop::muted_changed(muted);
                 }
                 Change::Notification(popup) => self.popup(popup),
-                Change::NotificationRead(session, host, target) => platform::desktop::close_read(session, host, target),
+                Change::NotificationRead(session, host, target) => {
+                    platform::desktop::close_read(session, host, target)
+                }
                 _ => {}
             }
         }
@@ -714,7 +1038,10 @@ impl App {
     fn popup(&self, popup: &clarp_engine::Popup) {
         let (on, sound) = {
             let engine = self.engine.borrow();
-            (clarp_core::prefs::flag(engine.settings(), "notifyreplies"), clarp_core::prefs::flag(engine.settings(), "notifysound"))
+            (
+                clarp_core::prefs::flag(engine.settings(), "notifyreplies"),
+                clarp_core::prefs::flag(engine.settings(), "notifysound"),
+            )
         };
         if !on || (popup.selected && platform::desktop::window_focused()) {
             return;
@@ -724,7 +1051,9 @@ impl App {
         let image = self.engine.borrow_mut().avatar_source(&popup.session);
         platform::desktop::notify(platform::desktop::Note {
             title: popup.title.clone(),
-            name: Some(incoming.persona.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| popup.title.clone()),
+            name: Some(incoming.persona.clone())
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| popup.title.clone()),
             body: popup.body.clone(),
             session: popup.session.clone(),
             message_id: incoming.message_id.clone(),
@@ -734,15 +1063,38 @@ impl App {
             image,
             decision_id: incoming.decision_id.clone(),
             response_type: incoming.response_type.clone(),
-            choices: if let Some(failure) = incoming.failure.as_ref().filter(|f| !f.action.is_empty() && f.action != "copy_details") {
+            choices: if let Some(failure) = incoming
+                .failure
+                .as_ref()
+                .filter(|f| !f.action.is_empty() && f.action != "copy_details")
+            {
                 // A failed turn: its one action, in the words of its card.
-                let action = clarp_core::turn_error::Action { id: failure.action.clone(), at_ms: failure.action_at_ms, ..Default::default() };
-                let label = action.label_in(clarp_core::turn_error_text::app_language(), chrono::Utc::now().timestamp_millis());
-                vec![(format!("{}{}", platform::desktop::FAILURE, failure.action), label)]
+                let action = clarp_core::turn_error::Action {
+                    id: failure.action.clone(),
+                    at_ms: failure.action_at_ms,
+                    ..Default::default()
+                };
+                let label = action.label_in(
+                    clarp_core::turn_error_text::app_language(),
+                    chrono::Utc::now().timestamp_millis(),
+                );
+                vec![(
+                    format!("{}{}", platform::desktop::FAILURE, failure.action),
+                    label,
+                )]
             } else if incoming.decision_id.is_empty() {
                 Vec::new()
             } else {
-                incoming.options.iter().map(|c| (format!("{}{}", platform::desktop::CHOICE, c.id), c.label.clone())).collect()
+                incoming
+                    .options
+                    .iter()
+                    .map(|c| {
+                        (
+                            format!("{}{}", platform::desktop::CHOICE, c.id),
+                            c.label.clone(),
+                        )
+                    })
+                    .collect()
             },
         });
     }
@@ -760,8 +1112,20 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                 }
             }
             Notice::Error(message) => app.engine.borrow_mut().report_error(&message),
-            Notice::Transcribed { text, trace, transcription, hands_free, target } => {
-                app.engine.borrow_mut().send_dictation(&text, &trace, &transcription, hands_free, &target);
+            Notice::Transcribed {
+                text,
+                trace,
+                transcription,
+                hands_free,
+                target,
+            } => {
+                app.engine.borrow_mut().send_dictation(
+                    &text,
+                    &trace,
+                    &transcription,
+                    hands_free,
+                    &target,
+                );
             }
             Notice::Changed => {
                 app.voice_state();
@@ -775,6 +1139,7 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
 
 /// Applies what the engine has queued; scheduled on the UI thread by wake.
 pub fn pump() {
+    PUMP_SCHEDULED.store(false, Ordering::Release);
     platform::diagnostics::awake();
     let Some(app) = app() else { return };
     let started = std::time::Instant::now();
@@ -782,7 +1147,14 @@ pub fn pump() {
     if !changes.is_empty() {
         let engine = started.elapsed();
         app.refresh(&changes);
-        perf::woke(started, format!("engine {:.1} ms; {}", perf::ms(engine), change_names(&changes)));
+        perf::woke(
+            started,
+            format!(
+                "engine {:.1} ms; {}",
+                perf::ms(engine),
+                change_names(&changes)
+            ),
+        );
     }
 }
 
@@ -801,14 +1173,28 @@ fn main() {
     if let Some(parsed) = agent_terminal::arguments(&args, &terminal_settings) {
         std::process::exit(agent_terminal::run(parsed, terminal_settings));
     }
-    let e2e_out = args.iter().position(|a| a == "--e2e-out").and_then(|i| args.get(i + 1)).cloned();
-    let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    let e2e_out = args
+        .iter()
+        .position(|a| a == "--e2e-out")
+        .and_then(|i| args.get(i + 1))
+        .cloned();
+    let arg = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
     let shot = arg("--shot");
     let check = arg("--check");
-    let headless = e2e_out.is_some() || shot.is_some() || check.is_some() || args.iter().any(|a| a == "--headless");
+    let headless = e2e_out.is_some()
+        || shot.is_some()
+        || check.is_some()
+        || args.iter().any(|a| a == "--headless");
     #[cfg(not(feature = "e2e"))]
     if headless {
-        eprintln!("clarp-slint: --headless/--check/--shot/--e2e-out require building with --features e2e");
+        eprintln!(
+            "clarp-slint: --headless/--check/--shot/--e2e-out require building with --features e2e"
+        );
         std::process::exit(2);
     }
     let options = launch::options(&launch_arguments(&args));
@@ -817,7 +1203,11 @@ fn main() {
     let test_instance = std::env::var_os("CLARP_TEST_INSTANCE").is_some();
     #[cfg(not(any(debug_assertions, feature = "e2e")))]
     let test_instance = false;
-    let socket = if headless && !test_instance { None } else { launch::forward_or_socket(&launch_arguments(&args)) };
+    let socket = if headless && !test_instance {
+        None
+    } else {
+        launch::forward_or_socket(&launch_arguments(&args))
+    };
     #[cfg(feature = "e2e")]
     let scale = {
         let (width, height, scale) = headless::size_from_env();
@@ -882,7 +1272,12 @@ fn main() {
     let theme = std::env::args()
         .skip_while(|a| a != "--theme")
         .nth(1)
-        .unwrap_or_else(|| settings.string("appearance/readingTheme", clarp_core::reading_theme::default_theme_id()));
+        .unwrap_or_else(|| {
+            settings.string(
+                "appearance/readingTheme",
+                clarp_core::reading_theme::default_theme_id(),
+            )
+        });
     // The reader's own font for the theme (Settings → Font).
     let chosen = clarp_core::reading_theme::font_override(
         settings.get(clarp_core::reading_theme::FONT_OVERRIDES_KEY),
@@ -890,21 +1285,36 @@ fn main() {
     );
     let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     window.global::<Look>().set_keyboard_focus(keyboard_focus);
-    window.global::<Look>().set_show_attention_numbers(clarp_core::prefs::show_attention_numbers(&settings));
+    window
+        .global::<Look>()
+        .set_show_attention_numbers(clarp_core::prefs::show_attention_numbers(&settings));
     apply_theme(&window, &theme, chosen.as_ref());
     view::load_fonts(theme.clone(), chosen);
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));
     window.set_nav_rail_visible(settings.boolean("appearance/navRail", true));
     window.set_explorer_compact(settings.boolean("explorer/compact", false));
-    let shortcuts_visible = settings.get("appearance/shortcutsVisible").and_then(serde_json::Value::as_bool).unwrap_or(keyboard_focus);
+    let shortcuts_visible = settings
+        .get("appearance/shortcutsVisible")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(keyboard_focus);
     window.set_shortcuts_visible(shortcuts_visible);
     // The reader's interface scale (1.15 as in the Qt app); checks draw at
     // 1.0 unless CLARP_HEADLESS_SIZE gives a scale.
-    let ui_scale = if headless { scale } else { settings.get("appearance/uiScale").and_then(serde_json::Value::as_f64).unwrap_or(1.15) as f32 };
+    let ui_scale = if headless {
+        scale
+    } else {
+        settings
+            .get("appearance/uiScale")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(1.15) as f32
+    };
     let prefs = Prefs::load(&settings);
     let engine = match Engine::new(Config::from_env(settings), || {
-        if let Err(error) = slint::invoke_from_event_loop(pump) {
-            eprintln!("clarp-slint: dropped an engine wake: {error}");
+        if !PUMP_SCHEDULED.swap(true, Ordering::AcqRel) {
+            if let Err(error) = slint::invoke_from_event_loop(pump) {
+                PUMP_SCHEDULED.store(false, Ordering::Release);
+                eprintln!("clarp-slint: dropped an engine wake: {error}");
+            }
         }
     }) {
         Ok(engine) => engine,
@@ -945,29 +1355,38 @@ fn main() {
         artifact_drafts: RefCell::default(),
         artifact_editing: RefCell::default(),
         artifact_seen_pending: RefCell::default(),
+        milestones_done: std::cell::Cell::new(false),
         expanded: RefCell::new(std::collections::HashSet::new()),
     });
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     look::wire(&state, &window);
 
     window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
-    window.on_done_helpers_toggled(|parent| with_window(|app, _| {
-        if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
-            app.refresh(&[Change::Roster]);
-        }
-    }));
-    window.on_restore_agent(|session| with_window(|app, _| {
-        app.engine.borrow_mut().set_agent_archived(&session, false);
-        pump_now(app);
-    }));
+    window.on_done_helpers_toggled(|parent| {
+        with_window(|app, _| {
+            if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
+                app.refresh(&[Change::Roster]);
+            }
+        })
+    });
+    window.on_restore_agent(|session| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().set_agent_archived(&session, false);
+            pump_now(app);
+        })
+    });
     window.on_sidebar_row_index(|session, kind| {
-        let Some(window) = crate::window() else { return -1 };
+        let Some(window) = crate::window() else {
+            return -1;
+        };
         let rows = match kind.as_str() {
             "rooms" => window.get_rooms(),
             "archived" => window.get_archived(),
             _ => window.get_chats(),
         };
-        rows.iter().position(|row| row.session == session).map_or(-1, |at| at as i32)
+        rows.iter()
+            .position(|row| row.session == session)
+            .map_or(-1, |at| at as i32)
     });
     window.on_chat_chosen(|session| {
         if let Some(app) = app() {
@@ -987,16 +1406,30 @@ fn main() {
     window.on_send(|pane, text, queue| {
         // Enter: the composer shrinking as it sends is the user's resize.
         scroll_journal::input(&pane);
-        let Some(app) = app() else { return SharedString::new() };
+        let Some(app) = app() else {
+            return SharedString::new();
+        };
         let session = app.session_of(&pane);
         // A draft naming another agent goes to that agent's chat, which
         // then opens with it.
-        let route = mention_view::route(&mention_view::candidates(&app.engine.borrow()), &session, &text);
-        let target = route.as_ref().map_or(session.as_str(), |c| c.session.as_str()).to_owned();
+        let route = mention_view::route(
+            &mention_view::candidates(&app.engine.borrow()),
+            &session,
+            &text,
+        );
+        let target = route
+            .as_ref()
+            .map_or(session.as_str(), |c| c.session.as_str())
+            .to_owned();
         // Send's menu during a turn: this message's own choice (#920).
-        let once = crate::window().map(|w| w.global::<SendChoice>().get_once().to_string()).unwrap_or_default();
+        let once = crate::window()
+            .map(|w| w.global::<SendChoice>().get_once().to_string())
+            .unwrap_or_default();
         let mode = clarp_core::send_while_working::Mode::from_wire(&once);
-        let sent = app.engine.borrow_mut().send_composer_with_mode(&session, &target, &text, queue, mode);
+        let sent = app
+            .engine
+            .borrow_mut()
+            .send_composer_with_mode(&session, &target, &text, queue, mode);
         let mut row = SharedString::new();
         if sent {
             app.replace_draft(&session, "", None);
@@ -1004,7 +1437,13 @@ fn main() {
                 app.engine.borrow_mut().select(&target);
             } else {
                 let engine = app.engine.borrow();
-                let unsent = engine.conversation(&session).and_then(|c| c.rows().iter().rev().find(|m| m.pending && m.role == "user").map(|m| m.id.clone()));
+                let unsent = engine.conversation(&session).and_then(|c| {
+                    c.rows()
+                        .iter()
+                        .rev()
+                        .find(|m| m.pending && m.role == "user")
+                        .map(|m| m.id.clone())
+                });
                 row = unsent.unwrap_or_default().into();
                 #[cfg(feature = "e2e")]
                 if driver::lose_send_row() {
@@ -1020,9 +1459,13 @@ fn main() {
     playback::install(&window);
     {
         let bridge = window.global::<MentionBridge>();
-        bridge.on_scan(|pane, text, cursor| with_window(|app, _| mention_view::scan(app, &pane, &text, cursor)));
-        bridge.on_select(|pane, index| with_window(|app, _| mention_view::moved(app, &pane, index)));
-        bridge.on_accept(|pane, index| with_window(|app, _| mention_view::accept(app, &pane, index)));
+        bridge.on_scan(|pane, text, cursor| {
+            with_window(|app, _| mention_view::scan(app, &pane, &text, cursor))
+        });
+        bridge
+            .on_select(|pane, index| with_window(|app, _| mention_view::moved(app, &pane, index)));
+        bridge
+            .on_accept(|pane, index| with_window(|app, _| mention_view::accept(app, &pane, index)));
         bridge.on_dismiss(|pane| with_window(|app, _| mention_view::dismiss(app, &pane)));
     }
     window.on_draft_edited(|pane, text| {
@@ -1067,22 +1510,33 @@ fn main() {
             }
         }
     });
-    window.on_copy_message(|pane, id| with_window(|app, _| {
-        let text = select_text::message_text(app, &pane, &id);
-        match text.map(|text| platform::clipboard::copy(&text)) {
-            Some(Ok(())) => {}
-            // i18n: error banner: the clipboard did not take the text; {} is the reason
-            Some(Err(error)) => app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy: {}", error)),
-            None => eprintln!("clarp-slint: no message {id} to copy"),
-        }
-    }));
-    window.on_select_message(|pane, id| with_window(|app, window| select_text::open_message(app, window, &pane, &id)));
-    window.on_select_copy_all(|| with_window(|app, window| {
-        if let Err(error) = platform::clipboard::copy(&window.get_select_body()) {
-            // i18n: error banner: the clipboard did not take the text; {} is the reason
-            app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy: {}", error));
-        }
-    }));
+    window.on_copy_message(|pane, id| {
+        with_window(|app, _| {
+            let text = select_text::message_text(app, &pane, &id);
+            match text.map(|text| platform::clipboard::copy(&text)) {
+                Some(Ok(())) => {}
+                // i18n: error banner: the clipboard did not take the text; {} is the reason
+                Some(Err(error)) => app
+                    .engine
+                    .borrow_mut()
+                    .report_error(&clarp_core::tr!("Could not copy: {}", error)),
+                None => eprintln!("clarp-slint: no message {id} to copy"),
+            }
+        })
+    });
+    window.on_select_message(|pane, id| {
+        with_window(|app, window| select_text::open_message(app, window, &pane, &id))
+    });
+    window.on_select_copy_all(|| {
+        with_window(|app, window| {
+            if let Err(error) = platform::clipboard::copy(&window.get_select_body()) {
+                // i18n: error banner: the clipboard did not take the text; {} is the reason
+                app.engine
+                    .borrow_mut()
+                    .report_error(&clarp_core::tr!("Could not copy: {}", error));
+            }
+        })
+    });
     window.on_paste_image(|pane| {
         // Ctrl+V: an image chip growing the composer is the user's resize.
         scroll_journal::input(&pane);
@@ -1097,10 +1551,12 @@ fn main() {
     window.on_silence(|| {
         platform::audio::with(platform::audio::Audio::silence);
     });
-    window.on_cancel_transcription(|pane| with_window(|app, _| {
-        let session = app.session_of(&pane);
-        platform::audio::with(|audio| audio.cancel_transcriptions_for_session(&session));
-    }));
+    window.on_cancel_transcription(|pane| {
+        with_window(|app, _| {
+            let session = app.session_of(&pane);
+            platform::audio::with(|audio| audio.cancel_transcriptions_for_session(&session));
+        })
+    });
     let book = window.global::<ScrollBook>();
     book.on_measured(|pane, batch, id, height, width| {
         if let Some(app) = app() {
@@ -1121,38 +1577,91 @@ fn main() {
         }
     });
     book.on_row_at(|pane, y| app().map_or(0, |app| app.row_at(&pane, y)));
-    book.on_frame(|pane, top, top_index, offset, content, viewport, follow, reading, rows, top_y, top_h, bottom, bottom_y, bottom_h| {
-        artifacts_view::wake_tracking();
-        if reading {
-            scroll_journal::event(&pane, "reader");
-        }
-        scroll_journal::view(&pane, offset, content, viewport);
-        let bottom_trailing = app().is_some_and(|app| app.row_trailing(&pane, &bottom));
-        let shot = scroll_journal::Shot { offset, content, viewport, top: top.into(), top_index, follow, rows, top_y, top_h, bottom: bottom.into(), bottom_y, bottom_h, bottom_trailing };
-        scroll_journal::shot(&pane, shot);
-    });
-    window.on_scroll_journal(|pane, cause, old, new, old_place, new_place, content, viewport, at_end, follow, rows| {
-        // Following stopped at a new reply's first line: more of it below.
-        // (After this frame's callbacks: the panes may be borrowed now.)
-        if cause == "follow-stop" {
-            let pane = pane.to_string();
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                if let Some(app) = app() {
-                    app.news_below(&pane);
-                }
+    book.on_frame(
+        |pane,
+         top,
+         top_index,
+         offset,
+         content,
+         viewport,
+         follow,
+         reading,
+         rows,
+         top_y,
+         top_h,
+         bottom,
+         bottom_y,
+         bottom_h| {
+            artifacts_view::wake_tracking();
+            if reading {
+                scroll_journal::event(&pane, "reader");
+            }
+            scroll_journal::view(&pane, offset, content, viewport);
+            let bottom_trailing = app().is_some_and(|app| app.row_trailing(&pane, &bottom));
+            let shot = scroll_journal::Shot {
+                offset,
+                content,
+                viewport,
+                top: top.into(),
+                top_index,
+                follow,
+                rows,
+                top_y,
+                top_h,
+                bottom: bottom.into(),
+                bottom_y,
+                bottom_h,
+                bottom_trailing,
+            };
+            scroll_journal::shot(&pane, shot);
+        },
+    );
+    window.on_scroll_journal(
+        |pane, cause, old, new, old_place, new_place, content, viewport, at_end, follow, rows| {
+            // Following stopped at a new reply's first line: more of it below.
+            // (After this frame's callbacks: the panes may be borrowed now.)
+            if cause == "follow-stop" {
+                let pane = pane.to_string();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    if let Some(app) = app() {
+                        app.news_below(&pane);
+                    }
+                });
+            }
+            scroll_journal::record(scroll_journal::Move {
+                pane: pane.into(),
+                cause: cause.into(),
+                old,
+                new,
+                old_place,
+                new_place,
+                content,
+                viewport,
+                at_end,
+                follow,
+                rows,
             });
-        }
-        scroll_journal::record(scroll_journal::Move { pane: pane.into(), cause: cause.into(), old, new, old_place, new_place, content, viewport, at_end, follow, rows });
-    });
+        },
+    );
     window.on_pane_reported(|pane, follows, at_end, offset, transcript, composer, top| {
         if let (Some(app), Some(window)) = (app(), crate::window()) {
-            let report = panes::Report { follows, at_end, offset, transcript_focused: transcript, composer_focused: composer, top };
+            let report = panes::Report {
+                follows,
+                at_end,
+                offset,
+                transcript_focused: transcript,
+                composer_focused: composer,
+                top,
+            };
             let changed = app.reported(&pane, report);
             let cancelled = link_hints::reported(&window, &pane, offset, &app.active_id());
             // A scroll alone reports every frame: the hints change with it
             // only while the keyboard is on a card (which may scroll away),
             // and working them out walks the chat's rows.
             if changed || cancelled || !app.artifact_cursor.borrow().is_empty() {
+                if !app.artifact_cursor.borrow().is_empty() {
+                    artifacts_view::sync_clock(&app);
+                }
                 commands::show_hints(&app, &window);
             }
         }
@@ -1162,8 +1671,12 @@ fn main() {
             commands::show_hints(&app, &window);
         }
     });
-    window.on_shortcut(|text, control, alt, shift, meta, repeat| commands::shortcut(&text, control, alt, shift, meta, repeat));
-    window.on_key_released(|text, control, alt, shift, meta| commands::key_released(&text, control, alt, shift, meta));
+    window.on_shortcut(|text, control, alt, shift, meta, repeat| {
+        commands::shortcut(&text, control, alt, shift, meta, repeat)
+    });
+    window.on_key_released(|text, control, alt, shift, meta| {
+        commands::key_released(&text, control, alt, shift, meta)
+    });
     window.on_setting_changed(|id, delta| {
         if let (Some(app), Some(window)) = (app(), crate::window()) {
             settings_view::change(&app, &window, &id, delta);
@@ -1179,7 +1692,9 @@ fn main() {
             settings_view::category_chosen(&app, &window, &cat);
         }
     });
-    window.on_setting_reset(|id, section| with_window(|app, window| settings_view::reset(app, window, &id, section)));
+    window.on_setting_reset(|id, section| {
+        with_window(|app, window| settings_view::reset(app, window, &id, section))
+    });
     window.on_surface_chosen(|surface| {
         if let (Some(app), Some(window)) = (app(), crate::window())
             && !commands::run(&app, &window, &surface)
@@ -1194,39 +1709,69 @@ fn main() {
             eprintln!("clarp-slint: {action} is not available yet");
         }
     });
-    window.on_keymap_clicked(|action| with_window(|app, window| keymap_view::clicked(app, window, &action)));
-    window.on_keymap_rebind(|action| with_window(|app, window| keymap_view::rebind(app, window, &action)));
-    window.on_keymap_context_step(|delta| with_window(|app, window| keymap_view::step_context(app, window, delta)));
-    window.on_keymap_filter_edited(|text| with_window(|app, window| keymap_view::set_filter(app, window, &text)));
-    window.on_keymap_import(|text| with_window(|app, window| commands::keymap_import(app, window, &text)));
+    window.on_keymap_clicked(|action| {
+        with_window(|app, window| keymap_view::clicked(app, window, &action))
+    });
+    window.on_keymap_rebind(|action| {
+        with_window(|app, window| keymap_view::rebind(app, window, &action))
+    });
+    window.on_keymap_context_step(|delta| {
+        with_window(|app, window| keymap_view::step_context(app, window, delta))
+    });
+    window.on_keymap_filter_edited(|text| {
+        with_window(|app, window| keymap_view::set_filter(app, window, &text))
+    });
+    window.on_keymap_import(|text| {
+        with_window(|app, window| commands::keymap_import(app, window, &text))
+    });
     window.on_keymap_export(|| with_window(|app, window| commands::keymap_export(app, window)));
-    window.on_keymap_reset(|| with_window(|app, window| commands::keymap_import(app, window, &keymap::export(&keymap::Overrides::new()))));
-    window.on_repair_peer(|original, url, secret, pairing| with_window(|app, _| {
-        app.engine.borrow_mut().repair_peer(&original, &url, &secret, pairing);
-        pump_now(app);
-    }));
-    window.on_switch_content(|url| with_window(|app, window| {
-        app.engine.borrow_mut().switch_to_host_content(&url);
-        commands::close_overlay(app, window);
-        pump_now(app);
-    }));
-    window.on_connect_host(|url, token| with_window(|app, _| {
-        app.engine.borrow_mut().connect_to_server(&url, &token);
-        pump_now(app);
-    }));
-    window.on_pair_host(|url, code| with_window(|app, _| {
-        app.engine.borrow_mut().pair_device(&url, &code);
-        pump_now(app);
-    }));
-    window.on_forget_host(|| with_window(|app, window| {
-        if !window.get_repair_target().is_empty() || window.get_choosing_host() { return; }
-        app.engine.borrow_mut().forget_credential();
-        pump_now(app);
-    }));
-    window.on_remove_saved_host(|url| with_window(|app, _| {
-        app.engine.borrow_mut().forget_saved_host(&url);
-        pump_now(app);
-    }));
+    window.on_keymap_reset(|| {
+        with_window(|app, window| {
+            commands::keymap_import(app, window, &keymap::export(&keymap::Overrides::new()))
+        })
+    });
+    window.on_repair_peer(|original, url, secret, pairing| {
+        with_window(|app, _| {
+            app.engine
+                .borrow_mut()
+                .repair_peer(&original, &url, &secret, pairing);
+            pump_now(app);
+        })
+    });
+    window.on_switch_content(|url| {
+        with_window(|app, window| {
+            app.engine.borrow_mut().switch_to_host_content(&url);
+            commands::close_overlay(app, window);
+            pump_now(app);
+        })
+    });
+    window.on_connect_host(|url, token| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().connect_to_server(&url, &token);
+            pump_now(app);
+        })
+    });
+    window.on_pair_host(|url, code| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().pair_device(&url, &code);
+            pump_now(app);
+        })
+    });
+    window.on_forget_host(|| {
+        with_window(|app, window| {
+            if !window.get_repair_target().is_empty() || window.get_choosing_host() {
+                return;
+            }
+            app.engine.borrow_mut().forget_credential();
+            pump_now(app);
+        })
+    });
+    window.on_remove_saved_host(|url| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().forget_saved_host(&url);
+            pump_now(app);
+        })
+    });
     window.on_overlay_closed(|| with_window(|app, window| commands::close_overlay(app, window)));
     window.on_open_switcher(|| {
         if let (Some(app), Some(window)) = (app(), crate::window()) {
@@ -1249,8 +1794,12 @@ fn main() {
             commands::switcher_chosen(&app, &window, index);
         }
     });
-    window.on_switcher_tab_chosen(|tab| with_window(|app, window| commands::switcher_tab(app, window, tab.max(0) as usize)));
-    window.on_switcher_adjusted(|index, delta| with_window(|app, window| commands::switcher_adjusted(app, window, index, delta)));
+    window.on_switcher_tab_chosen(|tab| {
+        with_window(|app, window| commands::switcher_tab(app, window, tab.max(0) as usize))
+    });
+    window.on_switcher_adjusted(|index, delta| {
+        with_window(|app, window| commands::switcher_adjusted(app, window, index, delta))
+    });
     window.on_switcher_dismissed(|| {
         if let (Some(app), Some(window)) = (app(), crate::window()) {
             commands::close_switcher(&app, &window, None);
@@ -1258,7 +1807,9 @@ fn main() {
     });
     window.on_switch_workspace(|id| {
         if let Some(app) = app() {
-            app.engine.borrow_mut().with_panes(|p| p.switch_workspace(&id));
+            app.engine
+                .borrow_mut()
+                .with_panes(|p| p.switch_workspace(&id));
             pump_now(&app);
         }
     });
@@ -1267,21 +1818,29 @@ fn main() {
             let count = app.engine.borrow().panes().workspaces().len();
             // i18n: name of a new workspace (a set of panes); {} is its number
             let name = clarp_core::tr!("Workspace {}", count + 1);
-            app.engine.borrow_mut().with_panes(|p| p.create_workspace(&name));
+            app.engine
+                .borrow_mut()
+                .with_panes(|p| p.create_workspace(&name));
             pump_now(&app);
         }
     });
-    window.on_save_layout_instead(|| with_window(|app, window| {
-        commands::run(app, window, "keep-layout");
-    }));
-    window.on_dismiss_save_warning(|| with_window(|app, window| {
-        commands::run(app, window, "dismiss-layout-warning");
-    }));
+    window.on_save_layout_instead(|| {
+        with_window(|app, window| {
+            commands::run(app, window, "keep-layout");
+        })
+    });
+    window.on_dismiss_save_warning(|| {
+        with_window(|app, window| {
+            commands::run(app, window, "dismiss-layout-warning");
+        })
+    });
     window.on_resize_split(|id, ratio| {
         // A divider dragged: the chats resizing with it are the user's.
         scroll_journal::input_all();
         if let Some(app) = app() {
-            app.engine.borrow_mut().with_panes(|p| p.set_split_ratio(&id, f64::from(ratio)));
+            app.engine
+                .borrow_mut()
+                .with_panes(|p| p.set_split_ratio(&id, f64::from(ratio)));
             pump_now(&app);
         }
     });
@@ -1340,42 +1899,81 @@ fn main() {
         }
     });
     // ---- updates and teams
-    window.on_updates_refresh(|| with_window(|app, _| {
-        app.engine.borrow_mut().load_updates();
-        pump_now(app);
-    }));
-    window.on_resolve_decision(|id, choice, revision| with_window(|app, _| {
-        app.engine.borrow_mut().resolve_decision(&id, &choice, i64::from(revision));
-        pump_now(app);
-    }));
+    window.on_updates_refresh(|| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().load_updates();
+            pump_now(app);
+        })
+    });
+    window.on_resolve_decision(|id, choice, revision| {
+        with_window(|app, _| {
+            app.engine
+                .borrow_mut()
+                .resolve_decision(&id, &choice, i64::from(revision));
+            pump_now(app);
+        })
+    });
     // Updates' Cancel asks first, in the processes panel on that job.
-    window.on_cancel_job(|id| with_window(|app, window| processes_view::open_job(app, window, &id, true)));
-    window.on_job_output(|id| with_window(|app, window| processes_view::open_job(app, window, &id, false)));
-    window.on_open_report(|id| with_window(|app, window| updates_view::open_report(app, window, &id)));
+    window.on_cancel_job(|id| {
+        with_window(|app, window| processes_view::open_job(app, window, &id, true))
+    });
+    window.on_job_output(|id| {
+        with_window(|app, window| processes_view::open_job(app, window, &id, false))
+    });
+    window.on_open_report(|id| {
+        with_window(|app, window| updates_view::open_report(app, window, &id))
+    });
     window.on_report_link(updates_view::open_report_link);
-    window.on_report_open_browser(|| with_window(|app, window| {
-        artifacts_view::open_in_browser_here(app, window);
-    }));
-    window.on_image_view_moved(|delta| with_window(|app, window| artifacts_view::image_view_moved(app, window, delta)));
-    window.on_open_chat(|session| with_window(|app, window| updates_view::open_chat(app, window, &session)));
-    window.on_delete_artifact(|id| with_window(|app, window| updates_view::delete_artifact(app, window, &id)));
-    window.on_cancel_delete_artifact(|| with_window(|app, window| updates_view::cancel_delete_artifact(app, window)));
-    window.on_show_processes(|session, x, y| with_window(|app, window| processes_view::open_at(app, window, &session, x, y)));
-    window.on_process_helper_opened(|session| with_window(|app, window| processes_view::open_helper(app, window, &session)));
-    window.on_process_job_opened(|id| with_window(|app, window| processes_view::open_output(app, window, &id)));
-    window.on_process_stop_asked(|kind, id| with_window(|app, window| processes_view::ask_stop_row(app, window, &kind, &id)));
-    window.on_process_answered(|stop| with_window(|app, window| {
-        processes_view::answer(app, window, stop);
-        pump_now(app);
-    }));
-    window.on_team_action(|action, argument| with_window(|app, window| teams_view::action(app, window, &action, &argument)));
+    window.on_report_open_browser(|| {
+        with_window(|app, window| {
+            artifacts_view::open_in_browser_here(app, window);
+        })
+    });
+    window.on_image_view_moved(|delta| {
+        with_window(|app, window| artifacts_view::image_view_moved(app, window, delta))
+    });
+    window.on_open_chat(|session| {
+        with_window(|app, window| updates_view::open_chat(app, window, &session))
+    });
+    window.on_delete_artifact(|id| {
+        with_window(|app, window| updates_view::delete_artifact(app, window, &id))
+    });
+    window.on_cancel_delete_artifact(|| {
+        with_window(|app, window| updates_view::cancel_delete_artifact(app, window))
+    });
+    window.on_show_processes(|session, x, y| {
+        with_window(|app, window| processes_view::open_at(app, window, &session, x, y))
+    });
+    window.on_process_helper_opened(|session| {
+        with_window(|app, window| processes_view::open_helper(app, window, &session))
+    });
+    window.on_process_job_opened(|id| {
+        with_window(|app, window| processes_view::open_output(app, window, &id))
+    });
+    window.on_process_stop_asked(|kind, id| {
+        with_window(|app, window| processes_view::ask_stop_row(app, window, &kind, &id))
+    });
+    window.on_process_answered(|stop| {
+        with_window(|app, window| {
+            processes_view::answer(app, window, stop);
+            pump_now(app);
+        })
+    });
+    window.on_team_action(|action, argument| {
+        with_window(|app, window| teams_view::action(app, window, &action, &argument))
+    });
     artifacts_view::bind(&window);
     artifact_panel::bind(&window);
     block_view::bind(&window);
     form_view::bind(&window);
-    window.on_team_created(|name| with_window(|app, window| teams_view::created(app, window, &name)));
-    window.on_team_saved(|name, colour, leader| with_window(|app, window| teams_view::saved(app, window, &name, &colour, leader)));
-    window.on_team_member_added(|index| with_window(|app, window| teams_view::member_added(app, window, index)));
+    window
+        .on_team_created(|name| with_window(|app, window| teams_view::created(app, window, &name)));
+    window.on_team_saved(|name, colour, leader| {
+        with_window(|app, window| teams_view::saved(app, window, &name, &colour, leader))
+    });
+    window.on_team_member_added(|index| {
+        with_window(|app, window| teams_view::member_added(app, window, index))
+    });
     window.on_team_deleted(|| with_window(|app, window| teams_view::deleted(app, window)));
     // ---- profile and overview
     profile_view::wire(&window);
@@ -1388,9 +1986,11 @@ fn main() {
     orchestrator_view::wire(&window);
     host_down_view::wire(&window);
     commands::refresh_keys(&state, &window);
-    window.on_dismiss_error(|| with_window(|app, window| {
-        commands::run(app, window, "dismiss-error");
-    }));
+    window.on_dismiss_error(|| {
+        with_window(|app, window| {
+            commands::run(app, window, "dismiss-error");
+        })
+    });
     // ---- launch dialogs
     launch_view::wire(&window);
     agent_dialogs_view::wire(&window);
@@ -1412,7 +2012,9 @@ fn main() {
     preview_view::show();
     platform::desktop::set_ui_scale(ui_scale);
     // The window system's window exists once the loop runs: scale it then.
-    slint::Timer::single_shot(std::time::Duration::from_millis(50), move || platform::desktop::set_ui_scale(ui_scale));
+    slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
+        platform::desktop::set_ui_scale(ui_scale)
+    });
     platform::diagnostics::start(headless);
     motion::start(headless);
     view::start_turn_clock();
@@ -1421,7 +2023,11 @@ fn main() {
     }
     state.engine.borrow_mut().start();
     pump_now(&state);
-    let setting = state.engine.borrow().settings().boolean("launch/newAgentOnStartup", false);
+    let setting = state
+        .engine
+        .borrow()
+        .settings()
+        .boolean("launch/newAgentOnStartup", false);
     if options.launch_on_startup(false, setting, headless) {
         launch::start(&state, &window, launch::Request::from_options(&options));
     }
@@ -1451,7 +2057,14 @@ fn main() {
 
 /// The launch options, without the check harness's own flags.
 fn launch_arguments(args: &[String]) -> Vec<String> {
-    const WITH_VALUE: [&str; 6] = ["--e2e-out", "--shot", "--select", "--check", "--out", "--theme"];
+    const WITH_VALUE: [&str; 6] = [
+        "--e2e-out",
+        "--shot",
+        "--select",
+        "--check",
+        "--out",
+        "--theme",
+    ];
     let mut rest = Vec::new();
     let mut arguments = args.iter();
     while let Some(argument) = arguments.next() {
@@ -1476,7 +2089,12 @@ fn with_window(act: impl FnOnce(&Rc<App>, &AppWindow)) {
 pub fn pump_now(app: &Rc<App>) {
     let started = std::time::Instant::now();
     let mut changes = app.engine.borrow_mut().pump();
-    let sessions: Vec<String> = app.pane_state.borrow().iter().map(|p| p.session.clone()).collect();
+    let sessions: Vec<String> = app
+        .pane_state
+        .borrow()
+        .iter()
+        .map(|p| p.session.clone())
+        .collect();
     changes.extend(sessions.into_iter().map(Change::Conversation));
     app.refresh(&changes);
     perf::woke(started, format!("command: {}", change_names(&changes)));

@@ -788,10 +788,10 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     with_current(&mut efforts, &value("effort"));
     let effort_ids: Vec<String> = efforts.iter().map(|e| text(e, "id")).collect();
     let effort_index = effort_ids.iter().position(|id| *id == value("effort")).unwrap_or(0);
-    bridge.set_models(ModelRc::new(VecModel::from(models.iter().map(|m| SharedString::from(first(&[text(m, "label"), text(m, "id")], "")))
-        .collect::<Vec<_>>())));
-    bridge.set_efforts(ModelRc::new(VecModel::from(efforts.iter().map(|e| SharedString::from(first(&[text(e, "label"), text(e, "id")], "")))
-        .collect::<Vec<_>>())));
+    let model_labels: Vec<SharedString> = models.iter().map(|m| SharedString::from(first(&[text(m, "label"), text(m, "id")], ""))).collect();
+    let effort_labels: Vec<SharedString> = efforts.iter().map(|e| SharedString::from(first(&[text(e, "label"), text(e, "id")], ""))).collect();
+    crate::model_sync::sync_model_rc(&bridge.get_models(), model_labels, |m| bridge.set_models(m));
+    crate::model_sync::sync_model_rc(&bridge.get_efforts(), effort_labels, |m| bridge.set_efforts(m));
     STATE.with(|s| {
         let mut state = s.borrow_mut();
         state.model_ids = model_ids;
@@ -818,7 +818,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
         })
         .collect();
     let number = |key: &str| plan.get(key).and_then(Value::as_i64).unwrap_or(0);
-    bridge.set_plan(ModelRc::new(VecModel::from(items)));
+    crate::model_sync::sync_model_rc(&bridge.get_plan(), items, |m| bridge.set_plan(m));
 
     // Prompts, heartbeat, teams, MCP servers, schedules.
     let prompts: Vec<PromptItem> = engine
@@ -840,7 +840,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
             }
         })
         .collect();
-    bridge.set_prompts(ModelRc::new(VecModel::from(prompts)));
+    crate::model_sync::sync_model_rc(&bridge.get_prompts(), prompts, |m| bridge.set_prompts(m));
     let heartbeat = Value::Object(engine.profile_heartbeat().clone());
     let schedule = heartbeat.get("schedule").cloned().unwrap_or(Value::Null);
     let scheduled = |key: &str| schedule.get(key).and_then(Value::as_bool).unwrap_or(false);
@@ -852,7 +852,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
         // i18n: agent profile, heartbeat card: a heartbeat run without words of its own (noun)
         .map(|h| SharedString::from(first(&[text(h, "text")], &tr!("Heartbeat check"))))
         .collect();
-    bridge.set_heartbeat_history(ModelRc::new(VecModel::from(history)));
+    crate::model_sync::sync_model_rc(&bridge.get_heartbeat_history(), history, |m| bridge.set_heartbeat_history(m));
     let teams: Vec<NamedItem> = details
         .get("team_ids")
         .and_then(Value::as_array)
@@ -861,13 +861,13 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
         .filter_map(Value::as_str)
         .map(|id| NamedItem { id: id.into(), name: engine.team_name_by_id(id).into(), ..NamedItem::default() })
         .collect();
-    bridge.set_teams(ModelRc::new(VecModel::from(teams)));
+    crate::model_sync::sync_model_rc(&bridge.get_teams(), teams, |m| bridge.set_teams(m));
     let chosen: Vec<String> = details.get("mcp_servers").and_then(Value::as_array).into_iter().flatten().map(name_of).collect();
     let available: Vec<String> = engine.available_mcp_servers().iter().map(name_of).filter(|n| !n.is_empty()).collect();
     let mcp: Vec<NamedItem> =
         available.iter().map(|n| NamedItem { id: n.as_str().into(), name: n.as_str().into(), on: chosen.contains(n), ..NamedItem::default() }).collect();
-    bridge.set_mcp(ModelRc::new(VecModel::from(mcp)));
-    bridge.set_notify_events(ModelRc::new(VecModel::from(notify_choices(&engine, session))));
+    crate::model_sync::sync_model_rc(&bridge.get_mcp(), mcp, |m| bridge.set_mcp(m));
+    crate::model_sync::sync_model_rc(&bridge.get_notify_events(), notify_choices(&engine, session), |m| bridge.set_notify_events(m));
     // Once: a ComboBox given a new model resets its index.
     if bridge.get_notify_presets().row_count() == 0 {
         let presets: Vec<SharedString> = clarp_core::notify_events::Preset::ALL.iter().map(|p| SharedString::from(p.label())).collect();
@@ -887,7 +887,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
             on: s.get("enabled").and_then(Value::as_bool).unwrap_or(false),
         })
         .collect();
-    bridge.set_schedules(ModelRc::new(VecModel::from(schedules)));
+    crate::model_sync::sync_model_rc(&bridge.get_schedules(), schedules, |m| bridge.set_schedules(m));
 
     // The latest artifacts (the menu's checks read them; the Publications
     // overlay draws them).
@@ -901,7 +901,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
             summary: text(a, "summary").into(),
         })
         .collect();
-    bridge.set_artifacts(ModelRc::new(VecModel::from(artifacts)));
+    crate::model_sync::sync_model_rc(&bridge.get_artifacts(), artifacts, |m| bridge.set_artifacts(m));
 
     let transit_row = backend_row(&engine, session, &name, &backend, &value("model"));
 
@@ -996,7 +996,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     if !same {
         bridge.set_transit_cursor(start.map_or(-1, |i| i as i32));
     }
-    bridge.set_transit_choices(ModelRc::new(VecModel::from(choices)));
+    crate::model_sync::sync_model_rc(&bridge.get_transit_choices(), choices, |m| bridge.set_transit_choices(m));
 }
 
 // ---- the Backend row (feature agent_backend_transit) ---------------------------

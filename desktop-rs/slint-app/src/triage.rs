@@ -10,7 +10,7 @@
 //! 0 for "until its next message", `message` the latest message's preview
 //! when it was snoozed).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Duration, Local, TimeZone, Timelike};
 use clarp_core::roster::AgentRow;
@@ -63,13 +63,29 @@ fn stored(engine: &Engine) -> Map<String, Value> {
 /// `session`'s snooze, if it holds: not yet due, and for a snooze until the
 /// next message, no new message since.
 pub fn snooze_of(engine: &Engine, row: &AgentRow) -> Option<Snooze> {
-    let map = stored(engine);
+    let map = engine.settings().get(SETTING)?.as_object()?;
+    snooze_in(map, row, now_ms())
+}
+
+fn snooze_in(map: &Map<String, Value>, row: &AgentRow, now: i64) -> Option<Snooze> {
     let entry = map.get(&row.session)?.as_object()?;
     let snooze = Snooze {
         until: entry.get("until").and_then(Value::as_i64).unwrap_or(0),
         message: entry.get("message").and_then(Value::as_str).unwrap_or_default().to_owned(),
     };
-    holds(&snooze, &row.last_message, now_ms()).then_some(snooze)
+    holds(&snooze, &row.last_message, now).then_some(snooze)
+}
+
+/// All currently active snoozes for `rows` (`session -> label`), reading the
+/// settings map and clock once instead of once per agent.
+pub fn active_snoozes(engine: &Engine, rows: &[AgentRow]) -> HashMap<String, String> {
+    let Some(map) = engine.settings().get(SETTING).and_then(Value::as_object).filter(|m| !m.is_empty()) else {
+        return HashMap::new();
+    };
+    let now = now_ms();
+    rows.iter()
+        .filter_map(|row| snooze_in(map, row, now).map(|s| (row.session.clone(), label(&s))))
+        .collect()
 }
 
 /// Whether a snooze still holds at `now` for a chat whose latest message is
@@ -176,10 +192,9 @@ pub fn is_snoozed(engine: &Engine, session: &str) -> bool {
 pub fn tick(app: &App) {
     let due = {
         let Ok(engine) = app.engine.try_borrow() else { return };
-        let map = stored(&engine);
-        if map.is_empty() {
+        let Some(map) = engine.settings().get(SETTING).and_then(Value::as_object).filter(|m| !m.is_empty()) else {
             return;
-        }
+        };
         let rows = engine.roster().rows();
         let now = now_ms();
         map.iter()
@@ -214,13 +229,13 @@ pub fn tick(app: &App) {
 }
 
 /// The counts the scope chips show: (working, needs you, snoozed), top
-/// chats only.
-pub fn counts(engine: &Engine) -> (i32, i32, i32) {
-    let pending = pending(engine);
+/// chats only, computed from pre-fetched roster rows, pending set and active
+/// snoozes without cloning the roster or settings again.
+pub fn counts_from(rows: &[AgentRow], pending: &HashSet<String>, snoozes: &HashMap<String, String>) -> (i32, i32, i32) {
     let mut counts = (0, 0, 0);
-    for row in engine.roster().rows().iter().filter(|r| !r.is_helpers_chat()) {
-        let snoozed = snooze_of(engine, row).is_some();
-        match kind(row, &pending, snoozed) {
+    for row in rows.iter().filter(|r| !r.is_helpers_chat()) {
+        let snoozed = snoozes.contains_key(&row.session);
+        match kind(row, pending, snoozed) {
             Kind::Working => counts.0 += 1,
             Kind::NeedsYou => counts.1 += 1,
             _ => {}
@@ -230,6 +245,15 @@ pub fn counts(engine: &Engine) -> (i32, i32, i32) {
         }
     }
     counts
+}
+
+/// The counts the scope chips show: (working, needs you, snoozed), top
+/// chats only.
+pub fn counts(engine: &Engine) -> (i32, i32, i32) {
+    let rows = engine.roster().rows();
+    let pending = pending(engine);
+    let snoozes = active_snoozes(engine, &rows);
+    counts_from(&rows, &pending, &snoozes)
 }
 
 #[cfg(test)]

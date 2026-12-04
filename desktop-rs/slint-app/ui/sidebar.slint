@@ -227,15 +227,16 @@ component Row inherits Rectangle {
                     }
                 }
                 // Background jobs and sub-agents, each its own icon; Right
-                // unfolds the sub-agents' chats into the list.
-                if !root.compact: ProcessIndicator {
+                // unfolds the sub-agents' chats into the list. Guarded on count
+                // > 0 so idle rows never instantiate hidden 10-dot spinners.
+                if !root.compact && root.chat.running-processes > 0: ProcessIndicator {
                     y: 3px;
                     only: "jobs";
                     jobs: root.chat.running-processes;
                     running: root.on-screen;
                     clicked => { root.processes(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
                 }
-                if !root.compact: ProcessIndicator {
+                if !root.compact && root.chat.running-helpers > 0: ProcessIndicator {
                     y: 3px;
                     only: "agents";
                     children: root.chat.running-helpers;

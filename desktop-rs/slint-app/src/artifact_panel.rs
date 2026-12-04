@@ -6,7 +6,6 @@
 //! to the agent while reading.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -112,10 +111,12 @@ thread_local! {
     static LIST_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Session whose artifacts list is currently loaded in the panel.
     static LIST_SESSION: RefCell<String> = const { RefCell::new(String::new()) };
-    /// In-memory cache of rasterized PDFs keyed by `artifact_id + url`.
-    static PDF_CACHE: RefCell<HashMap<String, PdfCacheEntry>> = RefCell::default();
-    /// In-memory cache of decoded image file artifacts keyed by `artifact_id + url`.
-    static IMAGE_FILE_CACHE: RefCell<HashMap<String, slint::Image>> = RefCell::default();
+    /// In-memory cache of rasterized PDFs keyed by `artifact_id + url` (bounded LRU).
+    static PDF_CACHE: RefCell<crate::model_sync::LruCache<String, PdfCacheEntry>> =
+        RefCell::new(crate::model_sync::LruCache::new(8));
+    /// In-memory cache of decoded image file artifacts keyed by `artifact_id + url` (bounded LRU).
+    static IMAGE_FILE_CACHE: RefCell<crate::model_sync::LruCache<String, slint::Image>> =
+        RefCell::new(crate::model_sync::LruCache::new(24));
     /// In-flight inline fetches for PDFs and image files (`purpose` is `"panel-pdf"` or `"panel-image"`).
     static PENDING_INLINE_FETCHES: RefCell<Vec<PendingInlineFetch>> = const { RefCell::new(Vec::new()) };
 }
@@ -311,7 +312,7 @@ fn schedule_bounds_settle() {
 }
 
 fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
-    bridge.set_pdf_pages(ModelRc::new(VecModel::from(Vec::<PdfPageItem>::new())));
+    crate::model_sync::clear_model_rc(&bridge.get_pdf_pages(), |m| bridge.set_pdf_pages(m));
     bridge.set_pdf_page_count(0);
     bridge.set_pdf_status(SharedString::new());
     bridge.set_pdf_error(SharedString::new());
@@ -498,6 +499,32 @@ fn format_file_size(bytes: i64) -> String {
     }
 }
 
+/// Lightweight background sync when the side panel is closed: keeps the
+/// nav-rail artifact badge count current without allocating `PanelArtifactItem`
+/// rows or instantiating hidden list widgets on every conversation update.
+pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_open() {
+        sync_chat_artifacts(app, window);
+        return;
+    }
+    let session = app.active_session();
+    let total = if session.is_empty() {
+        0
+    } else {
+        app.engine
+            .borrow()
+            .artifacts_for_session(&session)
+            .iter()
+            .filter(|a| a.get("artifact_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()))
+            .count() as i32
+    };
+    if bridge.get_total_count() != total {
+        bridge.set_total_count(total);
+    }
+    crate::model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
+}
+
 /// Refreshes the side panel's chat-artifacts list and switcher counts for the
 /// active session.
 pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
@@ -549,7 +576,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     LIST_IDS.with(|l| *l.borrow_mut() = ids);
     LIST_SESSION.with(|s| *s.borrow_mut() = session);
     let bridge = window.global::<ArtifactPanelBridge>();
-    bridge.set_items(ModelRc::new(VecModel::from(items)));
+    crate::model_sync::sync_model_rc(&bridge.get_items(), items, |m| bridge.set_items(m));
     bridge.set_total_count(total);
     bridge.set_current_index(current_index);
     let clamped = if total <= 0 {
@@ -808,7 +835,7 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
     clear_pdf_bridge(&bridge);
 
     let cache_key = format!("{artifact_id}\0{url}");
-    let cached = PDF_CACHE.with(|c| c.borrow().get(&cache_key).cloned());
+    let cached = PDF_CACHE.with(|c| c.borrow_mut().get_cloned(&cache_key));
     match cached {
         Some(PdfCacheEntry::Ready {
             pages,
@@ -834,7 +861,7 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
         None => {
             CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
             if let Some(path) = host_path {
-                PDF_CACHE.with(|c| c.borrow_mut().insert(cache_key.clone(), PdfCacheEntry::Loading));
+                PDF_CACHE.with(|c| c.borrow_mut().insert_with_evict(cache_key.clone(), PdfCacheEntry::Loading, |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. })));
                 bridge.set_pdf_status(clarp_core::tr!("Loading PDF…").into());
                 let already_fetching = PENDING_INLINE_FETCHES.with(|f| {
                     f.borrow()
@@ -879,7 +906,7 @@ fn apply_pdf_pages(
             height: p.height,
         })
         .collect();
-    bridge.set_pdf_pages(ModelRc::new(VecModel::from(items)));
+    crate::model_sync::sync_model_rc(&bridge.get_pdf_pages(), items, |m| bridge.set_pdf_pages(m));
     bridge.set_pdf_page_count(total_pages);
     bridge.set_pdf_truncated(truncated);
     bridge.set_pdf_status(SharedString::new());
@@ -934,7 +961,7 @@ fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
     bridge.set_webview_hint(SharedString::new());
     clear_pdf_bridge(&bridge);
 
-    if let Some(img) = IMAGE_FILE_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) {
+    if let Some(img) = IMAGE_FILE_CACHE.with(|c| c.borrow_mut().get_cloned(&cache_key)) {
         let entry = MessageImage {
             url: url.into(),
             alt: file_name.into(),
@@ -942,10 +969,10 @@ fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
             loaded: true,
             ..MessageImage::default()
         };
-        bridge.set_images(ModelRc::new(VecModel::from(vec![entry])));
+        crate::model_sync::sync_model_rc(&bridge.get_images(), vec![entry], |m| bridge.set_images(m));
         bridge.set_image_index(0);
     } else {
-        bridge.set_images(ModelRc::new(VecModel::from(Vec::<MessageImage>::new())));
+        crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
         bridge.set_image_index(0);
         if let Some(path) = host_path {
             let already = PENDING_INLINE_FETCHES.with(|f| {
@@ -1063,11 +1090,12 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
             ("panel-pdf", Ok(bytes)) => {
                 let cached_path = write_cached_pdf(&req.artifact_id, &req.file_name, &bytes).ok();
                 PDF_CACHE.with(|c| {
-                    c.borrow_mut().insert(
+                    c.borrow_mut().insert_with_evict(
                         req.cache_key.clone(),
                         PdfCacheEntry::Rendering {
                             cached_path: cached_path.clone(),
                         },
+                        |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. }),
                     );
                 });
                 if CURRENT_ID.with(|id| id.borrow().as_str() == req.artifact_id) {
@@ -1090,12 +1118,13 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
             ("panel-pdf", Err(err)) => {
                 let msg = clarp_core::tr!("Couldn't download PDF: {}", err);
                 PDF_CACHE.with(|c| {
-                    c.borrow_mut().insert(
+                    c.borrow_mut().insert_with_evict(
                         req.cache_key.clone(),
                         PdfCacheEntry::Failed {
                             error: msg.clone(),
                             cached_path: None,
                         },
+                        |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. }),
                     );
                 });
                 if CURRENT_ID.with(|id| id.borrow().as_str() == req.artifact_id) {
@@ -1129,7 +1158,7 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                                         loaded: true,
                                         ..MessageImage::default()
                                     };
-                                    bridge.set_images(ModelRc::new(VecModel::from(vec![entry])));
+                                    crate::model_sync::sync_model_rc(&bridge.get_images(), vec![entry], |m| bridge.set_images(m));
                                     bridge.set_image_index(0);
                                 }
                             }
@@ -1173,7 +1202,13 @@ fn finish_pdf_render(
                 PdfCacheEntry::Ready { cached_path, .. } => cached_path.clone(),
                 _ => None,
             };
-            PDF_CACHE.with(|c| c.borrow_mut().insert(cache_key, entry));
+            PDF_CACHE.with(|c| {
+                c.borrow_mut().insert_with_evict(
+                    cache_key,
+                    entry,
+                    |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. }),
+                );
+            });
             if CURRENT_ID.with(|id| id.borrow().as_str() == artifact_id)
                 && let Some(window) = crate::window()
             {
@@ -1186,12 +1221,13 @@ fn finish_pdf_render(
         }
         Err(err) => {
             PDF_CACHE.with(|c| {
-                c.borrow_mut().insert(
+                c.borrow_mut().insert_with_evict(
                     cache_key,
                     PdfCacheEntry::Failed {
                         error: err.clone(),
                         cached_path: fallback_path.clone(),
                     },
+                    |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. }),
                 );
             });
             if CURRENT_ID.with(|id| id.borrow().as_str() == artifact_id)
