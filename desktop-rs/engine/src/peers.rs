@@ -64,6 +64,10 @@ pub(crate) struct Peers {
     artifacts: Vec<Value>,
     /// Decision and artifact id -> the server id of the peer that holds it.
     owners: HashMap<String, String>,
+    /// Last `(badges, primary_label, [(server_id, data_version)])` merged into
+    /// `attention`/`artifacts` so unchanged ticks skip deep-cloning every Host's
+    /// Updates lists.
+    updates_stamp: Option<(bool, String, Vec<(String, u64)>)>,
     /// The peer (server id) whose turn queue is loaded, and its chat.
     queue_peer: String,
     queue_session: String,
@@ -607,7 +611,7 @@ impl Engine {
     /// Applies what the peers received, as changes of the merged view.
     pub(crate) fn pump_peers(&mut self) {
         self.pump_peer_repairs();
-        let roster_change = |c: &Change| matches!(c, Change::Roster | Change::Archive | Change::RosterFreshness | Change::Connection | Change::ServerInfo);
+        let roster_change = |c: &Change| matches!(c, Change::Roster | Change::Archive | Change::Connection | Change::ServerInfo);
         let mut roster_changed = self.changes.iter().any(roster_change);
         let mut updates_changed = self.changes.contains(&Change::Updates);
         if !self.peer && self.changes.iter().any(|c| matches!(c, Change::Hosts | Change::ServerInfo)) {
@@ -665,9 +669,10 @@ impl Engine {
                     }
                     Change::NotificationRead(s, host, target) => out.push(Change::NotificationRead(q(s), host, target)),
                     Change::NotificationSettings => out.push(Change::NotificationSettings),
-                    Change::Roster | Change::Archive | Change::RosterFreshness | Change::Connection | Change::ServerInfo | Change::Error | Change::Rooms => {
+                    Change::Roster | Change::Archive | Change::Connection | Change::ServerInfo | Change::Error | Change::Rooms => {
                         roster_changed = true
                     }
+                    Change::RosterFreshness => out.push(Change::RosterFreshness),
                     Change::Updates => updates_changed = true,
                     Change::Processes | Change::Avatars | Change::Media | Change::Publications | Change::Search | Change::Narrator => out.push(change),
                     // The primary's alone: its selection, panes, saved Hosts,
@@ -767,6 +772,7 @@ impl Engine {
             self.peers.attention.clear();
             self.peers.artifacts.clear();
             self.peers.owners.clear();
+            self.peers.updates_stamp = None;
             return;
         }
         let label = self.primary_label();
@@ -786,13 +792,23 @@ impl Engine {
             self.peers.attention.clear();
             self.peers.artifacts.clear();
             self.peers.owners.clear();
+            self.peers.updates_stamp = None;
             return;
         }
         let label = self.primary_label();
+        let badges = self.peers.badges;
+        let mut versions = Vec::with_capacity(listed.len() + 1);
+        versions.push((self.server_id.clone(), self.updates.data_version()));
+        for peer in &listed {
+            versions.push((peer.server_id.clone(), peer.engine.updates.data_version()));
+        }
+        let stamp = (badges, label.clone(), versions);
+        if self.peers.updates_stamp.as_ref() == Some(&stamp) {
+            return;
+        }
         // Attention and artifacts: each names its Host; a peer's sessions
         // are qualified like its rows, and its ids remember their Host.
         let mut owners = HashMap::new();
-        let badges = self.peers.badges;
         let tag = |items: &[Value], server_id: &str, label: &str, peer: bool, owners: &mut HashMap<String, String>| -> Vec<Value> {
             items
                 .iter()
@@ -830,6 +846,7 @@ impl Engine {
         self.peers.attention = attention;
         self.peers.artifacts = artifacts;
         self.peers.owners = owners;
+        self.peers.updates_stamp = Some(stamp);
     }
 
     /// The attention items shown: every Host's while peers are listed.

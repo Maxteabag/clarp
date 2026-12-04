@@ -17,7 +17,7 @@
 
 use std::collections::HashSet;
 
-use clarp_core::json::{self, Object};
+use clarp_core::json::Object;
 use clarp_core::roster::RowChange;
 use serde_json::Value;
 
@@ -63,23 +63,23 @@ pub(crate) enum Step {
 
 /// What the event asks, by its kind and what the Host offers.
 pub(crate) fn step(event: &Object, fields: bool, row: bool) -> Step {
-    let kind = json::string(event, "kind");
-    let session = json::string(event, "session");
+    let kind = event.get("kind").and_then(Value::as_str).unwrap_or("");
+    let session = event.get("session").and_then(Value::as_str).unwrap_or("");
     if kind.is_empty() || session.is_empty() {
         return Step::Snapshot;
     }
-    if fields && CARRIED.contains(&kind.as_str()) {
+    if fields && CARRIED.contains(&kind) {
         if let Some(changed) = event.get("fields").and_then(Value::as_object) {
             let parent = event.get("parent").and_then(Value::as_object).and_then(|parent| {
-                let maker = json::string(parent, "session");
+                let maker = parent.get("session").and_then(Value::as_str).unwrap_or("");
                 let changed = parent.get("fields").and_then(Value::as_object)?;
-                (!maker.is_empty()).then(|| (maker, changed.clone()))
+                (!maker.is_empty()).then(|| (maker.to_owned(), changed.clone()))
             });
-            return Step::Patch { session, fields: changed.clone(), parent };
+            return Step::Patch { session: session.to_owned(), fields: changed.clone(), parent };
         }
     }
-    if row && (ONE_ROW.contains(&kind.as_str()) || kind == "coordination-changed" || kind == "agent-transit") {
-        return Step::Row(session);
+    if row && (ONE_ROW.contains(&kind) || kind == "coordination-changed" || kind == "agent-transit") {
+        return Step::Row(session.to_owned());
     }
     Step::Snapshot
 }
@@ -105,7 +105,7 @@ impl Engine {
 
     /// An `agent-roster` event.
     pub(crate) fn roster_event(&mut self, event: &Object) {
-        if json::string(event, "kind") == "preview" {
+        if event.get("kind").and_then(Value::as_str) == Some("preview") {
             // The chat list's row only (viewport.rs): never history, and a
             // snapshot on its way keeps what is newer by revision and time.
             self.preview_event(event);

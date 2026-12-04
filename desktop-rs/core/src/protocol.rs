@@ -200,10 +200,12 @@ impl Agent {
         let s = |key| json::string(object, key);
         let i = |key| json::integer(object, key);
         let b = |key| json::boolean(object, key);
-        let jobs = json::object(object, "background_jobs");
-        let quota = json::object(object, "backend_quota");
+        let jobs = object.get("background_jobs").and_then(Value::as_object);
+        let quota = object.get("backend_quota").and_then(Value::as_object);
+        let quota_state = quota.and_then(|q| q.get("state")).and_then(Value::as_str);
         let latest_state = s("latest_state");
         let role = s("role");
+        let str_ref = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default();
         Self {
             agent_id: s("agent_id"),
             session: s("session"),
@@ -215,24 +217,24 @@ impl Agent {
             avatar_url: s("avatar_url"),
             avatar_symbol: s("avatar_symbol"),
             status_text: s("status_text"),
-            last_message: crate::decision_receipt::preview_line(&s("last_message")),
+            last_message: crate::decision_receipt::preview_line(str_ref("last_message")),
             last_message_preview: object.get("last_message_preview").and_then(Value::as_object).cloned(),
-            last_completed_message: crate::decision_receipt::preview_line(&s("last_completed_message")),
+            last_completed_message: crate::decision_receipt::preview_line(str_ref("last_completed_message")),
             conversation_id: s("conversation_id"),
             voice_id: s("voice_id"),
             parent_agent_id: s("parent_agent_id"),
             role: if role.is_empty() { "agent".into() } else { role },
             helper_state: s("helper_state"),
-            background_job_count: non_negative(json::integer(&jobs, "count")),
-            background_sub_agent_count: non_negative(json::integer(&jobs, "sub_agents")),
+            background_job_count: non_negative(jobs.map_or(0, |j| json::integer(j, "count"))),
+            background_sub_agent_count: non_negative(jobs.map_or(0, |j| json::integer(j, "sub_agents"))),
             child_count: non_negative(i("child_count")),
             running_children: non_negative(i("running_children")),
             schedules: json::array(object, "schedules"),
             mcp_servers: json::array(object, "mcp_servers"),
             team_ids: json::array(object, "team_ids"),
-            quota_near: if quota.get("state").and_then(Value::as_str) == Some("near") { quota.clone() } else { Object::new() },
-            backend_quota: if quota.get("state").and_then(Value::as_str) == Some("exhausted") {
-                quota
+            quota_near: if quota_state == Some("near") { quota.cloned().unwrap_or_default() } else { Object::new() },
+            backend_quota: if quota_state == Some("exhausted") {
+                quota.cloned().unwrap_or_default()
             } else {
                 Object::new()
             },
@@ -262,7 +264,7 @@ impl Agent {
             unread: false,
             coordination_visibility: object.get("coordination_visibility").and_then(Value::as_str).unwrap_or_default().to_owned(),
             coordination_override: object.get("coordination_override").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            chat_view: s("chat_view").trim().to_ascii_lowercase(),
+            chat_view: str_ref("chat_view").trim().to_ascii_lowercase(),
             conversation_fork: b("conversation_fork"),
             helper_chat: b("helper_chat"),
             moved_to: object
@@ -674,7 +676,7 @@ impl Message {
             read_into: object.get("read_into").and_then(Value::as_object).map(|r| json::string(r, "trace_id")).unwrap_or_default(),
             read_into_at: object.get("read_into").and_then(Value::as_object).map(|r| json::string(r, "at")).unwrap_or_default(),
             hidden_before: object.get("hidden_before").and_then(Value::as_object).cloned(),
-            view: s("view").trim().to_ascii_lowercase(),
+            view: object.get("view").and_then(Value::as_str).unwrap_or_default().trim().to_ascii_lowercase(),
             session_rows: object.get("session_rows").and_then(Value::as_i64).map(|n| n.max(0)),
             category,
             revision: json::integer(object, "revision"),
@@ -770,8 +772,8 @@ pub fn describe_subagent_cell(cell: &Object) -> Object {
     if cell.get("kind").and_then(Value::as_str) != Some("subagents") {
         return Map::new();
     }
-    let title = json::string(cell, "title");
-    let status = json::string(cell, "status");
+    let title = cell.get("title").and_then(Value::as_str).unwrap_or_default();
+    let status = cell.get("status").and_then(Value::as_str).unwrap_or_default();
     let lower = title.to_lowercase();
     let running = status == "running";
     let phase = if status == "error" || lower.contains("interrupted") {
@@ -787,19 +789,19 @@ pub fn describe_subagent_cell(cell: &Object) -> Object {
     };
     let (mut task, mut agent_label, mut status_line, mut other_line) =
         (String::new(), String::new(), String::new(), String::new());
-    for line in json::array(cell, "lines") {
-        let line = line.as_object().cloned().unwrap_or_default();
-        let label = json::string(&line, "label");
-        let text = json::string(&line, "text").trim().to_owned();
+    let lines = cell.get("lines").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    for line in lines.iter().filter_map(Value::as_object) {
+        let label = line.get("label").and_then(Value::as_str).unwrap_or_default();
+        let text = line.get("text").and_then(Value::as_str).unwrap_or_default().trim();
         if text.is_empty() {
             continue;
         }
-        let labelled = || if label.is_empty() { text.clone() } else { format!("{label}: {text}") };
+        let labelled = || if label.is_empty() { text.to_owned() } else { format!("{label}: {text}") };
         if task.is_empty() && (label == "Task" || label == "Input") {
-            task = text.clone();
+            task = text.to_owned();
         } else if agent_label.is_empty() && (label == "Agent" || label == "Thread") {
-            agent_label = text.clone();
-        } else if status_line.is_empty() && json::string(&line, "kind") == "status" {
+            agent_label = text.to_owned();
+        } else if status_line.is_empty() && line.get("kind").and_then(Value::as_str) == Some("status") {
             status_line = labelled();
         } else if other_line.is_empty() {
             other_line = labelled();
@@ -808,10 +810,12 @@ pub fn describe_subagent_cell(cell: &Object) -> Object {
     if status_line.is_empty() {
         status_line = other_line;
     }
-    let mut name = json::string(cell, "summary").trim().to_owned();
-    if (name.is_empty() || name == "agent" || name == "agents") && !agent_label.is_empty() {
-        name = agent_label;
-    }
+    let summary = cell.get("summary").and_then(Value::as_str).unwrap_or_default().trim();
+    let mut name = if (summary.is_empty() || summary == "agent" || summary == "agents") && !agent_label.is_empty() {
+        agent_label
+    } else {
+        summary.to_owned()
+    };
     if name.is_empty() {
         name = "sub-agent".into();
     }

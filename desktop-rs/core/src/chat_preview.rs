@@ -8,7 +8,7 @@
 
 use serde_json::Value;
 
-use crate::json::{self, Object};
+use crate::json::Object;
 use crate::tr;
 
 // i18n-screen: chat list
@@ -30,9 +30,9 @@ fn count(parts: &Object) -> i64 {
 }
 
 fn words(parts: &Object) -> Option<String> {
-    let text = |key: &str| json::string(parts, key).trim().to_owned();
-    Some(match json::string(parts, "kind").as_str() {
-        "text" => text("text"),
+    let text = |key: &str| parts.get(key).and_then(Value::as_str).unwrap_or_default().trim();
+    Some(match parts.get("kind").and_then(Value::as_str).unwrap_or_default() {
+        "text" => text("text").to_owned(),
         "image" => {
             let caption = text("caption");
             if caption.is_empty() {
@@ -54,10 +54,10 @@ fn words(parts: &Object) -> Option<String> {
         // i18n: chat list preview of a message that is only a block of code (noun)
         "code" => tr!("preview.code" => "Code"),
         "decision" => {
-            let outcome = match json::string(parts, "outcome").as_str() {
+            let outcome = match parts.get("outcome").and_then(Value::as_str).unwrap_or_default() {
                 "approved" => crate::decision_receipt::Outcome::Approved,
                 "declined" => crate::decision_receipt::Outcome::Declined,
-                "answered" => crate::decision_receipt::Outcome::Answered(text("answer")),
+                "answered" => crate::decision_receipt::Outcome::Answered(text("answer").to_owned()),
                 "discarded" => crate::decision_receipt::Outcome::Discarded,
                 "expired" => crate::decision_receipt::Outcome::Expired,
                 _ => crate::decision_receipt::Outcome::Resolved,
@@ -71,7 +71,11 @@ fn words(parts: &Object) -> Option<String> {
                 tr!("preview.decision" => "{0} · {1}", question, outcome)
             }
         }
-        "tool" => tool(&json::string(parts, "category"), &text("name"), &text("label")),
+        "tool" => tool(
+            parts.get("category").and_then(Value::as_str).unwrap_or_default(),
+            text("name"),
+            text("label"),
+        ),
         _ => return None,
     })
 }

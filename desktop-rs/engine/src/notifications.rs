@@ -387,12 +387,14 @@ impl Engine {
         self.notifications.unread.clear();
         let Some(cache) = self.notification_cache() else { return };
         let saved = cache.load(&self.server_id, "reads");
-        for row in json::array(&saved, "boundaries") {
+        let boundaries = saved.get("boundaries").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        for row in boundaries {
             if let Ok((host, session, epoch, position)) = serde_json::from_value(row.clone()) {
                 self.notifications.boundaries.insert((host, session, epoch), position);
             }
         }
-        for row in json::array(&saved, "unread") {
+        let unread = saved.get("unread").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        for row in unread {
             if let Ok((session, host, decision, epoch, position)) = serde_json::from_value(row.clone()) {
                 self.notifications.unread.entry(session).or_default().insert(UnreadSource { host, decision, epoch }, position);
             }
@@ -496,7 +498,7 @@ impl Engine {
             return;
         }
         match event.get("settings").and_then(Value::as_object) {
-            Some(document) => self.take_notification_settings(&document.clone()),
+            Some(document) => self.take_notification_settings(document),
             None => self.take_notification_settings(event),
         }
     }
@@ -590,13 +592,26 @@ impl Engine {
                 epoch: incoming.order.as_ref().map(|o| o.epoch.clone()),
             };
             let position = incoming.order.as_ref().map(|o| o.position);
-            let latest = self.notifications.unread.entry(session.clone()).or_default().entry(key).or_default();
-            *latest = (*latest).max(position);
-            self.save_notification_reads();
+            let entries = self.notifications.unread.entry(session.clone()).or_default();
+            let changed = match entries.get_mut(&key) {
+                Some(latest) => {
+                    let next = (*latest).max(position);
+                    let moved = next != *latest;
+                    *latest = next;
+                    moved
+                }
+                None => {
+                    entries.insert(key, position);
+                    true
+                }
+            };
+            if changed {
+                self.save_notification_reads();
+            }
             self.mutate_roster(|r| r.apply_notification_event(event));
         }
         let quiet = self.roster.find(&session).is_some_and(|a| a.quiet);
-        if json::string(event, "type") == "chat-unread" || !incoming.alerts(quiet) || (selected && !self.notifications.offered) {
+        if event.get("type").and_then(Value::as_str) == Some("chat-unread") || !incoming.alerts(quiet) || (selected && !self.notifications.offered) {
             return;
         }
         if !self.notifications.recent.first_time(&incoming.notification_id) {

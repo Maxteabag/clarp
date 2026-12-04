@@ -11,7 +11,7 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 /// Direct-mapped thread-local cache size (power of two) for parsed Markdown
 /// blocks and linkified text. Unchanged historical messages across transcript
 /// re-renders hit in O(1) without re-running `pulldown_cmark`.
-const CACHE_SLOTS: usize = 256;
+const CACHE_SLOTS: usize = 512;
 /// Skip caching single inputs larger than 32 KiB to bound cache memory.
 const MAX_CACHED_BYTES: usize = 32 * 1024;
 
@@ -143,7 +143,10 @@ fn blocks_uncached(markdown: &str) -> Vec<Block> {
                         _ => {}
                     }
                 }
-                out.push(Block::Code { language, text: text.trim_end_matches('\n').to_owned() });
+                while text.ends_with('\n') {
+                    text.pop();
+                }
+                out.push(Block::Code { language, text });
             }
             Event::Start(Tag::BlockQuote(_)) if depth == 0 => {
                 flush(&mut out, &mut prose_start, prose_end);
@@ -162,11 +165,17 @@ fn blocks_uncached(markdown: &str) -> Vec<Block> {
                         _ => {}
                     }
                 }
-                let inner: Vec<&str> = markdown[range.start..end]
-                    .lines()
-                    .map(|line| line.trim_start().strip_prefix('>').map_or(line, |rest| rest.strip_prefix(' ').unwrap_or(rest)))
-                    .collect();
-                out.push(Block::Quote(inner.join("\n").trim().to_owned()));
+                let mut inner = String::with_capacity(end.saturating_sub(range.start));
+                for (i, line) in markdown[range.start..end].lines().enumerate() {
+                    if i > 0 {
+                        inner.push('\n');
+                    }
+                    let stripped = line.trim_start().strip_prefix('>').map_or(line, |rest| rest.strip_prefix(' ').unwrap_or(rest));
+                    inner.push_str(stripped);
+                }
+                let trimmed = inner.trim();
+                let quote = if trimmed.len() == inner.len() { inner } else { trimmed.to_owned() };
+                out.push(Block::Quote(quote));
             }
             Event::Start(Tag::Table(_)) if depth == 0 => {
                 flush(&mut out, &mut prose_start, prose_end);

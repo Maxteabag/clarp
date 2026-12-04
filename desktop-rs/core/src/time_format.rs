@@ -40,9 +40,97 @@ fn parse_iso<Tz: TimeZone>(timestamp: &str, zone: &Tz) -> Option<DateTime<Tz>> {
         .and_then(|naive| zone.from_local_datetime(&naive).earliest())
 }
 
+/// Zero-allocation fast path for standard ASCII RFC3339 / ISO-8601 UTC and
+/// fixed-offset timestamps (`YYYY-MM-DDTHH:MM:SS[.frac][Z|±HH:MM]`) from
+/// year 1971 onward. Returns `None` for unusual inputs so `parse_iso` falls
+/// back to `chrono`.
+fn parse_rfc3339_fast_ms(timestamp: &str) -> Option<i64> {
+    let b = timestamp.as_bytes();
+    if b.len() < 19 {
+        return None;
+    }
+    let d = |i: usize| -> Option<u32> {
+        let c = *b.get(i)?;
+        c.is_ascii_digit().then(|| u32::from(c - b'0'))
+    };
+    if b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b't') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let year = d(0)? * 1000 + d(1)? * 100 + d(2)? * 10 + d(3)?;
+    if year < 1971 {
+        return None;
+    }
+    let month = d(5)? * 10 + d(6)?;
+    let day = d(8)? * 10 + d(9)?;
+    let hour = d(11)? * 10 + d(12)?;
+    let minute = d(14)? * 10 + d(15)?;
+    let second = d(17)? * 10 + d(18)?;
+    let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => return None,
+    };
+    if day == 0 || day > max_day || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let mut pos = 19;
+    let mut millis: i64 = 0;
+    if b.get(pos) == Some(&b'.') {
+        pos += 1;
+        let frac_start = pos;
+        let mut scale = 100i64;
+        while let Some(&c) = b.get(pos) {
+            if !c.is_ascii_digit() {
+                break;
+            }
+            if scale > 0 {
+                millis += i64::from(c - b'0') * scale;
+                scale /= 10;
+            }
+            pos += 1;
+        }
+        let frac_len = pos - frac_start;
+        if frac_len == 0 || frac_len > 9 {
+            return None;
+        }
+    }
+    let offset_secs: i64 = match b.get(pos) {
+        None => 0,
+        Some(b'Z' | b'z') if pos + 1 == b.len() => 0,
+        Some(sign @ (b'+' | b'-')) if pos + 6 == b.len() && b[pos + 3] == b':' => {
+            let oh = d(pos + 1)? * 10 + d(pos + 2)?;
+            let om = d(pos + 4)? * 10 + d(pos + 5)?;
+            if oh > 23 || om > 59 {
+                return None;
+            }
+            let secs = i64::from(oh) * 3600 + i64::from(om) * 60;
+            if *sign == b'+' { secs } else { -secs }
+        }
+        _ => return None,
+    };
+    let y = if month <= 2 { i64::from(year) - 1 } else { i64::from(year) };
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let m_adj = u64::from(if month > 2 { month - 3 } else { month + 9 });
+    let doy = (153 * m_adj + 2) / 5 + u64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + (doe as i64) - 719_468;
+    let secs = days * 86_400 + i64::from(hour) * 3_600 + i64::from(minute) * 60 + i64::from(second) - offset_secs;
+    Some(secs * 1_000 + millis)
+}
+
 /// An ISO-8601 instant as milliseconds since the epoch (UTC without an
 /// offset, as the Host writes them).
 pub fn epoch_ms(timestamp: &str) -> Option<i64> {
+    if timestamp.is_empty() {
+        return None;
+    }
+    if let Some(ms) = parse_rfc3339_fast_ms(timestamp) {
+        return Some(ms);
+    }
     parse_iso(timestamp, &chrono::Utc).map(|t| t.timestamp_millis())
 }
 
@@ -142,4 +230,35 @@ pub fn turn_elapsed(milliseconds: i64) -> String {
         return format::span(tag, format::Span::MinutesSeconds, &number(seconds / 60), &format!("{:02}", seconds % 60));
     }
     format::span(tag, format::Span::HoursMinutes, &number(seconds / 3600), &format!("{:02}", seconds / 60 % 60))
+}
+
+#[cfg(test)]
+mod fast_iso_tests {
+    use super::*;
+
+    #[test]
+    fn fast_epoch_ms_matches_chrono_across_formats() {
+        let samples = [
+            "2026-11-25T10:02:03Z",
+            "2026-11-25T10:02:03.5Z",
+            "2026-11-25T10:02:03.12Z",
+            "2026-11-25T10:02:03.123Z",
+            "2026-11-25T10:02:03.123456789Z",
+            "2026-11-25T10:02:03.456+02:00",
+            "2026-11-25T10:02:03.456-05:30",
+            "2024-02-29T23:59:59.999Z",
+            "2000-02-29T00:00:00Z",
+            "2026-11-25T10:02:03.789",
+            "2026-11-25T10:02:03",
+            "2026-11-25T10:02",
+            "1970-01-01T00:00:00.000Z",
+            "2023-02-29T00:00:00Z",
+            "not-a-timestamp",
+            "",
+        ];
+        for s in samples {
+            let expected = parse_iso(s, &chrono::Utc).map(|t| t.timestamp_millis());
+            assert_eq!(epoch_ms(s), expected, "mismatch for {s:?}");
+        }
+    }
 }

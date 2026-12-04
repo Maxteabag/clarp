@@ -8,7 +8,8 @@
 //! Host had them folds without a worked time; none is guessed. Pure: the
 //! window splices the pieces among the chat's rows.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{Value, json};
 
@@ -333,14 +334,22 @@ fn tool_item(value: &Value, cell: bool, options: &Options) -> Object {
             "read" | "edit" | "write" if !path.is_empty() => path,
             _ => [text(value, "summary"), text(value, "description"), command, path].into_iter().find(|s| !s.is_empty()).unwrap_or_default(),
         };
-        let result: Vec<&str> = text(value, "result").lines().collect();
+        let mut total_lines = 0usize;
+        let mut tail: VecDeque<&str> = VecDeque::with_capacity(20);
+        for line in text(value, "result").lines() {
+            total_lines += 1;
+            if tail.len() == 20 {
+                tail.pop_front();
+            }
+            tail.push_back(line);
+        }
         let mut tool = json!({"name": name, "call_id": call, "category": category, "label": label});
         if !command.is_empty() {
             tool["command"] = json!(command);
         }
-        if !result.is_empty() {
-            let tail = &result[result.len().saturating_sub(20)..];
-            tool["output"] = json!({"tail": tail, "total_lines": result.len()});
+        if total_lines > 0 {
+            let tail: Vec<&str> = tail.into_iter().collect();
+            tool["output"] = json!({"tail": tail, "total_lines": total_lines});
         }
         if let Some(explain) = options.explain.and_then(|explain| value.as_object().map(explain)).filter(|e| !e.is_empty()) {
             tool["explain"] = json!({"text": explain, "status": "ready"});
@@ -408,10 +417,35 @@ fn turn(
         return Vec::new();
     }
     let mut seen: HashSet<&str> = HashSet::new();
-    let listed = members.iter().flat_map(|(_, m)| calls(m)).filter(|(v, _)| seen.insert(text(v, "id"))).count();
-    // A row sent without its tool calls lists one and counts them all.
-    let unlisted: usize = members.iter().map(|(_, m)| (m.activity_count.max(0) as usize).saturating_sub(calls(m).count())).sum();
+    let mut listed = 0usize;
+    let mut unlisted = 0usize;
+    for &(_, m) in &members {
+        let mut row_calls = 0usize;
+        for (v, _) in calls(m) {
+            row_calls += 1;
+            if seen.insert(text(v, "id")) {
+                listed += 1;
+            }
+        }
+        unlisted += (m.activity_count.max(0) as usize).saturating_sub(row_calls);
+    }
     let tool_count = listed + unlisted;
+    // What a turn wrote for other agents stays out of its fold in a chat
+    // that hides them, as its rows do.
+    let retired = (!turn_id.is_empty()).then(|| live.and_then(|v| v.retired(turn_id))).flatten().map(|(turn, items)| {
+        let items: Vec<&Object> = items.into_iter().filter(|i| !(options.veil && live.is_some_and(|v| v.veiled(turn, i)))).collect();
+        (turn, items)
+    });
+    // Plain text-only turns with no tool calls, no retired live state, and no
+    // recorded worked duration can never emit a Fold entry; return before
+    // constructing intermediate JSON items or scanning cuts.
+    let has_logged_time = logged.is_some_and(|t| {
+        t.get("worked_ms").and_then(Value::as_i64).is_some()
+            || (t.get("ended_at_ms").and_then(Value::as_i64).is_some() && t.get("started_at_ms").and_then(Value::as_i64).is_some())
+    });
+    if tool_count == 0 && retired.is_none() && !has_logged_time {
+        return Vec::new();
+    }
     // Without a phase (an older row) the last text is the answer.
     let answer = members.iter().rposition(|(_, m)| !m.display_text.trim().is_empty());
     // Text written with its own tool calls, with more words after it in the
@@ -426,12 +460,6 @@ fn turn(
         "commentary" => false,
         _ => answer == Some(index),
     };
-    // What a turn wrote for other agents stays out of its fold in a chat
-    // that hides them, as its rows do.
-    let retired = (!turn_id.is_empty()).then(|| live.and_then(|v| v.retired(turn_id))).flatten().map(|(turn, items)| {
-        let items: Vec<&Object> = items.into_iter().filter(|i| !(options.veil && live.is_some_and(|v| v.veiled(turn, i)))).collect();
-        (turn, items)
-    });
     let remembered: HashMap<&str, &Object> = retired
         .iter()
         .flat_map(|(_, items)| items.iter())
@@ -442,21 +470,42 @@ fn turn(
 
     // The turn's items in the order they were written: each row's text,
     // then its tool calls.
-    let mut items: Vec<Object> = Vec::new();
+    let mut items: Vec<Object> = Vec::with_capacity(members.len() + listed);
     let mut rows_of: HashMap<String, Entry> = HashMap::new();
-    let mut emitted: HashSet<&str> = HashSet::new();
-    let mut unexplained: Vec<(String, Object)> = Vec::new();
+    let mut emitted: HashSet<&str> = HashSet::with_capacity(listed);
+    let mut unexplained: Vec<(String, &Object)> = Vec::new();
     let live_options = &pre.live_options;
     let mut message = |items: &mut Vec<Object>, row: &Message, phase: &str| {
-        // The row's text as written says whether it was spoken (a `<speak>` block); the
-        // entry takes the markup out and keeps the spoken gist apart (#823).
-        let item = json!({"id": format!("log:{}", row.id), "kind": "message", "status": "completed", "phase": phase, "text": row.text, "row_id": row.id,
-            "spoken": crate::text::has_speech(&row.text)});
-        let item = item.as_object().cloned().unwrap_or_default();
-        let mut entry = live_present::item_entry(&item, live_options);
-        entry.row = row.id.clone();
-        rows_of.insert(format!("log:{}", row.id), entry);
-        items.push(item);
+        // Durable rows are emitted back as `Piece::Row(row.id)`, so their
+        // rendered text is never used by `arrange_parts`; avoid cloning
+        // `row.text` and re-running `reply_parts` on every historical message.
+        let id = format!("log:{}", row.id);
+        let spoken = crate::text::has_speech(&row.text);
+        if !row.id.is_empty() {
+            let mut item = Object::with_capacity(4);
+            item.insert("id".into(), Value::String(id.clone()));
+            item.insert("kind".into(), Value::String("message".into()));
+            item.insert("status".into(), Value::String("completed".into()));
+            item.insert("phase".into(), Value::String(phase.to_owned()));
+            let entry = Entry {
+                key: format!("live:{id}"),
+                kind: live_present::Kind::Message,
+                items: vec![id.clone()],
+                status: "completed".to_owned(),
+                phase: phase.to_owned(),
+                spoken,
+                row: row.id.clone(),
+                ..Entry::default()
+            };
+            rows_of.insert(id, entry);
+            items.push(item);
+        } else {
+            let item = json!({"id": id, "kind": "message", "status": "completed", "phase": phase, "text": row.text, "row_id": row.id, "spoken": spoken});
+            let item = item.as_object().cloned().unwrap_or_default();
+            let entry = live_present::item_entry(&item, live_options);
+            rows_of.insert(format!("log:{}", row.id), entry);
+            items.push(item);
+        }
     };
     let flush = |items: &mut Vec<Object>, reasoning: &mut Vec<&Object>, before: Option<i64>| {
         reasoning.retain(|r| {
@@ -498,7 +547,7 @@ fn turn(
                     let item = tool_item(value, cell, options);
                     let explained = item.get("tool").and_then(|t| t.get("explain")).is_some();
                     if options.explanations && !cell && !explained && let Some(tool) = value.as_object() {
-                        unexplained.push((format!("live:log:{call}"), tool.clone()));
+                        unexplained.push((format!("live:log:{call}"), tool));
                     }
                     items.push(item);
                 }
@@ -512,36 +561,19 @@ fn turn(
 
     // The turn as the Host summed it up in /log (#653), else as the live
     // view saw it; without either, no worked time.
-    let summary = match logged.or(retired.map(|(turn, _)| turn)) {
-        Some(turn) => turn.clone(),
-        None => json!({"turn_id": turn_id, "status": "completed", "tool_count": tool_count}).as_object().cloned().unwrap_or_default(),
+    let summary: Cow<'_, Object> = match logged.or(retired.map(|(turn, _)| turn)) {
+        Some(turn) => Cow::Borrowed(turn),
+        None => Cow::Owned(json!({"turn_id": turn_id, "status": "completed", "tool_count": tool_count}).as_object().cloned().unwrap_or_default()),
     };
     let id = if turn_id.is_empty() { format!("row:{}", members[0].1.id) } else { turn_id.to_owned() };
-    // When each item was written: a row's text and calls at the row's time,
-    // a remembered item (reasoning) at its own.
-    let mut when: HashMap<String, i64> = HashMap::new();
-    let mut written = None;
     let mut first: Option<i64> = None;
     let mut end: Option<i64> = None;
-    for &(row_index, row) in &members {
-        let row_time = pre.row_ms[row_index];
-        if let Some(t) = row_time {
+    for &(row_index, _) in &members {
+        if let Some(t) = pre.row_ms[row_index] {
             first = Some(first.map_or(t, |f| f.min(t)));
             end = Some(end.map_or(t, |e| e.max(t)));
         }
-        written = row_time.or(written);
-        let Some(at) = written else { continue };
-        when.insert(format!("log:{}", row.id), at);
-        for (value, _) in calls(row) {
-            when.insert(format!("log:{}", text(value, "id")), at);
-            when.insert(text(value, "id").to_owned(), at);
-        }
     }
-    let at = |item: &Object| {
-        let call = item.get("tool").and_then(|t| t.get("call_id")).and_then(Value::as_str).unwrap_or_default();
-        let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
-        when.get(id).or_else(|| when.get(call)).copied().or_else(|| item.get("started_at_ms").and_then(Value::as_i64))
-    };
     // The work splits at each message read into the turn, as the live turn
     // split it at the rows it read (`live_present::arrange_parts`). A Host
     // with `read_into` names them: rows whose `read_into` is this turn's id
@@ -552,27 +584,31 @@ fn turn(
     let cuts: Vec<live_present::Cut> = match (first, end) {
         _ if options.whole_turn => Vec::new(),
         _ if options.read_into => {
-            let ids: HashSet<&str> = logged
-                .and_then(|t| t.get("turn_id")).and_then(Value::as_str)
-                .into_iter()
-                .chain([turn_id])
-                .chain(members.iter().map(|(_, m)| m.trace_id.as_str()))
-                .filter(|t| !t.is_empty())
-                .collect();
-            let mut matched: Vec<(usize, i64)> = Vec::new();
-            for tid in ids {
-                if let Some(indices) = pre.steered_by_turn.get(tid) {
-                    for &i in indices {
-                        if Some(i) != prompt
-                            && let Some(t) = pre.row_ms[i]
-                        {
-                            matched.push((i, t));
+            if pre.steered_by_turn.is_empty() {
+                Vec::new()
+            } else {
+                let ids: HashSet<&str> = logged
+                    .and_then(|t| t.get("turn_id")).and_then(Value::as_str)
+                    .into_iter()
+                    .chain([turn_id])
+                    .chain(members.iter().map(|(_, m)| m.trace_id.as_str()))
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                let mut matched: Vec<(usize, i64)> = Vec::new();
+                for tid in ids {
+                    if let Some(indices) = pre.steered_by_turn.get(tid) {
+                        for &i in indices {
+                            if Some(i) != prompt
+                                && let Some(t) = pre.row_ms[i]
+                            {
+                                matched.push((i, t));
+                            }
                         }
                     }
                 }
+                matched.sort_by_key(|&(i, t)| (t, i));
+                matched.into_iter().map(|(i, at_ms)| live_present::Cut { row: rows[i].id.clone(), at_ms }).collect()
             }
-            matched.sort_by_key(|&(i, t)| (t, i));
-            matched.into_iter().map(|(i, at_ms)| live_present::Cut { row: rows[i].id.clone(), at_ms }).collect()
         }
         (Some(first), Some(end)) => {
             let mut cuts: Vec<live_present::Cut> = pre
@@ -586,8 +622,31 @@ fn turn(
         }
         _ => Vec::new(),
     };
+    // Only build the item-timestamp map when steered cuts actually split the turn.
+    let mut when: HashMap<String, i64> = HashMap::new();
+    if !cuts.is_empty() {
+        let mut written = None;
+        for &(row_index, row) in &members {
+            written = pre.row_ms[row_index].or(written);
+            let Some(at) = written else { continue };
+            when.insert(format!("log:{}", row.id), at);
+            for (value, _) in calls(row) {
+                let call = text(value, "id");
+                when.insert(format!("log:{call}"), at);
+                when.insert(call.to_owned(), at);
+            }
+        }
+    }
+    let at = |item: &Object| {
+        if cuts.is_empty() {
+            return None;
+        }
+        let call = item.get("tool").and_then(|t| t.get("call_id")).and_then(Value::as_str).unwrap_or_default();
+        let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+        when.get(id).or_else(|| when.get(call)).copied().or_else(|| item.get("started_at_ms").and_then(Value::as_i64))
+    };
     let shown: Vec<&Object> = items.iter().collect();
-    let parts = live_present::arrange_parts(&id, &summary, true, &shown, &at, &cuts, rows_of, live_options);
+    let parts = live_present::arrange_parts(&id, summary.as_ref(), true, &shown, &at, &cuts, rows_of, live_options);
     if tool_count == 0 && !parts.iter().flatten().any(|e| e.kind == live_present::Kind::Fold) {
         return Vec::new();
     }
@@ -621,8 +680,10 @@ fn turn(
         folds.push(Fold { key, prompt: part_prompt, next: part_next, pieces });
     }
     // Only rows in view ask for an explanation.
-    let visible: HashSet<&str> = folds.iter().flat_map(|f| &f.pieces).filter_map(|p| if let Piece::Entry(e) = p { Some(e.key.as_str()) } else { None }).collect();
-    folded.unexplained.extend(unexplained.into_iter().filter(|(key, _)| visible.contains(key.as_str())).map(|(_, tool)| tool));
+    if !unexplained.is_empty() {
+        let visible: HashSet<&str> = folds.iter().flat_map(|f| &f.pieces).filter_map(|p| if let Piece::Entry(e) = p { Some(e.key.as_str()) } else { None }).collect();
+        folded.unexplained.extend(unexplained.into_iter().filter(|(key, _)| visible.contains(key.as_str())).map(|(_, tool)| tool.clone()));
+    }
     let placed: HashSet<&str> = folds.iter().flat_map(|f| &f.pieces).filter_map(|p| if let Piece::Row(id) = p { Some(id.as_str()) } else { None }).collect();
     for &(_, row) in &members {
         let shown_here = !row.display_text.trim().is_empty() || calls(row).next().is_some();
