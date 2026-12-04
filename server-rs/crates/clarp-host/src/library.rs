@@ -642,12 +642,8 @@ impl Fleet {
             .filter(|member| id.is_empty() || member.record.agent_id == id)
             .filter_map(|member| {
                 let view = member.agent.view();
-                view.books
-                    .artifacts
-                    .artifacts()
-                    .next()
-                    .is_some()
-                    .then(|| (member.clone(), view))
+                let has_artifacts = view.books.artifacts.artifacts().next().is_some();
+                has_artifacts.then(|| (member.clone(), view))
             })
             .collect();
         (Self(non_empty), books)
