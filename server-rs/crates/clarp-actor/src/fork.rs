@@ -216,6 +216,10 @@ struct Shown {
 pub const MAIN_TURN_OP: &str = "main_turn";
 
 impl Lane {
+    pub(super) fn has_record(&self) -> bool {
+        self.record.is_some()
+    }
+
     /// The tool of the agent's own turn `turn` started: a note offered to it is told now, and
     /// the fork is over. The item goes into the append that says the turn started.
     pub(super) fn ran(

@@ -525,18 +525,43 @@ fn judge(backend: &str, row: &mut Value, used_up: &crate::quota::UsedUp, default
 
 /// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to.
 pub(crate) async fn annotate(app: &App, told: &mut Value) {
-    // Used up only where no seat of the tool's pool would take the turn, as the agents' rows
-    // say it, on the tool's default model.
-    let used_up = crate::quota::rows(app).await.used_up();
-    let tools: Vec<String> = told["providers"]
-        .as_object()
-        .map(|providers| providers.keys().cloned().collect())
-        .unwrap_or_default();
-    for tool in tools {
-        let default = crate::models::default_for(app, &tool).await;
-        if let Some(row) = told["providers"].get_mut(&tool) {
-            judge(&tool, row, &used_up, default.as_deref());
-        }
+    let (quota_rows, claude_default, codex_default) = tokio::join!(
+        crate::quota::rows(app),
+        crate::models::default_for(app, "claude"),
+        crate::models::default_for(app, "codex"),
+    );
+    let used_up = quota_rows.used_up();
+    annotate_with(
+        app,
+        told,
+        &used_up,
+        claude_default.as_deref(),
+        codex_default.as_deref(),
+    );
+}
+
+/// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to, using
+/// pre-fetched quota usage and default models so callers can run them concurrently with CLI
+/// discovery probes.
+pub(crate) fn annotate_with(
+    app: &App,
+    told: &mut Value,
+    used_up: &crate::quota::UsedUp,
+    claude_default: Option<&str>,
+    codex_default: Option<&str>,
+) {
+    let owners = app.mouth.owners();
+    let Some(providers) = told["providers"].as_object_mut() else {
+        return;
+    };
+    for (tool, row) in providers {
+        let configured = crate::telling::configured_model(&owners, tool);
+        let default = configured.as_deref().or(match tool.as_str() {
+            "claude" => claude_default,
+            "codex" => codex_default,
+            _ => None,
+        });
+        judge(tool, row, used_up, default);
     }
 }
 

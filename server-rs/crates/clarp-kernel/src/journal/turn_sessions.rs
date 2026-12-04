@@ -25,6 +25,10 @@ impl TurnSessions {
             .and_then(|(_, s)| s.as_deref())
     }
 
+    pub(super) fn runs(&self) -> &BTreeMap<u64, Option<String>> {
+        &self.0
+    }
+
     pub(super) fn set(&mut self, turn: u64, session: Option<&str>) {
         if self.get(turn) == session {
             return;

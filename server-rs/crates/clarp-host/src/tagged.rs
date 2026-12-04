@@ -94,7 +94,7 @@ pub async fn layer(request: Request, next: Next) -> Response {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let hashed = bytes.clone();
-    let Ok((tag, exact_digest)) = tokio::task::spawn_blocking(move || {
+    let Some((tag, exact_digest)) = crate::packed::run_heavy(move || {
         if ignore_clock_fields {
             let (tag, exact) = tag_and_exact_ignoring_clock(&caller, &hashed);
             (tag, Some(exact))

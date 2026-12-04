@@ -351,6 +351,32 @@ impl SqliteLog {
         }
         Ok(items)
     }
+    fn select_filtered(
+        &self,
+        sql: &str,
+        params: impl Params,
+        need_body: &mut dyn FnMut(Option<&str>) -> bool,
+    ) -> Result<(Vec<Item>, usize, Option<Seq>), LogError> {
+        let mut statement = self.conn()?.prepare_cached(sql).map_err(storage)?;
+        let mut rows = statement.query(params).map_err(storage)?;
+        let mut items = Vec::new();
+        let mut scanned = 0usize;
+        let mut oldest = None;
+        while let Some(row) = rows.next().map_err(storage)? {
+            let seq: i64 = row.get(0).map_err(storage)?;
+            scanned += 1;
+            oldest = Some(seq as Seq);
+            let key_ref = match row.get_ref(4).map_err(storage)? {
+                rusqlite::types::ValueRef::Text(bytes) => std::str::from_utf8(bytes).ok(),
+                _ => None,
+            };
+            if need_body(key_ref) {
+                items.push(self.decode_row(row)?);
+            }
+        }
+        Ok((items, scanned, oldest))
+    }
+
     fn upgrade_to_v2(&mut self) -> Result<(), LogError> {
         let conn = self.conn_mut()?;
         conn.execute_batch(&format!(
@@ -537,6 +563,33 @@ impl AgentLog for SqliteLog {
         };
         items.reverse();
         Ok(items)
+    }
+
+    fn read_before_filtered(
+        &self,
+        before: Seq,
+        kind: u16,
+        limit: usize,
+        need_body: &mut dyn FnMut(Option<&str>) -> bool,
+    ) -> Result<(Vec<Item>, usize, Option<Seq>), LogError> {
+        if self.has_v2_indexes {
+            self.select_filtered(
+                SQL_BEFORE_SINGLE_KIND,
+                params![as_position(before), i64::from(kind), as_limit(limit)],
+                need_body,
+            )
+        } else {
+            self.select_filtered(
+                SQL_BEFORE_RANGE,
+                params![
+                    as_position(before),
+                    i64::from(kind),
+                    i64::from(kind),
+                    as_limit(limit)
+                ],
+                need_body,
+            )
+        }
     }
 
     fn find(&self, key: &str) -> Result<Option<Item>, LogError> {
