@@ -289,25 +289,28 @@ impl SearchIndex {
                 | OpenFlags::SQLITE_OPEN_CREATE
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        db.execute_batch(
+            "PRAGMA busy_timeout=5000;
+             PRAGMA synchronous=NORMAL;
+             PRAGMA cache_size=-2048;
+             PRAGMA mmap_size=0;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA journal_size_limit=8388608;
+             PRAGMA wal_autocheckpoint=2000;",
+        )?;
         let page_count: i64 = db
             .query_row("PRAGMA page_count", [], |row| row.get(0))
             .unwrap_or(1);
         if page_count == 0 {
             let _ = db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;");
         }
-        db.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA synchronous=NORMAL;
-             PRAGMA cache_size=-4096;
-             PRAGMA mmap_size=0;
-             PRAGMA temp_store=MEMORY;
-             PRAGMA journal_size_limit=8388608;
-             PRAGMA wal_autocheckpoint=2000;",
-        )?;
+        crate::ensure_wal_mode(&db)?;
         db.execute_batch(SCHEMA)?;
         // A file that is not what this index writes is found here, not at the first search.
         db.query_row("SELECT count(*) FROM agent", [], |row| row.get::<_, i64>(0))?;
+        if let Err(error) = db.execute_batch("PRAGMA shrink_memory;") {
+            drop(error);
+        }
         private(path);
         Ok(Self {
             db,
@@ -530,7 +533,7 @@ impl SearchReader {
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch(
             "PRAGMA query_only=ON;
-             PRAGMA cache_size=-2048;
+             PRAGMA cache_size=-1024;
              PRAGMA mmap_size=0;
              PRAGMA temp_store=MEMORY;",
         )?;

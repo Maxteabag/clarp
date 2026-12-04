@@ -2396,7 +2396,9 @@ fn setup_with_shared(
         cwd: PathBuf::from(&record.cwd),
         model: non_empty(&record.model),
         effort: non_empty(&record.effort),
-        told: Some(works.telling.of(record)),
+        // Populated lazily on `Worker::open()` so booting with 1,000+ dormant agents avoids
+        // re-parsing owner voice tables and pinning `Told` strings for agents that never wake.
+        told: None,
         tool_env: works
             .tool_env
             .iter()
@@ -2479,30 +2481,65 @@ pub fn start(works: Works, store: Box<dyn KeyValue>) -> Result<FleetHandle, Stri
 pub struct Unopened(Vec<agent::Unopened>);
 
 impl Unopened {
-    /// Opens every active agent using a bounded pool of boot opener threads. Idle active agents
-    /// beyond the warm budget (and idle janitors) park directly to dormant state once their initial
-    /// view is populated, avoiding a startup thread/FD storm and releasing SQLite/actor memory.
-    pub fn begin(mut self) {
+    /// Opens every active agent in two phases:
+    /// 1. Fast-park every idle agent with a valid `boot-view.json` on a single background thread
+    ///    (`boot-open-0`, ~0.1 ms/agent, zero SQLite opens, single contiguous allocator arena).
+    /// 2. Open only the remaining cache-miss agents (live turns, active timers, modified logs, or
+    ///    first cold boot) on a tight bounded pool (`2..=4` threads, halving glibc thread arena
+    ///    fragmentation and Btrfs lock contention).
+    pub fn begin(self) {
         if self.0.is_empty() {
             return;
         }
-        self.0.sort_by_cached_key(agent::Unopened::boot_sort_key);
         for unopened in &self.0 {
             unopened.clear_glance();
         }
-        let workers = std::thread::available_parallelism()
+        let initial = Arc::new(std::sync::Mutex::new(self.0));
+        let initial_for_thread = initial.clone();
+        let spawned = std::thread::Builder::new()
+            .name("boot-open-0".to_string())
+            .spawn(move || {
+                let all = std::mem::take(
+                    &mut *initial_for_thread
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner),
+                );
+                Self::open_all(all);
+            });
+        if let Err(error) = spawned {
+            eprintln!("clarp-host: a boot opener thread could not be started: {error}");
+            let all = std::mem::take(
+                &mut *initial
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            Self::open_all(all);
+        }
+    }
+
+    fn open_all(all: Vec<agent::Unopened>) {
+        let mut misses = Vec::new();
+        for unopened in all {
+            if let Some(miss) = unopened.try_fast_boot_cached() {
+                misses.push(miss);
+            }
+        }
+        if misses.is_empty() {
+            return;
+        }
+        misses.sort_by_cached_key(agent::Unopened::boot_sort_key);
+        let total_workers = std::thread::available_parallelism()
             .map(usize::from)
-            .unwrap_or(4)
-            .clamp(4, 8)
-            .min(self.0.len());
+            .unwrap_or(2)
+            .clamp(2, 4)
+            .min(misses.len());
         let queue = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::from(
-            self.0,
+            misses,
         )));
         let warm_budget = Arc::new(std::sync::atomic::AtomicUsize::new(
             agent::WARM_ACTIVE_AT_BOOT,
         ));
-        let mut started = 0usize;
-        for idx in 0..workers {
+        for idx in 1..total_workers {
             let queue = queue.clone();
             let warm_budget = warm_budget.clone();
             let spawned = std::thread::Builder::new()
@@ -2513,24 +2550,19 @@ impl Unopened {
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .pop_front()
                     {
-                        unopened.open_for_boot(&warm_budget);
+                        unopened.open_for_boot_uncached(&warm_budget);
                     }
                 });
-            match spawned {
-                Ok(_) => started += 1,
-                Err(error) => {
-                    eprintln!("clarp-host: a boot opener thread could not be started: {error}");
-                }
+            if let Err(error) = spawned {
+                eprintln!("clarp-host: a boot opener thread could not be started: {error}");
             }
         }
-        if started == 0 {
-            while let Some(unopened) = queue
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .pop_front()
-            {
-                unopened.open_for_boot(&warm_budget);
-            }
+        while let Some(unopened) = queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop_front()
+        {
+            unopened.open_for_boot_uncached(&warm_budget);
         }
     }
 }
@@ -2722,10 +2754,8 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         peers.insert(name, peer);
     }
     let legacy_peers = Arc::new(peers);
-    // Shrink fleet.db's SQLite pager cache right after the one-time full startup scan.
-    if let Err(why) = store.maintain() {
-        drop(why);
-    }
+    // Defer `store.maintain()` to the background `fleet` thread so startup never blocks
+    // `/server-info` behind WAL checkpoints, incremental vacuum, or Btrfs fsync stalls.
     let (roster, janitors) = apart(&members);
     let cwd_owners = Arc::new(owners);
     let (directory, read) = watch::channel(Arc::new(Directory {

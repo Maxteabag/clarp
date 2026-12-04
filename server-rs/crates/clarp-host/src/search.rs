@@ -443,6 +443,7 @@ pub fn run(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
         let events = app.hub.subscribe(None).1;
+        app.start.reached(crate::start::Stage::Started).await;
         tokio::time::sleep(AFTER_START).await;
         Indexer::new(app).keep(events).await;
     });

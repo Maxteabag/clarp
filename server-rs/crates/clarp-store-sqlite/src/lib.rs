@@ -46,10 +46,9 @@ CREATE INDEX IF NOT EXISTS item_conv_seq ON item(seq) WHERE kind BETWEEN 100 AND
 ";
 
 const LOG_WRITER_PRAGMAS: &str = "
-PRAGMA journal_mode=WAL;
-PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-512;
+PRAGMA synchronous=NORMAL;
+PRAGMA cache_size=-256;
 PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=4194304;
@@ -64,10 +63,9 @@ PRAGMA temp_store=MEMORY;
 ";
 
 const KV_WRITER_PRAGMAS: &str = "
-PRAGMA journal_mode=WAL;
-PRAGMA synchronous=NORMAL;
 PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-2048;
+PRAGMA synchronous=NORMAL;
+PRAGMA cache_size=-1024;
 PRAGMA mmap_size=0;
 PRAGMA temp_store=MEMORY;
 PRAGMA journal_size_limit=8388608;
@@ -81,6 +79,26 @@ PRAGMA analysis_limit=400;
 PRAGMA optimize;
 PRAGMA shrink_memory;
 ";
+
+/// Maintenance batch for the single-index `WITHOUT ROWID` `kv(tbl, key)` store.
+/// Every `kv` query uses the primary key directly, so `PRAGMA optimize` adds 1+ second
+/// of random B-tree sampling and fsync without changing any query plan.
+const KV_MAINTENANCE_PRAGMAS: &str = "
+PRAGMA wal_checkpoint(PASSIVE);
+PRAGMA incremental_vacuum(256);
+PRAGMA shrink_memory;
+";
+
+/// Switches a connection to WAL mode only when it is not already in WAL mode, avoiding
+/// an unnecessary write lock on warm reopens while ensuring `synchronous=NORMAL` is
+/// already active before any WAL header check or recovery runs.
+pub(crate) fn ensure_wal_mode(conn: &Connection) -> rusqlite::Result<()> {
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+    }
+    Ok(())
+}
 
 /// Minimum row count for eager schema v1 -> v2 index creation on `open()`.
 /// Smaller idle logs keep `has_v2_indexes = false` at boot (avoiding hundreds of
@@ -145,6 +163,7 @@ impl LogEngine for SqliteEngine {
         let conn = Connection::open_with_flags(agent_dir.join(LOG_FILE), writer_flags())
             .map_err(storage)?;
         conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+        ensure_wal_mode(&conn).map_err(storage)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(storage)?;
@@ -613,6 +632,7 @@ impl AgentLog for SqliteLog {
         self.conn = None;
         let conn = Connection::open_with_flags(&self.file, writer_flags()).map_err(storage)?;
         conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+        ensure_wal_mode(&conn).map_err(storage)?;
         self.conn = Some(conn);
         Ok(())
     }
@@ -713,6 +733,7 @@ impl KeyValueEngine for SqliteKeyValue {
         }
         let conn = Connection::open_with_flags(path, writer_flags()).map_err(failed)?;
         conn.execute_batch(KV_WRITER_PRAGMAS).map_err(failed)?;
+        ensure_wal_mode(&conn).map_err(failed)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(failed)?;
@@ -795,7 +816,9 @@ impl KeyValue for SqliteTables {
     }
 
     fn maintain(&mut self) -> Result<(), StoreError> {
-        self.conn.execute_batch(MAINTENANCE_PRAGMAS).map_err(failed)
+        self.conn
+            .execute_batch(KV_MAINTENANCE_PRAGMAS)
+            .map_err(failed)
     }
 }
 
