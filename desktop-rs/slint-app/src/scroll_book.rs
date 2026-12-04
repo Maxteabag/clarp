@@ -117,6 +117,15 @@ impl HeightBook {
         self.measure.set_vec(Vec::new());
     }
 
+    /// Marks row `id` as needing a fresh height measurement (e.g. after an
+    /// in-place nested `VecModel` mutation that kept its `ModelRc` handle),
+    /// retaining its prior height as a fallback until re-measured.
+    pub fn invalidate(&mut self, id: &str) {
+        if let Some((_, _, epoch)) = self.heights.get_mut(id) {
+            *epoch = epoch.wrapping_sub(1);
+        }
+    }
+
     /// A row measured off screen. A row reports as it is created, before
     /// the blocks inside it are, and again once they are laid out, all
     /// before the window draws: the last report of the batch's frame is
@@ -199,9 +208,7 @@ impl HeightBook {
         let index = &self.index;
         self.heights.retain(|id, _| index.contains_key(id));
         let before = starts(&heights);
-        if self.before.iter().ne(before.iter().copied()) {
-            self.before.set_vec(before);
-        }
+        crate::model_sync::sync_vec_model(&self.before, before);
         if self.reported.len() < self.asked.len() && self.sent.is_some_and(|sent| sent.elapsed() < LATE) {
             return true;
         }
@@ -227,9 +234,18 @@ impl HeightBook {
 
     /// The row `y` px down the chat falls on.
     pub fn row_at(&self, y: f32) -> usize {
-        let starts: Vec<f32> = self.before.iter().collect();
-        let rows = starts.len().saturating_sub(1);
-        starts.partition_point(|&start| start <= y).saturating_sub(1).min(rows.saturating_sub(1))
+        let len = self.before.row_count();
+        let rows = len.saturating_sub(1);
+        let (mut lo, mut hi) = (0usize, len);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if self.before.row_data(mid).is_some_and(|start| start <= y) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.saturating_sub(1).min(rows.saturating_sub(1))
     }
 
     /// The height the book holds for row `id` (for the checks).
@@ -262,8 +278,15 @@ enum Height {
 /// Where each row starts, and the chat's height last: a row never measured
 /// counts as the average of those measured.
 fn starts(heights: &[Height]) -> Vec<f32> {
-    let known: Vec<f32> = heights.iter().filter_map(|h| if let Height::Measured(h) = h { Some(*h) } else { None }).collect();
-    let guess = if known.is_empty() { GUESS } else { known.iter().sum::<f32>() / known.len() as f32 };
+    let mut sum = 0.0f32;
+    let mut count = 0usize;
+    for h in heights {
+        if let Height::Measured(v) = h {
+            sum += *v;
+            count += 1;
+        }
+    }
+    let guess = if count == 0 { GUESS } else { sum / count as f32 };
     let mut y = 0.0;
     let mut starts = Vec::with_capacity(heights.len() + 1);
     starts.push(0.0);
@@ -403,5 +426,20 @@ mod tests {
         assert_eq!(book.row_at(400.0), 2);
         assert_eq!(book.row_at(10_000.0), 3);
         assert_eq!(book.row_at(-5.0), 0);
+    }
+
+    #[test]
+    fn invalidate_marks_row_stale_while_preserving_prior_height() {
+        let model = rows(5);
+        let mut book = HeightBook::default();
+        measure_all(&mut book, &model, |_| 100.0);
+        assert_eq!(book.before.row_data(5), Some(500.0));
+        book.invalidate("r2");
+        assert!(book.update(&model), "invalidated row schedules re-measurement");
+        assert_eq!(book.before.row_data(5), Some(500.0), "prior height stands in until re-measured");
+        let sent: Vec<SharedString> = book.measure.iter().map(|m| m.row.id).collect();
+        assert_eq!(sent, vec![SharedString::from("r2")]);
+        measure_all(&mut book, &model, |id| if id == "r2" { 220.0 } else { 100.0 });
+        assert_eq!(book.before.row_data(5), Some(620.0));
     }
 }

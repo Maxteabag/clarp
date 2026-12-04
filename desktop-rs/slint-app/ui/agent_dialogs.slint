@@ -77,6 +77,7 @@ export component RenameAgentDialog inherits Modal {
             accessible-label: @tr("Name");
             accepted => { AgentDialogs.rename-submit(); }
             property <int> request: AgentDialogs.focus-request;
+            init => { if (AgentDialogs.focus-target == "rename") { self.focus(); self.select-all(); } }
             changed request => { if (AgentDialogs.focus-target == "rename") { self.focus(); self.select-all(); } }
         }
         if AgentDialogs.error != "" || !AgentDialogs.connected: Text {
@@ -161,6 +162,7 @@ export component AssignAgentDialog inherits Modal {
     dismissed => { AgentDialogs.cancel(); }
     keys := FocusScope {
         property <int> request: AgentDialogs.focus-request;
+        init => { if (AgentDialogs.focus-target == "assign" && AgentDialogs.assign-mode != "create") { self.focus(); } }
         changed request => { if (AgentDialogs.focus-target == "assign" && AgentDialogs.assign-mode != "create") { self.focus(); } }
         capture-key-pressed(event) => {
             if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
@@ -322,6 +324,7 @@ export component QueueDialog inherits Modal {
     // Holds the keyboard while open, so typing never reaches the composer behind.
     FocusScope {
         property <int> request: AgentDialogs.focus-request;
+        init => { if (AgentDialogs.focus-target == "queue") { self.focus(); } }
         changed request => { if (AgentDialogs.focus-target == "queue") { self.focus(); } }
     }
     VerticalLayout {

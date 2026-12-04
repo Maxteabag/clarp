@@ -78,6 +78,10 @@ export component PrefEditorDialog inherits Modal {
                 edited(value) => { PrefEditor.edited(value); }
                 accepted => { PrefEditor.accept(); }
                 property <int> request: PrefEditor.focus-request;
+                init => {
+                    self.focus();
+                    self.select-all();
+                }
                 changed request => {
                     self.focus();
                     self.select-all();
@@ -133,6 +137,7 @@ export component PrefConfirmDialog inherits Modal {
     dismissed => { PrefEditor.cancel(); }
     keys := FocusScope {
         property <int> request: PrefEditor.confirm-request;
+        init => { self.focus(); }
         changed request => { self.focus(); }
         key-pressed(event) => {
             if (!PrefEditor.confirm-danger && (event.text == Key.Return || event.text == "y" || event.text == "Y")) {

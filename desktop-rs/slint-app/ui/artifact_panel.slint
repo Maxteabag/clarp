@@ -204,11 +204,18 @@ export component ArtifactSidePanel inherits Rectangle {
         );
     }
 
+    // Active body content is instantiated only on the visible panel instance
+    // (docked or fullscreen, never both at once, and never while closed).
+    property <bool> active-body: root.visible && root.width > 16px;
+    property <[PanelArtifactItem]> empty-items;
+    property <[MessageBlock]> empty-blocks;
+    property <[PdfPageItem]> empty-pdf-pages;
+
     property <int> pin-ticks;
     property <bool> pin-end;
     Timer {
         interval: 16ms;
-        running: root.pin-ticks > 0;
+        running: root.visible && root.pin-ticks > 0;
         triggered => {
             if (root.pin-ticks <= 0) { return; }
             report-body.content-y = root.pin-end ? Math.min(0px, report-body.visible-height - report-body.content-height) : 0px;
@@ -625,7 +632,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 visible: ArtifactPanelBridge.items.length > 0;
                 width: parent.width;
                 height: parent.height;
-                for item[index] in ArtifactPanelBridge.items: VerticalLayout {
+                for item[index] in root.active-body && ArtifactPanelBridge.mode == "list" ? ArtifactPanelBridge.items : root.empty-items: VerticalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-top: 6px;
@@ -704,7 +711,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
 
         // 2. Source / Code view (directly selectable read-only monospace TextInput)
-        if ArtifactPanelBridge.mode != "list" && root.show-source-view: source-scroll := ScrollView {
+        if root.active-body && ArtifactPanelBridge.mode != "list" && root.show-source-view: source-scroll := ScrollView {
             vertical-stretch: 1;
             content-width: ArtifactPanelBridge.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + 24px);
             content-height: Math.max(self.visible-height, code-input.preferred-height + 24px);
@@ -813,7 +820,7 @@ export component ArtifactSidePanel inherits Rectangle {
                         visible: report-container.visible && !ArtifactPanelBridge.webview-active;
                         width: parent.width;
                         height: parent.height;
-                        for block in ArtifactPanelBridge.blocks: VerticalLayout {
+                        for block in root.active-body && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
                             padding-top: 6px;
@@ -833,7 +840,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
 
         // 4. Table Preview (horizontally & vertically scrollable under sticky header)
-        if ArtifactPanelBridge.mode == "table" && !root.show-source-view: table := Rectangle {
+        if root.active-body && ArtifactPanelBridge.mode == "table" && !root.show-source-view: table := Rectangle {
             vertical-stretch: 1;
             property <length> char: ChatText.body * 0.62;
             property <length> pad: 18px;
@@ -886,7 +893,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
 
         // 5. Image Preview
-        if ArtifactPanelBridge.mode == "image" && !root.show-source-view: VerticalLayout {
+        if root.active-body && ArtifactPanelBridge.mode == "image" && !root.show-source-view: VerticalLayout {
             vertical-stretch: 1;
             padding: 16px;
             spacing: 10px;
@@ -988,7 +995,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     padding: 16px;
                     spacing: 16px;
                     alignment: start;
-                    for page in ArtifactPanelBridge.pdf-pages: VerticalLayout {
+                    for page in root.active-body && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
                         spacing: 6px;
                         alignment: center;
                         property <length> page-w: Math.min(Math.max(220px, pdf-scroll.visible-width - 32px), 1060px);

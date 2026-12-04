@@ -3,7 +3,7 @@
 //! (the chat's and the viewer's) put the code, or the table's Markdown, on
 //! the clipboard.
 
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model};
 
 use crate::{App, AppWindow, BlockBridge, MessageBlock, TableRow};
 
@@ -44,10 +44,16 @@ pub fn open(app: &App, window: &AppWindow, block: MessageBlock) {
         Some((head, body)) => (head.clone(), body.to_vec()),
         None => (TableRow::default(), Vec::new()),
     };
-    let body_model = ModelRc::new(VecModel::from(body));
-    window.set_block_view_head(head.clone());
-    window.set_block_view_body(body_model.clone());
-    window.set_block_view(block.clone());
+    crate::model_sync::sync_model_rc(&window.get_block_view_body(), body, |m| {
+        window.set_block_view_body(m);
+    });
+    let body_model = window.get_block_view_body();
+    if window.get_block_view_head() != head {
+        window.set_block_view_head(head.clone());
+    }
+    if window.get_block_view() != block {
+        window.set_block_view(block.clone());
+    }
     crate::artifact_panel::show_block(app, window, block, head, body_model);
     crate::commands::open_overlay(app, window, OVERLAY);
     window.invoke_focus_block_view();

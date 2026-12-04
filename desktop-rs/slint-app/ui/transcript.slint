@@ -1863,10 +1863,11 @@ component TranscriptRow inherits HorizontalLayout {
 // scrolling up pauses it, and returning to the end (or End) resumes it.
 export component Transcript inherits FocusScope {
     in property <[MessageRow]> rows;
-    // The pane (the scroll book's key), the rows it asks to have measured
-    // and, from their heights, how far down the chat each row starts (one
-    // more: the chat's whole height).
+    // The pane (the scroll book's key), whether its workspace tab is currently
+    // shown, the rows it asks to have measured and, from their heights, how
+    // far down the chat each row starts (one more: the chat's whole height).
     in property <string> pane-id;
+    in property <bool> pane-shown: true;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
     in-out property <bool> follow: true;
@@ -1932,7 +1933,7 @@ export component Transcript inherits FocusScope {
     // list dropped lapses even when no other card is drawn.
     Timer {
         interval: 150ms;
-        running: ArtifactBridge.tracking-cards && ChatLook.window-shown;
+        running: root.pane-shown && ArtifactBridge.tracking-cards && ChatLook.window-shown;
         triggered => { ArtifactBridge.card-shown("", 0, 0, 0, 0, 0, 0); }
     }
     // Mirrors the list's height so a streaming row that grows is followed.
@@ -2500,7 +2501,7 @@ export component Transcript inherits FocusScope {
     // until the estimate settles.
     Timer {
         interval: 16ms;
-        running: root.follow && !root.at-end;
+        running: root.pane-shown && root.follow && !root.at-end;
         triggered => { root.follow-end(); }
     }
     // Where the offset is in the chat, 0 the top and 1 the end: unlike the

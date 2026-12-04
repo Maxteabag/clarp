@@ -111,6 +111,10 @@ thread_local! {
     static LIST_IDS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// Session whose artifacts list is currently loaded in the panel.
     static LIST_SESSION: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Fingerprint of the last synced chat-artifacts list so streaming
+    /// `Change::Conversation` ticks skip rebuilding `PanelArtifactItem`s and
+    /// re-parsing RFC3339 timestamps when nothing in the list changed.
+    static LIST_FINGERPRINT: RefCell<String> = const { RefCell::new(String::new()) };
     /// In-memory cache of rasterized PDFs keyed by `artifact_id + url` (bounded LRU).
     static PDF_CACHE: RefCell<crate::model_sync::LruCache<String, PdfCacheEntry>> =
         RefCell::new(crate::model_sync::LruCache::new(8));
@@ -313,10 +317,18 @@ fn schedule_bounds_settle() {
 
 fn clear_pdf_bridge(bridge: &ArtifactPanelBridge<'_>) {
     crate::model_sync::clear_model_rc(&bridge.get_pdf_pages(), |m| bridge.set_pdf_pages(m));
-    bridge.set_pdf_page_count(0);
-    bridge.set_pdf_status(SharedString::new());
-    bridge.set_pdf_error(SharedString::new());
-    bridge.set_pdf_truncated(false);
+    if bridge.get_pdf_page_count() != 0 {
+        bridge.set_pdf_page_count(0);
+    }
+    if !bridge.get_pdf_status().is_empty() {
+        bridge.set_pdf_status(SharedString::new());
+    }
+    if !bridge.get_pdf_error().is_empty() {
+        bridge.set_pdf_error(SharedString::new());
+    }
+    if bridge.get_pdf_truncated() {
+        bridge.set_pdf_truncated(false);
+    }
 }
 
 /// Reconciles the lazy embedded `wry` WebView with the side panel's state,
@@ -333,8 +345,12 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let should_exist = open && is_report_mode && is_html && !artifact_id.is_empty() && enabled;
     if !should_exist {
         panel_webview::teardown();
-        bridge.set_webview_active(false);
-        bridge.set_webview_hint(SharedString::new());
+        if bridge.get_webview_active() {
+            bridge.set_webview_active(false);
+        }
+        if !bridge.get_webview_hint().is_empty() {
+            bridge.set_webview_hint(SharedString::new());
+        }
         return;
     }
 
@@ -356,19 +372,16 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     };
     let bounds = PREVIEW_BOUNDS.with(|b| b.get());
     let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds);
-    match outcome {
-        MountOutcome::Active => {
-            bridge.set_webview_active(true);
-            bridge.set_webview_hint(SharedString::new());
-        }
-        MountOutcome::Hidden | MountOutcome::TornDown => {
-            bridge.set_webview_active(false);
-            bridge.set_webview_hint(SharedString::new());
-        }
-        MountOutcome::Fallback(hint) => {
-            bridge.set_webview_active(false);
-            bridge.set_webview_hint(hint.into());
-        }
+    let (next_active, next_hint) = match outcome {
+        MountOutcome::Active => (true, String::new()),
+        MountOutcome::Hidden | MountOutcome::TornDown => (false, String::new()),
+        MountOutcome::Fallback(hint) => (false, hint),
+    };
+    if bridge.get_webview_active() != next_active {
+        bridge.set_webview_active(next_active);
+    }
+    if bridge.get_webview_hint() != next_hint.as_str() {
+        bridge.set_webview_hint(next_hint.into());
     }
 }
 
@@ -499,6 +512,29 @@ fn format_file_size(bytes: i64) -> String {
     }
 }
 
+/// Lightweight fingerprint for `sync_chat_artifacts` so repeated streaming
+/// updates skip allocating `PanelArtifactItem` rows and parsing timestamps
+/// when the chat's artifact list and active selection are unchanged.
+fn list_fingerprint(session: &str, current: &str, artifacts: &[Value]) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(64 + artifacts.len() * 32);
+    let _ = write!(out, "{session}\0{current}\0{}", artifacts.len());
+    for a in artifacts {
+        let id = a.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
+        if id.is_empty() {
+            continue;
+        }
+        let kind = a.get("type").and_then(Value::as_str).unwrap_or_default();
+        let title = a.get("title").and_then(Value::as_str).unwrap_or_default();
+        let file_name = a.get("file_name").and_then(Value::as_str).unwrap_or_default();
+        let summary = a.get("summary").and_then(Value::as_str).unwrap_or_default();
+        let status = a.get("status").and_then(Value::as_str).unwrap_or_default();
+        let ts = a.get("updated_at").or_else(|| a.get("created_at")).and_then(Value::as_str).unwrap_or_default();
+        let _ = write!(out, "\x1f{id}\x1e{kind}\x1e{title}\x1e{file_name}\x1e{summary}\x1e{status}\x1e{ts}");
+    }
+    out
+}
+
 /// Lightweight background sync when the side panel is closed: keeps the
 /// nav-rail artifact badge count current without allocating `PanelArtifactItem`
 /// rows or instantiating hidden list widgets on every conversation update.
@@ -508,6 +544,7 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
         sync_chat_artifacts(app, window);
         return;
     }
+    LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     let session = app.active_session();
     let total = if session.is_empty() {
         0
@@ -535,6 +572,14 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
         app.engine.borrow().artifacts_for_session(&session)
     };
     let current = CURRENT_ID.with(|c| c.borrow().clone());
+    let fp = list_fingerprint(&session, &current, &artifacts);
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let cached_len = LIST_IDS.with(|l| l.borrow().len());
+    if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
+        && bridge.get_items().row_count() == cached_len
+    {
+        return;
+    }
     let mut ids = Vec::with_capacity(artifacts.len());
     let mut items = Vec::with_capacity(artifacts.len());
     let mut current_index: i32 = -1;
@@ -575,10 +620,14 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let total = items.len() as i32;
     LIST_IDS.with(|l| *l.borrow_mut() = ids);
     LIST_SESSION.with(|s| *s.borrow_mut() = session);
-    let bridge = window.global::<ArtifactPanelBridge>();
+    LIST_FINGERPRINT.with(|last| *last.borrow_mut() = fp);
     crate::model_sync::sync_model_rc(&bridge.get_items(), items, |m| bridge.set_items(m));
-    bridge.set_total_count(total);
-    bridge.set_current_index(current_index);
+    if bridge.get_total_count() != total {
+        bridge.set_total_count(total);
+    }
+    if bridge.get_current_index() != current_index {
+        bridge.set_current_index(current_index);
+    }
     let clamped = if total <= 0 {
         -1
     } else if current_index >= 0 {
@@ -586,7 +635,9 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     } else {
         bridge.get_selected_index().clamp(0, total - 1)
     };
-    bridge.set_selected_index(clamped);
+    if bridge.get_selected_index() != clamped {
+        bridge.set_selected_index(clamped);
+    }
 }
 
 /// Handles keyboard navigation while the right-hand Artifacts panel has focus
@@ -1088,18 +1139,15 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
         });
         match (req.purpose, result) {
             ("panel-pdf", Ok(bytes)) => {
-                let cached_path = write_cached_pdf(&req.artifact_id, &req.file_name, &bytes).ok();
                 PDF_CACHE.with(|c| {
                     c.borrow_mut().insert_with_evict(
                         req.cache_key.clone(),
-                        PdfCacheEntry::Rendering {
-                            cached_path: cached_path.clone(),
-                        },
+                        PdfCacheEntry::Rendering { cached_path: None },
                         |e| !matches!(e, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. }),
                     );
                 });
                 if CURRENT_ID.with(|id| id.borrow().as_str() == req.artifact_id) {
-                    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path.clone());
+                    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
                     let bridge = window.global::<ArtifactPanelBridge>();
                     if bridge.get_mode() == "pdf" {
                         bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
@@ -1107,11 +1155,12 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                 }
                 let id_for_task = req.artifact_id.clone();
                 let key_for_task = req.cache_key.clone();
-                let path_for_task = cached_path.clone();
+                let name_for_task = req.file_name.clone();
                 crate::platform::runtime::handle().spawn_blocking(move || {
-                    let rendered = render_pdf_pages(&bytes, path_for_task.as_deref());
+                    let cached_path = write_cached_pdf(&id_for_task, &name_for_task, &bytes).ok();
+                    let rendered = render_pdf_pages(&bytes, cached_path.as_deref());
                     let _ = slint::invoke_from_event_loop(move || {
-                        finish_pdf_render(id_for_task, key_for_task, rendered, path_for_task);
+                        finish_pdf_render(id_for_task, key_for_task, rendered, cached_path);
                     });
                 });
             }
@@ -1479,7 +1528,9 @@ pub fn show_report(
     bridge.set_links(links);
     bridge.set_can_save_artifact(is_message);
     bridge.set_saved_artifact(false);
-    bridge.set_blocks(blocks);
+    if bridge.get_blocks() != blocks {
+        bridge.set_blocks(blocks);
+    }
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     bridge.set_open(true);
@@ -1599,23 +1650,54 @@ pub fn open_message(app: &App, window: &AppWindow, pane_id: &str, message_id: &s
     window.invoke_focus_report();
 }
 
-/// Closes the side panel and clears `"report"` / `"block"` overlay if active.
-pub fn close(app: &App, window: &AppWindow) {
+fn reset_closed_panel(window: &AppWindow) {
     crate::updates_view::clear_current_report();
     let bridge = window.global::<ArtifactPanelBridge>();
-    bridge.set_open(false);
-    bridge.set_fullscreen(false);
-    bridge.set_can_save_artifact(false);
-    bridge.set_saved_artifact(false);
-    bridge.set_can_open_external(false);
-    bridge.set_webview_active(false);
-    bridge.set_webview_hint(SharedString::new());
+    if bridge.get_open() {
+        bridge.set_open(false);
+    }
+    if bridge.get_fullscreen() {
+        bridge.set_fullscreen(false);
+    }
+    if bridge.get_can_save_artifact() {
+        bridge.set_can_save_artifact(false);
+    }
+    if bridge.get_saved_artifact() {
+        bridge.set_saved_artifact(false);
+    }
+    if bridge.get_can_open_external() {
+        bridge.set_can_open_external(false);
+    }
+    if bridge.get_webview_active() {
+        bridge.set_webview_active(false);
+    }
+    if !bridge.get_webview_hint().is_empty() {
+        bridge.set_webview_hint(SharedString::new());
+    }
+    if !bridge.get_source_text().is_empty() {
+        bridge.set_source_text(SharedString::new());
+    }
+    if !bridge.get_copy_text().is_empty() {
+        bridge.set_copy_text(SharedString::new());
+    }
     clear_pdf_bridge(&bridge);
+    crate::model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
+    crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
+    crate::model_sync::clear_model_rc(&bridge.get_table_body(), |m| bridge.set_table_body(m));
+    crate::model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
+    crate::model_sync::clear_model_rc(&window.get_report_blocks(), |m| window.set_report_blocks(m));
+    crate::model_sync::clear_model_rc(&window.get_block_view_body(), |m| window.set_block_view_body(m));
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+    LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     panel_webview::teardown();
+}
+
+/// Closes the side panel and clears `"report"` / `"block"` overlay if active.
+pub fn close(app: &App, window: &AppWindow) {
+    reset_closed_panel(window);
     let overlay = app.overlay.borrow().clone();
     if overlay == "report" || overlay == crate::block_view::OVERLAY {
         crate::commands::close_overlay(app, window);
@@ -1625,21 +1707,7 @@ pub fn close(app: &App, window: &AppWindow) {
 /// Called from `commands::close_overlay` when `"report"` or `"block"` closes.
 pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
     if closed == "report" || closed == crate::block_view::OVERLAY {
-        crate::updates_view::clear_current_report();
-        let bridge = window.global::<ArtifactPanelBridge>();
-        bridge.set_open(false);
-        bridge.set_fullscreen(false);
-        bridge.set_can_save_artifact(false);
-        bridge.set_saved_artifact(false);
-        bridge.set_can_open_external(false);
-        bridge.set_webview_active(false);
-        bridge.set_webview_hint(SharedString::new());
-        clear_pdf_bridge(&bridge);
-        CURRENT_ID.with(|c| c.borrow_mut().clear());
-        CURRENT_IS_HTML.with(|h| h.set(false));
-        CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
-        CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
-        panel_webview::teardown();
+        reset_closed_panel(window);
     }
 }
 
@@ -1700,5 +1768,17 @@ mod tests {
     fn invalid_pdf_bytes_return_clean_inline_error() {
         let err = render_pdf_pages(b"not a pdf", None).err().expect("invalid bytes should fail cleanly");
         assert!(err.contains("not a valid PDF"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn list_fingerprint_detects_session_selection_and_artifact_changes() {
+        let a1 = json!({"artifact_id": "a1", "type": "report", "title": "Plan", "updated_at": "2026-12-04T01:00:00Z"});
+        let a2 = json!({"artifact_id": "a1", "type": "report", "title": "Plan", "updated_at": "2026-12-04T01:05:00Z"});
+        let fp_same1 = list_fingerprint("s1", "a1", std::slice::from_ref(&a1));
+        let fp_same2 = list_fingerprint("s1", "a1", std::slice::from_ref(&a1));
+        assert_eq!(fp_same1, fp_same2);
+        assert_ne!(fp_same1, list_fingerprint("s2", "a1", std::slice::from_ref(&a1)));
+        assert_ne!(fp_same1, list_fingerprint("s1", "", std::slice::from_ref(&a1)));
+        assert_ne!(fp_same1, list_fingerprint("s1", "a1", std::slice::from_ref(&a2)));
     }
 }
