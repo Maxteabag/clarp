@@ -177,6 +177,17 @@ pub fn catalogue(read: Option<&[u8]>) -> Map<String, Value> {
     }
 }
 
+/// Streams a provider catalogue JSON document directly from any [`std::io::Read`] source
+/// (such as a small `BufReader<File>`), avoiding buffering the entire raw `models.json` file
+/// into a multi-megabyte `Vec<u8>` before discarding unused fields.
+pub fn catalogue_reader<R: std::io::Read>(reader: R) -> Map<String, Value> {
+    let mut de = serde_json::Deserializer::from_reader(reader);
+    match CatalogueSeed.deserialize(&mut de) {
+        Ok(Some(entries)) if de.end().is_ok() => entries,
+        _ => Map::new(),
+    }
+}
+
 struct CatalogueSeed;
 
 impl<'de> DeserializeSeed<'de> for CatalogueSeed {
@@ -1113,5 +1124,9 @@ mod tests {
 
         assert!(catalogue(Some(b"[1, 2, 3]")).is_empty());
         assert!(catalogue(Some(b"{\"a\":{}} trailing")).is_empty());
+
+        let streamed = catalogue_reader(std::io::Cursor::new(raw.as_slice()));
+        assert_eq!(streamed, cat);
+        assert!(catalogue_reader(std::io::Cursor::new(b"[1, 2, 3]".as_slice())).is_empty());
     }
 }

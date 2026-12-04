@@ -427,13 +427,14 @@ pub(crate) async fn default_for(app: &App, backend: &str) -> Option<String> {
     .flatten()
 }
 
-/// `GET /agent-model-options`: the tools this Host runs and the models each can run. The Host
-/// that keeps the machine's tools signs them in from an app, and says so of each it can.
-async fn told(State(app): State<App>) -> Json<Value> {
-    let (mut told, auth) = tokio::join!(
-        app.models.told(app.clock.now_ms()),
-        crate::logins::sign_in::rows(&app, true, true),
-    );
+fn finish_told(
+    app: &App,
+    mut told: Value,
+    auth: Result<Value, crate::edge::ApiError>,
+    used_up: &crate::quota::UsedUp,
+    claude_default: Option<&str>,
+    codex_default: Option<&str>,
+) -> Value {
     if let Ok(auth) = auth {
         for status in auth["backends"].as_array().into_iter().flatten() {
             let Some(row) = status["id"]
@@ -459,7 +460,7 @@ async fn told(State(app): State<App>) -> Json<Value> {
         }
     }
     // Which tool an agent can be moved to, and the model each runs when none is named.
-    crate::agent_transit::annotate(&app, &mut told).await;
+    crate::agent_transit::annotate_with(app, &mut told, used_up, claude_default, codex_default);
     if let Some(providers) = told["providers"].as_object_mut() {
         for (tool, row) in providers {
             let harness = clarp_backend::by_id(tool).and_then(|backend| backend.runs_through());
@@ -469,14 +470,118 @@ async fn told(State(app): State<App>) -> Json<Value> {
             }
         }
     }
-    if crate::logins::sign_in::keeps(&app) {
+    if crate::logins::sign_in::keeps(app) {
         for tool in clarp_kernel::sign_in::TOOLS {
             if let Some(row) = told["providers"].get_mut(tool) {
                 row["supports_auth"] = json!(true);
             }
         }
     }
-    Json(told)
+    told
+}
+
+/// Builds a baseline `/agent-model-options` payload using only local files and the bundled
+/// catalogue (zero external CLI subprocesses), served immediately on cold boot if live CLI
+/// discovery exceeds its bounded wait budget while live discovery finishes in the background.
+pub(crate) async fn told_fast_fallback(app: &App) -> Value {
+    let now_ms = app.clock.now_ms();
+    let observed_at = crate::wire::to_the_second(now_ms);
+    let home = crate::config::home();
+    let base_fut = crate::packed::run_heavy(move || {
+        let mut rows = Vec::with_capacity(TOOLS.len());
+        for tool in TOOLS {
+            let program = clarp_backend::program(tool).and_then(|name| located(&name));
+            let how = catalogue::declared(tool)["asked"].clone();
+            let models = match &program {
+                None => None,
+                Some(_) => match how["how"].as_str() {
+                    Some("file") => text_of(&claude_file(&home)),
+                    Some("directory") if tool == "muse" => {
+                        let root = clarp_backend::past::native_home(
+                            clarp_kernel::grok_muse::Tool::Muse,
+                            &home,
+                        );
+                        std::fs::read_dir(root.join("model-catalog"))
+                            .ok()
+                            .map(|entries| {
+                                let mut paths: Vec<_> = entries
+                                    .flatten()
+                                    .map(|e| e.path())
+                                    .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                                    .collect();
+                                paths.sort();
+                                let mut items = Vec::new();
+                                for path in paths {
+                                    let Some(raw) = text_of(&path) else { break };
+                                    let data: Value =
+                                        serde_json::from_str(&raw).unwrap_or_default();
+                                    items.extend(
+                                        data["rows"].as_array().into_iter().flatten().cloned(),
+                                    );
+                                }
+                                json!({"rows": items}).to_string()
+                            })
+                    }
+                    _ => None,
+                },
+            };
+            let program_str = program.map(|path| path.display().to_string());
+            let found = Found {
+                program: program_str.as_deref(),
+                version: None,
+                models: models.as_deref(),
+            };
+            let mut row = catalogue::row(tool, &found, &observed_at);
+            let not_yet = NOT_YET.iter().find(|(name, _)| *name == tool);
+            for flag in not_yet.map_or(&[][..], |(_, flags)| *flags) {
+                row[*flag] = json!(false);
+            }
+            if matches!(tool, "opencode" | "deepseek") {
+                row = crate::logins::opencode::group_models(&home, row, tool == "deepseek");
+            }
+            rows.push((tool.to_string(), row));
+        }
+        catalogue::whole(rows, &observed_at)
+    });
+    let (base, auth, quota, claude_default, codex_default) = tokio::join!(
+        base_fut,
+        crate::logins::sign_in::rows_local(app, true),
+        crate::quota::rows(app),
+        default_for(app, "claude"),
+        default_for(app, "codex"),
+    );
+    let told =
+        base.unwrap_or_else(|| catalogue::whole(Vec::new(), &crate::wire::to_the_second(now_ms)));
+    let used_up = quota.used_up();
+    finish_told(
+        app,
+        told,
+        auth,
+        &used_up,
+        claude_default.as_deref(),
+        codex_default.as_deref(),
+    )
+}
+
+/// `GET /agent-model-options`: the tools this Host runs and the models each can run. The Host
+/// that keeps the machine's tools signs them in from an app, and says so of each it can.
+async fn told(State(app): State<App>) -> Json<Value> {
+    let (told, auth, quota, claude_default, codex_default) = tokio::join!(
+        app.models.told(app.clock.now_ms()),
+        crate::logins::sign_in::rows(&app, true, true),
+        crate::quota::rows(&app),
+        default_for(&app, "claude"),
+        default_for(&app, "codex"),
+    );
+    let used_up = quota.used_up();
+    Json(finish_told(
+        &app,
+        told,
+        auth,
+        &used_up,
+        claude_default.as_deref(),
+        codex_default.as_deref(),
+    ))
 }
 
 pub fn routes() -> Router<App> {

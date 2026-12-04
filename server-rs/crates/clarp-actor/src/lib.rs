@@ -1195,6 +1195,142 @@ impl BooksSnapshot {
     }
 }
 
+/// Lightweight conversation metadata persisted alongside an idle agent's boot view so
+/// read-only `/log` requests can read committed SQLite rows directly without waking the
+/// agent's OS thread or replaying its journal and books.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DormantLogMeta {
+    pub floor: Seq,
+    pub has_fork: bool,
+    pub helper_chat_marked: bool,
+    pub turn_sessions: std::collections::BTreeMap<u64, Option<String>>,
+}
+
+impl DormantLogMeta {
+    pub fn turn_session(&self, turn: u64) -> Option<&str> {
+        self.turn_sessions
+            .range(..=turn)
+            .next_back()
+            .and_then(|(_, session)| session.as_deref())
+    }
+}
+
+fn dormant_with_sessions(
+    log: &dyn AgentLog,
+    meta: &DormantLogMeta,
+    mut page: Page,
+) -> Result<Page, ActorError> {
+    let mut forked: HashMap<u64, Option<String>> = HashMap::new();
+    for row in &mut page.entries {
+        if let Entry::Reply(reply) = &row.entry
+            && let Some(session) = &reply.backend_session
+        {
+            row.session = Some(session.clone());
+            continue;
+        }
+        let Some(turn) = row.turn_number else {
+            continue;
+        };
+        if let std::collections::hash_map::Entry::Vacant(slot) = forked.entry(turn) {
+            let session = if meta.has_fork {
+                log.find(&fork::turn_key(turn))?
+            } else {
+                None
+            };
+            let session =
+                session.and_then(|item| serde_json::from_slice::<String>(&item.body).ok());
+            slot.insert(session);
+        }
+        row.session = match &forked[&turn] {
+            Some(session) => Some(session.clone()),
+            None => meta.turn_session(turn).map(str::to_owned),
+        };
+    }
+    Ok(page)
+}
+
+/// Reads the newest `limit` conversation items directly from a committed read-only log of a
+/// dormant idle agent without instantiating an [`Actor`] or replaying books.
+pub fn dormant_tail(
+    log: &dyn AgentLog,
+    meta: &DormantLogMeta,
+    head_revision: u64,
+    limit: usize,
+    which: Which,
+) -> Result<Page, ActorError> {
+    let imported = conversation::ImportedAnchors::default();
+    let anchors = conversation::AnchorCache::default();
+    let span = conversation::Span {
+        floor: meta.floor,
+        head_revision,
+        imported_anchors: Some(&imported),
+        anchor_cache: Some(&anchors),
+    };
+    let page = conversation::tail(log, &[], span, limit, which)?;
+    dormant_with_sessions(log, meta, page)
+}
+
+/// Reads up to `limit` conversation items newer than `revision` directly from a committed
+/// read-only log of a dormant idle agent without waking the actor.
+pub fn dormant_after(
+    log: &dyn AgentLog,
+    meta: &DormantLogMeta,
+    head_revision: u64,
+    revision: u64,
+    limit: usize,
+    which: Which,
+) -> Result<Page, ActorError> {
+    let imported = conversation::ImportedAnchors::default();
+    let anchors = conversation::AnchorCache::default();
+    let span = conversation::Span {
+        floor: meta.floor,
+        head_revision,
+        imported_anchors: Some(&imported),
+        anchor_cache: Some(&anchors),
+    };
+    let page = conversation::after(log, revision, &[], span, limit, which)?;
+    dormant_with_sessions(log, meta, page)
+}
+
+/// Reads up to `limit` conversation items older than `id` directly from a committed read-only
+/// log of a dormant idle agent without waking the actor.
+pub fn dormant_before(
+    log: &dyn AgentLog,
+    meta: &DormantLogMeta,
+    head_revision: u64,
+    id: &str,
+    limit: usize,
+    which: Which,
+) -> Result<Option<Page>, ActorError> {
+    let Some(item) = log.find(id)? else {
+        return Ok(None);
+    };
+    let imported = conversation::ImportedAnchors::default();
+    let anchors = conversation::AnchorCache::default();
+    let span = conversation::Span {
+        floor: meta.floor,
+        head_revision,
+        imported_anchors: Some(&imported),
+        anchor_cache: Some(&anchors),
+    };
+    let page = conversation::older(log, item.seq, &[], span, limit, which)?;
+    dormant_with_sessions(log, meta, page).map(Some)
+}
+
+/// Computes `GET /log` delivery fields for a dormant idle agent with no live or queued turns
+/// (whose delivery table is empty at the agent's `stop_generation`) without waking the actor.
+pub fn dormant_delivery(
+    agent_id: &str,
+    stop_generation: u64,
+    turns: &mut [serde_json::Value],
+    query: &clarp_kernel::delivery::Query,
+    scope: &clarp_kernel::delivery::Scope,
+) -> serde_json::Map<String, serde_json::Value> {
+    let empty = deliveries::Deliveries::default();
+    let feed = empty.feed(agent_id, stop_generation);
+    clarp_kernel::delivery::answer(&feed, scope, turns, query, |_| None)
+}
+
 /// Cursor over one log kind's ascending `seq` stream for indexed multi-kind book replay.
 struct BookKindCursor {
     kind: u16,
@@ -1784,6 +1920,17 @@ impl Actor {
         }
     }
 
+    /// Captures the minimal read-only metadata needed to serve `/log` directly from a committed
+    /// SQLite snapshot while this agent is parked in dormant state.
+    pub fn dormant_log_meta(&self) -> DormantLogMeta {
+        DormantLogMeta {
+            floor: self.recorder.floor(),
+            has_fork: self.fork.has_record(),
+            helper_chat_marked: self.helper_chat_marked(),
+            turn_sessions: self.recorder.turn_session_runs().clone(),
+        }
+    }
+
     /// Reclaims any deferred read-only file descriptors held in SQLite's pending-close queue
     /// after an overlapping glance connection closed.
     pub fn reclaim_pending_fds(&mut self) -> Result<(), ActorError> {
@@ -2121,27 +2268,34 @@ impl Actor {
         goals.shrink_to_fit();
         phases.begin("artifacts");
         // ArtifactBook::apply_owned is pure last-write-wins per artifact_id: scan newest-first
-        // and skip superseded revisions by key before JSON parsing.
+        // and skip superseded revisions by key inside the store before blob decompression or JSON
+        // parsing.
         let mut artifacts = ArtifactBook::new();
         let mut seen_artifact_keys: HashSet<String> = HashSet::new();
         let mut art_before = Seq::MAX;
         loop {
-            let page = recorder.log().read_before(
+            let (page, scanned, oldest) = recorder.log().read_before_filtered(
                 art_before,
-                Kinds::only(kind::ARTIFACT),
+                kind::ARTIFACT,
                 ARTIFACT_REPLAY_WINDOW,
+                &mut |key| match key {
+                    Some(k) => {
+                        if seen_artifact_keys.contains(k) {
+                            false
+                        } else {
+                            seen_artifact_keys.insert(k.to_owned());
+                            true
+                        }
+                    }
+                    None => true,
+                },
             )?;
-            let Some(oldest) = page.first() else {
+            let Some(oldest_seq) = oldest else {
                 break;
             };
-            let done = page.len() < ARTIFACT_REPLAY_WINDOW;
-            art_before = oldest.seq;
-            for item in page.into_iter().rev() {
-                if let Some(key) = &item.key
-                    && !seen_artifact_keys.insert(key.clone())
-                {
-                    continue;
-                }
+            let done = scanned < ARTIFACT_REPLAY_WINDOW;
+            art_before = oldest_seq;
+            for item in page {
                 let record: ArtifactRecord =
                     serde_json::from_slice(&item.body).map_err(|error| {
                         ActorError::Corrupt(format!(

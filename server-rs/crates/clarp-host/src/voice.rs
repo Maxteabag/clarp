@@ -525,13 +525,7 @@ impl Mouth {
         let Some(path) = self.speech_keys_path.as_deref() else {
             return Some(None);
         };
-        if let Some(stamp) = owner::FileStamp::cacheable(path) {
-            return Some(Some(stamp));
-        }
-        match std::fs::metadata(path) {
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(None),
-            _ => None,
-        }
+        owner::FileStamp::snapshot_stamp(Some(path))
     }
 
     fn cached_speech_snapshot(

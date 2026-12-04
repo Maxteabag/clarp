@@ -125,6 +125,12 @@ pub fn needs(path: &str) -> Stage {
         "/live" | "/log" | "/send" => Stage::Starting,
         // Its queue too, read from its glance with the sends kept for it (`accepted`).
         "/turn-queue" => Stage::Starting,
+        // Machine tool metadata, auth, and provider catalogues read local files and fleet
+        // settings already loaded before `answering` — never stall behind agent log opening or
+        // gallery recovery.
+        "/agent-model-options" | "/harness-providers" | "/backend-auth" | "/backend-usage" => {
+            Stage::Starting
+        }
         "/agents/snapshot" => Stage::Rows,
         // The stream holds a call's ring until the calls are recovered, and whatever comes after
         // it on that stream behind it; what came before it is sent (`edge::Frame`).
@@ -157,6 +163,10 @@ mod tests {
             "/log",
             "/send",
             "/turn-queue",
+            "/agent-model-options",
+            "/harness-providers",
+            "/backend-auth",
+            "/backend-usage",
             "/events",
         ] {
             assert_eq!(needs(path), Stage::Starting, "{path}");

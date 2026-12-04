@@ -393,3 +393,55 @@ fn tiny_payloads_skip_zstd_framing_while_large_payloads_compress() {
     drop(conn);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn read_before_filtered_skips_superseded_keys_before_decoding_bodies() {
+    let root = scratch_dir("sqlite-filtered-replay");
+    let dir = root.join("agents/a");
+    let mut log = SqliteEngine::new()
+        .open(&dir, standard_set("zstd").unwrap())
+        .unwrap();
+    log.append(&[
+        NewItem::new(400, 1, b"old-a".to_vec()).keyed("art-a"),
+        NewItem::new(400, 2, b"old-b".to_vec()).keyed("art-b"),
+        NewItem::new(400, 3, b"new-a".to_vec()).keyed("art-a"),
+        NewItem::new(400, 4, b"unkeyed".to_vec()),
+        NewItem::new(400, 5, b"new-b".to_vec()).keyed("art-b"),
+    ])
+    .unwrap();
+    drop(log);
+
+    // Corrupt the stored codec tag of the superseded rows (seq 1 & 2): if `read_before_filtered`
+    // tried to decompress them, decoding would fail with an error.
+    let conn = rusqlite::Connection::open(dir.join(LOG_FILE)).unwrap();
+    conn.execute("UPDATE item SET codec = 999 WHERE seq IN (1, 2)", [])
+        .unwrap();
+    drop(conn);
+
+    let log = SqliteEngine::new()
+        .open(&dir, standard_set("zstd").unwrap())
+        .unwrap();
+    let mut seen = std::collections::HashSet::new();
+    let (items, scanned, oldest) = log
+        .read_before_filtered(u64::MAX, 400, 10, &mut |key| match key {
+            Some(k) => seen.insert(k.to_owned()),
+            None => true,
+        })
+        .unwrap();
+    assert_eq!(scanned, 5);
+    assert_eq!(oldest, Some(1));
+    let got: Vec<(u64, &[u8])> = items
+        .iter()
+        .map(|item| (item.seq, item.body.as_slice()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (5, b"new-b".as_slice()),
+            (4, b"unkeyed".as_slice()),
+            (3, b"new-a".as_slice()),
+        ]
+    );
+    drop(log);
+    std::fs::remove_dir_all(root).unwrap();
+}

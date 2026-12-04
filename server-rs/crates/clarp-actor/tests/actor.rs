@@ -8289,3 +8289,67 @@ fn what_a_stopped_turn_showed_is_what_its_conversation_keeps() {
         "the turn counts the calls it kept: {shown}"
     );
 }
+
+#[test]
+fn dormant_read_only_log_matches_live_actor_tail_after_before_and_delivery() {
+    let mut world = World::new("dormant-read-only-log");
+    world.engine = Box::new(clarp_store_sqlite::SqliteEngine::new());
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "first question", Admission::Queue);
+    world.says(1, r#"{"session": "native-s1", "say": "First answer."}"#);
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    world.send(&mut actor, "u-2", "second question", Admission::Queue);
+    world.says(2, r#"{"say": "Second answer."}"#);
+    world.exits(2, Some(0), None);
+    world.hint(&mut actor);
+
+    let meta = actor.dormant_log_meta();
+    let head = actor.head_revision();
+    let stop_generation = actor.status().stop_generation;
+    let which = Which::chat(true);
+    let expected_tail = actor.tail_of(100, actor.chat_read(which)).unwrap();
+    let first_rev = expected_tail.entries[0].revision;
+    let expected_after = actor
+        .after_of(first_rev, 100, actor.chat_read(which))
+        .unwrap();
+    let last_id = expected_tail.entries.last().unwrap().entry.id().to_owned();
+    let expected_before = actor
+        .before_of(&last_id, 100, actor.chat_read(which))
+        .unwrap();
+
+    let scope = clarp_kernel::delivery::Scope {
+        server_id: "srv-1".into(),
+        agent_id: world.profile.agent_id.clone(),
+        release: clarp_kernel::delivery::IN_PROCESS_RELEASE.into(),
+        instance: "inst-1".into(),
+    };
+    let query = clarp_kernel::delivery::Query::default();
+    let mut actor_turns = vec![json!({"id": "u-1", "role": "user", "trace_id": "t-1"})];
+    let expected_delivery = actor.delivery(&mut actor_turns, &query, &scope);
+    drop(actor);
+
+    let committed = world
+        .engine
+        .read_committed(&world.profile.dir, standard_set("zstd").unwrap())
+        .unwrap();
+    let got_tail = clarp_actor::dormant_tail(&*committed, &meta, head, 100, which).unwrap();
+    assert_eq!(got_tail, expected_tail);
+    let got_after =
+        clarp_actor::dormant_after(&*committed, &meta, head, first_rev, 100, which).unwrap();
+    assert_eq!(got_after, expected_after);
+    let got_before =
+        clarp_actor::dormant_before(&*committed, &meta, head, &last_id, 100, which).unwrap();
+    assert_eq!(got_before, expected_before);
+
+    let mut dormant_turns = vec![json!({"id": "u-1", "role": "user", "trace_id": "t-1"})];
+    let got_delivery = clarp_actor::dormant_delivery(
+        &world.profile.agent_id,
+        stop_generation,
+        &mut dormant_turns,
+        &query,
+        &scope,
+    );
+    assert_eq!(dormant_turns, actor_turns);
+    assert_eq!(got_delivery, expected_delivery);
+}
