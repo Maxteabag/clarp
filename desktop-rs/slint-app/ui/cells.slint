@@ -26,7 +26,7 @@ export component DisplayCellCard inherits Rectangle {
         : root.cell.status == "running" || root.cell.status == "ok" ? Palette.chrome-text : Palette.muted;
     property <color> phase-color: root.cell.phase == "failed" ? Palette.danger : root.cell.phase == "finished" ? Palette.muted : Palette.link;
     background: touch.has-hover ? Palette.control : transparent;
-    border-radius: 2px;
+    border-radius: touch.has-hover ? 2px : 0px;
     accessible-role: list-item;
     accessible-label: root.cell.title + " " + root.cell.summary;
     touch := TouchArea {
@@ -103,7 +103,7 @@ export component DisplayCellCard inherits Rectangle {
             // a repeated line was measured at its one-line width and the
             // chat's next row was drawn over it).
             for line in root.cell.lines: Rectangle {
-                border-radius: 2px;
+                border-radius: line.kind == "diff_old" || line.kind == "diff_new" ? 2px : 0px;
                 background: line.kind == "diff_old" ? Palette.danger-surface : line.kind == "diff_new" ? Palette.success.with-alpha(0.16) : transparent;
                 min-width: line-text.min-width + 4px;
                 preferred-width: line-text.preferred-width + 4px;
@@ -138,8 +138,8 @@ export component TypingIndicator inherits Rectangle {
     property <float> phase: root.reduced-motion ? 0.0 : Math.mod(Motion.glow / 1200ms, 1.0);
     width: 132px;
     height: 32px;
-    border-radius: 2px;
-    background: Palette.window;
+    border-radius: Look.keyboard-focus ? 2px : 0px;
+    background: Look.keyboard-focus ? Palette.window : transparent;
     accessible-role: text;
     // i18n: chat, accessibility label of the "Working…" indicator under the last message while the agent works
     accessible-label: @tr("Agent is working");

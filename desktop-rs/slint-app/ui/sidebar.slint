@@ -135,7 +135,8 @@ component Row inherits Rectangle {
         ? root.top-height
         : root.top-height + (root.chat.activity != "" ? 14px : 0px) + (root.chat.done-count > 0 ? 22px : 0px)) + root.stamp-line + 2 * Look.density-pad;
     opacity: root.chat.archived ? 0.65 : 1;
-    border-radius: Look.keyboard-focus ? 0px : 8px;
+    property <bool> lit: root.cursor || root.chat.selected || touch.has-hover;
+    border-radius: !Look.keyboard-focus && self.lit ? 8px : 0px;
     background: root.cursor ? Focus.cursor : root.chat.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: list-item;
     // "Rachel on workstation-b" when the row names its Host (as on iOS).
@@ -810,7 +811,7 @@ export component Sidebar inherits Rectangle {
                 spacing: 4px;
                 Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: 8px;
+                    border-radius: root.surface == "overview" || foot-overview.has-hover ? 8px : 0px;
                     background: root.surface == "overview" ? Palette.control : foot-overview.has-hover ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-id: "sidebar-overview";
@@ -843,7 +844,7 @@ export component Sidebar inherits Rectangle {
                 }
                 Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: 8px;
+                    border-radius: root.surface == "updates" || foot-updates.has-hover ? 8px : 0px;
                     background: root.surface == "updates" ? Palette.control : foot-updates.has-hover ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-id: "sidebar-updates";
@@ -890,7 +891,7 @@ export component Sidebar inherits Rectangle {
                 }
                 Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: 8px;
+                    border-radius: root.surface == "teams" || foot-teams.has-hover ? 8px : 0px;
                     background: root.surface == "teams" ? Palette.control : foot-teams.has-hover ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-id: "sidebar-teams";
@@ -923,7 +924,7 @@ export component Sidebar inherits Rectangle {
                 }
                 Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: 8px;
+                    border-radius: root.surface == "settings" || foot-settings.has-hover ? 8px : 0px;
                     background: root.surface == "settings" ? Palette.control : foot-settings.has-hover ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-id: "sidebar-settings";

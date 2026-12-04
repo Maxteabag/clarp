@@ -66,3 +66,15 @@ fn the_admin_token_only_goes_to_loopback_hosts() {
     }
     assert_eq!(clarp_core::settings::default_token("https://clarp.example.com"), "");
 }
+
+#[test]
+fn revision_bumps_on_set_and_remove() {
+    let mut settings = Settings::in_memory();
+    let r0 = settings.revision();
+    settings.set("diagnostics/scrollDashcam", true);
+    let r1 = settings.revision();
+    assert!(r1 != r0);
+    settings.remove("diagnostics/scrollDashcam");
+    let r2 = settings.revision();
+    assert!(r2 != r1);
+}

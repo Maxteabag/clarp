@@ -18,9 +18,10 @@ use slint::ComponentHandle;
 use crate::model_sync::LruCache;
 use crate::{App, AppWindow, AvatarArt};
 
-/// Maximum decoded portraits and avatar rings kept in memory (LRU-evicted).
+/// Maximum decoded portraits, avatar rings, and spinner frames kept in memory (LRU-evicted).
 const IMAGES_CAP: usize = 512;
 const RINGS_CAP: usize = 64;
+const SPINNERS_CAP: usize = 64;
 
 /// The avatar sizes, in logical pixels: an explorer row, a compact row,
 /// the profile header and an overview card.
@@ -91,6 +92,7 @@ pub fn apply(app: &App, window: &AppWindow) {
         art.set_card(sizes.card);
     }
     art.on_ring(|size, stroke, _| ring(size, stroke));
+    art.on_spinner(|size, step, _| spinner(size, step));
 }
 
 /// The interface or the monitor scale changed, or the explorer turned
@@ -121,6 +123,8 @@ struct State {
     due: bool,
     /// Soft rings by (device side, stroke in hundredths of a pixel).
     rings: LruCache<(u32, u32), slint::Image>,
+    /// Cached 10-dot spinner masks by (device side, step 0..10).
+    spinners: LruCache<(u32, u32), slint::Image>,
 }
 
 impl Default for State {
@@ -132,6 +136,7 @@ impl Default for State {
             wanted: HashSet::new(),
             due: false,
             rings: LruCache::new(RINGS_CAP),
+            spinners: LruCache::new(SPINNERS_CAP),
         }
     }
 }
@@ -453,6 +458,25 @@ fn ring(size: f32, stroke: f32) -> slint::Image {
         s.borrow_mut().rings.get_or_insert_with(key, || {
             let mask = clarp_core::media::ring_mask(side, stroke);
             slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(mask.as_raw(), side, side))
+        })
+    })
+}
+
+/// One cached 10-dot fading spinner frame inside a `size` square (logical px),
+/// rasterized once at device pixels and tinted by Slint's `colorize`.
+fn spinner(size: f32, step: i32) -> slint::Image {
+    const STEPS: u32 = 10;
+    let side = device_side(size, scale());
+    let step = step.rem_euclid(STEPS as i32) as u32;
+    let key = (side, step);
+    STATE.with(|s| {
+        s.borrow_mut().spinners.get_or_insert_with(key, || {
+            let mask = clarp_core::media::spinner_mask(side, step, STEPS);
+            slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                mask.as_raw(),
+                mask.width(),
+                mask.height(),
+            ))
         })
     })
 }

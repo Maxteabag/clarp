@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 pub struct Settings {
     path: Option<PathBuf>,
     values: Map<String, Value>,
+    revision: u64,
 }
 
 impl Settings {
@@ -26,7 +27,7 @@ impl Settings {
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
-        Self { path: Some(path), values }
+        Self { path: Some(path), values, revision: 1 }
     }
 
     /// The user's settings, honouring `CLARP_SETTINGS` (a path, or `off`).
@@ -64,7 +65,16 @@ impl Settings {
         let mut changed: Vec<String> = fresh.iter().filter(|(k, v)| self.values.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
         changed.extend(self.values.keys().filter(|k| !fresh.contains_key(*k)).cloned());
         self.values = fresh;
+        if !changed.is_empty() {
+            self.revision = self.revision.wrapping_add(1);
+        }
         Ok(changed)
+    }
+
+    /// Monotonic counter bumped whenever any key changes via `set`, `remove`,
+    /// or `reload`, allowing hot paths to cache settings lookups in O(1).
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// Every stored value.
@@ -92,11 +102,13 @@ impl Settings {
     pub fn set(&mut self, key: &str, value: impl Into<Value>) {
         let value = value.into();
         self.values.insert(key.to_owned(), value.clone());
+        self.revision = self.revision.wrapping_add(1);
         self.save(key, Some(value));
     }
 
     pub fn remove(&mut self, key: &str) {
         self.values.remove(key);
+        self.revision = self.revision.wrapping_add(1);
         self.save(key, None);
     }
 

@@ -83,9 +83,12 @@ export component TipButton inherits Rectangle {
     callback clicked();
     // A right-click (Send's menu during a turn).
     callback context();
+    // Override corner radius when hovered/pressed (kept 0px while transparent).
+    in property <length> corner-radius: Look.r-chip;
+    property <bool> lit: root.enabled && (touch.pressed || touch.has-hover);
     width: 32px;
     height: 32px;
-    border-radius: Look.r-chip;
+    border-radius: self.lit ? root.corner-radius : 0px;
     background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
@@ -507,7 +510,7 @@ export component Composer inherits FocusScope {
             TipButton {
                 width: 32px;
                 height: 32px;
-                border-radius: 16px;
+                corner-radius: 16px;
                 icon-size: 16px;
                 tip-start: true;
                 icon: @image-url("icons/attach.svg");
@@ -576,7 +579,7 @@ export component Composer inherits FocusScope {
                 TipButton {
                     width: 32px;
                     height: 32px;
-                    border-radius: 16px;
+                    corner-radius: 16px;
                     icon-size: 16px;
                     icon: @image-url("icons/voice.svg");
                     // i18n: composer, accessibility label and tooltip of the voice dictation button
@@ -589,7 +592,7 @@ export component Composer inherits FocusScope {
                 if root.busy: TipButton {
                     width: self.captioned-width;
                     height: 32px;
-                    border-radius: 16px;
+                    corner-radius: 16px;
                     icon: @image-url("icons/stop.svg");
                     caption: @tr("Stop");
                     label: @tr("Stop");
@@ -757,7 +760,7 @@ export component QueueStrip inherits Rectangle {
     in property <bool> acting;
     callback act(string, string);
     callback manage();
-    background: Palette.window;
+    background: Look.keyboard-focus ? Palette.window : transparent;
     accessible-role: list;
     accessible-id: "queue-strip:" + root.pane-id;
     // i18n: chat, accessibility label of the strip above the composer listing the user's messages that wait behind the running turn; {n} is how many

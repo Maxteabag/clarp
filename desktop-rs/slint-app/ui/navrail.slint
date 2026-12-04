@@ -8,7 +8,7 @@ component RailButton inherits Rectangle {
     callback clicked();
     width: 48px;
     height: 44px;
-    border-radius: 8px;
+    border-radius: root.selected || touch.has-hover ? 8px : 0px;
     background: root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.tip;
@@ -154,7 +154,7 @@ export component NavRail inherits Rectangle {
         Rectangle {
             width: 48px;
             height: 44px;
-            border-radius: 8px;
+            border-radius: host-touch.has-hover ? 8px : 0px;
             background: host-touch.has-hover ? Palette.hover : transparent;
             Rectangle {
                 width: 30px;

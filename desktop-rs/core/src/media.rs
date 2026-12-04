@@ -244,3 +244,46 @@ pub fn ring_mask(side: u32, stroke: f32) -> image::RgbaImage {
         image::Rgba([255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0).round() as u8])
     })
 }
+
+/// Pre-rendered white-alpha mask of a 10-dot fading spinner arc at `side`
+/// device pixels for animation frame `step` of `steps`, coloured via Slint's
+/// `Image.colorize` so each spinner draws as 1 cached bitmap blit instead of
+/// 10 rounded rectangles per tick.
+pub fn spinner_mask(side: u32, step: u32, steps: u32) -> image::RgbaImage {
+    let side = side.max(4);
+    let steps = steps.max(1);
+    let phase = (step % steps) as f32 / steps as f32;
+    let dot_diameter = (side as f32 * 0.2).max(2.0);
+    let dot_radius = dot_diameter / 2.0;
+    let orbit = (side as f32 - dot_diameter) / 2.0;
+    let centre = side as f32 / 2.0;
+    let mut image = image::RgbaImage::from_pixel(side, side, image::Rgba([255, 255, 255, 0]));
+    const DOTS: usize = 10;
+    for i in 0..DOTS {
+        let angle = (i as f32 * 36.0 - 90.0).to_radians();
+        let cx = centre + orbit * angle.cos();
+        let cy = centre + orbit * angle.sin();
+        let behind = (phase - i as f32 / DOTS as f32).rem_euclid(1.0);
+        let intensity = if behind < 0.75 { 1.0 - behind / 0.75 * 0.8 } else { 0.12 };
+        let x0 = (cx - dot_radius - 1.0).floor().max(0.0) as u32;
+        let y0 = (cy - dot_radius - 1.0).floor().max(0.0) as u32;
+        let x1 = (cx + dot_radius + 1.0).ceil().min((side - 1) as f32) as u32;
+        let y1 = (cy + dot_radius + 1.0).ceil().min((side - 1) as f32) as u32;
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let dx = x as f32 + 0.5 - cx;
+                let dy = y as f32 + 0.5 - cy;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let cov = (dot_radius + 0.5 - dist).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    let a = (cov * intensity * 255.0).round().clamp(0.0, 255.0) as u8;
+                    let pixel = image.get_pixel_mut(x, y);
+                    if a > pixel[3] {
+                        pixel[3] = a;
+                    }
+                }
+            }
+        }
+    }
+    image
+}
