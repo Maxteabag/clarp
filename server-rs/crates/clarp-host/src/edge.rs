@@ -922,6 +922,8 @@ struct SnapshotCacheKey {
     owners_stamp: Option<crate::owner::FileStamp>,
     forks_stamp: Option<crate::owner::FileStamp>,
     mcp_stamp: Option<crate::owner::FileStamp>,
+    quota_auth_stamps: Vec<Option<crate::owner::FileStamp>>,
+    faces_stamps: (Option<DirStamp>, Option<DirStamp>),
     voice_names_sig: Option<String>,
     ears_profile: (String, String, String),
 }
@@ -962,6 +964,8 @@ struct OneAgentCacheKey {
     calls_hash: u64,
     owners_stamp: Option<crate::owner::FileStamp>,
     forks_stamp: Option<crate::owner::FileStamp>,
+    quota_auth_stamps: Vec<Option<crate::owner::FileStamp>>,
+    faces_stamps: (Option<DirStamp>, Option<DirStamp>),
     voice_names_sig: Option<String>,
     ears_profile: (String, String, String),
 }
@@ -1380,6 +1384,8 @@ async fn snapshot_cache_key(
     let forks_stamp = crate::owner::FileStamp::snapshot_stamp(host_cfg.as_deref())?;
     let claude_json = crate::config::home().join(".claude.json");
     let mcp_stamp = crate::owner::FileStamp::snapshot_stamp(Some(&claude_json))?;
+    let quota_auth_stamps = quota_auth_stamps()?;
+    let faces_stamps = faces_dir_stamps(app)?;
     let directory_epoch = app.fleet.directory_epoch();
     let computer_jobs_epoch = if app.config.contact_pictures {
         app.fleet.computer_jobs_epoch()
@@ -1413,6 +1419,8 @@ async fn snapshot_cache_key(
             owners_stamp,
             forks_stamp,
             mcp_stamp,
+            quota_auth_stamps,
+            faces_stamps,
             voice_names_sig,
             ears_profile,
         },
@@ -1665,9 +1673,55 @@ fn spawn_model_options_refresh(
     });
 }
 
+fn claude_config_dir(home: &std::path::Path) -> std::path::PathBuf {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| home.join(".claude"))
+}
+
+fn push_quota_auth_stamps(
+    home: &std::path::Path,
+    stamps: &mut Vec<Option<crate::owner::FileStamp>>,
+) -> Option<()> {
+    let mut push = |path: Option<&std::path::Path>| -> Option<()> {
+        stamps.push(crate::owner::FileStamp::snapshot_stamp(path)?);
+        Some(())
+    };
+    let claude_dir = claude_config_dir(home);
+    let claude_named = std::env::var_os("CLAUDE_CONFIG_FILE")
+        .filter(|p| !p.is_empty())
+        .map(std::path::PathBuf::from);
+    push(claude_named.as_deref())?;
+    push(Some(&claude_dir.join(".claude.json")))?;
+    let claude_parent_json = claude_dir.parent().map(|p| p.join(".claude.json"));
+    push(claude_parent_json.as_deref())?;
+    push(Some(&claude_dir.join("profiles/.current_profile")))?;
+    push(Some(&claude_dir.join(".credentials.json")))?;
+    let codex_dir = crate::past::codex_home(home);
+    push(Some(&codex_dir.join("auth.json")))?;
+    Some(())
+}
+
+fn quota_auth_stamps() -> Option<Vec<Option<crate::owner::FileStamp>>> {
+    let home = crate::config::home();
+    let mut stamps = Vec::with_capacity(6);
+    push_quota_auth_stamps(&home, &mut stamps)?;
+    Some(stamps)
+}
+
+fn faces_dir_stamps(app: &App) -> Option<(Option<DirStamp>, Option<DirStamp>)> {
+    let Some(root) = app.config.static_dir.as_deref() else {
+        return Some((None, None));
+    };
+    let avatars = dir_stamp_if_quiet(&root.join("avatars"))?;
+    let janitors = dir_stamp_if_quiet(&root.join("janitor-avatars"))?;
+    Some((avatars, janitors))
+}
+
 fn hot_route_stamps(app: &App, kind: HotRouteKind) -> Option<Vec<Option<crate::owner::FileStamp>>> {
     let home = crate::config::home();
-    let mut stamps = Vec::with_capacity(9);
+    let mut stamps = Vec::with_capacity(12);
     let mut push = |path: Option<&std::path::Path>| -> Option<()> {
         stamps.push(crate::owner::FileStamp::snapshot_stamp(path)?);
         Some(())
@@ -1675,16 +1729,11 @@ fn hot_route_stamps(app: &App, kind: HotRouteKind) -> Option<Vec<Option<crate::o
     let opencode_auth = home.join(".local/share/opencode/auth.json");
     let opencode_models = home.join(".cache/opencode/models.json");
     let opencode_cfg = home.join(".config/opencode/opencode.json");
-    let claude_creds = home.join(".claude/.credentials.json");
-    let codex_auth = home.join(".codex/auth.json");
     match kind {
         HotRouteKind::ModelOptions => {
-            let claude_json = home.join(".claude.json");
-            let codex_cfg = home.join(".codex/config.toml");
+            let codex_cfg = crate::past::codex_home(&home).join("config.toml");
             let host_cfg = crate::config::host_config_file();
-            push(Some(&claude_json))?;
-            push(Some(&claude_creds))?;
-            push(Some(&codex_auth))?;
+            push_quota_auth_stamps(&home, &mut stamps)?;
             push(Some(&codex_cfg))?;
             push(Some(&opencode_auth))?;
             push(Some(&opencode_models))?;
@@ -1701,8 +1750,7 @@ fn hot_route_stamps(app: &App, kind: HotRouteKind) -> Option<Vec<Option<crate::o
         }
         HotRouteKind::BackendUsage => {
             push(Some(&opencode_auth))?;
-            push(Some(&claude_creds))?;
-            push(Some(&codex_auth))?;
+            push_quota_auth_stamps(&home, &mut stamps)?;
         }
     }
     Some(stamps)
@@ -4227,7 +4275,10 @@ async fn one_agent(
                 crate::owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref())
             && let Some(forks_stamp) = crate::owner::FileStamp::snapshot_stamp(
                 crate::config::host_config_file().as_deref(),
-            ) {
+            )
+            && let Some(quota_auth_stamps) = quota_auth_stamps()
+            && let Some(faces_stamps) = faces_dir_stamps(&app)
+        {
             let directory_epoch = app.fleet.directory_epoch();
             let computer_jobs_epoch = if app.config.contact_pictures {
                 app.fleet.computer_jobs_epoch()
@@ -4264,6 +4315,8 @@ async fn one_agent(
                 calls_hash,
                 owners_stamp,
                 forks_stamp,
+                quota_auth_stamps,
+                faces_stamps,
                 voice_names_sig,
                 ears_profile,
             };
