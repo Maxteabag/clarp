@@ -958,22 +958,6 @@ fn mark_specs(app: &App, rows: &mut [Value], capable: render_spec::Access) {
     }
 }
 
-/// Marks render-spec rows using an already-collected non-empty `Fleet`, avoiding a redundant
-/// O(N) fleet scan on cold `/artifacts`, `/pinned-artifacts`, and `/attention/inbox` builds.
-fn mark_specs_with_fleet(fleet: &Fleet, rows: &mut [Value], capable: render_spec::Access) {
-    if capable == render_spec::Access::default() {
-        return;
-    }
-    for row in rows.iter_mut().filter(|row| row["type"] == spec::KIND) {
-        let id = row["artifact_id"].as_str().unwrap_or("");
-        if let Some(artifact) = fleet.spec(id)
-            && capable.allows(artifact)
-        {
-            spec::marked(row, artifact);
-        }
-    }
-}
-
 async fn with_page(app: &App, mut row: Value, representation: &str) -> Value {
     let page = reports::named_page(&mut row);
     let mut row = represented(row, representation);
@@ -1079,31 +1063,15 @@ fn spec_of(app: &App, artifact_id: &str) -> Option<Artifact> {
     Fleet::of(app).spec(artifact_id).cloned()
 }
 
-/// The artifact as a representation asks for it: as it is, without the payload its fields
-/// were taken from, or also without the bodies a list does not need.
-fn represented(mut item: Value, representation: &str) -> Value {
-    if representation.is_empty() {
-        return item;
-    }
-    if let Some(fields) = item.as_object_mut() {
-        fields.remove("payload");
-    }
-    if representation == "flat-v1" {
-        return item;
-    }
-    // A plan's history is left out of a list: how much there is of it, when the last of it
-    // was, and a digest by which an app knows the history it holds is this one.
-    let plan_meta = item.get("plan").and_then(|plan| {
+fn omit_plan_history(plan: &mut Value) {
+    let plan_meta = (|| {
         Some((
             plan.get("plan_id")?.as_str()?.to_owned(),
             plan.get("revision")?.as_u64()?,
             plan.get("updated_at")?.as_i64()?,
         ))
-    });
-    let goal = item
-        .get_mut("plan")
-        .and_then(|plan| plan.get_mut("goal"))
-        .and_then(Value::as_object_mut);
+    })();
+    let goal = plan.get_mut("goal").and_then(Value::as_object_mut);
     if let Some(goal) = goal
         && let Some(history) = goal.remove("history")
     {
@@ -1120,6 +1088,25 @@ fn represented(mut item: Value, representation: &str) -> Value {
             "digest": digest,
         });
         goal.insert("history_omitted".to_string(), left_out);
+    }
+}
+
+/// The artifact as a representation asks for it: as it is, without the payload its fields
+/// were taken from, or also without the bodies a list does not need.
+fn represented(mut item: Value, representation: &str) -> Value {
+    if representation.is_empty() {
+        return item;
+    }
+    if let Some(fields) = item.as_object_mut() {
+        fields.remove("payload");
+    }
+    if representation == "flat-v1" {
+        return item;
+    }
+    // A plan's history is left out of a list: how much there is of it, when the last of it
+    // was, and a digest by which an app knows the history it holds is this one.
+    if let Some(plan) = item.get_mut("plan") {
+        omit_plan_history(plan);
     }
     item
 }
@@ -1140,97 +1127,765 @@ const LIBRARY_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
 const LIBRARY_TTL_QUIET_MS: i64 = 15_000;
 const LIBRARY_TTL_ACTIVE_MS: i64 = 1_000;
 
-#[derive(Serialize)]
-struct ArtifactsEnvelope {
-    artifacts: Vec<Value>,
+const RETIRED_ARTIFACT_TYPES: [&str; 4] = ["image", "image_gallery", "live_task", "event"];
+const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+const INTEGER_FIELDS: [&str; 9] = [
+    "duration_ms",
+    "size_bytes",
+    "row_count",
+    "source_count",
+    "files_changed",
+    "additions",
+    "deletions",
+    "total_steps",
+    "completed_steps",
+];
+const PUBLIC_FIELDS: [&str; 51] = [
+    "target_at",
+    "url",
+    "thumbnail_url",
+    "mime_type",
+    "file_name",
+    "content",
+    "source_url",
+    "commit",
+    "branch",
+    "repository",
+    "progress",
+    "duration_ms",
+    "size_bytes",
+    "row_count",
+    "source_count",
+    "sources",
+    "columns",
+    "rows",
+    "chart",
+    "recipients",
+    "subject",
+    "starts_at",
+    "ends_at",
+    "time_zone",
+    "location",
+    "notes",
+    "all_day",
+    "version",
+    "build",
+    "environment",
+    "files_changed",
+    "additions",
+    "deletions",
+    "diff",
+    "path_label",
+    "artifact_ids",
+    "asset_id",
+    "asset_ids",
+    "root",
+    "relative_path",
+    "provider",
+    "run_id",
+    "run_url",
+    "workflow_name",
+    "current_step",
+    "conclusion",
+    "total_steps",
+    "completed_steps",
+    "read_only",
+    "connect_origins",
+    "metadata",
+];
+
+fn artifact_is_listed(artifact: &Artifact) -> bool {
+    artifact.deleted_at.is_none() && !RETIRED_ARTIFACT_TYPES.contains(&artifact.kind.as_str())
+}
+
+fn scalar_value(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::String(_) | Value::Bool(_) => true,
+        Value::Number(number) => match number.as_i64() {
+            Some(whole) => whole.abs() <= SAFE_INTEGER,
+            None => number.as_f64().is_some_and(f64::is_finite) && !number.is_u64(),
+        },
+        _ => false,
+    }
+}
+
+fn chart_is_typed(chart: &Value) -> bool {
+    chart.is_object()
+        && matches!(
+            chart.get("kind").and_then(Value::as_str),
+            Some("bar" | "line")
+        )
+        && ["category_column", "value_column"]
+            .iter()
+            .all(|field| chart.get(field).is_none_or(Value::is_string))
+}
+
+fn shown_as_it_is(key: &str, value: &Value) -> bool {
+    let strings = |value: &Value| {
+        value
+            .as_array()
+            .is_some_and(|items| items.iter().all(Value::is_string))
+    };
+    match key {
+        "progress" => value
+            .as_f64()
+            .is_some_and(|progress| value.is_number() && (0.0..=1.0).contains(&progress)),
+        "all_day" | "read_only" => value.is_boolean(),
+        "connect_origins" => reports::connect_origins(value).is_ok(),
+        "columns" | "recipients" | "artifact_ids" | "asset_ids" => strings(value),
+        "rows" => value.as_array().is_some_and(|rows| {
+            rows.iter().all(|row| {
+                row.as_array()
+                    .is_some_and(|cells| cells.iter().all(scalar_value))
+            })
+        }),
+        "sources" => value.as_array().is_some_and(|sources| {
+            sources.iter().all(|source| {
+                source.is_object()
+                    && source.get("title").is_some_and(Value::is_string)
+                    && source.get("url").is_some_and(Value::is_string)
+            })
+        }),
+        "chart" => chart_is_typed(value),
+        "metadata" => value.is_object(),
+        key if INTEGER_FIELDS.contains(&key) => value.is_i64() || value.is_u64(),
+        _ => value.is_string(),
+    }
+}
+
+struct PayloadWithContent<'a> {
+    payload: &'a Map<String, Value>,
+    content: &'a str,
+}
+
+impl Serialize for PayloadWithContent<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap as _;
+        let has_content = self.payload.contains_key("content");
+        let len = self.payload.len() + usize::from(!has_content);
+        let mut map = serializer.serialize_map(Some(len))?;
+        for (key, value) in self.payload {
+            if key == "content" {
+                map.serialize_entry("content", self.content)?;
+            } else {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        if !has_content {
+            map.serialize_entry("content", self.content)?;
+        }
+        map.end()
+    }
 }
 
 #[derive(Serialize)]
-struct InboxEnvelope {
-    artifacts: Vec<Value>,
-    next_cursor: Option<String>,
-    snapshot_revision: String,
+struct ContentOmitted<'a> {
+    reason: &'static str,
+    bytes: u64,
+    sha256: String,
+    version: Option<&'a Value>,
+    updated_at: i64,
+}
+
+/// Directly serializes an `Artifact` into JSON wire format by borrowing its fields, payload
+/// values, and cached report HTML without allocating an intermediate `serde_json::Value` DOM.
+struct WireArtifactRow<'a> {
+    artifact: &'a Artifact,
+    persona: &'a str,
+    goals: &'a GoalBook,
+    now_ms: i64,
+    representation: &'a str,
+    capable: render_spec::Access,
+    page_content: Option<&'a str>,
+    attention_bucket: Option<&'static str>,
+}
+
+impl Serialize for WireArtifactRow<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.artifact.kind == spec::KIND {
+            let mut row = self.artifact.public(self.persona, self.goals, self.now_ms);
+            if self.capable.allows(self.artifact) {
+                spec::marked(&mut row, self.artifact);
+            }
+            if let Some(bucket) = self.attention_bucket
+                && let Some(fields) = row.as_object_mut()
+            {
+                fields.insert(
+                    "attention_bucket".to_owned(),
+                    Value::String(bucket.to_owned()),
+                );
+            }
+            return row.serialize(serializer);
+        }
+        use serde::ser::SerializeMap as _;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("artifact_id", &self.artifact.artifact_id)?;
+        map.serialize_entry("agent_id", &self.artifact.agent_id)?;
+        map.serialize_entry("session", &self.artifact.session)?;
+        map.serialize_entry("type", &self.artifact.kind)?;
+        map.serialize_entry("title", &self.artifact.title)?;
+        map.serialize_entry("summary", &self.artifact.summary)?;
+        map.serialize_entry("status", &self.artifact.status)?;
+        map.serialize_entry("reference_id", &self.artifact.reference_id)?;
+        map.serialize_entry("payload_version", &1_u8)?;
+        map.serialize_entry("source_message_id", "")?;
+        map.serialize_entry("source_trace_id", &self.artifact.source_trace_id)?;
+        map.serialize_entry("created_at", &self.artifact.created_at)?;
+        map.serialize_entry("updated_at", &self.artifact.updated_at)?;
+        map.serialize_entry("completed_at", &self.artifact.completed_at)?;
+        map.serialize_entry("deleted_at", &self.artifact.deleted_at)?;
+        map.serialize_entry("archived_at", &self.artifact.archived_at)?;
+        map.serialize_entry("pinned_at", &self.artifact.pinned_at)?;
+        map.serialize_entry("agent_name", self.persona)?;
+        map.serialize_entry("pinned", &self.artifact.pinned_at.is_some())?;
+        if self.representation.is_empty() {
+            if let Some(content) = self.page_content {
+                map.serialize_entry(
+                    "payload",
+                    &PayloadWithContent {
+                        payload: &self.artifact.payload,
+                        content,
+                    },
+                )?;
+            } else {
+                map.serialize_entry("payload", &self.artifact.payload)?;
+            }
+        }
+        let mut version_for_omitted: Option<&Value> = None;
+        if !self.artifact.payload.is_empty() {
+            for &key in &PUBLIC_FIELDS {
+                if let Some(value) = self
+                    .artifact
+                    .payload
+                    .get(key)
+                    .filter(|value| shown_as_it_is(key, value))
+                {
+                    if key == "version" {
+                        version_for_omitted = Some(value);
+                    }
+                    if key == "content" && self.page_content.is_some() {
+                        continue;
+                    }
+                    map.serialize_entry(key, value)?;
+                }
+            }
+        }
+        match self.artifact.kind.as_str() {
+            "decision" | "question" => {
+                let decision = self
+                    .artifact
+                    .decision
+                    .as_ref()
+                    .map(|decision| decision.public(self.artifact));
+                map.serialize_entry("decision", &decision)?;
+            }
+            "plan" if !self.artifact.reference_id.is_empty() => {
+                let mut plan = self.goals.get(&self.artifact.reference_id, self.now_ms);
+                if self.representation == "summary-v1"
+                    && let Some(ref mut plan_val) = plan
+                {
+                    omit_plan_history(plan_val);
+                }
+                map.serialize_entry("plan", &plan)?;
+            }
+            _ => {}
+        }
+        if let Some(bucket) = self.attention_bucket {
+            map.serialize_entry("attention_bucket", bucket)?;
+        }
+        if let Some(page) = &self.artifact.page {
+            if self.representation == "summary-v1" {
+                map.serialize_entry(
+                    "content_omitted",
+                    &ContentOmitted {
+                        reason: "summary",
+                        bytes: page.bytes,
+                        sha256: format!("c1:{}", page.sha256),
+                        version: version_for_omitted,
+                        updated_at: self.artifact.updated_at,
+                    },
+                )?;
+            } else {
+                map.serialize_entry("content", self.page_content.unwrap_or(""))?;
+            }
+        }
+        map.end()
+    }
+}
+
+struct PreparedArtifact {
+    member: Arc<Member>,
+    view: Arc<View>,
+    artifact_id: String,
+    page_content: Option<Arc<String>>,
+    attention_bucket: Option<&'static str>,
+}
+
+impl PreparedArtifact {
+    fn artifact(&self) -> Option<&Artifact> {
+        self.view.books.artifacts.any(&self.artifact_id)
+    }
+}
+
+struct WireArtifactSlice<'a> {
+    items: &'a [PreparedArtifact],
+    now_ms: i64,
+    representation: &'a str,
+    capable: render_spec::Access,
+}
+
+impl Serialize for WireArtifactSlice<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq as _;
+        let mut seq = serializer.serialize_seq(Some(self.items.len()))?;
+        for item in self.items {
+            if let Some(artifact) = item.artifact() {
+                seq.serialize_element(&WireArtifactRow {
+                    artifact,
+                    persona: &item.member.record.persona,
+                    goals: &item.view.books.goals,
+                    now_ms: self.now_ms,
+                    representation: self.representation,
+                    capable: self.capable,
+                    page_content: item.page_content.as_deref().map(String::as_str),
+                    attention_bucket: item.attention_bucket,
+                })?;
+            }
+        }
+        seq.end()
+    }
+}
+
+#[derive(Serialize)]
+struct WireArtifactsEnvelope<'a> {
+    artifacts: WireArtifactSlice<'a>,
+}
+
+#[derive(Serialize)]
+struct WireInboxEnvelope<'a> {
+    artifacts: WireArtifactSlice<'a>,
+    next_cursor: Option<&'a str>,
+    snapshot_revision: &'a str,
     total: usize,
     index_version: u64,
 }
 
-fn estimate_rows_json_bytes(rows: &[Value]) -> usize {
-    let mut bytes = rows.len().saturating_mul(1024).max(4096);
-    for row in rows {
-        if let Some(content) = row.get("content").and_then(Value::as_str) {
-            bytes = bytes.saturating_add(content.len());
+fn estimate_selected_json_bytes(items: &[PreparedArtifact], representation: &str) -> usize {
+    let dup = if representation.is_empty() { 2 } else { 1 };
+    let mut bytes = items.len().saturating_mul(1024).max(4096);
+    for item in items {
+        if let Some(artifact) = item.artifact() {
+            bytes = bytes
+                .saturating_add(artifact.title.len())
+                .saturating_add(artifact.summary.len());
+            if let Some(content) = artifact.payload.get("content").and_then(Value::as_str) {
+                bytes = bytes.saturating_add(content.len().saturating_mul(dup));
+            }
+            if let Some(diff) = artifact.payload.get("diff").and_then(Value::as_str) {
+                bytes = bytes.saturating_add(diff.len().saturating_mul(dup));
+            }
         }
-        if let Some(html) = row.get("html").and_then(Value::as_str) {
-            bytes = bytes.saturating_add(html.len());
+        if let Some(page) = &item.page_content {
+            bytes = bytes.saturating_add(page.len().saturating_mul(dup));
         }
     }
-    bytes.min(8 << 20)
+    bytes.min(12 << 20)
 }
 
-fn find_next_clock_key_fast(bytes: &[u8]) -> Option<(usize, usize)> {
-    const K1: &[u8] = b"\"server_now\":";
-    const K2: &[u8] = b"\"elapsed_ms\":";
-    let mut offset = 0;
-    while offset + 13 <= bytes.len() {
-        let rel = bytes[offset..].iter().position(|&b| b == b'"')?;
-        let pos = offset + rel;
-        if pos + 13 > bytes.len() {
-            return None;
+fn library_ttl_ms_for_selected(items: &[PreparedArtifact], now_ms: i64) -> i64 {
+    let mut ttl = LIBRARY_TTL_QUIET_MS;
+    for item in items {
+        let Some(artifact) = item.artifact() else {
+            continue;
+        };
+        if let Some(exp) = artifact.decision.as_ref().and_then(|d| d.expires_at)
+            && exp > now_ms
+        {
+            ttl = ttl.min(exp.saturating_sub(now_ms));
         }
-        let slice = &bytes[pos..pos + 13];
-        if slice == K1 || slice == K2 {
-            return Some((pos, 13));
+        if artifact.kind == "plan"
+            && !artifact.reference_id.is_empty()
+            && item
+                .view
+                .books
+                .goals
+                .plan(&artifact.reference_id)
+                .is_some_and(|plan| matches!(plan.status.as_str(), "in_progress" | "active"))
+        {
+            ttl = ttl.min(LIBRARY_TTL_ACTIVE_MS);
         }
-        offset = pos + 1;
     }
-    None
+    ttl
 }
 
-/// Computes both the clock-field-insensitive owner `ETag` and the exact body digest in a single
-/// pass over `body` so L1 cache lines are read once instead of twice.
-fn tag_and_exact_ignoring_clock(
-    limited: bool,
-    body: &[u8],
-) -> (String, crate::tagged::ExactDigest) {
-    let mut tag_digest = Sha256::new();
-    tag_digest.update(if limited { b"limited" } else { b"full\0\0\0" });
-    tag_digest.update(b"owner\0");
-    let mut exact_digest = Sha256::new();
-    let mut rest = body;
-    while let Some((pos, key_len)) = find_next_clock_key_fast(rest) {
-        let after_key = pos + key_len;
-        let head = &rest[..after_key];
-        tag_digest.update(head);
-        exact_digest.update(head);
-        rest = &rest[after_key..];
-        let ws = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
-        let after_ws = &rest[ws..];
-        let has_minus = after_ws.first() == Some(&b'-');
-        let mut num_len = usize::from(has_minus);
-        num_len += after_ws[num_len..]
+async fn load_pages_for_selected(
+    app: &App,
+    mut items: Vec<PreparedArtifact>,
+    representation: &str,
+) -> Vec<PreparedArtifact> {
+    if representation == "summary-v1" {
+        return items;
+    }
+    let blobs_ptr = blobs_id(&app.blobs);
+    let mut missing: Vec<(usize, Page)> = Vec::new();
+    for (idx, item) in items.iter_mut().enumerate() {
+        let Some(page) = item.artifact().and_then(|artifact| artifact.page.as_ref()) else {
+            continue;
+        };
+        if let Some(content) = cached_page(blobs_ptr, page) {
+            item.page_content = Some(content);
+        } else {
+            missing.push((idx, page.clone()));
+        }
+    }
+    if !missing.is_empty() {
+        let mut unique_index: HashMap<(String, u64), usize> = HashMap::new();
+        let mut to_read: Vec<Page> = Vec::new();
+        let mut row_slot: Vec<(usize, usize)> = Vec::with_capacity(missing.len());
+        for (idx, page) in missing {
+            let key = (page.sha256.clone(), page.bytes);
+            let slot = *unique_index.entry(key).or_insert_with(|| {
+                let slot = to_read.len();
+                to_read.push(page);
+                slot
+            });
+            row_slot.push((idx, slot));
+        }
+        let blobs = app.blobs.clone();
+        let read_pages = to_read.clone();
+        let fetched = tokio::task::spawn_blocking(move || {
+            read_pages
+                .into_iter()
+                .map(|page| {
+                    kept_page(blobs.as_ref(), &page).map(|mut text| {
+                        if text.capacity() > text.len() + text.len() / 8 {
+                            text.shrink_to_fit();
+                        }
+                        Arc::new(text)
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        for (page, content) in to_read.iter().zip(fetched.iter()) {
+            if let Some(shared) = content {
+                store_page(blobs_ptr, page, Arc::clone(shared));
+            }
+        }
+        let empty = Arc::new(String::new());
+        for (idx, slot) in row_slot {
+            match fetched.get(slot).and_then(Option::as_ref) {
+                Some(shared) => {
+                    items[idx].page_content = Some(Arc::clone(shared));
+                }
+                None => {
+                    eprintln!("clarp-host: the page of a report is not where it is kept");
+                    items[idx].page_content = Some(Arc::clone(&empty));
+                }
+            }
+        }
+    }
+    items
+}
+
+fn select_artifacts(fleet: &Fleet, listing: &Listing) -> Vec<PreparedArtifact> {
+    let needle_owned: String = listing.search.to_lowercase().chars().take(200).collect();
+    let needle = needle_owned.as_str();
+    let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact)> = fleet
+        .0
+        .iter()
+        .flat_map(|(member, view)| {
+            view.books
+                .artifacts
+                .artifacts()
+                .filter(move |artifact| {
+                    artifact_is_listed(artifact)
+                        && (listing.session.is_empty() || artifact.session == listing.session)
+                        && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
+                        && (listing.kind.is_empty() || artifact.kind == listing.kind)
+                        && (needle.is_empty()
+                            || artifact.title.to_lowercase().contains(needle)
+                            || artifact.summary.to_lowercase().contains(needle))
+                        && listing
+                            .created_from
+                            .is_none_or(|from| artifact.created_at >= from)
+                        && listing.created_to.is_none_or(|to| artifact.created_at < to)
+                })
+                .map(move |artifact| (member, view, artifact))
+        })
+        .collect();
+    let time = |artifact: &Artifact| {
+        if listing.by_creation {
+            artifact.created_at
+        } else {
+            artifact.updated_at
+        }
+    };
+    found.sort_by(|(_, _, left), (_, _, right)| {
+        time(right)
+            .cmp(&time(left))
+            .then_with(|| right.artifact_id.cmp(&left.artifact_id))
+    });
+    let limit = usize::try_from(listing.limit.clamp(1, 500)).unwrap_or(1);
+    let offset = usize::try_from(listing.offset.max(0)).unwrap_or(0);
+    found
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(member, view, artifact)| PreparedArtifact {
+            member: Arc::clone(member),
+            view: Arc::clone(view),
+            artifact_id: artifact.artifact_id.clone(),
+            page_content: None,
+            attention_bucket: None,
+        })
+        .collect()
+}
+
+fn select_pinned(fleet: &Fleet, limit: i64) -> Vec<PreparedArtifact> {
+    let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact, i64)> = fleet
+        .0
+        .iter()
+        .flat_map(|(member, view)| {
+            view.books
+                .artifacts
+                .artifacts()
+                .filter_map(move |artifact| {
+                    let pinned_at = artifact
+                        .pinned_at
+                        .filter(|_| artifact_is_listed(artifact))?;
+                    Some((member, view, artifact, pinned_at))
+                })
+        })
+        .collect();
+    found.sort_by(|(_, _, left, left_pin), (_, _, right, right_pin)| {
+        right_pin
+            .cmp(left_pin)
+            .then_with(|| right.artifact_id.cmp(&left.artifact_id))
+    });
+    found
+        .into_iter()
+        .take(usize::try_from(limit.clamp(1, 500)).unwrap_or(1))
+        .map(|(member, view, artifact, _)| PreparedArtifact {
+            member: Arc::clone(member),
+            view: Arc::clone(view),
+            artifact_id: artifact.artifact_id.clone(),
+            page_content: None,
+            attention_bucket: None,
+        })
+        .collect()
+}
+
+struct Sha256Writer(Sha256);
+
+impl std::io::Write for Sha256Writer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.update(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct InboxRevisionRow<'a> {
+    artifact: &'a Artifact,
+    persona: &'a str,
+    bucket: &'static str,
+}
+
+impl Serialize for InboxRevisionRow<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq as _;
+        let mut seq = serializer.serialize_seq(Some(15))?;
+        seq.serialize_element(&self.artifact.artifact_id)?;
+        seq.serialize_element(&self.artifact.agent_id)?;
+        seq.serialize_element(&self.artifact.session)?;
+        seq.serialize_element(&self.artifact.kind)?;
+        seq.serialize_element(&self.artifact.title)?;
+        seq.serialize_element(&self.artifact.summary)?;
+        seq.serialize_element(&self.artifact.status)?;
+        seq.serialize_element(&self.artifact.reference_id)?;
+        seq.serialize_element(&self.artifact.created_at)?;
+        seq.serialize_element(&self.artifact.updated_at)?;
+        seq.serialize_element(&self.artifact.completed_at)?;
+        seq.serialize_element(&self.artifact.archived_at)?;
+        seq.serialize_element(&self.artifact.pinned_at)?;
+        seq.serialize_element(self.persona)?;
+        seq.serialize_element(self.bucket)?;
+        seq.end()
+    }
+}
+
+/// Computes the `/attention/inbox` `snapshot_revision` by streaming canonical JSON directly into
+/// SHA-256 without allocating a `Vec<Value>` or intermediate JSON `String`.
+fn inbox_snapshot_revision(shown: &[(&str, &Artifact, &'static str)]) -> String {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    let mut writer = Sha256Writer(Sha256::new());
+    let _ = writer.write_all(b"[");
+    for (idx, &(persona, artifact, bucket)) in shown.iter().enumerate() {
+        if idx > 0 {
+            let _ = writer.write_all(b",");
+        }
+        let _ = serde_json::to_writer(
+            &mut writer,
+            &InboxRevisionRow {
+                artifact,
+                persona,
+                bucket,
+            },
+        );
+    }
+    let _ = writer.write_all(b"]");
+    let finalized = writer.0.finalize();
+    let mut out = String::with_capacity(finalized.len() * 2);
+    for byte in finalized {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+const CURSOR_SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+fn encode_inbox_cursor(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let at = |place: usize| u32::from(chunk.get(place).copied().unwrap_or(0));
+        let held = (at(0) << 16) | (at(1) << 8) | at(2);
+        for (place, shift) in [18u32, 12, 6, 0].into_iter().enumerate() {
+            if place <= chunk.len() {
+                out.push(char::from(CURSOR_SIGNS[((held >> shift) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn decode_inbox_cursor(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut held, mut bits) = (0u32, 0u32);
+    for byte in text.trim_end_matches('=').bytes() {
+        let six = CURSOR_SIGNS.iter().position(|sign| *sign == byte)?;
+        held = (held << 6) | u32::try_from(six).ok()?;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((held >> bits) & 0xff).ok()?);
+            held &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+enum InboxCursorError {
+    Invalid,
+    Stale,
+}
+
+fn parse_inbox_cursor(cursor: &str, name: &str) -> Result<usize, InboxCursorError> {
+    let said =
+        decode_inbox_cursor(cursor).and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let Some(Value::Object(said)) = said else {
+        return Err(InboxCursorError::Invalid);
+    };
+    let offset = said
+        .get("offset")
+        .filter(|_| said.len() == 2 && said.contains_key("revision"))
+        .and_then(Value::as_u64);
+    let Some(offset) = offset else {
+        return Err(InboxCursorError::Invalid);
+    };
+    if said.get("revision").and_then(Value::as_str) != Some(name) {
+        return Err(InboxCursorError::Stale);
+    }
+    Ok(usize::try_from(offset).unwrap_or(usize::MAX))
+}
+
+struct SelectedInboxPage {
+    items: Vec<PreparedArtifact>,
+    next_cursor: Option<String>,
+    snapshot_revision: String,
+    total: usize,
+}
+
+fn select_inbox_page(
+    fleet: &Fleet,
+    limit: i64,
+    cursor: &str,
+    now_ms: i64,
+) -> Result<SelectedInboxPage, InboxCursorError> {
+    let limit = usize::try_from(limit.clamp(1, 200)).unwrap_or(1);
+    if cursor.chars().count() > 2048 {
+        return Err(InboxCursorError::Invalid);
+    }
+    let mut shown: Vec<(&Arc<Member>, &Arc<View>, &Artifact, &'static str)> = fleet
+        .0
+        .iter()
+        .flat_map(|(member, view)| {
+            view.books
+                .artifacts
+                .artifacts()
+                .filter_map(move |artifact| {
+                    Some((member, view, artifact, updates::bucket(artifact, now_ms)?))
+                })
+        })
+        .collect();
+    let rank = |bucket: &str| match bucket {
+        "blocking" => 0_u8,
+        "review" => 1_u8,
+        _ => 2_u8,
+    };
+    shown.sort_by(|(_, _, left, left_b), (_, _, right, right_b)| {
+        (rank(left_b), left.created_at)
+            .cmp(&(rank(right_b), right.created_at))
+            .then_with(|| left.artifact_id.cmp(&right.artifact_id))
+    });
+    let snapshot_revision = {
+        let rev_rows: Vec<(&str, &Artifact, &'static str)> = shown
             .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        if num_len > usize::from(has_minus) {
-            exact_digest.update(&rest[..ws + num_len]);
-            tag_digest.update(b"*");
-            rest = &after_ws[num_len..];
-        }
-    }
-    if !rest.is_empty() {
-        tag_digest.update(rest);
-        exact_digest.update(rest);
-    }
-    let tag_final = tag_digest.finalize();
-    let mut tag_raw = [0u8; 16];
-    tag_raw.copy_from_slice(&tag_final[..16]);
-    let exact_final = exact_digest.finalize();
-    let mut exact_raw = [0u8; 16];
-    exact_raw.copy_from_slice(&exact_final[..16]);
-    (
-        crate::tagged::hex16(&tag_raw),
-        crate::tagged::ExactDigest(exact_raw),
-    )
+            .map(|(member, _, artifact, bucket)| {
+                (member.record.persona.as_str(), *artifact, *bucket)
+            })
+            .collect();
+        inbox_snapshot_revision(&rev_rows)
+    };
+    let offset = match cursor {
+        "" => 0,
+        cursor => parse_inbox_cursor(cursor, &snapshot_revision)?,
+    };
+    let total = shown.len();
+    let items: Vec<PreparedArtifact> = shown
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|(member, view, artifact, bucket)| PreparedArtifact {
+            member: Arc::clone(member),
+            view: Arc::clone(view),
+            artifact_id: artifact.artifact_id.clone(),
+            page_content: None,
+            attention_bucket: Some(bucket),
+        })
+        .collect();
+    let end = offset.saturating_add(items.len());
+    let next_cursor = (end < total).then(|| {
+        encode_inbox_cursor(
+            format!("{{\"revision\": \"{snapshot_revision}\", \"offset\": {end}}}").as_bytes(),
+        )
+    });
+    Ok(SelectedInboxPage {
+        items,
+        next_cursor,
+        snapshot_revision,
+        total,
+    })
 }
 
 #[derive(PartialEq, Eq)]
@@ -1344,29 +1999,6 @@ fn evict_library_vec<T>(
     }
 }
 
-fn library_ttl_ms(rows: &[Value], now_ms: i64) -> i64 {
-    let mut ttl = LIBRARY_TTL_QUIET_MS;
-    for row in rows {
-        if let Some(exp) = row
-            .get("expires_at")
-            .or_else(|| row.get("expires_at_ms"))
-            .and_then(Value::as_i64)
-            && exp > now_ms
-        {
-            ttl = ttl.min(exp.saturating_sub(now_ms));
-        }
-        if matches!(
-            row.get("plan")
-                .and_then(|plan| plan.get("status"))
-                .and_then(Value::as_str),
-            Some("in_progress" | "active")
-        ) {
-            ttl = ttl.min(LIBRARY_TTL_ACTIVE_MS);
-        }
-    }
-    ttl
-}
-
 fn cached_library_response(
     etag: Option<&str>,
     exact_digest: crate::tagged::ExactDigest,
@@ -1474,35 +2106,44 @@ async fn list_artifacts(
             return Ok(cached_library_response(Some(&etag), exact_digest, body));
         }
     }
-    let (rows, miss_books) = if let Some((directory, _)) = &cache_state {
+    let (selected, miss_books) = if let Some((directory, _)) = &cache_state {
         let (fleet, books) =
             Fleet::scoped_with_books(directory, &listing.session, &listing.agent_id);
-        let mut rows = artifacts::list(&fleet.shelves(), &listing, now_ms);
-        mark_specs_with_fleet(&fleet, &mut rows, capable);
+        let selected = select_artifacts(&fleet, &listing);
         drop(fleet);
-        (fill_pages(&app, rows, representation).await, Some(books))
+        (selected, Some(books))
     } else {
-        let rows = {
-            let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
-            let mut rows = artifacts::list(&fleet.shelves(), &listing, now_ms);
-            mark_specs_with_fleet(&fleet, &mut rows, capable);
-            rows
-        };
-        (fill_pages(&app, rows, representation).await, None)
+        let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
+        let selected = select_artifacts(&fleet, &listing);
+        drop(fleet);
+        (selected, None)
     };
-    let ttl_ms = library_ttl_ms(&rows, now_ms);
+    let selected = load_pages_for_selected(&app, selected, representation).await;
+    let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
+    let estimated = estimate_selected_json_bytes(&selected, representation);
+    let representation_owned = representation.to_owned();
     if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
-        let estimated = estimate_rows_json_bytes(&rows);
-        let envelope = ArtifactsEnvelope { artifacts: rows };
         let built = tokio::task::spawn_blocking(move || {
+            let envelope = WireArtifactsEnvelope {
+                artifacts: WireArtifactSlice {
+                    items: &selected,
+                    now_ms,
+                    representation: &representation_owned,
+                    capable,
+                },
+            };
             let mut serialized = Vec::with_capacity(estimated);
             serde_json::to_writer(&mut serialized, &envelope).ok()?;
-            // Free intermediate `Value` DOM before hashing so peak RSS stays bounded.
-            drop(envelope);
+            drop(selected);
             if serialized.capacity() > serialized.len() + serialized.len() / 8 {
                 serialized.shrink_to_fit();
             }
-            let (etag, exact_digest) = tag_and_exact_ignoring_clock(limited, &serialized);
+            let caller = crate::tagged::Caller {
+                reader: crate::bound_privacy::Reader::Owner,
+                limited,
+            };
+            let (etag, exact_digest) =
+                crate::tagged::tag_and_exact_ignoring_clock(&caller, &serialized);
             Some((axum::body::Bytes::from(serialized), etag, exact_digest))
         })
         .await
@@ -1538,7 +2179,37 @@ async fn list_artifacts(
             "failed to serialize artifacts",
         ));
     }
-    Ok(Json(ArtifactsEnvelope { artifacts: rows }).into_response())
+    let bytes = tokio::task::spawn_blocking(move || {
+        let envelope = WireArtifactsEnvelope {
+            artifacts: WireArtifactSlice {
+                items: &selected,
+                now_ms,
+                representation: &representation_owned,
+                capable,
+            },
+        };
+        let mut serialized = Vec::with_capacity(estimated);
+        serde_json::to_writer(&mut serialized, &envelope).ok()?;
+        drop(selected);
+        if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+            serialized.shrink_to_fit();
+        }
+        Some(axum::body::Bytes::from(serialized))
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| {
+        refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to serialize artifacts",
+        )
+    })?;
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
 }
 
 async fn pinned_artifacts(
@@ -1575,37 +2246,58 @@ async fn pinned_artifacts(
         }
     }
     let (fleet, miss_books) = Fleet::with_books(&directory);
-    let mut rows = artifacts::list_pinned(&fleet.shelves(), 100, now_ms);
-    mark_specs_with_fleet(&fleet, &mut rows, capable);
+    let selected = select_pinned(&fleet, 100);
     drop(fleet);
-    let rows = fill_pages(&app, rows, representation).await;
-    let ttl_ms = library_ttl_ms(&rows, now_ms);
-    let envelope = ArtifactsEnvelope { artifacts: rows };
-    if let Ok(mut raw) = serde_json::to_vec(&envelope) {
-        if raw.capacity() > raw.len() + raw.len() / 8 {
-            raw.shrink_to_fit();
+    let selected = load_pages_for_selected(&app, selected, representation).await;
+    let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
+    let estimated = estimate_selected_json_bytes(&selected, representation);
+    let representation_owned = representation.to_owned();
+    let built = tokio::task::spawn_blocking(move || {
+        let envelope = WireArtifactsEnvelope {
+            artifacts: WireArtifactSlice {
+                items: &selected,
+                now_ms,
+                representation: &representation_owned,
+                capable,
+            },
+        };
+        let mut serialized = Vec::with_capacity(estimated);
+        serde_json::to_writer(&mut serialized, &envelope).ok()?;
+        drop(selected);
+        if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+            serialized.shrink_to_fit();
         }
-        let exact_digest = crate::tagged::body_exact_digest(&raw);
-        let bytes = axum::body::Bytes::from(raw);
-        let mut entries = app
-            .library_cache
-            .pinned
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        entries.retain(|entry| entry.key != key);
-        evict_library_vec(&mut entries, bytes.len(), |entry| entry.body.len());
-        entries.push(CachedPinnedEntry {
-            key,
-            directory: Arc::downgrade(&directory),
-            books: miss_books,
-            exact_digest,
-            body: bytes.clone(),
-            cached_at_ms: now_ms,
-            ttl_ms,
-        });
+        let exact_digest = crate::tagged::body_exact_digest(&serialized);
+        Some((axum::body::Bytes::from(serialized), exact_digest))
+    })
+    .await
+    .ok()
+    .flatten();
+    if let Some((bytes, exact_digest)) = built {
+        if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
+            let mut entries = app
+                .library_cache
+                .pinned
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            entries.retain(|entry| entry.key != key);
+            evict_library_vec(&mut entries, bytes.len(), |entry| entry.body.len());
+            entries.push(CachedPinnedEntry {
+                key,
+                directory: Arc::downgrade(&directory),
+                books: miss_books,
+                exact_digest,
+                body: bytes.clone(),
+                cached_at_ms: now_ms,
+                ttl_ms,
+            });
+        }
         return Ok(cached_library_response(None, exact_digest, bytes));
     }
-    Ok(Json(envelope).into_response())
+    Err(refused(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "failed to serialize pinned artifacts",
+    ))
 }
 
 /// `GET /artifacts/<id>`, and what is read of a report beside it: `/html`, its page as a
@@ -2890,35 +3582,44 @@ async fn updates_page(
     } else {
         (Fleet::of(&app), None)
     };
-    let mut page = updates::page(&fleet.shelves(), limit, cursor, now_ms).map_err(|no| match no
-        .message
-        .as_str()
-    {
-        updates::STALE => refused(StatusCode::CONFLICT, no.message),
-        _ => wrong(),
+    let page = select_inbox_page(&fleet, limit, cursor, now_ms).map_err(|err| match err {
+        InboxCursorError::Stale => refused(StatusCode::CONFLICT, updates::STALE),
+        InboxCursorError::Invalid => wrong(),
     })?;
-    mark_specs_with_fleet(&fleet, &mut page.artifacts, capable);
     drop(fleet);
-    let shown_rows = fill_pages(&app, page.artifacts, representation).await;
-    let ttl_ms = library_ttl_ms(&shown_rows, now_ms);
-    let envelope = InboxEnvelope {
-        artifacts: shown_rows,
-        next_cursor: page.next_cursor,
-        snapshot_revision: page.snapshot_revision,
-        total: page.total,
-        index_version: updates::INDEX_VERSION,
-    };
+    let selected = load_pages_for_selected(&app, page.items, representation).await;
+    let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
+    let estimated = estimate_selected_json_bytes(&selected, representation);
+    let representation_owned = representation.to_owned();
+    let next_cursor = page.next_cursor;
+    let snapshot_revision = page.snapshot_revision;
+    let total = page.total;
     if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
-        let estimated = estimate_rows_json_bytes(&envelope.artifacts);
         let built = tokio::task::spawn_blocking(move || {
+            let envelope = WireInboxEnvelope {
+                artifacts: WireArtifactSlice {
+                    items: &selected,
+                    now_ms,
+                    representation: &representation_owned,
+                    capable,
+                },
+                next_cursor: next_cursor.as_deref(),
+                snapshot_revision: &snapshot_revision,
+                total,
+                index_version: updates::INDEX_VERSION,
+            };
             let mut serialized = Vec::with_capacity(estimated);
             serde_json::to_writer(&mut serialized, &envelope).ok()?;
-            // Free intermediate `Value` DOM before hashing so peak RSS stays bounded.
-            drop(envelope);
+            drop(selected);
             if serialized.capacity() > serialized.len() + serialized.len() / 8 {
                 serialized.shrink_to_fit();
             }
-            let (etag, exact_digest) = tag_and_exact_ignoring_clock(limited, &serialized);
+            let caller = crate::tagged::Caller {
+                reader: crate::bound_privacy::Reader::Owner,
+                limited,
+            };
+            let (etag, exact_digest) =
+                crate::tagged::tag_and_exact_ignoring_clock(&caller, &serialized);
             Some((axum::body::Bytes::from(serialized), etag, exact_digest))
         })
         .await
@@ -2954,7 +3655,41 @@ async fn updates_page(
             "failed to serialize attention inbox",
         ));
     }
-    Ok(Json(envelope).into_response())
+    let bytes = tokio::task::spawn_blocking(move || {
+        let envelope = WireInboxEnvelope {
+            artifacts: WireArtifactSlice {
+                items: &selected,
+                now_ms,
+                representation: &representation_owned,
+                capable,
+            },
+            next_cursor: next_cursor.as_deref(),
+            snapshot_revision: &snapshot_revision,
+            total,
+            index_version: updates::INDEX_VERSION,
+        };
+        let mut serialized = Vec::with_capacity(estimated);
+        serde_json::to_writer(&mut serialized, &envelope).ok()?;
+        drop(selected);
+        if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+            serialized.shrink_to_fit();
+        }
+        Some(axum::body::Bytes::from(serialized))
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| {
+        refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to serialize attention inbox",
+        )
+    })?;
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
 }
 
 /// What waits for the user, as `GET /attention` answers it.
@@ -3251,7 +3986,7 @@ mod tests {
                 limited,
             };
             for body in cases {
-                let (tag, exact) = tag_and_exact_ignoring_clock(limited, body);
+                let (tag, exact) = crate::tagged::tag_and_exact_ignoring_clock(&caller, body);
                 assert_eq!(tag, crate::tagged::tag_ignoring_clock_fields(&caller, body));
                 assert_eq!(exact, crate::tagged::body_exact_digest(body));
             }
@@ -3259,10 +3994,87 @@ mod tests {
         // Two bodies differing only in server_now and elapsed_ms share an ETag but differ in exact digest.
         let a = br#"{"artifacts":[{"server_now":100,"elapsed_ms":1}]}"#;
         let b = br#"{"artifacts":[{"server_now":200,"elapsed_ms":9999}]}"#;
-        let (tag_a, exact_a) = tag_and_exact_ignoring_clock(false, a);
-        let (tag_b, exact_b) = tag_and_exact_ignoring_clock(false, b);
+        let owner = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited: false,
+        };
+        let (tag_a, exact_a) = crate::tagged::tag_and_exact_ignoring_clock(&owner, a);
+        let (tag_b, exact_b) = crate::tagged::tag_and_exact_ignoring_clock(&owner, b);
         assert_eq!(tag_a, tag_b);
         assert_ne!(exact_a, exact_b);
+    }
+
+    #[test]
+    fn wire_artifact_row_matches_reference_public_and_represented_across_representations() {
+        let goals = GoalBook::default();
+        let page_html = "<html><body><h1>Report</h1></body></html>";
+        let page = Page::of(page_html);
+        let mut payload = Map::new();
+        payload.insert("version".to_owned(), json!("v1"));
+        payload.insert("read_only".to_owned(), json!(true));
+        payload.insert("answer_schema".to_owned(), reports::read_only_schema());
+        let html_artifact = Artifact {
+            artifact_id: "art-html-1".to_owned(),
+            agent_id: "agent-1".to_owned(),
+            session: "sess-1".to_owned(),
+            kind: "html_form".to_owned(),
+            title: "My \"Quoted\" Report\nLine2".to_owned(),
+            summary: "Summary".to_owned(),
+            status: "ready".to_owned(),
+            reference_id: String::new(),
+            payload,
+            created_at: 1_700_000_000_000,
+            updated_at: 1_700_000_001_000,
+            completed_at: None,
+            deleted_at: None,
+            archived_at: None,
+            pinned_at: Some(1_700_000_002_000),
+            decision: None,
+            page: Some(page),
+            revisions: Vec::new(),
+            submissions: Vec::new(),
+            taken_back: Vec::new(),
+            source_trace_id: "tr-1".to_owned(),
+        };
+        for repr in ["", "flat-v1", "summary-v1"] {
+            let mut expected = html_artifact.public("Maximus", &goals, 1_700_000_005_000);
+            expected["attention_bucket"] = json!("review");
+            let named = reports::named_page(&mut expected).unwrap();
+            let mut expected = represented(expected, repr);
+            if repr == "summary-v1" {
+                reports::without_page(&mut expected, &named);
+            } else {
+                reports::with_page(&mut expected, page_html);
+            }
+            let wire = WireArtifactRow {
+                artifact: &html_artifact,
+                persona: "Maximus",
+                goals: &goals,
+                now_ms: 1_700_000_005_000,
+                representation: repr,
+                capable: render_spec::Access::default(),
+                page_content: (repr != "summary-v1").then_some(page_html),
+                attention_bucket: Some("review"),
+            };
+            let actual: Value =
+                serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap();
+            assert_eq!(actual, expected, "representation={repr}");
+        }
+
+        // Verify streaming inbox_snapshot_revision matches clarp_kernel::artifacts::updates::page.
+        let book = ArtifactBook::from_artifacts(vec![html_artifact.clone()]);
+        let shelf = Shelf {
+            maker: Maker {
+                agent_id: "agent-1",
+                session: "sess-1",
+                persona: "Maximus",
+            },
+            artifacts: &book,
+            goals: &goals,
+        };
+        let reference = updates::page(&[shelf], 100, "", 1_700_000_005_000).unwrap();
+        let streaming = inbox_snapshot_revision(&[("Maximus", &html_artifact, "review")]);
+        assert_eq!(streaming, reference.snapshot_revision);
     }
 
     #[test]

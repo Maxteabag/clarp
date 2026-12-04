@@ -774,6 +774,7 @@ const LOG_INLINE_DIGEST_MAX: usize = 256 << 10;
 struct LogCacheKey {
     agent_id: String,
     limited: bool,
+    mutation_epoch: u64,
     head_revision: u64,
     after_revision: Option<u64>,
     limit: usize,
@@ -808,6 +809,8 @@ const HOT_ROUTE_CACHE_MAX: usize = 16;
 const HOT_ROUTE_CACHE_MAX_BYTES: usize = 4 << 20;
 const HOT_ROUTE_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
 const MODEL_OPTIONS_TTL_MS: i64 = 300_000;
+const MODEL_OPTIONS_DISK_CACHE_FILE: &str = "model-options-cache.json";
+const MODEL_OPTIONS_DISK_SCHEMA: u32 = 1;
 const HARNESS_PROVIDERS_TTL_MS: i64 = 30_000;
 const BACKEND_USAGE_TTL_MS: i64 = 10_000;
 
@@ -1010,6 +1013,7 @@ struct HotRouteKey {
     mutation_epoch: u64,
     directory_epoch: u64,
     seats_told: bool,
+    models_generation: u64,
     usage_epoch: u64,
     kept_epoch: u64,
     stamps: Vec<Option<crate::owner::FileStamp>>,
@@ -1019,6 +1023,7 @@ struct CachedHotRoute {
     key: HotRouteKey,
     limits_version: u64,
     quota_content_epoch: u64,
+    from_disk: bool,
     directory: std::sync::Weak<Directory>,
     availability_quota: std::sync::Weak<crate::quota::Rows>,
     etag: String,
@@ -1026,6 +1031,18 @@ struct CachedHotRoute {
     body: axum::body::Bytes,
     cached_at_ms: i64,
     ttl_ms: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PersistedModelOptions {
+    schema_version: u32,
+    host_contract: u64,
+    deployed_version: String,
+    seats_told: bool,
+    keeps_sign_in: bool,
+    stamps_sig: String,
+    saved_at_ms: i64,
+    body_json: String,
 }
 
 #[derive(Default)]
@@ -1038,6 +1055,7 @@ pub struct SnapshotCache {
     calls_probe: Mutex<Option<CachedCallsProbe>>,
     mutation_epoch: AtomicU64,
     model_options_refreshing: AtomicBool,
+    model_options_disk_loaded: AtomicBool,
     model_options_fill: tokio::sync::Mutex<()>,
     harness_providers_fill: tokio::sync::Mutex<()>,
     backend_usage_fill: tokio::sync::Mutex<()>,
@@ -1592,6 +1610,135 @@ impl Drop for ResetModelOptionsRefresh {
     }
 }
 
+fn model_options_disk_path(app: &App) -> Option<std::path::PathBuf> {
+    if std::env::var_os("CLARP_SEALED").is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    let dir = &app.config.data_dir;
+    (!dir.as_os_str().is_empty() && dir.is_dir()).then(|| dir.join(MODEL_OPTIONS_DISK_CACHE_FILE))
+}
+
+fn model_options_disk_sig(stamps: &[Option<crate::owner::FileStamp>]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut digest = Sha256::new();
+    let debug_stamps = format!("{stamps:?}");
+    digest.update((debug_stamps.len() as u64).to_le_bytes());
+    digest.update(debug_stamps.as_bytes());
+    for var in [
+        "HOME",
+        "PATH",
+        "CLAUDE_CONFIG_DIR",
+        "CLAUDE_CONFIG_FILE",
+        "CODEX_HOME",
+        "ANTHROPIC_MODEL",
+    ] {
+        let val = std::env::var(var).unwrap_or_default();
+        digest.update((val.len() as u64).to_le_bytes());
+        digest.update(val.as_bytes());
+    }
+    for tool in [
+        "claude", "codex", "agy-acp", "grok", "opencode", "deepseek", "muse",
+    ] {
+        let prog = clarp_backend::program(tool).unwrap_or_default();
+        digest.update((prog.len() as u64).to_le_bytes());
+        digest.update(prog.as_bytes());
+    }
+    let finalized = digest.finalize();
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&finalized[..16]);
+    crate::tagged::hex16(&out)
+}
+
+fn write_model_options_disk(path: &std::path::Path, record: &PersistedModelOptions) {
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let Some(parent) = path.parent() else {
+        return;
+    };
+    let Ok(payload) = serde_json::to_vec(record) else {
+        return;
+    };
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(
+        ".model-options-cache.{}.{seq}.tmp",
+        std::process::id()
+    ));
+    if std::fs::write(&tmp, payload).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+fn read_model_options_disk(
+    path: &std::path::Path,
+    expected_contract: u64,
+    expected_version: &str,
+    expected_seats: bool,
+    expected_keeps_sign_in: bool,
+    expected_sig: &str,
+) -> Option<(axum::body::Bytes, i64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > (HOT_ROUTE_CACHE_MAX_BYTES + 8192) as u64 {
+        return None;
+    }
+    let raw = std::fs::read(path).ok()?;
+    let record: PersistedModelOptions = serde_json::from_slice(&raw).ok()?;
+    if record.schema_version != MODEL_OPTIONS_DISK_SCHEMA
+        || record.host_contract != expected_contract
+        || record.deployed_version != expected_version
+        || record.seats_told != expected_seats
+        || record.keeps_sign_in != expected_keeps_sign_in
+        || record.stamps_sig != expected_sig
+        || record.body_json.is_empty()
+        || record.body_json.len() > HOT_ROUTE_CACHE_MAX_BYTES
+    {
+        return None;
+    }
+    if !serde_json::from_str::<Value>(&record.body_json)
+        .ok()
+        .is_some_and(|v| v.is_object())
+    {
+        return None;
+    }
+    Some((
+        axum::body::Bytes::from(record.body_json.into_bytes()),
+        record.saved_at_ms,
+    ))
+}
+
+fn spawn_persist_model_options_disk(
+    app: &App,
+    key: &HotRouteKey,
+    saved_at_ms: i64,
+    bytes: &axum::body::Bytes,
+) {
+    if key.kind != HotRouteKind::ModelOptions
+        || !key.query.is_empty()
+        || bytes.len() > HOT_ROUTE_CACHE_MAX_BYTES
+    {
+        return;
+    }
+    let Some(path) = model_options_disk_path(app) else {
+        return;
+    };
+    let Ok(body_json) = std::str::from_utf8(bytes) else {
+        return;
+    };
+    let record = PersistedModelOptions {
+        schema_version: MODEL_OPTIONS_DISK_SCHEMA,
+        host_contract: HOST_CONTRACT,
+        deployed_version: app.config.deployed_version.clone(),
+        seats_told: key.seats_told,
+        keeps_sign_in: crate::logins::sign_in::keeps(app),
+        stamps_sig: model_options_disk_sig(&key.stamps),
+        saved_at_ms,
+        body_json: body_json.to_owned(),
+    };
+    tokio::task::spawn_blocking(move || write_model_options_disk(&path, &record));
+}
+
 /// Deduplicated background stale-while-revalidate refresh for `/agent-model-options` after TTL
 /// expiry so HTTP callers never block waiting on external CLI subprocesses.
 fn spawn_model_options_refresh(
@@ -1653,13 +1800,16 @@ fn spawn_model_options_refresh(
         let filled_at_ms = app.clock.now_ms();
         if app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == key.mutation_epoch
             && app.fleet.directory_epoch() == key.directory_epoch
+            && app.models.generation() == key.models_generation
         {
+            spawn_persist_model_options_disk(&app, &key, filled_at_ms, &bytes);
             store_hot_route(
                 &app.snapshot_cache,
                 CachedHotRoute {
                     key,
                     limits_version: after_limits,
                     quota_content_epoch,
+                    from_disk: false,
                     directory: Arc::downgrade(&directory),
                     availability_quota: Arc::downgrade(&availability_quota),
                     etag,
@@ -1852,6 +2002,11 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         } else {
             app.seats.told()
         },
+        models_generation: if kind == HotRouteKind::ModelOptions {
+            app.models.generation()
+        } else {
+            0
+        },
         usage_epoch,
         kept_epoch,
         stamps,
@@ -1893,6 +2048,9 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
                 HotRouteKind::BackendUsage => entry.limits_version == current_limits,
             };
             if !limits_match {
+                if kind == HotRouteKind::ModelOptions && entry.from_disk && stale.is_none() {
+                    stale = Some((entry.etag.clone(), entry.exact_digest, entry.body.clone()));
+                }
                 continue;
             }
             if now_ms >= entry.cached_at_ms && now_ms - entry.cached_at_ms < entry.ttl_ms {
@@ -1944,19 +2102,105 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         HotRouteKind::HarnessProviders => &app.snapshot_cache.harness_providers_fill,
         HotRouteKind::BackendUsage => &app.snapshot_cache.backend_usage_fill,
     };
-    let _fill_guard = fill_lock.lock().await;
+    let fill_guard = fill_lock.lock().await;
     if let Some(key) = &cache_key {
         let now_ms = app.clock.now_ms();
         let current_limits = app.limits.version();
-        if let HotLookup::Fresh(etag, exact_digest, body) =
-            lookup(key, &directory, &availability_quota, current_limits, now_ms)
-        {
-            if if_none_match_hits(request.headers(), &etag) {
-                return crate::tagged::not_modified(&etag);
+        match lookup(key, &directory, &availability_quota, current_limits, now_ms) {
+            HotLookup::Fresh(etag, exact_digest, body) => {
+                drop(fill_guard);
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, body);
             }
-            return cached_snapshot_response(&etag, exact_digest, body);
+            HotLookup::StaleModelOptions(etag, exact_digest, body) => {
+                drop(fill_guard);
+                spawn_model_options_refresh(
+                    app.clone(),
+                    key.clone(),
+                    Arc::clone(&directory),
+                    Arc::clone(&availability_quota),
+                );
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, body);
+            }
+            HotLookup::Miss => {}
+        }
+        // Cold-boot persistent disk cache for default `/agent-model-options`: serve immediately
+        // when all auth/config/env/contract stamps match and revalidate in the background if aged.
+        if kind == HotRouteKind::ModelOptions
+            && !forced_refresh
+            && key.query.is_empty()
+            && !app
+                .snapshot_cache
+                .model_options_disk_loaded
+                .swap(true, Ordering::AcqRel)
+            && let Some(path) = model_options_disk_path(&app)
+        {
+            let expected_version = app.config.deployed_version.clone();
+            let expected_seats = key.seats_told;
+            let expected_keeps_sign_in = crate::logins::sign_in::keeps(&app);
+            let expected_sig = model_options_disk_sig(&key.stamps);
+            let loaded = tokio::task::spawn_blocking(move || {
+                read_model_options_disk(
+                    &path,
+                    HOST_CONTRACT,
+                    &expected_version,
+                    expected_seats,
+                    expected_keeps_sign_in,
+                    &expected_sig,
+                )
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some((bytes, saved_at_ms)) = loaded {
+                let caller = crate::tagged::Caller {
+                    reader: crate::bound_privacy::Reader::Owner,
+                    limited: false,
+                };
+                let raw = crate::tagged::tag_raw(&caller, &bytes);
+                let etag = crate::tagged::hex16(&raw);
+                let exact_digest = crate::tagged::ExactDigest(raw);
+                let current_limits = app.limits.version();
+                let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
+                store_hot_route(
+                    &app.snapshot_cache,
+                    CachedHotRoute {
+                        key: key.clone(),
+                        limits_version: current_limits,
+                        quota_content_epoch,
+                        from_disk: true,
+                        directory: Arc::downgrade(&directory),
+                        availability_quota: Arc::downgrade(&availability_quota),
+                        etag: etag.clone(),
+                        exact_digest,
+                        body: bytes.clone(),
+                        cached_at_ms: saved_at_ms,
+                        ttl_ms: MODEL_OPTIONS_TTL_MS,
+                    },
+                );
+                drop(fill_guard);
+                let is_fresh = now_ms >= saved_at_ms && now_ms - saved_at_ms < MODEL_OPTIONS_TTL_MS;
+                if !is_fresh {
+                    spawn_model_options_refresh(
+                        app.clone(),
+                        key.clone(),
+                        Arc::clone(&directory),
+                        Arc::clone(&availability_quota),
+                    );
+                }
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, bytes);
+            }
         }
     }
+    let _fill_guard = fill_guard;
     let held_if_none_match: Vec<String> = request
         .headers()
         .get_all(header::IF_NONE_MATCH)
@@ -2006,17 +2250,23 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         let still_clean = ttl_ms > 0
             && app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == mutation_epoch
             && app.fleet.directory_epoch() == directory_epoch
+            && (kind != HotRouteKind::ModelOptions
+                || app.models.generation() == key.models_generation)
             && (kind != HotRouteKind::BackendUsage
                 || (crate::usage::epoch() == usage_epoch
                     && app.fleet.kept_epoch() == kept_epoch
                     && has_empty_limit_events(&bytes)));
         if still_clean {
+            if kind == HotRouteKind::ModelOptions {
+                spawn_persist_model_options_disk(&app, &key, filled_at_ms, &bytes);
+            }
             store_hot_route(
                 &app.snapshot_cache,
                 CachedHotRoute {
                     key,
                     limits_version: after_limits,
                     quota_content_epoch,
+                    from_disk: false,
                     directory: Arc::downgrade(&directory),
                     availability_quota: Arc::downgrade(&availability_quota),
                     etag: etag.clone(),
@@ -5700,14 +5950,14 @@ async fn log(
         && let Some(member) = app.anyone(&query.session)
     {
         let view = member.agent.view();
-        if view.status.live.is_none()
-            && view.status.queue_depth == 0
+        if !view.glanced
             && member
                 .agent
                 .kept_while_opening(&member.record.agent_id)
                 .is_empty()
         {
             let directory = app.fleet.directory();
+            let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
             let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
             let include_automated = !query
                 .include_automated
@@ -5721,6 +5971,7 @@ async fn log(
                 LogCacheKey {
                     agent_id: member.record.agent_id.clone(),
                     limited,
+                    mutation_epoch,
                     head_revision: view.status.head_revision,
                     after_revision,
                     limit,
@@ -5736,6 +5987,7 @@ async fn log(
                     coordination: query.coordination.clone(),
                     coordination_read: query.coordination_read.clone(),
                 },
+                member,
                 view,
                 directory,
             ))
@@ -5745,9 +5997,7 @@ async fn log(
     } else {
         None
     };
-    if let Some((key, view, directory)) = &cache_key {
-        let view_weak = Arc::downgrade(view);
-        let dir_weak = Arc::downgrade(directory);
+    if let Some((key, _, view, directory)) = &cache_key {
         let hit = {
             let entries = app
                 .log_cache
@@ -5758,8 +6008,8 @@ async fn log(
                 .iter()
                 .find(|entry| {
                     entry.key == *key
-                        && entry.view.ptr_eq(&view_weak)
-                        && entry.directory.ptr_eq(&dir_weak)
+                        && weak_arc_eq(&entry.view, view)
+                        && weak_arc_eq(&entry.directory, directory)
                 })
                 .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
         };
@@ -5771,74 +6021,96 @@ async fn log(
         }
     }
     let answer = log_answer(&app, query).await?;
-    if let Some((key, view, directory)) = cache_key
-        && let Ok(mut serialized) = serde_json::to_vec(&answer)
-        && serialized.len() <= LOG_CACHE_MAX_BYTES
-    {
+    if let Some((key, member, view, directory)) = cache_key {
+        let mut serialized = Vec::with_capacity(32 * 1024);
+        let serialized_ok = serde_json::to_writer(&mut serialized, &answer).is_ok();
+        drop(answer);
+        if !serialized_ok {
+            return Err(ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "failed to serialize log response",
+            ));
+        }
         if serialized.capacity() > serialized.len() + serialized.len() / 8 {
             serialized.shrink_to_fit();
         }
         let bytes = axum::body::Bytes::from(serialized);
-        let caller = crate::tagged::Caller {
-            reader: crate::bound_privacy::Reader::Owner,
-            limited,
-        };
-        let digested = if bytes.len() < LOG_INLINE_DIGEST_MAX {
-            let raw = crate::tagged::tag_raw(&caller, &bytes);
-            Some((crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw)))
-        } else {
-            let hashed = bytes.clone();
-            tokio::task::spawn_blocking(move || {
-                let raw = crate::tagged::tag_raw(&caller, &hashed);
-                (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
-            })
-            .await
-            .ok()
-        };
-        if let Some((etag, exact_digest)) = digested {
-            {
-                let mut entries = app
-                    .log_cache
-                    .0
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                entries.retain(|entry| {
-                    entry.view.strong_count() > 0
-                        && entry.directory.strong_count() > 0
-                        && !(entry.key.agent_id == key.agent_id
-                            && entry.key.limited == key.limited
-                            && entry.key.after_revision == key.after_revision
-                            && entry.key.limit == key.limit
-                            && entry.key.before == key.before
-                            && entry.key.view_param == key.view_param
-                            && entry.key.include_automated == key.include_automated
-                            && entry.key.include_tool_details == key.include_tool_details
-                            && entry.key.coordination == key.coordination)
-                });
-                let mut total_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
-                while entries.len() >= LOG_CACHE_MAX
-                    || total_bytes.saturating_add(bytes.len()) > LOG_CACHE_TOTAL_MAX_BYTES
-                {
-                    if entries.is_empty() {
-                        break;
+        if bytes.len() <= LOG_CACHE_MAX_BYTES {
+            let caller = crate::tagged::Caller {
+                reader: crate::bound_privacy::Reader::Owner,
+                limited,
+            };
+            let digested = if bytes.len() < LOG_INLINE_DIGEST_MAX {
+                let raw = crate::tagged::tag_raw(&caller, &bytes);
+                Some((crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw)))
+            } else {
+                let hashed = bytes.clone();
+                tokio::task::spawn_blocking(move || {
+                    let raw = crate::tagged::tag_raw(&caller, &hashed);
+                    (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+                })
+                .await
+                .ok()
+            };
+            if let Some((etag, exact_digest)) = digested {
+                let still_clean = Arc::ptr_eq(&member.agent.view(), &view)
+                    && Arc::ptr_eq(&app.fleet.directory(), &directory)
+                    && app.snapshot_cache.mutation_epoch.load(Ordering::Acquire)
+                        == key.mutation_epoch
+                    && member
+                        .agent
+                        .kept_while_opening(&member.record.agent_id)
+                        .is_empty();
+                if still_clean {
+                    let mut entries = app
+                        .log_cache
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    entries.retain(|entry| {
+                        entry.view.strong_count() > 0
+                            && entry.directory.strong_count() > 0
+                            && !(entry.key.agent_id == key.agent_id
+                                && entry.key.limited == key.limited
+                                && entry.key.after_revision == key.after_revision
+                                && entry.key.limit == key.limit
+                                && entry.key.before == key.before
+                                && entry.key.view_param == key.view_param
+                                && entry.key.include_automated == key.include_automated
+                                && entry.key.include_tool_details == key.include_tool_details
+                                && entry.key.coordination == key.coordination
+                                && entry.key.coordination_read == key.coordination_read)
+                    });
+                    let mut total_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
+                    while entries.len() >= LOG_CACHE_MAX
+                        || total_bytes.saturating_add(bytes.len()) > LOG_CACHE_TOTAL_MAX_BYTES
+                    {
+                        if entries.is_empty() {
+                            break;
+                        }
+                        let evicted = entries.remove(0);
+                        total_bytes = total_bytes.saturating_sub(evicted.body.len());
                     }
-                    let evicted = entries.remove(0);
-                    total_bytes = total_bytes.saturating_sub(evicted.body.len());
+                    entries.push(CachedLogEntry {
+                        key,
+                        view: Arc::downgrade(&view),
+                        directory: Arc::downgrade(&directory),
+                        etag: etag.clone(),
+                        exact_digest,
+                        body: bytes.clone(),
+                    });
                 }
-                entries.push(CachedLogEntry {
-                    key,
-                    view: Arc::downgrade(&view),
-                    directory: Arc::downgrade(&directory),
-                    etag: etag.clone(),
-                    exact_digest,
-                    body: bytes.clone(),
-                });
+                if if_none_match_hits(&headers, &etag) {
+                    return Ok(crate::tagged::not_modified(&etag));
+                }
+                return Ok(cached_snapshot_response(&etag, exact_digest, bytes));
             }
-            if if_none_match_hits(&headers, &etag) {
-                return Ok(crate::tagged::not_modified(&etag));
-            }
-            return Ok(cached_snapshot_response(&etag, exact_digest, bytes));
         }
+        return Ok(Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()));
     }
     Ok(Json(answer).into_response())
 }
@@ -9591,12 +9863,14 @@ mod tests {
                 mutation_epoch: 0,
                 directory_epoch: 0,
                 seats_told: false,
+                models_generation: 0,
                 usage_epoch: 0,
                 kept_epoch: 0,
                 stamps: Vec::new(),
             },
             limits_version: 2,
             quota_content_epoch: 1,
+            from_disk: false,
             directory: Arc::downgrade(&dir),
             availability_quota: Arc::downgrade(&quota),
             etag: tag.to_owned(),
@@ -9618,5 +9892,58 @@ mod tests {
         let entries = cache.hot_routes.lock().unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].etag, "t3");
+    }
+
+    #[test]
+    fn model_options_disk_cache_roundtrips_and_rejects_mismatched_stamps_or_contract() {
+        let dir = std::env::temp_dir().join(format!(
+            "clarp-model-options-disk-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(MODEL_OPTIONS_DISK_CACHE_FILE);
+        let sig = model_options_disk_sig(&[]);
+        let record = PersistedModelOptions {
+            schema_version: MODEL_OPTIONS_DISK_SCHEMA,
+            host_contract: HOST_CONTRACT,
+            deployed_version: "v-test".to_owned(),
+            seats_told: true,
+            keeps_sign_in: false,
+            stamps_sig: sig.clone(),
+            saved_at_ms: 1_700_000_000_000,
+            body_json: r#"{"providers":{"claude":{"installed":true}}}"#.to_owned(),
+        };
+        write_model_options_disk(&path, &record);
+        let loaded = read_model_options_disk(&path, HOST_CONTRACT, "v-test", true, false, &sig);
+        assert_eq!(
+            loaded,
+            Some((
+                axum::body::Bytes::from_static(br#"{"providers":{"claude":{"installed":true}}}"#),
+                1_700_000_000_000,
+            ))
+        );
+        // Any mismatch in contract, version, seats, keeps_sign_in, or stamps rejects cleanly.
+        assert_eq!(
+            read_model_options_disk(&path, HOST_CONTRACT + 1, "v-test", true, false, &sig),
+            None
+        );
+        assert_eq!(
+            read_model_options_disk(&path, HOST_CONTRACT, "v-other", true, false, &sig),
+            None
+        );
+        assert_eq!(
+            read_model_options_disk(&path, HOST_CONTRACT, "v-test", false, false, &sig),
+            None
+        );
+        assert_eq!(
+            read_model_options_disk(&path, HOST_CONTRACT, "v-test", true, true, &sig),
+            None
+        );
+        assert_eq!(
+            read_model_options_disk(&path, HOST_CONTRACT, "v-test", true, false, "bad-sig"),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
