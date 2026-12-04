@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use clarp_core::json::{self, Object};
 use serde_json::Value;
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{Model, SharedString};
 
 use crate::{App, AppWindow, ProcessHelper, ProcessJob, commands};
 use clarp_core::tr;
@@ -74,10 +74,6 @@ thread_local! {
 
 fn text(object: &Object, key: &str) -> String {
     json::js_string(object.get(key))
-}
-
-fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(rows))
 }
 
 pub fn is_open(app: &App) -> bool {
@@ -425,8 +421,8 @@ pub fn show(app: &App, window: &AppWindow) {
     });
     window.set_process_name(name.into());
     window.set_process_count(count.into());
-    window.set_process_jobs(model(jobs));
-    window.set_process_helpers(model(helpers));
+    crate::model_sync::sync_model_rc(&window.get_process_jobs(), jobs, |m| window.set_process_jobs(m));
+    crate::model_sync::sync_model_rc(&window.get_process_helpers(), helpers, |m| window.set_process_helpers(m));
     window.set_process_note((if note.is_empty() { empty } else { note }).into());
     window.set_process_cursor(cursor as i32);
     window.set_process_mode(if output.is_empty() { "list".into() } else { "output".into() });
@@ -460,9 +456,9 @@ pub fn show(app: &App, window: &AppWindow) {
         window.set_process_output_title(job.as_ref().map(job_title).unwrap_or_else(|| tr!("Background job")).into());
         window.set_process_output_status(job.as_ref().map(|j| timing(j, now)).unwrap_or_default().into());
         window.set_process_output_progress(progress.into());
-        window.set_process_output_lines(model(lines.into_iter().map(SharedString::from).collect()));
+        crate::model_sync::sync_model_rc(&window.get_process_output_lines(), lines.into_iter().map(SharedString::from).collect(), |m| window.set_process_output_lines(m));
         window.set_process_output_back(back.min(most) as i32);
-        window.set_process_output_events(model(events[shown..].iter().map(|e| SharedString::from(e.as_str())).collect()));
+        crate::model_sync::sync_model_rc(&window.get_process_output_events(), events[shown..].iter().map(|e| SharedString::from(e.as_str())).collect(), |m| window.set_process_output_events(m));
         window.set_process_output_note(note.into());
         window.set_process_output_outcome(engine.job_outcome(&output).into());
         window.set_process_output_stoppable(job.as_ref().is_some_and(stoppable));

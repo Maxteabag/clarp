@@ -497,6 +497,8 @@ component LiveItem inherits Rectangle {
                 property <int> count: root.live.letters.length;
                 property <color> low: root.live.shimmer == "muted" ? Palette.shimmer-muted-low : Palette.shimmer-accent-low;
                 property <color> high: root.live.shimmer == "muted" ? Palette.shimmer-muted-high : Palette.shimmer-accent-high;
+                property <int> weight: root.live.kind == "fold" || root.live.kind == "reasoning" ? 400 : 600;
+                property <bool> italic: root.live.kind == "reasoning";
                 HorizontalLayout {
                     alignment: start;
                     spacing: 0px;
@@ -506,8 +508,8 @@ component LiveItem inherits Rectangle {
                         text: letter;
                         color: shimmer.high.mix(shimmer.low, self.glow);
                         font-size: ChatText.label;
-                        font-weight: root.live.kind == "fold" || root.live.kind == "reasoning" ? 400 : 600;
-                        font-italic: root.live.kind == "reasoning";
+                        font-weight: shimmer.weight;
+                        font-italic: shimmer.italic;
                         vertical-alignment: center;
                     }
                 }

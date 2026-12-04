@@ -384,7 +384,9 @@ pub struct CardState<'a> {
 
 thread_local! {
     /// Posters fetched for video cards, by artifact.
-    static POSTERS: std::cell::RefCell<std::collections::HashMap<String, slint::Image>> = std::cell::RefCell::default();
+    /// Decoded video posters cached by artifact id (bounded LRU).
+    static POSTERS: std::cell::RefCell<crate::model_sync::LruCache<String, slint::Image>> =
+        std::cell::RefCell::new(crate::model_sync::LruCache::new(64));
     /// Fetches in flight: (artifact, purpose), and for "open" the file name.
     static FETCHING: std::cell::RefCell<std::collections::HashMap<(String, String), String>> = std::cell::RefCell::default();
 }
@@ -568,8 +570,13 @@ enum Picture {
 /// Host endpoint and image path. Different Hosts may use the same asset id.
 type PictureKey = (String, String);
 
+/// Maximum decoded chat pictures kept in memory (LRU-evicted; in-flight
+/// `Picture::Loading` entries are never evicted).
+const PICTURES_CAP: usize = 64;
+
 thread_local! {
-    static PICTURES: std::cell::RefCell<std::collections::HashMap<PictureKey, Picture>> = std::cell::RefCell::default();
+    static PICTURES: std::cell::RefCell<crate::model_sync::LruCache<PictureKey, Picture>> =
+        std::cell::RefCell::new(crate::model_sync::LruCache::new(PICTURES_CAP));
     static PICTURE_REQUESTS: std::cell::RefCell<std::collections::HashMap<PictureKey, (TranscriptImageRequest, Option<u64>)>> = std::cell::RefCell::default();
     /// Bumped whenever a picture lands, so rows with images are drawn again.
     static PICTURES_LANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -682,7 +689,7 @@ fn store_picture(key: PictureKey, pixels: Result<slint::SharedPixelBuffer<slint:
             Picture::Failed(epoch)
         }
     };
-    PICTURES.with(|p| p.borrow_mut().insert(key, picture));
+    PICTURES.with(|p| p.borrow_mut().insert_with_evict(key, picture, |pic| !matches!(pic, Picture::Loading)));
     PICTURES_LANDED.with(|l| l.set(l.get() + 1));
 }
 
@@ -738,7 +745,7 @@ fn message_image(alt: &str, reference: &str, session: &str, host: Option<&str>) 
     };
     let Some(host) = host else { return image };
     let key = (host.to_owned(), path);
-    let state = PICTURES.with(|p| p.borrow().get(&key).cloned());
+    let state = PICTURES.with(|p| p.borrow_mut().get_cloned(&key));
     match state {
         Some(Picture::Loaded(picture)) => {
             image.image = picture;
@@ -754,7 +761,7 @@ fn message_image(alt: &str, reference: &str, session: &str, host: Option<&str>) 
                     engine.fetch_transcript_image(session, host, &key.1).map(|request| (request, epoch))
                 }
             {
-                PICTURES.with(|p| p.borrow_mut().insert(key.clone(), Picture::Loading));
+                PICTURES.with(|p| p.borrow_mut().insert_with_evict(key.clone(), Picture::Loading, |pic| !matches!(pic, Picture::Loading)));
                 PICTURE_REQUESTS.with(|f| f.borrow_mut().insert(key, request));
             }
         }
@@ -865,6 +872,13 @@ pub fn media_changed(app: &App) {
 /// A card as the chat shows it: its fields, whether the keyboard is on it,
 /// what it chose and how its latest action went.
 pub fn card(artifact: &Value, engine: &Engine, state: &CardState) -> ArtifactItem {
+    let overrides = crate::commands::overrides_of(engine);
+    card_with_overrides(artifact, engine, state, &overrides)
+}
+
+/// Like [`card`], reusing pre-parsed keymap `overrides` across all cards in a
+/// transcript refresh pass.
+pub fn card_with_overrides(artifact: &Value, engine: &Engine, state: &CardState, overrides: &crate::keymap::Overrides) -> ArtifactItem {
     let mut item = artifact_item(artifact);
     item.selected = !state.cursor.is_empty() && item.id == state.cursor;
     item.status_text = engine.artifact_status(&item.id).into();
@@ -872,7 +886,7 @@ pub fn card(artifact: &Value, engine: &Engine, state: &CardState) -> ArtifactIte
     if item.kind == "audio" && !item.action.is_empty() {
         media_fields(&mut item);
     }
-    if let Some(poster) = POSTERS.with(|p| p.borrow().get(item.id.as_str()).cloned()) {
+    if let Some(poster) = POSTERS.with(|p| p.borrow_mut().get_cloned(item.id.as_str())) {
         item.poster = poster;
         item.has_poster = true;
     }
@@ -884,7 +898,7 @@ pub fn card(artifact: &Value, engine: &Engine, state: &CardState) -> ArtifactIte
     }
     // Answered in this window, it keeps the line it had, so its height.
     item.keep_line = (item.pending && !item.meta.is_empty()) || !item.delivery.is_empty() || state.seen_pending.contains(item.id.as_str());
-    item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, &crate::commands::overrides_of(engine))));
+    item.hints = slint::ModelRc::new(slint::VecModel::from(card_hints(&item, overrides)));
     if item.kind == "render_spec" && !item.spec_state.is_empty() {
         let form = engine.render_spec(&item.id);
         crate::form_view::spec_fields(&mut item, form, artifact.get("answered_label").and_then(Value::as_str));
@@ -973,16 +987,25 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
 }
 
 /// Brings a reply's card model to `cards`, in place when the same cards
-/// are there (only the ones that changed are set).
+/// are there (only the ones that changed are set). Preserves/syncs nested
+/// `ModelRc` fields (`hints`, `options`, `head`, `first_row`) so unchanged
+/// cards keep pointer identity and avoid tearing down Slint widgets on every
+/// streaming tick.
 pub fn update_cards(model: &slint::VecModel<ArtifactItem>, cards: Vec<ArtifactItem>) {
     let same = model.row_count() == cards.len() && cards.iter().enumerate().all(|(i, c)| model.row_data(i).is_some_and(|m| m.id == c.id));
     if !same {
         model.set_vec(cards);
         return;
     }
-    for (index, card) in cards.into_iter().enumerate() {
-        if model.row_data(index).as_ref() != Some(&card) {
-            model.set_row_data(index, card);
+    for (index, mut card) in cards.into_iter().enumerate() {
+        if let Some(old) = model.row_data(index) {
+            crate::model_sync::reuse_nested_model_rc(&old.hints, &mut card.hints);
+            crate::model_sync::reuse_nested_model_rc(&old.options, &mut card.options);
+            crate::model_sync::reuse_nested_model_rc(&old.head, &mut card.head);
+            crate::model_sync::reuse_nested_model_rc(&old.first_row, &mut card.first_row);
+            if old != card {
+                model.set_row_data(index, card);
+            }
         }
     }
 }
@@ -1809,7 +1832,7 @@ pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
     TILE.with(|t| t.set(index));
     window.set_image_view_count(images.len() as i32);
     window.set_image_view_index(index);
-    window.set_image_view_images(slint::ModelRc::new(slint::VecModel::from(images)));
+    crate::model_sync::sync_model_rc(&window.get_image_view_images(), images, |m| window.set_image_view_images(m));
     crate::commands::open_overlay(app, window, "image");
     RETURN_TO_CHAT.with(|r| r.set(true));
     window.invoke_focus_image_view();
@@ -2629,28 +2652,49 @@ pub fn bind(window: &AppWindow) {
         }
     });
     wake_tracking();
-    let weak = window.as_weak();
-    let timer = slint::Timer::default();
-    // Checks twice a second; only mutates `ArtifactBridge.now` when a countdown
-    // or playing media card is present so idle chats incur zero redraws.
-    timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
-        let (Some(window), Some(app)) = (weak.upgrade(), crate::app()) else { return };
-        if needs_clock(&app) {
-            let bridge = window.global::<ArtifactBridge>();
-            let now = clock_now();
-            if bridge.get_now() != now {
-                bridge.set_now(now);
+}
+
+/// Starts or stops the 500 ms artifact clock timer on demand so idle chats with
+/// no live countdowns, playing media cards, or active keyboard card cursor
+/// incur zero timer wakeups and zero `MessageRow` scans.
+pub fn sync_clock(app: &App) {
+    let active = needs_clock(app) || !app.artifact_cursor.borrow().is_empty();
+    CLOCK.with(|clock| {
+        let mut slot = clock.borrow_mut();
+        match (active, slot.is_some()) {
+            (true, false) => {
+                let timer = slint::Timer::default();
+                timer.start(slint::TimerMode::Repeated, Duration::from_millis(500), || {
+                    let (Some(window), Some(app)) = (crate::window(), crate::app()) else { return };
+                    let want_clock = needs_clock(&app);
+                    if want_clock {
+                        let bridge = window.global::<ArtifactBridge>();
+                        let now = clock_now();
+                        if bridge.get_now() != now {
+                            bridge.set_now(now);
+                        }
+                    }
+                    // A selected card scrolled away is no longer selected.
+                    let cursor = app.artifact_cursor.borrow().clone();
+                    if !cursor.is_empty() && selected(&app).is_none() && app.artifact_editing.borrow().is_empty() && !seeking() {
+                        app.artifact_cursor.borrow_mut().clear();
+                        app.refresh(&[Change::Updates]);
+                        crate::commands::show_hints(&app, &window);
+                    }
+                    if !want_clock && app.artifact_cursor.borrow().is_empty() {
+                        CLOCK.with(|c| {
+                            c.borrow_mut().take();
+                        });
+                    }
+                });
+                *slot = Some(timer);
             }
-        }
-        // A selected card scrolled away is no longer selected.
-        let cursor = app.artifact_cursor.borrow().clone();
-        if !cursor.is_empty() && selected(&app).is_none() && app.artifact_editing.borrow().is_empty() && !seeking() {
-            app.artifact_cursor.borrow_mut().clear();
-            app.refresh(&[Change::Updates]);
-            crate::commands::show_hints(&app, &window);
+            (false, true) => {
+                *slot = None;
+            }
+            _ => {}
         }
     });
-    CLOCK.with(|clock| *clock.borrow_mut() = Some(timer));
 }
 
 /// How long card-position tracking stays active after the last scroll, resize,
@@ -2682,18 +2726,10 @@ pub fn wake_tracking() {
 }
 
 /// Whether any open pane currently displays a live countdown or playing media
-/// card that reads `ArtifactBridge.now`.
+/// card that reads `ArtifactBridge.now`. O(1) via cached `PaneState` flags.
 fn needs_clock(app: &App) -> bool {
-    let panes = app.pane_state.borrow();
-    panes.iter().any(|pane| {
-        (0..pane.messages.row_count()).any(|i| {
-            pane.messages.row_data(i).is_some_and(|row| {
-                row.artifacts.iter().any(|a| {
-                    a.kind == "countdown" || a.media_started >= 0
-                })
-            })
-        })
-    })
+    let Ok(panes) = app.pane_state.try_borrow() else { return true };
+    panes.iter().any(|pane| pane.has_clock_artifact)
 }
 
 thread_local! {

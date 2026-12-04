@@ -10,7 +10,7 @@ use std::time::Duration;
 use clarp_core::json::{self, Object};
 use clarp_engine::Change;
 use serde_json::Value;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
 use crate::{App, AppWindow, Palette, TeamMemberView, TeamMessageView, TeamView, commands, pump_now};
 use clarp_core::tr;
@@ -78,31 +78,15 @@ pub fn ordered(teams: &[Value], grouped: bool) -> Vec<(Object, usize)> {
     out
 }
 
-fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
-    ModelRc::new(VecModel::from(rows))
-}
-
-fn replace_if_changed<T: PartialEq + Clone + 'static>(current: ModelRc<T>, next: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
-    if current.row_count() != next.len() || current.iter().zip(&next).any(|(a, b)| a != *b) {
-        set(model(next));
-    }
-}
-
 /// Drops the hidden Teams surface's models so off-surface layout passes do not
 /// rebuild hidden team rows on every `Change::Roster`.
 pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "teams" {
         return;
     }
-    if window.get_team_list().row_count() > 0 {
-        window.set_team_list(model(Vec::new()));
-    }
-    if window.get_team_members().row_count() > 0 {
-        window.set_team_members(model(Vec::new()));
-    }
-    if window.get_team_messages().row_count() > 0 {
-        window.set_team_messages(model(Vec::new()));
-    }
+    crate::model_sync::clear_model_rc(&window.get_team_list(), |m| window.set_team_list(m));
+    crate::model_sync::clear_model_rc(&window.get_team_members(), |m| window.set_team_members(m));
+    crate::model_sync::clear_model_rc(&window.get_team_messages(), |m| window.set_team_messages(m));
 }
 
 pub fn show(app: &App, window: &AppWindow) {
@@ -168,13 +152,13 @@ pub fn show(app: &App, window: &AppWindow) {
             session: text(m, "source_session").into(),
         })
         .collect();
-    replace_if_changed(window.get_team_list(), rows, |m| window.set_team_list(m));
+    crate::model_sync::sync_model_rc(&window.get_team_list(), rows, |m| window.set_team_list(m));
     window.set_team_selected(if team.is_some() { SharedString::from(selected) } else { SharedString::new() });
     window.set_team_title(title.into());
     window.set_team_subtitle(subtitle.into());
-    replace_if_changed(window.get_team_members(), members, |m| window.set_team_members(m));
+    crate::model_sync::sync_model_rc(&window.get_team_members(), members, |m| window.set_team_members(m));
     window.set_team_nudging(nudging);
-    replace_if_changed(window.get_team_messages(), messages, |m| window.set_team_messages(m));
+    crate::model_sync::sync_model_rc(&window.get_team_messages(), messages, |m| window.set_team_messages(m));
     window.set_teams_loading(engine.teams_loading());
     window.set_teams_error(engine.teams_error().into());
     window.set_teams_grouped(grouped);
@@ -238,7 +222,7 @@ pub fn action(app: &Rc<App>, window: &AppWindow, action: &str, argument: &str) {
             let choices = app.engine.borrow().team_agent_choices();
             let text = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
             AGENTS.with(|a| *a.borrow_mut() = choices.iter().map(|c| text(c, "id")).collect());
-            window.set_team_agents(model(choices.iter().map(|c| SharedString::from(text(c, "name"))).collect()));
+            crate::model_sync::sync_model_rc(&window.get_team_agents(), choices.iter().map(|c| SharedString::from(text(c, "name"))).collect(), |m| window.set_team_agents(m));
             window.set_team_agent_index(0);
             commands::open_overlay(app, window, "team-member");
         }
@@ -263,7 +247,7 @@ fn open_edit(app: &App, window: &AppWindow) {
     drop(engine);
     let leader = text(&team, "leader_agent_id");
     let index = choices.iter().position(|(id, _)| *id == leader).unwrap_or(0);
-    window.set_team_leaders(model(choices.iter().map(|(_, name)| SharedString::from(name.as_str())).collect()));
+    crate::model_sync::sync_model_rc(&window.get_team_leaders(), choices.iter().map(|(_, name)| SharedString::from(name.as_str())).collect(), |m| window.set_team_leaders(m));
     window.set_team_leader_index(index as i32);
     LEADERS.with(|l| *l.borrow_mut() = choices.into_iter().map(|(id, _)| id).collect());
     commands::open_overlay(app, window, "team-edit");

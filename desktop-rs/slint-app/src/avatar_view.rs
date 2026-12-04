@@ -8,14 +8,19 @@
 //! theme in Slint.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use clarp_core::media::{device_side, sized_portrait_path};
 use clarp_engine::Change;
 use slint::ComponentHandle;
 
+use crate::model_sync::LruCache;
 use crate::{App, AppWindow, AvatarArt};
+
+/// Maximum decoded portraits and avatar rings kept in memory (LRU-evicted).
+const IMAGES_CAP: usize = 512;
+const RINGS_CAP: usize = 64;
 
 /// The avatar sizes, in logical pixels: an explorer row, a compact row,
 /// the profile header and an overview card.
@@ -96,13 +101,12 @@ fn scale() -> f32 {
     crate::window().map_or(1.0, |w| w.window().scale_factor())
 }
 
-#[derive(Default)]
 struct State {
-    /// Round portraits by their sized file's path.
-    images: HashMap<String, slint::Image>,
+    /// Round portraits by their sized file's path (bounded LRU).
+    images: LruCache<String, slint::Image>,
     /// The latest one made for each portrait, by its sources: shown
     /// (scaled) while the new size is being made, not the initial.
-    latest: HashMap<String, slint::Image>,
+    latest: LruCache<String, slint::Image>,
     /// Portraits the decoder has and has not delivered yet.
     decoding: HashSet<String>,
     /// Of those, the ones a list asked for: their arrival refreshes it.
@@ -110,7 +114,20 @@ struct State {
     /// The paced refresh for arrived portraits is running (`portraits_due`).
     due: bool,
     /// Soft rings by (device side, stroke in hundredths of a pixel).
-    rings: HashMap<(u32, u32), slint::Image>,
+    rings: LruCache<(u32, u32), slint::Image>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            images: LruCache::new(IMAGES_CAP),
+            latest: LruCache::new(IMAGES_CAP),
+            decoding: HashSet::new(),
+            wanted: HashSet::new(),
+            due: false,
+            rings: LruCache::new(RINGS_CAP),
+        }
+    }
 }
 
 thread_local! {
@@ -163,13 +180,12 @@ fn sized(urls: &[String], logical: f32) -> slint::Image {
     let (key, sources) = (job.key(), urls.join("\n"));
     let found = STATE.with(|s| {
         let mut state = s.borrow_mut();
-        if let Some(image) = state.images.get(&key) {
-            let image = image.clone();
+        if let Some(image) = state.images.get_cloned(&key) {
             state.latest.insert(sources.clone(), image.clone());
             return Ok(image);
         }
         state.wanted.insert(key.clone());
-        Err(state.latest.get(&sources).cloned().unwrap_or_default())
+        Err(state.latest.get_cloned(&sources).unwrap_or_default())
     });
     found.unwrap_or_else(|meanwhile| {
         decode_later(vec![job]);
@@ -366,13 +382,9 @@ fn ring(size: f32, stroke: f32) -> slint::Image {
     let stroke = (stroke * scale).max(1.0);
     let key = (side, (stroke * 100.0).round() as u32);
     STATE.with(|s| {
-        s.borrow_mut()
-            .rings
-            .entry(key)
-            .or_insert_with(|| {
-                let mask = clarp_core::media::ring_mask(side, stroke);
-                slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(mask.as_raw(), side, side))
-            })
-            .clone()
+        s.borrow_mut().rings.get_or_insert_with(key, || {
+            let mask = clarp_core::media::ring_mask(side, stroke);
+            slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(mask.as_raw(), side, side))
+        })
     })
 }
