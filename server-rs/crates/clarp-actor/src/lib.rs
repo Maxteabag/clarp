@@ -89,6 +89,13 @@ use lingering::EndsAt;
 
 /// How many lines of a spool are read, understood and written to the log at a time.
 const WINDOW: usize = 2_000;
+/// Bounded page size for replaying large-payload `GOAL` records (single records can exceed
+/// 100 KB), preventing multi-hundred-MB transient heap spikes across concurrent boot openers.
+const GOAL_REPLAY_WINDOW: usize = 64;
+/// Bounded page size for replaying `ARTIFACT` records (HTML/JSON payloads).
+const ARTIFACT_REPLAY_WINDOW: usize = 64;
+/// Bounded page size for replaying `PROVIDER_JOBS`, `JOB`, `MEDIA`, and `LINE` books.
+const BOOK_REPLAY_WINDOW: usize = 256;
 /// How many messages of a conversation are read at a time by what looks back through them.
 const MESSAGES_AT_A_TIME: usize = 32;
 
@@ -1219,10 +1226,10 @@ impl BookKindCursor {
             self.head = None;
             return Ok(());
         }
-        let fetched = log.read_after(self.after, Kinds::only(self.kind), WINDOW)?;
+        let fetched = log.read_after(self.after, Kinds::only(self.kind), BOOK_REPLAY_WINDOW)?;
         if let Some(last) = fetched.last() {
             self.after = last.seq;
-            self.done = fetched.len() < WINDOW;
+            self.done = fetched.len() < BOOK_REPLAY_WINDOW;
             self.page = fetched.into_iter();
             self.head = self.page.next();
         } else {
@@ -1255,11 +1262,11 @@ fn records<R: serde::de::DeserializeOwned>(
 ) -> Result<(), ActorError> {
     let mut after = 0;
     loop {
-        let page = log.read_after(after, kinds, WINDOW)?;
+        let page = log.read_after(after, kinds, BOOK_REPLAY_WINDOW)?;
         let Some(last) = page.last() else {
             return Ok(());
         };
-        let done = page.len() < WINDOW;
+        let done = page.len() < BOOK_REPLAY_WINDOW;
         after = last.seq;
         for item in page.iter().filter(|item| item.kind == kind) {
             let record = serde_json::from_slice(&item.body).map_err(|error| {
@@ -2020,12 +2027,12 @@ impl Actor {
             let page = recorder.log().read_before(
                 pjob_before,
                 Kinds::only(kind::PROVIDER_JOBS),
-                WINDOW,
+                BOOK_REPLAY_WINDOW,
             )?;
             let Some(oldest) = page.first() else {
                 break;
             };
-            let done = page.len() < WINDOW;
+            let done = page.len() < BOOK_REPLAY_WINDOW;
             pjob_before = oldest.seq;
             for item in page.into_iter().rev() {
                 let records = clarp_kernel::provider_tasks::replay_entry_newest_first(
@@ -2084,13 +2091,15 @@ impl Actor {
         let mut goal_replay = GoalReplay::new();
         let mut goal_before = Seq::MAX;
         loop {
-            let page = recorder
-                .log()
-                .read_before(goal_before, Kinds::only(kind::GOAL), WINDOW)?;
+            let page = recorder.log().read_before(
+                goal_before,
+                Kinds::only(kind::GOAL),
+                GOAL_REPLAY_WINDOW,
+            )?;
             let Some(oldest) = page.first() else {
                 break;
             };
-            let done = page.len() < WINDOW;
+            let done = page.len() < GOAL_REPLAY_WINDOW;
             goal_before = oldest.seq;
             for item in page.into_iter().rev() {
                 let hint = item.key.as_deref().and_then(|k| k.strip_prefix("g-"));
@@ -2117,14 +2126,15 @@ impl Actor {
         let mut seen_artifact_keys: HashSet<String> = HashSet::new();
         let mut art_before = Seq::MAX;
         loop {
-            let page =
-                recorder
-                    .log()
-                    .read_before(art_before, Kinds::only(kind::ARTIFACT), WINDOW)?;
+            let page = recorder.log().read_before(
+                art_before,
+                Kinds::only(kind::ARTIFACT),
+                ARTIFACT_REPLAY_WINDOW,
+            )?;
             let Some(oldest) = page.first() else {
                 break;
             };
-            let done = page.len() < WINDOW;
+            let done = page.len() < ARTIFACT_REPLAY_WINDOW;
             art_before = oldest.seq;
             for item in page.into_iter().rev() {
                 if let Some(key) = &item.key

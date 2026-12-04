@@ -63,10 +63,14 @@ fn read_store_pair(path: &Path) -> (StoreMap, StoreMap) {
             return (Arc::clone(&entry.all), Arc::clone(&entry.objects));
         }
     }
-    let Some(all) = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok())
-    else {
+    let Some(bytes) = std::fs::read(path).ok() else {
+        return (empty_map(), empty_map());
+    };
+    let Some(all) = (if path.file_name().is_some_and(|name| name == "models.json") {
+        Some(clarp_kernel::harness_providers::catalogue(Some(&bytes)))
+    } else {
+        serde_json::from_slice::<Map<String, Value>>(&bytes).ok()
+    }) else {
         return (empty_map(), empty_map());
     };
     let all_are_objects = all.values().all(Value::is_object);

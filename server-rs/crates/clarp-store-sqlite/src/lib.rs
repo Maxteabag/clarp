@@ -77,9 +77,15 @@ PRAGMA wal_autocheckpoint=2000;
 const MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
 PRAGMA incremental_vacuum(256);
+PRAGMA analysis_limit=400;
 PRAGMA optimize;
 PRAGMA shrink_memory;
 ";
+
+/// Minimum row count for eager schema v1 -> v2 index creation on `open()`.
+/// Smaller idle logs keep `has_v2_indexes = false` at boot (avoiding hundreds of
+/// concurrent write/fsync migrations) and lazily upgrade on their first `append()`.
+const V2_EAGER_MIGRATE_SEQ: i64 = 2_000;
 
 const KV_EXISTING_PRAGMAS: &str = "
 PRAGMA busy_timeout=5000;
@@ -142,33 +148,48 @@ impl LogEngine for SqliteEngine {
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(storage)?;
-        match version {
-            0 => conn
-                .execute_batch(&format!(
+        let (last_seq, has_v2_indexes) = match version {
+            0 => {
+                conn.execute_batch(&format!(
                     "PRAGMA auto_vacuum=INCREMENTAL; {SCHEMA_V1}{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
                 ))
-                .map_err(storage)?,
-            1 => conn
-                .execute_batch(&format!(
-                    "{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION}; PRAGMA shrink_memory;"
-                ))
-                .map_err(storage)?,
-            SCHEMA_VERSION => {}
+                .map_err(storage)?;
+                (0i64, true)
+            }
+            1 => {
+                let last_seq: i64 = conn
+                    .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+                    .map_err(storage)?;
+                if last_seq >= V2_EAGER_MIGRATE_SEQ {
+                    // Use file-backed temp storage for one-time index sorting so large
+                    // v1 -> v2 migrations do not inflate glibc thread arenas.
+                    conn.execute_batch(&format!(
+                        "PRAGMA temp_store=FILE; {INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION}; PRAGMA temp_store=MEMORY; PRAGMA shrink_memory;"
+                    ))
+                    .map_err(storage)?;
+                    (last_seq, true)
+                } else {
+                    (last_seq, false)
+                }
+            }
+            SCHEMA_VERSION => {
+                let last_seq: i64 = conn
+                    .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+                    .map_err(storage)?;
+                (last_seq, true)
+            }
             newer => {
                 return Err(LogError::Storage(format!(
                     "{} has schema {newer}, this build reads schema {SCHEMA_VERSION}",
                     agent_dir.join(LOG_FILE).display()
                 )));
             }
-        }
-        let last_seq: i64 = conn
-            .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
-            .map_err(storage)?;
+        };
         Ok(Box::new(SqliteLog {
             conn: Some(conn),
             codecs,
             file: agent_dir.join(LOG_FILE),
-            has_v2_indexes: true,
+            has_v2_indexes,
             read_only: false,
             cached_last_seq: Some(last_seq as Seq),
         }))
@@ -311,6 +332,15 @@ impl SqliteLog {
         }
         Ok(items)
     }
+    fn upgrade_to_v2(&mut self) -> Result<(), LogError> {
+        let conn = self.conn_mut()?;
+        conn.execute_batch(&format!(
+            "PRAGMA temp_store=FILE; {INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION}; PRAGMA temp_store=MEMORY; PRAGMA shrink_memory;"
+        ))
+        .map_err(storage)?;
+        self.has_v2_indexes = true;
+        Ok(())
+    }
 }
 
 fn as_limit(limit: usize) -> i64 {
@@ -325,6 +355,9 @@ impl AgentLog for SqliteLog {
     fn append(&mut self, items: &[NewItem]) -> Result<Seq, LogError> {
         if items.is_empty() && !self.read_only {
             return self.last_seq();
+        }
+        if !self.read_only && !self.has_v2_indexes {
+            self.upgrade_to_v2()?;
         }
         let began = Instant::now();
         let cached = self.cached_last_seq;
@@ -689,13 +722,7 @@ impl KeyValueEngine for SqliteKeyValue {
                     "PRAGMA auto_vacuum=INCREMENTAL; {KV_SCHEMA} PRAGMA user_version={KV_SCHEMA_VERSION};"
                 ))
                 .map_err(failed)?,
-            KV_SCHEMA_VERSION => {
-                if let Err(error) = conn.execute_batch(
-                    "PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize; PRAGMA shrink_memory;",
-                ) {
-                    drop(error);
-                }
-            }
+            KV_SCHEMA_VERSION => {}
             newer => {
                 return Err(StoreError(format!(
                     "{} has schema {newer}, this build reads schema {KV_SCHEMA_VERSION}",

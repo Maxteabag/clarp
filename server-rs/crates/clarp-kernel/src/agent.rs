@@ -643,7 +643,7 @@ pub struct Agent {
 
 /// What a repair left on the agent's state: who repaired it and why, the turn it gave back (none
 /// on this Host), and when.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
     pub by: Control,
     pub released: String,
@@ -656,7 +656,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 /// What an agent that runs no turn rests in, when it has said so itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Rest {
     /// Work it left running goes on in the background.
     Background,
