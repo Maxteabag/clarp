@@ -112,10 +112,11 @@ pub struct App {
     /// Recently switched-away chats (parsed `RowCache` + measured `HeightBook`
     /// heights) for instant cached chat switching.
     pub(crate) chat_stash: RefCell<model_sync::LruCache<String, panes::StashedChat>>,
-    /// Cached O(1) sidebar activity flags updated on each `chats` sync so
-    /// `tick_turn_stamps` and `motion::sync` avoid cloning every `ChatRow`.
+    /// Cached O(1) sidebar activity flags and busy row indices updated on each
+    /// `chats` sync so `tick_turn_stamps` and `motion::sync` avoid cloning every `ChatRow`.
     pub(crate) has_busy_chat: std::cell::Cell<bool>,
     pub(crate) has_running_process_chat: std::cell::Cell<bool>,
+    busy_chat_indices: RefCell<Vec<usize>>,
     sidebar: RefCell<clarp_core::sidebar::Sidebar>,
     workspaces: RefCell<clarp_core::workspace::WorkspaceContext>,
     /// Messages whose tool calls the reader opened (not groups).
@@ -425,7 +426,10 @@ impl App {
     /// only those rows change (`view::start_turn_clock`).
     pub fn tick_turn_stamps(&self) {
         if let Some(window) = self.window.upgrade() {
-            if !window.get_sidebar_visible() || !window.global::<ChatLook>().get_window_shown() {
+            if !window.get_sidebar_visible()
+                || !window.global::<ChatLook>().get_window_shown()
+                || window.global::<Motion>().get_held()
+            {
                 return;
             }
         }
@@ -436,7 +440,8 @@ impl App {
             return;
         };
         let roster = engine.roster();
-        for index in 0..self.chats.row_count() {
+        let indices = self.busy_chat_indices.borrow();
+        for &index in indices.iter() {
             let Some(mut chat) = self.chats.row_data(index) else {
                 continue;
             };
@@ -568,6 +573,7 @@ impl App {
         if changes.contains(&Change::Preferences) {
             view::apply_app_theme(self, &window);
             look::apply(self, &window);
+            scroll_journal::sync_dashcam_prop();
         }
         let selected = engine.selected_session().to_owned();
         if changes.iter().any(|c| {
@@ -633,9 +639,15 @@ impl App {
                 }
                 laps.lap("compact width");
                 let chats = self.frozen_order(&self.chats, chats);
-                self.has_busy_chat.set(chats.iter().any(|chat| chat.busy));
+                let busy_indices: Vec<usize> = chats
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, chat)| chat.busy.then_some(i))
+                    .collect();
+                self.has_busy_chat.set(!busy_indices.is_empty());
                 self.has_running_process_chat
-                    .set(chats.iter().any(|chat| chat.busy || chat.running_processes > 0));
+                    .set(!busy_indices.is_empty() || chats.iter().any(|chat| chat.running_processes > 0));
+                *self.busy_chat_indices.borrow_mut() = busy_indices;
                 sync_rows(&self.chats, chats);
                 laps.lap("set");
             }
@@ -1355,6 +1367,7 @@ fn main() {
         chat_stash: RefCell::new(model_sync::LruCache::new(4)),
         has_busy_chat: std::cell::Cell::new(false),
         has_running_process_chat: std::cell::Cell::new(false),
+        busy_chat_indices: RefCell::new(Vec::new()),
         sidebar: RefCell::new(clarp_core::sidebar::Sidebar::default()),
         unfolded: RefCell::new(std::collections::HashSet::new()),
         recent: RefCell::new(Vec::new()),
@@ -1376,6 +1389,7 @@ fn main() {
     });
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     look::wire(&state, &window);
+    scroll_journal::sync_dashcam_prop();
 
     window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
     window.on_done_helpers_toggled(|parent| {

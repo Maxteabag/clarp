@@ -13,6 +13,9 @@ export global AvatarArt {
     // A white ring `stroke` wide just inside a `size` square, antialiased,
     // to colour (`colorize`) with the theme.
     pure callback ring(/* size */ length, /* stroke */ length, /* revision */ int) -> image;
+    // A pre-rendered 10-dot fading spinner frame (`step` in 0..10) at device
+    // pixels, coloured (`colorize`) with the theme (1 blit vs 10 rounded rects).
+    pure callback spinner(/* size */ length, /* step */ int, /* revision */ int) -> image;
 }
 
 // AgentAvatar.qml: the agent's portrait (made round, with soft edges, at

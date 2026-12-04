@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use clarp_core::media::{
     PORTRAIT_SOURCE_MAX, avatar_url, device_side, is_sized_portrait, mime, pair_portrait, portrait_cache_path, resolve_media_markdown, ring_mask,
-    round_portrait, sized_portrait_path, square_portrait,
+    round_portrait, sized_portrait_path, spinner_mask, square_portrait,
 };
 
 #[test]
@@ -143,4 +143,16 @@ fn sized_portraits_are_cached_per_device_size() {
         }
     }
     assert!(is_sized_portrait(&keys[0]) && !is_sized_portrait(&source));
+}
+
+#[test]
+fn spinner_mask_renders_rotating_antialiased_arc_frames() {
+    let frame0 = spinner_mask(21, 0, 10);
+    let frame5 = spinner_mask(21, 5, 10);
+    assert_eq!(frame0.dimensions(), (21, 21));
+    assert!(frame0.pixels().all(|p| p[0] == 255 && p[1] == 255 && p[2] == 255), "pure white alpha mask");
+    assert!(frame0.pixels().any(|p| p[3] >= 200), "arc head is opaque");
+    assert_eq!(frame0.get_pixel(10, 10)[3], 0, "centre stays clear");
+    assert_ne!(frame0.as_raw(), frame5.as_raw(), "different steps rotate the arc");
+    assert_eq!(frame0.as_raw(), spinner_mask(21, 10, 10).as_raw(), "steps wrap cleanly");
 }

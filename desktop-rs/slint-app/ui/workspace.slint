@@ -293,9 +293,9 @@ export component Pane inherits Rectangle {
     // The transcript and composer tell the window where the keyboard is and
     // whether the reader follows, for shortcuts and checks.
     callback reported(bool, bool, length, bool, bool, int);
-    background: Look.keyboard-focus ? (root.pane.active ? Palette.control : Palette.raised) : Palette.window;
+    background: Look.keyboard-focus ? (root.pane.active ? Palette.control : Palette.raised) : transparent;
     border-width: 0px;
-    border-radius: 3px;
+    border-radius: Look.keyboard-focus ? 3px : 0px;
     clip: true;
     // Dim an inactive pane with a translucent window-coloured scrim instead of
     // component-level opacity so the software renderer never allocates a
@@ -716,12 +716,13 @@ export component Pane inherits Rectangle {
               clicked => { root.toggle-sidebar(); }
             }
             header-profile-hit := Rectangle {
+              property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
               x: Look.keyboard-focus ? 6px : 42px;
               y: (parent.height - self.height) / 2;
               width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(44px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
               height: 38px;
-              border-radius: 8px;
-              background: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover) ? Palette.hover : transparent;
+              border-radius: self.lit ? 8px : 0px;
+              background: self.lit ? Palette.hover : transparent;
               profile-area := TouchArea {
                 enabled: !Look.keyboard-focus;
                 mouse-cursor: pointer;
@@ -798,14 +799,16 @@ export component Pane inherits Rectangle {
               accessible-label: root.header-info;
             }
             header-artifacts := Rectangle {
+              property <bool> active-bg: ArtifactPanelBridge.open && root.pane.active;
+              property <bool> lit: self.active-bg || art-touch.has-hover;
               x: parent.width - parent.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px);
               y: (parent.height - self.height) / 2;
               width: header-art-row.preferred-width;
               height: 26px;
-              border-radius: Look.r-chip;
-              border-width: 1px;
-              border-color: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.border : transparent;
-              background: ArtifactPanelBridge.open && root.pane.active ? Palette.accent.with-alpha(0.14) : art-touch.has-hover ? Palette.hover : transparent;
+              border-radius: self.lit ? Look.r-chip : 0px;
+              border-width: self.lit ? 1px : 0px;
+              border-color: self.active-bg ? Palette.accent : art-touch.has-hover ? Palette.border : transparent;
+              background: self.active-bg ? Palette.accent.with-alpha(0.14) : art-touch.has-hover ? Palette.hover : transparent;
               accessible-role: button;
               accessible-id: "pane-artifacts:" + root.pane.id;
               // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel
@@ -1111,7 +1114,7 @@ export component Pane inherits Rectangle {
         // whether the user's words wait, and holds the same Stop as Ctrl+.
         // It stands in for the status line and the typing dots.
         if root.pane.stall != "": Rectangle {
-            background: Palette.window;
+            background: Look.keyboard-focus ? Palette.window : transparent;
             height: 26px;
             accessible-role: text;
             accessible-id: "stall:" + root.pane.id;
@@ -1138,7 +1141,7 @@ export component Pane inherits Rectangle {
             }
         }
         if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: Rectangle {
-            background: Palette.window;
+            background: Look.keyboard-focus ? Palette.window : transparent;
             height: 26px;
             accessible-role: text;
             accessible-id: "live-status:" + root.pane.id;
@@ -1166,7 +1169,7 @@ export component Pane inherits Rectangle {
         }
         // The transcript's footer (ConversationPane.qml).
         if root.pane.stall == "" && root.pane.working: Rectangle {
-            background: Palette.window;
+            background: Look.keyboard-focus ? Palette.window : transparent;
             HorizontalLayout {
                 padding-left: 14px;
                 padding-top: 7px;
@@ -1344,7 +1347,7 @@ component Handle inherits Rectangle {
     y: root.split.vertical ? root.sy : root.sy + root.sh * root.live-ratio - root.gap / 2;
     width: root.split.vertical ? root.gap : root.sw;
     height: root.split.vertical ? root.sh : root.gap;
-    background: drag.pressed ? Palette.muted : drag.has-hover ? Palette.faint : Palette.window;
+    background: drag.pressed ? Palette.muted : drag.has-hover ? Palette.faint : transparent;
     drag := TouchArea {
         mouse-cursor: root.split.vertical ? col-resize : row-resize;
         moved => {
@@ -1409,7 +1412,8 @@ export component Workspace inherits Rectangle {
     property <length> bar-height: root.tabs-shown ? 36px : 0px;
     property <length> top: root.bar-height + (root.save-warning != "" ? 40px : 0px);
     property <length> area-height: root.height - root.top;
-    background: Palette.window;
+    // AppWindow already fills Palette.window behind Workspace; keeping this
+    // transparent avoids a redundant full-window fill on every frame.
 
     if root.tabs-shown: HorizontalLayout {
         y: 0;
@@ -1419,7 +1423,7 @@ export component Workspace inherits Rectangle {
         alignment: start;
         for tab in root.workspaces: Rectangle {
             width: tab-label.preferred-width + 20px;
-            border-radius: 3px;
+            border-radius: tab.active || tab-touch.has-hover ? 3px : 0px;
             background: tab.active ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
             border-width: tab.active ? 1px : 0px;
             border-color: Palette.border;
@@ -1432,7 +1436,7 @@ export component Workspace inherits Rectangle {
         }
         if root.workspaces.length < 8: Rectangle {
             width: 28px;
-            border-radius: 3px;
+            border-radius: plus-touch.has-hover ? 3px : 0px;
             background: plus-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
             // i18n: workspace tab bar, accessibility label of the + button (an action: create a new workspace, a set of chat panes)

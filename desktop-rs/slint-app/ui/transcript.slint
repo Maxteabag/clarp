@@ -219,6 +219,9 @@ export struct MeasureRow {
 // The chat's row heights, kept by the app per pane (scroll_book.rs): the
 // scrollbar's size and place come from them, not from the list's estimate.
 export global ScrollBook {
+    // True only while Settings -> Diagnostics -> Scroll dashcam is enabled;
+    // when false, Transcript skips bottom-edge tracking and redundant edge reports.
+    in property <bool> dashcam-on;
     // A row measured off screen: the pane, the batch, the row's id, its
     // height and the width it was measured at.
     callback measured(string, int, string, length, length);
@@ -435,10 +438,11 @@ component LiveItem inherits Rectangle {
     property <color> mark: root.live.status == "failed" ? Palette.danger
         : root.live.status == "interrupted" || root.live.status == "stalled" ? Palette.warning
         : root.running ? Palette.accent : Palette.success;
-    border-radius: 3px;
+    property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
+    border-radius: root.selected || self.boxed ? 3px : 0px;
     border-width: root.selected ? 1px : 0px;
     border-color: Palette.accent;
-    background: root.live.kind == "plan" || root.live.kind == "diff" ? Palette.raised : transparent;
+    background: self.boxed ? Palette.raised : transparent;
     accessible-role: list-item;
     accessible-label: root.live.title + (root.live.meta != "" ? " " + root.live.meta : "");
     // Reports where it is, as a card does, so J/K reach it.
@@ -612,7 +616,7 @@ component PromptLine inherits Rectangle {
     in property <bool> measuring;
     property <bool> selected: ArtifactBridge.cursor == root.prompt.key;
     height: 22px * ChatText.scale;
-    border-radius: 3px;
+    border-radius: root.selected ? 3px : 0px;
     border-width: root.selected ? 1px : 0px;
     border-color: Palette.accent;
     accessible-role: button;
@@ -706,7 +710,7 @@ export component BlockIcon inherits Rectangle {
     callback clicked();
     width: self.size + 12px;
     height: self.size + 12px;
-    border-radius: 4px;
+    border-radius: touch.has-hover ? 4px : 0px;
     background: touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: self.label;
@@ -1448,6 +1452,9 @@ component TranscriptRow inherits HorizontalLayout {
     // How much of the message is drawn: 0 while a sent message's text flies
     // to it, rising as it fades in (the send animation); 1 otherwise.
     in property <float> reveal: 1;
+    // Only the single row targeted by an active send flight queries
+    // bubble.absolute-position so scrolling never triggers per-row walks.
+    in property <bool> flying;
     // Inline selection toggle for rich-formatted messages (toggles blocks to
     // selectable TextInputs right in place inside the transcript).
     property <bool> inline-select;
@@ -1465,11 +1472,11 @@ component TranscriptRow inherits HorizontalLayout {
         triggered => { root.saved-artifact = false; }
     }
     property <bool> vim-selected: !root.measuring && VimBridge.mode != "" && VimBridge.cursor != "" && VimBridge.cursor == root.message.id;
-    // Where its bubble is drawn, in the window.
-    out property <length> bubble-x: bubble.absolute-position.x;
-    out property <length> bubble-y: bubble.absolute-position.y;
-    out property <length> bubble-width: bubble.width;
-    out property <length> bubble-height: bubble.height;
+    // Where its bubble is drawn, in the window (queried only while flying).
+    out property <length> bubble-x: root.flying ? bubble.absolute-position.x : 0px;
+    out property <length> bubble-y: root.flying ? bubble.absolute-position.y : 0px;
+    out property <length> bubble-width: root.flying ? bubble.width : 0px;
+    out property <length> bubble-height: root.flying ? bubble.height : 0px;
     callback link-clicked(string);
     callback toggle-activity(string, string);
     callback copy-message(string);
@@ -1506,11 +1513,13 @@ component TranscriptRow inherits HorizontalLayout {
         // One message of the list; the id finds it in the checks.
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
-        background: root.marked ? Palette.accent.with-alpha(0.14) : root.message.author == "user" && root.message.receipt.key == "" ? Palette.bubble : transparent;
+        property <bool> user-bubble: root.message.author == "user" && root.message.receipt.key == "";
+        background: root.marked ? Palette.accent.with-alpha(0.14) : self.user-bubble ? Palette.bubble : transparent;
         border-width: root.marked ? 2px : 0px;
         border-color: Palette.accent;
-        border-radius: Look.keyboard-focus ? Look.radius / 3
-            : root.message.author == "user" && root.message.receipt.key == "" ? 16px : 8px;
+        border-radius: !(root.marked || self.user-bubble) ? 0px
+            : Look.keyboard-focus ? Look.radius / 3
+            : self.user-bubble ? 16px : 8px;
         max-width: root.message.author == "user" ? Math.min(root.lane, root.list-width * Look.bubble-share) : root.lane;
         // A right-click on a finished turn's reply opens or folds its work
         // (Conversation view, #702), as a long press does on the phone.
@@ -1583,7 +1592,7 @@ component TranscriptRow inherits HorizontalLayout {
             y: (parent.height - self.height) / 2;
             width: 22px * ChatText.scale;
             height: 22px * ChatText.scale;
-            border-radius: 6px;
+            border-radius: user-copy-touch.has-hover ? 6px : 0px;
             opacity: self.active ? 1 : 0;
             background: user-copy-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
@@ -1773,7 +1782,7 @@ component TranscriptRow inherits HorizontalLayout {
                     Rectangle {
                         width: 26px * ChatText.scale;
                         height: 26px * ChatText.scale;
-                        border-radius: Look.r-chip;
+                        border-radius: copy-touch.pressed || copy-touch.has-hover ? Look.r-chip : 0px;
                         background: copy-touch.pressed ? Palette.control : copy-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "msg-copy:" + root.message.id;
@@ -1803,7 +1812,7 @@ component TranscriptRow inherits HorizontalLayout {
                         visible: root.message.can-open-panel || root.message.artifacts.length > 0;
                         width: self.visible ? 26px * ChatText.scale : 0px;
                         height: 26px * ChatText.scale;
-                        border-radius: Look.r-chip;
+                        border-radius: panel-touch.pressed || panel-touch.has-hover ? Look.r-chip : 0px;
                         background: panel-touch.pressed ? Palette.control : panel-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "msg-panel:" + root.message.id;
@@ -1827,7 +1836,7 @@ component TranscriptRow inherits HorizontalLayout {
                         visible: root.message.author != "user";
                         width: self.visible ? 26px * ChatText.scale : 0px;
                         height: 26px * ChatText.scale;
-                        border-radius: Look.r-chip;
+                        border-radius: save-touch.pressed || save-touch.has-hover ? Look.r-chip : 0px;
                         background: save-touch.pressed ? Palette.control : save-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
                         accessible-id: "msg-save-artifact:" + root.message.id;
@@ -1929,7 +1938,7 @@ export component Transcript inherits FocusScope {
     property <bool> holding;
     property <string> held-first;
     property <int> held-count;
-    Rectangle { background: Palette.window; }
+    if Look.keyboard-focus: Rectangle { background: Palette.window; }
     // The cards' clock: the chat ticks with them, so a card whose row the
     // list dropped lapses even when no other card is drawn.
     Timer {
@@ -1966,7 +1975,7 @@ export component Transcript inherits FocusScope {
                          root.edges.top-y, root.edges.top-h, root.edges.bottom, root.edges.bottom-y, root.edges.bottom-h);
     }
     changed shot => { root.report-frame(); }
-    changed edges => { root.report-frame(); }
+    changed edges => { if (ScrollBook.dashcam-on) { root.report-frame(); } }
     list := ListView {
         scrolled => { root.reader-scrolled(); }
         width: parent.width;
@@ -1980,7 +1989,7 @@ export component Transcript inherits FocusScope {
             pane-id: root.pane-id;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
-            property <bool> flying: row.id == root.flight-id && row.id != "";
+            flying: row.id == root.flight-id && row.id != "";
             function report-flight() {
                 if (self.flying) {
                     root.flight-x = self.bubble-x;
@@ -2009,22 +2018,27 @@ export component Transcript inherits FocusScope {
             // Not as the row is created: the list has not placed it yet.
             property <length> on-screen: self.y + list.content-y;
             property <bool> on-top: self.on-screen <= 0 && self.on-screen + self.height > 0;
-            // The row across the viewport's bottom edge (or ending on it).
-            property <bool> on-bottom: self.on-screen < list.visible-height && self.on-screen + self.height >= list.visible-height;
+            // Ensures top-id/top-h populate immediately when the dashcam is toggled on mid-view.
+            property <bool> dashcam-top: ScrollBook.dashcam-on && self.on-top;
+            changed dashcam-top => { if (self.dashcam-top) { self.mark(); } }
+            // The row across the viewport's bottom edge (or ending on it); only needed for dashcam.
+            property <bool> on-bottom: ScrollBook.dashcam-on && self.on-screen < list.visible-height && self.on-screen + self.height >= list.visible-height;
             property <int> at: index;
             // The first row of a reply being followed tells the list where
             // it is drawn (rules at `reply-id`).
             property <bool> reply: row.id == root.reply-id && row.id != "";
-            changed reply => { self.mark(); }
+            changed reply => { if (self.reply) { self.mark(); } }
             function mark() {
                 if (self.reply) {
                     root.reply-placed(self.on-screen, self.height);
                 }
                 if (self.on-top) {
                     if (root.top-index != index) { root.top-index = index; }
-                    if (root.top-id != row.id) { root.top-id = row.id; }
                     if (root.top-y != self.on-screen) { root.top-y = self.on-screen; }
-                    if (root.top-h != self.height) { root.top-h = self.height; }
+                    if (ScrollBook.dashcam-on) {
+                        if (root.top-id != row.id) { root.top-id = row.id; }
+                        if (root.top-h != self.height) { root.top-h = self.height; }
+                    }
                 }
                 if (self.on-bottom) {
                     if (root.bottom-index != index) { root.bottom-index = index; }
@@ -2034,7 +2048,9 @@ export component Transcript inherits FocusScope {
                 }
             }
             changed on-screen => {
-                self.mark();
+                if (self.reply || self.on-top || self.on-bottom) {
+                    self.mark();
+                }
                 if (self.marked || root.marked-drawn) { self.report-marked(); }
             }
             changed marked => { self.report-marked(); }
@@ -2048,9 +2064,9 @@ export component Transcript inherits FocusScope {
                     root.marked-drawn = false;
                 }
             }
-            changed on-top => { self.mark(); }
-            changed on-bottom => { self.mark(); }
-            changed at => { self.mark(); }
+            changed on-top => { if (self.on-top) { self.mark(); } }
+            changed on-bottom => { if (self.on-bottom) { self.mark(); } }
+            changed at => { if (self.reply || self.on-top || self.on-bottom) { self.mark(); } }
             // Drawn, the row's height is the truth (an artifact card that
             // grows in place changes it without a new row), and a row that
             // changes on screen needs no measuring off screen.
@@ -2144,7 +2160,7 @@ export component Transcript inherits FocusScope {
         width: Math.max(14px, Look.scrollbar-width * 2 + 8px);
         height: root.height - 8px;
         visible: Look.scrollbar == "always" || (Look.scrollbar != "never" && root.total > list.visible-height + 1px);
-        border-radius: 7px;
+        border-radius: bar.has-hover || root.dragging ? 7px : 0px;
         background: bar.has-hover || root.dragging ? Palette.raised.with-alpha(0.9) : transparent;
         property <length> thumb-height: Math.min(self.height, Math.max(24px, self.height * list.visible-height / Math.max(1px, root.total)));
         thumb := Rectangle {

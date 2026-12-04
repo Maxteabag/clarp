@@ -244,6 +244,28 @@ impl Engine {
         self.update_artifacts().iter().filter(|a| a.get("session").and_then(Value::as_str) == Some(session)).cloned().collect()
     }
 
+    /// Count of artifacts with non-empty `artifact_id` belonging to `session`,
+    /// without cloning `serde_json::Value` rows.
+    pub fn artifact_count_for_session(&self, session: &str) -> usize {
+        self.update_artifacts()
+            .iter()
+            .filter(|a| {
+                a.get("session").and_then(Value::as_str) == Some(session)
+                    && a.get("artifact_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+            })
+            .count()
+    }
+
+    /// Visits every artifact belonging to `session` by reference without
+    /// cloning `serde_json::Value` rows.
+    pub fn for_each_session_artifact(&self, session: &str, mut visit: impl FnMut(&Value)) {
+        for artifact in self.update_artifacts() {
+            if artifact.get("session").and_then(Value::as_str) == Some(session) {
+                visit(artifact);
+            }
+        }
+    }
+
     pub fn artifact_is_viewable_report(&self, artifact: &Object) -> bool {
         clarp_core::text::artifact_is_viewable_report(artifact)
     }

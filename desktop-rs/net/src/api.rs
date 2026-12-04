@@ -29,8 +29,8 @@ const JSON_ETAG_MAX_BYTES: usize = 16 * 1024 * 1024;
 const JSON_ETAG_MAX_ITEM_BYTES: usize = 4 * 1024 * 1024;
 
 const MEDIA_ETAG_MAX_ENTRIES: usize = 128;
-const MEDIA_ETAG_MAX_BYTES: usize = 16 * 1024 * 1024;
-const MEDIA_ETAG_MAX_ITEM_BYTES: usize = 4 * 1024 * 1024;
+const MEDIA_ETAG_MAX_BYTES: usize = 32 * 1024 * 1024;
+const MEDIA_ETAG_MAX_ITEM_BYTES: usize = 12 * 1024 * 1024;
 
 /// How long a request waits for its Host to accept the connection. A Host
 /// that is off, asleep or out of reach fails within this instead of the

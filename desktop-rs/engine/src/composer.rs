@@ -43,22 +43,63 @@ impl Engine {
     }
 
     pub fn set_draft(&mut self, session: &str, text: &str) {
-        if session.is_empty() || self.draft(session) == text {
+        if session.is_empty() {
             return;
         }
-        let key = self.draft_key(session);
-        self.pending_drafts.insert(key, text.to_owned());
-        self.draft_flush_token += 1;
-        self.after(DRAFT_FLUSH_DELAY, Message::DraftsDue(self.draft_flush_token));
+        let cache_hit = self
+            .last_draft_key
+            .as_ref()
+            .is_some_and(|(base, s, _)| base == &self.base_url && s == session);
+        if !cache_hit {
+            let key = self.draft_key(session);
+            self.last_draft_key = Some((self.base_url.clone(), session.to_owned(), key));
+        }
+        let key = self.last_draft_key.as_ref().map(|(_, _, k)| k.as_str()).unwrap_or_default();
+        let unchanged = match self.pending_drafts.get(key) {
+            Some(current) => current == text,
+            None => self.settings.get(key).and_then(Value::as_str).unwrap_or("") == text,
+        };
+        if unchanged {
+            return;
+        }
+        if let Some(slot) = self.pending_drafts.get_mut(key) {
+            slot.clear();
+            slot.push_str(text);
+        } else {
+            self.pending_drafts.insert(key.to_owned(), text.to_owned());
+        }
+        self.draft_flush_deadline = Some(std::time::Instant::now() + DRAFT_FLUSH_DELAY);
+        if !self.draft_flush_scheduled {
+            self.draft_flush_scheduled = true;
+            self.draft_flush_token += 1;
+            self.after(DRAFT_FLUSH_DELAY, Message::DraftsDue(self.draft_flush_token));
+        }
     }
 
     pub(crate) fn drafts_due(&mut self, token: u64) {
-        if token == self.draft_flush_token {
-            self.flush_drafts();
+        if token != self.draft_flush_token {
+            return;
         }
+        self.draft_flush_scheduled = false;
+        if self.pending_drafts.is_empty() {
+            self.draft_flush_deadline = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        if let Some(deadline) = self.draft_flush_deadline
+            && deadline > now
+        {
+            self.draft_flush_scheduled = true;
+            self.draft_flush_token += 1;
+            self.after(deadline.saturating_duration_since(now), Message::DraftsDue(self.draft_flush_token));
+            return;
+        }
+        self.draft_flush_deadline = None;
+        self.flush_drafts();
     }
 
     pub fn flush_drafts(&mut self) {
+        self.draft_flush_deadline = None;
         for (key, text) in std::mem::take(&mut self.pending_drafts) {
             if text.is_empty() {
                 self.settings.remove(&key);
@@ -242,5 +283,48 @@ impl Engine {
         }
         self.store_attachments(&session, attachments);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Config;
+    use clarp_core::settings::Settings;
+
+    fn test_engine() -> Engine {
+        Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:9".into(),
+                token: String::new(),
+                settings: Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn rapid_draft_edits_coalesce_into_single_flush_timer() {
+        let mut engine = test_engine();
+        let mut text = String::new();
+        for ch in "hello world from wave four".chars() {
+            text.push(ch);
+            engine.set_draft("rachel", &text);
+        }
+        assert_eq!(engine.draft("rachel"), text);
+        assert_eq!(engine.draft_flush_token, 1, "rapid edits must reuse one active flush timer");
+        assert!(engine.draft_flush_scheduled);
+        // Duplicate call with identical text is a no-op.
+        engine.set_draft("rachel", &text);
+        assert_eq!(engine.draft_flush_token, 1);
+
+        engine.flush_drafts();
+        assert!(engine.pending_drafts.is_empty());
+        assert_eq!(engine.draft("rachel"), text);
     }
 }

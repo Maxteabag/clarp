@@ -589,21 +589,50 @@ pub fn unasked_detail(chat: &str, pane: &str, found: &crate::unasked::Found, tal
 /// dashcam keeps no frames and posts nothing; the journal's log lines stay.
 pub const SETTING: &str = "diagnostics/scrollDashcam";
 
-/// Whether the dashcam records: the setting, as last read (the engine may
-/// be borrowed while a frame is drawn; then the last answer stands).
-pub fn on() -> bool {
-    let read = crate::app().and_then(|app| app.engine.try_borrow().ok().map(|engine| engine.settings().boolean(SETTING, false)));
-    match read {
-        Some(value) => {
-            DASHCAM_ON.with(|on| on.set(value));
-            value
+fn set_dashcam_prop(value: bool) {
+    if let Some(window) = crate::window() {
+        let book = slint::ComponentHandle::global::<crate::ScrollBook>(&window);
+        if book.get_dashcam_on() != value {
+            book.set_dashcam_on(value);
         }
-        None => DASHCAM_ON.with(|on| on.get()),
     }
+}
+
+/// Synchronizes `ScrollBook.dashcam-on` in Slint with the current setting
+/// (called at startup and on `Change::Preferences`).
+pub fn sync_dashcam_prop() {
+    DASHCAM_SETTINGS_REV.with(|r| r.set(None));
+    set_dashcam_prop(on());
+}
+
+/// Whether the dashcam records: cached by `(app_ptr, settings.revision())` so
+/// hot scroll frames and keystrokes skip JSON map lookups when settings did
+/// not change, while still picking up direct `settings_mut().set(...)` writes
+/// immediately and syncing `ScrollBook.dashcam-on`.
+pub fn on() -> bool {
+    let Some(app) = crate::app() else {
+        return DASHCAM_ON.with(std::cell::Cell::get);
+    };
+    let Ok(engine) = app.engine.try_borrow() else {
+        return DASHCAM_ON.with(std::cell::Cell::get);
+    };
+    let key = (std::rc::Rc::as_ptr(&app) as usize, engine.settings().revision());
+    if DASHCAM_SETTINGS_REV.with(std::cell::Cell::get) == Some(key) {
+        return DASHCAM_ON.with(std::cell::Cell::get);
+    }
+    let value = engine.settings().boolean(SETTING, false);
+    drop(engine);
+    DASHCAM_SETTINGS_REV.with(|r| r.set(Some(key)));
+    let prev = DASHCAM_ON.with(|on| on.replace(value));
+    if prev != value {
+        set_dashcam_prop(value);
+    }
+    value
 }
 
 thread_local! {
     static DASHCAM_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DASHCAM_SETTINGS_REV: std::cell::Cell<Option<(usize, u64)>> = const { std::cell::Cell::new(None) };
     static DASHCAM: std::cell::RefCell<Dashcam> = std::cell::RefCell::default();
     /// The flash events posted (or that would have been, with no Host), for
     /// the checks: the existing rules' and the unasked movement's alike.

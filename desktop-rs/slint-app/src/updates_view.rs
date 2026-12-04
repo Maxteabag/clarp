@@ -16,6 +16,20 @@ use clarp_core::tr;
 
 // i18n-screen: updates
 
+/// Maximum parsed report block models cached in RAM for instant re-opening
+/// and Next/Prev stepping across reports, plans, and documents.
+const REPORT_CACHE_CAP: usize = 16;
+
+type ReportCacheKey = (String, bool, u64, usize);
+type CachedReportBody = (Vec<MessageBlock>, Vec<String>);
+
+fn report_cache_key(id: &str, convert_html: bool, body: &str) -> ReportCacheKey {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    body.hash(&mut hasher);
+    (id.to_owned(), convert_html, hasher.finish(), body.len())
+}
+
 thread_local! {
     /// The artifact the report viewer shows ("" for none).
     static REPORT: RefCell<String> = const { RefCell::new(String::new()) };
@@ -27,6 +41,10 @@ thread_local! {
     /// ticks skip re-converting HTML, re-parsing Markdown, and rebuilding
     /// `MessageBlock` models when the open report did not change.
     static LAST_REPORT: RefCell<Option<ReportFingerprint>> = const { RefCell::new(None) };
+    /// Bounded LRU cache of parsed report blocks and extracted links so
+    /// switching between reports or reopening a document skips Markdown/HTML parsing.
+    static REPORT_BLOCKS_CACHE: RefCell<crate::model_sync::LruCache<ReportCacheKey, CachedReportBody>> =
+        RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
 }
 
 #[derive(PartialEq, Eq)]
@@ -384,14 +402,24 @@ fn show_report(app: &App, window: &AppWindow) {
     if panel_open && LAST_REPORT.with(|r| r.borrow().as_ref() == Some(&fingerprint)) {
         return;
     }
-    let markdown = if html_flag && !json::boolean(&report, "converted") { html_markdown(&body) } else { body };
-    let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
-        clarp_engine::blocks::blocks(&markdown)
-            .iter()
-            .map(|b| crate::view::message_block(b, false))
-            .collect(),
-    );
-    let found = links(&markdown);
+    let convert_html = html_flag && !json::boolean(&report, "converted");
+    let cache_key = report_cache_key(&id, convert_html, &body);
+    let (blocks, found) = REPORT_BLOCKS_CACHE
+        .with(|cache| cache.borrow_mut().get_cloned(&cache_key))
+        .unwrap_or_else(|| {
+            let markdown = if convert_html { html_markdown(&body) } else { body };
+            let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
+                clarp_engine::blocks::blocks(&markdown)
+                    .iter()
+                    .map(|b| crate::view::message_block(b, false))
+                    .collect(),
+            );
+            let found = links(&markdown);
+            REPORT_BLOCKS_CACHE.with(|cache| {
+                cache.borrow_mut().insert(cache_key, (blocks.clone(), found.clone()));
+            });
+            (blocks, found)
+        });
     let link_count = found.len() as i32;
     crate::model_sync::sync_model_rc(&window.get_report_blocks(), blocks, |m| window.set_report_blocks(m));
     let blocks_model = window.get_report_blocks();
@@ -620,7 +648,7 @@ pub fn html_markdown(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{html_markdown, text, updates_listed};
+    use super::{html_markdown, report_cache_key, text, updates_listed};
     use serde_json::json;
 
     #[test]
@@ -640,5 +668,15 @@ mod tests {
             <h1>Page</h1><p>Some <b>bold</b> &amp; <a href=\"https://example.com\">a link</a>.</p>\
             <!-- note --><ul><li>one</li><li>two</li></ul><script>alert(1)</script><pre>a  b\n c</pre><img src=\"\"></body></html>";
         assert_eq!(html_markdown(html), "# Page\n\nSome **bold** & [a link](https://example.com).\n\n- one\n- two\n\n```\na  b\n c\n```");
+    }
+
+    #[test]
+    fn report_cache_key_distinguishes_id_mode_and_body() {
+        let k1 = report_cache_key("a1", false, "# Title\nbody");
+        let k2 = report_cache_key("a1", false, "# Title\nbody");
+        assert_eq!(k1, k2);
+        assert_ne!(k1, report_cache_key("a2", false, "# Title\nbody"));
+        assert_ne!(k1, report_cache_key("a1", true, "# Title\nbody"));
+        assert_ne!(k1, report_cache_key("a1", false, "# Title\nupdated"));
     }
 }

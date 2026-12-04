@@ -414,6 +414,10 @@ pub struct Engine {
     /// Drafts not yet written to settings (see `composer.rs`).
     pending_drafts: HashMap<String, String>,
     draft_flush_token: u64,
+    draft_flush_scheduled: bool,
+    draft_flush_deadline: Option<std::time::Instant>,
+    /// Single-entry cache of `(base_url, session, draft_key)` to skip repeated SHA-256 while typing.
+    last_draft_key: Option<(String, String, String)>,
     /// In-flight `/upload`s: tag → the pending attachment.
     pending_uploads: HashMap<String, Object>,
     panes: workspace::Panes,
@@ -580,6 +584,9 @@ impl Engine {
             tool_detail_requests: HashMap::new(),
             pending_drafts: HashMap::new(),
             draft_flush_token: 0,
+            draft_flush_scheduled: false,
+            draft_flush_deadline: None,
+            last_draft_key: None,
             pending_uploads: HashMap::new(),
             restored_session: String::new(),
             restored_from_cache: false,

@@ -411,18 +411,27 @@ fn decode_poster_pixels(bytes: &[u8]) -> Result<slint::SharedPixelBuffer<slint::
 /// takes what has arrived (posters decoded off the UI thread, files saved and opened).
 pub fn settle_downloads(app: &App, session: &str) {
     settle_pictures(app);
-    let artifacts = app.engine.borrow().artifacts_for_session(session);
-    for artifact in &artifacts {
-        let id = text(artifact, "artifact_id");
-        let poster = text(artifact, "thumbnail_url");
-        let key = (id.clone(), "poster".to_owned());
-        let wanted = POSTERS.with(|p| !p.borrow().contains_key(&id))
-            && !FETCHING.with(|f| f.borrow().contains_key(&key))
-            && !DECODING_POSTERS.with(|d| d.borrow().contains(&id));
-        if text(artifact, "type") == "video" && host_path(&poster).is_some() && wanted {
-            FETCHING.with(|f| f.borrow_mut().insert(key, String::new()));
-            app.engine.borrow_mut().fetch_artifact_bytes(&id, "poster", &poster);
+    let mut posters_to_fetch: Vec<(String, String)> = Vec::new();
+    app.engine.borrow().for_each_session_artifact(session, |artifact| {
+        if artifact.get("type").and_then(Value::as_str) != Some("video") {
+            return;
         }
+        let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let Some(poster) = artifact.get("thumbnail_url").and_then(Value::as_str).filter(|s| host_path(s).is_some()) else {
+            return;
+        };
+        let wanted = POSTERS.with(|p| !p.borrow().contains_key(id))
+            && !FETCHING.with(|f| f.borrow().iter().any(|((k_id, k_purpose), _)| k_id == id && k_purpose == "poster"))
+            && !DECODING_POSTERS.with(|d| d.borrow().contains(id));
+        if wanted {
+            posters_to_fetch.push((id.to_owned(), poster.to_owned()));
+        }
+    });
+    for (id, poster) in posters_to_fetch {
+        FETCHING.with(|f| f.borrow_mut().insert((id.clone(), "poster".to_owned()), String::new()));
+        app.engine.borrow_mut().fetch_artifact_bytes(&id, "poster", &poster);
     }
     let pending: Vec<((String, String), String)> = FETCHING.with(|f| f.borrow().iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     for ((id, purpose), name) in pending {
