@@ -166,8 +166,9 @@ fn traffic_route(url: &Url) -> Option<&'static str> {
 }
 
 /// Poll/read GET endpoints whose concurrent identical requests can share one
-/// in-flight HTTP round trip. Boundary-fenced routes (`/live`, `/log`) stay
-/// independent so stream-boundary reads never reuse an older in-flight reply.
+/// in-flight HTTP round trip. Boundary-fenced routes (`/live`, `/log`) and
+/// versioned artifact hydrations (`/artifacts/<id>`, which may be retired and
+/// re-fetched mid-flight when a row moves on) stay independent.
 fn is_coalesceable_get(url: &Url) -> bool {
     let Some(mut segments) = url.path_segments().map(|s| s.filter(|seg| !seg.is_empty())) else {
         return false;
@@ -179,7 +180,6 @@ fn is_coalesceable_get(url: &Url) -> bool {
         (first, second, third),
         ("agents", Some("snapshot"), None)
             | ("artifacts", None, None)
-            | ("artifacts", Some(_), None)
             | ("attention", None, None)
             | ("attention", Some("inbox"), None)
             | ("background-jobs", None, None)
