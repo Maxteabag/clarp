@@ -1586,7 +1586,7 @@ fn render_pdf_pages_progressive(
         cached_path: cached_path.map(Path::to_path_buf),
     });
 
-    let last_target = known_total.map_or(MAX_INLINE_PDF_PAGES, |n| n.min(MAX_INLINE_PDF_PAGES));
+    let last_target = known_total.map_or(MAX_INLINE_PDF_PAGES as i32, |n| n.min(MAX_INLINE_PDF_PAGES as i32));
     if last_target >= 2 {
         match render_pdf_range(pdf_path, &work_dir.join("rest"), 2, last_target) {
             Ok(rest_pngs) => {
