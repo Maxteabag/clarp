@@ -885,6 +885,7 @@ async fn serve_media_meta(
         Part::Bytes { first, last } => (StatusCode::PARTIAL_CONTENT, first, last),
     };
     let length = if total == 0 { 0 } else { last - first + 1 };
+    let mime_type = meta.mime_type.clone();
     let body = if method == Method::HEAD || length == 0 {
         Body::empty()
     } else if let Some(cached) = media_cache()
@@ -911,7 +912,7 @@ async fn serve_media_meta(
     *response.status_mut() = status;
     set_media_headers(
         &mut response,
-        &meta.mime_type,
+        &mime_type,
         etag.as_deref(),
         status,
         first,
