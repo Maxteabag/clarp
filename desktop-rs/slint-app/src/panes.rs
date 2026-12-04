@@ -797,7 +797,10 @@ impl App {
         let session = {
             let mut panes = self.pane_state.borrow_mut();
             let Some(pane) = panes.iter_mut().find(|p| p.id == id) else { return };
-            pane.draft = text.to_owned();
+            if pane.draft != text {
+                pane.draft.clear();
+                pane.draft.push_str(text);
+            }
             pane.session.clone()
         };
         self.engine.borrow_mut().set_draft(&session, text);

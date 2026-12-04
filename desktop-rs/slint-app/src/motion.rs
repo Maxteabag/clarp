@@ -21,20 +21,20 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model};
 
-/// The clock's base tick when both hands are active (40 wakeups/s); `hand`
-/// emits `glow` at 12 Hz and `spin` at 8 Hz on disjoint ticks (20 fps total).
-pub const TICK: Duration = Duration::from_millis(25);
+/// The clock's base tick when both hands are active (20 wakeups/s); `hand`
+/// emits `glow` at 10 Hz and `spin` at 5 Hz on disjoint ticks (15 fps total).
+pub const TICK: Duration = Duration::from_millis(50);
 
 /// Slow guard poll used only while an animation is active in state, but the
 /// window is hidden or reduced-motion is enabled (so external toggles like
 /// `ChatLook.set_window_shown(true)` resume promptly without high-rate wakeups).
 const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
-/// Interval when only `spin` is active (8 Hz, matching `hand`).
+/// Interval when only `spin` is active (8 Hz, smooth spinner rotation).
 const SPIN_ONLY_TICK: Duration = Duration::from_millis(125);
 
-/// Interval when only `glow` is active (12.5 Hz, matching `hand`).
-const GLOW_ONLY_TICK: Duration = Duration::from_millis(80);
+/// Interval when only `glow` is active (10 Hz, matching `hand`).
+const GLOW_ONLY_TICK: Duration = Duration::from_millis(100);
 
 /// Watchdog interval while a chat scrolls (`held`): neither hand advances
 /// during scrolling, and this guard clears an orphaned hold after `HOLD_AT_MOST`.
@@ -50,8 +50,8 @@ const UNFOCUSED_TICK: Duration = Duration::from_millis(500);
 /// timer completely until the next redraw or focus gain.
 const OCCLUDE_AFTER: u8 = 2;
 
-/// Which hand moves on tick `n` (250 ms cycle of 10 × 25 ms): `glow` three
-/// times (12 Hz), `spin` twice (8 Hz), never both on the same tick.
+/// Which hand moves on tick `n` (200 ms cycle of 4 × 50 ms): `glow` twice
+/// (10 Hz), `spin` once (5 Hz), never both on the same tick (15 fps total).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hand {
     Spin,
@@ -59,9 +59,9 @@ pub enum Hand {
 }
 
 pub fn hand(n: u64) -> Option<Hand> {
-    match n % 10 {
-        1 | 4 | 7 => Some(Hand::Glow),
-        2 | 8 => Some(Hand::Spin),
+    match n % 4 {
+        1 | 3 => Some(Hand::Glow),
+        2 => Some(Hand::Spin),
         _ => None,
     }
 }
@@ -373,26 +373,24 @@ mod tests {
     use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, target_cadence};
 
     #[test]
-    fn spin_moves_eight_times_a_second_glow_twelve_and_never_together() {
-        // Six seconds of ticks: 8 spin/s, 12 glow/s, 20 total/s, never both on one tick.
+    fn spin_moves_five_times_a_second_glow_ten_and_never_together() {
+        // Six seconds of ticks: 5 spin/s, 10 glow/s, 15 total/s, never both on one tick.
         let ticks = 6000 / TICK.as_millis() as u64;
         let hands: Vec<Option<Hand>> = (1..=ticks).map(hand).collect();
         let spins = hands.iter().filter(|h| **h == Some(Hand::Spin)).count();
         let glows = hands.iter().filter(|h| **h == Some(Hand::Glow)).count();
-        assert_eq!(spins, 48, "{spins} spins in 6 s");
-        assert_eq!(glows, 72, "{glows} glows in 6 s");
+        assert_eq!(spins, 30, "{spins} spins in 6 s");
+        assert_eq!(glows, 60, "{glows} glows in 6 s");
         assert_eq!(
-            hands[..10],
+            hands[..8],
             [
                 Some(Hand::Glow),
                 Some(Hand::Spin),
-                None,
                 Some(Hand::Glow),
-                None,
                 None,
                 Some(Hand::Glow),
                 Some(Hand::Spin),
-                None,
+                Some(Hand::Glow),
                 None,
             ]
         );

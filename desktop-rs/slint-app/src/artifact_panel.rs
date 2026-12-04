@@ -55,6 +55,7 @@ enum PdfCacheEntry {
     },
 }
 
+#[derive(Clone)]
 struct RenderedPdfPage {
     number: i32,
     pixels: slint::SharedPixelBuffer<slint::Rgba8Pixel>,
@@ -549,12 +550,7 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
     let total = if session.is_empty() {
         0
     } else {
-        app.engine
-            .borrow()
-            .artifacts_for_session(&session)
-            .iter()
-            .filter(|a| a.get("artifact_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty()))
-            .count() as i32
+        app.engine.borrow().artifact_count_for_session(&session) as i32
     };
     if bridge.get_total_count() != total {
         bridge.set_total_count(total);
@@ -1158,7 +1154,15 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                 let name_for_task = req.file_name.clone();
                 crate::platform::runtime::handle().spawn_blocking(move || {
                     let cached_path = write_cached_pdf(&id_for_task, &name_for_task, &bytes).ok();
-                    let rendered = render_pdf_pages(&bytes, cached_path.as_deref());
+                    let id_for_first = id_for_task.clone();
+                    let path_for_first = cached_path.clone();
+                    let rendered = render_pdf_pages_progressive(&bytes, cached_path.as_deref(), |first| {
+                        let id = id_for_first.clone();
+                        let fallback = path_for_first.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            deliver_pdf_partial(id, first, fallback);
+                        });
+                    });
                     let _ = slint::invoke_from_event_loop(move || {
                         finish_pdf_render(id_for_task, key_for_task, rendered, cached_path);
                     });
@@ -1220,6 +1224,39 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
             }
             _ => {}
         }
+    }
+}
+
+/// Shows Page 1 immediately while remaining PDF pages render in the background.
+fn deliver_pdf_partial(
+    artifact_id: String,
+    partial: RenderedPdf,
+    fallback_path: Option<PathBuf>,
+) {
+    if CURRENT_ID.with(|id| id.borrow().as_str() != artifact_id) {
+        return;
+    }
+    let Some(window) = crate::window() else {
+        return;
+    };
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() || bridge.get_mode() != "pdf" {
+        return;
+    }
+    let pages: Vec<CachedPdfPage> = partial
+        .pages
+        .into_iter()
+        .map(|p| CachedPdfPage {
+            number: p.number,
+            image: slint::Image::from_rgba8(p.pixels),
+            width: p.width,
+            height: p.height,
+        })
+        .collect();
+    CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = partial.cached_path.or(fallback_path));
+    apply_pdf_pages(&bridge, &pages, partial.total_pages, false);
+    if partial.total_pages > 1 {
+        bridge.set_pdf_status(clarp_core::tr!("Rendering PDF…").into());
     }
 }
 
@@ -1369,7 +1406,148 @@ fn query_pdf_page_count(pdf_path: &Path) -> Option<i32> {
     None
 }
 
-fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<RenderedPdf, String> {
+fn render_pdf_range(
+    pdf_path: &Path,
+    out_dir: &Path,
+    first_page: i32,
+    last_page: i32,
+) -> Result<Vec<PathBuf>, String> {
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("Could not prepare PDF workspace: {e}"))?;
+    let prefix = out_dir.join("page");
+    let first = first_page.to_string();
+    let last = last_page.to_string();
+    let mut rendered_ok = false;
+    let mut last_err = String::new();
+
+    // 1. Poppler pdftoppm (fast, crisp, installed on Arch/Ubuntu/Homebrew)
+    match std::process::Command::new("pdftoppm")
+        .args(["-png", "-r", "150", "-f", &first, "-l", &last])
+        .arg(pdf_path)
+        .arg(&prefix)
+        .output()
+    {
+        Ok(out) if out.status.success() => rendered_ok = true,
+        Ok(out) => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        Err(e) => last_err = e.to_string(),
+    }
+
+    // 2. Fallback: pdftocairo
+    if !rendered_ok {
+        match std::process::Command::new("pdftocairo")
+            .args(["-png", "-r", "150", "-f", &first, "-l", &last])
+            .arg(pdf_path)
+            .arg(&prefix)
+            .output()
+        {
+            Ok(out) if out.status.success() => rendered_ok = true,
+            Ok(out) if last_err.is_empty() => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            _ => {}
+        }
+    }
+
+    // 3. Fallback: Ghostscript
+    if !rendered_ok {
+        let gs_out = format!("-sOutputFile={}/page-%04d.png", out_dir.display());
+        match std::process::Command::new("gs")
+            .args([
+                "-q",
+                "-dNOPAUSE",
+                "-dBATCH",
+                "-sDEVICE=png16m",
+                "-r150",
+                &format!("-dFirstPage={first}"),
+                &format!("-dLastPage={last}"),
+                &gs_out,
+            ])
+            .arg(pdf_path)
+            .output()
+        {
+            Ok(out) if out.status.success() => {}
+            Ok(out) if last_err.is_empty() => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+            _ => {}
+        }
+    }
+
+    let mut pngs: Vec<PathBuf> = std::fs::read_dir(out_dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("png"))
+        .collect();
+    pngs.sort_by_key(|p| natural_page_number(p));
+
+    if pngs.is_empty() {
+        let detail = if last_err.is_empty() {
+            "No PDF renderer (pdftoppm/pdftocairo/gs) produced pages".to_owned()
+        } else {
+            last_err
+        };
+        return Err(format!("Inline PDF preview unavailable: {detail}"));
+    }
+    Ok(pngs)
+}
+
+fn decode_pdf_pngs(pngs: &[PathBuf], first_page_number: i32) -> Result<Vec<RenderedPdfPage>, String> {
+    if pngs.is_empty() {
+        return Ok(Vec::new());
+    }
+    if pngs.len() == 1 {
+        let png_bytes = std::fs::read(&pngs[0]).map_err(|e| e.to_string())?;
+        let pixels = decode_image_buffer(&png_bytes, PDF_PAGE_MAX_SIDE)?;
+        let width = pixels.width() as f32;
+        let height = pixels.height() as f32;
+        return Ok(vec![RenderedPdfPage { number: first_page_number, pixels, width, height }]);
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(1, 4)
+        .min(pngs.len());
+    let chunk_size = pngs.len().div_ceil(workers);
+    let mut results: Vec<Result<RenderedPdfPage, String>> = Vec::with_capacity(pngs.len());
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = pngs
+            .chunks(chunk_size)
+            .enumerate()
+            .map(|(chunk_idx, chunk)| {
+                let start_page = first_page_number + (chunk_idx * chunk_size) as i32;
+                scope.spawn(move || {
+                    let mut local = Vec::with_capacity(chunk.len());
+                    for (offset, png_path) in chunk.iter().enumerate() {
+                        let page = std::fs::read(png_path)
+                            .map_err(|e| e.to_string())
+                            .and_then(|bytes| decode_image_buffer(&bytes, PDF_PAGE_MAX_SIDE))
+                            .map(|pixels| {
+                                let width = pixels.width() as f32;
+                                let height = pixels.height() as f32;
+                                RenderedPdfPage {
+                                    number: start_page + offset as i32,
+                                    pixels,
+                                    width,
+                                    height,
+                                }
+                            });
+                        local.push(page);
+                    }
+                    local
+                })
+            })
+            .collect();
+        for handle in handles {
+            match handle.join() {
+                Ok(chunk_pages) => results.extend(chunk_pages),
+                Err(_) => results.push(Err("PDF page decoder thread failed".into())),
+            }
+        }
+    });
+    results.into_iter().collect()
+}
+
+fn render_pdf_pages_progressive(
+    bytes: &[u8],
+    cached_path: Option<&Path>,
+    mut on_first_page: impl FnMut(RenderedPdf),
+) -> Result<RenderedPdf, String> {
     if !bytes.starts_with(b"%PDF") {
         return Err("File is not a valid PDF document.".into());
     }
@@ -1387,93 +1565,41 @@ fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<Rendered
         }
     };
 
-    let prefix = work_dir.join("page");
-    let last = MAX_INLINE_PDF_PAGES.to_string();
-    let mut rendered_ok = false;
-    let mut last_err = String::new();
+    let known_total = query_pdf_page_count(pdf_path);
+    let page1_pngs = render_pdf_range(pdf_path, &work_dir.join("p1"), 1, 1)?;
+    let mut pages = decode_pdf_pngs(&page1_pngs, 1)?;
 
-    // 1. Poppler pdftoppm (fast, crisp, installed on Arch/Ubuntu/Homebrew)
-    match std::process::Command::new("pdftoppm")
-        .args(["-png", "-r", "150", "-f", "1", "-l", &last])
-        .arg(pdf_path)
-        .arg(&prefix)
-        .output()
-    {
-        Ok(out) if out.status.success() => rendered_ok = true,
-        Ok(out) => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        Err(e) => last_err = e.to_string(),
-    }
-
-    // 2. Fallback: pdftocairo
-    if !rendered_ok {
-        match std::process::Command::new("pdftocairo")
-            .args(["-png", "-r", "150", "-f", "1", "-l", &last])
-            .arg(pdf_path)
-            .arg(&prefix)
-            .output()
-        {
-            Ok(out) if out.status.success() => rendered_ok = true,
-            Ok(out) if last_err.is_empty() => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            _ => {}
-        }
-    }
-
-    // 3. Fallback: Ghostscript
-    if !rendered_ok {
-        let gs_out = format!("-sOutputFile={}/page-%04d.png", work_dir.display());
-        match std::process::Command::new("gs")
-            .args([
-                "-q",
-                "-dNOPAUSE",
-                "-dBATCH",
-                "-sDEVICE=png16m",
-                "-r150",
-                "-dFirstPage=1",
-                &format!("-dLastPage={last}"),
-                &gs_out,
-            ])
-            .arg(pdf_path)
-            .output()
-        {
-            Ok(out) if out.status.success() => {}
-            Ok(out) if last_err.is_empty() => last_err = String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-            _ => {}
-        }
-    }
-
-    let mut pngs: Vec<PathBuf> = std::fs::read_dir(&work_dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("png"))
-        .collect();
-    pngs.sort_by_key(|p| natural_page_number(p));
-
-    if pngs.is_empty() {
-        let detail = if last_err.is_empty() {
-            "No PDF renderer (pdftoppm/pdftocairo/gs) produced pages".to_owned()
-        } else {
-            last_err
-        };
-        return Err(format!("Inline PDF preview unavailable: {detail}"));
-    }
-
-    let mut pages = Vec::with_capacity(pngs.len());
-    for (idx, png_path) in pngs.iter().enumerate() {
-        let png_bytes = std::fs::read(png_path).map_err(|e| e.to_string())?;
-        let pixels = decode_image_buffer(&png_bytes, PDF_PAGE_MAX_SIDE)?;
-        let width = pixels.width() as f32;
-        let height = pixels.height() as f32;
-        pages.push(RenderedPdfPage {
-            number: (idx + 1) as i32,
-            pixels,
-            width,
-            height,
+    if known_total == Some(1) || MAX_INLINE_PDF_PAGES <= 1 {
+        let total_pages = known_total.unwrap_or(pages.len() as i32).max(pages.len() as i32);
+        return Ok(RenderedPdf {
+            truncated: (pages.len() as i32) < total_pages,
+            pages,
+            total_pages,
+            cached_path: cached_path.map(Path::to_path_buf),
         });
     }
 
-    let known_total = query_pdf_page_count(pdf_path).unwrap_or(pages.len() as i32);
-    let total_pages = known_total.max(pages.len() as i32);
+    on_first_page(RenderedPdf {
+        pages: pages.clone(),
+        total_pages: known_total.unwrap_or(pages.len() as i32).max(pages.len() as i32),
+        truncated: false,
+        cached_path: cached_path.map(Path::to_path_buf),
+    });
+
+    let last_target = known_total.map_or(MAX_INLINE_PDF_PAGES, |n| n.min(MAX_INLINE_PDF_PAGES));
+    if last_target >= 2 {
+        match render_pdf_range(pdf_path, &work_dir.join("rest"), 2, last_target) {
+            Ok(rest_pngs) => {
+                let mut rest_pages = decode_pdf_pngs(&rest_pngs, 2)?;
+                pages.append(&mut rest_pages);
+            }
+            // When pdfinfo is absent, a 1-page PDF naturally yields no pages in 2..=N.
+            Err(_) if known_total.is_none() => {}
+            Err(err) => return Err(err),
+        }
+    }
+
+    let total_pages = known_total.unwrap_or(pages.len() as i32).max(pages.len() as i32);
     let truncated = (pages.len() as i32) < total_pages;
 
     Ok(RenderedPdf {
@@ -1482,6 +1608,10 @@ fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<Rendered
         truncated,
         cached_path: cached_path.map(Path::to_path_buf),
     })
+}
+
+fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<RenderedPdf, String> {
+    render_pdf_pages_progressive(bytes, cached_path, |_| {})
 }
 
 /// Displays a report / document / plan / research / HTML summary in the
@@ -1780,5 +1910,25 @@ mod tests {
         assert_ne!(fp_same1, list_fingerprint("s2", "a1", std::slice::from_ref(&a1)));
         assert_ne!(fp_same1, list_fingerprint("s1", "", std::slice::from_ref(&a1)));
         assert_ne!(fp_same1, list_fingerprint("s1", "a1", std::slice::from_ref(&a2)));
+    }
+
+    #[test]
+    fn decode_pdf_pngs_parallel_preserves_page_order_and_numbers() {
+        let dir = std::env::temp_dir().join(format!("clarp-pdf-decode-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _guard = TempDirGuard(dir.clone());
+        let mut paths = Vec::new();
+        for idx in 0u32..5 {
+            let img = image::RgbaImage::from_pixel(4 + idx, 6, image::Rgba([idx as u8 * 40, 100, 180, 255]));
+            let png = clarp_core::media::png(&img).expect("encode test png");
+            let path = dir.join(format!("page-{}.png", idx + 2));
+            std::fs::write(&path, png).unwrap();
+            paths.push(path);
+        }
+        let decoded = decode_pdf_pngs(&paths, 2).expect("parallel decode succeeds");
+        let numbers: Vec<i32> = decoded.iter().map(|p| p.number).collect();
+        let widths: Vec<f32> = decoded.iter().map(|p| p.width).collect();
+        assert_eq!(numbers, vec![2, 3, 4, 5, 6]);
+        assert_eq!(widths, vec![4.0, 5.0, 6.0, 7.0, 8.0]);
     }
 }

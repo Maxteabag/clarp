@@ -72,12 +72,33 @@ pub fn apply(app: &App, pane: &PaneState, view: &mut PaneView) {
 /// The draft or its cursor moved: opens, narrows or closes the list (the
 /// pane is drawn again only when the list or the route changed).
 pub fn scan(app: &App, pane: &str, text: &str, cursor: i32) {
-    let all = candidates(&app.engine.borrow());
     let active = usize::try_from(cursor).ok().and_then(|at| mention::active(text, at));
+    if active.is_none() {
+        let fast_handled = app.with_pane(pane, |pane| {
+            let no_at = !text.contains('@') && !pane.draft.contains('@');
+            let unchanged_text = pane.draft == text;
+            if pane.mention.is_none() && (no_at || unchanged_text) {
+                if !unchanged_text {
+                    pane.draft.clear();
+                    pane.draft.push_str(text);
+                }
+                pane.mention_dismissed = None;
+                return true;
+            }
+            false
+        });
+        if fast_handled == Some(true) {
+            return;
+        }
+    }
+    let all = candidates(&app.engine.borrow());
     app.change_pane(pane, |pane| {
         let shown = |open: &Option<Open>| open.as_ref().map(|o| (o.candidates.iter().map(|c| c.session.clone()).collect::<Vec<_>>(), o.current));
         let before = (shown(&pane.mention), route(&all, &pane.session, &pane.draft));
-        pane.draft = text.to_owned();
+        if pane.draft != text {
+            pane.draft.clear();
+            pane.draft.push_str(text);
+        }
         match active {
             None => {
                 pane.mention = None;
