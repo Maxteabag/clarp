@@ -10,12 +10,11 @@
 //! back there; a viewer opened from it comes back to it.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use clarp_engine::Change;
 use clarp_engine::publications::{Kind, Publication};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use crate::{App, AppWindow, MessageImage, PublicationFilter, PublicationRow, PublicationsBridge, commands};
 use clarp_core::tr;
@@ -56,10 +55,35 @@ enum Picture {
     Failed,
 }
 
+/// Bounded LRU caps for decoded gallery thumbnails and full-size viewer images.
+const THUMB_CACHE_CAP: usize = 256;
+const FULL_CACHE_CAP: usize = 16;
+
 thread_local! {
     static PANEL: RefCell<Panel> = RefCell::default();
-    /// (file URL, side) -> picture.
-    static PICTURES: RefCell<HashMap<(String, u32), Picture>> = RefCell::default();
+    /// (file URL, side) -> thumbnail picture (bounded LRU).
+    static THUMB_PICTURES: RefCell<crate::model_sync::LruCache<(String, u32), Picture>> =
+        RefCell::new(crate::model_sync::LruCache::new(THUMB_CACHE_CAP));
+    /// (file URL, side) -> full-size viewer picture (bounded LRU).
+    static FULL_PICTURES: RefCell<crate::model_sync::LruCache<(String, u32), Picture>> =
+        RefCell::new(crate::model_sync::LruCache::new(FULL_CACHE_CAP));
+}
+
+fn picture_get(key: &(String, u32)) -> Option<Picture> {
+    if key.1 > THUMB_SIDE {
+        FULL_PICTURES.with(|p| p.borrow_mut().get_cloned(key))
+    } else {
+        THUMB_PICTURES.with(|p| p.borrow_mut().get_cloned(key))
+    }
+}
+
+fn picture_insert(key: (String, u32), picture: Picture) {
+    let evictable = |p: &Picture| !matches!(p, Picture::Decoding);
+    if key.1 > THUMB_SIDE {
+        FULL_PICTURES.with(|p| p.borrow_mut().insert_with_evict(key, picture, evictable));
+    } else {
+        THUMB_PICTURES.with(|p| p.borrow_mut().insert_with_evict(key, picture, evictable));
+    }
 }
 
 pub fn is_open(app: &App) -> bool {
@@ -245,12 +269,12 @@ fn picture(url: &str, side: u32) -> Picture {
         return Picture::Failed;
     }
     let key = (url.to_owned(), side);
-    if let Some(found) = PICTURES.with(|p| p.borrow().get(&key).cloned()) {
+    if let Some(found) = picture_get(&key) {
         return found;
     }
-    PICTURES.with(|p| p.borrow_mut().insert(key.clone(), Picture::Decoding));
+    picture_insert(key.clone(), Picture::Decoding);
     let Some(path) = crate::profile_view::file_path(url) else {
-        PICTURES.with(|p| p.borrow_mut().insert(key, Picture::Failed));
+        picture_insert(key, Picture::Failed);
         return Picture::Failed;
     };
     crate::platform::runtime::handle().spawn_blocking(move || {
@@ -268,7 +292,7 @@ fn picture(url: &str, side: u32) -> Picture {
                     Picture::Failed
                 }
             };
-            PICTURES.with(|p| p.borrow_mut().insert(key, picture));
+            picture_insert(key, picture);
             if let (Some(app), Some(window)) = (crate::app(), crate::window())
                 && is_open(&app)
             {
@@ -369,7 +393,7 @@ fn fill(app: &App, window: &AppWindow) {
     drop(engine);
 
     bridge.set_agent(name.into());
-    bridge.set_filters(ModelRc::new(VecModel::from(filters(state.kind))));
+    crate::model_sync::sync_model_rc(&bridge.get_filters(), filters(state.kind), |m| bridge.set_filters(m));
     bridge.set_footer(footer.into());
     bridge.set_error(error.into());
     bridge.set_loading(state.loading);
@@ -378,10 +402,7 @@ fn fill(app: &App, window: &AppWindow) {
     // The keyboard stays on its item as rows arrive above or below it.
     let selected_key = PANEL.with(|p| p.borrow().selected.clone());
     let at = shown.iter().position(|item| item.key == selected_key).map_or_else(|| bridge.get_selected().clamp(0, (rows.len() as i32 - 1).max(0)), |i| i as i32);
-    let same = bridge.get_rows().row_count() == rows.len() && bridge.get_rows().iter().zip(&rows).all(|(a, b)| a == *b);
-    if !same {
-        bridge.set_rows(ModelRc::new(VecModel::from(rows)));
-    }
+    crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
     bridge.set_selected(if shown.is_empty() { -1 } else { at });
     PANEL.with(|p| {
         let mut panel = p.borrow_mut();
@@ -490,7 +511,7 @@ fn show_images(app: &App, window: &AppWindow) {
         })
         .collect();
     drop(engine);
-    bridge.set_images(ModelRc::new(VecModel::from(images)));
+    crate::model_sync::sync_model_rc(&bridge.get_images(), images, |m| bridge.set_images(m));
 }
 
 /// Opens the list's image at `index` (of the list) in the viewer, among
@@ -528,7 +549,7 @@ fn move_image(app: &App, window: &AppWindow, delta: i32) {
 fn close_image(window: &AppWindow) {
     let bridge = window.global::<PublicationsBridge>();
     bridge.set_viewing(-1);
-    bridge.set_images(ModelRc::new(VecModel::from(Vec::<MessageImage>::new())));
+    crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
     PANEL.with(|p| p.borrow_mut().viewer.clear());
 }
 

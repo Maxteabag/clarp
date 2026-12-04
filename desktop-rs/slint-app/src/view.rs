@@ -512,7 +512,7 @@ pub(crate) fn coalesce_plain_prose(blocks: Vec<MessageBlock>) -> Vec<MessageBloc
 pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) -> MessageBlock {
     use clarp_engine::blocks::Block;
     use i_slint_core::styled_text::get_raw_text;
-    let empty = || ModelRc::new(VecModel::<TableRow>::default());
+    let empty = || ModelRc::<TableRow>::default();
     match block {
         Block::Prose(markdown) => {
             let parsed = styled(markdown, literal);
@@ -716,6 +716,35 @@ fn open_url(url: &str, own_window: bool) {
     crate::platform::opener::open(url, own_window);
 }
 
+/// Loads and caches a composer image attachment thumbnail by `(path, mtime, size)`
+/// so repeated composer refreshes never re-decode the image from disk on the UI thread.
+fn cached_attachment_thumbnail(local: &str) -> slint::Image {
+    const CAP: usize = 32;
+    type ThumbKey = (String, u128, u64);
+    thread_local! {
+        static THUMBS: std::cell::RefCell<crate::model_sync::LruCache<ThumbKey, slint::Image>> =
+            std::cell::RefCell::new(crate::model_sync::LruCache::new(CAP));
+    }
+    let path = std::path::Path::new(local);
+    let stamp = std::fs::metadata(path).ok().map(|m| {
+        let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        (modified, m.len())
+    });
+    let Some((modified, len)) = stamp else {
+        eprintln!("clarp-slint: no thumbnail for {local}");
+        return slint::Image::default();
+    };
+    let key = (local.to_owned(), modified, len);
+    THUMBS.with(|cache| {
+        cache.borrow_mut().get_or_insert_with(key, || {
+            slint::Image::load_from_path(path).unwrap_or_else(|_| {
+                eprintln!("clarp-slint: no thumbnail for {local}");
+                slint::Image::default()
+            })
+        })
+    })
+}
+
 /// A composer chip; images show a thumbnail of the local file.
 pub(crate) fn attachment(value: &serde_json::Value) -> Attachment {
     let text = |key: &str| value.get(key).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
@@ -727,10 +756,7 @@ pub(crate) fn attachment(value: &serde_json::Value) -> Attachment {
         String::new()
     };
     let thumbnail = if text("content_type").starts_with("image/") && !local.is_empty() {
-        slint::Image::load_from_path(std::path::Path::new(&local)).unwrap_or_else(|_| {
-            eprintln!("clarp-slint: no thumbnail for {local}");
-            slint::Image::default()
-        })
+        cached_attachment_thumbnail(&local)
     } else {
         slint::Image::default()
     };
@@ -1035,11 +1061,15 @@ pub(crate) fn message_row(
         activity_label: label.into(),
         group_id: group_id.into(),
         expanded: open,
-        tools: ModelRc::new(VecModel::from(
-            row.tools.iter().filter(|t| crate::cells_view::shows_tool(row, t)).map(tool_row).collect::<Vec<_>>(),
-        )),
-        cells: ModelRc::new(VecModel::from(crate::cells_view::cells(row))),
-        artifacts: ModelRc::new(VecModel::<crate::ArtifactItem>::default()),
+        tools: {
+            let tools: Vec<ToolRow> = row.tools.iter().filter(|t| crate::cells_view::shows_tool(row, t)).map(tool_row).collect();
+            if tools.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(tools)) }
+        },
+        cells: {
+            let cells = crate::cells_view::cells(row);
+            if cells.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(cells)) }
+        },
+        artifacts: ModelRc::default(),
         live: crate::LiveRow::default(),
         receipt: receipt.unwrap_or_default(),
         prompt: prompt.map_or_else(crate::PromptRow::default, |p| crate::PromptRow {

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_engine::Change;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model};
 
 use crate::vim::{self, Ex, Font, LineOutcome, Outcome, Region};
 use crate::{App, AppWindow, Hint, commands, pump_now};
@@ -481,10 +481,7 @@ pub fn show(app: &App, window: &AppWindow, state: &str) {
     if window.get_vim_pending() != pending.as_str() {
         window.set_vim_pending(pending.into());
     }
-    let shown: Vec<Hint> = window.get_vim_which().iter().collect();
-    if shown != which {
-        window.set_vim_which(ModelRc::new(VecModel::from(which)));
-    }
+    crate::model_sync::sync_model_rc(&window.get_vim_which(), which, |m| window.set_vim_which(m));
     if window.get_vim_message() != message.as_str() {
         window.set_vim_message(message.into());
     }

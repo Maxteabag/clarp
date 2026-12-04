@@ -33,6 +33,7 @@ export component ProcessSpinner inherits Rectangle {
     out property <bool> turning: root.running && !ChatLook.reduced-motion && ChatLook.window-shown;
     property <float> phase: root.turning ? Math.mod(Motion.spin / 900ms, 1.0) : 0.0;
     property <length> dot: Math.max(2px, root.size * 0.2);
+    property <length> radius: (root.size - root.dot) / 2;
     width: root.size;
     height: root.size;
     // What the checks find it by (no accessible node of its own: the
@@ -43,8 +44,8 @@ export component ProcessSpinner inherits Rectangle {
         property <angle> at: i * 36deg - 90deg;
         // How far the dot is behind the arc's head, as a share of a turn.
         property <float> behind: Math.mod(root.phase - i / 10 + 1.0, 1.0);
-        x: (root.size - root.dot) / 2 * (1 + Math.cos(self.at));
-        y: (root.size - root.dot) / 2 * (1 + Math.sin(self.at));
+        x: root.radius * (1 + Math.cos(self.at));
+        y: root.radius * (1 + Math.sin(self.at));
         width: root.dot;
         height: root.dot;
         border-radius: root.dot / 2;
@@ -109,7 +110,7 @@ export component ProcessIndicator inherits Rectangle {
         // i18n: background-work indicator, accessibility label when nothing runs in the background
         : @tr("Nothing running");
     accessible-action-default => { root.clicked(); }
-    ProcessGlyph {
+    if root.total > 0: ProcessGlyph {
         x: 0;
         y: parent.height - self.height;
         glyph-size: root.glyph-size;

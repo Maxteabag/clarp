@@ -8,7 +8,6 @@
 use std::cell::RefCell;
 
 use clarp_core::tr;
-use slint::{ModelRc, VecModel};
 
 use crate::keymap::{self, CONTEXTS, Refusal};
 use crate::{App, AppWindow, KeymapRow};
@@ -98,7 +97,7 @@ pub fn render(app: &App, window: &AppWindow) {
                 }
             })
             .collect();
-        window.set_keymap_rows(ModelRc::new(VecModel::from(rows)));
+        crate::model_sync::sync_model_rc(&window.get_keymap_rows(), rows, |m| window.set_keymap_rows(m));
         window.set_keymap_context(keymap::context_name(context).into());
         // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
         window.set_keymap_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());

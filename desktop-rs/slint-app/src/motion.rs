@@ -238,13 +238,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
     }
     if !glow && surface == "chats" {
         let panes = app.pane_state.borrow();
-        glow = panes.iter().any(|pane| {
-            (0..pane.messages.row_count()).any(|i| {
-                pane.messages
-                    .row_data(i)
-                    .is_some_and(|row| !row.live.shimmer.is_empty())
-            })
-        });
+        glow = panes.iter().any(|pane| pane.has_shimmer);
     }
     if !spin && window.get_sidebar_visible() {
         spin = app

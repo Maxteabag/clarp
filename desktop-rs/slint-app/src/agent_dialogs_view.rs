@@ -9,7 +9,7 @@ use std::rc::Rc;
 use clarp_core::json;
 use clarp_engine::Change;
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString};
 
 use crate::commands::{close_overlay, open_overlay};
 use crate::{AgentDialogs, App, AppWindow, QueuedTurn, pump_now};
@@ -77,7 +77,7 @@ fn show(app: &App, window: &AppWindow) {
         } else if current < 0 || current as usize >= contacts.len() {
             globals.set_assign_contact(0);
         }
-        globals.set_assign_contacts(ModelRc::new(VecModel::from(contacts)));
+        crate::model_sync::sync_model_rc(&globals.get_assign_contacts(), contacts, |m| globals.set_assign_contacts(m));
         globals.set_queue_title(engine.chat_name(&s.queue_session).into());
         globals.set_queue_paused(engine.turn_queue_paused());
         globals.set_queue_loading(engine.turn_queue_loading());
@@ -95,7 +95,7 @@ fn show(app: &App, window: &AppWindow) {
                 }
             })
             .collect();
-        globals.set_queue_items(ModelRc::new(VecModel::from(items)));
+        crate::model_sync::sync_model_rc(&globals.get_queue_items(), items, |m| globals.set_queue_items(m));
     });
 }
 

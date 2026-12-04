@@ -9,7 +9,7 @@ use std::time::Duration;
 use clarp_core::i18n::{self, format};
 use clarp_engine::Change;
 use clarp_engine::host_down::{HostDownStatus, HostDownView};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use crate::{App, AppWindow, HostDownBridge, HostDownPanel, HostDownRow};
 
@@ -118,10 +118,7 @@ fn sync_bridge(app: &App, window: &AppWindow) {
             when: ago(view.last_ok_ms.unwrap_or(view.since_ms)).into(),
         })
         .collect();
-    let current_rows = bridge.get_rows();
-    if current_rows.row_count() != rows.len() || current_rows.iter().zip(&rows).any(|(a, b)| a != *b) {
-        bridge.set_rows(ModelRc::new(VecModel::from(rows)));
-    }
+    crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
     bridge.set_device_offline(engine.device_offline());
     // The page: the Host opened from the list, else the primary's.
     let wanted = PAGE.with(|p| p.borrow().clone());
@@ -166,7 +163,7 @@ fn ticking(on: bool) {
                 {
                     engine.host_down_tick();
                     drop(engine);
-                    crate::pump_now(&app);
+                    crate::pump();
                     if let Some(window) = crate::window() {
                         sync_bridge(&app, &window);
                         app.refresh_host_down();

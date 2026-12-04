@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_core::reading_theme::{self as reading, FontFamily, FontOverride};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use crate::{App, AppWindow, FontBridge, FontItem, FontKey, Hint, commands};
 use clarp_core::tr;
@@ -135,7 +135,7 @@ fn show(app: &App, window: &AppWindow) {
         let saved = p.saved.as_ref().map(|s| s.family.as_str()).unwrap_or_default();
         let items: Vec<FontItem> =
             p.shown.iter().map(|f| FontItem { name: f.name.as_str().into(), monospace: f.monospace, saved: f.name == saved }).collect();
-        bridge.set_fonts(ModelRc::new(VecModel::from(items)));
+        crate::model_sync::sync_model_rc(&bridge.get_fonts(), items, |m| bridge.set_fonts(m));
         bridge.set_current(if p.shown.is_empty() { -1 } else { p.current as i32 });
         bridge.set_monospace_only(p.monospace_only);
         let default = theme_size(&p.theme);
@@ -165,7 +165,7 @@ fn show(app: &App, window: &AppWindow) {
             })
             .filter(|k| k.action != "move")
             .collect();
-        bridge.set_actions(ModelRc::new(VecModel::from(keys)));
+        crate::model_sync::sync_model_rc(&bridge.get_actions(), keys, |m| bridge.set_actions(m));
     });
     crate::view::apply_app_theme(app, window);
 }

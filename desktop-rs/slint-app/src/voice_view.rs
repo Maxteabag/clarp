@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_engine::Change;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use crate::{App, AppWindow, VoiceBridge, VoiceItem, pump_now};
 
@@ -59,7 +59,7 @@ fn fill(app: &App, window: &AppWindow) {
             taken: !voice.taken_by.is_empty(),
         })
         .collect();
-    bridge.set_voices(ModelRc::new(VecModel::from(voices)));
+    crate::model_sync::sync_model_rc(&bridge.get_voices(), voices, |m| bridge.set_voices(m));
     bridge.set_bio(engine.voice_bio().into());
     bridge.set_loading(engine.voices_loading());
 }

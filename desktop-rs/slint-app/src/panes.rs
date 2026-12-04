@@ -90,6 +90,10 @@ pub struct PaneState {
     /// The chat's latest row as last presented (its key and signature):
     /// a change while the reader is scrolled up is news (`view.news`).
     tail: Option<(String, String)>,
+    /// Cached O(1) flags for `motion::sync` and `artifacts_view::sync_clock` so
+    /// neither scans every `MessageRow` on every refresh or timer tick.
+    pub has_shimmer: bool,
+    pub has_clock_artifact: bool,
 }
 
 impl PaneState {
@@ -135,6 +139,8 @@ impl PaneState {
             slots: std::collections::HashMap::new(),
             unsent: std::collections::HashMap::new(),
             tail: None,
+            has_shimmer: false,
+            has_clock_artifact: false,
         }
     }
 }
@@ -419,6 +425,8 @@ impl App {
             pane.cards.clear();
             pane.slots.clear();
             pane.messages.set_vec(Vec::new());
+            pane.has_shimmer = false;
+            pane.has_clock_artifact = false;
             pane.book.clear();
             pane.to_latest += 1;
         }
@@ -791,9 +799,7 @@ impl App {
 
     fn composer(engine: &Engine, view: &mut PaneView, session: &str) {
         let attachments: Vec<Attachment> = engine.attachments(session).iter().map(attachment).collect();
-        if view.attachments.row_count() != attachments.len() || view.attachments.iter().zip(&attachments).any(|(a, b)| a != *b) {
-            view.attachments = ModelRc::new(VecModel::from(attachments));
-        }
+        crate::model_sync::sync_nested_model_rc(&mut view.attachments, attachments);
         view.can_send = engine.can_send(session);
         view.queued = crate::view::queued_shown(session, engine.queue_count(session));
         view.quota_notice = engine.quota_notice(session).into();
@@ -813,9 +819,7 @@ impl App {
         view.chip_count = chip.count;
         view.chip_reason = chip.reason.into();
         view.chip_acting = chip.acting;
-        if view.waiting.row_count() != waiting.len() || view.waiting.iter().zip(&waiting).any(|(a, b)| a != *b) {
-            view.waiting = ModelRc::new(VecModel::from(waiting));
-        }
+        crate::model_sync::sync_nested_model_rc(&mut view.waiting, waiting);
         view.waiting_refused = if chip.count > 0 {
             clarp_core::queue_line::refusal_line(&engine.turn_queue_refusal(session)).into()
         } else {
@@ -988,27 +992,42 @@ impl App {
         // A native form's card reads its spec when it is drawn.
         crate::form_view::want(self, &session_artifacts);
         let agent_name = self.engine.borrow().roster().find(&pane.session).map(|a| clarp_core::protocol::display_name(a).to_owned()).unwrap_or_default();
-        let mentionable = crate::mention_view::candidates(&self.engine.borrow());
+        let has_at_mention = presented.iter().any(|r| r.message.role == "user" && r.message.text.contains('@'));
+        let mentionable = if has_at_mention { crate::mention_view::candidates(&self.engine.borrow()) } else { Vec::new() };
         let cursor = self.artifact_cursor.borrow().clone();
         // Image blocks show the keyboard's place from the bridge.
         if let Some(window) = crate::window() {
             use slint::ComponentHandle;
             let bridge = window.global::<crate::ArtifactBridge>();
-            bridge.set_cursor(cursor.clone().into());
-            bridge.set_tile(crate::artifacts_view::tile());
+            if bridge.get_cursor() != cursor.as_str() {
+                bridge.set_cursor(cursor.clone().into());
+            }
+            let tile = crate::artifacts_view::tile();
+            if bridge.get_tile() != tile {
+                bridge.set_tile(tile);
+            }
         }
         let choices = self.artifact_choices.borrow().clone();
         let drafts = self.artifact_drafts.borrow().clone();
         let editing = self.artifact_editing.borrow().clone();
         // Decisions shown pending with a why line keep it once answered.
-        for artifact in self.engine.borrow().artifacts_for_session(&pane.session) {
-            let shown = crate::artifacts_view::artifact_item(&artifact);
+        for artifact in &session_artifacts {
+            let is_pending = artifact.get("decision").and_then(|d| d.get("status")).and_then(serde_json::Value::as_str) == Some("pending");
+            if !is_pending {
+                continue;
+            }
+            let id = artifact.get("artifact_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+            if id.is_empty() || self.artifact_seen_pending.borrow().contains(id) {
+                continue;
+            }
+            let shown = crate::artifacts_view::artifact_item(artifact);
             if shown.pending && !shown.meta.is_empty() {
                 self.artifact_seen_pending.borrow_mut().insert(shown.id.to_string());
             }
         }
         let seen_pending = self.artifact_seen_pending.borrow().clone();
         let state = crate::artifacts_view::CardState { cursor: &cursor, choices: &choices, drafts: &drafts, editing: &editing, seen_pending: &seen_pending };
+        let overrides = crate::commands::overrides_of(&self.engine.borrow());
         pane.presented_with = Some(self.presentation_key(&pane.session));
         let image_host = self.engine.borrow().transcript_image_host(&pane.session).map(str::to_owned);
         // The find bar's words, marked in the rows holding them all.
@@ -1065,7 +1084,7 @@ impl App {
                     shown.error = crate::turn_error_view::finish(error, &row.message.id, &pane.session, &errors, &self.engine.borrow());
                 }
                 // A message addressed to this chat's agent by an @-mention.
-                if shown.author == "user" {
+                if shown.author == "user" && !mentionable.is_empty() && row.message.text.contains('@') {
                     shown.meta = crate::mention_view::sent_to(&mentionable, &pane.session, &row.message.text).into();
                 }
                 // A receipt names whose question it was and goes to its card
@@ -1078,12 +1097,22 @@ impl App {
                         shown.receipt.kind = if text_of(card, "type") == "question" { "QUESTION" } else { "DECISION" }.into();
                     }
                 }
-                let engine = self.engine.borrow();
-                let cards: Vec<crate::ArtifactItem> = artifacts.iter().map(|a| crate::artifacts_view::card(a, &engine, &state)).collect();
-                let model = pane.cards.remove(&row.message.id).unwrap_or_default();
-                crate::artifacts_view::update_cards(&model, cards);
-                shown.artifacts = ModelRc::from(model.clone());
-                kept.insert(row.message.id.clone(), model);
+                if artifacts.is_empty() {
+                    if let Some(model) = pane.cards.remove(&row.message.id) {
+                        if model.row_count() > 0 {
+                            model.set_vec(Vec::new());
+                        }
+                        shown.artifacts = ModelRc::from(model.clone());
+                        kept.insert(row.message.id.clone(), model);
+                    }
+                } else {
+                    let engine = self.engine.borrow();
+                    let cards: Vec<crate::ArtifactItem> = artifacts.iter().map(|a| crate::artifacts_view::card_with_overrides(a, &engine, &state, &overrides)).collect();
+                    let model = pane.cards.remove(&row.message.id).unwrap_or_default();
+                    crate::artifacts_view::update_cards(&model, cards);
+                    shown.artifacts = ModelRc::from(model.clone());
+                    kept.insert(row.message.id.clone(), model);
+                }
                 shown
             })
             .collect();
@@ -1189,6 +1218,8 @@ impl App {
             box_work(projection, &history, live.as_ref(), &mut fresh, &mut rows);
         }
         pane.rows.keep_live(&kept.iter().map(String::as_str).collect());
+        pane.has_shimmer = rows.iter().any(|row| !row.live.shimmer.is_empty());
+        pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.media_started >= 0));
         let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows);
         // The latest row changed while the reader does not follow the end
         // (scrolled up, whether or not the end shows for a frame): news.
@@ -1417,9 +1448,16 @@ impl App {
                     if at + 1 == pane.shown.len() {
                         pane.tail = Some((entry.key.clone(), pane.shown[at].2.clone()));
                     }
+                    let prev_shimmer = pane.messages.row_data(at).is_some_and(|r| !r.live.shimmer.is_empty());
                     let mut row = pane.rows.live_row(entry);
+                    let next_shimmer = !row.live.shimmer.is_empty();
                     row.work_box = edge;
                     pane.messages.set_row_data(at, row);
+                    if next_shimmer {
+                        pane.has_shimmer = true;
+                    } else if prev_shimmer {
+                        pane.has_shimmer = (0..pane.messages.row_count()).any(|i| pane.messages.row_data(i).is_some_and(|r| !r.live.shimmer.is_empty()));
+                    }
                     crate::scroll_journal::event(&pane.id, "live");
                     crate::scroll_book::measure_soon();
                 }
@@ -1469,6 +1507,8 @@ impl App {
                     pane.cards.clear();
                             pane.slots.clear();
                     pane.messages.set_vec(Vec::new());
+                    pane.has_shimmer = false;
+                    pane.has_clock_artifact = false;
                     pane.book.clear();
                     pane.draft = self.engine.borrow().draft(&session);
                     pane.draft_set += 1;
@@ -1504,7 +1544,7 @@ impl App {
                     ratio: number(s, "ratio"),
                 })
                 .collect();
-            window.set_splits(ModelRc::new(VecModel::from(splits)));
+            crate::model_sync::sync_model_rc(&window.get_splits(), splits, |m| window.set_splits(m));
             let active_workspace = engine.panes().active_workspace().to_owned();
             let tabs: Vec<WorkspaceTab> = engine
                 .panes()
@@ -1513,7 +1553,7 @@ impl App {
                 .map(|w| WorkspaceTab { id: text(w, "id").into(), name: text(w, "name").into(), active: text(w, "id") == active_workspace })
                 .collect();
             window.set_workspace_bar(self.prefs.borrow().workspace_bar);
-            window.set_workspaces(ModelRc::new(VecModel::from(tabs)));
+            crate::model_sync::sync_model_rc(&window.get_workspaces(), tabs, |m| window.set_workspaces(m));
             window.set_save_warning(engine.panes().workspace_save_warning().into());
         }
         let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Selection | Change::Panes | Change::Profile));

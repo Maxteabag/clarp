@@ -8,7 +8,7 @@
 
 use clarp_core::mention::{self, Active, Candidate};
 use clarp_engine::Engine;
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::SharedString;
 
 use crate::panes::PaneState;
 use crate::{App, MentionRow, PaneView};
@@ -57,13 +57,9 @@ pub fn apply(app: &App, pane: &PaneState, view: &mut PaneView) {
         .flat_map(|open| open.candidates.iter())
         .map(|c| MentionRow { session: c.session.clone().into(), name: c.name.clone().into(), detail: c.session.clone().into() })
         .collect();
-    // Preserve the existing ModelRc when unchanged: Slint's ModelRc::eq compares
-    // pointer identity, so allocating a fresh empty VecModel here would make
-    // PaneView compare unequal on every App::refresh() and force a full pane
-    // redraw.
-    if view.mentions.row_count() != rows.len() || view.mentions.iter().zip(&rows).any(|(a, b)| a != *b) {
-        view.mentions = ModelRc::new(VecModel::from(rows));
-    }
+    // Sync the persistent VecModel in place so Slint keeps existing rows and
+    // preserves ModelRc pointer identity on PaneView across App::refresh().
+    crate::model_sync::sync_nested_model_rc(&mut view.mentions, rows);
     view.mention_current = pane.mention.as_ref().map_or(0, |o| o.current);
     // While the engine is busy elsewhere the route is the one shown.
     if !pane.draft.contains('@') {

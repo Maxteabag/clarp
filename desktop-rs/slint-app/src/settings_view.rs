@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use clarp_core::tr;
 use serde_json::Value;
-use slint::{Model, ModelRc, VecModel};
+use slint::Model;
 
 use crate::{App, AppWindow, SettingRow};
 
@@ -286,7 +286,7 @@ pub fn show(app: &App, window: &AppWindow) {
         .position(|r| !before.is_empty() && r.id == before.as_str())
         .or_else(|| rows.iter().position(actionable))
         .map_or(-1, |i| i as i32);
-    window.set_setting_rows(ModelRc::new(VecModel::from(rows)));
+    crate::model_sync::sync_model_rc(&window.get_setting_rows(), rows, |m| window.set_setting_rows(m));
     window.set_setting_current(current);
 }
 

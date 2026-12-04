@@ -106,7 +106,16 @@ fn fill(app: &App, window: &AppWindow) {
         .collect();
     bridge.set_total_count(if needle.is_empty() { total_active as i32 } else { total_matching as i32 });
     bridge.set_has_more(total_matching > shown_count);
-    bridge.set_cards(ModelRc::new(VecModel::from(cards)));
+    crate::model_sync::sync_model_rc_with(
+        &bridge.get_cards(),
+        cards,
+        |old, new| {
+            if old.session == new.session {
+                crate::model_sync::reuse_nested_model_rc(&old.schedules, &mut new.schedules);
+            }
+        },
+        |m| bridge.set_cards(m),
+    );
     let engine = app.engine.borrow();
     let archived: Vec<OverviewArchived> = engine
         .archived()
@@ -133,7 +142,7 @@ fn fill(app: &App, window: &AppWindow) {
             },
         })
         .collect();
-    bridge.set_archived(ModelRc::new(VecModel::from(archived)));
+    crate::model_sync::sync_model_rc(&bridge.get_archived(), archived, |m| bridge.set_archived(m));
     let starting = engine.starting_contact();
     let detail = format!("{} · {}", engine.quick_start_backend(), engine.last_working_directory());
     let contacts: Vec<OverviewContact> = engine
@@ -150,7 +159,7 @@ fn fill(app: &App, window: &AppWindow) {
             }
         })
         .collect();
-    bridge.set_contacts(ModelRc::new(VecModel::from(contacts)));
+    crate::model_sync::sync_model_rc(&bridge.get_contacts(), contacts, |m| bridge.set_contacts(m));
     bridge.set_starting(!starting.is_empty());
 }
 

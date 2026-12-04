@@ -320,7 +320,7 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         id: entry.key.clone().into(),
         author: if message { "assistant" } else { "live" }.into(),
         spoken: entry.spoken_text.clone().into(),
-        blocks: ModelRc::new(VecModel::from(blocks)),
+        blocks: if blocks.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(blocks)) },
         has_rich_text,
         can_open_panel,
         stamp: SharedString::new(),
@@ -333,9 +333,9 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
         activity_label: SharedString::new(),
         group_id: SharedString::new(),
         expanded: false,
-        tools: ModelRc::new(VecModel::<crate::ToolRow>::default()),
-        cells: ModelRc::new(VecModel::<crate::DisplayCell>::default()),
-        artifacts: ModelRc::new(VecModel::<crate::ArtifactItem>::default()),
+        tools: ModelRc::default(),
+        cells: ModelRc::default(),
+        artifacts: ModelRc::default(),
         live: LiveRow {
             kind: entry.kind.name().into(),
             key: entry.key.clone().into(),
@@ -345,13 +345,17 @@ pub(crate) fn row(entry: &Entry, blocks: Vec<crate::MessageBlock>) -> MessageRow
             secondary: secondary.into(),
             reserve: entry.reserve_secondary,
             explaining: entry.explaining,
-            lines: ModelRc::new(VecModel::from(entry.lines.iter().map(|l| SharedString::from(l.as_str())).collect::<Vec<_>>())),
+            lines: if entry.lines.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(entry.lines.iter().map(|l| SharedString::from(l.as_str())).collect::<Vec<_>>()))
+            },
             more: entry.more.clone().into(),
             text: entry.text.clone().into(),
             expandable: entry.expandable,
             expanded: entry.expanded,
             shimmer: tone.into(),
-            letters: ModelRc::new(VecModel::from(letters)),
+            letters: if letters.is_empty() { ModelRc::default() } else { ModelRc::new(VecModel::from(letters)) },
             stop: entry.stop.clone().into(),
         },
         receipt: crate::ReceiptRow::default(),
