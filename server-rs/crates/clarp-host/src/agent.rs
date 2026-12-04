@@ -6828,27 +6828,41 @@ impl Worker {
         if wire::previewed(&newest) {
             return Some(newest);
         }
-        // Audit rows do not consume the existing lookback for other kinds.
-        let mut limit = 50;
+        // Audit rows and empty-text tool/status steps inside long turns (e.g. 90+ tool calls)
+        // must not exhaust the 50-row lookback and drop the chat back to `created_at_ms`.
+        const MAX_SCAN_ROWS: usize = 2_048;
+        let mut limit = 64;
         loop {
             let page = actor.tail_of_any(limit, which).ok()?;
             let mut ordinary = 0;
+            let mut scanned = 0;
             for row in page.entries.into_iter().rev() {
                 if wire::previewed(&row) {
                     return Some(row);
                 }
-                if !matches!(&row.entry, Entry::Notice(n) if n.code == clarp_kernel::conversation::Notice::TRANSIT)
-                {
+                scanned += 1;
+                if scanned >= MAX_SCAN_ROWS {
+                    return None;
+                }
+                let is_turn_step = matches!(
+                    &row.entry,
+                    Entry::Tool(_) | Entry::TurnEnd(_) | Entry::Commentary(_)
+                ) || matches!(&row.entry, Entry::Reply(reply) if reply.text.is_empty())
+                    || matches!(
+                        &row.entry,
+                        Entry::Notice(n) if n.code == clarp_kernel::conversation::Notice::TRANSIT
+                    );
+                if !is_turn_step {
                     ordinary += 1;
                     if ordinary >= 50 {
                         return None;
                     }
                 }
             }
-            if !page.has_more {
+            if !page.has_more || limit >= MAX_SCAN_ROWS {
                 return None;
             }
-            limit = limit.checked_mul(2)?;
+            limit = limit.saturating_mul(2).min(MAX_SCAN_ROWS);
         }
     }
 
