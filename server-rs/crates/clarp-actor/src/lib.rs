@@ -53,7 +53,7 @@ mod outside;
 pub mod phases;
 use clarp_kernel::compaction::{self, Boundary, LastCompaction};
 use clarp_kernel::goals::ledger::{self, Author, Event as LedgerEvent};
-use clarp_kernel::goals::{Change as GoalChange, GoalBook, GoalRecord};
+use clarp_kernel::goals::{Change as GoalChange, GoalBook, GoalRecord, GoalReplay};
 use clarp_kernel::jobs::{JobBook, JobChange, JobCommand, JobRecord, JobRefusal};
 use clarp_kernel::journal::{
     Batch, Incoming, JournalError, Recorder, RecorderState, Reworded, kind, trace_key,
@@ -1303,6 +1303,8 @@ fn io_error(what: &Path, error: std::io::Error) -> ActorError {
 }
 
 /// Writes a file so that it is there whole or not at all.
+/// Used for ephemeral turn stdin files whose prompt is already durably committed in `log.db`,
+/// so atomic rename publishes the complete file without an extra synchronous disk fsync per send.
 fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), ActorError> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|error| io_error(dir, error))?;
@@ -1310,8 +1312,8 @@ fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), ActorError> {
     let partial = path.with_extension("partial");
     let mut file = std::fs::File::create(&partial).map_err(|error| io_error(&partial, error))?;
     file.write_all(bytes)
-        .and_then(|()| file.sync_all())
         .map_err(|error| io_error(&partial, error))?;
+    drop(file);
     std::fs::rename(&partial, path).map_err(|error| io_error(path, error))
 }
 
@@ -2010,69 +2012,142 @@ impl Actor {
         phases.begin("jobs");
         let mut jobs = JobBook::new();
         let mut provider_sessions = std::collections::BTreeMap::new();
-        // Merge the two job kinds in ascending seq order via single-kind indexed reads.
-        let mut job_cursors = [
-            BookKindCursor::open(recorder.log(), kind::JOB)?,
-            BookKindCursor::open(recorder.log(), kind::PROVIDER_JOBS)?,
-        ];
-        while let Some(next_idx) = job_cursors
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, c)| c.peek_seq().map(|seq| (idx, seq)))
-            .min_by_key(|&(_, seq)| seq)
-            .map(|(idx, _)| idx)
-        {
-            let Some(item) = job_cursors[next_idx].take(recorder.log())? else {
+        // Scan PROVIDER_JOBS newest-first so superseded session cursor snapshots are skipped
+        // without allocating, collecting only the sparse entries that carry JobRecords.
+        let mut provider_batches: Vec<(Seq, Vec<JobRecord>)> = Vec::new();
+        let mut pjob_before = Seq::MAX;
+        loop {
+            let page = recorder.log().read_before(
+                pjob_before,
+                Kinds::only(kind::PROVIDER_JOBS),
+                WINDOW,
+            )?;
+            let Some(oldest) = page.first() else {
                 break;
             };
-            let corrupt = |e: serde_json::Error| {
-                ActorError::Corrupt(format!("invalid job record at {}: {e}", item.seq))
-            };
-            match item.kind {
-                kind::JOB => jobs.apply_owned(serde_json::from_slice(&item.body).map_err(corrupt)?),
-                kind::PROVIDER_JOBS => {
-                    let entry: clarp_kernel::provider_tasks::JournalEntry =
-                        serde_json::from_slice(&item.body).map_err(corrupt)?;
-                    for record in entry.records {
-                        jobs.apply_owned(record);
-                    }
-                    provider_sessions.insert(entry.native, entry.session);
+            let done = page.len() < WINDOW;
+            pjob_before = oldest.seq;
+            for item in page.into_iter().rev() {
+                let records = clarp_kernel::provider_tasks::replay_entry_newest_first(
+                    &item.body,
+                    &mut provider_sessions,
+                )
+                .map_err(|e| {
+                    ActorError::Corrupt(format!("invalid job record at {}: {e}", item.seq))
+                })?;
+                if !records.is_empty() {
+                    provider_batches.push((item.seq, records));
                 }
-                _ => {}
+            }
+            if done {
+                break;
+            }
+        }
+        provider_batches.reverse();
+        let mut provider_iter = provider_batches.into_iter().peekable();
+        // Merge chronological kind::JOB items with the non-empty provider job record batches.
+        let mut job_cursor = BookKindCursor::open(recorder.log(), kind::JOB)?;
+        loop {
+            match (
+                job_cursor.peek_seq(),
+                provider_iter.peek().map(|(seq, _)| *seq),
+            ) {
+                (Some(j_seq), Some(p_seq)) if p_seq < j_seq => {
+                    if let Some((_, records)) = provider_iter.next() {
+                        for record in records {
+                            jobs.apply_owned(record);
+                        }
+                    }
+                }
+                (Some(_), _) => {
+                    let Some(item) = job_cursor.take(recorder.log())? else {
+                        break;
+                    };
+                    let record: JobRecord = serde_json::from_slice(&item.body).map_err(|e| {
+                        ActorError::Corrupt(format!("invalid job record at {}: {e}", item.seq))
+                    })?;
+                    jobs.apply_owned(record);
+                }
+                (None, Some(_)) => {
+                    if let Some((_, records)) = provider_iter.next() {
+                        for record in records {
+                            jobs.apply_owned(record);
+                        }
+                    }
+                }
+                (None, None) => break,
             }
         }
         // What the Host did not hear while it was away says nothing about the workers.
         jobs.heard_at(now_ms);
         phases.begin("goals");
-        let mut goals = GoalBook::new();
-        let mut older_imports = std::collections::BTreeMap::new();
-        records(
-            recorder.log(),
-            Kinds::only(kind::GOAL),
-            kind::GOAL,
-            |record: GoalRecord| {
-                if record.accounting.is_some() {
-                    older_imports.remove(&record.plan_id);
-                } else if record.goal
-                    && record.event_count > 0
-                    && goals.plan(&record.plan_id).is_none()
-                {
-                    older_imports.insert(record.plan_id.clone(), record.event_count);
-                }
-                goals.apply_owned(record);
-            },
-        )?;
+        let mut goal_replay = GoalReplay::new();
+        let mut goal_before = Seq::MAX;
+        loop {
+            let page = recorder
+                .log()
+                .read_before(goal_before, Kinds::only(kind::GOAL), WINDOW)?;
+            let Some(oldest) = page.first() else {
+                break;
+            };
+            let done = page.len() < WINDOW;
+            goal_before = oldest.seq;
+            for item in page.into_iter().rev() {
+                let hint = item.key.as_deref().and_then(|k| k.strip_prefix("g-"));
+                goal_replay
+                    .feed_newest_first(item.seq, hint, &item.body)
+                    .map_err(|error| {
+                        ActorError::Corrupt(format!(
+                            "log item {} is not the record its kind {} says: {error}",
+                            item.seq,
+                            kind::GOAL
+                        ))
+                    })?;
+            }
+            if done {
+                break;
+            }
+        }
+        let (mut goals, older_imports) = goal_replay.finish();
         goals.shrink_to_fit();
         phases.begin("artifacts");
+        // ArtifactBook::apply_owned is pure last-write-wins per artifact_id: scan newest-first
+        // and skip superseded revisions by key before JSON parsing.
         let mut artifacts = ArtifactBook::new();
-        records(
-            recorder.log(),
-            Kinds::only(kind::ARTIFACT),
-            kind::ARTIFACT,
-            |record: ArtifactRecord| {
-                artifacts.apply_owned(record);
-            },
-        )?;
+        let mut seen_artifact_keys: HashSet<String> = HashSet::new();
+        let mut art_before = Seq::MAX;
+        loop {
+            let page =
+                recorder
+                    .log()
+                    .read_before(art_before, Kinds::only(kind::ARTIFACT), WINDOW)?;
+            let Some(oldest) = page.first() else {
+                break;
+            };
+            let done = page.len() < WINDOW;
+            art_before = oldest.seq;
+            for item in page.into_iter().rev() {
+                if let Some(key) = &item.key
+                    && !seen_artifact_keys.insert(key.clone())
+                {
+                    continue;
+                }
+                let record: ArtifactRecord =
+                    serde_json::from_slice(&item.body).map_err(|error| {
+                        ActorError::Corrupt(format!(
+                            "log item {} is not the record its kind {} says: {error}",
+                            item.seq,
+                            kind::ARTIFACT
+                        ))
+                    })?;
+                if artifacts.any(&record.artifact.artifact_id).is_none() {
+                    artifacts.apply_owned(record);
+                }
+            }
+            if done {
+                break;
+            }
+        }
         phases.begin("media");
         let mut media = MediaBook::new();
         records(
@@ -2638,6 +2713,10 @@ impl Actor {
 
     /// The newest revision of the conversation: that of its newest change, stored or shown.
     /// What the log holds besides the conversation does not move it.
+    pub fn last_seq(&self) -> Seq {
+        self.recorder.last_seq()
+    }
+
     pub fn head_revision(&self) -> u64 {
         (self.recorder.conversation_seq() * REVISION_STEP).max(self.shown_revision)
     }

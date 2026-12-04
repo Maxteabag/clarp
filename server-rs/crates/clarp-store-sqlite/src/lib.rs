@@ -150,7 +150,7 @@ impl LogEngine for SqliteEngine {
                 .map_err(storage)?,
             1 => conn
                 .execute_batch(&format!(
-                    "{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
+                    "{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION}; PRAGMA shrink_memory;"
                 ))
                 .map_err(storage)?,
             SCHEMA_VERSION => {}
