@@ -7,42 +7,41 @@
 //!
 //! The clock has two hands, moved on alternate ticks so that no frame
 //! repaints both: `spin` (the explorer's spinners and shimmering names,
-//! about ten times a second) and `glow` (what animates in a chat: the
-//! running row's shimmer, the typing dots; about twenty). The renderer
+//! eight times a second) and `glow` (what animates in a chat: the
+//! running row's shimmer, the typing dots; twelve times a second). The renderer
 //! repaints at most three rectangles, merging the rest: an explorer row and
 //! a chat row moving in the same frame became one box over everything
-//! between them. Neither hand moves while the window is hidden or motion is
-//! reduced. While a chat scrolls (`held`) each moves twice a second: every
-//! scroll frame repaints the chat, and a spinner moving in the same frame
-//! merged with it into a box over most of the window.
+//! between them. Neither hand moves while the window is hidden, motion is
+//! reduced, or a chat is actively scrolling (`held`): every scroll frame
+//! repaints the chat, and a spinner moving in the same frame merged with it
+//! into a box over most of the window.
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model};
 
-/// The clock's tick, about a 60 Hz frame; each hand moves on its own ticks
-/// (`hand`). A 25 ms tick fell between the chat's 16 ms timers and moved
-/// where a send's flight was sampled against its bubble.
-pub const TICK: Duration = Duration::from_millis(17);
+/// The clock's base tick when both hands are active (40 wakeups/s); `hand`
+/// emits `glow` at 12 Hz and `spin` at 8 Hz on disjoint ticks (20 fps total).
+pub const TICK: Duration = Duration::from_millis(25);
 
 /// Slow guard poll used only while an animation is active in state, but the
 /// window is hidden or reduced-motion is enabled (so external toggles like
-/// `ChatLook.set_window_shown(true)` resume promptly without 60 Hz wakeups).
+/// `ChatLook.set_window_shown(true)` resume promptly without high-rate wakeups).
 const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
-/// Interval when only `spin` is active (~10 Hz, matching `hand`).
-const SPIN_ONLY_TICK: Duration = Duration::from_millis(102);
+/// Interval when only `spin` is active (8 Hz, matching `hand`).
+const SPIN_ONLY_TICK: Duration = Duration::from_millis(125);
 
-/// Interval when only `glow` is active (~20 Hz, matching `hand`).
-const GLOW_ONLY_TICK: Duration = Duration::from_millis(51);
+/// Interval when only `glow` is active (12.5 Hz, matching `hand`).
+const GLOW_ONLY_TICK: Duration = Duration::from_millis(80);
 
-/// Interval while a chat scrolls (`held`): alternates hands every 255 ms so
-/// each moves twice a second apart, without waking at 60 Hz.
-const HELD_TICK: Duration = Duration::from_millis(255);
+/// Watchdog interval while a chat scrolls (`held`): neither hand advances
+/// during scrolling, and this guard clears an orphaned hold after `HOLD_AT_MOST`.
+const HELD_TICK: Duration = Duration::from_millis(250);
 
 /// Interval while a real desktop window is unfocused: alternates hands every
-/// 500 ms (1 Hz per hand) instead of spinning at 60 Hz in the background.
+/// 500 ms (1 Hz per hand) instead of spinning in the background.
 const UNFOCUSED_TICK: Duration = Duration::from_millis(500);
 
 /// Consecutive desktop ticks with zero `WindowEvent::RedrawRequested` before
@@ -51,8 +50,8 @@ const UNFOCUSED_TICK: Duration = Duration::from_millis(500);
 /// timer completely until the next redraw or focus gain.
 const OCCLUDE_AFTER: u8 = 2;
 
-/// Which hand moves on tick `n`: `glow` on every third (51 ms, ~20 a
-/// second), `spin` on every sixth, offset (102 ms, ~10), never both.
+/// Which hand moves on tick `n` (250 ms cycle of 10 × 25 ms): `glow` three
+/// times (12 Hz), `spin` twice (8 Hz), never both on the same tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hand {
     Spin,
@@ -60,22 +59,9 @@ pub enum Hand {
 }
 
 pub fn hand(n: u64) -> Option<Hand> {
-    if n % 3 == 1 {
-        Some(Hand::Glow)
-    } else if n % 6 == 3 {
-        Some(Hand::Spin)
-    } else {
-        None
-    }
-}
-
-/// Which hand moves on tick `n` while a chat scrolls: each every thirtieth
-/// (510 ms), apart.
-#[cfg(test)]
-pub fn held_hand(n: u64) -> Option<Hand> {
-    match n % 30 {
-        1 => Some(Hand::Glow),
-        16 => Some(Hand::Spin),
+    match n % 10 {
+        1 | 4 | 7 => Some(Hand::Glow),
+        2 | 8 => Some(Hand::Spin),
         _ => None,
     }
 }
@@ -197,6 +183,27 @@ pub fn on_focus_changed(focused: bool) {
     sync_now();
 }
 
+/// Called from Slint when a transcript starts or finishes scrolling (`Motion.held`).
+pub fn on_held_changed(held: bool) {
+    HELD.with(|h| h.set(if held { Some(Instant::now()) } else { None }));
+    sync_now();
+}
+
+/// Refreshes the hold deadline while the reader keeps scrolling so continuous
+/// scrolls longer than `HOLD_AT_MOST` never wake background spinners mid-scroll.
+pub fn note_scroll() {
+    HELD.with(|h| h.set(Some(Instant::now())));
+    if let Some(window) = crate::window() {
+        let motion = window.global::<crate::Motion>();
+        if !motion.get_held() {
+            motion.set_held(true);
+        }
+    }
+    if CADENCE.with(Cell::get) != Cadence::Held && DEMAND.with(Cell::get).any() {
+        sync_now();
+    }
+}
+
 /// Overlays that can display an animated spinner (`Busy` or `ProcessSpinner`).
 fn overlay_has_spinner(overlay: &str) -> bool {
     matches!(
@@ -221,7 +228,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
     WAKE_QUEUED.with(|w| w.set(false));
     let surface = window.get_surface();
     let overlay = app.overlay.borrow().clone();
-    let mut glow = overlay == "overview" && app.chats.iter().any(|c| c.busy);
+    let mut glow = overlay == "overview" && app.has_busy_chat.get();
     let mut spin = (surface == "updates"
         && (window.get_updates_loading()
             || window.get_update_jobs().iter().any(|j| j.active)))
@@ -244,10 +251,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         glow = panes.iter().any(|pane| pane.is_shown() && pane.has_shimmer);
     }
     if !spin && window.get_sidebar_visible() {
-        spin = app
-            .chats
-            .iter()
-            .any(|chat| chat.busy || chat.running_processes > 0);
+        spin = app.has_running_process_chat.get();
     }
     let demand = Demand { spin, glow };
     let prev = DEMAND.with(|d| d.replace(demand));
@@ -310,6 +314,7 @@ fn tick() {
         });
         if since.elapsed() > HOLD_AT_MOST {
             motion.set_held(false);
+            HELD.with(|h| h.set(None));
         }
     } else {
         HELD.with(|h| h.set(None));
@@ -328,10 +333,10 @@ fn tick() {
         set_cadence(target);
     }
     let next_hand = match target {
-        Cadence::Stopped | Cadence::Occluded | Cadence::Paused => return,
+        Cadence::Stopped | Cadence::Occluded | Cadence::Paused | Cadence::Held => return,
         Cadence::SpinOnly => Some(Hand::Spin),
         Cadence::GlowOnly => Some(Hand::Glow),
-        Cadence::Held | Cadence::Unfocused => {
+        Cadence::Unfocused => {
             let spin_turn = ALT_HAND.with(|a| {
                 let v = a.get();
                 a.set(!v);
@@ -365,28 +370,32 @@ fn tick() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, held_hand, target_cadence};
+    use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, target_cadence};
 
     #[test]
-    fn while_a_chat_scrolls_each_hand_moves_twice_a_second_apart() {
-        let ticks = 6000 / TICK.as_millis() as u64;
-        let hands: Vec<Option<Hand>> = (1..=ticks).map(held_hand).collect();
-        let spins = hands.iter().filter(|h| **h == Some(Hand::Spin)).count();
-        let glows = hands.iter().filter(|h| **h == Some(Hand::Glow)).count();
-        assert!((11..=12).contains(&spins), "{spins} spins in 6 s");
-        assert!((11..=12).contains(&glows), "{glows} glows in 6 s");
-    }
-
-    #[test]
-    fn spin_moves_ten_times_a_second_glow_twenty_and_never_together() {
-        // Six seconds of ticks: at most 10 and 20 moves a second.
+    fn spin_moves_eight_times_a_second_glow_twelve_and_never_together() {
+        // Six seconds of ticks: 8 spin/s, 12 glow/s, 20 total/s, never both on one tick.
         let ticks = 6000 / TICK.as_millis() as u64;
         let hands: Vec<Option<Hand>> = (1..=ticks).map(hand).collect();
         let spins = hands.iter().filter(|h| **h == Some(Hand::Spin)).count();
         let glows = hands.iter().filter(|h| **h == Some(Hand::Glow)).count();
-        assert!((55..=60).contains(&spins), "{spins} spins in 6 s");
-        assert!((110..=120).contains(&glows), "{glows} glows in 6 s");
-        assert_eq!(hands[..6], [Some(Hand::Glow), None, Some(Hand::Spin), Some(Hand::Glow), None, None]);
+        assert_eq!(spins, 48, "{spins} spins in 6 s");
+        assert_eq!(glows, 72, "{glows} glows in 6 s");
+        assert_eq!(
+            hands[..10],
+            [
+                Some(Hand::Glow),
+                Some(Hand::Spin),
+                None,
+                Some(Hand::Glow),
+                None,
+                None,
+                Some(Hand::Glow),
+                Some(Hand::Spin),
+                None,
+                None,
+            ]
+        );
     }
 
     #[test]

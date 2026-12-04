@@ -297,8 +297,11 @@ export component Pane inherits Rectangle {
     border-width: 0px;
     border-radius: 3px;
     clip: true;
-    opacity: root.pane.active ? 1 : 0.76;
-    animate opacity { duration: ChatLook.reduced-motion ? 0ms : 120ms; }
+    // Dim an inactive pane with a translucent window-coloured scrim instead of
+    // component-level opacity so the software renderer never allocates a
+    // full-pane offscreen layer.
+    property <float> dim-alpha: root.pane.active ? 0.0 : 0.24;
+    animate dim-alpha { duration: ChatLook.reduced-motion ? 0ms : 120ms; }
 
     function report() {
         root.reported(transcript.follow, transcript.at-end, transcript.offset, transcript.has-focus, composer.editor-focused, transcript.top-row);
@@ -1313,6 +1316,13 @@ export component Pane inherits Rectangle {
             wrap: word-wrap;
             vertical-alignment: top;
         }
+    }
+    if root.dim-alpha > 0.001: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Palette.window.with-alpha(root.dim-alpha);
     }
 }
 

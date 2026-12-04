@@ -191,6 +191,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     });
     if reshaped {
         look.set_generation(look.get_generation().wrapping_add(1));
+        app.chat_stash.borrow_mut().clear();
     }
     let keyboard_focus = prefs::keyboard_focus(settings);
     look.set_keyboard_focus(keyboard_focus);
