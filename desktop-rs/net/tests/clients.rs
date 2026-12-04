@@ -418,3 +418,98 @@ async fn a_get_with_a_timeout_fails_when_the_body_stalls() {
         other => panic!("unexpected {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn api_client_uses_etag_and_returns_cached_body_on_304() {
+    let (server, url) = listen().await;
+    let seen_inm = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen_inm.clone();
+    tokio::spawn(async move {
+        let mut index = 0;
+        while let Ok((mut socket, _)) = server.accept().await {
+            let request = read_request(&mut socket).await;
+            recorded.lock().unwrap().push(header(&request, "if-none-match").map(str::to_owned));
+            let response = if index == 0 {
+                let body = r#"{"items":[{"id":"d1"}]}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            } else {
+                "HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+            };
+            index += 1;
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "tok");
+    client.get("att:1", "/attention", &[]);
+    match next(&mut replies).await {
+        ApiReply::Json { tag, object } => {
+            assert_eq!(tag, "att:1");
+            assert_eq!(object["items"][0]["id"], "d1");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let first = client.take_traffic();
+    assert_eq!(first["attention"].requests, 1);
+    assert!(first["attention"].bytes > 0);
+
+    client.get("att:2", "/attention", &[]);
+    match next(&mut replies).await {
+        ApiReply::Json { tag, object } => {
+            assert_eq!(tag, "att:2");
+            assert_eq!(object["items"][0]["id"], "d1");
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    let second = client.take_traffic();
+    assert_eq!(second["attention"].requests, 1);
+    assert_eq!(second["attention"].bytes, 0, "304 reads zero body bytes");
+    let headers = seen_inm.lock().unwrap();
+    assert_eq!(headers.as_slice(), &[None, Some("\"v1\"".to_owned())]);
+}
+
+#[tokio::test]
+async fn api_client_coalesces_concurrent_poll_gets_and_shares_one_request() {
+    let (server, url) = listen().await;
+    let count = Arc::new(Mutex::new(0usize));
+    let seen = count.clone();
+    let (accepted_tx, accepted_rx) = tokio::sync::oneshot::channel::<()>();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        let mut accepted_tx = Some(accepted_tx);
+        let mut release_rx = Some(release_rx);
+        while let Ok((mut socket, _)) = server.accept().await {
+            read_request(&mut socket).await;
+            *seen.lock().unwrap() += 1;
+            if let Some(tx) = accepted_tx.take() {
+                let _ = tx.send(());
+            }
+            if let Some(rx) = release_rx.take() {
+                let _ = rx.await;
+            }
+            let _ = socket.write_all(json_response(r#"{"agents":[]}"#).as_bytes()).await;
+        }
+    });
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "tok");
+    client.get("snap:1", "/agents/snapshot", &[]);
+    timeout(Duration::from_secs(2), accepted_rx).await.unwrap().unwrap();
+    client.get("snap:2", "/agents/snapshot", &[]);
+    release_tx.send(()).unwrap();
+    let mut tags = Vec::new();
+    for _ in 0..2 {
+        match next(&mut replies).await {
+            ApiReply::Json { tag, object } => {
+                assert_eq!(object["agents"], serde_json::json!([]));
+                tags.push(tag);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    tags.sort();
+    assert_eq!(tags, ["snap:1", "snap:2"]);
+    assert_eq!(*count.lock().unwrap(), 1, "both callers shared one HTTP request");
+}

@@ -396,6 +396,22 @@ impl PaneTree {
     pub fn pane_layout(&self) -> Vec<Object> {
         self.root.find(&self.zoomed_pane_id).unwrap_or(&self.root).panes()
     }
+    /// Sessions of the currently visible panes in the active workspace
+    /// (zoomed pane only when zoomed), without serializing JSON layout maps.
+    pub fn visible_sessions(&self) -> Vec<&str> {
+        fn collect<'a>(node: &'a Node, out: &mut Vec<&'a str>) {
+            match node {
+                Node::Leaf { session, .. } => out.push(session.as_str()),
+                Node::Split { first, second, .. } => {
+                    collect(first, out);
+                    collect(second, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        collect(self.root.find(&self.zoomed_pane_id).unwrap_or(&self.root), &mut out);
+        out
+    }
     pub fn split_layout(&self) -> Vec<Object> {
         let (mut panes, mut splits) = (Vec::new(), Vec::new());
         if self.zoomed_pane_id.is_empty() {

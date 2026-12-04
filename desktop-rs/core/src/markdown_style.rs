@@ -6,6 +6,8 @@
 //! code, quotes, lists, links and tables carry their styling inline, so the
 //! text is laid out once at its final height. Raw HTML stays text.
 
+use std::fmt::{self, Write as _};
+
 use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde_json::Value;
 
@@ -86,23 +88,35 @@ fn heading_scale(level: HeadingLevel) -> f64 {
     }
 }
 
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
+fn write_escaped(out: &mut String, text: &str) {
+    let bytes = text.as_bytes();
+    let mut last = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        let rep = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            _ => continue,
+        };
+        if last < i {
+            out.push_str(&text[last..i]);
         }
+        out.push_str(rep);
+        last = i + 1;
     }
-    out
+    if last < text.len() {
+        out.push_str(&text[last..]);
+    }
 }
 
-fn px(value: f64) -> String {
-    let rounded = (value * 100.0).round() / 100.0;
-    format!("{rounded}px")
+struct Px(f64);
+
+impl fmt::Display for Px {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rounded = (self.0 * 100.0).round() / 100.0;
+        write!(f, "{rounded}px")
+    }
 }
 
 struct Renderer<'a> {
@@ -125,13 +139,13 @@ struct Renderer<'a> {
 }
 
 impl<'a> Renderer<'a> {
-    fn new(options: &'a StyleOptions) -> Self {
+    fn new(options: &'a StyleOptions, source_len: usize) -> Self {
         let body = f64::from(options.body_pixel_size);
         Self {
             options,
             body,
             code_size: ((body * 0.9).round() as i64).max(8),
-            html: String::new(),
+            html: String::with_capacity(source_len.saturating_mul(2) + 96),
             quote: 0,
             list_items: 0,
             item_paragraphs: Vec::new(),
@@ -145,10 +159,13 @@ impl<'a> Renderer<'a> {
     }
 
     fn paragraph_open(&mut self, top: f64, bottom: f64) {
-        let indent = if self.quote > 0 { format!(" margin-left:{};", px(self.body * 0.9 * self.quote as f64)) } else { String::new() };
-        self.html.push_str(&format!("<p style=\"margin-top:{}; margin-bottom:{};{indent}\">", px(top), px(bottom)));
+        let _ = write!(self.html, "<p style=\"margin-top:{}; margin-bottom:{};", Px(top), Px(bottom));
         if self.quote > 0 {
-            self.html.push_str(&format!("<span style=\"color:{};\">", self.options.quote_text));
+            let _ = write!(self.html, " margin-left:{};", Px(self.body * 0.9 * self.quote as f64));
+        }
+        self.html.push_str("\">");
+        if self.quote > 0 {
+            let _ = write!(self.html, "<span style=\"color:{};\">", self.options.quote_text);
         }
     }
 
@@ -159,13 +176,24 @@ impl<'a> Renderer<'a> {
         self.html.push_str("</p>\n");
     }
 
-    fn mono_style(&self, inline: bool) -> String {
-        let mut style = format!("font-family:'{}'; font-size:{}px;", self.options.mono_family, self.code_size);
+    fn write_mono_style(&mut self, inline: bool) {
+        let _ = write!(self.html, "font-family:'{}'; font-size:{}px;", self.options.mono_family, self.code_size);
         if inline {
-            style.push_str(&format!(" background-color:{};", self.options.code_background));
+            let _ = write!(self.html, " background-color:{};", self.options.code_background);
         }
         if !self.options.code_text.is_empty() {
-            style.push_str(&format!(" color:{};", self.options.code_text));
+            let _ = write!(self.html, " color:{};", self.options.code_text);
+        }
+    }
+
+    fn mono_style(&self, inline: bool) -> String {
+        let mut style = String::with_capacity(64);
+        let _ = write!(style, "font-family:'{}'; font-size:{}px;", self.options.mono_family, self.code_size);
+        if inline {
+            let _ = write!(style, " background-color:{};", self.options.code_background);
+        }
+        if !self.options.code_text.is_empty() {
+            let _ = write!(style, " color:{};", self.options.code_text);
         }
         style
     }
@@ -188,7 +216,7 @@ impl<'a> Renderer<'a> {
                 let top = if self.first_block { 0.0 } else { self.body * 0.55 };
                 self.paragraph_open(top, self.body * 0.2);
                 let size = (self.body * heading_scale(level)).round() as i64;
-                self.html.push_str(&format!("<span style=\"font-size:{size}px; font-weight:600;\">"));
+                let _ = write!(self.html, "<span style=\"font-size:{size}px; font-weight:600;\">");
             }
             Tag::BlockQuote(_) => self.quote += 1,
             Tag::CodeBlock(_) => {
@@ -198,27 +226,36 @@ impl<'a> Renderer<'a> {
             Tag::List(start) => {
                 let margins = "margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-list-indent: 1;";
                 match start {
-                    Some(first) => self.html.push_str(&format!("<ol start=\"{first}\" style=\"{margins}\">")),
-                    None => self.html.push_str(&format!("<ul style=\"{margins}\">")),
+                    Some(first) => {
+                        let _ = write!(self.html, "<ol start=\"{first}\" style=\"{margins}\">");
+                    }
+                    None => {
+                        let _ = write!(self.html, "<ul style=\"{margins}\">");
+                    }
                 }
             }
             Tag::Item => {
                 self.list_items += 1;
                 self.item_paragraphs.push(0);
-                let color = if self.quote > 0 { format!(" color:{};", self.options.quote_text) } else { String::new() };
-                self.html.push_str(&format!(
-                    "<li style=\"margin-top:{}; margin-bottom:{};{color}\">",
-                    px(self.body * 0.05),
-                    px(self.body * 0.05)
-                ));
+                let _ = write!(
+                    self.html,
+                    "<li style=\"margin-top:{}; margin-bottom:{};",
+                    Px(self.body * 0.05),
+                    Px(self.body * 0.05)
+                );
+                if self.quote > 0 {
+                    let _ = write!(self.html, " color:{};", self.options.quote_text);
+                }
+                self.html.push_str("\">");
             }
             Tag::Table(alignments) => {
                 self.alignments = alignments;
-                self.html.push_str(&format!(
+                let _ = write!(
+                    self.html,
                     "<table border=\"0.5\" cellspacing=\"0\" cellpadding=\"{}\" style=\"border-color:{}; border-style:solid;\">",
                     (self.body * 0.3).round(),
                     self.options.rule
-                ));
+                );
             }
             Tag::TableHead => {
                 self.table_head = true;
@@ -242,12 +279,16 @@ impl<'a> Renderer<'a> {
             Tag::Emphasis => self.html.push_str("<i>"),
             Tag::Strong => self.html.push_str("<span style=\"font-weight:600;\">"),
             Tag::Strikethrough => self.html.push_str("<s>"),
-            Tag::Link { dest_url, .. } => self.html.push_str(&format!(
-                "<a href=\"{}\"><span style=\"color:{}; text-decoration: underline;\">",
-                escape(&dest_url),
-                self.options.link
-            )),
-            Tag::Image { dest_url, .. } => self.html.push_str(&format!("<img src=\"{}\" alt=\"", escape(&dest_url))),
+            Tag::Link { dest_url, .. } => {
+                self.html.push_str("<a href=\"");
+                write_escaped(&mut self.html, &dest_url);
+                let _ = write!(self.html, "\"><span style=\"color:{}; text-decoration: underline;\">", self.options.link);
+            }
+            Tag::Image { dest_url, .. } => {
+                self.html.push_str("<img src=\"");
+                write_escaped(&mut self.html, &dest_url);
+                self.html.push_str("\" alt=\"");
+            }
             _ => {}
         }
     }
@@ -272,14 +313,20 @@ impl<'a> Renderer<'a> {
                 // <pre> would take its background on the first line only.
                 let code = std::mem::take(&mut self.code);
                 let style = self.mono_style(false);
+                let left = Px(self.body * 0.6);
+                let right = Px(self.body * 0.4);
+                let bg = &self.options.code_background;
                 for line in code.strip_suffix('\n').unwrap_or(&code).split('\n') {
-                    let text = if line.is_empty() { "&nbsp;".to_owned() } else { escape(line) };
-                    self.html.push_str(&format!(
-                        "<pre style=\"margin-top:0px; margin-bottom:0px; margin-left:{}; margin-right:{}; background-color:{};\"><span style=\"{style}\">{text}</span></pre>\n",
-                        px(self.body * 0.6),
-                        px(self.body * 0.4),
-                        self.options.code_background,
-                    ));
+                    let _ = write!(
+                        self.html,
+                        "<pre style=\"margin-top:0px; margin-bottom:0px; margin-left:{left}; margin-right:{right}; background-color:{bg};\"><span style=\"{style}\">"
+                    );
+                    if line.is_empty() {
+                        self.html.push_str("&nbsp;");
+                    } else {
+                        write_escaped(&mut self.html, line);
+                    }
+                    self.html.push_str("</span></pre>\n");
                 }
                 self.first_block = false;
             }
@@ -318,7 +365,7 @@ impl<'a> Renderer<'a> {
         if self.in_code_block {
             self.code.push_str(text);
         } else {
-            self.html.push_str(&escape(text));
+            write_escaped(&mut self.html, text);
         }
     }
 }
@@ -326,21 +373,22 @@ impl<'a> Renderer<'a> {
 /// Renders `markdown` as styled rich-text HTML.
 pub fn styled_markdown_html(markdown: &str, options: &StyleOptions) -> String {
     let parser_options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let mut renderer = Renderer::new(options);
+    let mut renderer = Renderer::new(options, markdown.len());
     let family = if options.body_family.is_empty() { "sans-serif" } else { &options.body_family };
-    renderer.html.push_str(&format!(
-        "<html><body style=\"font-family:'{}'; font-size:{}px;\">\n",
-        escape(family),
-        options.body_pixel_size
-    ));
+    renderer.html.push_str("<html><body style=\"font-family:'");
+    write_escaped(&mut renderer.html, family);
+    let _ = write!(renderer.html, "'; font-size:{}px;\">\n", options.body_pixel_size);
     for event in Parser::new_ext(markdown, parser_options) {
         match event {
             Event::Start(tag) => renderer.start(tag),
             Event::End(tag) => renderer.end(tag),
             Event::Text(text) => renderer.text(&text),
             Event::Code(code) => {
-                let style = renderer.mono_style(true);
-                renderer.html.push_str(&format!("<span style=\"{style}\">{}</span>", escape(&code)));
+                renderer.html.push_str("<span style=\"");
+                renderer.write_mono_style(true);
+                renderer.html.push_str("\">");
+                write_escaped(&mut renderer.html, &code);
+                renderer.html.push_str("</span>");
             }
             // Chat text never renders as markup: raw HTML shows as written.
             Event::Html(html) | Event::InlineHtml(html) => renderer.text(&html),
@@ -348,7 +396,11 @@ pub fn styled_markdown_html(markdown: &str, options: &StyleOptions) -> String {
             Event::HardBreak => renderer.html.push_str("<br />"),
             Event::Rule => renderer.html.push_str("<hr />\n"),
             Event::TaskListMarker(done) => renderer.html.push_str(if done { "☑ " } else { "☐ " }),
-            Event::FootnoteReference(name) => renderer.html.push_str(&escape(&format!("[{name}]"))),
+            Event::FootnoteReference(name) => {
+                renderer.html.push('[');
+                write_escaped(&mut renderer.html, &name);
+                renderer.html.push(']');
+            }
             _ => {}
         }
     }

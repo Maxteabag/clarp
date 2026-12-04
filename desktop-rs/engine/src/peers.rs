@@ -540,15 +540,14 @@ impl Engine {
         if server_id.is_empty() || std::mem::replace(&mut self.peers.list[index].handed_over, true) {
             return;
         }
-        let mut shown: Vec<String> = self
+        let shown: Vec<String> = self
             .panes
             .tree
-            .view_layout()
-            .iter()
-            .filter(|pane| pane.get("shown").and_then(Value::as_bool) == Some(true))
-            .filter_map(|pane| pane.get("session").and_then(Value::as_str).map(str::to_owned))
+            .visible_sessions()
+            .into_iter()
+            .filter(|s| all_hosts::split(s).is_some_and(|(id, _)| id == server_id))
+            .map(str::to_owned)
             .collect();
-        shown.retain(|s| all_hosts::split(s).is_some_and(|(id, _)| id == server_id));
         let selected = self.selected.clone();
         let engine = &mut self.peers.list[index].engine;
         engine.live.shown = shown.iter().filter_map(|s| all_hosts::split(s)).map(|(_, local)| local.to_owned()).collect();
@@ -679,15 +678,22 @@ impl Engine {
         }
         self.changes.extend(out);
         self.settle_chat_views(chat_views);
+        let had_identified = !identified.is_empty();
         for index in identified {
             self.peer_identified(index);
         }
-        self.drop_duplicate_peers();
-        if roster_changed || updates_changed {
-            self.rebuild_merged();
+        let dropped = self.drop_duplicate_peers();
+        let need_full = had_identified || dropped || (self.peers.merged.is_none() && (roster_changed || updates_changed));
+        if need_full {
+            roster_changed = true;
+            updates_changed = true;
+        }
+        if roster_changed {
+            self.rebuild_merged_roster();
             self.changes.extend([Change::Roster, Change::RosterFreshness]);
         }
-        if updates_changed || roster_changed {
+        if updates_changed {
+            self.rebuild_merged_updates();
             self.changes.push(Change::Updates);
         }
     }
@@ -708,20 +714,23 @@ impl Engine {
     }
 
     /// The same Host saved under two addresses is read once: by server id.
-    fn drop_duplicate_peers(&mut self) {
+    fn drop_duplicate_peers(&mut self) -> bool {
         let mut seen: Vec<String> = vec![self.server_id.clone()];
         let mut index = 0;
+        let mut dropped = false;
         while index < self.peers.list.len() {
             let id = self.peers.list[index].server_id.clone();
             if !id.is_empty() && seen.contains(&id) {
                 let mut peer = self.peers.list.remove(index);
                 eprintln!("Engine: {} is the same Host as one already read; not reading it twice", peer.url);
                 peer.engine.shutdown();
+                dropped = true;
                 continue;
             }
             seen.push(id);
             index += 1;
         }
+        dropped
     }
 
     /// Whether a peer can be reached now (its rows show offline otherwise).
@@ -747,6 +756,11 @@ impl Engine {
 
     /// Rebuilds the merged chat list and attention items from every Host.
     pub(crate) fn rebuild_merged(&mut self) {
+        self.rebuild_merged_roster();
+        self.rebuild_merged_updates();
+    }
+
+    fn rebuild_merged_roster(&mut self) {
         let listed: Vec<&Peer> = self.peers.list.iter().filter(|p| !p.server_id.is_empty()).collect();
         if !self.peers.enabled || listed.is_empty() {
             self.peers.merged = None;
@@ -763,7 +777,18 @@ impl Engine {
             agents: p.engine.roster.agents(),
             reachable: Self::reachable(&p.engine),
         }));
-        let merged = Roster::from_agents(all_hosts::merge(&hosts, self.peers.badges));
+        self.peers.merged = Some(Roster::from_agents(all_hosts::merge(&hosts, self.peers.badges)));
+    }
+
+    fn rebuild_merged_updates(&mut self) {
+        let listed: Vec<&Peer> = self.peers.list.iter().filter(|p| !p.server_id.is_empty()).collect();
+        if !self.peers.enabled || listed.is_empty() {
+            self.peers.attention.clear();
+            self.peers.artifacts.clear();
+            self.peers.owners.clear();
+            return;
+        }
+        let label = self.primary_label();
         // Attention and artifacts: each names its Host; a peer's sessions
         // are qualified like its rows, and its ids remember their Host.
         let mut owners = HashMap::new();
@@ -802,7 +827,6 @@ impl Engine {
             attention.extend(tag(peer.engine.updates.attention(), &peer.server_id, &peer.label, true, &mut owners));
             artifacts.extend(tag(peer.engine.updates.artifacts(), &peer.server_id, &peer.label, true, &mut owners));
         }
-        self.peers.merged = Some(merged);
         self.peers.attention = attention;
         self.peers.artifacts = artifacts;
         self.peers.owners = owners;

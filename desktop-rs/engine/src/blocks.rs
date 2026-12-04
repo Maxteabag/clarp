@@ -4,7 +4,58 @@
 //! blocks of their own; everything else keeps its Markdown for inline
 //! rendering.
 
+use std::cell::RefCell;
+
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+
+/// Direct-mapped thread-local cache size (power of two) for parsed Markdown
+/// blocks and linkified text. Unchanged historical messages across transcript
+/// re-renders hit in O(1) without re-running `pulldown_cmark`.
+const CACHE_SLOTS: usize = 256;
+/// Skip caching single inputs larger than 32 KiB to bound cache memory.
+const MAX_CACHED_BYTES: usize = 32 * 1024;
+
+#[inline]
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+struct DirectCache<V> {
+    slots: Vec<Option<(u64, String, V)>>,
+}
+
+impl<V: Clone> DirectCache<V> {
+    fn new() -> Self {
+        Self { slots: vec![None; CACHE_SLOTS] }
+    }
+
+    fn get_or_insert(&mut self, input: &str, compute: impl FnOnce(&str) -> V) -> V {
+        if input.len() > MAX_CACHED_BYTES {
+            return compute(input);
+        }
+        let hash = hash_bytes(input.as_bytes());
+        let index = (hash as usize) & (CACHE_SLOTS - 1);
+        if let Some((stored_hash, stored_input, stored_value)) = &self.slots[index]
+            && *stored_hash == hash
+            && stored_input == input
+        {
+            return stored_value.clone();
+        }
+        let value = compute(input);
+        self.slots[index] = Some((hash, input.to_owned(), value.clone()));
+        value
+    }
+}
+
+thread_local! {
+    static BLOCKS_CACHE: RefCell<DirectCache<Vec<Block>>> = RefCell::new(DirectCache::new());
+    static LINKIFY_CACHE: RefCell<DirectCache<String>> = RefCell::new(DirectCache::new());
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Block {
@@ -25,6 +76,13 @@ fn options() -> Options {
 
 /// Splits `markdown` into display blocks, keeping each block's source.
 pub fn blocks(markdown: &str) -> Vec<Block> {
+    if markdown.is_empty() {
+        return Vec::new();
+    }
+    BLOCKS_CACHE.with(|cache| cache.borrow_mut().get_or_insert(markdown, blocks_uncached))
+}
+
+fn blocks_uncached(markdown: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut prose_start: Option<usize> = None;
     let mut prose_end = 0usize;
@@ -227,6 +285,13 @@ fn bare_urls(text: &str, skip: &[std::ops::Range<usize>]) -> Vec<std::ops::Range
 /// `markdown` with its bare web addresses made links (`<https://…>`), as
 /// GitHub shows them; addresses already in a link or code are left alone.
 pub fn linkify(markdown: &str) -> String {
+    if !markdown.contains("http://") && !markdown.contains("https://") {
+        return markdown.to_owned();
+    }
+    LINKIFY_CACHE.with(|cache| cache.borrow_mut().get_or_insert(markdown, linkify_uncached))
+}
+
+fn linkify_uncached(markdown: &str) -> String {
     let mut skip = Vec::new();
     let mut link_start = None;
     for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
@@ -406,5 +471,17 @@ mod tests {
         assert_eq!(literal_with_links("no address *here*"), None);
         let markdown = literal_with_links("Also check https://user.example/page please, **now**\n\n  - ok").expect("has a link");
         assert_eq!(markdown, "Also check <https://user.example/page> please\\, \\*\\*now\\*\\*\n\u{a0}\n\u{a0}\u{a0}\\- ok");
+    }
+
+    #[test]
+    fn repeated_blocks_and_linkify_calls_match_uncached() {
+        let sample = "## Status\n\nCheck https://example.com/ok and `https://code.example`.\n\n```rust\nlet x = 1;\n```";
+        assert_eq!(blocks(sample), blocks_uncached(sample));
+        assert_eq!(blocks(sample), blocks_uncached(sample));
+        assert_eq!(linkify(sample), linkify_uncached(sample));
+        assert_eq!(linkify(sample), linkify_uncached(sample));
+        let other = "Different input with https://other.example/path.";
+        assert_eq!(blocks(other), blocks_uncached(other));
+        assert_eq!(linkify(other), linkify_uncached(other));
     }
 }

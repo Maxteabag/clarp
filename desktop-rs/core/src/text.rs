@@ -25,12 +25,29 @@ fn starts_with_ignore_ascii_case(text: &str, prefix: &str) -> bool {
 /// Case-insensitive first, like QString::localeAwareCompare for en_US names
 /// (not full ICU collation).
 pub fn name_order(left: &str, right: &str) -> std::cmp::Ordering {
-    left.to_lowercase().cmp(&right.to_lowercase()).then_with(|| left.cmp(right))
+    if left.is_ascii() && right.is_ascii() {
+        left.bytes()
+            .map(|b| b.to_ascii_lowercase())
+            .cmp(right.bytes().map(|b| b.to_ascii_lowercase()))
+            .then_with(|| left.cmp(right))
+    } else {
+        left.chars()
+            .flat_map(char::to_lowercase)
+            .cmp(right.chars().flat_map(char::to_lowercase))
+            .then_with(|| left.cmp(right))
+    }
 }
 
 /// Qt's QString::simplified: trim, then collapse inner whitespace runs.
 pub fn simplified(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
 /// Qt's QString::toHtmlEscaped.
@@ -248,12 +265,48 @@ fn drop_vox_for_display(text: &str) -> String {
 pub fn has_speech(text: &str) -> bool {
     static SPEAK_BLOCK: LazyLock<Regex> = LazyLock::new(|| re(r"(?is)<speak\b[^>]*>(.*?)(?:</speak\s*>|$)"));
     static ANY_TAG: LazyLock<Regex> = LazyLock::new(|| re(r"<[^>]*>"));
-    if !text.contains('<') {
+    if !carries_speech(text) {
         return false;
     }
     SPEAK_BLOCK.captures_iter(text).filter_map(Result::ok).any(|c| {
         c.get(1).is_some_and(|words| !replace_all(&ANY_TAG, words.as_str(), "").trim().is_empty())
     })
+}
+
+/// Fast zero-allocation prefilter for [`cleaned_display_text`]: true when `text`
+/// may contain any voice tag, private marker, or (while streaming) an unclosed
+/// trailing `<` tag. Skips eight backtracking regex passes on code/HTML text
+/// containing `<` (e.g. `Vec<String>`, `a < b`).
+fn may_carry_voice_markup(text: &str, streaming: bool) -> bool {
+    if text.contains([FILLER, PAUSE]) {
+        return true;
+    }
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    let mut last_lt = None;
+    while let Some(rel) = bytes[i..].iter().position(|&b| b == b'<') {
+        let at = i + rel;
+        last_lt = Some(at);
+        let after = &bytes[at + 1..];
+        let tag = after.strip_prefix(b"/").unwrap_or(after);
+        for name in [
+            b"speak".as_slice(),
+            b"vox".as_slice(),
+            b"break".as_slice(),
+            b"speed".as_slice(),
+            b"volume".as_slice(),
+            b"emotion".as_slice(),
+        ] {
+            if tag.len() >= name.len() && tag[..name.len()].eq_ignore_ascii_case(name) {
+                return true;
+            }
+        }
+        i = at + 1;
+    }
+    if streaming && let Some(at) = last_lt {
+        return !bytes[at + 1..].contains(&b'>');
+    }
+    false
 }
 
 /// The written form of a reply: voice markup removed, and the gaps a spoken
@@ -273,9 +326,9 @@ pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
     static BETWEEN: LazyLock<Regex> = LazyLock::new(|| re(r"(?<=\S)\x{E001}+(?=\S)"));
     static LEFTOVER: LazyLock<Regex> = LazyLock::new(|| re(r"[\x{E000}\x{E001}]+"));
 
-    // Most text has no markup: skip the passes (previews, a streaming
-    // reply every frame).
-    if !text.contains('<') && !text.contains([FILLER, PAUSE]) {
+    // Most text has no voice markup: skip the regex passes (previews, code
+    // generics, a streaming reply every frame).
+    if !may_carry_voice_markup(text, streaming) {
         return text.trim().to_owned();
     }
     let mut text = text.to_owned();
@@ -666,7 +719,20 @@ pub fn report_for_artifact(artifacts: &[Value], artifact_id: &str, host_origin: 
 /// Whether a message's text as written carried speech: it holds a `<speak>` block,
 /// in any letter case (the Host's markup is matched that way), so the user heard it.
 pub fn carries_speech(text: &str) -> bool {
-    text.to_ascii_lowercase().contains("<speak")
+    let bytes = text.as_bytes();
+    const NEEDLE: &[u8] = b"<speak";
+    if bytes.len() < NEEDLE.len() {
+        return false;
+    }
+    let mut i = 0;
+    while let Some(rel) = bytes[i..].iter().position(|&b| b == b'<') {
+        let at = i + rel;
+        if at + NEEDLE.len() <= bytes.len() && bytes[at..at + NEEDLE.len()].eq_ignore_ascii_case(NEEDLE) {
+            return true;
+        }
+        i = at + 1;
+    }
+    false
 }
 
 /// Derives a clean, concise artifact title from a Markdown assistant answer.

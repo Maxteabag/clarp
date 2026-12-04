@@ -18,26 +18,47 @@ pub struct SseParser {
 
 impl SseParser {
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<SseMessage> {
-        self.buffer.extend_from_slice(bytes);
-        // A CRLF split across chunks is normalised once its LF arrives.
-        let mut normalized = Vec::with_capacity(self.buffer.len());
-        let mut i = 0;
-        while i < self.buffer.len() {
-            if self.buffer[i] == b'\r' && self.buffer.get(i + 1) == Some(&b'\n') {
-                i += 1;
-                continue;
-            }
-            normalized.push(self.buffer[i]);
-            i += 1;
+        if bytes.is_empty() {
+            return Vec::new();
         }
-        self.buffer = normalized;
+        // Fast path: pure LF streams (the common case) avoid copying or
+        // reallocating the buffer at all. Only normalize when a CR is present
+        // (including a CRLF split across two chunks).
+        let had_trailing_cr = self.buffer.last() == Some(&b'\r');
+        let start = self.buffer.len();
+        self.buffer.extend_from_slice(bytes);
+        if had_trailing_cr || bytes.contains(&b'\r') {
+            let scan_from = start.saturating_sub(usize::from(had_trailing_cr));
+            let mut read = scan_from;
+            let mut write = scan_from;
+            let len = self.buffer.len();
+            while read < len {
+                if self.buffer[read] == b'\r' && read + 1 < len && self.buffer[read + 1] == b'\n' {
+                    read += 1;
+                    continue;
+                }
+                self.buffer[write] = self.buffer[read];
+                write += 1;
+                read += 1;
+            }
+            self.buffer.truncate(write);
+        }
 
         let mut messages = Vec::new();
-        while let Some(boundary) = self.buffer.windows(2).position(|w| w == b"\n\n") {
-            let block: Vec<u8> = self.buffer.drain(..boundary + 2).take(boundary).collect();
-            let message = parse_block(&block);
+        let mut cursor = 0usize;
+        while let Some(rel) = find_double_lf(&self.buffer[cursor..]) {
+            let block = &self.buffer[cursor..cursor + rel];
+            cursor += rel + 2;
+            let message = parse_block(block);
             if !message.data.is_empty() {
                 messages.push(message);
+            }
+        }
+        if cursor > 0 {
+            if cursor == self.buffer.len() {
+                self.buffer.clear();
+            } else {
+                self.buffer.drain(..cursor);
             }
         }
         messages
@@ -48,9 +69,15 @@ impl SseParser {
     }
 }
 
+fn find_double_lf(bytes: &[u8]) -> Option<usize> {
+    bytes.windows(2).position(|w| w == b"\n\n")
+}
+
 fn parse_block(block: &[u8]) -> SseMessage {
     let mut message = SseMessage::default();
-    let mut data: Vec<u8> = Vec::new();
+    let mut first_data: Option<&[u8]> = None;
+    let mut multi_data: Vec<u8> = Vec::new();
+    let mut has_multi = false;
     for line in block.split(|b| *b == b'\n') {
         if line.is_empty() || line[0] == b':' {
             continue;
@@ -66,15 +93,30 @@ fn parse_block(block: &[u8]) -> SseMessage {
             b"id" => message.id = String::from_utf8_lossy(value).into_owned(),
             b"event" => message.event = String::from_utf8_lossy(value).into_owned(),
             b"data" => {
-                if !data.is_empty() {
-                    data.push(b'\n');
+                if has_multi {
+                    multi_data.push(b'\n');
+                    multi_data.extend_from_slice(value);
+                } else if let Some(first) = first_data {
+                    has_multi = true;
+                    multi_data.reserve(first.len() + 1 + value.len());
+                    multi_data.extend_from_slice(first);
+                    multi_data.push(b'\n');
+                    multi_data.extend_from_slice(value);
+                } else {
+                    first_data = Some(value);
                 }
-                data.extend_from_slice(value);
             }
             _ => {}
         }
     }
-    if let Ok(serde_json::Value::Object(object)) = serde_json::from_slice(&data) {
+    let payload: &[u8] = if has_multi {
+        &multi_data
+    } else if let Some(first) = first_data {
+        first
+    } else {
+        return message;
+    };
+    if let Ok(serde_json::Value::Object(object)) = serde_json::from_slice(payload) {
         message.data = object;
     }
     message

@@ -3,7 +3,7 @@
 //! `live` events, one [`LiveView`] per chat. Without the feature nothing
 //! here runs and chats keep to `/log` as before.
 
-use clarp_core::json::{self, Object};
+use clarp_core::json::Object;
 use clarp_core::live::{FETCH_LIVE, LiveView};
 use serde_json::Value;
 
@@ -283,10 +283,8 @@ impl Engine {
         }
         self.panes
             .tree
-            .view_layout()
-            .iter()
-            .filter(|pane| pane.get("shown").and_then(Value::as_bool) == Some(true))
-            .filter_map(|pane| pane.get("session").and_then(Value::as_str))
+            .visible_sessions()
+            .into_iter()
             .filter(|session| clarp_core::all_hosts::split(session).is_none())
             .map(str::to_owned)
             .collect()
@@ -465,31 +463,36 @@ impl Engine {
         if !self.live.enabled {
             return;
         }
-        let session = json::string(event, "session");
+        let session = event.get("session").and_then(Value::as_str).unwrap_or("");
         // Item ops (and lseq) count only from a stream that lists the chat:
         // a summary copy (status and turn ops) must not advance it (§4).
         let listed = if self.viewport_streaming() {
-            self.viewport_full(&session)
+            self.viewport_full(session)
         } else {
             self.live.subscribed.as_deref().is_some_and(|s| s.split(',').any(|n| n == session))
         };
         if !listed {
             return;
         }
-        let Some(view) = self.live.views.get_mut(&session) else { return };
+        let Some(view) = self.live.views.get_mut(session) else { return };
         let server_now = event.get("server_now_ms").and_then(Value::as_i64).unwrap_or(0);
         let before = view.generation();
         let effects = view.apply_event(event);
         if view.generation() != before {
-            view.observe_clock(server_now, now_ms());
+            let now = now_ms();
+            view.observe_clock(server_now, now);
             if server_now > 0 {
-                self.live.host_offset_ms = server_now - now_ms();
+                self.live.host_offset_ms = server_now - now;
             }
-            self.live.heard.insert(session.clone());
-            self.changes.push(Change::Live(session.clone()));
+            if !self.live.heard.contains(session) {
+                self.live.heard.insert(session.to_owned());
+            }
+            if !matches!(self.changes.last(), Some(Change::Live(last)) if last.as_str() == session) {
+                self.changes.push(Change::Live(session.to_owned()));
+            }
         }
         if effects.contains(&FETCH_LIVE) {
-            self.get_live(&session);
+            self.get_live(session);
         }
     }
 
