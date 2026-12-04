@@ -373,14 +373,14 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     let bounds = PREVIEW_BOUNDS.with(|b| b.get());
     let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds);
     let (next_active, next_hint) = match outcome {
-        MountOutcome::Active => (true, String::new()),
-        MountOutcome::Hidden | MountOutcome::TornDown => (false, String::new()),
+        MountOutcome::Active => (true, ""),
+        MountOutcome::Hidden | MountOutcome::TornDown => (false, ""),
         MountOutcome::Fallback(hint) => (false, hint),
     };
     if bridge.get_webview_active() != next_active {
         bridge.set_webview_active(next_active);
     }
-    if bridge.get_webview_hint() != next_hint.as_str() {
+    if bridge.get_webview_hint() != next_hint {
         bridge.set_webview_hint(next_hint.into());
     }
 }
