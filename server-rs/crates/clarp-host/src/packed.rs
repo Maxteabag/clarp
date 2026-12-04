@@ -48,18 +48,21 @@ const STREAM_LEVEL: u32 = 1;
 /// Zstd compression level when a client explicitly advertises `Accept-Encoding: zstd`.
 const ZSTD_LEVEL: i32 = 3;
 /// Brotli quality and window for clients advertising `br` (including iOS `URLSession`).
+/// `lgwin = 20` (1 MiB window) matches `lgwin = 22` closely on JSON payloads while cutting
+/// per-compression scratch RSS by 4x on worker threads.
 const BROTLI_QUALITY: u32 = 4;
 const BROTLI_FAST_QUALITY: u32 = 3;
-const BROTLI_LGWIN: u32 = 22;
+const BROTLI_LGWIN: u32 = 20;
 const BROTLI_BUF_SIZE: usize = 16 * 1024;
 /// Above this, level 1. Measured on 25 Nov 2026: this packer took about 1.2 s of CPU for a
 /// 16 MB list at level 5, about 75 ms a MB. On a real list of 7.4 MB, level 1 packs to 34%
 /// where level 5 packs to 27%, in less than half the time; a snapshot of 1.25 MB stays at
 /// level 5 (11%).
 const FAST_ABOVE: usize = 2 << 20;
-const PACKED_CACHE_MAX: usize = 64;
-const PACKED_CACHE_MAX_BYTES: usize = 8 << 20;
-const PACKED_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
+const PACKED_CACHE_MAX: usize = 32;
+const PACKED_CACHE_MAX_BYTES: usize = 4 << 20;
+const PACKED_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
+const ZSTD_POOL_MAX: usize = 4;
 /// Bodies at or above this size without an upstream `ExactDigest` (such as `/attention/inbox`,
 /// `/agents/archived`, `/voice-catalog`, `/log`) hash the exact bytes on a worker thread before
 /// compressing so repeated fetches reuse pre-compressed `Bytes`.
@@ -108,14 +111,17 @@ fn packed_cache() -> &'static Mutex<PackedCache> {
 }
 
 fn cached_packed(digest: ExactDigest, encoding: Encoding) -> Option<Bytes> {
-    let cache = packed_cache()
+    let mut cache = packed_cache()
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    cache
+    let idx = cache
         .entries
         .iter()
-        .find(|(key, _)| *key == (digest, encoding))
-        .map(|(_, bytes)| bytes.clone())
+        .position(|(key, _)| *key == (digest, encoding))?;
+    let entry = cache.entries.remove(idx)?;
+    let bytes = entry.1.clone();
+    cache.entries.push_back(entry);
+    Some(bytes)
 }
 
 fn store_packed(digest: ExactDigest, encoding: Encoding, bytes: Bytes) {
@@ -285,23 +291,29 @@ pub async fn layer(request: Request, next: Next) -> Response {
     let Some(encoding) = encoding.filter(|_| !plain_here) else {
         return Response::from_parts(parts, body);
     };
-    // The size is known, so the body is already in memory: this reads no stream.
-    let Ok(plain) = axum::body::to_bytes(body, usize::MAX).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
+    // Fast path: if the upstream response carried an ExactDigest and its pre-compressed variant
+    // is already cached, serve it directly without polling `to_bytes` on the plain body.
+    let plain_len = body
+        .size_hint()
+        .exact()
+        .and_then(|n| usize::try_from(n).ok());
     let digest = parts.extensions.get::<ExactDigest>().copied();
-    if let Some(digest) = digest
+    if let (Some(digest), Some(plain_len)) = (digest, plain_len)
         && let Some(packed) = cached_packed(digest, encoding)
     {
-        if packed.len() < plain.len() {
+        if packed.len() < plain_len {
             parts.headers.remove(header::CONTENT_LENGTH);
             parts
                 .headers
                 .insert(header::CONTENT_ENCODING, encoding.header_value());
             return Response::from_parts(parts, Body::from(packed));
         }
-        return Response::from_parts(parts, Body::from(plain));
+        return Response::from_parts(parts, body);
     }
+    // The size is known, so the body is already in memory: this reads no stream.
+    let Ok(plain) = axum::body::to_bytes(body, usize::MAX).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     // Packing a large list is work for a worker thread, not for the runtime's.
     let packing = plain.clone();
     let packed = tokio::task::spawn_blocking(move || {
@@ -439,11 +451,18 @@ fn text(content_type: &str) -> bool {
             || kind.starts_with("application/javascript"))
 }
 
+fn trim_vec(mut buf: Vec<u8>) -> Vec<u8> {
+    if buf.capacity() > buf.len() + buf.len() / 8 {
+        buf.shrink_to_fit();
+    }
+    buf
+}
+
 pub(crate) fn gzip(plain: &[u8]) -> Option<Vec<u8>> {
     let level = if plain.len() > FAST_ABOVE { 1 } else { LEVEL };
     let mut encoder = GzEncoder::new(Vec::with_capacity(plain.len() / 4), Compression::new(level));
     encoder.write_all(plain).ok()?;
-    encoder.finish().ok()
+    encoder.finish().ok().map(trim_vec)
 }
 
 pub(crate) fn brotli_compress(plain: &[u8]) -> Option<Vec<u8>> {
@@ -459,26 +478,29 @@ pub(crate) fn brotli_compress(plain: &[u8]) -> Option<Vec<u8>> {
         BROTLI_LGWIN,
     );
     encoder.write_all(plain).ok()?;
-    Some(encoder.into_inner())
+    Some(trim_vec(encoder.into_inner()))
 }
 
-/// Compresses with a thread-local reusable Zstd compressor context on tokio's blocking pool,
-/// avoiding per-response Zstd CCtx allocation and teardown overhead.
+fn zstd_pool() -> &'static Mutex<Vec<zstd::bulk::Compressor<'static>>> {
+    static POOL: OnceLock<Mutex<Vec<zstd::bulk::Compressor<'static>>>> = OnceLock::new();
+    POOL.get_or_init(|| Mutex::new(Vec::with_capacity(ZSTD_POOL_MAX)))
+}
+
+/// Compresses with a bounded pool of reusable Zstd compressor contexts instead of per-thread
+/// TLS on tokio's blocking pool, avoiding both per-request CCtx init cost and unbounded RSS
+/// retention across idle worker threads.
 fn zstd_compress(plain: &[u8]) -> Option<Vec<u8>> {
-    use std::cell::RefCell;
-    thread_local! {
-        static COMPRESSOR: RefCell<Option<zstd::bulk::Compressor<'static>>> =
-            const { RefCell::new(None) };
+    let mut compressor = {
+        let mut pool = zstd_pool().lock().unwrap_or_else(PoisonError::into_inner);
+        pool.pop()
     }
-    COMPRESSOR.with(|slot| {
-        let mut guard = slot.borrow_mut();
-        if guard.is_none() {
-            *guard = zstd::bulk::Compressor::new(ZSTD_LEVEL).ok();
-        }
-        guard
-            .as_mut()
-            .and_then(|compressor| compressor.compress(plain).ok())
-    })
+    .or_else(|| zstd::bulk::Compressor::new(ZSTD_LEVEL).ok())?;
+    let out = compressor.compress(plain).ok();
+    let mut pool = zstd_pool().lock().unwrap_or_else(PoisonError::into_inner);
+    if pool.len() < ZSTD_POOL_MAX {
+        pool.push(compressor);
+    }
+    out.map(trim_vec)
 }
 
 #[cfg(test)]

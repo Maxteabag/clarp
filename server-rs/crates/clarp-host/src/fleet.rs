@@ -11,6 +11,7 @@ use clarp_kernel::launch_directories::{self as launches, Ledger, Owners};
 const LAUNCH_USAGE: &str = "launch-path-usage";
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -1376,6 +1377,14 @@ pub(crate) enum PersonaRemoval {
     InUse,
 }
 
+#[derive(Default)]
+struct FleetEpochs {
+    directory: AtomicU64,
+    computer_jobs: AtomicU64,
+    kept: AtomicU64,
+    janitors_kept: AtomicU64,
+}
+
 /// The way to the fleet's thread, and the fleet as anyone may read it.
 #[derive(Clone)]
 pub struct FleetHandle {
@@ -1383,6 +1392,7 @@ pub struct FleetHandle {
     pub(crate) peer_snapshot: Arc<tokio::sync::Mutex<crate::peers::SnapshotCache>>,
     tx: Arc<mpsc::Sender<Ask>>,
     directory: Arc<watch::Receiver<Arc<Directory>>>,
+    epochs: Arc<FleetEpochs>,
     log: crate::unkept::Log,
     left_out: Arc<crate::kept::LeftOut>,
 }
@@ -1417,6 +1427,26 @@ impl FleetHandle {
     /// The fleet as it is now.
     pub fn directory(&self) -> Arc<Directory> {
         self.directory.borrow().clone()
+    }
+
+    /// Monotonic epoch bumped whenever the published `Directory` changes.
+    pub(crate) fn directory_epoch(&self) -> u64 {
+        self.epochs.directory.load(Ordering::Acquire)
+    }
+
+    /// Monotonic epoch bumped whenever computer jobs (such as contact portrait runs) change.
+    pub(crate) fn computer_jobs_epoch(&self) -> u64 {
+        self.epochs.computer_jobs.load(Ordering::Acquire)
+    }
+
+    /// Monotonic epoch bumped whenever any persistent `kept.*` shelf record mutates.
+    pub(crate) fn kept_epoch(&self) -> u64 {
+        self.epochs.kept.load(Ordering::Acquire)
+    }
+
+    /// Monotonic epoch bumped whenever janitor configuration shelves (`kept.janitors`) mutate.
+    pub(crate) fn janitors_kept_epoch(&self) -> u64 {
+        self.epochs.janitors_kept.load(Ordering::Acquire)
     }
 
     async fn ask<T>(&self, make: impl FnOnce(Answer<T>) -> Ask) -> Result<T, Unavailable> {
@@ -2165,6 +2195,7 @@ struct Fleet {
     /// The personas the owner made, and how he made built-in ones look.
     book: Arc<Book>,
     directory: watch::Sender<Arc<Directory>>,
+    epochs: Arc<FleetEpochs>,
     /// The names of the agents the Host keeps and does not run: those it could not read
     /// (where their bytes name them) and those it could not set up. Nobody else gets them.
     held: Vec<crate::kept::Name>,
@@ -2729,6 +2760,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         left_out.clone(),
         log.clone(),
     ));
+    let epochs = Arc::new(FleetEpochs::default());
     let fleet = Fleet {
         versions,
         launch_usage,
@@ -2748,6 +2780,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         settings,
         book,
         directory,
+        epochs: epochs.clone(),
         held,
     };
     std::thread::Builder::new()
@@ -2760,6 +2793,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
             peer_snapshot: Arc::default(),
             tx,
             directory: read,
+            epochs,
             log,
             left_out,
         },
@@ -2940,7 +2974,20 @@ impl Fleet {
                     writes,
                     answer,
                 } => {
-                    let _ = answer.send(self.change_computer_job(command, writes));
+                    let has_writes = !writes.is_empty();
+                    let touches_janitors =
+                        writes.iter().any(|(table, _, _)| table == "kept.janitors");
+                    let result = self.change_computer_job(command, writes);
+                    if matches!(result, Ok(Ok(_))) {
+                        self.epochs.computer_jobs.fetch_add(1, Ordering::Release);
+                        if has_writes {
+                            self.epochs.kept.fetch_add(1, Ordering::Release);
+                        }
+                        if touches_janitors {
+                            self.epochs.janitors_kept.fetch_add(1, Ordering::Release);
+                        }
+                    }
+                    let _ = answer.send(result);
                 }
                 Ask::ClaimJob {
                     job_id,
@@ -2996,13 +3043,21 @@ impl Fleet {
                     picture,
                     answer,
                 } => {
-                    let _ = answer.send(self.picture_made(&persona_id, &picture));
+                    let result = self.picture_made(&persona_id, &picture);
+                    if result.is_ok() {
+                        self.epochs.computer_jobs.fetch_add(1, Ordering::Release);
+                    }
+                    let _ = answer.send(result);
                 }
                 Ask::PortraitStatus { id, answer } => {
                     let _ = answer.send(Ok((self.computer_jobs.get(&id), self.portrait_count())));
                 }
                 Ask::BeginPortraits { agent, answer } => {
-                    let _ = answer.send(self.begin_portraits(&agent));
+                    let result = self.begin_portraits(&agent);
+                    if result.is_ok() {
+                        self.epochs.computer_jobs.fetch_add(1, Ordering::Release);
+                    }
+                    let _ = answer.send(result);
                 }
                 Ask::AcceptPortraits {
                     id,
@@ -3011,8 +3066,11 @@ impl Fleet {
                     bytes,
                     answer,
                 } => {
-                    let _ =
-                        answer.send(self.accept_portraits(&id, generation, &publication, bytes));
+                    let result = self.accept_portraits(&id, generation, &publication, bytes);
+                    if result.is_ok() {
+                        self.epochs.computer_jobs.fetch_add(1, Ordering::Release);
+                    }
+                    let _ = answer.send(result);
                 }
                 Ask::PersonaRemove { name, answer } => {
                     let _ = answer.send(self.persona_remove(&name));
@@ -3056,10 +3114,18 @@ impl Fleet {
                     }
                 }
                 Ask::KeepTogether { writes, answer } => {
+                    let touches_janitors =
+                        writes.iter().any(|(table, _, _)| table == "kept.janitors");
                     let result = self
                         .store
                         .put_together(&writes)
                         .map_err(|e| Unavailable::new(e.to_string()));
+                    if result.is_ok() {
+                        self.epochs.kept.fetch_add(1, Ordering::Release);
+                        if touches_janitors {
+                            self.epochs.janitors_kept.fetch_add(1, Ordering::Release);
+                        }
+                    }
                     let _ = answer.send(Ok(result));
                 }
                 Ask::OpeningAudio {
@@ -3104,7 +3170,13 @@ impl Fleet {
             Some(value) => self.store.put(&table, key, &value),
             None => self.store.delete(&table, key).map(|_| ()),
         };
-        done.map_err(|error| Unavailable::new(error.to_string()))
+        done.map(|()| {
+            self.epochs.kept.fetch_add(1, Ordering::Release);
+            if kind == "janitors" {
+                self.epochs.janitors_kept.fetch_add(1, Ordering::Release);
+            }
+        })
+        .map_err(|error| Unavailable::new(error.to_string()))
     }
 
     fn kept(&self, kind: &str, key: Option<&str>) -> Result<Left, Unavailable> {
@@ -3216,6 +3288,7 @@ impl Fleet {
             gone: Arc::new(self.gone.clone()),
             index: OnceLock::new(),
         }));
+        self.epochs.directory.fetch_add(1, Ordering::Release);
     }
 
     fn voice_pool_settings(&self) -> toml::Table {

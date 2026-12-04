@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Path, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get};
 use axum::{Json, Router};
@@ -150,6 +150,7 @@ async fn add(
     .await
     .map_err(|_| registry_failed())?
     .map_err(|_| registry_failed())?;
+    app.fleet.peer_snapshot.lock().await.invalidate();
     Ok(Json(shown))
 }
 
@@ -170,6 +171,7 @@ async fn remove(
     .map_err(|_| registry_failed())?
     .map_err(|_| registry_failed())?;
     if known {
+        app.fleet.peer_snapshot.lock().await.invalidate();
         Ok(Json(json!({ "ok": true, "removed": name })))
     } else {
         Err(ApiError::new(StatusCode::NOT_FOUND, "no such peer"))
@@ -178,13 +180,23 @@ async fn remove(
 
 #[derive(Default)]
 pub(crate) struct SnapshotCache {
-    entry: Option<(Instant, Bytes, ExactDigest)>,
+    entry: Option<(Instant, Bytes, ExactDigest, String)>,
     // Remember an ID only for the same registry entry, including the destination and token.
     learned: BTreeMap<String, (Peer, String)>,
 }
 
-fn json_bytes_response(body: Bytes, digest: ExactDigest) -> Response {
-    let mut response = ([(header::CONTENT_TYPE, "application/json")], body).into_response();
+fn json_bytes_response(body: Bytes, digest: ExactDigest, etag: &str) -> Response {
+    let mut response = (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, crate::tagged::KEEP),
+        ],
+        body,
+    )
+        .into_response();
+    if let Ok(value) = HeaderValue::from_str(&format!("W/\"{etag}\"")) {
+        response.headers_mut().insert(header::ETAG, value);
+    }
     response.extensions_mut().insert(digest);
     response
 }
@@ -242,11 +254,15 @@ pub(crate) fn reported(reply: &Map<String, Value>, key: &str) -> Option<String> 
 }
 
 impl SnapshotCache {
+    fn invalidate(&mut self) {
+        self.entry = None;
+    }
+
     fn refresh(
         &mut self,
         path: Option<&std::path::Path>,
         legacy: &BTreeMap<String, Peer>,
-    ) -> Result<(Bytes, ExactDigest), ApiError> {
+    ) -> Result<(Bytes, ExactDigest, String), ApiError> {
         let registry = match path {
             Some(path) => registry::read(path, legacy).map_err(|_| registry_failed())?,
             None => Map::new(),
@@ -305,17 +321,20 @@ impl SnapshotCache {
             entries.insert(key, entry);
         }
         let result = json!({"peers": entries, "cache_seconds": CACHE_SECONDS});
-        let raw = serde_json::to_vec(&result).map_err(|_| registry_failed())?;
+        let mut raw = serde_json::to_vec(&result).map_err(|_| registry_failed())?;
+        raw.shrink_to_fit();
         let digest = crate::tagged::body_exact_digest(&raw);
+        let etag = crate::tagged::hex16(&digest.0);
         let body = Bytes::from(raw);
-        self.entry = Some((Instant::now(), body.clone(), digest));
-        Ok((body, digest))
+        self.entry = Some((Instant::now(), body.clone(), digest, etag.clone()));
+        Ok((body, digest, etag))
     }
 }
 
 async fn snapshot(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     if !matches!(
         principal,
@@ -328,19 +347,25 @@ async fn snapshot(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "full scope required"));
     }
     let mut cache = app.fleet.peer_snapshot.clone().lock_owned().await;
-    if let Some((at, body, digest)) = &cache.entry
+    if let Some((at, body, digest, etag)) = &cache.entry
         && at.elapsed() < Duration::from_secs(CACHE_SECONDS)
     {
-        return Ok(json_bytes_response(body.clone(), *digest));
+        if crate::edge::if_none_match_hits(&headers, etag) {
+            return Ok(crate::tagged::not_modified(etag));
+        }
+        return Ok(json_bytes_response(body.clone(), *digest, etag));
     }
     let path = registry_path(&app);
     let legacy = app.fleet.directory().legacy_peers.clone();
     // The refresh owns the lock even if the requesting browser disconnects.
-    let (body, digest) =
+    let (body, digest, etag) =
         tokio::task::spawn_blocking(move || cache.refresh(path.as_deref(), &legacy))
             .await
             .map_err(|_| registry_failed())??;
-    Ok(json_bytes_response(body, digest))
+    if crate::edge::if_none_match_hits(&headers, &etag) {
+        return Ok(crate::tagged::not_modified(&etag));
+    }
+    Ok(json_bytes_response(body, digest, &etag))
 }
 
 /// Plain HTTP is expected on loopback and Tailscale. Elsewhere a peer token needs TLS.
