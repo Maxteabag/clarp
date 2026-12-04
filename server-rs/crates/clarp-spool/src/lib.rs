@@ -454,6 +454,9 @@ impl SpoolReader {
             }
             found.next_offset += read as u64;
             lines += 1;
+            if line.capacity() > 64 * 1024 {
+                line = Vec::with_capacity(1024);
+            }
         }
         Ok(found)
     }

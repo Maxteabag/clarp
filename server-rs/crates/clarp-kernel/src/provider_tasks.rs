@@ -740,3 +740,137 @@ pub fn rotate_idle(
 pub fn visit_binding(ended: Option<i64>, unfinished: bool, now: i64) -> bool {
     unfinished || ended.is_none_or(|end| end > now.saturating_sub(DAY))
 }
+
+/// Replays one `kind::PROVIDER_JOBS` JSON entry in newest-first order.
+/// When `sessions` already holds a newer snapshot for `native`, skips deserializing the
+/// superseded `session` payload via `IgnoredAny` (zero heap allocations) while still returning
+/// any `JobRecord`s embedded in the entry.
+pub fn replay_entry_newest_first(
+    json: &[u8],
+    sessions: &mut std::collections::BTreeMap<String, Session>,
+) -> Result<Vec<crate::jobs::JobRecord>, serde_json::Error> {
+    use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, Visitor};
+    use std::borrow::Cow;
+
+    struct Key<'de>(Cow<'de, str>);
+    impl<'de> Deserialize<'de> for Key<'de> {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = Key<'de>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a field name")
+                }
+                fn visit_borrowed_str<E: de::Error>(self, v: &'de str) -> Result<Self::Value, E> {
+                    Ok(Key(Cow::Borrowed(v)))
+                }
+                fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                    Ok(Key(Cow::Owned(v.to_owned())))
+                }
+                fn visit_string<E: de::Error>(self, v: String) -> Result<Self::Value, E> {
+                    Ok(Key(Cow::Owned(v)))
+                }
+            }
+            d.deserialize_str(V)
+        }
+    }
+
+    struct Seed<'a> {
+        sessions: &'a mut std::collections::BTreeMap<String, Session>,
+    }
+
+    impl<'de> DeserializeSeed<'de> for Seed<'_> {
+        type Value = Vec<crate::jobs::JobRecord>;
+        fn deserialize<D: serde::Deserializer<'de>>(
+            self,
+            deserializer: D,
+        ) -> Result<Self::Value, D::Error> {
+            struct EntryVisitor<'a>(&'a mut std::collections::BTreeMap<String, Session>);
+            impl<'de> Visitor<'de> for EntryVisitor<'_> {
+                type Value = Vec<crate::jobs::JobRecord>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a provider_tasks::JournalEntry object")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                    let mut native: Option<String> = None;
+                    let mut session: Option<Session> = None;
+                    let mut saw_session = false;
+                    let mut records: Option<Vec<crate::jobs::JobRecord>> = None;
+                    while let Some(key) = map.next_key::<Key<'de>>()? {
+                        match key.0.as_ref() {
+                            "native" => {
+                                native = Some(map.next_value()?);
+                            }
+                            "session" => {
+                                saw_session = true;
+                                if let Some(nat) = native.as_deref()
+                                    && self.0.contains_key(nat)
+                                {
+                                    let _: IgnoredAny = map.next_value()?;
+                                } else {
+                                    session = Some(map.next_value()?);
+                                }
+                            }
+                            "records" => {
+                                records = Some(map.next_value()?);
+                            }
+                            _ => {
+                                let _: IgnoredAny = map.next_value()?;
+                            }
+                        }
+                    }
+                    let native = native.ok_or_else(|| de::Error::missing_field("native"))?;
+                    if !saw_session {
+                        return Err(de::Error::missing_field("session"));
+                    }
+                    let records = records.ok_or_else(|| de::Error::missing_field("records"))?;
+                    if let Some(session) = session {
+                        self.0.entry(native).or_insert(session);
+                    }
+                    Ok(records)
+                }
+            }
+            deserializer.deserialize_map(EntryVisitor(self.sessions))
+        }
+    }
+
+    let mut de = serde_json::Deserializer::from_slice(json);
+    let records = Seed { sessions }.deserialize(&mut de)?;
+    de.end()?;
+    Ok(records)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replay_entry_newest_first_keeps_newest_session_and_returns_records() {
+        let older = JournalEntry {
+            native: "nat-1".into(),
+            session: Session {
+                revision: 1,
+                bound_at: 100,
+                ..Session::default()
+            },
+            records: Vec::new(),
+        };
+        let newer = JournalEntry {
+            native: "nat-1".into(),
+            session: Session {
+                revision: 5,
+                bound_at: 100,
+                ..Session::default()
+            },
+            records: Vec::new(),
+        };
+        let mut sessions = std::collections::BTreeMap::new();
+        let r_new =
+            replay_entry_newest_first(&serde_json::to_vec(&newer).unwrap(), &mut sessions).unwrap();
+        let r_old =
+            replay_entry_newest_first(&serde_json::to_vec(&older).unwrap(), &mut sessions).unwrap();
+        assert!(r_new.is_empty() && r_old.is_empty());
+        assert_eq!(sessions.get("nat-1").unwrap().revision, 5);
+    }
+}

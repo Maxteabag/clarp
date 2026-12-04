@@ -526,16 +526,7 @@ impl Recorder {
             KindCursor::open(log.as_ref(), kind::QUEUE_SHOWN)?,
             KindCursor::open(log.as_ref(), kind::TRANSIT_CHECKPOINT_INTENT)?,
         ];
-        while let Some(next_idx) = cursors
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, c)| c.peek_seq().map(|seq| (idx, seq)))
-            .min_by_key(|&(_, seq)| seq)
-            .map(|(idx, _)| idx)
-        {
-            let Some(item) = cursors[next_idx].take(log.as_ref())? else {
-                break;
-            };
+        let mut apply_item = |item: clarp_ports::log::Item| -> Result<(), JournalError> {
             let corrupt = |e: serde_json::Error| JournalError::Corrupt {
                 seq: item.seq,
                 why: e.to_string(),
@@ -562,7 +553,32 @@ impl Recorder {
                 // A kind a newer build wrote: not ours to understand, not ours to refuse.
                 _ => {}
             }
+            Ok(())
+        };
+        let active_count = cursors.iter().filter(|c| c.peek_seq().is_some()).count();
+        if active_count == 1 {
+            // Common fast path (99%+ of agents): only AGENT_EVENT exists, so drain pages directly
+            // without per-item 4-way cursor arbitration.
+            if let Some(cursor) = cursors.iter_mut().find(|c| c.peek_seq().is_some()) {
+                while let Some(item) = cursor.take(log.as_ref())? {
+                    apply_item(item)?;
+                }
+            }
+        } else {
+            while let Some(next_idx) = cursors
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, c)| c.peek_seq().map(|seq| (idx, seq)))
+                .min_by_key(|&(_, seq)| seq)
+                .map(|(idx, _)| idx)
+            {
+                let Some(item) = cursors[next_idx].take(log.as_ref())? else {
+                    break;
+                };
+                apply_item(item)?;
+            }
         }
+        experience.shrink_to_fit();
         agent.deliveries_mut().folding(false);
         let conversation_seq = log
             .read_before(Seq::MAX, kind::CONVERSATION, 1)?

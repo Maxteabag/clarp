@@ -53,6 +53,11 @@ fn bounded_push<T>(history: &mut VecDeque<T>, value: T) {
 }
 
 impl History {
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.reads.shrink_to_fit();
+        self.failed.shrink_to_fit();
+    }
+
     pub(crate) fn observe(&mut self, event: &AgentEvent) {
         match event {
             AgentEvent::Turn { turn, change } => match change {
