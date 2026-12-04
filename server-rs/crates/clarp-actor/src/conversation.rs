@@ -1231,9 +1231,10 @@ pub(crate) fn visible_previews(
 
     let mut cursor = Seq::MAX;
     let mut completed_left = limit;
+    let mut chunk = 8usize;
     while completed_left > 0 {
-        let items = log.read_before(cursor, kind::ROWS, CHUNK)?;
-        let end = items.len() < CHUNK;
+        let items = log.read_before(cursor, kind::ROWS, chunk)?;
+        let end = items.len() < chunk;
         for item in items.into_iter().rev() {
             cursor = item.seq;
             let Some(entry) = Entry::from_item(&item).map_err(|why| corrupt(&item, why))? else {
@@ -1259,6 +1260,7 @@ pub(crate) fn visible_previews(
         if end {
             break;
         }
+        chunk = (chunk * 2).min(CHUNK);
     }
     Ok((head, None))
 }
@@ -1519,15 +1521,20 @@ fn items_before(
     // Some are left out: read back until the page is full, or there is nothing older.
     let mut kept: Vec<Item> = Vec::new(); // the newest first
     let mut cursor = before;
+    let mut chunk = if !which.hides() && which.conversation_only().is_none() {
+        limit.saturating_add(1).clamp(8, CHUNK)
+    } else {
+        CHUNK
+    };
     loop {
-        let chunk = judge.log.read_before(cursor, kind::ROWS, CHUNK)?;
-        let Some(oldest) = chunk.first() else {
+        let items = judge.log.read_before(cursor, kind::ROWS, chunk)?;
+        let Some(oldest) = items.first() else {
             break;
         };
         cursor = oldest.seq;
         // The conversation begins after the floor: nothing older is read.
-        let whole = chunk.len() == CHUNK && oldest.seq > floor;
-        for item in chunk.into_iter().rev() {
+        let whole = items.len() == chunk && oldest.seq > floor;
+        for item in items.into_iter().rev() {
             if kept.len() <= limit && item.seq > floor && judge.keeps_item(&item, which)? {
                 kept.push(item);
             }
@@ -1535,6 +1542,7 @@ fn items_before(
         if kept.len() > limit || !whole {
             break;
         }
+        chunk = CHUNK;
     }
     let has_more = kept.len() > limit;
     kept.truncate(limit);
