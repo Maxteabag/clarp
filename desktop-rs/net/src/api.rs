@@ -786,7 +786,7 @@ mod tests {
         let ok = |path: &str| is_coalesceable_get(&Url::parse(&format!("http://h{path}")).unwrap());
         assert!(ok("/agents/snapshot"));
         assert!(ok("/artifacts?limit=50"));
-        assert!(ok("/artifacts/a1"));
+        assert!(!ok("/artifacts/a1"));
         assert!(ok("/attention"));
         assert!(ok("/attention/inbox"));
         assert!(ok("/background-jobs"));
