@@ -1719,13 +1719,17 @@ fn faces_dir_stamps(app: &App) -> Option<(Option<DirStamp>, Option<DirStamp>)> {
     Some((avatars, janitors))
 }
 
+fn push_stamp(
+    stamps: &mut Vec<Option<crate::owner::FileStamp>>,
+    path: Option<&std::path::Path>,
+) -> Option<()> {
+    stamps.push(crate::owner::FileStamp::snapshot_stamp(path)?);
+    Some(())
+}
+
 fn hot_route_stamps(app: &App, kind: HotRouteKind) -> Option<Vec<Option<crate::owner::FileStamp>>> {
     let home = crate::config::home();
     let mut stamps = Vec::with_capacity(12);
-    let mut push = |path: Option<&std::path::Path>| -> Option<()> {
-        stamps.push(crate::owner::FileStamp::snapshot_stamp(path)?);
-        Some(())
-    };
     let opencode_auth = home.join(".local/share/opencode/auth.json");
     let opencode_models = home.join(".cache/opencode/models.json");
     let opencode_cfg = home.join(".config/opencode/opencode.json");
@@ -1734,22 +1738,22 @@ fn hot_route_stamps(app: &App, kind: HotRouteKind) -> Option<Vec<Option<crate::o
             let codex_cfg = crate::past::codex_home(&home).join("config.toml");
             let host_cfg = crate::config::host_config_file();
             push_quota_auth_stamps(&home, &mut stamps)?;
-            push(Some(&codex_cfg))?;
-            push(Some(&opencode_auth))?;
-            push(Some(&opencode_models))?;
-            push(Some(&opencode_cfg))?;
-            push(host_cfg.as_deref())?;
-            push(app.config.speech_keys.as_deref())?;
+            push_stamp(&mut stamps, Some(&codex_cfg))?;
+            push_stamp(&mut stamps, Some(&opencode_auth))?;
+            push_stamp(&mut stamps, Some(&opencode_models))?;
+            push_stamp(&mut stamps, Some(&opencode_cfg))?;
+            push_stamp(&mut stamps, host_cfg.as_deref())?;
+            push_stamp(&mut stamps, app.config.speech_keys.as_deref())?;
         }
         HotRouteKind::HarnessProviders => {
             let host_cfg = crate::config::host_config_file();
-            push(Some(&opencode_auth))?;
-            push(Some(&opencode_models))?;
-            push(Some(&opencode_cfg))?;
-            push(host_cfg.as_deref())?;
+            push_stamp(&mut stamps, Some(&opencode_auth))?;
+            push_stamp(&mut stamps, Some(&opencode_models))?;
+            push_stamp(&mut stamps, Some(&opencode_cfg))?;
+            push_stamp(&mut stamps, host_cfg.as_deref())?;
         }
         HotRouteKind::BackendUsage => {
-            push(Some(&opencode_auth))?;
+            push_stamp(&mut stamps, Some(&opencode_auth))?;
             push_quota_auth_stamps(&home, &mut stamps)?;
         }
     }
