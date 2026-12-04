@@ -31288,7 +31288,7 @@ for line in sys.stdin:
         &agy,
         r#"#!/usr/bin/env python3
 import os,pathlib,sys
-assert sys.argv[1:] == ["--output-format","json","-p","/usage"]
+assert sys.argv[1:] == ["usage","--json"]
 assert pathlib.Path(os.environ["HOME"]) != pathlib.Path(__file__).parent
 with pathlib.Path(__file__).with_suffix(".calls").open("a") as log: print("/usage",file=log)
 if pathlib.Path(__file__).with_suffix(".fail").exists():

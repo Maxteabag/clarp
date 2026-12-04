@@ -112,6 +112,13 @@ struct Record {
     /// Antigravity is writing a message: its last word was a piece of one, and no thought or
     /// tool call has ended it since. The Host shows such pieces as one reply.
     writing: bool,
+    /// Antigravity is thinking (`agent_thought_chunk`): `agy 1.5` does not interrupt an in-flight
+    /// thought stream on a concurrent `session/prompt`, so a steer arriving while thinking cuts
+    /// immediately via `session/cancel` unless background/outliving work was started.
+    thinking: bool,
+    /// A tool that may outlive its tool_call update (subagent, swarm, schedule, daemon command)
+    /// ran in this turn: avoid `session/cancel` cuts so background work is never killed.
+    outliving_tool: bool,
     /// Where the message being written stands: its paragraph breaks and code blocks can begin
     /// in one piece and end in the next.
     written: Written,
@@ -226,9 +233,17 @@ impl Handler for Record {
         };
         // What ends a message being written, as the Host reads it: a thought or a tool call.
         match kind {
-            Some("agent_message_chunk") if update => self.writing = true,
-            Some("agent_thought_chunk" | "tool_call" | "tool_call_update") if update => {
+            Some("agent_message_chunk") if update => {
+                self.writing = true;
+                self.thinking = false;
+            }
+            Some("agent_thought_chunk") if update => {
                 self.writing = false;
+                self.thinking = true;
+            }
+            Some("tool_call" | "tool_call_update") if update => {
+                self.writing = false;
+                self.thinking = false;
             }
             _ => {}
         }
@@ -246,6 +261,9 @@ impl Handler for Record {
             Some(
                 schema::SessionUpdate::ToolCall(call) | schema::SessionUpdate::ToolCallUpdate(call),
             ) if !call.tool_call_id.is_empty() => {
+                if may_outlive_prompt(&call) {
+                    self.outliving_tool = true;
+                }
                 if call.ended() {
                     self.open_tools.remove(&call.tool_call_id);
                 } else {
@@ -712,6 +730,24 @@ fn failed_for(stage: &str, error: &Value, uuid: &str) -> io::Result<Outcome> {
     Ok(Outcome::Failed(text))
 }
 
+/// Whether a tool call may spawn work that outlives its own ACP tool_call_update (subagents,
+/// swarms, schedules, or daemon commands), where `session/cancel` could kill the background child.
+fn may_outlive_prompt(call: &schema::ToolCall) -> bool {
+    if let Some(title) = call.title.as_deref() {
+        let lower = title.to_ascii_lowercase();
+        if lower.contains("invoke_subagent")
+            || lower.contains("subagent")
+            || lower.contains("swarm")
+            || lower.contains("schedule")
+        {
+            return true;
+        }
+    }
+    call.raw_input.as_ref().is_some_and(|input| {
+        input["IsDaemon"].as_bool() == Some(true) || input["is_daemon"].as_bool() == Some(true)
+    })
+}
+
 /// Whether an update is Antigravity at work on its prompt: what it writes, thinks or plans, a
 /// tool call it begins, or its own echo of the message. Not what it says by itself of the
 /// conversation (its commands, its title, how full it is), and not a tool call begun before:
@@ -1111,6 +1147,8 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
             answer_text: String::new(),
             settled: false,
             writing: false,
+            thinking: false,
+            outliving_tool: false,
             written: Written::default(),
             cut: Cut::None,
             wake: false,

@@ -247,6 +247,19 @@ def steering(mid, sid, words):
         return cut(mid, sid, mode)
     if mode in HELD:
         return held(mid, sid, mode)
+    if mode == "thinking":
+        text(sid, "agent_thought_chunk", "Deep reasoning step 1...")
+        touch("working-thinking")
+        while read().get("method") != "session/cancel":
+            pass
+        touch("cancelled-thinking")
+        text(sid, "agent_thought_chunk", "late thought")
+        result(mid, {"stopReason": "cancelled", "usage": {"inputTokens": 3, "outputTokens": 1}})
+        second = next_prompt()
+        with open(os.path.join(here, "prompt-thinking"), "w") as kept:
+            kept.write(said_in(second))
+        text(sid, "agent_message_chunk", "KIWI")
+        return result(second["id"], {"stopReason": "end_turn", "usage": {"inputTokens": 10, "outputTokens": 5}})
     if mode == "after":
         # Answered before anything else comes: what comes later is a prompt of its own.
         text(sid, "agent_message_chunk", "first-after")
