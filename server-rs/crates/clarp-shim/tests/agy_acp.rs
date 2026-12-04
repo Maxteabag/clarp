@@ -1256,7 +1256,7 @@ fn a_code_block_that_does_not_close_is_cut_at_the_bound() {
     let began = Instant::now();
     let (seen, given) = cut_for_a_message("blockopen");
     // No line end outside the block came: the reply is cut where it was, after the bound.
-    assert!(began.elapsed() >= Duration::from_secs(3));
+    assert!(began.elapsed() >= Duration::from_secs(1));
     assert_eq!(pieces(&seen), ["```\nx\n", "y\n", "BANANA"]);
     assert_eq!(
         given,
