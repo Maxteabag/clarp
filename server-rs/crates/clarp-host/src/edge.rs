@@ -4,12 +4,12 @@
 //! the answer in the types of `clarp-protocol`. It holds no state of its own and decides
 //! nothing about an agent.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::{
     ConnectInfo, DefaultBodyLimit, Extension, MatchedPath, Path, Query, Request, State,
@@ -766,8 +766,8 @@ pub struct App {
 }
 
 const LOG_CACHE_MAX: usize = 32;
-const LOG_CACHE_MAX_BYTES: usize = 8 << 20;
-const LOG_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
+const LOG_CACHE_MAX_BYTES: usize = 4 << 20;
+const LOG_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
 const LOG_INLINE_DIGEST_MAX: usize = 256 << 10;
 
 #[derive(PartialEq, Eq)]
@@ -797,20 +797,8 @@ struct CachedLogEntry {
 #[derive(Default)]
 pub struct LogCache(Mutex<Vec<CachedLogEntry>>);
 
-fn cached_plain_json_response(
-    exact_digest: crate::tagged::ExactDigest,
-    body: axum::body::Bytes,
-) -> Response {
-    let mut response = Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(axum::body::Body::from(body))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
-    response.extensions_mut().insert(exact_digest);
-    response
-}
-
 const SNAPSHOT_CACHE_MAX: usize = 4;
+const SNAPSHOT_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
 const SNAPSHOT_TTL_QUIET_MS: i64 = 60_000;
 const ONE_AGENT_CACHE_MAX: usize = 32;
 const BG_JOBS_CACHE_MAX: usize = 4;
@@ -818,21 +806,119 @@ const BG_JOBS_TTL_QUIET_MS: i64 = 15_000;
 const BG_JOBS_TTL_ACTIVE_MS: i64 = 1_000;
 const HOT_ROUTE_CACHE_MAX: usize = 16;
 const HOT_ROUTE_CACHE_MAX_BYTES: usize = 4 << 20;
-const MODEL_OPTIONS_TTL_MS: i64 = 30_000;
+const HOT_ROUTE_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
+const MODEL_OPTIONS_TTL_MS: i64 = 300_000;
 const HARNESS_PROVIDERS_TTL_MS: i64 = 30_000;
 const BACKEND_USAGE_TTL_MS: i64 = 10_000;
-const BACKEND_USAGE_QUIET_MS: i64 = 1_000;
+
+/// Tracks `crate::quota::Rows` across `quota::rows()` reads without suffering from
+/// `quota::Desk::looked()` bumping `limits.version()` on read-only probes.
+#[derive(Default)]
+struct QuotaTracker {
+    last_seen_version: u64,
+    content_epoch: u64,
+    rows: Option<Arc<crate::quota::Rows>>,
+}
+
+impl QuotaTracker {
+    fn current_epoch(&self, limits_version: u64) -> Option<u64> {
+        (self.rows.is_some() && self.last_seen_version == limits_version)
+            .then_some(self.content_epoch)
+    }
+
+    fn content_epoch(&self) -> u64 {
+        self.content_epoch
+    }
+
+    fn matches(&self, limits_version: u64, expected_content_epoch: u64) -> bool {
+        self.rows.is_some()
+            && self.last_seen_version == limits_version
+            && self.content_epoch == expected_content_epoch
+    }
+
+    fn record(
+        &mut self,
+        rows: Arc<crate::quota::Rows>,
+        limits_before: u64,
+        limits_after: u64,
+    ) -> Option<u64> {
+        // `quota::rows()` calls `Desk::looked()` twice (Codex + Claude). Only bless the new
+        // version when no concurrent external quota write raced with our read.
+        if limits_after != limits_before.wrapping_add(2) {
+            return None;
+        }
+        if self.rows.as_deref() != Some(rows.as_ref()) {
+            self.content_epoch = self.content_epoch.wrapping_add(1).max(1);
+            self.rows = Some(rows);
+        }
+        self.last_seen_version = limits_after;
+        Some(self.content_epoch)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DirStamp {
+    dev: u64,
+    ino: u64,
+    mtime_sec: i64,
+    mtime_nsec: i64,
+    ctime_sec: i64,
+    ctime_nsec: i64,
+}
+
+fn dir_stamp_if_quiet(path: &std::path::Path) -> Option<Option<DirStamp>> {
+    use std::os::unix::fs::MetadataExt as _;
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => meta,
+        Ok(_) => return Some(None),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound
+                    | std::io::ErrorKind::PermissionDenied
+                    | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Some(None);
+        }
+        Err(_) => return None,
+    };
+    if let Ok(modified) = meta.modified()
+        && let Ok(age) = SystemTime::now().duration_since(modified)
+        && age < Duration::from_millis(50)
+    {
+        return None;
+    }
+    Some(Some(DirStamp {
+        dev: meta.dev(),
+        ino: meta.ino(),
+        mtime_sec: meta.mtime(),
+        mtime_nsec: meta.mtime_nsec(),
+        ctime_sec: meta.ctime(),
+        ctime_nsec: meta.ctime_nsec(),
+    }))
+}
+
+struct CachedCallsProbe {
+    root: std::path::PathBuf,
+    dir_stamp: DirStamp,
+    kept_epoch: u64,
+    mutation_epoch: u64,
+    child_stamps: Vec<(std::path::PathBuf, Option<crate::owner::FileStamp>)>,
+    hash: u64,
+}
 
 #[derive(PartialEq, Eq)]
 struct SnapshotCacheKey {
     without_archived: bool,
     limited: bool,
-    quota_version: u64,
+    directory_epoch: u64,
+    computer_jobs_epoch: u64,
+    janitors_kept_epoch: u64,
+    quota_epoch: u64,
     seats_told: bool,
     teams_version: u64,
     calls_hash: u64,
-    janitors_hash: u64,
-    pictures_hash: u64,
     owners_stamp: Option<crate::owner::FileStamp>,
     forks_stamp: Option<crate::owner::FileStamp>,
     mcp_stamp: Option<crate::owner::FileStamp>,
@@ -842,11 +928,10 @@ struct SnapshotCacheKey {
 
 struct SnapshotCacheProbe {
     key: SnapshotCacheKey,
+    quota_ready: bool,
     availability_quota: Arc<crate::quota::Rows>,
     cartesia_voices: Option<Arc<Vec<Value>>>,
     calls_taking: Option<(HashSet<String>, HashSet<String>)>,
-    janitors_jobs: Option<BTreeMap<String, String>>,
-    pictures_under_way: Option<HashMap<String, String>>,
 }
 
 struct CachedSnapshot {
@@ -867,13 +952,14 @@ struct CachedSnapshot {
 struct OneAgentCacheKey {
     agent_id: String,
     limited: bool,
+    directory_epoch: u64,
+    computer_jobs_epoch: u64,
+    janitors_kept_epoch: u64,
     alive_ms: Option<i64>,
-    quota_version: u64,
+    quota_epoch: u64,
     seats_told: bool,
     teams_version: u64,
     calls_hash: u64,
-    janitors_hash: u64,
-    pictures_hash: u64,
     owners_stamp: Option<crate::owner::FileStamp>,
     forks_stamp: Option<crate::owner::FileStamp>,
     voice_names_sig: Option<String>,
@@ -887,6 +973,7 @@ struct CachedOneAgent {
     cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
     view: std::sync::Weak<crate::agent::View>,
     descendants: Vec<(usize, std::sync::Weak<crate::agent::View>)>,
+    etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
     cached_at_ms: i64,
@@ -911,20 +998,23 @@ enum HotRouteKind {
     BackendUsage,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct HotRouteKey {
     kind: HotRouteKind,
     query: String,
     accounts: bool,
     mutation_epoch: u64,
-    limits_version: u64,
+    directory_epoch: u64,
     seats_told: bool,
-    hub_activity_seq: u64,
+    usage_epoch: u64,
+    kept_epoch: u64,
     stamps: Vec<Option<crate::owner::FileStamp>>,
 }
 
 struct CachedHotRoute {
     key: HotRouteKey,
+    limits_version: u64,
+    quota_content_epoch: u64,
     directory: std::sync::Weak<Directory>,
     availability_quota: std::sync::Weak<crate::quota::Rows>,
     etag: String,
@@ -940,14 +1030,56 @@ pub struct SnapshotCache {
     one_agent: Mutex<Vec<CachedOneAgent>>,
     background_jobs: Mutex<Vec<CachedBackgroundJobs>>,
     hot_routes: Mutex<Vec<CachedHotRoute>>,
+    quota_tracker: Mutex<QuotaTracker>,
+    calls_probe: Mutex<Option<CachedCallsProbe>>,
     mutation_epoch: AtomicU64,
+    model_options_refreshing: AtomicBool,
     model_options_fill: tokio::sync::Mutex<()>,
     harness_providers_fill: tokio::sync::Mutex<()>,
     backend_usage_fill: tokio::sync::Mutex<()>,
 }
 
+impl SnapshotCache {
+    fn quota_epoch(&self, limits_version: u64) -> Option<u64> {
+        self.quota_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .current_epoch(limits_version)
+    }
+
+    fn quota_content_epoch(&self) -> u64 {
+        self.quota_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .content_epoch()
+    }
+
+    fn quota_matches(&self, limits_version: u64, expected_content_epoch: u64) -> bool {
+        self.quota_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .matches(limits_version, expected_content_epoch)
+    }
+
+    fn record_quota_rows(
+        &self,
+        rows: Arc<crate::quota::Rows>,
+        limits_before: u64,
+        limits_after: u64,
+    ) -> Option<u64> {
+        self.quota_tracker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .record(rows, limits_before, limits_after)
+    }
+}
+
+/// ABA-safe identity comparison for live `Weak<T>` handles obtained via `Arc::downgrade`.
+/// Because a live `Weak<T>` pins the `ArcInner<T>` allocation at its address until dropped,
+/// pointer equality against a live `&Arc<T>` cannot suffer ABA and avoids touching the
+/// control block's atomic refcount cache line.
 fn weak_arc_eq<T>(kept: &std::sync::Weak<T>, live: &Arc<T>) -> bool {
-    kept.as_ptr() == Arc::as_ptr(live) && kept.strong_count() > 0
+    std::ptr::eq(kept.as_ptr(), Arc::as_ptr(live))
 }
 
 fn opt_weak_arc_eq<T>(kept: Option<&std::sync::Weak<T>>, live: Option<&Arc<T>>) -> bool {
@@ -960,7 +1092,7 @@ fn opt_weak_arc_eq<T>(kept: Option<&std::sync::Weak<T>>, live: Option<&Arc<T>>) 
 
 /// Returns `last_alive_ms` only when it actually affects the serialized availability row
 /// (`state == "busy"` or `state == "unresponsive"`). Normal `"ok"` live turns omit `last_alive_ms`
-/// and are bounded by `availability::next_transition_ms` (`alive + UNRESPONSIVE_AFTER_MS`), so
+/// and are bounded by `row_next_transition_ms` (`alive + UNRESPONSIVE_AFTER_MS`), so
 /// streaming output tokens never bust the snapshot cache.
 fn relevant_alive_ms(member: &Member, view: &crate::agent::View, now_ms: i64) -> Option<i64> {
     let live = view.status.live.as_ref()?;
@@ -979,23 +1111,28 @@ fn views_and_alive_match(
     directory: &Directory,
     now_ms: i64,
 ) -> bool {
-    let mut iter = directory.members.iter().chain(&directory.janitors);
+    let total = directory.members.len() + directory.janitors.len();
+    if kept.len() != total {
+        return false;
+    }
     let mut alive_hash: u64 = 0xcbf29ce484222325;
-    for weak in kept {
-        let Some(member) = iter.next() else {
-            return false;
-        };
+    for (idx, (weak, member)) in kept
+        .iter()
+        .zip(directory.members.iter().chain(&directory.janitors))
+        .enumerate()
+    {
         let current = member.agent.view();
         if !weak_arc_eq(weak, &current) {
             return false;
         }
-        if let Some(alive) = relevant_alive_ms(member, &current, now_ms) {
+        if current.status.live.is_some()
+            && let Some(alive) = relevant_alive_ms(member, &current, now_ms)
+        {
+            alive_hash = fnv1a_u64(alive_hash, &(idx as u64).to_le_bytes());
             alive_hash = fnv1a_u64(alive_hash, &alive.to_le_bytes());
-        } else {
-            alive_hash = fnv1a_u64(alive_hash, &[0]);
         }
     }
-    iter.next().is_none() && alive_hash == kept_alive_hash
+    alive_hash == kept_alive_hash
 }
 
 fn collect_views_and_alive(
@@ -1004,16 +1141,67 @@ fn collect_views_and_alive(
 ) -> (Vec<std::sync::Weak<crate::agent::View>>, u64) {
     let mut views = Vec::with_capacity(directory.members.len() + directory.janitors.len());
     let mut alive_hash: u64 = 0xcbf29ce484222325;
-    for member in directory.members.iter().chain(&directory.janitors) {
+    for (idx, member) in directory
+        .members
+        .iter()
+        .chain(&directory.janitors)
+        .enumerate()
+    {
         let current = member.agent.view();
-        if let Some(alive) = relevant_alive_ms(member, &current, now_ms) {
+        if current.status.live.is_some()
+            && let Some(alive) = relevant_alive_ms(member, &current, now_ms)
+        {
+            alive_hash = fnv1a_u64(alive_hash, &(idx as u64).to_le_bytes());
             alive_hash = fnv1a_u64(alive_hash, &alive.to_le_bytes());
-        } else {
-            alive_hash = fnv1a_u64(alive_hash, &[0]);
         }
         views.push(Arc::downgrade(&current));
     }
     (views, alive_hash)
+}
+
+/// Earliest strictly-future timestamp (`> now_ms`) when an agent's availability row can change
+/// solely from wall-clock progression. Past deadlines have already settled and stay constant
+/// until state or quota changes, so they never clamp cache TTL to 0.
+fn row_next_transition_ms(
+    row: &crate::availability::Availability,
+    busy: bool,
+    last_alive_ms: Option<i64>,
+    now_ms: i64,
+) -> Option<i64> {
+    let mut earliest: Option<i64> = None;
+    let mut consider = |at: i64| {
+        if at > now_ms {
+            earliest = Some(match earliest {
+                Some(prev) => prev.min(at),
+                None => at,
+            });
+        }
+    };
+    if let Some(back) = row.back_at_ms {
+        consider(back);
+    }
+    match row.state {
+        "switching_account" => {
+            consider(
+                row.since_ms
+                    .saturating_add(crate::availability::SWITCH_SHOWN_MS),
+            );
+        }
+        "usage_limit" => {
+            consider(
+                row.since_ms
+                    .saturating_add(crate::availability::REFUSAL_SHOWN_MS),
+            );
+        }
+        _ => {}
+    }
+    if busy
+        && row.state != "unresponsive"
+        && let Some(alive) = last_alive_ms
+    {
+        consider(alive.saturating_add(crate::availability::UNRESPONSIVE_AFTER_MS));
+    }
+    earliest
 }
 
 fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms: i64) -> i64 {
@@ -1027,7 +1215,7 @@ fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms:
             None
         };
         if let Some(next_at) =
-            crate::availability::next_transition_ms(&row.availability, row.busy, last_alive, now_ms)
+            row_next_transition_ms(&row.availability, row.busy, last_alive, now_ms)
         {
             ttl = ttl.min(next_at.saturating_sub(now_ms));
             if ttl == 0 {
@@ -1079,36 +1267,6 @@ fn fnv1a_u64(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn hash_str_map(names: &BTreeMap<String, String>) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for (k, v) in names {
-        hash = fnv1a_u64(hash, k.as_bytes());
-        hash = fnv1a_u64(hash, &[0]);
-        hash = fnv1a_u64(hash, v.as_bytes());
-        hash = fnv1a_u64(hash, &[0xff]);
-    }
-    hash
-}
-
-fn hash_str_hashmap(names: &HashMap<String, String>) -> u64 {
-    if names.is_empty() {
-        return 0;
-    }
-    let mut pairs: Vec<(&str, &str)> = names
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    pairs.sort_unstable();
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for (k, v) in pairs {
-        hash = fnv1a_u64(hash, k.as_bytes());
-        hash = fnv1a_u64(hash, &[0]);
-        hash = fnv1a_u64(hash, v.as_bytes());
-        hash = fnv1a_u64(hash, &[0xff]);
-    }
-    hash
-}
-
 fn hash_calls_taking(defaults: &HashSet<String>, available: &HashSet<String>) -> u64 {
     let mut a: Vec<&str> = defaults.iter().map(String::as_str).collect();
     a.sort_unstable();
@@ -1127,6 +1285,87 @@ fn hash_calls_taking(defaults: &HashSet<String>, available: &HashSet<String>) ->
     hash
 }
 
+/// Fast-path probe for live-call profiles (`agent-live/profiles`), avoiding async Mutex +
+/// `spawn_blocking` directory scans when directory/profile file stamps and fleet `kept_epoch`
+/// are unchanged.
+async fn probe_calls_taking(
+    app: &App,
+    kept_epoch: u64,
+    mutation_epoch: u64,
+) -> (u64, Option<(HashSet<String>, HashSet<String>)>) {
+    let profiles_dir = app.config.data_dir.join("agent-live").join("profiles");
+    let dir_stamp = dir_stamp_if_quiet(&profiles_dir);
+    if matches!(dir_stamp, Some(None)) {
+        return (0, None);
+    }
+    if let Some(Some(stamp)) = dir_stamp {
+        let cached_hash = {
+            let guard = app
+                .snapshot_cache
+                .calls_probe
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.as_ref().and_then(|entry| {
+                (entry.root == profiles_dir
+                    && entry.dir_stamp == stamp
+                    && entry.kept_epoch == kept_epoch
+                    && entry.mutation_epoch == mutation_epoch
+                    && entry.child_stamps.iter().all(|(path, expected)| {
+                        crate::owner::FileStamp::snapshot_stamp(Some(path.as_path()))
+                            == Some(*expected)
+                    }))
+                .then_some(entry.hash)
+            })
+        };
+        if let Some(hash) = cached_hash {
+            return (hash, None);
+        }
+    }
+    let taking = app.calls.taking(app).await;
+    let hash = hash_calls_taking(&taking.0, &taking.1);
+    if let Some(Some(stamp)) = dir_stamp
+        && let Ok(entries) = std::fs::read_dir(&profiles_dir)
+    {
+        let mut child_stamps = Vec::new();
+        let mut ok = true;
+        for entry in entries.take(65) {
+            if child_stamps.len() >= 64 {
+                ok = false;
+                break;
+            }
+            let Ok(entry) = entry else {
+                ok = false;
+                break;
+            };
+            if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+                let path = entry.path().join("profile.json");
+                let Some(file_stamp) = crate::owner::FileStamp::snapshot_stamp(Some(&path)) else {
+                    ok = false;
+                    break;
+                };
+                child_stamps.push((path, file_stamp));
+            }
+        }
+        if ok
+            && app.fleet.kept_epoch() == kept_epoch
+            && app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == mutation_epoch
+        {
+            *app.snapshot_cache
+                .calls_probe
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(CachedCallsProbe {
+                root: profiles_dir,
+                dir_stamp: stamp,
+                kept_epoch,
+                mutation_epoch,
+                child_stamps,
+                hash,
+            });
+        }
+    }
+    (hash, Some(taking))
+}
+
 async fn snapshot_cache_key(
     app: &App,
     directory: &Arc<Directory>,
@@ -1136,32 +1375,26 @@ async fn snapshot_cache_key(
     if crate::agent_transit::has_running() {
         return None;
     }
-    let pictures_under_way = if app.config.contact_pictures {
-        Some(crate::pictures::under_way(app).await)
-    } else {
-        None
-    };
-    let pictures_hash = pictures_under_way.as_ref().map_or(0, hash_str_hashmap);
     let owners_stamp = crate::owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref())?;
     let host_cfg = crate::config::host_config_file();
     let forks_stamp = crate::owner::FileStamp::snapshot_stamp(host_cfg.as_deref())?;
     let claude_json = crate::config::home().join(".claude.json");
     let mcp_stamp = crate::owner::FileStamp::snapshot_stamp(Some(&claude_json))?;
-    let profiles_dir = app.config.data_dir.join("agent-live").join("profiles");
-    let (calls_hash, calls_taking) = if std::fs::metadata(&profiles_dir).is_ok() {
-        let taking = app.calls.taking(app).await;
-        let hash = hash_calls_taking(&taking.0, &taking.1);
-        (hash, Some(taking))
+    let directory_epoch = app.fleet.directory_epoch();
+    let computer_jobs_epoch = if app.config.contact_pictures {
+        app.fleet.computer_jobs_epoch()
     } else {
-        (0, None)
+        0
     };
-    let (janitors_hash, janitors_jobs) = if directory.janitors.is_empty() {
-        (0, None)
+    let janitors_kept_epoch = if directory.janitors.is_empty() {
+        0
     } else {
-        let jobs = crate::janitors::jobs(app).await;
-        let hash = hash_str_map(&jobs);
-        (hash, Some(jobs))
+        app.fleet.janitors_kept_epoch()
     };
+    let kept_epoch = app.fleet.kept_epoch();
+    let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
+    let (calls_hash, calls_taking) = probe_calls_taking(app, kept_epoch, mutation_epoch).await;
+    let quota_epoch_opt = app.snapshot_cache.quota_epoch(app.limits.version());
     let availability_quota = Arc::clone(&app.hub.availability_quota.borrow());
     let voice_names_sig = app.mouth.cached_voice_names_sig();
     let cartesia_voices = app.mouth.cartesia_voices_ref();
@@ -1170,23 +1403,23 @@ async fn snapshot_cache_key(
         key: SnapshotCacheKey {
             without_archived,
             limited,
-            quota_version: app.limits.version(),
+            directory_epoch,
+            computer_jobs_epoch,
+            janitors_kept_epoch,
+            quota_epoch: quota_epoch_opt.unwrap_or(0),
             seats_told: app.seats.told(),
             teams_version: app.teams.version(),
             calls_hash,
-            janitors_hash,
-            pictures_hash,
             owners_stamp,
             forks_stamp,
             mcp_stamp,
             voice_names_sig,
             ears_profile,
         },
+        quota_ready: quota_epoch_opt.is_some(),
         availability_quota,
         cartesia_voices,
         calls_taking,
-        janitors_jobs,
-        pictures_under_way,
     })
 }
 
@@ -1253,6 +1486,24 @@ fn tag_ignoring_json_fields(caller: &crate::tagged::Caller, body: &[u8], keys: &
     crate::tagged::hex16(&out)
 }
 
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return None;
+    }
+    let first = needle[0];
+    let limit = haystack.len() - needle.len();
+    let mut offset = 0;
+    while offset <= limit {
+        let rel = haystack[offset..=limit].iter().position(|&b| b == first)?;
+        let pos = offset + rel;
+        if &haystack[pos..pos + needle.len()] == needle {
+            return Some(pos);
+        }
+        offset = pos + 1;
+    }
+    None
+}
+
 fn find_next_json_key(bytes: &[u8], keys: &[&[u8]]) -> Option<(usize, usize)> {
     let mut best: Option<(usize, usize)> = None;
     for &key in keys {
@@ -1261,7 +1512,7 @@ fn find_next_json_key(bytes: &[u8], keys: &[&[u8]]) -> Option<(usize, usize)> {
         }
         let limit = best.map_or(bytes.len(), |(pos, _)| (pos + key.len()).min(bytes.len()));
         let haystack = &bytes[..limit];
-        if let Some(pos) = haystack.windows(key.len()).position(|w| w == key) {
+        if let Some(pos) = find_subslice(haystack, key) {
             best = match best {
                 Some((prev, _)) if prev <= pos => best,
                 _ => Some((pos, key.len())),
@@ -1269,6 +1520,149 @@ fn find_next_json_key(bytes: &[u8], keys: &[&[u8]]) -> Option<(usize, usize)> {
         }
     }
     best
+}
+
+fn has_empty_limit_events(bytes: &[u8]) -> bool {
+    find_subslice(bytes, b"\"limit_events\":[]").is_some()
+}
+
+/// Bounds `/backend-usage` cache TTL to the earliest strictly-future `resets_at` timestamp in the
+/// response so quota window rollovers invalidate on time without ever clamping past resets to 0.
+fn backend_usage_ttl_ms(bytes: &[u8], now_ms: i64) -> i64 {
+    const KEY: &[u8] = b"\"resets_at\":";
+    let mut ttl = BACKEND_USAGE_TTL_MS;
+    let mut rest = bytes;
+    while let Some(pos) = find_subslice(rest, KEY) {
+        rest = &rest[pos + KEY.len()..];
+        let ws = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let after_ws = &rest[ws..];
+        if after_ws.first() == Some(&b'"')
+            && let Some(end) = after_ws[1..].iter().position(|&b| b == b'"')
+        {
+            if let Ok(text) = std::str::from_utf8(&after_ws[1..1 + end])
+                && let Some(reset_ms) = clarp_kernel::quota::from_text(text)
+                && reset_ms > now_ms
+            {
+                ttl = ttl.min(reset_ms.saturating_sub(now_ms));
+            }
+            rest = &after_ws[end + 2..];
+        }
+    }
+    ttl
+}
+
+fn store_hot_route(cache: &SnapshotCache, entry: CachedHotRoute) {
+    let mut entries = cache
+        .hot_routes
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    entries.retain(|existing| {
+        !(existing.key.kind == entry.key.kind
+            && existing.key.query == entry.key.query
+            && existing.key.accounts == entry.key.accounts)
+    });
+    let mut total_bytes: usize = entries.iter().map(|existing| existing.body.len()).sum();
+    while entries.len() >= HOT_ROUTE_CACHE_MAX
+        || total_bytes.saturating_add(entry.body.len()) > HOT_ROUTE_CACHE_TOTAL_MAX_BYTES
+    {
+        if entries.is_empty() {
+            break;
+        }
+        let evicted = entries.remove(0);
+        total_bytes = total_bytes.saturating_sub(evicted.body.len());
+    }
+    entries.push(entry);
+}
+
+struct ResetModelOptionsRefresh(Arc<SnapshotCache>);
+
+impl Drop for ResetModelOptionsRefresh {
+    fn drop(&mut self) {
+        self.0
+            .model_options_refreshing
+            .store(false, Ordering::Release);
+    }
+}
+
+/// Deduplicated background stale-while-revalidate refresh for `/agent-model-options` after TTL
+/// expiry so HTTP callers never block waiting on external CLI subprocesses.
+fn spawn_model_options_refresh(
+    app: App,
+    key: HotRouteKey,
+    directory: Arc<Directory>,
+    availability_quota: Arc<crate::quota::Rows>,
+) {
+    if app
+        .snapshot_cache
+        .model_options_refreshing
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    tokio::spawn(async move {
+        use axum::body::HttpBody as _;
+        use tower::ServiceExt as _;
+        let _reset = ResetModelOptionsRefresh(Arc::clone(&app.snapshot_cache));
+        let _fill_guard = app.snapshot_cache.model_options_fill.lock().await;
+        let uri = if key.query.is_empty() {
+            "/agent-model-options".to_owned()
+        } else {
+            format!("/agent-model-options?{}", key.query)
+        };
+        let Ok(req) = Request::builder().uri(&uri).body(axum::body::Body::empty()) else {
+            return;
+        };
+        let Ok(response) = crate::models::routes()
+            .with_state(app.clone())
+            .oneshot(req)
+            .await
+        else {
+            return;
+        };
+        if response.status() != StatusCode::OK {
+            return;
+        }
+        let Some(size) = response.body().size_hint().exact() else {
+            return;
+        };
+        if size > HOT_ROUTE_CACHE_MAX_BYTES as u64 {
+            return;
+        }
+        let Ok(bytes) = axum::body::to_bytes(response.into_body(), HOT_ROUTE_CACHE_MAX_BYTES).await
+        else {
+            return;
+        };
+        let caller = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited: false,
+        };
+        let raw = crate::tagged::tag_raw(&caller, &bytes);
+        let etag = crate::tagged::hex16(&raw);
+        let exact_digest = crate::tagged::ExactDigest(raw);
+        let after_limits = app.limits.version();
+        let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
+        let filled_at_ms = app.clock.now_ms();
+        if app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == key.mutation_epoch
+            && app.fleet.directory_epoch() == key.directory_epoch
+        {
+            store_hot_route(
+                &app.snapshot_cache,
+                CachedHotRoute {
+                    key,
+                    limits_version: after_limits,
+                    quota_content_epoch,
+                    directory: Arc::downgrade(&directory),
+                    availability_quota: Arc::downgrade(&availability_quota),
+                    etag,
+                    exact_digest,
+                    body: bytes,
+                    cached_at_ms: filled_at_ms,
+                    ttl_ms: MODEL_OPTIONS_TTL_MS,
+                },
+            );
+        }
+    });
 }
 
 fn hot_route_stamps(app: &App, kind: HotRouteKind) -> Option<Vec<Option<crate::owner::FileStamp>>> {
@@ -1323,14 +1717,14 @@ fn query_asks_refresh(query: &str) -> bool {
 /// Response cache + weak `ETag` `304` + `ExactDigest` layer for expensive, frequently-polled
 /// metadata endpoints (`/agent-model-options`, `/harness-providers`, `/backend-usage`).
 /// Invalidates immediately on any state mutation, config/auth file change, `Directory` swap,
-/// quota/seat update, or Hub activity.
+/// quota/seat update, or turn usage persistence.
 async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -> Response {
     use axum::body::HttpBody as _;
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
     if method != Method::GET && method != Method::HEAD {
         // `/send` never alters model options or harness providers; `/backend-usage` tracks turns
-        // directly via `Hub::activity_seq` and `Hub::last_activity_ms`.
+        // directly via `usage::epoch()` and `fleet.kept_epoch()`.
         let mutates_hot_state = !matches!(path.as_str(), "/send" | "/chat-read" | "/select")
             && !path.starts_with("/events/");
         if mutates_hot_state {
@@ -1356,23 +1750,13 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         _ => return next.run(request).await,
     };
     let query = request.uri().query().unwrap_or("").to_owned();
-    if kind == HotRouteKind::BackendUsage && query_asks_refresh(&query) {
+    let forced_refresh = kind == HotRouteKind::BackendUsage && query_asks_refresh(&query);
+    if forced_refresh {
         app.snapshot_cache
             .hot_routes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .retain(|entry| entry.key.kind != HotRouteKind::BackendUsage);
-        return next.run(request).await;
-    }
-    if kind == HotRouteKind::ModelOptions && crate::agent_transit::has_running() {
-        return next.run(request).await;
-    }
-    let now_ms = app.clock.now_ms();
-    if kind == HotRouteKind::BackendUsage {
-        let last_act = app.hub.last_activity_ms();
-        if last_act > 0 && now_ms.saturating_sub(last_act) < BACKEND_USAGE_QUIET_MS {
-            return next.run(request).await;
-        }
     }
     let principal = request.extensions().get::<Principal>().cloned();
     let accounts = matches!(
@@ -1385,62 +1769,122 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
                 }
         )
     );
-    let Some(stamps) = hot_route_stamps(&app, kind) else {
-        return next.run(request).await;
+    let transit_running = kind == HotRouteKind::ModelOptions && crate::agent_transit::has_running();
+    let stamps = if forced_refresh || transit_running {
+        None
+    } else {
+        hot_route_stamps(&app, kind)
     };
     let directory = app.fleet.directory();
     let availability_quota = Arc::clone(&app.hub.availability_quota.borrow());
     let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
-    let hub_activity_seq = if kind == HotRouteKind::BackendUsage {
-        app.hub.activity_seq()
+    let directory_epoch = app.fleet.directory_epoch();
+    let usage_epoch = if kind == HotRouteKind::BackendUsage {
+        crate::usage::epoch()
     } else {
         0
     };
-    let key = HotRouteKey {
+    let kept_epoch = if kind == HotRouteKind::BackendUsage {
+        app.fleet.kept_epoch()
+    } else {
+        0
+    };
+    let cache_key = stamps.map(|stamps| HotRouteKey {
         kind,
         query,
         accounts: kind == HotRouteKind::BackendUsage && accounts,
         mutation_epoch,
-        limits_version: if kind == HotRouteKind::HarnessProviders {
-            0
-        } else {
-            app.limits.version()
-        },
+        directory_epoch,
         seats_told: if kind == HotRouteKind::HarnessProviders {
             false
         } else {
             app.seats.told()
         },
-        hub_activity_seq,
+        usage_epoch,
+        kept_epoch,
         stamps,
-    };
+    });
+    enum HotLookup {
+        Fresh(String, crate::tagged::ExactDigest, axum::body::Bytes),
+        StaleModelOptions(String, crate::tagged::ExactDigest, axum::body::Bytes),
+        Miss,
+    }
     let lookup = |key: &HotRouteKey,
                   directory: &Arc<Directory>,
                   availability_quota: &Arc<crate::quota::Rows>,
-                  now_ms: i64| {
+                  current_limits: u64,
+                  now_ms: i64|
+     -> HotLookup {
         let entries = app
             .snapshot_cache
             .hot_routes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        entries
-            .iter()
-            .find(|entry| {
-                entry.key == *key
-                    && weak_arc_eq(&entry.directory, directory)
-                    && (kind != HotRouteKind::BackendUsage
-                        || weak_arc_eq(&entry.availability_quota, availability_quota))
-                    && now_ms >= entry.cached_at_ms
-                    && now_ms - entry.cached_at_ms < entry.ttl_ms
-            })
-            .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
-    };
-    if let Some((etag, exact_digest, body)) = lookup(&key, &directory, &availability_quota, now_ms)
-    {
-        if if_none_match_hits(request.headers(), &etag) {
-            return crate::tagged::not_modified(&etag);
+        let mut stale: Option<(String, crate::tagged::ExactDigest, axum::body::Bytes)> = None;
+        for entry in entries.iter() {
+            if entry.key != *key || !weak_arc_eq(&entry.directory, directory) {
+                continue;
+            }
+            if kind == HotRouteKind::BackendUsage
+                && !weak_arc_eq(&entry.availability_quota, availability_quota)
+            {
+                continue;
+            }
+            let limits_match = match kind {
+                HotRouteKind::HarnessProviders => true,
+                HotRouteKind::ModelOptions => {
+                    entry.limits_version == current_limits
+                        || app
+                            .snapshot_cache
+                            .quota_matches(current_limits, entry.quota_content_epoch)
+                }
+                HotRouteKind::BackendUsage => entry.limits_version == current_limits,
+            };
+            if !limits_match {
+                continue;
+            }
+            if now_ms >= entry.cached_at_ms && now_ms - entry.cached_at_ms < entry.ttl_ms {
+                return HotLookup::Fresh(
+                    entry.etag.clone(),
+                    entry.exact_digest,
+                    entry.body.clone(),
+                );
+            }
+            if kind == HotRouteKind::ModelOptions && stale.is_none() {
+                stale = Some((entry.etag.clone(), entry.exact_digest, entry.body.clone()));
+            }
         }
-        return cached_snapshot_response(&etag, exact_digest, body);
+        match stale {
+            Some((etag, exact_digest, body)) => {
+                HotLookup::StaleModelOptions(etag, exact_digest, body)
+            }
+            None => HotLookup::Miss,
+        }
+    };
+    if let Some(key) = &cache_key {
+        let now_ms = app.clock.now_ms();
+        let current_limits = app.limits.version();
+        match lookup(key, &directory, &availability_quota, current_limits, now_ms) {
+            HotLookup::Fresh(etag, exact_digest, body) => {
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, body);
+            }
+            HotLookup::StaleModelOptions(etag, exact_digest, body) => {
+                spawn_model_options_refresh(
+                    app.clone(),
+                    key.clone(),
+                    Arc::clone(&directory),
+                    Arc::clone(&availability_quota),
+                );
+                if if_none_match_hits(request.headers(), &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, body);
+            }
+            HotLookup::Miss => {}
+        }
     }
     // Singleflight per hot route kind so concurrent cold callers coalesce instead of stampeding.
     let fill_lock = match kind {
@@ -1449,13 +1893,17 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         HotRouteKind::BackendUsage => &app.snapshot_cache.backend_usage_fill,
     };
     let _fill_guard = fill_lock.lock().await;
-    let now_ms = app.clock.now_ms();
-    if let Some((etag, exact_digest, body)) = lookup(&key, &directory, &availability_quota, now_ms)
-    {
-        if if_none_match_hits(request.headers(), &etag) {
-            return crate::tagged::not_modified(&etag);
+    if let Some(key) = &cache_key {
+        let now_ms = app.clock.now_ms();
+        let current_limits = app.limits.version();
+        if let HotLookup::Fresh(etag, exact_digest, body) =
+            lookup(key, &directory, &availability_quota, current_limits, now_ms)
+        {
+            if if_none_match_hits(request.headers(), &etag) {
+                return crate::tagged::not_modified(&etag);
+            }
+            return cached_snapshot_response(&etag, exact_digest, body);
         }
-        return cached_snapshot_response(&etag, exact_digest, body);
     }
     let held_if_none_match: Vec<String> = request
         .headers()
@@ -1479,7 +1927,7 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
     };
     // Never freeze an active OAuth sign-in polling response.
     if kind == HotRouteKind::HarnessProviders
-        && bytes.windows(18).any(|w| w == b"\"status\":\"running\"")
+        && find_subslice(&bytes, b"\"status\":\"running\"").is_some()
     {
         return Response::from_parts(parts, axum::body::Body::from(bytes));
     }
@@ -1495,41 +1943,38 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
         (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
     };
     let filled_at_ms = app.clock.now_ms();
-    let still_clean = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == mutation_epoch
-        && (kind != HotRouteKind::BackendUsage
-            || (app.hub.activity_seq() == hub_activity_seq
-                && (app.hub.last_activity_ms() == 0
-                    || filled_at_ms.saturating_sub(app.hub.last_activity_ms())
-                        >= BACKEND_USAGE_QUIET_MS)));
-    if still_clean {
+    let after_limits = app.limits.version();
+    let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
+    if let Some(key) = cache_key {
         let ttl_ms = match kind {
             HotRouteKind::ModelOptions => MODEL_OPTIONS_TTL_MS,
             HotRouteKind::HarnessProviders => HARNESS_PROVIDERS_TTL_MS,
-            HotRouteKind::BackendUsage => BACKEND_USAGE_TTL_MS,
+            HotRouteKind::BackendUsage => backend_usage_ttl_ms(&bytes, filled_at_ms),
         };
-        let mut entries = app
-            .snapshot_cache
-            .hot_routes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        entries.retain(|entry| {
-            !(entry.key.kind == key.kind
-                && entry.key.query == key.query
-                && entry.key.accounts == key.accounts)
-        });
-        if entries.len() >= HOT_ROUTE_CACHE_MAX {
-            entries.remove(0);
+        let still_clean = ttl_ms > 0
+            && app.snapshot_cache.mutation_epoch.load(Ordering::Acquire) == mutation_epoch
+            && app.fleet.directory_epoch() == directory_epoch
+            && (kind != HotRouteKind::BackendUsage
+                || (crate::usage::epoch() == usage_epoch
+                    && app.fleet.kept_epoch() == kept_epoch
+                    && has_empty_limit_events(&bytes)));
+        if still_clean {
+            store_hot_route(
+                &app.snapshot_cache,
+                CachedHotRoute {
+                    key,
+                    limits_version: after_limits,
+                    quota_content_epoch,
+                    directory: Arc::downgrade(&directory),
+                    availability_quota: Arc::downgrade(&availability_quota),
+                    etag: etag.clone(),
+                    exact_digest,
+                    body: bytes.clone(),
+                    cached_at_ms: filled_at_ms,
+                    ttl_ms,
+                },
+            );
         }
-        entries.push(CachedHotRoute {
-            key,
-            directory: Arc::downgrade(&directory),
-            availability_quota: Arc::downgrade(&availability_quota),
-            etag: etag.clone(),
-            exact_digest,
-            body: bytes.clone(),
-            cached_at_ms: filled_at_ms,
-            ttl_ms,
-        });
     }
     if held_if_none_match
         .iter()
@@ -3358,13 +3803,13 @@ struct TypedAgentRows {
     agents: Vec<wire::WireAgentRow>,
     personas: Vec<Value>,
     voices: clarp_kernel::voice_profile::HostView,
+    quota_epoch: Option<u64>,
+    limits_after: u64,
 }
 
 #[derive(Default)]
 struct PrefetchedRows {
     calls_taking: Option<(HashSet<String>, HashSet<String>)>,
-    janitors_jobs: Option<BTreeMap<String, String>>,
-    pictures_under_way: Option<HashMap<String, String>>,
 }
 
 async fn agent_rows_typed(
@@ -3375,7 +3820,12 @@ async fn agent_rows_typed(
     without_archived: bool,
     prefetched: PrefetchedRows,
 ) -> TypedAgentRows {
-    let quota = crate::quota::rows(app).await;
+    let limits_before = app.limits.version();
+    let quota = Arc::new(crate::quota::rows(app).await);
+    let limits_after = app.limits.version();
+    let quota_epoch =
+        app.snapshot_cache
+            .record_quota_rows(Arc::clone(&quota), limits_before, limits_after);
     let at = crate::availability::At::of(app);
     let (live_defaults, live_available) = match prefetched.calls_taking {
         Some(taking) => taking,
@@ -3423,10 +3873,7 @@ async fn agent_rows_typed(
         })
         .collect();
     if directory.janitors.iter().any(|member| wanted(member)) {
-        let jobs = match prefetched.janitors_jobs {
-            Some(jobs) => jobs,
-            None => crate::janitors::jobs(app).await,
-        };
+        let jobs = crate::janitors::jobs(app).await;
         for member in directory.janitors.iter().filter(|member| wanted(member)) {
             let mut row = agent_row_typed(member, &context, team_ids(member), false, "classic");
             let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
@@ -3435,10 +3882,7 @@ async fn agent_rows_typed(
             agents.push(row);
         }
     }
-    let under_way = match prefetched.pictures_under_way {
-        Some(under_way) => under_way,
-        None => crate::pictures::under_way(app).await,
-    };
+    let under_way = crate::pictures::under_way(app).await;
     let [named, cartesia, gemini] = crate::owner::personas(&owners);
     let mut personas = directory.personas.listed(&clarp_kernel::personas::Owner {
         roster: &named,
@@ -3484,6 +3928,8 @@ async fn agent_rows_typed(
         agents,
         personas,
         voices,
+        quota_epoch,
+        limits_after,
     }
 }
 
@@ -3782,28 +4228,25 @@ async fn one_agent(
             && let Some(forks_stamp) = crate::owner::FileStamp::snapshot_stamp(
                 crate::config::host_config_file().as_deref(),
             ) {
-            let pictures_under_way = if app.config.contact_pictures {
-                Some(crate::pictures::under_way(&app).await)
+            let directory_epoch = app.fleet.directory_epoch();
+            let computer_jobs_epoch = if app.config.contact_pictures {
+                app.fleet.computer_jobs_epoch()
             } else {
-                None
+                0
             };
-            let pictures_hash = pictures_under_way.as_ref().map_or(0, hash_str_hashmap);
-            let profiles_dir = app.config.data_dir.join("agent-live").join("profiles");
-            let (calls_hash, calls_taking) =
-                if !member.record.is_janitor && std::fs::metadata(&profiles_dir).is_ok() {
-                    let taking = app.calls.taking(&app).await;
-                    let hash = hash_calls_taking(&taking.0, &taking.1);
-                    (hash, Some(taking))
-                } else {
-                    (0, None)
-                };
-            let (janitors_hash, janitors_jobs) = if member.record.is_janitor {
-                let jobs = crate::janitors::jobs(&app).await;
-                let hash = hash_str_map(&jobs);
-                (hash, Some(jobs))
+            let janitors_kept_epoch = if member.record.is_janitor {
+                app.fleet.janitors_kept_epoch()
+            } else {
+                0
+            };
+            let kept_epoch = app.fleet.kept_epoch();
+            let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
+            let (calls_hash, calls_taking) = if !member.record.is_janitor {
+                probe_calls_taking(&app, kept_epoch, mutation_epoch).await
             } else {
                 (0, None)
             };
+            let quota_epoch_opt = app.snapshot_cache.quota_epoch(app.limits.version());
             let availability_quota = Arc::clone(&app.hub.availability_quota.borrow());
             let voice_names_sig = app.mouth.cached_voice_names_sig();
             let cartesia_voices = app.mouth.cartesia_voices_ref();
@@ -3811,13 +4254,14 @@ async fn one_agent(
             let key = OneAgentCacheKey {
                 agent_id: agent_id.clone(),
                 limited,
+                directory_epoch,
+                computer_jobs_epoch,
+                janitors_kept_epoch,
                 alive_ms,
-                quota_version: app.limits.version(),
+                quota_epoch: quota_epoch_opt.unwrap_or(0),
                 seats_told: app.seats.told(),
                 teams_version: app.teams.version(),
                 calls_hash,
-                janitors_hash,
-                pictures_hash,
                 owners_stamp,
                 forks_stamp,
                 voice_names_sig,
@@ -3825,16 +4269,15 @@ async fn one_agent(
             };
             Some((
                 key,
+                quota_epoch_opt.is_some(),
                 availability_quota,
                 cartesia_voices,
                 calls_taking,
-                janitors_jobs,
-                pictures_under_way,
             ))
         } else {
             None
         };
-        if let Some((key, availability_quota, cartesia_voices, _, _, _)) = &cache_probe {
+        if let Some((key, true, availability_quota, cartesia_voices, _)) = &cache_probe {
             let hit = {
                 let entries = app
                     .snapshot_cache
@@ -3856,23 +4299,29 @@ async fn one_agent(
                             && now_ms >= entry.cached_at_ms
                             && now_ms - entry.cached_at_ms < entry.ttl_ms
                     })
-                    .map(|entry| (entry.exact_digest, entry.body.clone()))
+                    .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
             };
-            if let Some((exact_digest, body)) = hit {
-                return cached_plain_json_response(exact_digest, body);
+            if let Some((etag, exact_digest, body)) = hit {
+                if if_none_match_hits(&headers, &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, body);
             }
         }
         let descendants = cache_probe
             .is_some()
             .then(|| collect_descendants(&directory, &agent_id));
         let families = Families::of_parent(&directory, &agent_id);
-        let quota = crate::quota::rows(&app).await;
+        let limits_before = app.limits.version();
+        let quota = Arc::new(crate::quota::rows(&app).await);
+        let limits_after = app.limits.version();
+        let recorded_quota_epoch =
+            app.snapshot_cache
+                .record_quota_rows(Arc::clone(&quota), limits_before, limits_after);
         let at = crate::availability::At::of(&app);
-        let (calls_taking, janitors_jobs, pictures_under_way) = match &mut cache_probe {
-            Some((_, _, _, calls, janitors, pictures)) => {
-                (calls.take(), janitors.take(), pictures.take())
-            }
-            None => (None, None, None),
+        let calls_taking = match &mut cache_probe {
+            Some((_, _, _, _, calls)) => calls.take(),
+            None => None,
         };
         let (live_defaults, live_available) = if member.record.is_janitor {
             (HashSet::new(), HashSet::new())
@@ -3898,10 +4347,7 @@ async fn one_agent(
             at: &at,
         };
         let mut row = if member.record.is_janitor {
-            let jobs = match janitors_jobs {
-                Some(jobs) => jobs,
-                None => crate::janitors::jobs(&app).await,
-            };
+            let jobs = crate::janitors::jobs(&app).await;
             let mut row = agent_row_typed(member, &context, team_ids, false, "classic");
             let job = jobs.get(&agent_id).map_or("", String::as_str);
             row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
@@ -3916,10 +4362,7 @@ async fn one_agent(
             };
             agent_row_typed(member, &context, team_ids, live_call_available, call_mode)
         };
-        let under_way = match pictures_under_way {
-            Some(under_way) => under_way,
-            None => crate::pictures::under_way(&app).await,
-        };
+        let under_way = crate::pictures::under_way(&app).await;
         if !under_way.is_empty()
             && row.avatar_symbol.is_empty()
             && !row.is_janitor
@@ -3949,24 +4392,41 @@ async fn one_agent(
         if limited {
             row.cwd.clear();
         }
-        let ttl_ms = crate::availability::next_transition_ms(
+        let ttl_ms = row_next_transition_ms(
             &row.availability,
             row.busy,
             member.agent.last_alive_ms(),
             now_ms,
         )
         .map_or(SNAPSHOT_TTL_QUIET_MS, |at| {
-            at.saturating_sub(now_ms).clamp(0, SNAPSHOT_TTL_QUIET_MS)
+            at.saturating_sub(now_ms).clamp(1, SNAPSHOT_TTL_QUIET_MS)
         });
-        if let Ok(serialized) = serde_json::to_vec(&row) {
-            let exact_digest = crate::tagged::body_exact_digest(&serialized);
+        if let Ok(mut serialized) = serde_json::to_vec(&row) {
+            if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+                serialized.shrink_to_fit();
+            }
+            let caller = crate::tagged::Caller {
+                reader: crate::bound_privacy::Reader::Owner,
+                limited,
+            };
+            let raw = crate::tagged::tag_raw(&caller, &serialized);
+            let etag = crate::tagged::hex16(&raw);
+            let exact_digest = crate::tagged::ExactDigest(raw);
             let bytes = axum::body::Bytes::from(serialized);
             if ttl_ms > 0
                 && let (
-                    Some((key, availability_quota, cartesia_voices, _, _, _)),
+                    Some((mut key, _, availability_quota, cartesia_voices, _)),
                     Some(descendants),
-                ) = (cache_probe, descendants)
+                    Some(quota_epoch),
+                ) = (cache_probe, descendants, recorded_quota_epoch)
+                && app.limits.version() == limits_after
+                && app.fleet.directory_epoch() == key.directory_epoch
+                && (!app.config.contact_pictures
+                    || app.fleet.computer_jobs_epoch() == key.computer_jobs_epoch)
+                && (!member.record.is_janitor
+                    || app.fleet.janitors_kept_epoch() == key.janitors_kept_epoch)
             {
+                key.quota_epoch = quota_epoch;
                 let mut entries = app
                     .snapshot_cache
                     .one_agent
@@ -3985,13 +4445,17 @@ async fn one_agent(
                     cartesia_voices: cartesia_voices.as_ref().map(Arc::downgrade),
                     view: Arc::downgrade(&view),
                     descendants,
+                    etag: etag.clone(),
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: now_ms,
                     ttl_ms,
                 });
             }
-            return cached_plain_json_response(exact_digest, bytes);
+            if if_none_match_hits(&headers, &etag) {
+                return crate::tagged::not_modified(&etag);
+            }
+            return cached_snapshot_response(&etag, exact_digest, bytes);
         }
     }
     let families = Families::of_parent(&directory, &agent_id);
@@ -4033,7 +4497,9 @@ async fn snapshot(
     } else {
         None
     };
-    if let Some(probe) = &cache_probe {
+    if let Some(probe) = &cache_probe
+        && probe.quota_ready
+    {
         let hit = {
             let entries = app
                 .snapshot_cache
@@ -4073,8 +4539,6 @@ async fn snapshot(
             Some(mut probe) => {
                 let prefetched = PrefetchedRows {
                     calls_taking: probe.calls_taking.take(),
-                    janitors_jobs: probe.janitors_jobs.take(),
-                    pictures_under_way: probe.pictures_under_way.take(),
                 };
                 (Some(probe), prefetched)
             }
@@ -4084,6 +4548,8 @@ async fn snapshot(
             agents,
             personas,
             voices,
+            quota_epoch,
+            limits_after,
         } = agent_rows_typed(
             &app,
             &directory,
@@ -4136,9 +4602,23 @@ async fn snapshot(
             archived_parents,
         };
         let mut serialized = Vec::with_capacity(agents.len().saturating_mul(2400).max(16 * 1024));
-        if serde_json::to_writer(&mut serialized, &wire_snapshot).is_ok() {
+        let ok = serde_json::to_writer(&mut serialized, &wire_snapshot).is_ok();
+        // Release intermediate snapshot rows and persona DOM before hashing across `.await`.
+        drop(wire_snapshot);
+        drop(roster);
+        drop(offered);
+        drop(agents);
+        drop(personas);
+        drop(voices);
+        drop(available_mcp_servers);
+        if ok {
+            if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+                serialized.shrink_to_fit();
+            }
             let bytes = axum::body::Bytes::from(serialized);
-            if let (Some(probe), Some((views, alive_hash))) = (cache_probe, miss_views_and_alive) {
+            if let (Some(mut probe), Some((views, alive_hash))) =
+                (cache_probe, miss_views_and_alive)
+            {
                 let caller = crate::tagged::Caller {
                     reader: crate::bound_privacy::Reader::Owner,
                     limited,
@@ -4150,7 +4630,16 @@ async fn snapshot(
                 })
                 .await
                 {
-                    if ttl_ms > 0 {
+                    if ttl_ms > 0
+                        && let Some(quota_epoch) = quota_epoch
+                        && app.limits.version() == limits_after
+                        && app.fleet.directory_epoch() == probe.key.directory_epoch
+                        && (!app.config.contact_pictures
+                            || app.fleet.computer_jobs_epoch() == probe.key.computer_jobs_epoch)
+                        && (directory.janitors.is_empty()
+                            || app.fleet.janitors_kept_epoch() == probe.key.janitors_kept_epoch)
+                    {
+                        probe.key.quota_epoch = quota_epoch;
                         let mut entries = app
                             .snapshot_cache
                             .snapshots
@@ -4160,8 +4649,17 @@ async fn snapshot(
                             !(entry.key.without_archived == probe.key.without_archived
                                 && entry.key.limited == probe.key.limited)
                         });
-                        if entries.len() >= SNAPSHOT_CACHE_MAX {
-                            entries.remove(0);
+                        let mut total_bytes: usize =
+                            entries.iter().map(|entry| entry.body.len()).sum();
+                        while entries.len() >= SNAPSHOT_CACHE_MAX
+                            || total_bytes.saturating_add(bytes.len())
+                                > SNAPSHOT_CACHE_TOTAL_MAX_BYTES
+                        {
+                            if entries.is_empty() {
+                                break;
+                            }
+                            let evicted = entries.remove(0);
+                            total_bytes = total_bytes.saturating_sub(evicted.body.len());
                         }
                         entries.push(CachedSnapshot {
                             key: probe.key,
@@ -5217,9 +5715,12 @@ async fn log(
     }
     let answer = log_answer(&app, query).await?;
     if let Some((key, view, directory)) = cache_key
-        && let Ok(serialized) = serde_json::to_vec(&answer)
+        && let Ok(mut serialized) = serde_json::to_vec(&answer)
         && serialized.len() <= LOG_CACHE_MAX_BYTES
     {
+        if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+            serialized.shrink_to_fit();
+        }
         let bytes = axum::body::Bytes::from(serialized);
         let caller = crate::tagged::Caller {
             reader: crate::bound_privacy::Reader::Owner,
@@ -8924,5 +9425,141 @@ mod tests {
         assert!(!same_token("secre", "secret"));
         assert!(!same_token("", "secret"));
         assert!(!same_token("Secret", "secret"));
+    }
+
+    #[test]
+    fn quota_tracker_preserves_epoch_across_readonly_probes_and_invalidates_on_external_bump() {
+        let cache = SnapshotCache::default();
+        assert_eq!(cache.quota_epoch(0), None);
+        let rows = Arc::new(crate::quota::Rows::unasked());
+        // First read-only `quota::rows()` bumps limits.version() by +2 (0 -> 2).
+        let ep1 = cache.record_quota_rows(Arc::clone(&rows), 0, 2).unwrap();
+        assert_eq!(cache.quota_epoch(2), Some(ep1));
+        assert!(cache.quota_matches(2, ep1));
+        // A second read-only probe with identical Rows bumps 2 -> 4 without changing content epoch.
+        let ep2 = cache.record_quota_rows(Arc::clone(&rows), 2, 4).unwrap();
+        assert_eq!(ep2, ep1);
+        assert_eq!(cache.quota_epoch(4), Some(ep1));
+        assert!(cache.quota_matches(4, ep1));
+        // An external quota write advances limits.version() past 4 -> immediate invalidation.
+        assert_eq!(cache.quota_epoch(5), None);
+        assert!(!cache.quota_matches(5, ep1));
+        // A racing read (delta != 2) is never blessed into the cache.
+        assert_eq!(cache.record_quota_rows(rows, 5, 8), None);
+    }
+
+    #[test]
+    fn row_next_transition_ms_ignores_past_deadlines_and_tracks_future_ones() {
+        let now = 1_800_000_000_000_i64;
+        // Exhausted agent whose last turn ended > 5h ago: past deadline must not clamp TTL to 0.
+        let exhausted_old = crate::availability::Availability {
+            state: "usage_limit",
+            text: "Usage limit".into(),
+            since_ms: now - crate::availability::REFUSAL_SHOWN_MS - 10_000,
+            back_at_ms: Some(now - 5_000),
+            queue_ahead: 0,
+            last_alive_ms: None,
+        };
+        assert_eq!(
+            row_next_transition_ms(&exhausted_old, false, None, now),
+            None
+        );
+
+        // Future reset time bounds TTL cleanly.
+        let future_reset = crate::availability::Availability {
+            state: "usage_limit",
+            text: "Usage limit".into(),
+            since_ms: now - 1_000,
+            back_at_ms: Some(now + 4_500),
+            queue_ahead: 0,
+            last_alive_ms: None,
+        };
+        assert_eq!(
+            row_next_transition_ms(&future_reset, false, None, now),
+            Some(now + 4_500)
+        );
+
+        // Live busy turn transitions to unresponsive at alive + UNRESPONSIVE_AFTER_MS.
+        let busy_ok = crate::availability::Availability {
+            state: "ok",
+            text: String::new(),
+            since_ms: now - 5_000,
+            back_at_ms: None,
+            queue_ahead: 0,
+            last_alive_ms: None,
+        };
+        assert_eq!(
+            row_next_transition_ms(&busy_ok, true, Some(now - 10_000), now),
+            Some(now - 10_000 + crate::availability::UNRESPONSIVE_AFTER_MS)
+        );
+    }
+
+    #[test]
+    fn backend_usage_etag_is_stable_across_observed_at_and_bounds_ttl_to_future_reset() {
+        let caller = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Owner,
+            limited: false,
+        };
+        let body_a = br#"{"backends":[],"limit_events":[],"observed_at":"2026-12-04T04:00:01Z","providers":{"claude":{"windows":[{"used_percentage":42.0,"resets_at":"2026-12-04T04:00:06Z"}]}}}"#;
+        let body_b = br#"{"backends":[],"limit_events":[],"observed_at":"2026-12-04T04:00:05Z","providers":{"claude":{"windows":[{"used_percentage":42.0,"resets_at":"2026-12-04T04:00:06Z"}]}}}"#;
+        let body_changed = br#"{"backends":[],"limit_events":[],"observed_at":"2026-12-04T04:00:05Z","providers":{"claude":{"windows":[{"used_percentage":50.0,"resets_at":"2026-12-04T04:00:06Z"}]}}}"#;
+        let tag_a = tag_ignoring_json_fields(&caller, body_a, &[b"\"observed_at\":"]);
+        let tag_b = tag_ignoring_json_fields(&caller, body_b, &[b"\"observed_at\":"]);
+        let tag_changed = tag_ignoring_json_fields(&caller, body_changed, &[b"\"observed_at\":"]);
+        assert_eq!(tag_a, tag_b);
+        assert_ne!(tag_a, tag_changed);
+
+        assert!(has_empty_limit_events(body_a));
+        assert!(!has_empty_limit_events(
+            br#"{"limit_events":[{"kind":"unknown"}]}"#
+        ));
+
+        let now_ms = clarp_kernel::quota::from_text("2026-12-04T04:00:01Z").unwrap();
+        assert_eq!(backend_usage_ttl_ms(body_a, now_ms), 5_000);
+        // Past reset_at does not clamp TTL to 0.
+        let past_ms = clarp_kernel::quota::from_text("2026-12-04T04:00:10Z").unwrap();
+        assert_eq!(backend_usage_ttl_ms(body_a, past_ms), BACKEND_USAGE_TTL_MS);
+    }
+
+    #[test]
+    fn hot_route_cache_replaces_same_slot_and_enforces_byte_budget() {
+        let cache = SnapshotCache::default();
+        let dir = Arc::new(Directory::default());
+        let quota = Arc::new(crate::quota::Rows::unasked());
+        let make = |kind: HotRouteKind, query: &str, bytes: usize, tag: &str| CachedHotRoute {
+            key: HotRouteKey {
+                kind,
+                query: query.to_owned(),
+                accounts: false,
+                mutation_epoch: 0,
+                directory_epoch: 0,
+                seats_told: false,
+                usage_epoch: 0,
+                kept_epoch: 0,
+                stamps: Vec::new(),
+            },
+            limits_version: 2,
+            quota_content_epoch: 1,
+            directory: Arc::downgrade(&dir),
+            availability_quota: Arc::downgrade(&quota),
+            etag: tag.to_owned(),
+            exact_digest: crate::tagged::ExactDigest([0u8; 16]),
+            body: axum::body::Bytes::from(vec![b'x'; bytes]),
+            cached_at_ms: 1000,
+            ttl_ms: MODEL_OPTIONS_TTL_MS,
+        };
+        store_hot_route(&cache, make(HotRouteKind::ModelOptions, "", 2 << 20, "t1"));
+        // Replacing same (kind, query, accounts) overwrites in place.
+        store_hot_route(&cache, make(HotRouteKind::ModelOptions, "", 2 << 20, "t2"));
+        assert_eq!(cache.hot_routes.lock().unwrap().len(), 1);
+        assert_eq!(cache.hot_routes.lock().unwrap()[0].etag, "t2");
+        // Adding 3 MiB evicts the 2 MiB entry to stay under 4 MiB total.
+        store_hot_route(
+            &cache,
+            make(HotRouteKind::HarnessProviders, "", 3 << 20, "t3"),
+        );
+        let entries = cache.hot_routes.lock().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].etag, "t3");
     }
 }

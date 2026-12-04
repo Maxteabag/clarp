@@ -35,6 +35,7 @@ use clarp_kernel::push;
 use clarp_kernel::python;
 use clarp_kernel::turn::{Admission, Origin};
 use clarp_ports::blobs::Blobs;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -603,6 +604,55 @@ impl Fleet {
         )
     }
 
+    /// Collects both the full `Weak<Books>` slice for cache validation and only the members that
+    /// actually hold artifacts in one pass over `directory`.
+    fn with_books(directory: &Directory) -> (Self, Vec<Weak<Books>>) {
+        let mut books = Vec::with_capacity(directory.members.len() + directory.janitors.len());
+        let mut non_empty = Vec::new();
+        for member in &directory.members {
+            let view = member.agent.view();
+            books.push(Arc::downgrade(&view.books));
+            if view.books.artifacts.artifacts().next().is_some() {
+                non_empty.push((member.clone(), view));
+            }
+        }
+        for member in &directory.janitors {
+            let view = member.agent.view();
+            books.push(Arc::downgrade(&view.books));
+        }
+        (Self(non_empty), books)
+    }
+
+    /// Scoped variant of [`Self::with_books`] for `/artifacts?session=&agent_id=`.
+    fn scoped_with_books(
+        directory: &Directory,
+        session: &str,
+        id: &str,
+    ) -> (Self, Vec<Weak<Books>>) {
+        if session.is_empty() && id.is_empty() {
+            return Self::with_books(directory);
+        }
+        let books = collect_books(directory);
+        let janitor = directory.janitor(if session.is_empty() { id } else { session });
+        let non_empty = directory
+            .members
+            .iter()
+            .chain(janitor)
+            .filter(|member| session.is_empty() || member.record.session == session)
+            .filter(|member| id.is_empty() || member.record.agent_id == id)
+            .filter_map(|member| {
+                let view = member.agent.view();
+                view.books
+                    .artifacts
+                    .artifacts()
+                    .next()
+                    .is_some()
+                    .then(|| (member.clone(), view))
+            })
+            .collect();
+        (Self(non_empty), books)
+    }
+
     /// Published and moved artifacts both take their session and id from the maker
     /// of their shelf. Read just the matching shelf when either key is supplied.
     fn scoped(app: &App, session: &str, id: &str) -> Self {
@@ -753,9 +803,9 @@ struct PageCache {
     total_bytes: usize,
 }
 
-const PAGE_CACHE_MAX_ENTRIES: usize = 128;
-const PAGE_CACHE_MAX_BYTES: usize = 32 << 20;
-const PAGE_CACHE_SINGLE_MAX: usize = 4 << 20;
+const PAGE_CACHE_MAX_ENTRIES: usize = 64;
+const PAGE_CACHE_MAX_BYTES: usize = 8 << 20;
+const PAGE_CACHE_SINGLE_MAX: usize = 2 << 20;
 
 fn page_cache() -> &'static Mutex<PageCache> {
     static CACHE: OnceLock<Mutex<PageCache>> = OnceLock::new();
@@ -912,6 +962,22 @@ fn mark_specs(app: &App, rows: &mut [Value], capable: render_spec::Access) {
     }
 }
 
+/// Marks render-spec rows using an already-collected non-empty `Fleet`, avoiding a redundant
+/// O(N) fleet scan on cold `/artifacts`, `/pinned-artifacts`, and `/attention/inbox` builds.
+fn mark_specs_with_fleet(fleet: &Fleet, rows: &mut [Value], capable: render_spec::Access) {
+    if capable == render_spec::Access::default() {
+        return;
+    }
+    for row in rows.iter_mut().filter(|row| row["type"] == spec::KIND) {
+        let id = row["artifact_id"].as_str().unwrap_or("");
+        if let Some(artifact) = fleet.spec(id)
+            && capable.allows(artifact)
+        {
+            spec::marked(row, artifact);
+        }
+    }
+}
+
 async fn with_page(app: &App, mut row: Value, representation: &str) -> Value {
     let page = reports::named_page(&mut row);
     let mut row = represented(row, representation);
@@ -929,8 +995,8 @@ async fn with_page(app: &App, mut row: Value, representation: &str) -> Value {
     row
 }
 
-/// Rows as they are answered, in their order. Report page misses are batched into one blocking
-/// read instead of awaiting disk I/O sequentially per row.
+/// Rows as they are answered, in their order. Report page misses are deduplicated and batched
+/// into one blocking read instead of awaiting disk I/O sequentially per row.
 async fn all_shown(
     app: &App,
     mut rows: Vec<Value>,
@@ -938,6 +1004,10 @@ async fn all_shown(
     capable: render_spec::Access,
 ) -> Vec<Value> {
     mark_specs(app, &mut rows, capable);
+    fill_pages(app, rows, representation).await
+}
+
+async fn fill_pages(app: &App, rows: Vec<Value>, representation: &str) -> Vec<Value> {
     let blobs_ptr = blobs_id(&app.blobs);
     let mut answered = Vec::with_capacity(rows.len());
     let mut missing: Vec<(usize, Page)> = Vec::new();
@@ -958,23 +1028,45 @@ async fn all_shown(
         answered.push(row);
     }
     if !missing.is_empty() {
+        // Deduplicate blob reads when multiple rows reference the same report page.
+        let mut unique_index: HashMap<(String, u64), usize> = HashMap::new();
+        let mut to_read: Vec<Page> = Vec::new();
+        let mut row_slot: Vec<(usize, usize)> = Vec::with_capacity(missing.len());
+        for (idx, page) in missing {
+            let key = (page.sha256.clone(), page.bytes);
+            let slot = *unique_index.entry(key).or_insert_with(|| {
+                let slot = to_read.len();
+                to_read.push(page);
+                slot
+            });
+            row_slot.push((idx, slot));
+        }
         let blobs = app.blobs.clone();
-        let to_read: Vec<Page> = missing.iter().map(|(_, page)| page.clone()).collect();
-        let mut fetched = tokio::task::spawn_blocking(move || {
-            to_read
+        let read_pages = to_read.clone();
+        let fetched = tokio::task::spawn_blocking(move || {
+            read_pages
                 .into_iter()
-                .map(|page| kept_page(blobs.as_ref(), &page))
+                .map(|page| {
+                    kept_page(blobs.as_ref(), &page).map(|mut text| {
+                        if text.capacity() > text.len() + text.len() / 8 {
+                            text.shrink_to_fit();
+                        }
+                        Arc::new(text)
+                    })
+                })
                 .collect::<Vec<_>>()
         })
         .await
-        .unwrap_or_default()
-        .into_iter();
-        for (idx, page) in missing {
-            match fetched.next().flatten() {
-                Some(content) => {
-                    let shared = Arc::new(content);
-                    store_page(blobs_ptr, &page, Arc::clone(&shared));
-                    reports::with_page(&mut answered[idx], &shared);
+        .unwrap_or_default();
+        for (page, content) in to_read.iter().zip(fetched.iter()) {
+            if let Some(shared) = content {
+                store_page(blobs_ptr, page, Arc::clone(shared));
+            }
+        }
+        for (idx, slot) in row_slot {
+            match fetched.get(slot).and_then(Option::as_ref) {
+                Some(shared) => {
+                    reports::with_page(&mut answered[idx], shared);
                 }
                 None => {
                     eprintln!("clarp-host: the page of a report is not where it is kept");
@@ -1046,10 +1138,104 @@ fn representation(query: &std::collections::HashMap<String, String>) -> Result<&
     }
 }
 
-const LIBRARY_CACHE_MAX: usize = 16;
-const LIBRARY_CACHE_MAX_BYTES: usize = 16 << 20;
+const LIBRARY_CACHE_MAX: usize = 8;
+const LIBRARY_CACHE_MAX_BYTES: usize = 12 << 20;
+const LIBRARY_CACHE_TOTAL_MAX_BYTES: usize = 16 << 20;
 const LIBRARY_TTL_QUIET_MS: i64 = 15_000;
 const LIBRARY_TTL_ACTIVE_MS: i64 = 1_000;
+
+#[derive(Serialize)]
+struct ArtifactsEnvelope {
+    artifacts: Vec<Value>,
+}
+
+#[derive(Serialize)]
+struct InboxEnvelope {
+    artifacts: Vec<Value>,
+    next_cursor: Option<String>,
+    snapshot_revision: String,
+    total: usize,
+    index_version: u64,
+}
+
+fn estimate_rows_json_bytes(rows: &[Value]) -> usize {
+    let mut bytes = rows.len().saturating_mul(1024).max(4096);
+    for row in rows {
+        if let Some(content) = row.get("content").and_then(Value::as_str) {
+            bytes = bytes.saturating_add(content.len());
+        }
+        if let Some(html) = row.get("html").and_then(Value::as_str) {
+            bytes = bytes.saturating_add(html.len());
+        }
+    }
+    bytes.min(8 << 20)
+}
+
+fn find_next_clock_key_fast(bytes: &[u8]) -> Option<(usize, usize)> {
+    const K1: &[u8] = b"\"server_now\":";
+    const K2: &[u8] = b"\"elapsed_ms\":";
+    let mut offset = 0;
+    while offset + 13 <= bytes.len() {
+        let rel = bytes[offset..].iter().position(|&b| b == b'"')?;
+        let pos = offset + rel;
+        if pos + 13 > bytes.len() {
+            return None;
+        }
+        let slice = &bytes[pos..pos + 13];
+        if slice == K1 || slice == K2 {
+            return Some((pos, 13));
+        }
+        offset = pos + 1;
+    }
+    None
+}
+
+/// Computes both the clock-field-insensitive owner `ETag` and the exact body digest in a single
+/// pass over `body` so L1 cache lines are read once instead of twice.
+fn tag_and_exact_ignoring_clock(
+    limited: bool,
+    body: &[u8],
+) -> (String, crate::tagged::ExactDigest) {
+    let mut tag_digest = Sha256::new();
+    tag_digest.update(if limited { b"limited" } else { b"full\0\0\0" });
+    tag_digest.update(b"owner\0");
+    let mut exact_digest = Sha256::new();
+    let mut rest = body;
+    while let Some((pos, key_len)) = find_next_clock_key_fast(rest) {
+        let after_key = pos + key_len;
+        let head = &rest[..after_key];
+        tag_digest.update(head);
+        exact_digest.update(head);
+        rest = &rest[after_key..];
+        let ws = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let after_ws = &rest[ws..];
+        let has_minus = after_ws.first() == Some(&b'-');
+        let mut num_len = usize::from(has_minus);
+        num_len += after_ws[num_len..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        if num_len > usize::from(has_minus) {
+            exact_digest.update(&rest[..ws + num_len]);
+            tag_digest.update(b"*");
+            rest = &after_ws[num_len..];
+        }
+    }
+    if !rest.is_empty() {
+        tag_digest.update(rest);
+        exact_digest.update(rest);
+    }
+    let tag_final = tag_digest.finalize();
+    let mut tag_raw = [0u8; 16];
+    tag_raw.copy_from_slice(&tag_final[..16]);
+    let exact_final = exact_digest.finalize();
+    let mut exact_raw = [0u8; 16];
+    exact_raw.copy_from_slice(&exact_final[..16]);
+    (
+        crate::tagged::hex16(&tag_raw),
+        crate::tagged::ExactDigest(exact_raw),
+    )
+}
 
 #[derive(PartialEq, Eq)]
 struct ArtifactsCacheKey {
@@ -1115,21 +1301,16 @@ struct CachedPinnedEntry {
 }
 
 fn weak_arc_eq<T>(kept: &Weak<T>, live: &Arc<T>) -> bool {
-    kept.as_ptr() == Arc::as_ptr(live) && kept.strong_count() > 0
+    std::ptr::eq(kept.as_ptr(), Arc::as_ptr(live))
 }
 
 fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
-    let mut iter = directory.members.iter().chain(&directory.janitors);
-    for weak in kept {
-        let Some(member) = iter.next() else {
-            return false;
-        };
-        let view = member.agent.view();
-        if !weak_arc_eq(weak, &view.books) {
-            return false;
-        }
+    if kept.len() != directory.members.len() + directory.janitors.len() {
+        return false;
     }
-    iter.next().is_none()
+    kept.iter()
+        .zip(directory.members.iter().chain(&directory.janitors))
+        .all(|(weak, member)| weak_arc_eq(weak, &member.agent.view().books))
 }
 
 fn collect_books(directory: &Directory) -> Vec<Weak<Books>> {
@@ -1148,6 +1329,23 @@ pub struct LibraryCache {
     artifacts: Mutex<Vec<CachedArtifactsEntry>>,
     inbox: Mutex<Vec<CachedInboxEntry>>,
     pinned: Mutex<Vec<CachedPinnedEntry>>,
+}
+
+fn evict_library_vec<T>(
+    entries: &mut Vec<T>,
+    incoming_bytes: usize,
+    body_len: impl Fn(&T) -> usize,
+) {
+    let mut total_bytes: usize = entries.iter().map(&body_len).sum();
+    while entries.len() >= LIBRARY_CACHE_MAX
+        || total_bytes.saturating_add(incoming_bytes) > LIBRARY_CACHE_TOTAL_MAX_BYTES
+    {
+        if entries.is_empty() {
+            break;
+        }
+        let evicted = entries.remove(0);
+        total_bytes = total_bytes.saturating_sub(body_len(&evicted));
+    }
 }
 
 fn library_ttl_ms(rows: &[Value], now_ms: i64) -> i64 {
@@ -1280,44 +1478,49 @@ async fn list_artifacts(
             return Ok(cached_library_response(Some(&etag), exact_digest, body));
         }
     }
-    let miss_books = cache_state
-        .as_ref()
-        .map(|(directory, _)| collect_books(directory));
-    let rows = {
-        let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
-        artifacts::list(&fleet.shelves(), &listing, now_ms)
-    };
-    let rows = all_shown(&app, rows, representation, capable).await;
-    let ttl_ms = library_ttl_ms(&rows, now_ms);
-    let body = json!({ "artifacts": rows });
-    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books)
-        && ttl_ms > 0
-        && let Ok(serialized) = serde_json::to_vec(&body)
-        && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
-    {
-        let bytes = axum::body::Bytes::from(serialized);
-        let caller = crate::tagged::Caller {
-            reader: crate::bound_privacy::Reader::Owner,
-            limited,
+    let (rows, miss_books) = if let Some((directory, _)) = &cache_state {
+        let (fleet, books) =
+            Fleet::scoped_with_books(directory, &listing.session, &listing.agent_id);
+        let mut rows = artifacts::list(&fleet.shelves(), &listing, now_ms);
+        mark_specs_with_fleet(&fleet, &mut rows, capable);
+        drop(fleet);
+        (fill_pages(&app, rows, representation).await, Some(books))
+    } else {
+        let rows = {
+            let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
+            let mut rows = artifacts::list(&fleet.shelves(), &listing, now_ms);
+            mark_specs_with_fleet(&fleet, &mut rows, capable);
+            rows
         };
-        let hashed = bytes.clone();
-        if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
-            let tag = crate::tagged::tag_ignoring_clock_fields(&caller, &hashed);
-            let exact = crate::tagged::body_exact_digest(&hashed);
-            (tag, exact)
+        (fill_pages(&app, rows, representation).await, None)
+    };
+    let ttl_ms = library_ttl_ms(&rows, now_ms);
+    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
+        let estimated = estimate_rows_json_bytes(&rows);
+        let envelope = ArtifactsEnvelope { artifacts: rows };
+        let built = tokio::task::spawn_blocking(move || {
+            let mut serialized = Vec::with_capacity(estimated);
+            serde_json::to_writer(&mut serialized, &envelope).ok()?;
+            // Free intermediate `Value` DOM before hashing so peak RSS stays bounded.
+            drop(envelope);
+            if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+                serialized.shrink_to_fit();
+            }
+            let (etag, exact_digest) = tag_and_exact_ignoring_clock(limited, &serialized);
+            Some((axum::body::Bytes::from(serialized), etag, exact_digest))
         })
         .await
-        {
-            {
+        .ok()
+        .flatten();
+        if let Some((bytes, etag, exact_digest)) = built {
+            if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
                 let mut entries = app
                     .library_cache
                     .artifacts
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
                 entries.retain(|entry| entry.key != key);
-                if entries.len() >= LIBRARY_CACHE_MAX {
-                    entries.remove(0);
-                }
+                evict_library_vec(&mut entries, bytes.len(), |entry| entry.body.len());
                 entries.push(CachedArtifactsEntry {
                     key,
                     directory: Arc::downgrade(&directory),
@@ -1334,8 +1537,12 @@ async fn list_artifacts(
             }
             return Ok(cached_library_response(Some(&etag), exact_digest, bytes));
         }
+        return Err(refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to serialize artifacts",
+        ));
     }
-    Ok(Json(body).into_response())
+    Ok(Json(ArtifactsEnvelope { artifacts: rows }).into_response())
 }
 
 async fn pinned_artifacts(
@@ -1371,15 +1578,17 @@ async fn pinned_artifacts(
             ));
         }
     }
-    let miss_books = collect_books(&directory);
-    let rows = {
-        let fleet = Fleet::of(&app);
-        artifacts::list_pinned(&fleet.shelves(), 100, now_ms)
-    };
-    let rows = all_shown(&app, rows, representation, capable).await;
+    let (fleet, miss_books) = Fleet::with_books(&directory);
+    let mut rows = artifacts::list_pinned(&fleet.shelves(), 100, now_ms);
+    mark_specs_with_fleet(&fleet, &mut rows, capable);
+    drop(fleet);
+    let rows = fill_pages(&app, rows, representation).await;
     let ttl_ms = library_ttl_ms(&rows, now_ms);
-    let body = json!({ "artifacts": rows });
-    if let Ok(raw) = serde_json::to_vec(&body) {
+    let envelope = ArtifactsEnvelope { artifacts: rows };
+    if let Ok(mut raw) = serde_json::to_vec(&envelope) {
+        if raw.capacity() > raw.len() + raw.len() / 8 {
+            raw.shrink_to_fit();
+        }
         let exact_digest = crate::tagged::body_exact_digest(&raw);
         let bytes = axum::body::Bytes::from(raw);
         let mut entries = app
@@ -1388,9 +1597,7 @@ async fn pinned_artifacts(
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         entries.retain(|entry| entry.key != key);
-        if entries.len() >= LIBRARY_CACHE_MAX {
-            entries.remove(0);
-        }
+        evict_library_vec(&mut entries, bytes.len(), |entry| entry.body.len());
         entries.push(CachedPinnedEntry {
             key,
             directory: Arc::downgrade(&directory),
@@ -1402,7 +1609,7 @@ async fn pinned_artifacts(
         });
         return Ok(cached_library_response(None, exact_digest, bytes));
     }
-    Ok(Json(body).into_response())
+    Ok(Json(envelope).into_response())
 }
 
 /// `GET /artifacts/<id>`, and what is read of a report beside it: `/html`, its page as a
@@ -2681,54 +2888,55 @@ async fn updates_page(
             return Ok(cached_library_response(Some(&etag), exact_digest, body));
         }
     }
-    let miss_books = cache_state
-        .as_ref()
-        .map(|(directory, _)| collect_books(directory));
-    let page = {
-        let fleet = Fleet::of(&app);
-        updates::page(&fleet.shelves(), limit, cursor, now_ms)
+    let (fleet, miss_books) = if let Some((directory, _)) = &cache_state {
+        let (fleet, books) = Fleet::with_books(directory);
+        (fleet, Some(books))
+    } else {
+        (Fleet::of(&app), None)
     };
-    let page = page.map_err(|no| match no.message.as_str() {
+    let mut page = updates::page(&fleet.shelves(), limit, cursor, now_ms).map_err(|no| match no
+        .message
+        .as_str()
+    {
         updates::STALE => refused(StatusCode::CONFLICT, no.message),
         _ => wrong(),
     })?;
-    let shown_rows = all_shown(&app, page.artifacts, representation, capable).await;
+    mark_specs_with_fleet(&fleet, &mut page.artifacts, capable);
+    drop(fleet);
+    let shown_rows = fill_pages(&app, page.artifacts, representation).await;
     let ttl_ms = library_ttl_ms(&shown_rows, now_ms);
-    let body = json!({
-        "artifacts": shown_rows,
-        "next_cursor": page.next_cursor,
-        "snapshot_revision": page.snapshot_revision,
-        "total": page.total,
-        "index_version": updates::INDEX_VERSION,
-    });
-    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books)
-        && ttl_ms > 0
-        && let Ok(serialized) = serde_json::to_vec(&body)
-        && serialized.len() <= LIBRARY_CACHE_MAX_BYTES
-    {
-        let bytes = axum::body::Bytes::from(serialized);
-        let caller = crate::tagged::Caller {
-            reader: crate::bound_privacy::Reader::Owner,
-            limited,
-        };
-        let hashed = bytes.clone();
-        if let Ok((etag, exact_digest)) = tokio::task::spawn_blocking(move || {
-            let tag = crate::tagged::tag_ignoring_clock_fields(&caller, &hashed);
-            let exact = crate::tagged::body_exact_digest(&hashed);
-            (tag, exact)
+    let envelope = InboxEnvelope {
+        artifacts: shown_rows,
+        next_cursor: page.next_cursor,
+        snapshot_revision: page.snapshot_revision,
+        total: page.total,
+        index_version: updates::INDEX_VERSION,
+    };
+    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
+        let estimated = estimate_rows_json_bytes(&envelope.artifacts);
+        let built = tokio::task::spawn_blocking(move || {
+            let mut serialized = Vec::with_capacity(estimated);
+            serde_json::to_writer(&mut serialized, &envelope).ok()?;
+            // Free intermediate `Value` DOM before hashing so peak RSS stays bounded.
+            drop(envelope);
+            if serialized.capacity() > serialized.len() + serialized.len() / 8 {
+                serialized.shrink_to_fit();
+            }
+            let (etag, exact_digest) = tag_and_exact_ignoring_clock(limited, &serialized);
+            Some((axum::body::Bytes::from(serialized), etag, exact_digest))
         })
         .await
-        {
-            {
+        .ok()
+        .flatten();
+        if let Some((bytes, etag, exact_digest)) = built {
+            if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
                 let mut entries = app
                     .library_cache
                     .inbox
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
                 entries.retain(|entry| entry.key != key);
-                if entries.len() >= LIBRARY_CACHE_MAX {
-                    entries.remove(0);
-                }
+                evict_library_vec(&mut entries, bytes.len(), |entry| entry.body.len());
                 entries.push(CachedInboxEntry {
                     key,
                     directory: Arc::downgrade(&directory),
@@ -2745,8 +2953,12 @@ async fn updates_page(
             }
             return Ok(cached_library_response(Some(&etag), exact_digest, bytes));
         }
+        return Err(refused(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "failed to serialize attention inbox",
+        ));
     }
-    Ok(Json(body).into_response())
+    Ok(Json(envelope).into_response())
 }
 
 /// What waits for the user, as `GET /attention` answers it.
@@ -3027,5 +3239,43 @@ mod tests {
             ]
         );
         assert_eq!(approval_options("", "")[0]["label"], "Yes");
+    }
+
+    #[test]
+    fn single_pass_clock_tag_matches_reference_tagger_and_exact_digest() {
+        let cases: &[&[u8]] = &[
+            br#"{"artifacts":[]}"#,
+            br#"{"artifacts":[{"server_now":1700000000123,"elapsed_ms":42,"title":"a"}]}"#,
+            br#"{"artifacts":[{"server_now": -99,"elapsed_ms": null,"server_now":0}]}"#,
+            br#"{"artifacts":[{"text":"quote \" here","elapsed_ms":   999999}]}"#,
+        ];
+        for &limited in &[false, true] {
+            let caller = crate::tagged::Caller {
+                reader: crate::bound_privacy::Reader::Owner,
+                limited,
+            };
+            for body in cases {
+                let (tag, exact) = tag_and_exact_ignoring_clock(limited, body);
+                assert_eq!(tag, crate::tagged::tag_ignoring_clock_fields(&caller, body));
+                assert_eq!(exact, crate::tagged::body_exact_digest(body));
+            }
+        }
+        // Two bodies differing only in server_now and elapsed_ms share an ETag but differ in exact digest.
+        let a = br#"{"artifacts":[{"server_now":100,"elapsed_ms":1}]}"#;
+        let b = br#"{"artifacts":[{"server_now":200,"elapsed_ms":9999}]}"#;
+        let (tag_a, exact_a) = tag_and_exact_ignoring_clock(false, a);
+        let (tag_b, exact_b) = tag_and_exact_ignoring_clock(false, b);
+        assert_eq!(tag_a, tag_b);
+        assert_ne!(exact_a, exact_b);
+    }
+
+    #[test]
+    fn library_cache_eviction_enforces_total_byte_budget() {
+        let mut entries: Vec<usize> = vec![6 << 20, 6 << 20];
+        evict_library_vec(&mut entries, 6 << 20, |len| *len);
+        assert_eq!(entries, vec![6 << 20]);
+        let mut many: Vec<usize> = vec![1024; LIBRARY_CACHE_MAX];
+        evict_library_vec(&mut many, 1024, |len| *len);
+        assert_eq!(many.len(), LIBRARY_CACHE_MAX - 1);
     }
 }
