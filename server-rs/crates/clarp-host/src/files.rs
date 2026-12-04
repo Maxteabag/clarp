@@ -286,18 +286,6 @@ fn raw_query_fields(query: &str) -> (String, String, String) {
     )
 }
 
-#[cfg(test)]
-fn raw_value(query: &str, key: &str) -> String {
-    for field in query.split('&') {
-        if let Some((name, value)) = field.split_once('=')
-            && decode_percent(name) == key
-        {
-            return decode_percent(value);
-        }
-    }
-    String::new()
-}
-
 /// A root as it was asked for, with `~` as the home of whoever runs this Host.
 fn expanded(root: &str) -> PathBuf {
     match root.strip_prefix('~') {
@@ -425,6 +413,17 @@ pub fn routes() -> Router<App> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    fn raw_value(query: &str, key: &str) -> String {
+        for field in query.split('&') {
+            if let Some((name, value)) = field.split_once('=')
+                && decode_percent(name) == key
+            {
+                return decode_percent(value);
+            }
+        }
+        String::new()
+    }
 
     fn why<T: std::fmt::Debug>(result: Result<T, ApiError>) -> (u16, String) {
         let error = result.unwrap_err();
