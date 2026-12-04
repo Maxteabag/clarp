@@ -3826,6 +3826,7 @@ mod tests {
         push_change(&mut forward, &step_p2, 1_010);
 
         // Overflow GOAL_HISTORY_LIMIT on Plan 1 with checkpoints and documents.
+        let mut doc_rev: i64 = 0;
         for rev in 0..(GOAL_HISTORY_LIMIT as i64 + 15) {
             let now = 2_000 + rev;
             let mut cp = json!({
@@ -3833,12 +3834,15 @@ mod tests {
                 "next_work": format!("next-{rev}"),
             });
             if rev % 50 == 0 {
-                cp["documents"] = json!([{
+                let mut doc = json!({
                     "name": "notes",
                     "format": "markdown",
                     "content": format!("rev {rev}"),
                     "reason": "update",
-                }]);
+                    "document_revision": doc_rev,
+                });
+                doc_rev += 1;
+                cp["documents"] = json!([doc]);
             }
             let ch = forward
                 .act(&p1, rev, "checkpoint", &cp, &mut world(now, &mut ids))
