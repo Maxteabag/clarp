@@ -229,6 +229,9 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         || overlay_has_spinner(&overlay)
         || window.global::<crate::PlaybackBridge>().get_preparing();
     for view in app.panes.iter() {
+        if !view.shown {
+            continue;
+        }
         if view.working {
             glow = true;
         }
@@ -238,7 +241,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
     }
     if !glow && surface == "chats" {
         let panes = app.pane_state.borrow();
-        glow = panes.iter().any(|pane| pane.has_shimmer);
+        glow = panes.iter().any(|pane| pane.is_shown() && pane.has_shimmer);
     }
     if !spin && window.get_sidebar_visible() {
         spin = app

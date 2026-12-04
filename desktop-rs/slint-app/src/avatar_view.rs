@@ -81,9 +81,15 @@ pub fn set(app: &App, window: &AppWindow, id: Option<&str>, delta: i32) {
 pub fn apply(app: &App, window: &AppWindow) {
     let sizes = sizes(app);
     let art = window.global::<AvatarArt>();
-    art.set_row(sizes.row);
-    art.set_compact(sizes.compact);
-    art.set_card(sizes.card);
+    if (art.get_row() - sizes.row).abs() > f32::EPSILON {
+        art.set_row(sizes.row);
+    }
+    if (art.get_compact() - sizes.compact).abs() > f32::EPSILON {
+        art.set_compact(sizes.compact);
+    }
+    if (art.get_card() - sizes.card).abs() > f32::EPSILON {
+        art.set_card(sizes.card);
+    }
     art.on_ring(|size, stroke, _| ring(size, stroke));
 }
 
@@ -218,12 +224,34 @@ pub fn portraits_due(app: &App, compact: bool) -> bool {
     false
 }
 
-/// Decodes the portraits made at the last launch (newest first) while the
-/// Host is asked for the roster, so a usual launch lists every agent with
-/// its portrait.
+/// Decodes the portraits made at the last launch (newest first) on the
+/// background portrait decoder thread so startup performs zero synchronous
+/// directory scans or file-metadata calls on the UI thread.
 pub fn prewarm_portraits() {
-    let Some(folder) = clarp_core::media::cache_dir().map(|c| c.join("portraits").join("sources")) else { return };
-    let Ok(entries) = std::fs::read_dir(&folder) else { return };
+    send_work(std::iter::once(Work::Prewarm));
+}
+
+/// Each job's key, its portrait, and whether it could have been made (a
+/// prewarmed file that cannot be read is made again when asked for).
+type Made = Vec<(String, Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>, bool)>;
+
+/// Message sent to the background portrait decoder thread.
+enum Work {
+    Job(Job),
+    Prewarm,
+}
+
+/// Maximum portraits decoded per UI-thread delivery batch so visible avatars
+/// appear progressively instead of waiting for hundreds of prewarmed PNGs.
+const MAX_DECODE_BATCH: usize = 24;
+
+fn scan_prewarm_jobs() -> Vec<Job> {
+    let Some(folder) = clarp_core::media::cache_dir().map(|c| c.join("portraits").join("sources")) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return Vec::new();
+    };
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
@@ -232,33 +260,61 @@ pub fn prewarm_portraits() {
         .collect();
     files.sort_by(|a, b| b.0.cmp(&a.0));
     // Enough for a large roster at a size or two.
-    let jobs = files.into_iter().take(400).map(|(_, path)| Job { path, sources: Vec::new(), side: 0 }).collect();
-    decode_later(jobs);
+    files.into_iter().take(400).map(|(_, path)| Job { path, sources: Vec::new(), side: 0 }).collect()
 }
 
-/// Each job's key, its portrait, and whether it could have been made (a
-/// prewarmed file that cannot be read is made again when asked for).
-type Made = Vec<(String, Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>, bool)>;
-
-/// Hands `jobs` to the decoder thread, each once.
-fn decode_later(jobs: Vec<Job>) {
+fn send_work(items: impl IntoIterator<Item = Work>) {
+    use std::collections::VecDeque;
     use std::sync::{Mutex, OnceLock, mpsc};
-    static DECODER: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
-    let jobs: Vec<Job> = STATE.with(|s| {
-        let mut state = s.borrow_mut();
-        jobs.into_iter().filter(|j| !state.images.contains_key(&j.key()) && state.decoding.insert(j.key())).collect()
-    });
-    if jobs.is_empty() {
-        return;
-    }
+    static DECODER: OnceLock<Mutex<mpsc::Sender<Work>>> = OnceLock::new();
     let decoder = DECODER.get_or_init(|| {
-        let (sender, receiver) = mpsc::channel::<Job>();
+        let (sender, receiver) = mpsc::channel::<Work>();
         let spawned = std::thread::Builder::new().name("portraits".into()).spawn(move || {
-            while let Ok(first) = receiver.recv() {
-                // What queued meanwhile goes in the same batch: one list
-                // refresh for many portraits.
+            let mut urgent: VecDeque<Job> = VecDeque::new();
+            let mut prewarm: VecDeque<Job> = VecDeque::new();
+            let mut prewarmed: HashSet<String> = HashSet::new();
+            loop {
+                if urgent.is_empty() && prewarm.is_empty() {
+                    let Ok(msg) = receiver.recv() else { break };
+                    match msg {
+                        Work::Job(job) => urgent.push_back(job),
+                        Work::Prewarm => prewarm.extend(scan_prewarm_jobs()),
+                    }
+                }
+                while let Ok(msg) = receiver.try_recv() {
+                    match msg {
+                        Work::Job(job) => urgent.push_back(job),
+                        Work::Prewarm => prewarm.extend(scan_prewarm_jobs()),
+                    }
+                }
                 let started = std::time::Instant::now();
-                let batch: Made = std::iter::once(first).chain(receiver.try_iter()).map(|job| (job.key(), make(&job), !job.sources.is_empty())).collect();
+                let mut batch: Made = Vec::with_capacity(MAX_DECODE_BATCH);
+                // Live on-demand jobs always preempt background prewarm jobs.
+                while batch.len() < MAX_DECODE_BATCH {
+                    if let Some(job) = urgent.pop_front() {
+                        let key = job.key();
+                        prewarmed.insert(key.clone());
+                        batch.push((key, make(&job), !job.sources.is_empty()));
+                    } else if let Some(job) = prewarm.pop_front() {
+                        let key = job.key();
+                        if !prewarmed.insert(key.clone()) {
+                            continue;
+                        }
+                        batch.push((key, make(&job), false));
+                        // Yield immediately if an urgent on-demand portrait arrived.
+                        while let Ok(msg) = receiver.try_recv() {
+                            match msg {
+                                Work::Job(j) => urgent.push_back(j),
+                                Work::Prewarm => prewarm.extend(scan_prewarm_jobs()),
+                            }
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if batch.is_empty() {
+                    continue;
+                }
                 let took = started.elapsed();
                 if let Err(error) = slint::invoke_from_event_loop(move || made(batch, took)) {
                     eprintln!("clarp-slint: dropped decoded portraits: {error}");
@@ -272,8 +328,8 @@ fn decode_later(jobs: Vec<Job>) {
     });
     match decoder.lock() {
         Ok(sender) => {
-            for job in jobs {
-                if sender.send(job).is_err() {
+            for item in items {
+                if sender.send(item).is_err() {
                     eprintln!("clarp-slint: the portrait decoder stopped");
                     break;
                 }
@@ -281,6 +337,18 @@ fn decode_later(jobs: Vec<Job>) {
         }
         Err(error) => eprintln!("clarp-slint: the portrait decoder is poisoned: {error}"),
     }
+}
+
+/// Hands `jobs` to the decoder thread, each once.
+fn decode_later(jobs: Vec<Job>) {
+    let jobs: Vec<Job> = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        jobs.into_iter().filter(|j| !state.images.contains_key(&j.key()) && state.decoding.insert(j.key())).collect()
+    });
+    if jobs.is_empty() {
+        return;
+    }
+    send_work(jobs.into_iter().map(Work::Job));
 }
 
 /// On the decoder: the cached round portrait, else one made from its

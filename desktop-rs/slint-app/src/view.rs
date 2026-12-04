@@ -380,20 +380,35 @@ pub(crate) fn running_work(chat: &ChatRow, nested: i32) -> (i32, i32) {
     (helpers, (chat.jobs - chat.sub_agents).max(0))
 }
 
+/// Inline Markdown as Slint styled text, together with whether the block has
+/// no clickable links or active search highlights and can render directly as
+/// a selectable read-only TextInput. Runs `linkify` / `literal_with_links` at
+/// most once per block.
+fn styled_and_plain(markdown: &str, literal: bool) -> (slint::StyledText, bool) {
+    let plain_fallback = || slint::StyledText::from_plain_text(markdown);
+    let parse = |m: &str| slint::StyledText::from_markdown(m).ok().map(|s| highlighted(m, &s).unwrap_or(s));
+    let marking = HIGHLIGHT.with(|h| h.borrow().is_some());
+    if literal {
+        if marking {
+            let m = clarp_engine::blocks::literal_markdown(markdown);
+            return (parse(&m).unwrap_or_else(plain_fallback), false);
+        }
+        return match clarp_engine::blocks::literal_with_links(markdown) {
+            Some(m) => (parse(&m).unwrap_or_else(plain_fallback), false),
+            None => (plain_fallback(), true),
+        };
+    }
+    let linked = clarp_engine::blocks::linkify(markdown);
+    let plain = !marking && linked == markdown && !markdown.contains("](");
+    let parsed = parse(&linked).or_else(|| parse(markdown)).unwrap_or_else(plain_fallback);
+    (parsed, plain)
+}
+
 /// Inline Markdown as Slint styled text; plain text if Slint cannot parse it.
 /// Bare web addresses are links, in literal text too (the user's own
 /// words), so a click or a link hint opens them.
 pub(crate) fn styled(markdown: &str, literal: bool) -> slint::StyledText {
-    let plain = || slint::StyledText::from_plain_text(markdown);
-    let parse = |m: &str| slint::StyledText::from_markdown(m).ok().map(|s| highlighted(m, &s).unwrap_or(s));
-    if literal {
-        // The user's own words as typed; while the find bar marks words,
-        // also when they hold no link.
-        let marking = HIGHLIGHT.with(|h| h.borrow().is_some());
-        let literal = if marking { Some(clarp_engine::blocks::literal_markdown(markdown)) } else { clarp_engine::blocks::literal_with_links(markdown) };
-        return literal.and_then(|m| parse(&m)).unwrap_or_else(plain);
-    }
-    parse(&clarp_engine::blocks::linkify(markdown)).or_else(|| parse(markdown)).unwrap_or_else(plain)
+    styled_and_plain(markdown, literal).0
 }
 
 /// The words the find bar marks in the rows being built, and the inline
@@ -457,7 +472,7 @@ fn is_plain_block(markdown: &str, literal: bool) -> bool {
     if literal {
         return clarp_engine::blocks::literal_with_links(markdown).is_none();
     }
-    clarp_engine::blocks::linkify(markdown) == markdown && !markdown.contains("](")
+    !markdown.contains("](") && clarp_engine::blocks::linkify(markdown) == markdown
 }
 
 /// True when `line` starts with a bullet or numbered list marker.
@@ -515,8 +530,7 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
     let empty = || ModelRc::<TableRow>::default();
     match block {
         Block::Prose(markdown) => {
-            let parsed = styled(markdown, literal);
-            let plain = is_plain_block(markdown, literal);
+            let (parsed, plain) = styled_and_plain(markdown, literal);
             let raw = get_raw_text(&parsed).into_owned();
             MessageBlock {
                 kind: "prose".into(),
@@ -554,8 +568,7 @@ pub(crate) fn message_block(block: &clarp_engine::blocks::Block, literal: bool) 
             ..MessageBlock::default()
         },
         Block::Quote(markdown) => {
-            let parsed = styled(markdown, false);
-            let plain = is_plain_block(markdown, false);
+            let (parsed, plain) = styled_and_plain(markdown, false);
             let raw = get_raw_text(&parsed).into_owned();
             MessageBlock {
                 kind: "quote".into(),
@@ -825,21 +838,78 @@ pub(crate) fn sync_stats() -> (usize, usize) {
     SYNC_STATS.with(std::cell::Cell::get)
 }
 
-/// What it did: rows (removed, inserted, updated in place).
-pub(crate) fn sync_rows(model: &VecModel<MessageRow>, shown: &mut Vec<Shown>, fresh: Vec<Shown>, rows: Vec<MessageRow>) -> (usize, usize, usize) {
+/// Records an in-place row update performed on the fast live-streaming path.
+pub(crate) fn record_in_place_update() {
+    SYNC_STATS.with(|s| s.set((s.get().0 + 1, s.get().1)));
+}
+
+/// Synchronizes `old`'s backing `VecModel<MessageBlock>` in place from `new`
+/// so streaming token updates touch only the growing tail block and keep
+/// earlier paragraph, code, table, and image widgets alive without teardown.
+pub(crate) fn reuse_message_blocks(old: &ModelRc<MessageBlock>, new: &mut ModelRc<MessageBlock>) -> bool {
+    crate::model_sync::reuse_nested_model_rc_with(old, new, |old_b, new_b| {
+        if old_b.kind != new_b.kind {
+            return false;
+        }
+        let mut nested = false;
+        nested |= crate::model_sync::reuse_nested_model_rc(&old_b.code_marks, &mut new_b.code_marks);
+        nested |= crate::model_sync::reuse_nested_model_rc(&old_b.images, &mut new_b.images);
+        nested |= crate::model_sync::reuse_nested_model_rc(&old_b.columns, &mut new_b.columns);
+        nested |= crate::model_sync::reuse_nested_model_rc_with(&old_b.rows, &mut new_b.rows, |old_r, new_r| {
+            crate::model_sync::reuse_nested_model_rc(&old_r.cells, &mut new_r.cells)
+        });
+        nested
+    })
+}
+
+/// Preserves existing nested `ModelRc` handles on a `MessageRow` (`blocks`,
+/// `tools`, `cells`, `live.lines`, `live.letters`, `error.actions`), diffing
+/// their backing `VecModel`s in place. Returns `true` if any nested model
+/// changed.
+pub(crate) fn reuse_message_row_models(old: &MessageRow, new: &mut MessageRow) -> bool {
+    let mut changed = false;
+    changed |= reuse_message_blocks(&old.blocks, &mut new.blocks);
+    changed |= crate::model_sync::reuse_nested_model_rc(&old.tools, &mut new.tools);
+    changed |= crate::model_sync::reuse_nested_model_rc_with(&old.cells, &mut new.cells, |old_c, new_c| {
+        crate::model_sync::reuse_nested_model_rc(&old_c.lines, &mut new_c.lines)
+    });
+    changed |= crate::model_sync::reuse_nested_model_rc(&old.live.lines, &mut new.live.lines);
+    changed |= crate::model_sync::reuse_nested_model_rc(&old.live.letters, &mut new.live.letters);
+    changed |= crate::model_sync::reuse_nested_model_rc(&old.error.actions, &mut new.error.actions);
+    changed
+}
+
+/// What it did: rows (removed, inserted, updated in place), invoking
+/// `on_in_place_nested` for any row whose nested `VecModel` mutated in place
+/// so `HeightBook` can re-measure its height even when scalar fields stayed equal.
+pub(crate) fn sync_rows(
+    model: &VecModel<MessageRow>,
+    shown: &mut Vec<Shown>,
+    fresh: Vec<Shown>,
+    rows: Vec<MessageRow>,
+    mut on_in_place_nested: impl FnMut(&str),
+) -> (usize, usize, usize) {
     use slint::Model;
-    let id = |row: &Shown| row.3.clone();
-    let prefix = shown.iter().zip(&fresh).take_while(|(a, b)| id(a) == id(b)).count();
+    let prefix = shown.iter().zip(&fresh).take_while(|(a, b)| a.3 == b.3).count();
     let most = shown.len().min(fresh.len()) - prefix;
-    let suffix = shown.iter().rev().zip(fresh.iter().rev()).take(most).take_while(|(a, b)| id(a) == id(b)).count();
+    let suffix = shown.iter().rev().zip(fresh.iter().rev()).take(most).take_while(|(a, b)| a.3 == b.3).count();
     let mut rows: Vec<Option<MessageRow>> = rows.into_iter().map(Some).collect();
     let mut updated = 0;
     for index in (0..prefix).chain(fresh.len() - suffix..fresh.len()) {
         let old = if index < prefix { index } else { index + shown.len() - fresh.len() };
         if shown[old] != fresh[index] {
             updated += 1;
-            model.set_row_data(old, rows[index].take().expect("each row is used once"));
-            SYNC_STATS.with(|s| s.set((s.get().0 + 1, s.get().1)));
+            let mut next = rows[index].take().expect("each row is used once");
+            if let Some(prev) = model.row_data(old)
+                && prev.id == next.id
+            {
+                let nested_changed = reuse_message_row_models(&prev, &mut next);
+                if nested_changed && prev == next {
+                    on_in_place_nested(next.id.as_str());
+                }
+            }
+            model.set_row_data(old, next);
+            record_in_place_update();
         }
     }
     let (old_middle, new_middle) = (shown.len() - prefix - suffix, fresh.len() - prefix - suffix);
@@ -1187,11 +1257,11 @@ impl RowCache {
         let rows = presented
             .iter()
             .map(|row| {
-                let id = row.message.id.clone();
-                let open = expanded.contains(&id);
-                let prompt_open = row.message.origin == "agent" && prompt_open(expanded, &clarp_core::agent_prompt::key(&id));
-                let marked = highlight.filter(|(_, ids)| ids.contains(&id)).map(|(h, _)| h);
-                let reused = self.rows.remove(&id).filter(|(source, _)| {
+                let id_str = row.message.id.as_str();
+                let open = expanded.contains(id_str);
+                let prompt_open = row.message.origin == "agent" && prompt_open(expanded, &clarp_core::agent_prompt::key(id_str));
+                let marked = highlight.filter(|(_, ids)| ids.contains(id_str)).map(|(h, _)| h);
+                let reused = self.rows.remove_entry(id_str).filter(|(_, (source, _))| {
                     source.always == always
                         && source.open == open
                         && source.prompt_open == prompt_open
@@ -1199,11 +1269,14 @@ impl RowCache {
                         && source.highlight.as_ref() == marked
                         && source.row == *row
                 });
-                let (source, shown) = reused.unwrap_or_else(|| {
+                let (id, (source, shown)) = reused.unwrap_or_else(|| {
                     self.built += 1;
                     let shown = with_highlight(marked, || message_row(row, always, expanded, session, image_host));
                     let images = slint::Model::iter(&shown.blocks).any(|b| b.kind == "images");
-                    (RowSource { row: row.clone(), always, open, prompt_open, pictures: images.then_some(pictures), highlight: marked.cloned() }, shown)
+                    (
+                        id_str.to_owned(),
+                        (RowSource { row: row.clone(), always, open, prompt_open, pictures: images.then_some(pictures), highlight: marked.cloned() }, shown),
+                    )
                 });
                 let copy = shown.clone();
                 kept.insert(id, (source, shown));
@@ -1515,6 +1588,53 @@ mod tests {
         let rows = clarp_core::presentation::present(&messages, &mut clarp_core::presentation::Settings::default(), None).rows;
         let row = super::message_row(&rows[0], true, &Default::default(), "", None);
         assert_eq!(slint::Model::row_count(&row.blocks), 0, "the raw text is never the fallback");
+    }
+
+    #[test]
+    fn reuse_message_row_models_preserves_blocks_and_updates_tail_in_place() {
+        use clarp_core::live_present::{Entry, Kind};
+        use slint::Model;
+
+        let e1 = Entry {
+            key: "live:stream".into(),
+            kind: Kind::Message,
+            status: "running".into(),
+            text: "```rs\nfn a() {}\n```\n\nGrowing".into(),
+            rev: 1,
+            ..Entry::default()
+        };
+        let prev = crate::live_view::row(&e1, crate::live_view::message_blocks(&e1.text));
+        let original_blocks = prev.blocks.clone();
+        assert_eq!(original_blocks.row_count(), 2);
+
+        let e2 = Entry {
+            text: "```rs\nfn a() {}\n```\n\nGrowing faster now".into(),
+            rev: 2,
+            ..e1
+        };
+        let mut next = crate::live_view::row(&e2, crate::live_view::message_blocks(&e2.text));
+        assert_ne!(next.blocks, original_blocks, "fresh row allocates a distinct ModelRc");
+        assert!(super::reuse_message_row_models(&prev, &mut next));
+        assert_eq!(next.blocks, original_blocks, "blocks ModelRc pointer identity stays preserved");
+        assert_eq!(original_blocks.row_data(0).unwrap().kind, "code");
+        assert_eq!(original_blocks.row_data(1).unwrap().text.as_str(), "Growing faster now");
+
+        // A running tool whose elapsed clock ticks keeps its shimmer letters handle.
+        let t1 = Entry {
+            key: "live:tool".into(),
+            kind: Kind::Tool,
+            status: "running".into(),
+            title: "Running check".into(),
+            meta: "0:01".into(),
+            rev: 1,
+            ..Entry::default()
+        };
+        let prev_tool = crate::live_view::row(&t1, Vec::new());
+        let original_letters = prev_tool.live.letters.clone();
+        let t2 = Entry { meta: "0:02".into(), rev: 2, ..t1 };
+        let mut next_tool = crate::live_view::row(&t2, Vec::new());
+        assert!(!super::reuse_message_row_models(&prev_tool, &mut next_tool));
+        assert_eq!(next_tool.live.letters, original_letters);
     }
 
 }

@@ -34,6 +34,90 @@ impl Report {
     }
 }
 
+/// Structural fingerprint of a pane's live turn items so pure `Change::Live`
+/// streaming token updates can patch only the active live row in place without
+/// re-running history folding, presentation, `RowCache`, artifact cards, or
+/// full transcript diffing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LiveShape {
+    turn_id: String,
+    conversation: bool,
+    absorbed_rows: Vec<String>,
+    hidden_rows: Vec<String>,
+    stripped_calls: Vec<String>,
+    entries: Vec<(String, String)>,
+    live_box_open: bool,
+}
+
+impl LiveShape {
+    fn of(live: &clarp_core::live_present::Presented, conversation: bool) -> Self {
+        let mut absorbed_rows: Vec<String> = live.absorbed_rows.iter().cloned().collect();
+        absorbed_rows.sort_unstable();
+        let mut hidden_rows: Vec<String> = live.hidden_rows.iter().cloned().collect();
+        hidden_rows.sort_unstable();
+        let mut stripped_calls: Vec<String> = live.stripped_calls.iter().cloned().collect();
+        stripped_calls.sort_unstable();
+        let entries: Vec<(String, String)> = live.entries.iter().map(|e| (e.key.clone(), e.row.clone())).collect();
+        let live_box_open = conversation
+            && live.entries.first().is_some_and(|e| {
+                e.kind == clarp_core::live_present::Kind::Fold && e.expanded && e.key.starts_with("live:fold:")
+            });
+        Self { turn_id: live.turn_id.clone(), conversation, absorbed_rows, hidden_rows, stripped_calls, entries, live_box_open }
+    }
+}
+
+/// Builds a single-buffer change signature for one presented transcript row
+/// without intermediate per-field `Vec<String>` / `format!` allocations.
+fn row_signature(
+    artifacts: &[serde_json::Value],
+    row: &MessageRow,
+    image_host: Option<&str>,
+    pictures_landed: u64,
+    lit: &std::collections::HashSet<String>,
+    lit_key: &str,
+) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(48);
+    for (idx, a) in artifacts.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        let id = a.get("artifact_id").and_then(serde_json::Value::as_str).unwrap_or_default();
+        out.push_str(id);
+        out.push('@');
+        if let Some(updated) = a.get("updated_at") {
+            let _ = write!(out, "{updated}");
+        } else {
+            out.push_str("null");
+        }
+    }
+    out.push('|');
+    for (idx, t) in row.tools.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        let _ = write!(out, "{}:{}", t.narrated, t.explanation);
+    }
+    out.push('|');
+    if row.blocks.iter().any(|b| b.kind == "images") {
+        let _ = write!(out, "{}@{pictures_landed}", image_host.unwrap_or_default());
+    }
+    out.push('|');
+    let _ = write!(
+        out,
+        "{}:{}:{}|{}|{}|{}:{}|",
+        row.receipt.agent, row.receipt.kind, row.receipt.linked, row.prompt.expanded, row.status_due, row.work_key, row.work_open
+    );
+    if !row.error.id.is_empty() {
+        out.push_str(&crate::turn_error_view::signature(&row.error));
+    }
+    out.push('|');
+    if !lit.is_empty() && lit.contains(row.id.as_str()) {
+        out.push_str(lit_key);
+    }
+    out
+}
+
 /// How many of a chat's latest rows get their tool calls explained.
 const NARRATED_ROWS: usize = 40;
 
@@ -94,9 +178,21 @@ pub struct PaneState {
     /// neither scans every `MessageRow` on every refresh or timer tick.
     pub has_shimmer: bool,
     pub has_clock_artifact: bool,
+    /// Deferred refresh flags for panes in hidden workspace tabs (`!view.shown`),
+    /// flushed immediately when the user switches back to that workspace.
+    dirty_messages: bool,
+    dirty_chrome: bool,
+    /// Last live-turn structural shape for O(1) tail-only `Change::Live` updates.
+    last_live_shape: Option<LiveShape>,
+    /// Whether the last full presentation included a live turn error card.
+    had_live_error: bool,
 }
 
 impl PaneState {
+    pub fn is_shown(&self) -> bool {
+        self.view.shown
+    }
+
     fn new(id: &str) -> Self {
         let messages = Rc::new(VecModel::default());
         let book = crate::scroll_book::HeightBook::new();
@@ -141,16 +237,16 @@ impl PaneState {
             tail: None,
             has_shimmer: false,
             has_clock_artifact: false,
+            dirty_messages: false,
+            dirty_chrome: false,
+            last_live_shape: None,
+            had_live_error: false,
         }
     }
 }
 
 fn number(row: &serde_json::Map<String, serde_json::Value>, key: &str) -> f32 {
     row.get(key).and_then(serde_json::Value::as_f64).unwrap_or(0.0) as f32
-}
-
-fn text_of(value: &serde_json::Value, key: &str) -> String {
-    value.get(key).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned()
 }
 
 fn text(row: &serde_json::Map<String, serde_json::Value>, key: &str) -> String {
@@ -326,12 +422,16 @@ fn splice_turn_reasons(lines: &[clarp_core::turn_reason::Line], fresh: &mut Vec<
 }
 
 impl App {
-    /// Brings every pane's scroll book up to its rows; true while rows
-    /// remain to be measured. A pane busy elsewhere is left for next time.
+    /// Brings every visible pane's scroll book up to its rows; true while rows
+    /// remain to be measured. A pane busy elsewhere or in a hidden workspace
+    /// tab is left for when it shows.
     pub fn measure_rows(&self) -> bool {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return true };
         let mut busy = false;
         for pane in panes.iter_mut() {
+            if !pane.view.shown {
+                continue;
+            }
             busy |= pane.book.update(&pane.messages);
         }
         busy
@@ -427,6 +527,9 @@ impl App {
             pane.messages.set_vec(Vec::new());
             pane.has_shimmer = false;
             pane.has_clock_artifact = false;
+            pane.dirty_messages = !pane.view.shown;
+            pane.last_live_shape = None;
+            pane.had_live_error = false;
             pane.book.clear();
             pane.to_latest += 1;
         }
@@ -873,6 +976,10 @@ impl App {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
         for index in 0..panes.len() {
             let pane = &mut panes[index];
+            if !pane.view.shown {
+                pane.dirty_chrome = true;
+                continue;
+            }
             let mut next = pane.view.clone();
             crate::host_down_view::pane(&engine, &mut next, &pane.session);
             if next.down_shown == pane.view.down_shown
@@ -903,7 +1010,7 @@ impl App {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            if pane.view.stall.is_empty() {
+            if !pane.view.shown || pane.view.stall.is_empty() {
                 continue;
             }
             let stall = Self::stall_indicator(&engine, &pane.session);
@@ -926,7 +1033,7 @@ impl App {
         let Ok(mut panes) = self.pane_state.try_borrow_mut() else { return };
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            if pane.view.availability.is_empty() {
+            if !pane.view.shown || pane.view.availability.is_empty() {
                 continue;
             }
             let line = Self::availability_line(&engine, &pane.session);
@@ -941,7 +1048,89 @@ impl App {
         }
     }
 
+    /// Fast O(1) tail-only streaming path for `Change::Live(session)`-only ticks:
+    /// when the live turn's entry keys, durable-row takeovers, and absorbed/hidden
+    /// sets are unchanged, patches only the changed live row (and its tail block)
+    /// in place without re-running history folding, presentation, `RowCache`,
+    /// artifact cards, or full transcript signatures. Returns `false` whenever
+    /// structural changes require a full `self.messages(pane)` pass.
+    fn try_fast_live_update(&self, pane: &mut PaneState) -> bool {
+        let Some(prev_shape) = pane.last_live_shape.as_ref() else {
+            return false;
+        };
+        if pane.had_live_error || pane.shown.is_empty() {
+            return false;
+        }
+        let (live, conversation) = {
+            let engine = self.engine.borrow();
+            let has_live_error = engine
+                .live_view(&pane.session)
+                .and_then(|v| v.turn())
+                .and_then(clarp_core::turn_error::of_live_turn)
+                .is_some();
+            if has_live_error {
+                return false;
+            }
+            let rows = engine.conversation(&pane.session).map_or(&[][..], |c| c.rows());
+            let conversation = crate::live_view::conversation_view(&engine, &pane.session, rows);
+            let expanded = self.expanded.borrow();
+            let live = crate::live_view::present(&engine, &pane.session, rows, &expanded);
+            (live, conversation)
+        };
+        let Some(live) = live else {
+            return false;
+        };
+        let next_shape = LiveShape::of(&live, conversation);
+        if &next_shape != prev_shape {
+            return false;
+        }
+        let mut targets: Vec<(usize, &clarp_core::live_present::Entry)> = Vec::new();
+        for entry in live.entries.iter().filter(|e| e.row.is_empty()) {
+            let Some(at) = pane.shown.iter().position(|s| s.3 == entry.key) else {
+                return false;
+            };
+            targets.push((at, entry));
+        }
+        let mut updated = 0usize;
+        for (at, entry) in targets {
+            let Some(prev_row) = pane.messages.row_data(at) else {
+                return false;
+            };
+            let edge = prev_row.work_box.clone();
+            let signature = boxed_signature(&crate::live_view::signature(entry), &edge);
+            if pane.shown[at].2 == signature {
+                continue;
+            }
+            pane.shown[at].2 = signature;
+            let prev_shimmer = !prev_row.live.shimmer.is_empty();
+            let mut row = pane.rows.live_row(entry);
+            let next_shimmer = !row.live.shimmer.is_empty();
+            row.work_box = edge;
+            crate::view::reuse_message_row_models(&prev_row, &mut row);
+            pane.messages.set_row_data(at, row);
+            crate::view::record_in_place_update();
+            updated += 1;
+            if next_shimmer {
+                pane.has_shimmer = true;
+            } else if prev_shimmer {
+                pane.has_shimmer = (0..pane.messages.row_count())
+                    .any(|i| pane.messages.row_data(i).is_some_and(|r| !r.live.shimmer.is_empty()));
+            }
+        }
+        if updated > 0 {
+            let tail = pane.shown.last().map(|s| (s.3.clone(), s.2.clone()));
+            if pane.tail.is_some() && tail != pane.tail && !pane.report.follows {
+                pane.view.news = true;
+            }
+            pane.tail = tail;
+            crate::scroll_journal::event(&pane.id, &format!("rows -0 +0 ~{updated}"));
+            crate::scroll_book::measure_soon();
+        }
+        true
+    }
+
     fn messages(&self, pane: &mut PaneState) {
+        pane.dirty_messages = false;
         crate::artifacts_view::settle_downloads(self, &pane.session);
         // Live items (§7): the open turn's rows, over the /log rows. A live
         // /log row an item shows is not shown twice, nor a durable row (or
@@ -950,23 +1139,23 @@ impl App {
         // fold, their tools as its rows.
         let (live, history, projection, reasons, errors) = {
             let engine = self.engine.borrow();
-            let rows = engine.conversation(&pane.session).map(|c| c.rows().to_vec()).unwrap_or_default();
+            let rows = engine.conversation(&pane.session).map_or(&[][..], |c| c.rows());
             // Failed turns the Host explains (`turn_error_explained`): one
             // card each, repeats as one, the live failure until its notice lands.
             let live_error = engine.live_view(&pane.session).and_then(|v| v.turn()).and_then(|turn| {
                 Some((clarp_core::json::string(turn, "turn_id"), clarp_core::turn_error::of_live_turn(turn)?))
             });
-            let errors = clarp_core::turn_error::plan(&rows, live_error.as_ref().map(|(id, error)| (id.as_str(), error.clone())));
+            let errors = clarp_core::turn_error::plan(rows, live_error.as_ref().map(|(id, error)| (id.as_str(), error.clone())));
             // Why each turn that did not complete ended (`turn_end_reason`, #731);
             // a turn its card explains says it once, on the card.
-            let mut reasons = if engine.turn_end_reason(&pane.session) { clarp_core::turn_reason::ended(&rows) } else { Vec::new() };
+            let mut reasons = if engine.turn_end_reason(&pane.session) { clarp_core::turn_reason::ended(rows) } else { Vec::new() };
             reasons.retain(|line| !errors.traces.contains(&line.turn_id));
             let expanded = self.expanded.borrow();
-            let live = crate::live_view::present(&engine, &pane.session, &rows, &expanded);
-            let history = crate::live_view::history(&engine, &pane.session, &rows, &expanded, live.as_ref());
+            let live = crate::live_view::present(&engine, &pane.session, rows, &expanded);
+            let history = crate::live_view::history(&engine, &pane.session, rows, &expanded, live.as_ref());
             // Conversation view (#702): the rows it leaves out, and each
             // finished turn's Show work on its reply.
-            let projection = crate::live_view::conversation_view(&engine, &pane.session, &rows).then(|| clarp_core::chat_view::project(&rows, &expanded));
+            let projection = crate::live_view::conversation_view(&engine, &pane.session, rows).then(|| clarp_core::chat_view::project(rows, &expanded));
             (live, history, projection, reasons, errors)
         };
         let mut hide = history.hidden_rows.clone();
@@ -1044,6 +1233,15 @@ impl App {
             .unwrap_or_default();
         let built = pane.rows.rows(&presented, always, &expanded, &pane.session, image_host.as_deref(), highlight.as_ref().map(|h| (h, &lit)));
         let lit_key = highlight.as_ref().map(|h| format!("{}{}", h.terms.join(" "), h.open)).unwrap_or_default();
+        let has_receipt = built.iter().any(|r| !r.receipt.key.is_empty());
+        let artifacts_by_id: std::collections::HashMap<&str, &serde_json::Value> = if has_receipt {
+            session_artifacts
+                .iter()
+                .filter_map(|a| a.get("artifact_id").and_then(serde_json::Value::as_str).map(|id| (id, a)))
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
         let now = std::time::Instant::now();
         let mut unsent = std::collections::HashMap::new();
         let mut kept = std::collections::HashMap::new();
@@ -1090,11 +1288,11 @@ impl App {
                 // A receipt names whose question it was and goes to its card
                 // when the card is in the chat.
                 if !shown.receipt.key.is_empty() {
-                    let card = session_artifacts.iter().find(|a| text_of(a, "artifact_id") == shown.receipt.artifact_id.as_str());
+                    let card = artifacts_by_id.get(shown.receipt.artifact_id.as_str()).copied();
                     shown.receipt.agent = agent_name.clone().into();
                     shown.receipt.linked = card.is_some();
                     if let Some(card) = card {
-                        shown.receipt.kind = if text_of(card, "type") == "question" { "QUESTION" } else { "DECISION" }.into();
+                        shown.receipt.kind = if card.get("type").and_then(serde_json::Value::as_str) == Some("question") { "QUESTION" } else { "DECISION" }.into();
                     }
                 }
                 if artifacts.is_empty() {
@@ -1167,32 +1365,15 @@ impl App {
                     card
                 })
                 .collect();
-            shown.tools = ModelRc::new(VecModel::from(calls));
+            crate::model_sync::sync_nested_model_rc(&mut shown.tools, calls);
         }
         drop(engine);
-        let signature = |artifacts: &Vec<serde_json::Value>, row: &MessageRow| {
-            let explained: Vec<String> = row.tools.iter().map(|t| format!("{}:{}", t.narrated, t.explanation)).collect();
-            let cards = artifacts
-                .iter()
-                .map(|a| format!("{}@{}", text_of(a, "artifact_id"), a.get("updated_at").cloned().unwrap_or_default()))
-                .collect::<Vec<_>>()
-                .join(",");
-            // A row with images is drawn again when one lands.
-            let pictures = if row.blocks.iter().any(|b| b.kind == "images") {
-                format!("{}@{}", image_host.as_deref().unwrap_or_default(), crate::artifacts_view::pictures_landed())
-            } else {
-                String::new()
-            };
-            let receipt = format!("{}:{}:{}", row.receipt.agent, row.receipt.kind, row.receipt.linked);
-            // Another agent's prompt is drawn again when it opens or folds.
-            // An unsent message is drawn again when its status becomes due.
-            // A failure card is drawn again when its count or buttons change.
-            let error = if row.error.id.is_empty() { String::new() } else { crate::turn_error_view::signature(&row.error) };
-            // A row the find bar marks is drawn again when its words change.
-            let found = if lit.contains(row.id.as_str()) { lit_key.as_str() } else { "" };
-            format!("{cards}|{}|{pictures}|{receipt}|{}|{}|{}:{}|{error}|{found}", explained.join(","), row.prompt.expanded, row.status_due, row.work_key, row.work_open)
-        };
-        let signatures: Vec<String> = artifacts.iter().zip(&rows).map(|(a, row)| signature(a, row)).collect();
+        let pictures_landed = crate::artifacts_view::pictures_landed();
+        let signatures: Vec<String> = artifacts
+            .iter()
+            .zip(&rows)
+            .map(|(a, row)| row_signature(a, row, image_host.as_deref(), pictures_landed, &lit, &lit_key))
+            .collect();
         let mut fresh: Vec<Shown> = presented
             .into_iter()
             .zip(rows.iter().map(|r| r.expanded))
@@ -1218,9 +1399,11 @@ impl App {
             box_work(projection, &history, live.as_ref(), &mut fresh, &mut rows);
         }
         pane.rows.keep_live(&kept.iter().map(String::as_str).collect());
+        pane.last_live_shape = live.as_ref().map(|l| LiveShape::of(l, projection.is_some()));
+        pane.had_live_error = errors.live.is_some();
         pane.has_shimmer = rows.iter().any(|row| !row.live.shimmer.is_empty());
         pane.has_clock_artifact = rows.iter().any(|row| row.artifacts.iter().any(|a| a.kind == "countdown" || a.media_started >= 0));
-        let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows);
+        let (removed, inserted, updated) = sync_rows(&pane.messages, &mut pane.shown, fresh, rows, |id| pane.book.invalidate(id));
         // The latest row changed while the reader does not follow the end
         // (scrolled up, whether or not the end shows for a frame): news.
         // Older rows read in at the top leave the latest row as it was.
@@ -1425,20 +1608,32 @@ impl App {
     /// and the status lines, without presenting the chats again.
     pub fn tick_live(&self) {
         let mut running = false;
+        let mut motion_changed = false;
+        let mut stop_key_cache: Option<String> = None;
         let mut panes = self.pane_state.borrow_mut();
         for index in 0..panes.len() {
             let pane = &mut panes[index];
+            if !pane.view.shown {
+                pane.dirty_messages = true;
+                continue;
+            }
             let session = pane.session.clone();
             let engine = self.engine.borrow();
             running |= crate::live_view::ticking(&engine, &session);
-            let (status, busy, key) = crate::live_view::status(&engine, &session);
-            let rows = engine.conversation(&session).map(|c| c.rows().to_vec()).unwrap_or_default();
-            if let Some(live) = crate::live_view::present(&engine, &session, &rows, &self.expanded.borrow()) {
+            let stop_ref = if engine.live_active(&session) {
+                Some(stop_key_cache.get_or_insert_with(|| crate::live_view::stop_key(&engine)).as_str())
+            } else {
+                None
+            };
+            let (status, busy, key) = crate::live_view::status_with_stop_key(&engine, &session, stop_ref);
+            let rows = engine.conversation(&session).map_or(&[][..], |c| c.rows());
+            if let Some(live) = crate::live_view::present(&engine, &session, rows, &self.expanded.borrow()) {
                 // A durable row in an entry's place is the chat's, not the clock's.
                 for entry in live.entries.iter().filter(|e| e.row.is_empty()) {
                     let Some(at) = pane.shown.iter().position(|s| s.3 == entry.key) else { continue };
+                    let Some(prev_row) = pane.messages.row_data(at) else { continue };
                     // A row keeps its band of a work box (#727) as it ticks.
-                    let edge = pane.messages.row_data(at).map(|r| r.work_box).unwrap_or_default();
+                    let edge = prev_row.work_box.clone();
                     let signature = boxed_signature(&crate::live_view::signature(entry), &edge);
                     if pane.shown[at].2 == signature {
                         continue;
@@ -1448,15 +1643,20 @@ impl App {
                     if at + 1 == pane.shown.len() {
                         pane.tail = Some((entry.key.clone(), pane.shown[at].2.clone()));
                     }
-                    let prev_shimmer = pane.messages.row_data(at).is_some_and(|r| !r.live.shimmer.is_empty());
+                    let prev_shimmer = !prev_row.live.shimmer.is_empty();
                     let mut row = pane.rows.live_row(entry);
                     let next_shimmer = !row.live.shimmer.is_empty();
                     row.work_box = edge;
+                    crate::view::reuse_message_row_models(&prev_row, &mut row);
                     pane.messages.set_row_data(at, row);
+                    let had_shimmer = pane.has_shimmer;
                     if next_shimmer {
                         pane.has_shimmer = true;
                     } else if prev_shimmer {
                         pane.has_shimmer = (0..pane.messages.row_count()).any(|i| pane.messages.row_data(i).is_some_and(|r| !r.live.shimmer.is_empty()));
+                    }
+                    if pane.has_shimmer != had_shimmer {
+                        motion_changed = true;
                     }
                     crate::scroll_journal::event(&pane.id, "live");
                     crate::scroll_book::measure_soon();
@@ -1464,6 +1664,7 @@ impl App {
             }
             drop(engine);
             if pane.view.live_status != status.as_str() || pane.view.live_busy != busy {
+                motion_changed |= pane.view.live_busy != busy;
                 pane.view.live_status = status.into();
                 pane.view.live_busy = busy;
                 pane.view.live_stop_key = key.into();
@@ -1474,7 +1675,9 @@ impl App {
         }
         drop(panes);
         crate::live_view::keep_ticking(running);
-        crate::motion::sync_now();
+        if motion_changed {
+            crate::motion::sync_now();
+        }
     }
 
     /// Brings the panes up to date with the engine after `changes`.
@@ -1509,6 +1712,10 @@ impl App {
                     pane.messages.set_vec(Vec::new());
                     pane.has_shimmer = false;
                     pane.has_clock_artifact = false;
+                    pane.dirty_messages = false;
+                    pane.dirty_chrome = false;
+                    pane.last_live_shape = None;
+                    pane.had_live_error = false;
                     pane.book.clear();
                     pane.draft = self.engine.borrow().draft(&session);
                     pane.draft_set += 1;
@@ -1552,9 +1759,15 @@ impl App {
                 .iter()
                 .map(|w| WorkspaceTab { id: text(w, "id").into(), name: text(w, "name").into(), active: text(w, "id") == active_workspace })
                 .collect();
-            window.set_workspace_bar(self.prefs.borrow().workspace_bar);
+            let workspace_bar = self.prefs.borrow().workspace_bar;
+            if window.get_workspace_bar() != workspace_bar {
+                window.set_workspace_bar(workspace_bar);
+            }
             crate::model_sync::sync_model_rc(&window.get_workspaces(), tabs, |m| window.set_workspaces(m));
-            window.set_save_warning(engine.panes().workspace_save_warning().into());
+            let warning = engine.panes().workspace_save_warning();
+            if window.get_save_warning() != warning {
+                window.set_save_warning(warning.into());
+            }
         }
         let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Selection | Change::Panes | Change::Profile));
         let mut panes = std::mem::take(&mut *self.pane_state.borrow_mut());
@@ -1566,23 +1779,40 @@ impl App {
             // depend on changed (the theme, voice and the rest do not).
             // The roster brings the Host's chat view (#702).
             let preference = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster)) && pane.presented_with != Some(presentation);
-            let conversation = fresh
+            let full_conv = fresh
                 || preference
-                || changes.iter().any(|c| matches!(c, Change::Narrator | Change::Updates) || matches!(c, Change::Conversation(s) | Change::Live(s) if *s == session));
-            if conversation {
-                self.messages(pane);
-            }
-            // A Stop's line also follows the rows: the stopped turn's own
-            // end line, arriving after the Stop's answer, takes its place.
+                || pane.dirty_messages
+                || changes.iter().any(|c| matches!(c, Change::Narrator | Change::Updates) || matches!(c, Change::Conversation(s) if *s == session));
+            let live_only = !full_conv && changes.iter().any(|c| matches!(c, Change::Live(s) if *s == session));
             let composer = fresh
                 || everything
+                || pane.dirty_chrome
                 || changes.iter().any(|c| matches!(c, Change::Composer(s) | Change::Live(s) | Change::Stopped(s) | Change::Queue(s) if *s == session))
                 || (!pane.view.stop_notice.is_empty() && changes.iter().any(|c| matches!(c, Change::Conversation(s) if *s == session)));
+            let avatar_only = !(composer || everything) && changes.iter().any(|c| matches!(c, Change::Avatars));
+            // Hidden workspace tab panes defer work until the user switches back
+            // to their workspace tab (`pane.view.shown` becomes true).
+            if !pane.view.shown {
+                if full_conv || live_only {
+                    pane.dirty_messages = true;
+                }
+                if composer || everything || avatar_only || changes.contains(&Change::HostDown) {
+                    pane.dirty_chrome = true;
+                }
+                pane.view = self.pane_view(pane);
+                continue;
+            }
+            if full_conv {
+                self.messages(pane);
+            } else if live_only && !self.try_fast_live_update(pane) {
+                self.messages(pane);
+            }
             // A portrait made since: the header's avatar takes it.
-            if !(composer || everything) && changes.iter().any(|c| matches!(c, Change::Avatars)) {
+            if avatar_only {
                 pane.view.portrait = self.header_portrait(&session);
             }
             if composer || everything {
+                pane.dirty_chrome = false;
                 let engine = self.engine.borrow();
                 let mut view = pane.view.clone();
                 self.header(&engine, &mut view, &session);
@@ -1594,7 +1824,7 @@ impl App {
             if composer || everything || changes.contains(&Change::HostDown) { crate::host_down_view::pane(&self.engine.borrow(), &mut pane.view, &session); }
             pane.view = self.pane_view(pane);
         }
-        let running = panes.iter().any(|p| crate::live_view::ticking(&self.engine.borrow(), &p.session));
+        let running = panes.iter().any(|p| p.view.shown && crate::live_view::ticking(&self.engine.borrow(), &p.session));
         crate::live_view::keep_ticking(running);
         let views: Vec<PaneView> = panes.iter().map(|p| p.view.clone()).collect();
         *self.pane_state.borrow_mut() = panes;

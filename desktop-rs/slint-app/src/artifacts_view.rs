@@ -382,17 +382,33 @@ pub struct CardState<'a> {
     pub seen_pending: &'a std::collections::HashSet<String>,
 }
 
+/// Longest side for decoded video poster thumbnails (off-UI-thread decode).
+const POSTER_SIDE: u32 = 960;
+
 thread_local! {
-    /// Posters fetched for video cards, by artifact.
     /// Decoded video posters cached by artifact id (bounded LRU).
     static POSTERS: std::cell::RefCell<crate::model_sync::LruCache<String, slint::Image>> =
         std::cell::RefCell::new(crate::model_sync::LruCache::new(64));
+    /// Video poster ids currently decoding on the blocking pool.
+    static DECODING_POSTERS: std::cell::RefCell<std::collections::HashSet<String>> = std::cell::RefCell::default();
     /// Fetches in flight: (artifact, purpose), and for "open" the file name.
     static FETCHING: std::cell::RefCell<std::collections::HashMap<(String, String), String>> = std::cell::RefCell::default();
 }
 
+/// Decodes and downscales a video poster off the UI thread.
+fn decode_poster_pixels(bytes: &[u8]) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    let decoded = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let decoded = if decoded.width().max(decoded.height()) > POSTER_SIDE {
+        decoded.thumbnail(POSTER_SIDE, POSTER_SIDE)
+    } else {
+        decoded
+    };
+    let rgba = decoded.into_rgba8();
+    Ok(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+}
+
 /// Before a chat's cards are drawn: asks for posters not yet fetched, and
-/// takes what has arrived (posters decoded, files saved and opened).
+/// takes what has arrived (posters decoded off the UI thread, files saved and opened).
 pub fn settle_downloads(app: &App, session: &str) {
     settle_pictures(app);
     let artifacts = app.engine.borrow().artifacts_for_session(session);
@@ -400,7 +416,9 @@ pub fn settle_downloads(app: &App, session: &str) {
         let id = text(artifact, "artifact_id");
         let poster = text(artifact, "thumbnail_url");
         let key = (id.clone(), "poster".to_owned());
-        let wanted = POSTERS.with(|p| !p.borrow().contains_key(&id)) && !FETCHING.with(|f| f.borrow().contains_key(&key));
+        let wanted = POSTERS.with(|p| !p.borrow().contains_key(&id))
+            && !FETCHING.with(|f| f.borrow().contains_key(&key))
+            && !DECODING_POSTERS.with(|d| d.borrow().contains(&id));
         if text(artifact, "type") == "video" && host_path(&poster).is_some() && wanted {
             FETCHING.with(|f| f.borrow_mut().insert(key, String::new()));
             app.engine.borrow_mut().fetch_artifact_bytes(&id, "poster", &poster);
@@ -411,14 +429,30 @@ pub fn settle_downloads(app: &App, session: &str) {
         let Some(result) = app.engine.borrow_mut().take_artifact_bytes(&id, &purpose) else { continue };
         FETCHING.with(|f| f.borrow_mut().remove(&(id.clone(), purpose.clone())));
         match (purpose.as_str(), result) {
-            ("poster", Ok(bytes)) => match image::load_from_memory(&bytes) {
-                Ok(decoded) => {
-                    let rgba = decoded.to_rgba8();
-                    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
-                    POSTERS.with(|p| p.borrow_mut().insert(id, slint::Image::from_rgba8(buffer)));
+            ("poster", Ok(bytes)) => {
+                if DECODING_POSTERS.with(|d| d.borrow_mut().insert(id.clone())) {
+                    let poster_id = id.clone();
+                    crate::platform::runtime::handle().spawn_blocking(move || {
+                        let decoded = decode_poster_pixels(&bytes);
+                        give_back_freed_memory();
+                        let landed = slint::invoke_from_event_loop(move || {
+                            DECODING_POSTERS.with(|d| d.borrow_mut().remove(&poster_id));
+                            match decoded {
+                                Ok(buffer) => {
+                                    POSTERS.with(|p| p.borrow_mut().insert(poster_id, slint::Image::from_rgba8(buffer)));
+                                    if let Some(app) = crate::app() {
+                                        app.refresh(&[Change::Updates]);
+                                    }
+                                }
+                                Err(error) => eprintln!("clarp-slint: the poster for {poster_id} is not an image: {error}"),
+                            }
+                        });
+                        if let Err(error) = landed {
+                            eprintln!("clarp-slint: dropped a decoded poster: {error}");
+                        }
+                    });
                 }
-                Err(error) => eprintln!("clarp-slint: the poster for {id} is not an image: {error}"),
-            },
+            }
             ("poster", Err(error)) => eprintln!("clarp-slint: no poster for {id}: {error}"),
             (_, Ok(bytes)) => {
                 let said = match save_and_open(&id, &name, &bytes) {
@@ -2729,7 +2763,7 @@ pub fn wake_tracking() {
 /// card that reads `ArtifactBridge.now`. O(1) via cached `PaneState` flags.
 fn needs_clock(app: &App) -> bool {
     let Ok(panes) = app.pane_state.try_borrow() else { return true };
-    panes.iter().any(|pane| pane.has_clock_artifact)
+    panes.iter().any(|pane| pane.is_shown() && pane.has_clock_artifact)
 }
 
 thread_local! {

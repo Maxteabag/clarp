@@ -512,7 +512,7 @@ impl App {
             sizes.row
         };
         for row in &mut rows {
-            let session = row.session.to_string();
+            let session = row.session.as_str();
             if let Some(pair) = session.strip_prefix("pair:") {
                 let sessions: Vec<String> = {
                     let engine = self.engine.borrow();
@@ -529,7 +529,7 @@ impl App {
                     row.portrait = avatar_view::pair_portrait(self, first, second, logical);
                 }
             } else {
-                row.portrait = avatar_view::portrait(self, &session, logical);
+                row.portrait = avatar_view::portrait(self, session, logical);
             }
         }
         rows
@@ -827,8 +827,12 @@ impl App {
         whole.lap("status");
         if changes.contains(&Change::RosterFreshness) {
             let (note, detail) = commands::roster_note(&self.engine.borrow());
-            window.set_roster_note(note.into());
-            window.set_roster_note_detail(detail.into());
+            if window.get_roster_note() != note.as_str() {
+                window.set_roster_note(note.into());
+            }
+            if window.get_roster_note_detail() != detail.as_str() {
+                window.set_roster_note_detail(detail.into());
+            }
         }
         // Message search searches again as a chat's messages arrive (its
         // older page, loaded from the switcher).

@@ -106,6 +106,9 @@ export component PublicationsPanel inherits Rectangle {
         height: 0px;
         key-pressed(event) => { accept }
     }
+    init => {
+        keys.focus();
+    }
     changed visible => {
         if (self.visible) { keys.focus(); }
     }

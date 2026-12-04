@@ -28,16 +28,17 @@ pub(crate) fn sync_vec_model<T: PartialEq + Clone + 'static>(
     model: &VecModel<T>,
     next: Vec<T>,
 ) -> bool {
-    sync_vec_model_with(model, next, |_, _| {})
+    sync_vec_model_with(model, next, |_, _| false)
 }
 
 /// Like [`sync_vec_model`], but invokes `prepare(old, &mut new)` before the
 /// equality comparison on each overlapping index so callers can preserve or
 /// sync nested `ModelRc` fields and avoid spurious pointer-inequality redraws.
+/// `prepare` returns `true` when it mutated a nested model in place.
 pub(crate) fn sync_vec_model_with<T: PartialEq + Clone + 'static>(
     model: &VecModel<T>,
     next: Vec<T>,
-    mut prepare: impl FnMut(&T, &mut T),
+    mut prepare: impl FnMut(&T, &mut T) -> bool,
 ) -> bool {
     let old_len = model.row_count();
     let new_len = next.len();
@@ -47,7 +48,9 @@ pub(crate) fn sync_vec_model_with<T: PartialEq + Clone + 'static>(
 
     for (index, mut row) in iter.by_ref().take(shared).enumerate() {
         if let Some(old) = model.row_data(index) {
-            prepare(&old, &mut row);
+            if prepare(&old, &mut row) {
+                changed = true;
+            }
             if old != row {
                 model.set_row_data(index, row);
                 changed = true;
@@ -79,7 +82,7 @@ pub(crate) fn sync_model_rc<T: PartialEq + Clone + 'static>(
     next: Vec<T>,
     attach: impl FnOnce(ModelRc<T>),
 ) -> bool {
-    sync_model_rc_with(current, next, |_, _| {}, attach)
+    sync_model_rc_with(current, next, |_, _| false, attach)
 }
 
 /// Like [`sync_model_rc`], running `prepare(old, &mut new)` on each overlapping
@@ -87,7 +90,7 @@ pub(crate) fn sync_model_rc<T: PartialEq + Clone + 'static>(
 pub(crate) fn sync_model_rc_with<T: PartialEq + Clone + 'static>(
     current: &ModelRc<T>,
     next: Vec<T>,
-    prepare: impl FnMut(&T, &mut T),
+    prepare: impl FnMut(&T, &mut T) -> bool,
     attach: impl FnOnce(ModelRc<T>),
 ) -> bool {
     if let Some(vec_model) = current.as_any().downcast_ref::<VecModel<T>>() {
@@ -119,21 +122,37 @@ pub(crate) fn sync_nested_model_rc<T: PartialEq + Clone + 'static>(
 
 /// Preserves `old`'s `ModelRc<T>` handle inside `new` when their contents are
 /// identical, or updates `old`'s backing `VecModel<T>` in place and copies its
-/// handle into `new`. This prevents pointer-identity mismatches on nested
-/// `ModelRc` fields from forcing parent row rebuilds.
+/// handle into `new`. Returns `true` if any element changed or the handle
+/// could not be reused.
 pub(crate) fn reuse_nested_model_rc<T: PartialEq + Clone + 'static>(
     old: &ModelRc<T>,
     new: &mut ModelRc<T>,
-) {
-    if model_rc_eq(old, new) {
+) -> bool {
+    reuse_nested_model_rc_with(old, new, |_, _| false)
+}
+
+/// Like [`reuse_nested_model_rc`], running `prepare(old_item, &mut new_item)`
+/// on each overlapping index so deeply nested `ModelRc` fields (e.g.
+/// `MessageBlock.rows` / `TableRow.cells`) also preserve their handles in place.
+pub(crate) fn reuse_nested_model_rc_with<T: PartialEq + Clone + 'static>(
+    old: &ModelRc<T>,
+    new: &mut ModelRc<T>,
+    prepare: impl FnMut(&T, &mut T) -> bool,
+) -> bool {
+    if old == new {
+        return false;
+    }
+    if old.row_count() == 0 && new.row_count() == 0 {
         *new = old.clone();
-        return;
+        return false;
     }
     if let Some(vec_model) = old.as_any().downcast_ref::<VecModel<T>>() {
         let items: Vec<T> = new.iter().collect();
-        sync_vec_model(vec_model, items);
+        let changed = sync_vec_model_with(vec_model, items, prepare);
         *new = old.clone();
+        return changed;
     }
+    true
 }
 
 /// Empties a `ModelRc<T>` in place without allocating a fresh `VecModel`.
@@ -292,13 +311,45 @@ mod tests {
         let old = ModelRc::new(VecModel::from(vec![1i32, 2]));
         let mut same = ModelRc::new(VecModel::from(vec![1i32, 2]));
         assert_ne!(old, same);
-        reuse_nested_model_rc(&old, &mut same);
+        assert!(!reuse_nested_model_rc(&old, &mut same));
         assert_eq!(old, same);
 
         let mut updated = ModelRc::new(VecModel::from(vec![1i32, 3, 4]));
-        reuse_nested_model_rc(&old, &mut updated);
+        assert!(reuse_nested_model_rc(&old, &mut updated));
         assert_eq!(old, updated);
         assert_eq!(old.iter().collect::<Vec<_>>(), vec![1, 3, 4]);
+    }
+
+    #[test]
+    fn reuse_nested_model_rc_with_preserves_deep_handles_and_tail_updates() {
+        let inner0 = ModelRc::new(VecModel::from(vec![10i32, 20]));
+        let inner1 = ModelRc::new(VecModel::from(vec![30i32]));
+        let outer_old = ModelRc::new(VecModel::from(vec![inner0.clone(), inner1.clone()]));
+
+        // Simulate streaming: block 0 unchanged (fresh wrapper), block 1 gained an item.
+        let mut outer_new = ModelRc::new(VecModel::from(vec![
+            ModelRc::new(VecModel::from(vec![10i32, 20])),
+            ModelRc::new(VecModel::from(vec![30i32, 40])),
+        ]));
+        let changed = reuse_nested_model_rc_with(&outer_old, &mut outer_new, |o, n| {
+            reuse_nested_model_rc(o, n)
+        });
+        assert!(changed);
+        assert_eq!(outer_old, outer_new);
+        assert_eq!(outer_old.row_data(0).unwrap(), inner0, "unchanged prefix keeps pointer identity");
+        assert_eq!(outer_old.row_data(1).unwrap(), inner1, "updated tail mutates existing VecModel");
+        assert_eq!(inner1.iter().collect::<Vec<_>>(), vec![30, 40]);
+
+        // Second pass with identical data reports no change.
+        let mut outer_same = ModelRc::new(VecModel::from(vec![
+            ModelRc::new(VecModel::from(vec![10i32, 20])),
+            ModelRc::new(VecModel::from(vec![30i32, 40])),
+        ]));
+        let changed_again = reuse_nested_model_rc_with(&outer_old, &mut outer_same, |o, n| {
+            reuse_nested_model_rc(o, n)
+        });
+        assert!(!changed_again);
+        assert_eq!(outer_old, outer_same);
     }
 
     #[test]

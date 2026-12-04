@@ -764,6 +764,7 @@ export component StartAgentDialog inherits Modal {
                 // i18n: Start agent dialog, accessibility label of the field for the agent's name (noun)
                 accessible-label: @tr("Name");
                 property <int> request: StartAgent.focus-request;
+                init => { self.focus(); }
                 changed request => { self.focus(); }
             }
             // i18n: Start agent dialog, label above the field for the folder the agent works in (noun)

@@ -67,6 +67,23 @@ thread_local! {
     /// (file URL, side) -> full-size viewer picture (bounded LRU).
     static FULL_PICTURES: RefCell<crate::model_sync::LruCache<(String, u32), Picture>> =
         RefCell::new(crate::model_sync::LruCache::new(FULL_CACHE_CAP));
+    /// Coalesces bursts of decoded thumbnail completions into one `fill()` per
+    /// event-loop turn instead of rebuilding the gallery once per thumbnail.
+    static FILL_QUEUED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn schedule_fill() {
+    if FILL_QUEUED.with(|q| q.replace(true)) {
+        return;
+    }
+    let _ = slint::invoke_from_event_loop(|| {
+        FILL_QUEUED.with(|q| q.set(false));
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && is_open(&app)
+        {
+            fill(&app, &window);
+        }
+    });
 }
 
 fn picture_get(key: &(String, u32)) -> Option<Picture> {
@@ -137,6 +154,8 @@ pub fn close(app: &App, window: &AppWindow) {
         panel.returning = false;
         std::mem::take(&mut panel.from_profile)
     });
+    crate::model_sync::clear_model_rc(&bridge.get_rows(), |m| bridge.set_rows(m));
+    crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
     if from_profile && !crate::profile_view::session().is_empty() {
         crate::profile_view::resume(app, window);
     } else {
@@ -164,6 +183,9 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
         if *app.overlay.borrow() != "report" {
             close_player(window);
         }
+        let bridge = window.global::<PublicationsBridge>();
+        crate::model_sync::clear_model_rc(&bridge.get_rows(), |m| bridge.set_rows(m));
+        crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
         return;
     }
     // The same agent after a reconnect or a peer Host read anew: its list
@@ -293,11 +315,7 @@ fn picture(url: &str, side: u32) -> Picture {
                 }
             };
             picture_insert(key, picture);
-            if let (Some(app), Some(window)) = (crate::app(), crate::window())
-                && is_open(&app)
-            {
-                fill(&app, &window);
-            }
+            schedule_fill();
         });
         if let Err(error) = landed {
             eprintln!("clarp-slint: dropped a decoded picture: {error}");
@@ -392,18 +410,34 @@ fn fill(app: &App, window: &AppWindow) {
     .join("\n");
     drop(engine);
 
-    bridge.set_agent(name.into());
+    if bridge.get_agent() != name.as_str() {
+        bridge.set_agent(name.into());
+    }
     crate::model_sync::sync_model_rc(&bridge.get_filters(), filters(state.kind), |m| bridge.set_filters(m));
-    bridge.set_footer(footer.into());
-    bridge.set_error(error.into());
-    bridge.set_loading(state.loading);
-    bridge.set_has_more(state.has_more);
-    bridge.set_reduced_motion(crate::profile_view::reduced_motion(app));
+    if bridge.get_footer() != footer.as_str() {
+        bridge.set_footer(footer.into());
+    }
+    if bridge.get_error() != error.as_str() {
+        bridge.set_error(error.into());
+    }
+    if bridge.get_loading() != state.loading {
+        bridge.set_loading(state.loading);
+    }
+    if bridge.get_has_more() != state.has_more {
+        bridge.set_has_more(state.has_more);
+    }
+    let reduced = crate::profile_view::reduced_motion(app);
+    if bridge.get_reduced_motion() != reduced {
+        bridge.set_reduced_motion(reduced);
+    }
     // The keyboard stays on its item as rows arrive above or below it.
     let selected_key = PANEL.with(|p| p.borrow().selected.clone());
     let at = shown.iter().position(|item| item.key == selected_key).map_or_else(|| bridge.get_selected().clamp(0, (rows.len() as i32 - 1).max(0)), |i| i as i32);
     crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
-    bridge.set_selected(if shown.is_empty() { -1 } else { at });
+    let next_selected = if shown.is_empty() { -1 } else { at };
+    if bridge.get_selected() != next_selected {
+        bridge.set_selected(next_selected);
+    }
     PANEL.with(|p| {
         let mut panel = p.borrow_mut();
         panel.selected = shown.get(at.max(0) as usize).map(|item| item.key.clone()).unwrap_or_default();
