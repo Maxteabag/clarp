@@ -239,7 +239,7 @@ impl HeightBook {
         if let Some((seen, h, epoch, ver)) = self.heights.get_mut(id)
             && *seen == row
             && *epoch == self.epoch
-            && (h - height).abs() < 0.5
+            && (*h - height).abs() < 0.5
         {
             *ver = self.rows_version;
             return false;
