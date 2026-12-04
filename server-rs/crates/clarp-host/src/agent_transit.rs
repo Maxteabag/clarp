@@ -523,6 +523,23 @@ fn judge(backend: &str, row: &mut Value, used_up: &crate::quota::UsedUp, default
     }
 }
 
+/// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to.
+pub(crate) async fn annotate(app: &App, told: &mut Value) {
+    let (quota_rows, claude_default, codex_default) = tokio::join!(
+        crate::quota::rows(app),
+        crate::models::default_for(app, "claude"),
+        crate::models::default_for(app, "codex"),
+    );
+    let used_up = quota_rows.used_up();
+    annotate_with(
+        app,
+        told,
+        &used_up,
+        claude_default.as_deref(),
+        codex_default.as_deref(),
+    );
+}
+
 /// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to, using
 /// pre-fetched quota usage and default models so callers can run them concurrently with CLI
 /// discovery probes.

@@ -102,13 +102,14 @@ where
 {
     if let Some(tx) = heavy_worker() {
         let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
-        if tx
-            .send(Box::new(move || {
-                let _ = reply_tx.send(job());
-            }))
-            .is_ok()
-        {
-            return reply_rx.await.ok();
+        match tx.send(Box::new(move || {
+            let _ = reply_tx.send(job());
+        })) {
+            Ok(()) => return reply_rx.await.ok(),
+            Err(std::sync::mpsc::SendError(boxed)) => {
+                let _ = tokio::task::spawn_blocking(boxed).await;
+                return reply_rx.await.ok();
+            }
         }
     }
     tokio::task::spawn_blocking(job).await.ok()
