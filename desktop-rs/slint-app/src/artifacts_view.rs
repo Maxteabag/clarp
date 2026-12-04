@@ -2,7 +2,7 @@
 //! fields, the clock countdowns tick on, and what the cards' actions do.
 
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use slint::ComponentHandle;
@@ -594,24 +594,44 @@ fn open_directory(app: &App, artifact: &Value) {
 #[derive(Clone)]
 enum Picture {
     Loading,
-    Loaded(slint::Image),
+    Loaded {
+        image: slint::Image,
+        /// Longest-side pixel cap this entry was decoded at.
+        max_side: u32,
+        /// Whether the source was larger than `max_side` (so opening the
+        /// lightbox can upgrade it to `PICTURE_SIDE`).
+        downscaled: bool,
+        /// Decoded RGBA pixel footprint in bytes for LRU byte-budget eviction.
+        bytes: usize,
+    },
     /// It could not be fetched or shown. With the Host's live epoch at the
     /// time, it is fetched again once that Host has been live since (it
     /// was out of reach); without one (not an image) never.
     Failed(Option<u64>),
 }
 
+impl Picture {
+    fn bytes(&self) -> usize {
+        match self {
+            Picture::Loaded { bytes, .. } => *bytes,
+            Picture::Loading | Picture::Failed(_) => 0,
+        }
+    }
+}
+
 /// Host endpoint and image path. Different Hosts may use the same asset id.
 type PictureKey = (String, String);
 
-/// Maximum decoded chat pictures kept in memory (LRU-evicted; in-flight
-/// `Picture::Loading` entries are never evicted).
+/// Maximum decoded chat pictures kept in memory (bounded by both entry count
+/// and total RGBA pixel bytes; in-flight `Picture::Loading` entries are never
+/// evicted).
 const PICTURES_CAP: usize = 64;
+const PICTURES_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 thread_local! {
     static PICTURES: std::cell::RefCell<crate::model_sync::LruCache<PictureKey, Picture>> =
         std::cell::RefCell::new(crate::model_sync::LruCache::new(PICTURES_CAP));
-    static PICTURE_REQUESTS: std::cell::RefCell<std::collections::HashMap<PictureKey, (TranscriptImageRequest, Option<u64>)>> = std::cell::RefCell::default();
+    static PICTURE_REQUESTS: std::cell::RefCell<std::collections::HashMap<PictureKey, (TranscriptImageRequest, Option<u64>, u32)>> = std::cell::RefCell::default();
     /// Bumped whenever a picture lands, so rows with images are drawn again.
     static PICTURES_LANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -632,27 +652,45 @@ fn settle_pictures(app: &App) {
     if retried {
         PICTURES_LANDED.with(|landed| landed.set(landed.get() + 1));
     }
-    PICTURE_REQUESTS.with(|requests| requests.borrow_mut().retain(|key, (request, epoch)| {
+    PICTURE_REQUESTS.with(|requests| requests.borrow_mut().retain(|key, (request, epoch, max_side)| {
+        let cap = *max_side;
         match engine.take_transcript_image(request) {
             TranscriptImageReply::Pending => return true,
             TranscriptImageReply::Abandoned => {
-                PICTURES.with(|pictures| pictures.borrow_mut().remove(key));
-                PICTURES_LANDED.with(|landed| landed.set(landed.get() + 1));
+                let removed = PICTURES.with(|pictures| {
+                    let mut pictures = pictures.borrow_mut();
+                    if matches!(pictures.get(key), Some(Picture::Loading)) {
+                        pictures.remove(key);
+                        true
+                    } else {
+                        false
+                    }
+                });
+                if removed {
+                    PICTURES_LANDED.with(|landed| landed.set(landed.get() + 1));
+                }
             }
             TranscriptImageReply::Received(Ok(bytes)) if picture_is_small(&bytes) => {
-                store_picture(key.clone(), picture_pixels(&bytes), None);
+                let _ = store_picture(key.clone(), picture_pixels_capped(&bytes, cap), cap, None);
             }
-            TranscriptImageReply::Received(Ok(bytes)) => decode_picture_later(key.clone(), bytes),
-            TranscriptImageReply::Received(Err(error)) => store_picture(key.clone(), Err(error), *epoch),
+            TranscriptImageReply::Received(Ok(bytes)) => decode_picture_later(key.clone(), bytes, cap),
+            TranscriptImageReply::Received(Err(error)) => {
+                let _ = store_picture(key.clone(), Err(error), cap, *epoch);
+            }
         }
         false
     }));
 }
 
-/// The longest side a chat picture is kept at, in pixels. A 4K screenshot
-/// decoded whole is 33 MB, and making it took three copies on the UI
-/// thread; the window never shows one larger than this.
+/// The longest side a full-screen lightbox picture is kept at, in pixels.
 const PICTURE_SIDE: u32 = 2048;
+
+/// Display-sized longest side for inline single chat images (480×270 logical,
+/// 2× HiDPI = 960 px) and gallery tiles (150×120 logical, 2.5× = 400 px).
+/// Downsampling off the UI thread to actual display pixels cuts 4K gallery RAM
+/// by >18× and eliminates software-renderer downscale stalls on the UI thread.
+const INLINE_PICTURE_SIDE: u32 = 960;
+const GALLERY_TILE_SIDE: u32 = 400;
 
 /// Pictures up to this many pixels (a 1280×800 screenshot) decode on the UI
 /// thread: a few milliseconds, and the row is drawn with them.
@@ -666,21 +704,22 @@ fn picture_is_small(bytes: &[u8]) -> bool {
         .is_some_and(|(width, height)| u64::from(width) * u64::from(height) <= SMALL_PICTURE)
 }
 
-/// One picture decodes at a time: a 4K one needs ~50 MB while it is made,
+/// One picture decodes at a time: a 4K one needs ~25 MB while it is made,
 /// and six landing together held 300 MB at once.
 static DECODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Decodes a chat picture off the UI thread; it lands in `picture_landed`.
-fn decode_picture_later(key: PictureKey, bytes: Vec<u8>) {
+/// Decodes a chat picture off the UI thread at `max_side`; it lands in
+/// `picture_landed`.
+fn decode_picture_later(key: PictureKey, bytes: Vec<u8>, max_side: u32) {
     crate::platform::runtime::handle().spawn_blocking(move || {
         let pixels = {
             let _one = DECODING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let pixels = picture_pixels(&bytes);
+            let pixels = picture_pixels_capped(&bytes, max_side);
             drop(bytes);
             give_back_freed_memory();
             pixels
         };
-        if let Err(error) = slint::invoke_from_event_loop(move || picture_landed(key, pixels)) {
+        if let Err(error) = slint::invoke_from_event_loop(move || picture_landed(key, pixels, max_side)) {
             eprintln!("clarp-slint: dropped a decoded picture: {error}");
         }
     });
@@ -696,35 +735,95 @@ fn give_back_freed_memory() {
     }
 }
 
-/// A picture's pixels, at most `PICTURE_SIDE` on its longest side, made
-/// with one copy beyond the decode.
-fn picture_pixels(bytes: &[u8]) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+/// A picture's pixels, at most `max_side` on its longest side, plus whether
+/// the source was downscaled.
+fn picture_pixels_capped(
+    bytes: &[u8],
+    max_side: u32,
+) -> Result<(slint::SharedPixelBuffer<slint::Rgba8Pixel>, bool), String> {
     let decoded = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let decoded = if decoded.width().max(decoded.height()) > PICTURE_SIDE { decoded.thumbnail(PICTURE_SIDE, PICTURE_SIDE) } else { decoded };
+    let downscaled = decoded.width().max(decoded.height()) > max_side;
+    let decoded = if downscaled { decoded.thumbnail(max_side, max_side) } else { decoded };
     let rgba = decoded.into_rgba8();
-    Ok(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+    drop(rgba);
+    Ok((buffer, downscaled))
 }
 
-/// A picture decoded off the UI thread: stored, and the chats drawn again.
-fn picture_landed(key: PictureKey, pixels: Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String>) {
-    store_picture(key, pixels, None);
+/// A picture's pixels, at most `PICTURE_SIDE` on its longest side, made
+/// with one copy beyond the decode.
+#[cfg(test)]
+fn picture_pixels(bytes: &[u8]) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    picture_pixels_capped(bytes, PICTURE_SIDE).map(|(pixels, _)| pixels)
+}
+
+/// A picture decoded off the UI thread: stored, and matching panes / lightbox
+/// patched in place without rebuilding the sidebar or re-presenting transcripts.
+fn picture_landed(
+    key: PictureKey,
+    pixels: Result<(slint::SharedPixelBuffer<slint::Rgba8Pixel>, bool), String>,
+    max_side: u32,
+) {
+    let (loaded, failed) = store_picture(key.clone(), pixels, max_side, None);
     if let Some(app) = crate::app() {
-        app.refresh(&[Change::Updates]);
+        app.refresh_picture_panes(&key.0, &key.1, loaded, failed);
     }
 }
 
 /// `epoch`: the Host's live epoch when a fetch failed (None when the bytes
-/// arrived but are no picture).
-fn store_picture(key: PictureKey, pixels: Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String>, epoch: Option<u64>) {
-    let picture = match pixels {
-        Ok(pixels) => Picture::Loaded(slint::Image::from_rgba8(pixels)),
+/// arrived but are no picture). Returns `(loaded_image, failed)` for in-place
+/// pane patching.
+fn store_picture(
+    key: PictureKey,
+    pixels: Result<(slint::SharedPixelBuffer<slint::Rgba8Pixel>, bool), String>,
+    max_side: u32,
+    epoch: Option<u64>,
+) -> (Option<slint::Image>, bool) {
+    let (entry, outcome) = match pixels {
+        Ok((pixels, downscaled)) => {
+            let bytes = pixels.width() as usize * pixels.height() as usize * 4;
+            let image = slint::Image::from_rgba8(pixels);
+            (
+                Some(Picture::Loaded { image: image.clone(), max_side, downscaled, bytes }),
+                (Some(image), false),
+            )
+        }
         Err(error) => {
             eprintln!("clarp-slint: could not show {} at {}: {error}", key.1, key.0);
-            Picture::Failed(epoch)
+            (Some(Picture::Failed(epoch)), (None, true))
         }
     };
-    PICTURES.with(|p| p.borrow_mut().insert_with_evict(key, picture, |pic| !matches!(pic, Picture::Loading)));
+    let final_outcome = PICTURES.with(|p| {
+        let mut cache = p.borrow_mut();
+        // Never overwrite an already-loaded higher-resolution picture with a
+        // smaller thumbnail or a transient upgrade error.
+        if let Some(Picture::Loaded { image, max_side: existing, .. }) = cache.get(&key) {
+            match &entry {
+                Some(Picture::Loaded { max_side: next, .. }) if *next < *existing => {
+                    return (Some(image.clone()), false);
+                }
+                Some(Picture::Failed(_)) => {
+                    return (Some(image.clone()), false);
+                }
+                _ => {}
+            }
+        }
+        if let Some(picture) = entry {
+            cache.insert_with_evict(key.clone(), picture, |pic| !matches!(pic, Picture::Loading));
+            cache.evict_to_budget(PICTURES_MAX_BYTES, &key, Picture::bytes, |pic| {
+                !matches!(pic, Picture::Loading)
+            });
+        }
+        outcome
+    });
     PICTURES_LANDED.with(|l| l.set(l.get() + 1));
+    final_outcome
+}
+
+/// Whether `reference` on `host` resolves to `path` (for O(1) in-place image
+/// patching when a decoded picture lands).
+pub(crate) fn matches_media_path(reference: &str, host: &str, path: &str) -> bool {
+    media_path(reference, Some(host)).as_deref() == Some(path)
 }
 
 /// The chat Host's media path, from a native reference or same-origin URL.
@@ -769,8 +868,57 @@ fn image_lines(paragraph: &str) -> Option<Vec<(String, String)>> {
     (!found.is_empty()).then_some(found)
 }
 
+/// Queues an asynchronous higher-resolution decode for `key` if a larger
+/// `max_side` is needed than what is currently in flight.
+fn queue_picture_fetch(app: &App, session: &str, key: PictureKey, max_side: u32, insert_loading: bool) {
+    let already_pending = PICTURE_REQUESTS.with(|requests| {
+        if let Some((_, _, pending_side)) = requests.borrow_mut().get_mut(&key) {
+            *pending_side = (*pending_side).max(max_side);
+            true
+        } else {
+            false
+        }
+    });
+    if already_pending {
+        return;
+    }
+    let request = {
+        let mut engine = app.engine.borrow_mut();
+        let epoch = engine.live_epoch(&key.0);
+        engine.fetch_transcript_image(session, &key.0, &key.1).map(|request| (request, epoch, max_side))
+    };
+    if let Some(request) = request {
+        if insert_loading {
+            PICTURES.with(|p| {
+                p.borrow_mut().insert_with_evict(
+                    key.clone(),
+                    Picture::Loading,
+                    |pic| !matches!(pic, Picture::Loading),
+                );
+            });
+        }
+        PICTURE_REQUESTS.with(|f| f.borrow_mut().insert(key, request));
+    }
+}
+
+/// When the full-screen lightbox opens on a thumbnail that was downscaled for
+/// inline/gallery display, upgrades it asynchronously to `PICTURE_SIDE`.
+fn upgrade_picture_for_lightbox(app: &App, session: &str, host: &str, reference: &str) {
+    let Some(path) = media_path(reference, Some(host)) else { return };
+    let key = (host.to_owned(), path);
+    let needs_upgrade = PICTURES.with(|p| {
+        matches!(
+            p.borrow_mut().get(&key),
+            Some(Picture::Loaded { max_side, downscaled: true, .. }) if *max_side < PICTURE_SIDE
+        )
+    });
+    if needs_upgrade {
+        queue_picture_fetch(app, session, key, PICTURE_SIDE, false);
+    }
+}
+
 /// A message's image (fetched once from the Host, with the app's token).
-fn message_image(alt: &str, reference: &str, session: &str, host: Option<&str>) -> crate::MessageImage {
+fn message_image(alt: &str, reference: &str, session: &str, host: Option<&str>, max_side: u32) -> crate::MessageImage {
     let mut image = crate::MessageImage { url: reference.into(), alt: alt.into(), ..crate::MessageImage::default() };
     let Some(path) = media_path(reference, host) else {
         image.failed = true;
@@ -781,22 +929,24 @@ fn message_image(alt: &str, reference: &str, session: &str, host: Option<&str>) 
     let key = (host.to_owned(), path);
     let state = PICTURES.with(|p| p.borrow_mut().get_cloned(&key));
     match state {
-        Some(Picture::Loaded(picture)) => {
+        Some(Picture::Loaded { image: picture, max_side: loaded_side, downscaled, .. }) => {
             image.image = picture;
             image.loaded = true;
+            if downscaled && max_side > loaded_side && let Some(app) = crate::app() {
+                queue_picture_fetch(&app, session, key, max_side, false);
+            }
         }
         Some(Picture::Failed(_)) => image.failed = true,
-        Some(Picture::Loading) => {}
-        None => {
-            if let Some(app) = crate::app()
-                && let Some(request) = {
-                    let mut engine = app.engine.borrow_mut();
-                    let epoch = engine.live_epoch(host);
-                    engine.fetch_transcript_image(session, host, &key.1).map(|request| (request, epoch))
+        Some(Picture::Loading) => {
+            PICTURE_REQUESTS.with(|requests| {
+                if let Some((_, _, pending_side)) = requests.borrow_mut().get_mut(&key) {
+                    *pending_side = (*pending_side).max(max_side);
                 }
-            {
-                PICTURES.with(|p| p.borrow_mut().insert_with_evict(key.clone(), Picture::Loading, |pic| !matches!(pic, Picture::Loading)));
-                PICTURE_REQUESTS.with(|f| f.borrow_mut().insert(key, request));
+            });
+        }
+        None => {
+            if let Some(app) = crate::app() {
+                queue_picture_fetch(&app, session, key, max_side, true);
             }
         }
     }
@@ -815,7 +965,10 @@ pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: 
     match block {
         Block::Code { language, text } if !literal && matches!(language.as_str(), "clarp-gallery" | "gallery") => {
             match image_lines(text) {
-                Some(found) => vec![images_block(found.iter().map(|(a, u)| message_image(a, u, session, host)).collect(), true)],
+                Some(found) => vec![images_block(
+                    found.iter().map(|(a, u)| message_image(a, u, session, host, GALLERY_TILE_SIDE)).collect(),
+                    true,
+                )],
                 None => vec![crate::view::message_block(block, literal)],
             }
         }
@@ -830,7 +983,11 @@ pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: 
                             prose.clear();
                         }
                         let gallery = found.len() > 1;
-                        out.push(images_block(found.iter().map(|(a, u)| message_image(a, u, session, host)).collect(), gallery));
+                        let max_side = if gallery { GALLERY_TILE_SIDE } else { INLINE_PICTURE_SIDE };
+                        out.push(images_block(
+                            found.iter().map(|(a, u)| message_image(a, u, session, host, max_side)).collect(),
+                            gallery,
+                        ));
                     }
                     None => prose.push(paragraph),
                 }
@@ -1866,6 +2023,13 @@ pub fn open_image(app: &App, window: &AppWindow, key: &str, index: i32) {
     TILE.with(|t| t.set(index));
     window.set_image_view_count(images.len() as i32);
     window.set_image_view_index(index);
+    let session = app.active_session();
+    let host = app.engine.borrow().transcript_image_host(&session).map(str::to_owned);
+    if let Some(host) = host.as_deref() {
+        for image in &images {
+            upgrade_picture_for_lightbox(app, &session, host, &image.url);
+        }
+    }
     crate::model_sync::sync_model_rc(&window.get_image_view_images(), images, |m| window.set_image_view_images(m));
     crate::commands::open_overlay(app, window, "image");
     RETURN_TO_CHAT.with(|r| r.set(true));
@@ -2737,20 +2901,43 @@ const TRACK_WINDOW: Duration = Duration::from_millis(1500);
 
 /// Enables the 150 ms card-position timers for [`TRACK_WINDOW`] so on-screen
 /// card geometry stays fresh during activity and stops completely while idle.
+/// Coalesces rapid scroll-frame wakes into a single active stop timer so
+/// scrolling never churns `slint::Timer` instances.
 pub fn wake_tracking() {
+    let deadline = Instant::now() + TRACK_WINDOW;
+    TRACK_UNTIL.with(|u| u.set(Some(deadline)));
+    if TRACK_STOP.with(|slot| slot.borrow().is_some()) {
+        return;
+    }
     if let Some(window) = crate::window() {
         let bridge = window.global::<ArtifactBridge>();
         if !bridge.get_tracking_cards() {
             bridge.set_tracking_cards(true);
         }
     }
+    arm_tracking_stop(TRACK_WINDOW);
+}
+
+fn arm_tracking_stop(wait: Duration) {
     TRACK_STOP.with(|slot| {
         let timer = slint::Timer::default();
-        timer.start(slint::TimerMode::SingleShot, TRACK_WINDOW, || {
+        timer.start(slint::TimerMode::SingleShot, wait, || {
             if seeking() {
-                wake_tracking();
+                TRACK_UNTIL.with(|u| u.set(Some(Instant::now() + TRACK_WINDOW)));
+                arm_tracking_stop(TRACK_WINDOW);
                 return;
             }
+            if let Some(until) = TRACK_UNTIL.with(std::cell::Cell::get) {
+                let now = Instant::now();
+                if now < until {
+                    arm_tracking_stop(until - now);
+                    return;
+                }
+            }
+            TRACK_UNTIL.with(|u| u.set(None));
+            TRACK_STOP.with(|s| {
+                s.borrow_mut().take();
+            });
             if let Some(window) = crate::window() {
                 window.global::<ArtifactBridge>().set_tracking_cards(false);
             }
@@ -2769,6 +2956,7 @@ fn needs_clock(app: &App) -> bool {
 thread_local! {
     static CLOCK: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
     static TRACK_STOP: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
+    static TRACK_UNTIL: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
 #[cfg(test)]
@@ -2791,6 +2979,20 @@ mod picture_tests {
         assert_eq!((small.width(), small.height()), (400, 240));
         assert!(super::picture_is_small(&png(400, 240)) && !super::picture_is_small(&png(3840, 2160)));
         assert!(picture_pixels(b"not an image").is_err());
+    }
+
+    #[test]
+    fn gallery_and_inline_caps_downsample_4k_to_display_pixels() {
+        let bytes = png(3840, 2160);
+        let (tile, downscaled) = super::picture_pixels_capped(&bytes, super::GALLERY_TILE_SIDE).expect("decodes");
+        assert!(downscaled);
+        assert_eq!((tile.width(), tile.height()), (super::GALLERY_TILE_SIDE, 225));
+        let (inline, downscaled) = super::picture_pixels_capped(&bytes, super::INLINE_PICTURE_SIDE).expect("decodes");
+        assert!(downscaled);
+        assert_eq!((inline.width(), inline.height()), (super::INLINE_PICTURE_SIDE, 540));
+        let (small, downscaled) = super::picture_pixels_capped(&png(320, 200), super::GALLERY_TILE_SIDE).expect("decodes");
+        assert!(!downscaled);
+        assert_eq!((small.width(), small.height()), (320, 200));
     }
 }
 

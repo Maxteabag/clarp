@@ -122,6 +122,9 @@ thread_local! {
 /// Logs `entry` (rate-limited); the dashcam hears of every move.
 pub fn record(entry: Move) {
     event(&entry.pane, &entry.cause);
+    if !entry.wanted() {
+        return;
+    }
     let clock = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%.3f").to_string();
     if let Some(line) = JOURNAL.with(|j| j.borrow_mut().record(&entry, Instant::now(), &clock)) {
         eprintln!("{line}");
@@ -648,8 +651,13 @@ thread_local! {
 /// written and posted a moment later, off the frame.
 pub fn frame_drawn() {
     if !on() {
-        // Off: nothing kept from before either.
-        DASHCAM.with(|d| *d.borrow_mut() = Dashcam::default());
+        // Off: nothing kept from before either; avoid reallocating when already empty.
+        DASHCAM.with(|d| {
+            let mut d = d.borrow_mut();
+            if !d.rings.is_empty() || d.seen > 0 || !d.moved.is_empty() || !d.unasked.is_empty() {
+                *d = Dashcam::default();
+            }
+        });
         return;
     }
     // The window's size changed: the user dragged its edge (the compositor
@@ -1017,7 +1025,14 @@ thread_local! {
 
 /// A pane's transcript drew with this scroll.
 pub fn view(pane: &str, offset: f32, content: f32, viewport: f32) {
-    VIEWS.with(|v| v.borrow_mut().insert(pane.to_owned(), (offset, content, viewport)));
+    VIEWS.with(|v| {
+        let mut map = v.borrow_mut();
+        if let Some(entry) = map.get_mut(pane) {
+            *entry = (offset, content, viewport);
+        } else {
+            map.insert(pane.to_owned(), (offset, content, viewport));
+        }
+    });
 }
 
 /// A pane's last drawn scroll: (offset, content, viewport) in px.

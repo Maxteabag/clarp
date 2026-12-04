@@ -63,8 +63,7 @@ export component AgentAvatar inherits Rectangle {
         width: root.size + 6px;
         height: root.size + 6px;
         source: AvatarArt.ring(root.size + 6px, 2px, AvatarArt.revision);
-        colorize: root.ring-color;
-        opacity: root.ring-opacity;
+        colorize: root.ring-color.with-alpha(root.ring-opacity);
     }
 }
 

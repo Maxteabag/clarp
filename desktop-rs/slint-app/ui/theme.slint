@@ -65,9 +65,10 @@ export global ChatLook {
 export global Motion {
     in property <duration> spin;
     in property <duration> glow;
-    // A chat is scrolling: the hands move twice a second, so a spinner
-    // elsewhere seldom shares the scroll's frames (motion.rs).
+    // A chat is scrolling: the hands pause while scrolling settles, so a
+    // spinner elsewhere never shares the scroll's frames (motion.rs).
     in-out property <bool> held;
+    callback held-changed(bool);
 }
 
 // A send as it is drawn (workspace.slint): how its animations move, the
