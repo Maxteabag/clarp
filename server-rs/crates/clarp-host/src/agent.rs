@@ -2884,8 +2884,17 @@ impl Worker {
                 || warm_budget
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
                     .is_err());
+        // Minimum `last_seq` for a boot-parked active non-janitor agent to keep its Arc-shared
+        // `BooksSnapshot` in dormant state so its first cold wake (`/log`, `POST /prompt`) opens
+        // in <2ms without replaying tens of thousands of journal events.
+        const HEAVY_AGENT_SEQ: u64 = 5_000;
         if should_park {
-            match self.try_retire_to_dormant(&rx, false, false) {
+            let keep_books = !self.setup.record.is_janitor
+                && self
+                    .actor
+                    .as_ref()
+                    .is_some_and(|actor| actor.last_seq() >= HEAVY_AGENT_SEQ);
+            match self.try_retire_to_dormant(&rx, false, keep_books) {
                 Ok(()) => return,
                 Err((stay, pending_ask)) => {
                     stay.spawn_worker(rx, None, pending_ask);

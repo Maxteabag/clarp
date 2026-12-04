@@ -1737,6 +1737,12 @@ impl AgentLog for Paced {
         kinds: Kinds,
         limit: usize,
     ) -> Result<Vec<clarp_ports::log::Item>, LogError> {
+        if self.failing.is_some_and(|failing| Self::is(kinds, failing)) {
+            return Err(LogError::Storage("a read that fails".to_string()));
+        }
+        if before == u64::MAX && Self::is(kinds, self.slow.0) {
+            std::thread::sleep(self.slow.1);
+        }
         self.inner.read_before(before, kinds, limit)
     }
     fn find(&self, key: &str) -> Result<Option<clarp_ports::log::Item>, LogError> {

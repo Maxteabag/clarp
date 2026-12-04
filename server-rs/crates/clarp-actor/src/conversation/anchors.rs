@@ -105,8 +105,11 @@ impl Walk {
         let mut found = Vec::new();
         let mut before = from;
         let mut newest = None;
+        // Start with a small chunk (most turns have 2-8 rows) and grow up to CHUNK for long
+        // turns so cold `/log` pages do not read and decompress 256 rows per turn.
+        let mut chunk = 8usize;
         'reading: loop {
-            let items = log.read_before(before, kind::ROWS, CHUNK)?;
+            let items = log.read_before(before, kind::ROWS, chunk)?;
             let Some(oldest) = items.first() else { break };
             before = oldest.seq;
             for item in items.into_iter().rev() {
@@ -117,6 +120,7 @@ impl Walk {
                     break 'reading;
                 }
             }
+            chunk = (chunk * 4).min(CHUNK);
         }
         let mut walk = Self {
             helper,
