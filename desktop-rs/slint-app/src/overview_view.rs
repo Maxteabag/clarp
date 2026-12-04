@@ -126,7 +126,9 @@ fn fill(app: &App, window: &AppWindow) {
         cards,
         |old, new| {
             if old.session == new.session {
-                crate::model_sync::reuse_nested_model_rc(&old.schedules, &mut new.schedules);
+                crate::model_sync::reuse_nested_model_rc(&old.schedules, &mut new.schedules)
+            } else {
+                false
             }
         },
         |m| bridge.set_cards(m),

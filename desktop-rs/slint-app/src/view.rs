@@ -849,14 +849,16 @@ pub(crate) fn record_in_place_update() {
 pub(crate) fn reuse_message_blocks(old: &ModelRc<MessageBlock>, new: &mut ModelRc<MessageBlock>) -> bool {
     crate::model_sync::reuse_nested_model_rc_with(old, new, |old_b, new_b| {
         if old_b.kind != new_b.kind {
-            return;
+            return false;
         }
-        crate::model_sync::reuse_nested_model_rc(&old_b.code_marks, &mut new_b.code_marks);
-        crate::model_sync::reuse_nested_model_rc(&old_b.images, &mut new_b.images);
-        crate::model_sync::reuse_nested_model_rc(&old_b.columns, &mut new_b.columns);
-        crate::model_sync::reuse_nested_model_rc_with(&old_b.rows, &mut new_b.rows, |old_r, new_r| {
-            crate::model_sync::reuse_nested_model_rc(&old_r.cells, &mut new_r.cells);
+        let mut nested = false;
+        nested |= crate::model_sync::reuse_nested_model_rc(&old_b.code_marks, &mut new_b.code_marks);
+        nested |= crate::model_sync::reuse_nested_model_rc(&old_b.images, &mut new_b.images);
+        nested |= crate::model_sync::reuse_nested_model_rc(&old_b.columns, &mut new_b.columns);
+        nested |= crate::model_sync::reuse_nested_model_rc_with(&old_b.rows, &mut new_b.rows, |old_r, new_r| {
+            crate::model_sync::reuse_nested_model_rc(&old_r.cells, &mut new_r.cells)
         });
+        nested
     })
 }
 
@@ -869,7 +871,7 @@ pub(crate) fn reuse_message_row_models(old: &MessageRow, new: &mut MessageRow) -
     changed |= reuse_message_blocks(&old.blocks, &mut new.blocks);
     changed |= crate::model_sync::reuse_nested_model_rc(&old.tools, &mut new.tools);
     changed |= crate::model_sync::reuse_nested_model_rc_with(&old.cells, &mut new.cells, |old_c, new_c| {
-        crate::model_sync::reuse_nested_model_rc(&old_c.lines, &mut new_c.lines);
+        crate::model_sync::reuse_nested_model_rc(&old_c.lines, &mut new_c.lines)
     });
     changed |= crate::model_sync::reuse_nested_model_rc(&old.live.lines, &mut new.live.lines);
     changed |= crate::model_sync::reuse_nested_model_rc(&old.live.letters, &mut new.live.letters);

@@ -28,16 +28,17 @@ pub(crate) fn sync_vec_model<T: PartialEq + Clone + 'static>(
     model: &VecModel<T>,
     next: Vec<T>,
 ) -> bool {
-    sync_vec_model_with(model, next, |_, _| {})
+    sync_vec_model_with(model, next, |_, _| false)
 }
 
 /// Like [`sync_vec_model`], but invokes `prepare(old, &mut new)` before the
 /// equality comparison on each overlapping index so callers can preserve or
 /// sync nested `ModelRc` fields and avoid spurious pointer-inequality redraws.
+/// `prepare` returns `true` when it mutated a nested model in place.
 pub(crate) fn sync_vec_model_with<T: PartialEq + Clone + 'static>(
     model: &VecModel<T>,
     next: Vec<T>,
-    mut prepare: impl FnMut(&T, &mut T),
+    mut prepare: impl FnMut(&T, &mut T) -> bool,
 ) -> bool {
     let old_len = model.row_count();
     let new_len = next.len();
@@ -47,7 +48,9 @@ pub(crate) fn sync_vec_model_with<T: PartialEq + Clone + 'static>(
 
     for (index, mut row) in iter.by_ref().take(shared).enumerate() {
         if let Some(old) = model.row_data(index) {
-            prepare(&old, &mut row);
+            if prepare(&old, &mut row) {
+                changed = true;
+            }
             if old != row {
                 model.set_row_data(index, row);
                 changed = true;
@@ -79,7 +82,7 @@ pub(crate) fn sync_model_rc<T: PartialEq + Clone + 'static>(
     next: Vec<T>,
     attach: impl FnOnce(ModelRc<T>),
 ) -> bool {
-    sync_model_rc_with(current, next, |_, _| {}, attach)
+    sync_model_rc_with(current, next, |_, _| false, attach)
 }
 
 /// Like [`sync_model_rc`], running `prepare(old, &mut new)` on each overlapping
@@ -87,7 +90,7 @@ pub(crate) fn sync_model_rc<T: PartialEq + Clone + 'static>(
 pub(crate) fn sync_model_rc_with<T: PartialEq + Clone + 'static>(
     current: &ModelRc<T>,
     next: Vec<T>,
-    prepare: impl FnMut(&T, &mut T),
+    prepare: impl FnMut(&T, &mut T) -> bool,
     attach: impl FnOnce(ModelRc<T>),
 ) -> bool {
     if let Some(vec_model) = current.as_any().downcast_ref::<VecModel<T>>() {
@@ -125,7 +128,7 @@ pub(crate) fn reuse_nested_model_rc<T: PartialEq + Clone + 'static>(
     old: &ModelRc<T>,
     new: &mut ModelRc<T>,
 ) -> bool {
-    reuse_nested_model_rc_with(old, new, |_, _| {})
+    reuse_nested_model_rc_with(old, new, |_, _| false)
 }
 
 /// Like [`reuse_nested_model_rc`], running `prepare(old_item, &mut new_item)`
@@ -134,7 +137,7 @@ pub(crate) fn reuse_nested_model_rc<T: PartialEq + Clone + 'static>(
 pub(crate) fn reuse_nested_model_rc_with<T: PartialEq + Clone + 'static>(
     old: &ModelRc<T>,
     new: &mut ModelRc<T>,
-    prepare: impl FnMut(&T, &mut T),
+    prepare: impl FnMut(&T, &mut T) -> bool,
 ) -> bool {
     if old == new {
         return false;
@@ -329,7 +332,7 @@ mod tests {
             ModelRc::new(VecModel::from(vec![30i32, 40])),
         ]));
         let changed = reuse_nested_model_rc_with(&outer_old, &mut outer_new, |o, n| {
-            reuse_nested_model_rc(o, n);
+            reuse_nested_model_rc(o, n)
         });
         assert!(changed);
         assert_eq!(outer_old, outer_new);
@@ -343,7 +346,7 @@ mod tests {
             ModelRc::new(VecModel::from(vec![30i32, 40])),
         ]));
         let changed_again = reuse_nested_model_rc_with(&outer_old, &mut outer_same, |o, n| {
-            reuse_nested_model_rc(o, n);
+            reuse_nested_model_rc(o, n)
         });
         assert!(!changed_again);
         assert_eq!(outer_old, outer_same);
