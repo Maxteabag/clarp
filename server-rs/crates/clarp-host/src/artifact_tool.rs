@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use clarp_kernel::artifacts::reports;
@@ -34,8 +35,12 @@ answer-on-behalf SESSION DECISION_ID EXPECTED_REVISION JSON_BODY | \
 update ARTIFACT_ID STATUS [JSON_PAYLOAD] | progress ARTIFACT_ID VALUE [CONTENT] | list SESSION";
 
 /// What the options every request to the user takes are called.
-const ASK_VALUED: [&str; 7] = [
+const ASK_VALUED: [&str; 11] = [
     "--context",
+    "--bio",
+    "--cards",
+    "--photo",
+    "--photos",
     "--reference",
     "--priority-reason",
     "--urgency",
@@ -233,10 +238,66 @@ fn ask_body(cmd: &str, args: &[String], now_ms: i64) -> Result<(Map<String, Valu
     let deadline_at = parsed.whole("--deadline-at")?;
     let mut expires_at = parsed.whole("--expires-at")?;
     let expires_in = parsed.whole("--expires-in")?;
-    let payload = json_object(payload_json, "payload")?;
+    let mut payload = json_object(payload_json, "payload")?;
     if at(2).trim().is_empty() {
         return Err("question must not be blank".to_string());
     }
+    let bio = parsed.option("--bio").unwrap_or("").trim();
+    if !bio.is_empty() {
+        payload.insert("bio".to_string(), json!(bio));
+    }
+    let mut cards: Vec<Value> = match payload.get("cards").and_then(Value::as_array) {
+        Some(existing) => existing.clone(),
+        None => Vec::new(),
+    };
+    if let Some(raw_cards) = parsed.option("--cards") {
+        let parsed_cards: Value = serde_json::from_str(raw_cards)
+            .map_err(|error| format!("argument --cards: invalid JSON: {error}"))?;
+        let Some(list) = parsed_cards.as_array() else {
+            return Err("argument --cards must be a JSON array of card objects".to_string());
+        };
+        for item in list {
+            if !item.is_object() {
+                return Err("each entry in --cards must be a JSON object".to_string());
+            }
+            cards.push(item.clone());
+        }
+    }
+    if let Some(photo) = parsed.option("--photo").map(str::trim).filter(|s| !s.is_empty()) {
+        cards.push(json!({ "type": "photo", "url": photo }));
+    }
+    if let Some(raw_photos) = parsed.option("--photos") {
+        let parsed_photos: Value = serde_json::from_str(raw_photos)
+            .map_err(|error| format!("argument --photos: invalid JSON: {error}"))?;
+        let Some(list) = parsed_photos.as_array() else {
+            return Err("argument --photos must be a JSON array".to_string());
+        };
+        for entry in list {
+            if let Some(path) = entry.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                cards.push(json!({ "type": "photo", "url": path }));
+            } else if let Some(obj) = entry.as_object() {
+                let mut slide = obj.clone();
+                slide.insert("type".to_string(), json!("photo"));
+                if !slide.contains_key("url")
+                    && let Some(path) = slide.get("path").cloned()
+                {
+                    slide.insert("url".to_string(), path);
+                }
+                cards.push(Value::Object(slide));
+            } else {
+                return Err("each entry in --photos must be a path/URL string or object".to_string());
+            }
+        }
+    }
+    if !cards.is_empty() {
+        payload.insert("cards".to_string(), Value::Array(cards));
+    }
+    let context_arg = parsed.option("--context").unwrap_or("");
+    let effective_context = if context_arg.trim().is_empty() && !bio.is_empty() {
+        bio
+    } else {
+        context_arg
+    };
     let blocks_progress = parsed.flags.contains("--blocks-progress");
     let priority_reason = parsed.option("--priority-reason").unwrap_or("");
     if (blocks_progress || urgency != "normal") && priority_reason.trim().is_empty() {
@@ -248,7 +309,7 @@ fn ask_body(cmd: &str, args: &[String], now_ms: i64) -> Result<(Map<String, Valu
         ("title", json!(at(1))),
         ("question", json!(at(2))),
         ("payload", Value::Object(payload)),
-        ("context", json!(parsed.option("--context").unwrap_or(""))),
+        ("context", json!(effective_context)),
         (
             "reference_id",
             json!(parsed.option("--reference").unwrap_or("")),
@@ -302,6 +363,104 @@ fn ask_body(cmd: &str, args: &[String], now_ms: i64) -> Result<(Map<String, Valu
         }
     }
     Ok((body, parsed.flags.contains("--dry-run")))
+}
+
+/// Uploads any local image paths in `payload.cards` to the Host's media store so
+/// photo decision slides resolve as authenticated `/media/<asset_id>` URLs.
+async fn materialize_decision_photos(
+    app: &App,
+    call: &ToolCall,
+    body: &mut Map<String, Value>,
+) -> Result<(), String> {
+    let session = body
+        .get("session")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Some(cards) = body
+        .get_mut("payload")
+        .and_then(Value::as_object_mut)
+        .and_then(|p| p.get_mut("cards"))
+        .and_then(Value::as_array_mut)
+    else {
+        return Ok(());
+    };
+    let mut member_cache = None;
+    for card in cards.iter_mut() {
+        let Some(obj) = card.as_object_mut() else {
+            continue;
+        };
+        let is_photo = obj
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t == "photo");
+        if !is_photo {
+            continue;
+        }
+        let raw_ref = obj
+            .get("url")
+            .and_then(Value::as_str)
+            .or_else(|| obj.get("path").and_then(Value::as_str))
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        if raw_ref.is_empty()
+            || raw_ref.starts_with("/media/")
+            || raw_ref.starts_with("https://")
+            || raw_ref.starts_with("http://")
+        {
+            continue;
+        }
+        let path = std::path::Path::new(&call.cwd).join(&raw_ref);
+        let bytes = std::fs::read(&path).map_err(|error| unread(&error, &raw_ref))?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("photo.jpg")
+            .to_string();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let content_type = match ext.as_str() {
+            "png" => "image/png",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            "heic" => "image/heic",
+            _ => "image/jpeg",
+        };
+        let caption = obj
+            .get("caption")
+            .and_then(Value::as_str)
+            .or_else(|| obj.get("title").and_then(Value::as_str))
+            .unwrap_or("")
+            .to_string();
+        if member_cache.is_none() {
+            let member = app
+                .member(&session)
+                .ok_or_else(|| format!("unknown session: '{session}'"))?;
+            member_cache = Some(member);
+        }
+        let member = member_cache.as_ref().unwrap();
+        let stored = crate::media::store_bytes(
+            app,
+            member,
+            Bytes::from(bytes),
+            &name,
+            content_type,
+            &caption,
+            "agent",
+        )
+        .await
+        .map_err(|denied| match denied {
+            crate::media_manage::Denied::Error(err) => refusal(&err),
+            crate::media_manage::Denied::Gone { id, .. } => format!("media asset removed: {id}"),
+        })?;
+        obj.insert("url".to_string(), json!(format!("/media/{}", stored.asset.asset_id)));
+        obj.remove("path");
+    }
+    Ok(())
 }
 
 /// `wait ARTIFACT_ID [--timeout S] [--interval F]`: how the request on an artifact ended,
@@ -746,9 +905,15 @@ pub async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
         ("decision" | "question" | "input", _) => match ask_body(cmd, rest, app.clock.now_ms()) {
             Err(why) => Err(why),
             Ok((body, true)) => Ok(json!({ "method": "POST", "path": "/decisions", "body": body })),
-            Ok((body, false)) => library::request(app, &body)
-                .await
-                .map_err(|error| refusal(&error)),
+            Ok((mut body, false)) => {
+                if let Err(why) = materialize_decision_photos(app, call, &mut body).await {
+                    Err(why)
+                } else {
+                    library::request(app, &body)
+                        .await
+                        .map_err(|error| refusal(&error))
+                }
+            }
         },
         ("wait", _) => match wait(app, rest, call) {
             Ok(answer) => return answer,

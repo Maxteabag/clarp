@@ -459,8 +459,29 @@ impl Decision {
         if self.response_type == "text_input" {
             item["input_hint"] = json!(input_hint(&artifact.payload));
         }
+        Self::attach_deck_fields(&mut item, &artifact.payload);
         self.mark_undoable(&mut item);
         item
+    }
+
+    /// Projects optional rich Tinder-deck fields (`bio` and `cards`) stored in
+    /// the artifact payload onto both `/artifacts` and `/attention` rows.
+    fn attach_deck_fields(item: &mut Value, payload: &Value) {
+        if let Some(bio) = payload
+            .get("bio")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            item["bio"] = json!(bio);
+        }
+        if let Some(cards) = payload
+            .get("cards")
+            .and_then(Value::as_array)
+            .filter(|cards| !cards.is_empty())
+        {
+            item["cards"] = json!(cards);
+        }
     }
 
     /// The request as an entry of the inbox.
@@ -487,6 +508,7 @@ impl Decision {
         if self.response_type == "text_input" {
             item["input_hint"] = json!(input_hint(&artifact.payload));
         }
+        Self::attach_deck_fields(&mut item, &artifact.payload);
         item
     }
 
