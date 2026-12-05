@@ -101,6 +101,7 @@ impl Upstream {
                     events: VecDeque::new(),
                 });
             }
+            eprintln!("oracleV2GeminiConnectFailed");
             app.oracle.calls.health(false);
         }
         Some(Self {
@@ -145,17 +146,14 @@ impl Upstream {
         let ready = async {
             socket.send(Message::text(setup.to_string())).await.ok()?;
             while let Some(Ok(message)) = socket.next().await {
-                match message {
-                    Message::Text(raw)
-                        if serde_json::from_str::<Value>(&raw)
-                            .ok()?
-                            .get("setupComplete")
-                            .is_some() =>
-                    {
-                        return Some(());
-                    }
+                let parsed = match message {
+                    Message::Text(raw) => serde_json::from_str::<Value>(raw.as_str()).ok(),
+                    Message::Binary(raw) => serde_json::from_slice::<Value>(&raw).ok(),
                     Message::Close(_) => break,
-                    _ => {}
+                    _ => None,
+                };
+                if parsed.is_some_and(|value| value.get("setupComplete").is_some()) {
+                    return Some(());
                 }
             }
             None

@@ -969,9 +969,22 @@ async fn carried(app: &App, mut line: Line, mut voice: Upstream, call: Call) {
             said = voice.socket.next() => {
                 let event = match said {
                     Some(Ok(Message::Text(text))) => serde_json::from_str::<Value>(text.as_str()).ok(),
+                    Some(Ok(Message::Binary(bytes))) => serde_json::from_slice::<Value>(&bytes).ok(),
                     // The voice ended the call in its own way: nothing more is said.
                     Some(Ok(Message::Close(_))) if !voice.adapted() => break Ending::VoiceGone,
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
+                    other @ (Some(Ok(Message::Close(_))) | Some(Err(_)) | None) => {
+                        match other {
+                            Some(Ok(Message::Close(Some(frame)))) => {
+                                eprintln!(
+                                    "oracleV2UpstreamClose code={} reason={:?}",
+                                    frame.code, frame.reason
+                                );
+                            }
+                            Some(Err(err)) => {
+                                eprintln!("oracleV2UpstreamError err={err}");
+                            }
+                            _ => {}
+                        }
                         if voice.resume("connection_lost").await == Ok(true) { continue; }
                         if voice.machine().is_some_and(|s| !s.began) {app.oracle.calls.health(false);}
                         line.tell(Told::Text(python::dumps_ascii(&voice_lost()))).await;
