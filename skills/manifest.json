@@ -3,6 +3,7 @@
   "skills": [
     {"id": "clarp-media", "pack": "core", "description": "Publish files into Clarp chat"},
     {"id": "clarp-stories", "pack": "core", "description": "Publish visual-first Stories (screenshots, GIFs, short videos) to the Clarp Story strip"},
+    {"id": "clarp-dashboards", "pack": "core", "description": "Create, update, list, and delete custom native SwiftUI or HTML dashboards served by the Clarp Host"},
     {"id": "clarp-sessions", "pack": "core", "description": "Resolve Clarp agents and sessions, and search past messages"},
     {"id": "clarp-oracle-contact", "pack": "core", "description": "Put a live Oracle call through to an agent and back"},
     {"id": "clarp-notifications", "pack": "core", "description": "Read or change what the user is notified of, per event and per agent, and mark chats read"},
