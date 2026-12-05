@@ -5099,9 +5099,7 @@ impl Fleet {
         let mut record = before.clone();
         record.helper_state = Some("ended-unreported".to_string());
         record.helper_completed_at_ms = None;
-        record.helper_accounted_turn = record
-            .helper_accounted_turn
-            .max(last.map(|turn| turn.id.0));
+        record.helper_accounted_turn = record.helper_accounted_turn.max(last.map(|turn| turn.id.0));
         let before_dir = self.directory.borrow().clone();
         let session = record.session.clone();
         let (took, _taken) = oneshot::channel();
