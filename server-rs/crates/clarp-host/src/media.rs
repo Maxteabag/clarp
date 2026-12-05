@@ -1166,6 +1166,28 @@ pub(crate) async fn probe_duration_ms(app: &App, asset: &Asset) -> Option<i64> {
     None
 }
 
+/// Best-effort duration probe for an in-memory MP4/MOV/M4V buffer via pure-Rust `mvhd` parsing.
+pub(crate) fn probe_mp4_bytes_duration_ms(bytes: &[u8]) -> Option<i64> {
+    let total = u64::try_from(bytes.len()).ok()?;
+    mp4_duration_from_reader(total, |offset, want| {
+        let start = usize::try_from(offset).ok()?;
+        let end = start.checked_add(want)?.min(bytes.len());
+        (start < end).then(|| bytes[start..end].to_vec())
+    })
+}
+
+/// Best-effort duration probe for a local video file before uploading it to the media store.
+/// Uses pure-Rust ISO-BMFF (`mvhd`) parsing on `bytes` first, falling back to `ffprobe`.
+pub(crate) async fn probe_local_video_duration_ms(
+    path: &std::path::Path,
+    bytes: &[u8],
+) -> Option<i64> {
+    if let Some(ms) = probe_mp4_bytes_duration_ms(bytes) {
+        return Some(ms);
+    }
+    probe_with_ffprobe(path).await
+}
+
 #[derive(Debug, Clone, Copy)]
 struct IsoBoxHeader {
     box_type: [u8; 4],
