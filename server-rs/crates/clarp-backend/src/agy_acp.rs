@@ -32,7 +32,6 @@
 //! message's answer, and its output goes on until every message agy took is answered.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use clarp_acp::agy::{self as shared, Order};
 use clarp_acp::schema::{self, PromptResponse, SessionUpdate, StopReason};
@@ -104,28 +103,7 @@ impl Default for AgyAcp {
 /// picture, a sound or a link. Each once, in the order named, and no more than the driver
 /// takes.
 pub fn attached(prompt: &str) -> Vec<String> {
-    let mut found: Vec<String> = Vec::new();
-    let parts = prompt.split(|c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}' | ','
-            )
-    });
-    for part in parts {
-        let path = part.trim_end_matches(['.', ';', ':', '!', '?']);
-        let named = path.starts_with('/')
-            && path.contains("/uploads/")
-            && !path.contains("/../")
-            && shared::kind_of(Path::new(path)).is_some();
-        if named && !found.iter().any(|seen| seen == path) {
-            found.push(path.to_string());
-            if found.len() == shared::ATTACHED_COUNT_MOST {
-                break;
-            }
-        }
-    }
-    found
+    shared::attached(prompt)
 }
 
 /// The order of one turn: the message as it is, and with the Host's head before it, for an
@@ -195,14 +173,16 @@ impl Backend for AgyAcp {
         crate::Steers::Stdin
     }
 
-    /// Only words: the driver gives a steered message as text, and the files a message names
-    /// go to agy as themselves only with a prompt of its own. A command to agy (`/compact`)
-    /// is no words to add to the work: it waits for a turn of its own too.
+    /// Steered messages may carry both words and `/uploads/` attachments (the ACP driver encodes
+    /// image/audio/link content blocks on steered `session/prompt` calls, verified on `agy 1.5.25`).
+    /// A slash command to agy (`/compact`) still waits for a turn of its own.
     fn steers_message(&self, text: &str) -> bool {
         let text = text.trim();
-        !text.is_empty()
-            && !text.starts_with('/')
-            && attached(&told::without_restored(text)).is_empty()
+        !text.is_empty() && !text.starts_with('/')
+    }
+
+    fn steers_attachments(&self) -> bool {
+        true
     }
 
     fn launch(&self, spec: &TurnSpec) -> Launch {

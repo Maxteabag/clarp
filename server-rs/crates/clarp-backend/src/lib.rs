@@ -286,6 +286,12 @@ pub trait Backend: Send + Sync {
         !text.trim().is_empty() && self.steers() != Steers::No
     }
 
+    /// Whether a steered message may also carry `/uploads/` attachments (images/links) directly
+    /// into the running turn rather than waiting for a turn of its own.
+    fn steers_attachments(&self) -> bool {
+        false
+    }
+
     /// Whether the tool keeps a record of its own of the messages it read, beside its output:
     /// a message given to a running turn then names the tool's process and session, so that a
     /// Host that restarts fences that process and reads the record ([`Backend::followups_read`]).

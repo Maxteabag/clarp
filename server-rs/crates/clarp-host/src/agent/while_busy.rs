@@ -52,9 +52,11 @@ impl Worker {
             return Plan::AsAlways;
         }
         let text = message.text.trim();
-        // A send the tool would not take as words (a file it names, a `/` command) waits for
-        // its own turn, as it always has.
-        let words = !text.starts_with('/') && clarp_backend::agy_acp::attached(text).is_empty();
+        // A send the tool would not take mid-turn (a `/` command, or a file on backends that
+        // cannot carry attachments on steered messages) waits for its own turn.
+        let words = !text.starts_with('/')
+            && (self.setup.backend.steers_attachments()
+                || clarp_backend::agy_acp::attached(text).is_empty());
         self.plan_for(asked, words)
     }
 

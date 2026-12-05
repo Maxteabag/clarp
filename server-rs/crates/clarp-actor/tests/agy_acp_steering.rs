@@ -684,13 +684,20 @@ fn a_message_the_driver_does_not_take_runs_as_its_own_turn_afterwards() {
 }
 
 #[test]
-fn a_message_with_a_file_waits_for_its_own_turn() {
+fn a_message_with_a_file_is_steered_and_a_slash_command_waits() {
     let mut world = World::new("file");
     let mut actor = running(&mut world);
     world.send_while_running(&mut actor, "2", "see /data/uploads/s/shot.png");
-    assert!(
-        world.steered.is_empty(),
-        "a picture goes to agy only with a prompt"
+    assert_eq!(
+        world.steered.len(),
+        1,
+        "agy-acp encodes /uploads/ images on steered session/prompt calls"
+    );
+    world.send_while_running(&mut actor, "3", "/compact");
+    assert_eq!(
+        world.steered.len(),
+        1,
+        "slash commands still wait for a turn of their own"
     );
 }
 
