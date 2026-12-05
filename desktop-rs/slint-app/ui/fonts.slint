@@ -204,6 +204,7 @@ export component FontPicker inherits Rectangle {
                 spacing: 2px;
                 for entry in FontBridge.actions: action := TouchArea {
                     height: 22px;
+                    mouse-cursor: pointer;
                     clicked => { FontBridge.act(entry.action); }
                     HorizontalLayout {
                         spacing: 8px;

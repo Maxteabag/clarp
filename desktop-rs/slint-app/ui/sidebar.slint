@@ -354,7 +354,10 @@ component Row inherits Rectangle {
                     color: done-touch.has-hover ? Palette.muted : Palette.faint;
                     font-size: 11 * Look.unit;
                 }
-                done-touch := TouchArea { clicked => { root.done-toggled(root.chat.done-parent); } }
+                done-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.done-toggled(root.chat.done-parent); }
+                }
             }
         }
         if root.chat.archived: Rectangle {
@@ -367,7 +370,10 @@ component Row inherits Rectangle {
             // i18n: archived chats list, accessibility label of the button that brings an archived chat back to the chat list (verb); {} is the agent's name
             accessible-label: @tr("Restore {}", root.chat.name);
             Image { source: @image-url("icons/restore.svg"); width: 16px; height: 16px; colorize: Palette.muted; }
-            restore-touch := TouchArea { clicked => { root.restore(); } }
+            restore-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.restore(); }
+            }
         }
     }
 }

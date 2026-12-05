@@ -50,7 +50,10 @@ export component MediaGallery inherits Rectangle {
                     // i18n: chat side panel, accessibility label of the +/− button that unfolds the media gallery (action)
                     : @tr("Show recent media");
                 Text { font-size: ChromeText.body; text: root.expanded ? "−" : "+"; color: Palette.chrome-text; }
-                TouchArea { clicked => { root.expanded = !root.expanded; } }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.expanded = !root.expanded; }
+                }
             }
         }
         if root.showing: ScrollView {
@@ -91,6 +94,7 @@ export component MediaGallery inherits Rectangle {
                     if item.loading: Busy { reduced-motion: root.reduced-motion; }
                     TouchArea {
                         enabled: !item.loading;
+                        mouse-cursor: !item.loading ? pointer : default;
                         clicked => { root.view(index); }
                     }
                 }

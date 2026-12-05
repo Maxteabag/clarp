@@ -60,6 +60,7 @@ export component PreviewPanel inherits Modal {
                     Text { font-size: ChromeText.body; x: 10px; text: version.label; color: Palette.text; vertical-alignment: center; }
                     TouchArea {
                         enabled: !root.busy && root.can-restart;
+                        mouse-cursor: !root.busy && root.can-restart ? pointer : default;
                         clicked => { root.current = index; root.choose(version.hash); }
                     }
                 }
