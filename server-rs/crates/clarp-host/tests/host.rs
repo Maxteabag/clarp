@@ -40778,7 +40778,15 @@ impl End {
         Self::of(socket, Arc::new(|_| None))
     }
 
-    fn of(mut socket: Door, answers: Answers) -> Self {
+    fn of(socket: Door, answers: Answers) -> Self {
+        Self::of_mode(socket, answers, false)
+    }
+
+    fn of_binary(socket: Door, answers: Answers) -> Self {
+        Self::of_mode(socket, answers, true)
+    }
+
+    fn of_mode(mut socket: Door, answers: Answers, binary: bool) -> Self {
         let end = Self::default();
         let held = end.clone();
         let soon = Some(Duration::from_millis(20));
@@ -40792,7 +40800,11 @@ impl End {
                         // It is kept before it is answered: an answer may take its time.
                         held.told.lock().unwrap().push(said.clone());
                         if let Some(answer) = answers(&said) {
-                            let answer = tungstenite::Message::Text(answer.to_string().into());
+                            let answer = if binary {
+                                tungstenite::Message::Binary(answer.to_string().into_bytes().into())
+                            } else {
+                                tungstenite::Message::Text(answer.to_string().into())
+                            };
                             let _ = socket.send(answer);
                         }
                     }
@@ -42946,7 +42958,7 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
             let answers: Answers = Arc::new(move |v| {
                 (ack && v.get("setup").is_some()).then(|| json!({"setupComplete":{}}))
             });
-            ends.send(End::of(socket, answers)).unwrap();
+            ends.send(End::of_binary(socket, answers)).unwrap();
         }
     });
     let world = [
@@ -43086,7 +43098,11 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     let normal = open();
     let normal_voice = end();
     normal.told_of("session.started", 1);
-    normal_voice.says(&json!({"usageMetadata":{"thoughtsTokenCount":100}}));
+    normal_voice.sends(
+        json!({"usageMetadata":{"thoughtsTokenCount":100}})
+            .to_string()
+            .as_bytes(),
+    );
     assert_eq!(
         normal.told_of("oracle_v2.usage", 1)[0]["voice_estimate_usd"],
         0.00045
@@ -43119,7 +43135,7 @@ fn a_call_of_the_oracle_uses_its_second_voice() {
     });
     let sound =
         || json!({"serverContent":{"modelTurn":{"parts":[{"inlineData":{"data":loud()}}]}}});
-    first.says(&sound());
+    first.sends(sound().to_string().as_bytes());
     assert_eq!(
         call.told_of("session.output_audio.delta", 1)[0]["delta"],
         loud()
