@@ -2684,16 +2684,17 @@ async fn made(
     new.source_trace_id =
         crate::turn_identity::publishing_trace(app, turn, &member.record.agent_id).await?;
     // Auto-probe duration_ms for audio/video/video-story artifacts referencing /media/<asset_id>
-    // when omitted or 0, so clients know exact playback duration before pressing play.
+    // when omitted or 0 (and always for video stories so the 90s story cap is enforced).
     let kind_lower = new.kind.trim().to_lowercase();
     if matches!(kind_lower.as_str(), "audio" | "video" | "story")
         && let Some(Value::Object(ref mut payload)) = new.payload
     {
-        let needs_duration = match payload.get("duration_ms") {
-            None | Some(Value::Null) => true,
-            Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
-            _ => false,
-        };
+        let needs_duration = kind_lower == "story"
+            || match payload.get("duration_ms") {
+                None | Some(Value::Null) => true,
+                Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
+                _ => false,
+            };
         if needs_duration
             && let Some(asset_id) = payload
                 .get("url")

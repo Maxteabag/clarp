@@ -3,9 +3,12 @@
 //! Stores media files through the Host's gallery/media store ([`crate::media::store_bytes`])
 //! and creates `type: "story"` artifacts through [`crate::library`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
 
 use axum::body::Bytes;
+use clarp_kernel::artifacts::{MAX_STORY_VIDEO_DURATION_MS, MAX_STORY_VIDEO_DURATION_SECS};
 use clarp_kernel::media as kernel_media;
 use serde_json::{Map, Value, json};
 
@@ -17,11 +20,17 @@ use crate::media_manage::Denied;
 use crate::tools::{ToolAnswer, ToolCall};
 
 const USAGE: &str = "usage: clarp-story publish [--session SESSION] [--media PATH]... \
-[--title TITLE] [--caption TEXT] [--thumbnail PATH] [--url LINK]\n\
+[--title TITLE] [--caption TEXT] [--thumbnail PATH] [--url LINK] [--split]\n\
        clarp-story [PATH]... [--session SESSION] [--title TITLE] [--caption TEXT] \
-[--thumbnail PATH] [--url LINK]\n\
+[--thumbnail PATH] [--url LINK] [--split]\n\
        clarp-story list [--session SESSION]\n\
-       clarp-story delete ARTIFACT_ID [--session SESSION]";
+       clarp-story delete ARTIFACT_ID [--session SESSION]\n\n\
+Video stories are capped at 90 seconds per clip. Capture or trim a short highlight clip\n\
+up front instead of publishing a full video. Pass --split to split a longer video into\n\
+sequential labelled 90-second parts (Part 1/N .. Part N/N), or publish full-length\n\
+recordings as regular video artifacts.";
+
+const SPLIT_FFMPEG_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct PublishArgs {
@@ -31,6 +40,7 @@ struct PublishArgs {
     caption: Option<String>,
     thumbnail: Option<String>,
     url: Option<String>,
+    split: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -95,6 +105,12 @@ fn parse_publish(args: &[String]) -> Result<PublishArgs, String> {
                     _ => unreachable!(),
                 }
             }
+            "--split" => {
+                if attached.is_some() {
+                    return Err(format!("argument --split: does not take a value ({arg})"));
+                }
+                parsed.split = true;
+            }
             other if other.starts_with("--") => {
                 return Err(format!("unrecognized argument: {arg}"));
             }
@@ -142,6 +158,12 @@ fn parse_delete(args: &[String]) -> Result<DeleteArgs, String> {
                         .ok_or_else(|| "argument --session: expected one argument".to_string())?,
                 };
                 parsed.session = Some(value);
+            }
+            "--split" => {
+                if attached.is_some() {
+                    return Err(format!("argument --split: does not take a value ({arg})"));
+                }
+                parsed.split = true;
             }
             other if other.starts_with("--") => {
                 return Err(format!("unrecognized argument: {arg}"));
@@ -243,6 +265,318 @@ struct StoredMedia {
     media_kind: &'static str,
     url: String,
     duration_ms: Option<i64>,
+}
+
+struct PreparedSlide<'a> {
+    raw_path: &'a str,
+    stored: StoredMedia,
+    part_label: Option<(usize, usize)>,
+}
+
+struct SplitPart {
+    file_name: String,
+    bytes: Vec<u8>,
+    duration_ms: Option<i64>,
+    part_index: usize,
+    part_count: usize,
+}
+
+fn story_video_part_count(duration_ms: i64) -> usize {
+    if duration_ms <= MAX_STORY_VIDEO_DURATION_MS {
+        return 1;
+    }
+    let parts = (duration_ms + MAX_STORY_VIDEO_DURATION_MS - 1) / MAX_STORY_VIDEO_DURATION_MS;
+    usize::try_from(parts.max(1)).unwrap_or(1)
+}
+
+fn format_part_title(base_title: &str, part_index: usize, part_count: usize) -> String {
+    format!("{base_title} (Part {part_index}/{part_count})")
+}
+
+fn over_limit_video_error(raw_path: &str, duration_ms: i64) -> String {
+    let secs = (duration_ms + 500) / 1_000;
+    format!(
+        "story video '{raw_path}' is {secs}s, exceeding the {MAX_STORY_VIDEO_DURATION_SECS}s single-clip story limit; \
+record or trim a short highlight clip (<= {MAX_STORY_VIDEO_DURATION_SECS}s), \
+pass --split to split it into sequential labelled {MAX_STORY_VIDEO_DURATION_SECS}s parts (Part 1/N .. Part N/N), \
+or publish a regular video artifact for full-length recordings"
+    )
+}
+
+async fn run_ffmpeg_segment(
+    input: &Path,
+    output: &Path,
+    start_secs: i64,
+    duration_secs: i64,
+    reencode: bool,
+) -> Result<(), String> {
+    let start_arg = start_secs.to_string();
+    let duration_arg = duration_secs.to_string();
+    let mut cmd = tokio::process::Command::new("ffmpeg");
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-ss",
+        &start_arg,
+        "-i",
+    ])
+    .arg(input)
+    .args(["-t", &duration_arg]);
+    if reencode {
+        cmd.args([
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+        ]);
+    } else {
+        cmd.args(["-c", "copy", "-movflags", "+faststart"]);
+    }
+    cmd.arg(output)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let out = tokio::time::timeout(SPLIT_FFMPEG_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_| "ffmpeg timed out while splitting story video".to_string())?
+        .map_err(|error| {
+            format!(
+                "cannot run ffmpeg to split story video ({error}); trim the clip to <= {MAX_STORY_VIDEO_DURATION_SECS}s manually"
+            )
+        })?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let detail = stderr.trim();
+        return Err(if detail.is_empty() {
+            format!("ffmpeg exited with status {}", out.status)
+        } else {
+            format!("ffmpeg failed: {detail}")
+        });
+    }
+    Ok(())
+}
+
+async fn split_video_into_parts(
+    input: &Path,
+    raw_path: &str,
+    total_duration_ms: i64,
+) -> Result<Vec<SplitPart>, String> {
+    let part_count = story_video_part_count(total_duration_ms);
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("story");
+    let temp_dir = std::env::temp_dir().join(format!("clarp-story-split-{}", ids::hex(8)));
+    tokio::fs::create_dir_all(&temp_dir)
+        .await
+        .map_err(|error| format!("cannot create temp dir for video split: {error}"))?;
+    let result = split_video_into_parts_in_dir(input, raw_path, stem, part_count, &temp_dir).await;
+    let _ = tokio::fs::remove_dir_all(&temp_dir).await;
+    result
+}
+
+async fn split_video_into_parts_in_dir(
+    input: &Path,
+    raw_path: &str,
+    stem: &str,
+    part_count: usize,
+    temp_dir: &Path,
+) -> Result<Vec<SplitPart>, String> {
+    let mut parts = Vec::with_capacity(part_count);
+    for index in 0..part_count {
+        let part_number = index + 1;
+        let start_secs = i64::try_from(index)
+            .unwrap_or(0)
+            .saturating_mul(MAX_STORY_VIDEO_DURATION_SECS);
+        let file_name = format!("{stem}-part-{part_number}-of-{part_count}.mp4");
+        let out_path: PathBuf = temp_dir.join(&file_name);
+
+        let mut bytes: Option<Vec<u8>> = None;
+        let mut duration_ms: Option<i64> = None;
+        if run_ffmpeg_segment(
+            input,
+            &out_path,
+            start_secs,
+            MAX_STORY_VIDEO_DURATION_SECS,
+            false,
+        )
+        .await
+        .is_ok()
+            && let Ok(candidate) = tokio::fs::read(&out_path).await
+            && !candidate.is_empty()
+        {
+            let probed = crate::media::probe_local_video_duration_ms(&out_path, &candidate).await;
+            if probed.is_none_or(|ms| ms <= MAX_STORY_VIDEO_DURATION_MS) {
+                bytes = Some(candidate);
+                duration_ms = probed;
+            }
+        }
+
+        if bytes.is_none() {
+            run_ffmpeg_segment(
+                input,
+                &out_path,
+                start_secs,
+                MAX_STORY_VIDEO_DURATION_SECS,
+                true,
+            )
+            .await
+            .map_err(|why| {
+                format!("failed to split '{raw_path}' (part {part_number}/{part_count}): {why}")
+            })?;
+            let candidate = tokio::fs::read(&out_path).await.map_err(|error| {
+                format!("cannot read split video part {part_number}/{part_count}: {error}")
+            })?;
+            if candidate.is_empty() {
+                return Err(format!(
+                    "splitting '{raw_path}' produced an empty file for part {part_number}/{part_count}"
+                ));
+            }
+            let probed = crate::media::probe_local_video_duration_ms(&out_path, &candidate).await;
+            if let Some(ms) = probed
+                && ms > MAX_STORY_VIDEO_DURATION_MS
+            {
+                return Err(format!(
+                    "split part {part_number}/{part_count} of '{raw_path}' still exceeded {MAX_STORY_VIDEO_DURATION_SECS}s"
+                ));
+            }
+            bytes = Some(candidate);
+            duration_ms = probed;
+        }
+
+        if let Some(part_bytes) = bytes {
+            parts.push(SplitPart {
+                file_name,
+                bytes: part_bytes,
+                duration_ms,
+                part_index: part_number,
+                part_count,
+            });
+        }
+    }
+    Ok(parts)
+}
+
+async fn prepare_story_slides<'a>(
+    app: &App,
+    member: &Member,
+    cwd: &str,
+    raw_path: &'a str,
+    caption: &str,
+    allow_split: bool,
+) -> Result<Vec<PreparedSlide<'a>>, String> {
+    let resolved = Path::new(cwd).join(raw_path);
+    let bytes = tokio::fs::read(&resolved).await.map_err(|error| {
+        let said = error.to_string();
+        let what = said.split(" (os error").next().unwrap_or(&said);
+        format!("cannot read '{raw_path}': {what}")
+    })?;
+    let file_name = resolved
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(raw_path);
+    let declared = declared_mime_for_path(&resolved);
+    let reading = kernel_media::read(&bytes, file_name, declared).map_err(|refused| {
+        format!(
+            "invalid media '{}': {} (expected png/jpg/webp/heic, gif, or mp4/mov/m4v/webm)",
+            raw_path,
+            refused.words()
+        )
+    })?;
+    let Some(media_kind) = media_kind_for_mime(&reading.mime) else {
+        return Err(format!(
+            "unsupported story media type '{}' for '{}'; expected an image (png/jpg/webp/heic), gif, or video (mp4/mov/m4v/webm)",
+            reading.mime, raw_path
+        ));
+    };
+
+    let probed_video_ms = if media_kind == "video" {
+        crate::media::probe_local_video_duration_ms(&resolved, &bytes).await
+    } else {
+        None
+    };
+
+    if media_kind == "video"
+        && let Some(duration_ms) = probed_video_ms
+        && duration_ms > MAX_STORY_VIDEO_DURATION_MS
+    {
+        if !allow_split {
+            return Err(over_limit_video_error(raw_path, duration_ms));
+        }
+        let split_parts = split_video_into_parts(&resolved, raw_path, duration_ms).await?;
+        let mut prepared = Vec::with_capacity(split_parts.len());
+        for part in split_parts {
+            let stored = crate::media::store_bytes(
+                app,
+                member,
+                Bytes::from(part.bytes),
+                &part.file_name,
+                "video/mp4",
+                caption,
+                "clarp-story",
+            )
+            .await
+            .map_err(denied_message)?;
+            let part_duration_ms = match part.duration_ms {
+                Some(ms) if ms > 0 => Some(ms),
+                _ => crate::media::probe_duration_ms(app, &stored.asset).await,
+            };
+            let url = format!("/media/{}", stored.asset.asset_id);
+            prepared.push(PreparedSlide {
+                raw_path,
+                stored: StoredMedia {
+                    asset: stored.asset,
+                    media_kind: "video",
+                    url,
+                    duration_ms: part_duration_ms,
+                },
+                part_label: Some((part.part_index, part.part_count)),
+            });
+        }
+        return Ok(prepared);
+    }
+
+    let stored = crate::media::store_bytes(
+        app,
+        member,
+        Bytes::from(bytes),
+        file_name,
+        declared,
+        caption,
+        "clarp-story",
+    )
+    .await
+    .map_err(denied_message)?;
+    let duration_ms = if media_kind == "video" {
+        match probed_video_ms {
+            Some(ms) if ms > 0 => Some(ms),
+            _ => crate::media::probe_duration_ms(app, &stored.asset).await,
+        }
+    } else {
+        None
+    };
+    let url = format!("/media/{}", stored.asset.asset_id);
+    Ok(vec![PreparedSlide {
+        raw_path,
+        stored: StoredMedia {
+            asset: stored.asset,
+            media_kind,
+            url,
+            duration_ms,
+        },
+        part_label: None,
+    }])
 }
 
 async fn store_story_media(
@@ -403,39 +737,48 @@ async fn publish(app: &App, call: &ToolCall, args: &[String]) -> Result<Value, S
         return Ok(story_output(&artifact, "text"));
     }
 
-    // Validate and store all media slides before creating story artifacts so an invalid file
-    // fails cleanly.
+    // Validate and store all media slides before creating story artifacts so an invalid or
+    // over-cap video fails cleanly.
     let mut slides = Vec::with_capacity(parsed.media.len());
     for raw_path in &parsed.media {
-        let stored =
-            store_story_media(app, &member, &call.cwd, raw_path, &caption, false).await?;
-        slides.push((raw_path.as_str(), stored));
+        let prepared =
+            prepare_story_slides(app, &member, &call.cwd, raw_path, &caption, parsed.split)
+                .await?;
+        slides.extend(prepared);
     }
 
     let slide_count = slides.len();
     let story_group = (slide_count > 1).then(|| format!("story-group-{}", ids::hex(8)));
     let mut published = Vec::with_capacity(slide_count);
 
-    for (index, (raw_path, stored)) in slides.into_iter().enumerate() {
-        let title = if !explicit_title.is_empty() {
+    for (index, slide) in slides.into_iter().enumerate() {
+        let base_title = if !explicit_title.is_empty() {
             explicit_title.clone()
         } else {
-            fallback_title(&caption, Some(raw_path)).unwrap_or_else(|| "Story".to_string())
+            fallback_title(&caption, Some(slide.raw_path)).unwrap_or_else(|| "Story".to_string())
+        };
+        let title = match slide.part_label {
+            Some((part, total)) => format_part_title(&base_title, part, total),
+            None => base_title,
         };
         let mut metadata = Map::new();
-        metadata.insert("media_kind".to_string(), json!(stored.media_kind));
+        metadata.insert("media_kind".to_string(), json!(slide.stored.media_kind));
+        if let Some((part, total)) = slide.part_label {
+            metadata.insert("part_index".to_string(), json!(part));
+            metadata.insert("part_count".to_string(), json!(total));
+        }
         if let Some(ref group) = story_group {
             metadata.insert("story_group".to_string(), json!(group));
             metadata.insert("slide_index".to_string(), json!(index));
             metadata.insert("slide_count".to_string(), json!(slide_count));
         }
         let mut payload = Map::new();
-        payload.insert("url".to_string(), json!(stored.url));
-        payload.insert("asset_id".to_string(), json!(stored.asset.asset_id));
-        payload.insert("mime_type".to_string(), json!(stored.asset.mime_type));
-        payload.insert("file_name".to_string(), json!(stored.asset.source_name));
-        payload.insert("size_bytes".to_string(), json!(stored.asset.bytes));
-        if let Some(duration_ms) = stored.duration_ms.filter(|ms| *ms > 0) {
+        payload.insert("url".to_string(), json!(slide.stored.url));
+        payload.insert("asset_id".to_string(), json!(slide.stored.asset.asset_id));
+        payload.insert("mime_type".to_string(), json!(slide.stored.asset.mime_type));
+        payload.insert("file_name".to_string(), json!(slide.stored.asset.source_name));
+        payload.insert("size_bytes".to_string(), json!(slide.stored.asset.bytes));
+        if let Some(duration_ms) = slide.stored.duration_ms.filter(|ms| *ms > 0) {
             payload.insert("duration_ms".to_string(), json!(duration_ms));
         }
         if let Some(ref thumb) = thumbnail_url {
@@ -456,7 +799,7 @@ async fn publish(app: &App, call: &ToolCall, args: &[String]) -> Result<Value, S
         let artifact = library::create(app, &body, turn(call))
             .await
             .map_err(|error| api_refusal(&error))?;
-        published.push(story_output(&artifact, stored.media_kind));
+        published.push(story_output(&artifact, slide.stored.media_kind));
     }
 
     if published.len() == 1 {
@@ -671,5 +1014,28 @@ mod tests {
         let lst = parse_list(&args(&["--session=nova"])).unwrap();
         assert_eq!(lst.session.as_deref(), Some("nova"));
         assert!(parse_list(&args(&["extra"])).is_err());
+    }
+
+    #[test]
+    fn parse_publish_handles_split_flag_and_rejects_value() {
+        let parsed = parse_publish(&args(&["clip.mp4", "--split", "--title", "Demo"])).unwrap();
+        assert!(parsed.split);
+        assert_eq!(parsed.media, vec!["clip.mp4"]);
+        assert!(parse_publish(&args(&["--split=true"])).is_err());
+    }
+
+    #[test]
+    fn story_video_cap_helpers_compute_parts_labels_and_guidance() {
+        assert_eq!(story_video_part_count(30_000), 1);
+        assert_eq!(story_video_part_count(90_000), 1);
+        assert_eq!(story_video_part_count(90_001), 2);
+        assert_eq!(story_video_part_count(180_000), 2);
+        assert_eq!(story_video_part_count(180_001), 3);
+
+        assert_eq!(format_part_title("Demo", 1, 3), "Demo (Part 1/3)");
+        let msg = over_limit_video_error("walkthrough.mp4", 185_000);
+        assert!(msg.contains("185s"));
+        assert!(msg.contains("90s"));
+        assert!(msg.contains("--split"));
     }
 }

@@ -90,6 +90,28 @@ fn minimal_mp4() -> Vec<u8> {
     ]
 }
 
+fn mp4_with_duration_secs(seconds: u32) -> Vec<u8> {
+    // ftyp + moov(mvhd v0 with timescale=1000, duration=seconds*1000)
+    let mut out = minimal_mp4();
+    let timescale: u32 = 1_000;
+    let duration: u32 = seconds.saturating_mul(timescale);
+    // mvhd FullBox v0: 8-byte header + 4-byte version/flags + 16-byte times/timescale/duration = 28 bytes
+    let mut mvhd = Vec::with_capacity(28);
+    mvhd.extend_from_slice(&28u32.to_be_bytes());
+    mvhd.extend_from_slice(b"mvhd");
+    mvhd.extend_from_slice(&[0u8; 4]); // version 0 + flags
+    mvhd.extend_from_slice(&0u32.to_be_bytes()); // creation_time
+    mvhd.extend_from_slice(&0u32.to_be_bytes()); // modification_time
+    mvhd.extend_from_slice(&timescale.to_be_bytes());
+    mvhd.extend_from_slice(&duration.to_be_bytes());
+
+    let moov_size = u32::try_from(8 + mvhd.len()).unwrap_or(36);
+    out.extend_from_slice(&moov_size.to_be_bytes());
+    out.extend_from_slice(b"moov");
+    out.extend_from_slice(&mvhd);
+    out
+}
+
 #[test]
 fn clarp_story_publishes_image_gif_video_multislide_and_text_then_lists_and_deletes() {
     let place = Place::new("story-tool-e2e");
@@ -308,4 +330,40 @@ fn clarp_story_publishes_image_gif_video_multislide_and_text_then_lists_and_dele
     );
     assert_eq!(exit, 1);
     assert!(err.contains("story not found"), "unexpected stderr: {err}");
+}
+
+#[test]
+fn clarp_story_enforces_90s_single_clip_video_duration_limit() {
+    let place = Place::new("story-tool-video-cap");
+    let host = place.start();
+    let session = host.new_agent("Clipper");
+
+    std::fs::write(place.root.join("cap90.mp4"), mp4_with_duration_secs(90)).unwrap();
+    std::fs::write(place.root.join("long120.mp4"), mp4_with_duration_secs(120)).unwrap();
+
+    // 90s clip is accepted at the cap boundary.
+    let (exit, out, err) = story_env(
+        &host,
+        &place.root,
+        &[("CLARP_SESSION", &session)],
+        &["publish", "--media", "cap90.mp4", "--title", "90s highlight"],
+    );
+    assert_eq!(exit, 0, "stderr: {err}");
+    let ok_story: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(ok_story["ok"], true);
+    assert_eq!(ok_story["media_kind"], "video");
+    assert_eq!(ok_story["duration_ms"], 90_000);
+
+    // 120s clip is rejected with actionable guidance pointing to <= 90s clips and --split.
+    let (exit, _, err) = story_env(
+        &host,
+        &place.root,
+        &[("CLARP_SESSION", &session)],
+        &["publish", "--media", "long120.mp4", "--title", "Full walkthrough"],
+    );
+    assert_eq!(exit, 1);
+    assert!(
+        err.contains("90s") && err.contains("--split"),
+        "expected 90s cap and --split guidance, got: {err}"
+    );
 }

@@ -77,6 +77,10 @@ const OVER: [&str; 3] = ["completed", "cancelled", "expired"];
 const RETIRED: [&str; 4] = ["image", "image_gallery", "live_task", "event"];
 /// The largest whole number a client can hold exactly.
 const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+/// Maximum single-clip duration for a video story segment (90 seconds).
+pub const MAX_STORY_VIDEO_DURATION_SECS: i64 = 90;
+/// Maximum single-clip duration for a video story segment in milliseconds (90,000 ms).
+pub const MAX_STORY_VIDEO_DURATION_MS: i64 = MAX_STORY_VIDEO_DURATION_SECS * 1_000;
 
 /// The fields of a payload that must be text, and are shown on the artifact itself.
 const STRING_FIELDS: [&str; 30] = [
@@ -804,11 +808,63 @@ fn require_payload(
             {
                 return refuse("story artifact metadata must be an object");
             }
+            if is_video_story_payload(payload)
+                && let Some(duration_ms) = payload.get("duration_ms").and_then(whole)
+                && duration_ms > MAX_STORY_VIDEO_DURATION_MS
+            {
+                let secs = (duration_ms + 500) / 1_000;
+                return refuse(format!(
+                    "story video duration is {secs}s, exceeding the {MAX_STORY_VIDEO_DURATION_SECS}s single-clip story limit; record or trim a short highlight clip (<= {MAX_STORY_VIDEO_DURATION_SECS}s), use `clarp-story publish --split` to split into sequential labelled parts, or publish a regular `video` artifact for full-length recordings"
+                ));
+            }
             Ok(())
         }
         "html_form" => reports::contract(payload),
         _ => Ok(()),
     }
+}
+
+/// True when a `story` payload describes a video clip.
+fn is_video_story_payload(payload: &Map<String, Value>) -> bool {
+    if let Some(mime) = payload.get("mime_type").and_then(Value::as_str)
+        && mime.trim().to_ascii_lowercase().starts_with("video/")
+    {
+        return true;
+    }
+    if let Some(kind) = payload
+        .get("metadata")
+        .and_then(Value::as_object)
+        .and_then(|meta| meta.get("media_kind"))
+        .and_then(Value::as_str)
+        && kind.trim().eq_ignore_ascii_case("video")
+    {
+        return true;
+    }
+    if let Some(url) = payload.get("url").and_then(Value::as_str)
+        && has_video_extension(url)
+    {
+        return true;
+    }
+    if let Some(name) = payload.get("file_name").and_then(Value::as_str)
+        && has_video_extension(name)
+    {
+        return true;
+    }
+    false
+}
+
+fn has_video_extension(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
+    let without_query = without_fragment.split('?').next().unwrap_or(without_fragment);
+    let last = without_query.rsplit('/').next().unwrap_or(without_query);
+    let Some((_, ext)) = last.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mp4" | "mov" | "m4v" | "webm"
+    )
 }
 
 /// A source of a piece of research: its title and where it is.
@@ -1484,4 +1540,50 @@ pub fn list_pinned(shelves: &[Shelf<'_>], limit: i64, now: i64) -> Vec<Value> {
         .take(usize::try_from(limit.clamp(1, 500)).unwrap_or(1))
         .map(|(shelf, artifact, _)| artifact.public(shelf.maker.persona, shelf.goals, now))
         .collect()
+}
+
+#[cfg(test)]
+mod story_duration_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn story_video_cap_accepts_up_to_90s_and_refuses_over_cap() {
+        let published = MediaBook::default();
+
+        let mut ok_payload = Map::new();
+        ok_payload.insert("url".to_string(), json!("/media/clip-ok"));
+        ok_payload.insert("mime_type".to_string(), json!("video/mp4"));
+        ok_payload.insert("duration_ms".to_string(), json!(MAX_STORY_VIDEO_DURATION_MS));
+        assert!(require_payload("story", &ok_payload, &published).is_ok());
+
+        let mut over_payload = Map::new();
+        over_payload.insert("url".to_string(), json!("/media/clip-long"));
+        over_payload.insert("mime_type".to_string(), json!("video/mp4"));
+        over_payload.insert(
+            "duration_ms".to_string(),
+            json!(MAX_STORY_VIDEO_DURATION_MS + 1),
+        );
+        let refused = require_payload("story", &over_payload, &published);
+        assert!(refused.is_err());
+        if let Err(err) = refused {
+            assert!(
+                err.message.contains("90s"),
+                "unexpected error: {}",
+                err.message
+            );
+            assert!(
+                err.message.contains("--split"),
+                "unexpected error: {}",
+                err.message
+            );
+        }
+
+        // Image stories are unaffected even if duration_ms is set.
+        let mut img_payload = Map::new();
+        img_payload.insert("url".to_string(), json!("/media/shot.png"));
+        img_payload.insert("mime_type".to_string(), json!("image/png"));
+        img_payload.insert("duration_ms".to_string(), json!(120_000));
+        assert!(require_payload("story", &img_payload, &published).is_ok());
+    }
 }
