@@ -628,10 +628,14 @@ fn configure(
 }
 
 /// The content of the prompt: the text, then each file that goes as more than its path.
-fn blocks(order: &Order, text: &str, capabilities: &Value) -> io::Result<Vec<Value>> {
+pub(super) fn prompt_blocks(
+    attachments: &[String],
+    text: &str,
+    capabilities: &Value,
+) -> io::Result<Vec<Value>> {
     let mut blocks = vec![schema::text_block(text)];
     let mut carried = 0u64;
-    for path in order.attachments.iter().take(shared::ATTACHED_COUNT_MOST) {
+    for path in attachments.iter().take(shared::ATTACHED_COUNT_MOST) {
         let path = PathBuf::from(path);
         let refused = |why: &str| emit(&said("not_attached", json!({"path": path, "why": why})));
         let Some((kind, mime)) = shared::kind_of(&path) else {
@@ -732,19 +736,42 @@ fn failed_for(stage: &str, error: &Value, uuid: &str) -> io::Result<Outcome> {
 
 /// Whether a tool call may spawn work that outlives its own ACP tool_call_update (subagents,
 /// swarms, schedules, or daemon commands), where `session/cancel` could kill the background child.
+///
+/// Note: `agy acp` sets `title` to the shell command line for `execute` calls (e.g.
+/// `sleep 3 && echo ai-swarm-done`) or file path for `read`/`edit` calls, so we must not
+/// substring-match `"swarm"` / `"subagent"` / `"schedule"` on ordinary command or file titles.
 fn may_outlive_prompt(call: &schema::ToolCall) -> bool {
-    if let Some(title) = call.title.as_deref() {
-        let lower = title.to_ascii_lowercase();
-        if lower.contains("invoke_subagent")
-            || lower.contains("subagent")
-            || lower.contains("swarm")
-            || lower.contains("schedule")
+    if let Some(input) = call.raw_input.as_ref() {
+        if input["IsDaemon"].as_bool() == Some(true) || input["is_daemon"].as_bool() == Some(true) {
+            return true;
+        }
+        if input.get("TypeName").is_some() && input.get("Prompt").is_some() {
+            return true;
+        }
+        if input.get("DurationSeconds").is_some() || input.get("CronExpression").is_some() {
+            return true;
+        }
+        if input.get("action").and_then(Value::as_str) == Some("add")
+            && input.get("brief").is_some()
         {
             return true;
         }
+        if input.get("CommandLine").is_some() || input.get("command").is_some() {
+            return false;
+        }
     }
-    call.raw_input.as_ref().is_some_and(|input| {
-        input["IsDaemon"].as_bool() == Some(true) || input["is_daemon"].as_bool() == Some(true)
+    if matches!(
+        call.kind.as_deref(),
+        Some("execute" | "read" | "edit" | "delete" | "move" | "search" | "fetch")
+    ) {
+        return false;
+    }
+    call.title.as_deref().is_some_and(|title| {
+        let lower = title.to_ascii_lowercase();
+        lower.contains("invoke_subagent")
+            || lower.contains("subagent")
+            || lower.contains("swarm")
+            || lower.contains("schedule")
     })
 }
 
@@ -1012,12 +1039,20 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
     } else {
         &order.headed
     };
-    let prompt = blocks(order, text, &capabilities["promptCapabilities"])?;
+    let prompt_caps = &capabilities["promptCapabilities"];
+    let prompt = prompt_blocks(&order.attachments, text, prompt_caps)?;
     let silence = match order.silence_ms {
         0 => Duration::from_secs(shared::SILENCE_MOST_SECS),
         ms => Duration::from_millis(ms),
     };
-    let outcome = prompts::converse(turn, &session, order.uuid.trim(), prompt, silence)?;
+    let outcome = prompts::converse(
+        turn,
+        &session,
+        order.uuid.trim(),
+        prompt,
+        prompt_caps,
+        silence,
+    )?;
     emit(&said(
         "timing",
         json!({
@@ -1302,5 +1337,74 @@ mod tests {
             said("bound", json!({"session": "s"})),
             json!({"clarp": "bound", "session": "s"})
         );
+    }
+
+    #[test]
+    fn may_outlive_prompt_ignores_shell_commands_and_files_mentioning_swarm_or_subagent() {
+        let shell_swarm = schema::ToolCall {
+            tool_call_id: "c1".into(),
+            title: Some("sleep 3 && echo ai-swarm-done".into()),
+            kind: Some("execute".into()),
+            status: Some("in_progress".into()),
+            raw_input: Some(json!({
+                "CommandLine": "sleep 3 && echo ai-swarm-done",
+                "WaitMsBeforeAsync": 5000
+            })),
+            ..schema::ToolCall::default()
+        };
+        assert!(!may_outlive_prompt(&shell_swarm));
+
+        let read_subagent_skill = schema::ToolCall {
+            tool_call_id: "c2".into(),
+            title: Some("Read skills/clarp-sub-agents/SKILL.md".into()),
+            kind: Some("read".into()),
+            status: Some("in_progress".into()),
+            ..schema::ToolCall::default()
+        };
+        assert!(!may_outlive_prompt(&read_subagent_skill));
+
+        let daemon_cmd = schema::ToolCall {
+            tool_call_id: "c3".into(),
+            title: Some("npm run dev".into()),
+            kind: Some("execute".into()),
+            status: Some("in_progress".into()),
+            raw_input: Some(json!({"CommandLine": "npm run dev", "IsDaemon": true})),
+            ..schema::ToolCall::default()
+        };
+        assert!(may_outlive_prompt(&daemon_cmd));
+
+        let subagent = schema::ToolCall {
+            tool_call_id: "c4".into(),
+            title: Some("Research helper".into()),
+            kind: Some("other".into()),
+            raw_input: Some(json!({"TypeName": "research", "Prompt": "inspect repo"})),
+            ..schema::ToolCall::default()
+        };
+        assert!(may_outlive_prompt(&subagent));
+
+        let timer = schema::ToolCall {
+            tool_call_id: "c5".into(),
+            title: Some("Set timer".into()),
+            kind: Some("other".into()),
+            raw_input: Some(json!({"DurationSeconds": 60, "Prompt": "wake"})),
+            ..schema::ToolCall::default()
+        };
+        assert!(may_outlive_prompt(&timer));
+
+        let swarm_add = schema::ToolCall {
+            tool_call_id: "c6".into(),
+            title: Some("Spawn worker".into()),
+            kind: Some("other".into()),
+            raw_input: Some(json!({"action": "add", "name": "w1", "brief": "do work"})),
+            ..schema::ToolCall::default()
+        };
+        assert!(may_outlive_prompt(&swarm_add));
+
+        let legacy_title_only = schema::ToolCall {
+            tool_call_id: "c7".into(),
+            title: Some("invoke_subagent".into()),
+            ..schema::ToolCall::default()
+        };
+        assert!(may_outlive_prompt(&legacy_title_only));
     }
 }

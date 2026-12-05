@@ -80,6 +80,6 @@ words are checked before option matching on every request type.
 - Review changes to the wire: an answer's queued message can be taken back only if the answer
   was sent with `undo_ms`. An answer without a hold is not undoable, which also covers the
   Host's own cards. A bad `undo_ms` on an HTML form submit is 400.
-- Not yet compiled: the build VM's disk is full (about 300 MB free). Handed to hazel-74f6 with
+- Not yet compiled: the build VM's disk is full (about 300 MB free). Handed to the maintenance agent with
   the cause (legacy /var/tmp/clarp-build copies are never evicted). A wake is set to compile,
   run the final test pass and land once there is room.

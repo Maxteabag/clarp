@@ -115,7 +115,7 @@ pub fn host_badges(setting: bool, paired_hosts: usize) -> bool {
     setting && paired_hosts > 1
 }
 
-/// A moved agent's quiet line (Host contract 125): "Moved to elitebook Rust",
+/// A moved agent's quiet line (Host contract 125): "Moved to host-a Rust",
 /// shown with any number of Hosts and either option; empty when not moved.
 pub fn moved_line(agent: &Agent) -> String {
     match (agent.moved_to_host.as_str(), agent.moved_to.as_str()) {
@@ -128,7 +128,7 @@ pub fn moved_line(agent: &Agent) -> String {
 }
 
 /// The quiet line under the list for Hosts that cannot be reached:
-/// "laptopstudio unreachable", or several names joined; empty when none.
+/// "host-b unreachable", or several names joined; empty when none.
 pub fn unreachable_note(labels: &[&str]) -> String {
     match labels {
         [] => String::new(),
@@ -138,7 +138,7 @@ pub fn unreachable_note(labels: &[&str]) -> String {
 }
 
 /// What a chat's header says with several Hosts in the list: its name and
-/// its Host ("Rachel · laptopstudio"); the name alone otherwise.
+/// its Host ("Alex · host-b"); the name alone otherwise.
 pub fn titled(name: &str, host: &str) -> String {
     if host.is_empty() { name.to_owned() } else { format!("{name} · {host}") }
 }
@@ -172,8 +172,8 @@ mod tests {
         let primary = [agent("rachel", 2000), agent("mike", 1000)];
         let peer = [agent("nova", 1500), agent("tia", 1000), agent("old", 10)];
         let merged = merge(&[
-            HostRoster { server_id: "one", label: "elitebook", agents: &primary, reachable: true },
-            HostRoster { server_id: "two", label: "laptopstudio", agents: &peer, reachable: true },
+            HostRoster { server_id: "one", label: "host-a", agents: &primary, reachable: true },
+            HostRoster { server_id: "two", label: "host-b", agents: &peer, reachable: true },
         ], true);
         assert_eq!(sessions(&merged), ["rachel", "@two/nova", "mike", "@two/tia", "@two/old"]);
     }
@@ -186,16 +186,16 @@ mod tests {
         let primary = [agent("rachel", 2)];
         let peer = [agent("nova", 1)];
         let hosts = [
-            HostRoster { server_id: "one", label: "elitebook", agents: &primary, reachable: true },
-            HostRoster { server_id: "two", label: "elitebook Rust", agents: &peer, reachable: true },
+            HostRoster { server_id: "one", label: "host-a", agents: &primary, reachable: true },
+            HostRoster { server_id: "two", label: "host-a Rust", agents: &peer, reachable: true },
         ];
         let merged = merge(&hosts, true);
         let labels: Vec<&str> = merged.iter().map(|a| a.host.as_str()).collect();
-        assert_eq!(labels, ["elitebook", "elitebook Rust"]);
+        assert_eq!(labels, ["host-a", "host-a Rust"]);
         let hidden = merge(&hosts, false);
         assert!(hidden.iter().all(|a| a.host.is_empty()), "badges off: no row names its Host");
         assert_eq!(hidden[1].session, "@two/nova", "but the chats are still each Host's");
-        assert_eq!(titled("Nova", &merged[1].host), "Nova · elitebook Rust");
+        assert_eq!(titled("Nova", &merged[1].host), "Nova · host-a Rust");
         assert_eq!(titled("Rachel", ""), "Rachel");
     }
 
@@ -205,15 +205,15 @@ mod tests {
         assert_eq!(moved_line(&mochi), "", "not moved: no line");
         mochi.moved_to = "rust-1".into();
         assert_eq!(moved_line(&mochi), "Moved to rust-1", "a destination without a name: its id");
-        mochi.moved_to_host = "elitebook Rust".into();
-        assert_eq!(moved_line(&mochi), "Moved to elitebook Rust");
+        mochi.moved_to_host = "host-a Rust".into();
+        assert_eq!(moved_line(&mochi), "Moved to host-a Rust");
         let parsed = Agent::from_json(
-            serde_json::json!({"session": "mochi", "moved": {"to": {"host": "elitebook Rust", "id": "rust-1"}, "at": "2026-11-22T09:00:00Z"}})
+            serde_json::json!({"session": "mochi", "moved": {"to": {"host": "host-a Rust", "id": "rust-1"}, "at": "2026-11-22T09:00:00Z"}})
                 .as_object()
                 .unwrap(),
         );
-        assert_eq!((parsed.moved_to.as_str(), parsed.moved_to_host.as_str()), ("rust-1", "elitebook Rust"));
-        assert_eq!(moved_line(&parsed), "Moved to elitebook Rust");
+        assert_eq!((parsed.moved_to.as_str(), parsed.moved_to_host.as_str()), ("rust-1", "host-a Rust"));
+        assert_eq!(moved_line(&parsed), "Moved to host-a Rust");
         assert_eq!(moved_line(&Agent::from_json(serde_json::json!({"session": "x", "moved": null}).as_object().unwrap())), "");
     }
 
@@ -246,8 +246,8 @@ mod tests {
         let primary = [agent("rachel", 1)];
         let peer = [moved_here, moved_away, named_only];
         let merged = merge(&[
-            HostRoster { server_id: "one", label: "elitebook", agents: &primary, reachable: true },
-            HostRoster { server_id: "two", label: "laptopstudio", agents: &peer, reachable: true },
+            HostRoster { server_id: "one", label: "host-a", agents: &primary, reachable: true },
+            HostRoster { server_id: "two", label: "host-b", agents: &peer, reachable: true },
         ], true);
         assert_eq!(sessions(&merged), ["@two/wanderer", "@two/named", "rachel"]);
         // The destination not in the list: the moved row shows, on one Host.
