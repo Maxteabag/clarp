@@ -159,12 +159,6 @@ fn parse_delete(args: &[String]) -> Result<DeleteArgs, String> {
                 };
                 parsed.session = Some(value);
             }
-            "--split" => {
-                if attached.is_some() {
-                    return Err(format!("argument --split: does not take a value ({arg})"));
-                }
-                parsed.split = true;
-            }
             other if other.starts_with("--") => {
                 return Err(format!("unrecognized argument: {arg}"));
             }
