@@ -13,7 +13,7 @@ Stories are meant to be glanced at, not read like reports. Always lead with a re
 
 - **Screenshots**: Prefer crisp, cropped PNG/JPEG/WebP screenshots that frame the interesting part cleanly.
 - **Animated GIFs**: Great for quick loops, transitions, micro-interactions, and before/after toggles.
-- **Short videos**: Keep clips punchy (**3–15 seconds**, MP4 H.264 recommended, or MOV/M4V/WebM). Add `--thumbnail` if the first frame is blank or dark.
+- **Story-length videos (max 90 seconds per clip)**: Never publish a complete long video as a story. Capture or trim a focused highlight clip (ideally **5–30 seconds**, hard cap **90 seconds**, MP4 H.264 recommended, or MOV/M4V/WebM). Add `--thumbnail` if the first frame is blank or dark. If a highlight genuinely needs multiple sequential clips, pass `--split` to split into sequential labelled `Part 1/N`..`Part N/N` segments (<= 90s each), or use `clarp-video` for full-length recordings.
 - **Captions**: Keep `--caption` to **1–2 punchy lines** — never walls of text.
 - **Text-only stories**: Supported when there is truly no visual, but strongly prefer a screenshot, GIF, or clip whenever one exists.
 
@@ -42,6 +42,14 @@ clarp-story publish --media ./demo-clip.mp4 \
   --thumbnail ./demo-poster.png \
   --title "Physics sandbox in motion" \
   --caption "10s capture of the new particle collision shader."
+```
+
+Videos over 90 seconds are rejected by default. Pass `--split` only when you intentionally want a multi-part story sequence split into sequential <= 90-second parts (`Part 1/N` .. `Part N/N`):
+
+```bash
+clarp-story publish --split --media ./demo-2min.mp4 \
+  --title "Feature walkthrough" \
+  --caption "Two-part highlight."
 ```
 
 ### Publish a multi-slide Story sequence
