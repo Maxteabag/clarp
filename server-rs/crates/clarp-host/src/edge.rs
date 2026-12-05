@@ -7170,6 +7170,33 @@ async fn send_as(
         call: Some(call_header).filter(|header| !header.is_empty()),
         voice_call,
     };
+    let ingress_capture = (!own
+        && message.origin == Origin::User
+        && coordination.is_none()
+        && made.turn.is_none()
+        && !made.peer
+        && !made.housekeeping
+        && !member.record.is_janitor)
+        .then(|| {
+            let message_id = if !message.told_id().is_empty() {
+                message.told_id().to_string()
+            } else {
+                message.id.clone()
+            };
+            let owner_name = if member.record.persona.is_empty() {
+                member.record.session.clone()
+            } else {
+                member.record.persona.clone()
+            };
+            crate::intentions::IngressCapture {
+                text: message.text.clone(),
+                session: member.record.session.clone(),
+                owner_name,
+                message_id,
+                timestamp_ms: app.clock.now_ms(),
+                is_human_user: true,
+            }
+        });
     let writer = match &message.origin {
         Origin::Agent { agent_id } if !agent_id.is_empty() => Some(agent_id.clone()),
         _ => None,
@@ -7304,6 +7331,11 @@ async fn send_as(
                 }
             }
             drop(route);
+            if !kept.again
+                && let Some(capture) = ingress_capture
+            {
+                crate::intentions::capture_from_ingress_best_effort(app, capture);
+            }
             return Ok(SendResponse {
                 ok: true,
                 session: member.record.session.clone(),
@@ -7367,6 +7399,11 @@ async fn send_as(
             .await?;
     }
     drop(guard);
+    if !sent.duplicate
+        && let Some(capture) = ingress_capture
+    {
+        crate::intentions::capture_from_ingress_best_effort(app, capture);
+    }
     if let Some(writer) = writer {
         // A helper that writes to the agent that made it has reported, and one that is
         // written to by it has more work.

@@ -2913,6 +2913,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "controller-action" => {
             crate::controller_action_tool::run(app, call, rest).await
         }
+        Some((command, rest)) if command == "intention" => {
+            crate::intentions::run_cli(app, call, rest).await
+        }
         Some((command, rest)) if command == "voice" => voice_migrate(app, rest).await,
         Some((command, rest)) if command == "client-log" => client_log(app, rest).await,
         Some((command, rest)) if command == "bookkeeping" => bookkeeping(app, rest).await,
