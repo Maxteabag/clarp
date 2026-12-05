@@ -185,6 +185,7 @@ export component MediaPlayer inherits Rectangle {
                 }
             }
             TouchArea {
+                mouse-cursor: pointer;
                 clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 double-clicked => { if (root.video) { PlaybackBridge.toggle-fullscreen(); } }
             }

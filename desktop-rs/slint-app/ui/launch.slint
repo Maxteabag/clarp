@@ -65,6 +65,24 @@ export component IconButton inherits Rectangle {
         mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
+    if touch.has-hover && root.label != "": Rectangle {
+        x: root.width - self.width;
+        y: root.height + 6px;
+        width: tip-text.preferred-width + 14px;
+        height: tip-text.preferred-height + 8px;
+        border-radius: 5px;
+        background: Palette.control;
+        border-width: 1px;
+        border-color: Palette.border;
+        z: 100;
+        tip-text := Text {
+            text: root.label;
+            color: Palette.text;
+            font-size: 11 * Look.unit;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
 }
 
 // A small caption above a section ("HARNESS", "MODEL", …).
@@ -359,7 +377,10 @@ component DirectoryPicker inherits VerticalLayout {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                TouchArea { clicked => { LaunchHub.directory-chosen(index); } }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { LaunchHub.directory-chosen(index); }
+                }
             }
         }
         if LaunchHub.directory-empty != "": Text {
