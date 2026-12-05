@@ -2700,6 +2700,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::managed_skills::routes())
         .merge(crate::contacts::routes())
         .merge(crate::dashboards::routes())
+        .merge(crate::intentions::routes())
         .merge(crate::places::routes())
         .merge(crate::oracle::routes())
         .merge(crate::calendar::routes())
