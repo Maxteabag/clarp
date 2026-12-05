@@ -275,6 +275,7 @@ component ToolCard inherits Rectangle {
             }
             if root.tool.detail != "": TouchArea {
                 width: 60px * ChatText.scale;
+                mouse-cursor: pointer;
                 clicked => { root.open = !root.open; }
                 Text {
                     text: root.open
@@ -1686,6 +1687,7 @@ component TranscriptRow inherits HorizontalLayout {
             }
             if root.message.activity-label != "": TouchArea {
                 height: 20px * ChatText.scale;
+                mouse-cursor: pointer;
                 clicked => { root.toggle-activity(root.message.id, root.message.group-id); }
                 Text {
                     text: root.message.expanded

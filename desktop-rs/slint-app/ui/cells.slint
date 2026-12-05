@@ -31,6 +31,7 @@ export component DisplayCellCard inherits Rectangle {
     accessible-label: root.cell.title + " " + root.cell.summary;
     touch := TouchArea {
         enabled: root.has-detail;
+        mouse-cursor: root.has-detail ? pointer : default;
         clicked => { root.open = !root.open; }
     }
     VerticalLayout {
