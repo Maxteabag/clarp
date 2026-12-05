@@ -512,7 +512,7 @@ mod tests {
     fn told_at_once_again_only_after_an_hour_with_changed_text_and_cleared_after_a_quiet_hour() {
         let settings = Settings::from_section(Some(
             &toml::from_str(
-                "front_desk = 'hazel-74f6@workstation-a'\n[owners]\nbackend_failures = ['maximus-6c37@workstation-a', 'nori-5aac']\n",
+                "front_desk = 'desk-a@host-a'\n[owners]\nbackend_failures = ['owner-b@host-a', 'owner-c']\n",
             )
             .unwrap(),
         ));
@@ -528,7 +528,7 @@ mod tests {
                 .map(|row| row.subject.clone())
                 .collect();
             let mut seen = Seen::default();
-            findings(&mut seen, &book.turns, &open, "workstation-b", &zone, at);
+            findings(&mut seen, &book.turns, &open, "host-b", &zone, at);
             book.owed.clear();
             book.reconcile(seen, &settings, &directory, &zone, at);
             book.owed
@@ -560,9 +560,9 @@ mod tests {
         assert_eq!(
             to,
             [
-                "maximus-6c37@workstation-a",
-                "nori-5aac",
-                "hazel-74f6@workstation-a"
+                "owner-b@host-a",
+                "owner-c",
+                "desk-a@host-a"
             ]
         );
         assert!(

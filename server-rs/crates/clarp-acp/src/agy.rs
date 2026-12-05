@@ -89,6 +89,35 @@ pub fn kind_of(path: &Path) -> Option<(Kind, &'static str)> {
     })
 }
 
+/// The files a message names that may go as more than their path: absolute paths of files
+/// a user attached (they are kept under an `uploads` directory), of a kind that goes as a
+/// picture, a sound or a link. Each once, in the order named, and no more than the driver
+/// takes.
+pub fn attached(prompt: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let parts = prompt.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}' | ','
+            )
+    });
+    for part in parts {
+        let path = part.trim_end_matches(['.', ';', ':', '!', '?']);
+        let named = path.starts_with('/')
+            && path.contains("/uploads/")
+            && !path.contains("/../")
+            && kind_of(Path::new(path)).is_some();
+        if named && !found.iter().any(|seen| seen == path) {
+            found.push(path.to_string());
+            if found.len() == ATTACHED_COUNT_MOST {
+                break;
+            }
+        }
+    }
+    found
+}
+
 /// How a bound Antigravity profile authenticates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BoundAuth {

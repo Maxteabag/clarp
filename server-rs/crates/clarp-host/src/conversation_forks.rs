@@ -4,7 +4,7 @@
 //!
 //! ```toml
 //! [conversation_forks]
-//! agents = ["hazel-74f6"]
+//! agents = ["agent-1"]
 //! ```
 
 use clarp_kernel::chat_view::View;
@@ -94,16 +94,16 @@ mod tests {
 
     #[test]
     fn only_the_agents_the_setting_names_may_fork() {
-        let set = section("[conversation_forks]\nagents = [\"hazel-74f6\", \" a-2 \"]\n");
-        assert!(names(Some(&set), "a-1", "hazel-74f6"));
+        let set = section("[conversation_forks]\nagents = [\"agent-1\", \" a-2 \"]\n");
+        assert!(names(Some(&set), "a-1", "agent-1"));
         assert!(names(Some(&set), "a-2", "other"));
-        assert!(!names(Some(&set), "a-3", "nori-5aac"));
-        assert!(!names(None, "a-1", "hazel-74f6"), "no setting: off");
+        assert!(!names(Some(&set), "a-3", "agent-2"));
+        assert!(!names(None, "a-1", "agent-1"), "no setting: off");
         let empty = section("[conversation_forks]\nagents = [\"\"]\n");
         assert!(!names(Some(&empty), "", ""));
-        let wrong = section("[conversation_forks]\nagents = \"hazel-74f6\"\n");
+        let wrong = section("[conversation_forks]\nagents = \"agent-1\"\n");
         assert!(
-            !names(Some(&wrong), "a-1", "hazel-74f6"),
+            !names(Some(&wrong), "a-1", "agent-1"),
             "a list or nothing"
         );
     }

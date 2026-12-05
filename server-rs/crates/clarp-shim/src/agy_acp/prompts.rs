@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use clarp_acp::agy::{self as shared, Failure, steer};
 use clarp_acp::client::{Answer, Ended, Handler};
-use clarp_acp::{method, schema};
+use clarp_acp::method;
 use serde_json::{Value, json};
 
 use super::{
@@ -86,6 +86,9 @@ struct Prompts<'a> {
     session: &'a str,
     /// The turn's own message.
     own: &'a str,
+    /// Antigravity's `promptCapabilities` from `initialize`, used when encoding attachments on
+    /// steered `session/prompt` calls.
+    capabilities: &'a Value,
     flight: VecDeque<Sent>,
     held: Option<Handed>,
     /// A message held for a cut of the reply agy writes, and those that came after it.
@@ -106,6 +109,7 @@ pub(super) fn converse(
     session: &str,
     own: &str,
     first: Vec<Value>,
+    capabilities: &Value,
     silence: Duration,
 ) -> Result<Outcome> {
     let id = turn.client.send_request(
@@ -116,6 +120,7 @@ pub(super) fn converse(
     let mut prompts = Prompts {
         session,
         own,
+        capabilities,
         flight: VecDeque::from([Sent {
             id,
             uuid: own.to_string(),
@@ -255,7 +260,8 @@ impl Prompts<'_> {
             }
             return Ok(());
         }
-        self.send(turn, uuid, &text)
+        let attachments = shared::attached(&text);
+        self.send(turn, uuid, &text, &attachments)
     }
 
     /// Whether a message that comes now cuts the in-flight generation: agy is writing or
@@ -336,6 +342,8 @@ impl Prompts<'_> {
         } else {
             turn.record.cut = Cut::None;
         }
+        // Extract attachments from the user's message alone (never from the cut reply prefix).
+        let attachments = shared::attached(&held.text);
         let mut text = held.text;
         if cut {
             let reply = turn
@@ -353,9 +361,10 @@ impl Prompts<'_> {
             }
         }
         turn.record.dropped = 0;
-        self.send(turn, held.uuid, &text)?;
+        self.send(turn, held.uuid, &text, &attachments)?;
         for (uuid, text) in std::mem::take(&mut self.after_cut) {
-            self.send(turn, uuid, &text)?;
+            let attachments = shared::attached(&text);
+            self.send(turn, uuid, &text, &attachments)?;
         }
         Ok(())
     }
@@ -377,10 +386,17 @@ impl Prompts<'_> {
     }
 
     /// A message sent as a prompt: agy takes it over from the prompt it runs, if one runs.
-    fn send(&mut self, turn: &mut Turn, uuid: String, text: &str) -> Result<()> {
+    fn send(
+        &mut self,
+        turn: &mut Turn,
+        uuid: String,
+        text: &str,
+        attachments: &[String],
+    ) -> Result<()> {
+        let content = super::prompt_blocks(attachments, text, self.capabilities)?;
         let sent = turn.client.send_request(
             method::SESSION_PROMPT,
-            json!({"sessionId": self.session, "prompt": [schema::text_block(text)]}),
+            json!({"sessionId": self.session, "prompt": content}),
         );
         let Ok(id) = sent else {
             emit(&said(
