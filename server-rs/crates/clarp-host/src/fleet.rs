@@ -1125,6 +1125,12 @@ enum Ask {
         by: String,
         answer: Answer<Result<String, Told>>,
     },
+    /// A helper was explicitly stopped via `/stop`: if it is now idle, move it out of
+    /// `running` into `ended-unreported` immediately.
+    HelperStopped {
+        agent_id: String,
+        answer: Answer<Option<String>>,
+    },
     /// An agent wrote to another: a helper that writes to the agent that made it has
     /// reported, and one that is written to by it has more work.
     Noted {
@@ -1332,6 +1338,7 @@ impl Ask {
             Self::Amend { .. } => "Amend",
             Self::MakeJanitor { .. } => "MakeJanitor",
             Self::Mark { .. } => "Mark",
+            Self::HelperStopped { .. } => "HelperStopped",
             Self::Noted { .. } => "Noted",
             Self::Adopt { .. } => "Adopt",
             Self::StoredAgent { .. } => "StoredAgent",
@@ -1593,6 +1600,14 @@ impl FleetHandle {
             answer,
         })
         .await
+    }
+
+    /// Moves a helper that was explicitly stopped via `/stop` out of `running` into
+    /// `ended-unreported` when it has no active turn, unpaused queue, background job,
+    /// or running child helper left.
+    pub async fn helper_stopped(&self, agent_id: String) -> Result<Option<String>, Unavailable> {
+        self.ask(|answer| Ask::HelperStopped { agent_id, answer })
+            .await
     }
 
     /// Says that one agent wrote to another, both by their ids: when the two are a helper
@@ -2909,6 +2924,9 @@ impl Fleet {
                     answer,
                 } => {
                     let _ = answer.send(self.mark(&key, &state, &by));
+                }
+                Ask::HelperStopped { agent_id, answer } => {
+                    let _ = answer.send(self.helper_stopped(&agent_id));
                 }
                 Ask::Noted {
                     sender,
@@ -5045,14 +5063,72 @@ impl Fleet {
             _ => None,
         };
         record.helper_accounted_turn = record.helper_accounted_turn.max(accounted);
+        let before_dir = announce.then(|| self.directory.borrow().clone());
         let session = record.session.clone();
         // Nobody waits for the helper's own thread to have it.
         let (took, _taken) = oneshot::channel();
         self.replace(at, record, took)?;
-        if announce {
-            self.tell_roster("helper-state", &session);
+        if let Some(before_dir) = before_dir {
+            self.announce_helper_state(&before_dir, &session);
         }
         Ok(Some(moved.state.to_string()))
+    }
+
+    /// Explicit `/stop` on a helper: when it has no live turn, unpaused queue, active
+    /// background job, or running child left, move `running` -> `ended-unreported` right away.
+    fn helper_stopped(&mut self, agent_id: &str) -> Result<Option<String>, Unavailable> {
+        let Some(at) = self
+            .members
+            .iter()
+            .position(|member| member.record.agent_id == agent_id)
+        else {
+            return Ok(None);
+        };
+        if self.members[at].agent.accepting_work().is_err() {
+            return Ok(None);
+        }
+        let before = &self.members[at].record;
+        if before.helper_state.as_deref() != Some("running") {
+            return Ok(None);
+        }
+        if !self.doing(&self.members[at]).idle() {
+            return Ok(None);
+        }
+        let view = self.members[at].agent.view();
+        let last = view.status.last.as_ref();
+        let mut record = before.clone();
+        record.helper_state = Some("ended-unreported".to_string());
+        record.helper_completed_at_ms = None;
+        record.helper_accounted_turn = record
+            .helper_accounted_turn
+            .max(last.map(|turn| turn.id.0));
+        let before_dir = self.directory.borrow().clone();
+        let session = record.session.clone();
+        let (took, _taken) = oneshot::channel();
+        self.replace(at, record, took)?;
+        self.announce_helper_state(&before_dir, &session);
+        Ok(Some("ended-unreported".to_string()))
+    }
+
+    /// Announces `helper-state` for `changed_session` and any ancestor helper whose derived
+    /// `AboveWork::helper_state` changed as a result.
+    fn announce_helper_state(&self, before_dir: &Directory, changed_session: &str) {
+        self.tell_roster("helper-state", changed_session);
+        let before_above = AboveWork::of(before_dir);
+        let after_dir = self.directory.borrow().clone();
+        let after_above = AboveWork::of(&after_dir);
+        for member in &after_dir.members {
+            if member.record.session == changed_session {
+                continue;
+            }
+            let prev = before_dir
+                .named(&member.record.agent_id)
+                .and_then(|old| before_above.helper_state(old));
+            let next = after_above.helper_state(member);
+            if prev != next {
+                self.tell_roster("helper-state", &member.record.session);
+            }
+        }
     }
 
     /// The helpers an agent made that are not finished lose it: it was removed or put
@@ -5236,7 +5312,10 @@ pub fn doing(members: &[Arc<Member>], member: &Member) -> helpers::Doing {
         let last_job = view.jobs.iter().map(|job| job.updated_at_ms).max();
         let last_turn = view.status.last.as_ref().map(|last| last.ended_at_ms);
         helpers::Doing {
-            busy: view.status.live.is_some() || !view.status.waiting.is_empty(),
+            // A paused queue will not run on its own, so paused queued turns must not keep a
+            // stopped helper stuck in `running` forever.
+            busy: view.status.live.is_some()
+                || (!view.status.paused && !view.status.waiting.is_empty()),
             active_jobs: processes.count(),
             // A helper that reported and is still in its turn works for it all the same.
             running_children: children
