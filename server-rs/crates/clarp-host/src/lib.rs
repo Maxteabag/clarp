@@ -69,6 +69,7 @@ pub mod helper_source;
 pub mod hidden_coordination;
 pub mod hub;
 pub mod ids;
+pub mod intentions;
 pub mod janitors;
 pub mod joblog;
 pub mod keeper;

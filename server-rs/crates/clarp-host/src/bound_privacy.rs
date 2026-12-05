@@ -570,6 +570,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/hotseat/desk", NoWords),
     ("/hotseat/status", NoWords),
     ("/icon.png", NoWords),
+    ("/intentions", OwnerOnly(Nobody)),
+    ("/intentions/{id}", OwnerOnly(Nobody)),
     ("/janitor-policy", NoWords),
     ("/janitor-runs/{*rest}", Words(Query)),
     ("/janitor-triggers", Words(Query)),
