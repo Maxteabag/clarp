@@ -24030,7 +24030,7 @@
    "openai",
    "gemini"
   ],
-  "usual_model": "gemini-3.8-live",
+  "usual_model": "gemini-4-live",
   "cases": [
    {
     "settings": {
@@ -24051,7 +24051,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24076,7 +24076,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24101,7 +24101,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24126,7 +24126,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24151,7 +24151,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24176,7 +24176,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24201,7 +24201,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24226,7 +24226,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24251,7 +24251,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24276,7 +24276,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24301,7 +24301,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24326,7 +24326,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24351,7 +24351,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24376,7 +24376,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24401,7 +24401,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24426,7 +24426,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24451,7 +24451,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24476,7 +24476,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24501,7 +24501,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24526,7 +24526,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24551,7 +24551,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24576,7 +24576,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24601,7 +24601,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24626,7 +24626,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24651,7 +24651,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24676,7 +24676,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24701,7 +24701,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24726,7 +24726,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24751,7 +24751,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24776,7 +24776,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24801,7 +24801,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24826,7 +24826,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24851,7 +24851,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24876,7 +24876,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24901,7 +24901,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24926,7 +24926,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24951,7 +24951,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -24976,7 +24976,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25001,7 +25001,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25026,7 +25026,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25051,7 +25051,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25076,7 +25076,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25101,7 +25101,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25126,7 +25126,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25151,7 +25151,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25176,7 +25176,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25201,7 +25201,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25226,7 +25226,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25251,7 +25251,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25276,7 +25276,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25301,7 +25301,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25326,7 +25326,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25351,7 +25351,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25376,7 +25376,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25401,7 +25401,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25426,7 +25426,7 @@
      ],
      "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25452,7 +25452,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25478,7 +25478,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25504,7 +25504,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25530,7 +25530,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25556,7 +25556,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25582,7 +25582,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25608,7 +25608,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25634,7 +25634,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25660,7 +25660,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25686,7 +25686,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25712,7 +25712,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25738,7 +25738,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25764,7 +25764,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25790,7 +25790,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25816,7 +25816,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -25842,7 +25842,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26076,7 +26076,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26102,7 +26102,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26128,7 +26128,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26154,7 +26154,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26180,7 +26180,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26206,7 +26206,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26232,7 +26232,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26258,7 +26258,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Aoede"
      }
     },
@@ -26284,7 +26284,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26310,7 +26310,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26336,7 +26336,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26362,7 +26362,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26388,7 +26388,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26414,7 +26414,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26440,7 +26440,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26466,7 +26466,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Charon"
      }
     },
@@ -26492,7 +26492,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26518,7 +26518,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26544,7 +26544,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26570,7 +26570,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26596,7 +26596,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26622,7 +26622,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26648,7 +26648,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26674,7 +26674,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Kore"
      }
     },
@@ -26700,7 +26700,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26726,7 +26726,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26752,7 +26752,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26778,7 +26778,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26804,7 +26804,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26830,7 +26830,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26856,7 +26856,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },
@@ -26882,7 +26882,7 @@
      ],
      "fallback_reason": null,
      "gemini": {
-      "model": "gemini-3.8-live",
+      "model": "gemini-4-live",
       "voice": "Puck"
      }
     },

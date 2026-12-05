@@ -40,7 +40,7 @@ pub const VOICES: [&str; 3] = ["openai", "gemini", "elevenlabs"];
 pub const ELEVEN_MODELS: [&str; 2] = ["eleven_realtime_v1_mini", "eleven_realtime_v1_max"];
 pub const ELEVEN_VOICE: &str = "brian";
 /// The model of the second voice, where the owner names no other.
-pub const GEMINI_MODEL: &str = "gemini-3.8-live";
+pub const GEMINI_MODEL: &str = "gemini-4-live";
 
 /// What a realtime provider adapter sends upstream or presents as an Oracle Live event.
 #[derive(Debug)]
