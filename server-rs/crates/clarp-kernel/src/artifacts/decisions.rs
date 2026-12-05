@@ -466,7 +466,7 @@ impl Decision {
 
     /// Projects optional rich Tinder-deck fields (`bio` and `cards`) stored in
     /// the artifact payload onto both `/artifacts` and `/attention` rows.
-    fn attach_deck_fields(item: &mut Value, payload: &Value) {
+    fn attach_deck_fields(item: &mut Value, payload: &Map<String, Value>) {
         if let Some(bio) = payload
             .get("bio")
             .and_then(Value::as_str)
