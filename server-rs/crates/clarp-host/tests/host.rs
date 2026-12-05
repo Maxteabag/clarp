@@ -40132,7 +40132,7 @@ fn the_oracles_contact_and_its_voice_are_chosen_kept_and_held_against_the_agents
         json!({
             "provider": provider, "selected": selected, "default": "openai",
             "available": available, "fallback_reason": why,
-            "gemini": { "model": "gemini-3.8-live", "voice": "Charon" },
+            "gemini": { "model": "gemini-4-live", "voice": "Charon" },
         })
     };
     assert_eq!(

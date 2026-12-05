@@ -263,7 +263,7 @@
     "default": "openai",
     "fallback_reason": null,
     "gemini": {
-     "model": "gemini-3.8-live",
+     "model": "gemini-4-live",
      "voice": "Kore"
     },
     "provider": "openai",
@@ -286,7 +286,7 @@
     "default": "openai",
     "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
     "gemini": {
-     "model": "gemini-3.8-live",
+     "model": "gemini-4-live",
      "voice": "Kore"
     },
     "provider": "openai",
@@ -309,7 +309,7 @@
     "default": "openai",
     "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
     "gemini": {
-     "model": "gemini-3.8-live",
+     "model": "gemini-4-live",
      "voice": "Kore"
     },
     "provider": "openai",
@@ -384,7 +384,7 @@
     "default": "openai",
     "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
     "gemini": {
-     "model": "gemini-3.8-live",
+     "model": "gemini-4-live",
      "voice": "Kore"
     },
     "provider": "openai",
@@ -407,7 +407,7 @@
     "default": "openai",
     "fallback_reason": null,
     "gemini": {
-     "model": "gemini-3.8-live",
+     "model": "gemini-4-live",
      "voice": "Kore"
     },
     "provider": "openai",
@@ -430,7 +430,7 @@
     "default": "openai",
     "fallback_reason": null,
     "gemini": {
-     "model": "gemini-3.8-live",
+     "model": "gemini-4-live",
      "voice": "Kore"
     },
     "provider": "openai",
