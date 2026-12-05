@@ -694,13 +694,17 @@ export component Pane inherits Rectangle {
           // The agent's header: avatar, name (its profile one click away),
           // optional model/effort pill and right-aligned action buttons in
           // Standard mode, and the quiet status line underneath.
-          if root.agent-header: Rectangle {
+          if root.agent-header: agent-header-bar := Rectangle {
             x: root.pane-side;
             y: root.pane-top;
             width: parent.width - 2 * root.pane-side;
             height: root.header-height - root.down-height;
             background: root.background;
-            property <length> right-icons-width: Look.keyboard-focus ? 8px : 116px;
+            property <bool> compact-artifacts: self.width < 430px;
+            property <bool> show-profile-icon: !Look.keyboard-focus && self.width >= 355px;
+            property <bool> show-terminal-icon: !Look.keyboard-focus && self.width >= 305px;
+            property <length> right-icons-width: Look.keyboard-focus ? 8px
+                : (44px + (self.show-terminal-icon ? 36px : 0px) + (self.show-profile-icon ? 36px : 0px));
             property <length> actions-width: self.right-icons-width + header-artifacts.width + 12px;
             if !Look.keyboard-focus: TipButton {
               x: 8px;
@@ -719,7 +723,7 @@ export component Pane inherits Rectangle {
               property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
               x: Look.keyboard-focus ? 6px : 42px;
               y: (parent.height - self.height) / 2;
-              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(44px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
+              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(36px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
               height: 38px;
               border-radius: self.lit ? 8px : 0px;
               background: self.lit ? Palette.hover : transparent;
@@ -744,7 +748,7 @@ export component Pane inherits Rectangle {
               // Fixed, so the name never moves when the line comes or goes.
               y: Look.keyboard-focus ? 3px : (root.header-info != "" ? 6px : (parent.height - self.height) / 2);
               height: Look.keyboard-focus ? 17px : 20px;
-              width: Math.min(self.preferred-width, Math.max(40px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
+              width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
               text: root.pane.name;
               color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
               font-size: (Look.keyboard-focus ? 12 : 14) * Look.unit;
@@ -759,7 +763,7 @@ export component Pane inherits Rectangle {
               name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
             }
             model-pill-box := Rectangle {
-              visible: !Look.keyboard-focus && root.model-pill != "";
+              visible: !Look.keyboard-focus && root.model-pill != "" && parent.width >= 440px;
               x: header-name.x + header-name.width + 8px;
               y: header-name.y + (header-name.height - self.height) / 2;
               width: self.visible ? Math.min(model-pill-text.preferred-width + 16px, Math.max(0px, parent.width - self.x - parent.actions-width)) : 0px;
@@ -799,9 +803,10 @@ export component Pane inherits Rectangle {
               accessible-label: root.header-info;
             }
             header-artifacts := Rectangle {
+              property <bool> compact: parent.compact-artifacts;
               property <bool> active-bg: ArtifactPanelBridge.open && root.pane.active;
               property <bool> lit: self.active-bg || art-touch.has-hover;
-              x: parent.width - parent.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px);
+              x: Math.max(header-avatar.x + header-avatar.width + 8px, parent.width - parent.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px));
               y: (parent.height - self.height) / 2;
               width: header-art-row.preferred-width;
               height: 26px;
@@ -825,7 +830,7 @@ export component Pane inherits Rectangle {
                   height: 13px;
                   colorize: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.chrome-text : Palette.muted;
                 }
-                Text {
+                if !header-artifacts.compact: Text {
                   // i18n: chat header, label of the Artifacts side-panel button
                   text: @tr("Artifacts");
                   color: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.chrome-text : Palette.muted;
@@ -859,7 +864,7 @@ export component Pane inherits Rectangle {
               y: (parent.height - 32px) / 2;
               height: 32px;
               spacing: 4px;
-              TipButton {
+              if agent-header-bar.show-terminal-icon: TipButton {
                 tip-below: true;
                 icon: @image-url("icons/terminal.svg");
                 // i18n: chat header, tooltip and accessibility label for opening the agent terminal
@@ -869,7 +874,7 @@ export component Pane inherits Rectangle {
                 accessible-id: "header-terminal:" + root.pane.id;
                 clicked => { root.open-terminal(); }
               }
-              TipButton {
+              if agent-header-bar.show-profile-icon: TipButton {
                 tip-below: true;
                 icon: @image-url("icons/agent.svg");
                 // i18n: chat header, tooltip and accessibility label for opening the agent profile
@@ -1009,9 +1014,9 @@ export component Pane inherits Rectangle {
             }
           }
           if ChatMenu.open == root.pane.id: Rectangle {
-            x: parent.width - self.width - 12px;
+            width: Math.min(288px, Math.max(180px, parent.width - 16px));
+            x: Math.max(8px, parent.width - self.width - 12px);
             y: Look.keyboard-focus ? 16px : root.pane-top + root.header-height + 4px;
-            width: 288px;
             height: menu-list.preferred-height;
             border-radius: Look.keyboard-focus ? 2px : 10px;
             border-width: 1px;
@@ -1074,6 +1079,12 @@ export component Pane inherits Rectangle {
                     // i18n: chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
                     text: @tr("Artifacts");
                     clicked => { ChatMenu.artifacts(); }
+                }
+                if ChatMenu.submenu == "" && !Look.keyboard-focus && root.pane.session != "": ChatMenuItem {
+                    id: "chat-menu-terminal";
+                    // i18n: chat's ⋯ menu, item that opens the agent's terminal
+                    text: @tr("Open terminal");
+                    clicked => { ChatMenu.open = ""; root.open-terminal(); }
                 }
                 if ChatMenu.submenu == "coordination": VerticalLayout {
                     for choice in ChatMenu.coordination-choices: ChatMenuItem {
