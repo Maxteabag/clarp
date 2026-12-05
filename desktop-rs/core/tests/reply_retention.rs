@@ -1,5 +1,5 @@
 //! A reply the turn decided stays drawn, once, when the owner sends the
-//! next message (hazel-74f6, 26 Nov 2026 17:45). As the Host journaled it:
+//! next message (agent-a, 26 Nov 2026 17:45). As the Host journaled it:
 //!
 //! - 0 s: turn 2235 starts on its prompt and runs four tools.
 //! - 18.1 s: the owner sends a message from this desktop (turn 2237); the
@@ -82,7 +82,7 @@ fn obj(value: Value) -> Map<String, Value> {
 }
 
 fn page(rows: Vec<Value>, latest: i64) -> Map<String, Value> {
-    obj(json!({"conversation_id": "c-hazel", "turns": rows, "latest_revision": latest, "has_more": false, "replace_required": false}))
+    obj(json!({"conversation_id": "c-agent", "turns": rows, "latest_revision": latest, "has_more": false, "replace_required": false}))
 }
 
 fn prompt_row() -> Value {
@@ -165,7 +165,7 @@ fn running_turn(read: bool) -> Value {
 /// `GET /live` while 2235 runs its tools (before the reply).
 fn running_snapshot() -> Map<String, Value> {
     let items: Vec<Value> = (0..4).map(tool_item).collect();
-    obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "fa5dc7b71827313f", "epoch": "e1", "lseq": 9, "server_now_ms": t(STEER_SENT_AFTER),
+    obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a1b2c3d4e5f60708", "epoch": "e1", "lseq": 9, "server_now_ms": t(STEER_SENT_AFTER),
         "activity": {"state": "thinking", "turn_id": F}, "turn": running_turn(false), "items": items}))
 }
 
@@ -173,7 +173,7 @@ fn running_snapshot() -> Map<String, Value> {
 fn decided_snapshot() -> Map<String, Value> {
     let mut items: Vec<Value> = (0..4).map(tool_item).collect();
     items.push(reply_item("final", 4));
-    obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "fa5dc7b71827313f", "epoch": "e1", "lseq": 11, "server_now_ms": t(STEER_READ_AFTER),
+    obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a1b2c3d4e5f60708", "epoch": "e1", "lseq": 11, "server_now_ms": t(STEER_READ_AFTER),
         "activity": {"state": "thinking", "turn_id": F}, "turn": running_turn(true), "items": items}))
 }
 
@@ -225,7 +225,7 @@ fn next_started() -> Map<String, Value> {
 
 /// A later `GET /live`: the next turn, nothing of the old one.
 fn next_snapshot(epoch: &str, lseq: i64) -> Map<String, Value> {
-    obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "fa5dc7b71827313f", "epoch": epoch, "lseq": lseq, "server_now_ms": t(ENDED_AFTER) + 500,
+    obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a1b2c3d4e5f60708", "epoch": epoch, "lseq": lseq, "server_now_ms": t(ENDED_AFTER) + 500,
         "activity": {"state": "thinking", "turn_id": NEXT_TRACE},
         "turn": {"turn_id": NEXT_TRACE, "status": "running", "started_at_ms": t(ENDED_AFTER)}, "items": []}))
 }
@@ -439,7 +439,7 @@ fn incident(mode: Mode, path: Path) -> Found {
 
     // 0 s: the turn runs its tools.
     let mut conversation = Conversation::new();
-    conversation.open_session("hazel-74f6");
+    conversation.open_session("agent-a");
     let mut tail = vec![prompt_row()];
     tail.extend((0..4).map(tool_row));
     conversation.apply_log(&page(tail, 71_790 * STEP), LoadKind::Tail);
@@ -497,7 +497,7 @@ fn incident(mode: Mode, path: Path) -> Found {
     if path == Path::CacheRestart {
         let cached = conversation.cache_snapshot();
         conversation = Conversation::new();
-        conversation.open_session("hazel-74f6");
+        conversation.open_session("agent-a");
         assert!(conversation.restore_cache_snapshot(&cached), "the cache restores the chat");
         view = LiveView::new();
         view.apply_snapshot(&decided_snapshot());
@@ -553,7 +553,7 @@ fn incident(mode: Mode, path: Path) -> Found {
     let authoritative = check(&conversation, Some(&view), true, "tail read again");
     // Reload: a new chat from the tail, live items from `GET /live` only.
     let mut reloaded = Conversation::new();
-    reloaded.open_session("hazel-74f6");
+    reloaded.open_session("agent-a");
     reloaded.apply_log(&page(tail, 71_824 * STEP), LoadKind::Tail);
     let mut fresh_view = LiveView::new();
     fresh_view.apply_snapshot(&next_snapshot("e2", 1));
@@ -609,14 +609,14 @@ fn a_decided_reply_keeps_its_settled_place_and_follows_tail_order_on_reload() {
 fn an_early_final_reply_with_its_row_present_is_drawn_once() {
     for mode in MODES {
         let mut conversation = Conversation::new();
-        conversation.open_session("hazel-74f6");
+        conversation.open_session("agent-a");
         let mut tail = vec![prompt_row()];
         tail.extend((0..4).map(tool_row));
         tail.push(reply_row(Reply::Decided));
         conversation.apply_log(&page(tail, 71_808 * STEP), LoadKind::Tail);
         let mut items: Vec<Value> = (0..4).map(tool_item).collect();
         items.push(reply_item("final", 3));
-        let snapshot = obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
+        let snapshot = obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
             "activity": {"state": "responding", "turn_id": F}, "turn": running_turn(false), "items": items}));
         let mut view = LiveView::new();
         view.apply_snapshot(&snapshot);
@@ -635,7 +635,7 @@ fn an_early_final_reply_with_its_row_present_is_drawn_once() {
 fn a_persisted_delta_then_its_durable_row_is_drawn_once() {
     for mode in MODES {
         let mut conversation = Conversation::new();
-        conversation.open_session("hazel-74f6");
+        conversation.open_session("agent-a");
         let mut tail = vec![prompt_row()];
         tail.extend((0..4).map(tool_row));
         tail.push(json!({"id": REPLY, "role": "assistant", "kind": "live", "timestamp": stamp(t(REPLY_AFTER) - 400), "trace_id": F, "text": "The answer,", "origin": "user", "view": "session", "revision": 71_803 * STEP}));
@@ -644,7 +644,7 @@ fn a_persisted_delta_then_its_durable_row_is_drawn_once() {
         let mut streaming = reply_item("final", 3);
         streaming["status"] = json!("running");
         items.push(streaming);
-        let snapshot = obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
+        let snapshot = obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
             "activity": {"state": "responding", "turn_id": F}, "turn": running_turn(false), "items": items}));
         let mut view = LiveView::new();
         view.apply_snapshot(&snapshot);
@@ -666,14 +666,14 @@ fn a_persisted_delta_then_its_durable_row_is_drawn_once() {
 fn an_undecided_or_session_only_reply_stays_out_where_it_did() {
     for (row, item) in [(Reply::Undecided, "commentary"), (Reply::Undecided, "final")] {
         let mut conversation = Conversation::new();
-        conversation.open_session("hazel-74f6");
+        conversation.open_session("agent-a");
         let mut tail = vec![prompt_row()];
         tail.extend((0..4).map(tool_row));
         tail.push(reply_row(row));
         conversation.apply_log(&page(tail, 71_804 * STEP), LoadKind::Tail);
         let mut items: Vec<Value> = (0..4).map(tool_item).collect();
         items.push(reply_item(item, 3));
-        let snapshot = obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
+        let snapshot = obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
             "activity": {"state": "responding", "turn_id": F}, "turn": running_turn(false), "items": items}));
         let mut view = LiveView::new();
         view.apply_snapshot(&snapshot);
@@ -689,7 +689,7 @@ fn an_undecided_or_session_only_reply_stays_out_where_it_did() {
     }
     // Final but left in the session view: still out of the Conversation view.
     let mut conversation = Conversation::new();
-    conversation.open_session("hazel-74f6");
+    conversation.open_session("agent-a");
     let mut tail = vec![prompt_row()];
     tail.extend((0..4).map(tool_row));
     let mut session_final = reply_row(Reply::Decided);
@@ -711,7 +711,7 @@ fn an_undecided_or_session_only_reply_stays_out_where_it_did() {
 fn the_items_choose_which_message_stands_for_an_anchored_row() {
     let rows: Vec<Message> = {
         let mut conversation = Conversation::new();
-        conversation.open_session("hazel-74f6");
+        conversation.open_session("agent-a");
         let mut tail = vec![prompt_row()];
         tail.extend((0..4).map(tool_row));
         tail.push(reply_row(Reply::Decided));
@@ -726,7 +726,7 @@ fn the_items_choose_which_message_stands_for_an_anchored_row() {
         let mut items: Vec<Value> = (0..4).map(tool_item).collect();
         items.push(message("cl:msg_a", "commentary", 5, REPLY_AFTER - 2_000));
         items.push(message("cl:msg_b", second, 6, REPLY_AFTER));
-        let snapshot = obj(json!({"conv": "c-hazel", "session": "hazel-74f6", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
+        let snapshot = obj(json!({"conv": "c-agent", "session": "agent-a", "agent_id": "a", "epoch": "e1", "lseq": 10, "server_now_ms": t(REPLY_AFTER),
             "activity": {"state": "responding", "turn_id": F}, "turn": running_turn(false), "items": items}));
         let mut view = LiveView::new();
         view.apply_snapshot(&snapshot);

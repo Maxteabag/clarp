@@ -1,9 +1,8 @@
 //! Reproducible storage performance benchmark suite for Clarp Rust Host.
 //!
-//! Run on the build machine (`ai-swarm`) via:
+//! Run on a build host via:
 //! ```sh
-//! buildbox-cargo /home/peter/GIT/clarp-worktrees/perf-srv-store/server-rs \
-//!   test --release -p clarp-store-sqlite --test perf_baseline -- --ignored --nocapture
+//! cargo test --release -p clarp-store-sqlite --test perf_baseline -- --ignored --nocapture
 //! ```
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
