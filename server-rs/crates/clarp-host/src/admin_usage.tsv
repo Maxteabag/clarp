@@ -162,7 +162,7 @@ persona create	--voice-id --personality --avatar-symbol	usage: clarp-admin perso
 portrait		usage: clarp-admin portrait [-h] {add,select} ...
 portrait add	--session --asset	usage: clarp-admin portrait add [-h] --session SESSION --asset ASSET_ID
 portrait select	--session --portrait	usage: clarp-admin portrait select [-h] --session SESSION --portrait PORTRAIT_ID
-intention		usage: clarp-admin intention [-h] {list,get,triage,checkpoint,complete,merge,promote} ...
+intention		usage: clarp-admin intention [-h] {list,get,triage,checkpoint,complete,merge,promote,delete,dismiss} ...
 intention list	--status --owner	usage: clarp-admin intention list [-h] [--status STATUS] [--owner SESSION]
 intention get		usage: clarp-admin intention get [-h] id
 intention triage	--owner --plan --title --summary --status --note	usage: clarp-admin intention triage [-h] [--owner SESSION] [--plan PLAN_ID] [--title TITLE] [--summary SUMMARY] [--status STATUS] [--note NOTE] id
@@ -170,3 +170,5 @@ intention checkpoint	--text --status --completed --total --progress --worker --e
 intention complete	--evidence-kind --evidence-label --evidence-target --checkpoint --note	usage: clarp-admin intention complete [-h] [--evidence-kind KIND] [--evidence-label LABEL] [--evidence-target TARGET] [--checkpoint TEXT] [--note NOTE] [--force-without-evidence] id
 intention merge	--source --target --note	usage: clarp-admin intention merge [-h] --source SOURCE_ID --target TARGET_ID [--note NOTE]
 intention promote	--title --owner --plan --prompt --status	usage: clarp-admin intention promote [-h] [--title TITLE] [--owner SESSION] [--plan PLAN_ID] [--prompt TEXT] [--status STATUS] projected_id
+intention delete		usage: clarp-admin intention delete [-h] id
+intention dismiss		usage: clarp-admin intention dismiss [-h] id

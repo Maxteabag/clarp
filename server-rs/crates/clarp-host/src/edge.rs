@@ -7188,6 +7188,21 @@ async fn send_as(
             } else {
                 member.record.persona.clone()
             };
+            let last_agent_message_was_question = member
+                .agent
+                .view()
+                .newest
+                .as_ref()
+                .and_then(|version| match &version.entry {
+                    clarp_kernel::conversation::Entry::Reply(reply) => Some(reply.text.as_str()),
+                    clarp_kernel::conversation::Entry::Imported(imported)
+                        if imported.row["role"] == "assistant" =>
+                    {
+                        imported.row["text"].as_str()
+                    }
+                    _ => None,
+                })
+                .is_some_and(crate::intentions::agent_message_asks_question);
             crate::intentions::IngressCapture {
                 text: message.text.clone(),
                 session: member.record.session.clone(),
@@ -7195,6 +7210,7 @@ async fn send_as(
                 message_id,
                 timestamp_ms: app.clock.now_ms(),
                 is_human_user: true,
+                last_agent_message_was_question,
             }
         });
     let writer = match &message.origin {
