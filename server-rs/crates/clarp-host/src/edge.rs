@@ -7874,6 +7874,13 @@ async fn cancel_background_job(
         let error = format!("job already {}", job.status.as_str());
         return Ok(conflict(&mut receipt, error));
     }
+    if changed {
+        app.snapshot_cache
+            .background_jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
     if changed && let Some(member) = member {
         // The job is closed for its worker from this moment. The owner is told, so that it
         // can clean up what the worker left; nothing depends on that message arriving.

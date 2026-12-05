@@ -147,6 +147,15 @@ pub(crate) async fn stop(
         return Ok(answer);
     };
     let stopped = member.agent.stop_as(by, !main).await?;
+    if !main
+        && member.record.is_helper()
+        && member.record.helper_state.as_deref() == Some("running")
+    {
+        let _ = app
+            .fleet
+            .helper_stopped(member.record.agent_id.clone())
+            .await;
+    }
     Ok(StopResponse {
         terminated: u64::from(stopped.told),
         // The queue as the Stop left it, read in the same step: what `GET /turn-queue` says
