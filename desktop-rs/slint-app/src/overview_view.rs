@@ -44,7 +44,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool)
         return;
     }
     let relevant = changes.iter().any(|c| {
-        matches!(c, Change::Roster | Change::Archive | Change::Selection | Change::Launch | Change::Avatars | Change::AgentMutated(_) | Change::Connection)
+        matches!(c, Change::Roster | Change::Archive | Change::Selection | Change::Launch | Change::Avatars | Change::AgentMutated(_) | Change::Connection | Change::Updates)
     });
     if relevant {
         fill(app, window);
@@ -55,6 +55,7 @@ fn fill(app: &App, window: &AppWindow) {
     let bridge = window.global::<OverviewBridge>();
     let needle = bridge.get_query().trim().to_ascii_lowercase();
     let rows = app.engine.borrow().roster().rows();
+    let story_rings = app.engine.borrow().story_ring_map();
     let total_active = rows.len();
     let selected = app.engine.borrow().selected_session().to_owned();
     let card = crate::avatar_view::sizes(app).card;
@@ -109,6 +110,8 @@ fn fill(app: &App, window: &AppWindow) {
                 muted: row.muted,
                 heartbeat: row.heartbeat_enabled,
                 selected: row.session == selected,
+                story_unseen: story_rings.get(&row.session).is_some_and(|r| r.has_unseen()),
+                story_seen: story_rings.get(&row.session).is_some_and(|r| r.has_seen_only()),
                 schedules: ModelRc::new(VecModel::from(schedules)),
             }
         })
@@ -218,6 +221,11 @@ pub fn wire(window: &AppWindow) {
         with_app(|app, window| {
             app.engine.borrow_mut().select(&session);
             crate::profile_view::close(app, window);
+        });
+    });
+    bridge.on_open_stories(|session| {
+        with_app(|app, window| {
+            crate::stories_view::open_for_session(app, window, &session);
         });
     });
     bridge.on_relaunch(|session| {

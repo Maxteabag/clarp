@@ -357,6 +357,15 @@ impl ApiClient {
         self.post_json(tag, "/artifacts", body, None);
     }
 
+    /// Lists explicit Story artifacts on the Host (`GET /artifacts?type=story`).
+    pub fn list_story_artifacts(&self, tag: &str, flat: bool, timeout: Duration) {
+        let mut path = String::from("/artifacts?type=story&limit=50&order=updated");
+        if flat {
+            path.push_str("&representation=flat-v1");
+        }
+        self.get_with_timeout(tag, &path, timeout);
+    }
+
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
         self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None);
     }

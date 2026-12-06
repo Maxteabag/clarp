@@ -40,6 +40,7 @@ mod live;
 mod queue;
 mod send_while_working;
 mod stop;
+mod stories;
 mod turn_retry;
 pub use turn_retry::RetryState;
 mod notifications;
@@ -446,6 +447,7 @@ pub struct Engine {
 
     // panels
     updates: updates::Updates,
+    stories: stories::Stories,
     artifact_summary: artifact_summary::ArtifactSummary,
     render_specs: render_spec::RenderSpecs,
     teams: teams::Teams,
@@ -519,6 +521,7 @@ impl Engine {
         };
         // lifecycle
         let launch = lifecycle::Launch::new(&config.settings);
+        let stories = stories::Stories::for_settings_path(config.settings.path());
         Self {
             cache_key: normalized_base_url(&config.base_url),
             peers: Default::default(),
@@ -612,6 +615,7 @@ impl Engine {
             send_while_working: send_while_working::SendWhileWorking::default(),
             // panels
             updates: Default::default(),
+            stories,
             artifact_summary: Default::default(),
             render_specs: Default::default(),
             teams: Default::default(),

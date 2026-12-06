@@ -75,6 +75,35 @@ fn blends(frame: &image::RgbaImage, bounds: (u32, u32, u32)) -> usize {
     count
 }
 
+/// Counts strongly green ring pixels (`Palette.success`) in the 1..4 px halo
+/// outside an avatar's circular portrait: working agents must NOT draw a green
+/// ring (green rings are reserved exclusively for Stories).
+fn green_ring_pixels(frame: &image::RgbaImage, bounds: (u32, u32, u32), scale: f32) -> usize {
+    let (x0, y0, size) = bounds;
+    let cx = x0 as f32 + size as f32 / 2.0;
+    let cy = y0 as f32 + size as f32 / 2.0;
+    let inner = size as f32 / 2.0 + (1.0 * scale);
+    let outer = size as f32 / 2.0 + (3.5 * scale);
+    let pad = outer.ceil() as u32 + 1;
+    let min_x = (cx as u32).saturating_sub(pad);
+    let max_x = ((cx as u32) + pad).min(frame.width().saturating_sub(1));
+    let min_y = (cy as u32).saturating_sub(pad);
+    let max_y = ((cy as u32) + pad).min(frame.height().saturating_sub(1));
+    let mut green = 0usize;
+    for y in min_y..=max_y {
+        for x in min_x..=max_x {
+            let dist = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            if dist >= inner && dist <= outer {
+                let [r, g, b, _] = frame.get_pixel(x, y).0;
+                if i32::from(g) > i32::from(r) + 25 && i32::from(g) > i32::from(b) + 25 {
+                    green += 1;
+                }
+            }
+        }
+    }
+    green
+}
+
 /// Saves the window and zoomed crops of the named avatars; returns the
 /// frame and the device box of the first one found.
 fn capture(out: &str, stage: &str, window: &crate::AppWindow, names: &[&str], logical: f32) -> Option<(image::RgbaImage, (u32, u32, u32))> {
@@ -181,12 +210,18 @@ pub fn avatars_check(out: String) {
             check(control("/__control/agent", &mike).is_ok(), "Mike starts working");
             true
         })),
-        ("ring", Box::new(move |app, window, elapsed| {
+        ("no working ring", Box::new(move |app, window, elapsed| {
             let working = app.engine.borrow().roster().find("mike").is_some_and(|a| a.busy);
             if !working || elapsed < Duration::from_millis(800) {
                 return false;
             }
             measure(&o5, "paper-1.5x-large-working", window, LARGE_ROW);
+            if let Some((frame, mike_bounds)) = capture(&o5, "paper-1.5x-large-working-mike", window, &["Mike"], LARGE_ROW) {
+                let green = green_ring_pixels(&frame, mike_bounds, scale(window));
+                check(green == 0, &format!("working agent Mike renders no green avatar ring ({green} green halo pixels)"));
+            } else {
+                check(false, "Mike's avatar is an image in the explorer while working");
+            }
             change_setting(window, "compact-explorer");
             true
         })),

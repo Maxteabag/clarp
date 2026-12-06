@@ -49,6 +49,9 @@ export struct ChatRow {
     host: string,
     // "Moved to <Host>" for an agent that moved (Host contract 125).
     moved: string,
+    // Active Story ring indicator: green for unseen stories, subtle border when all seen.
+    story-unseen: bool,
+    story-seen: bool,
 }
 
 // A small labelled toggle, like the QML scope chips; `count` after the
@@ -120,6 +123,7 @@ component Row inherits Rectangle {
     changed cursor-place => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     init => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     callback clicked();
+    callback story-clicked();
     // The process indicator was clicked: its bottom right, in the window.
     callback processes(length, length);
     callback done-toggled(string);
@@ -161,6 +165,8 @@ component Row inherits Rectangle {
         padding-right: 10px;
         spacing: 10px;
         // Made round at its device size in Rust (a pair room's two in one).
+        // Green ring is reserved exclusively for unseen Stories; subtle border ring
+        // marks seen Stories; attention queue keeps its accent ring when enabled.
         AgentAvatar {
             size: root.compact ? AvatarArt.compact : AvatarArt.row;
             y: (root.top-height - self.height) / 2 + Look.density-pad;
@@ -168,9 +174,14 @@ component Row inherits Rectangle {
             name: root.chat.name;
             initial: root.chat.initial;
             initial-color: Palette.chrome-text;
-            // Working, or next in the attention queue (when queue numbers are enabled).
-            ringed: root.chat.busy || (Look.show-attention-numbers && root.chat.queue > 0);
-            ring-color: Look.show-attention-numbers && root.chat.queue > 0 ? Palette.accent : Palette.success;
+            ringed: root.chat.story-unseen || root.chat.story-seen || (Look.show-attention-numbers && root.chat.queue > 0);
+            ring-color: root.chat.story-unseen ? Palette.success
+                : (Look.show-attention-numbers && root.chat.queue > 0) ? Palette.accent
+                : Palette.border;
+            if (root.chat.story-unseen || root.chat.story-seen) && !root.chat.archived: TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.story-clicked(); }
+            }
         }
         VerticalLayout {
             padding-top: (root.compact ? (root.top-height - 20px) / 2 : 8px) + Look.density-pad;
@@ -409,6 +420,7 @@ export component Sidebar inherits Rectangle {
     // The agent-to-agent rooms, as their switch's click does.
     public function show-pairs(on: bool) { root.showing-pairs = on; root.showing-archive = false; }
     callback chosen(string);
+    callback story-opened(string);
     callback processes(string, length, length);
     callback filter-changed();
     callback restore(string);
@@ -752,6 +764,7 @@ export component Sidebar inherits Rectangle {
                     }
                 }
                 clicked => { if (!row.archived) { root.chosen(row.session); } }
+                story-clicked => { if (!row.archived) { root.story-opened(row.session); } }
                 done-toggled(parent) => { root.done-toggled(parent); }
                 fold-toggled => { root.fold-toggled(row.session); }
                 restore => { root.restore(row.session); }

@@ -1,7 +1,9 @@
 import { ScrollView, Spinner, ProgressIndicator } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { TextButton } from "agent_controls.slint";
+import { AgentAvatar } from "avatar.slint";
 import { ProcessSpinner } from "processes.slint";
+import { StoryBubble } from "story_viewer.slint";
 
 // A decision waiting on the user (UpdatesPanel.qml's attention cards).
 export struct AttentionView {
@@ -174,11 +176,13 @@ component ArtifactCard inherits Rectangle {
 // UpdatesPanel.qml: what needs the user, what runs in the background and
 // what the agents produced. Ctrl+R refreshes; Escape goes back to the chats.
 export component Updates inherits Rectangle {
+    in property <[StoryBubble]> stories;
     in property <[AttentionView]> attention;
     in property <[JobView]> jobs;
     in property <[ArtifactView]> artifacts;
     in property <bool> loading;
     in property <string> error;
+    callback open-story(string);
     callback refresh();
     callback resolve(string, string, int);
     callback cancel-job(string);
@@ -304,6 +308,58 @@ export component Updates inherits Rectangle {
             VerticalLayout {
                 spacing: 14px;
                 padding-right: 12px;
+                // i18n: Updates page, section heading over agents with recent Stories (noun, plural)
+                if root.stories.length > 0: SectionTitle { text: @tr("STORIES"); }
+                if root.stories.length > 0: ScrollView {
+                    height: 82px;
+                    vertical-scrollbar-policy: always-off;
+                    content-width: Math.max(self.visible-width, story-strip.preferred-width);
+                    content-height: 78px;
+                    story-strip := HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        for bubble in root.stories: Rectangle {
+                            width: 68px;
+                            height: 70px;
+                            border-radius: 10px;
+                            background: sb-touch.has-hover ? Palette.hover : transparent;
+                            accessible-role: button;
+                            // i18n: Updates page, story bubble accessibility label; {} is the agent's name
+                            accessible-label: @tr("View {}'s stories", bubble.name);
+                            accessible-action-default => { root.open-story(bubble.session); }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 5px;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    AgentAvatar {
+                                        size: 42px;
+                                        portrait: bubble.portrait;
+                                        name: bubble.name;
+                                        initial: bubble.initial;
+                                        initial-color: Palette.chrome-text;
+                                        ringed: true;
+                                        ring-color: bubble.unseen ? Palette.success : Palette.border;
+                                    }
+                                }
+                                Text {
+                                    text: bubble.name;
+                                    color: bubble.unseen ? Palette.text : Palette.muted;
+                                    font-size: 11 * Look.unit;
+                                    font-weight: bubble.unseen ? 600 : 400;
+                                    horizontal-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                            sb-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.open-story(bubble.session); }
+                            }
+                        }
+                    }
+                }
                 // i18n: Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
                 if root.attention.length > 0: SectionTitle { text: @tr("NEEDS ATTENTION"); }
                 for item in root.attention: Rectangle {
@@ -408,7 +464,7 @@ export component Updates inherits Rectangle {
                     delete(id) => { root.delete-artifact(id); }
                     cancel-delete => { root.cancel-delete-artifact(); }
                 }
-                if !root.loading && root.attention.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
+                if !root.loading && root.stories.length == 0 && root.attention.length == 0 && root.jobs.length == 0 && root.artifacts.length == 0: VerticalLayout {
                     padding-top: 80px;
                     spacing: 7px;
                     Text { text: "✓"; color: Palette.chrome-text; font-size: 17 * Look.unit; horizontal-alignment: center; }

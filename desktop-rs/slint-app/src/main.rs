@@ -49,6 +49,7 @@ mod look;
 mod mention_view;
 mod search_view;
 mod select_text;
+mod stories_view;
 mod switcher;
 mod turn_error_view;
 mod view;
@@ -352,6 +353,7 @@ impl App {
             unfolded.extend(ancestors(open));
         }
         let queue = engine.attention_queue();
+        let story_rings = engine.story_ring_map();
         let queue_pos: std::collections::HashMap<&str, i32> = queue
             .iter()
             .enumerate()
@@ -397,6 +399,9 @@ impl App {
                     working_under.get(&row.session).copied().unwrap_or(0),
                 );
                 chat.queue = queue_pos.get(row.session.as_str()).copied().unwrap_or(0);
+                let ring = story_rings.get(&row.session).copied().unwrap_or_default();
+                chat.story_unseen = ring.has_unseen();
+                chat.story_seen = ring.has_seen_only();
                 // `letters` for busy rows are populated/reused inside `sync_rows`
                 // so steady-state refreshes do not allocate a fresh VecModel per busy row.
                 chat.folded = !unfolded.contains(&row.session);
@@ -887,6 +892,7 @@ impl App {
         // ---- updates and teams
         whole.lap("voice and settings");
         updates_view::refresh(self, &window, changes);
+        stories_view::refresh(self, &window, changes);
         whole.lap("updates");
         teams_view::refresh(self, &window, changes);
         whole.lap("teams");
@@ -1430,6 +1436,9 @@ fn main() {
             app.engine.borrow_mut().select(&session);
             pump_now(&app);
         }
+    });
+    window.on_story_opened(|session| {
+        with_window(|app, window| stories_view::open_for_session(app, window, &session))
     });
     // The pane learns the sent message's row (its send animation flies to
     // it); "" when nothing was sent or it went to another agent's chat.
@@ -2019,6 +2028,7 @@ fn main() {
     chat_menu::wire(&window);
     find_view::wire(&window);
     overview_view::wire(&window);
+    stories_view::wire(&window);
     voice_view::wire(&window);
     font_view::wire(&window);
     orchestrator_view::wire(&window);

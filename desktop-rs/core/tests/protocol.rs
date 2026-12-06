@@ -169,6 +169,38 @@ fn a_chat_that_was_a_helpers_is_a_helper_whatever_its_role() {
 }
 
 #[test]
+fn agent_leniently_parses_sqlite_integer_booleans_for_muted_and_heartbeat() {
+    // POST /agents and SQLite-backed rows may encode booleans as 0 or 1.
+    let created = Agent::from_json(&obj(json!({
+        "session": "neo",
+        "muted": 1,
+        "heartbeat_enabled": 1
+    })));
+    assert!(created.muted);
+    assert!(created.heartbeat_enabled);
+
+    let cleared = Agent::from_json(&obj(json!({
+        "session": "neo",
+        "muted": 0,
+        "heartbeat_enabled": 0
+    })));
+    assert!(!cleared.muted);
+    assert!(!cleared.heartbeat_enabled);
+
+    let mut patched = cleared;
+    patched.patch(&obj(json!({"muted": 1, "heartbeat_enabled": 1})));
+    assert!(patched.muted);
+    assert!(patched.heartbeat_enabled);
+    patched.patch(&obj(json!({"muted": 0, "heartbeat_enabled": 0})));
+    assert!(!patched.muted);
+    assert!(!patched.heartbeat_enabled);
+    // Strings still do not coerce to true.
+    patched.patch(&obj(json!({"muted": "yes", "heartbeat_enabled": "1"})));
+    assert!(!patched.muted);
+    assert!(!patched.heartbeat_enabled);
+}
+
+#[test]
 fn clip_source_precedence_matches_contract() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contract/fixtures/audio/clip-precedence.json");
     let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
