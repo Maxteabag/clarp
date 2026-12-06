@@ -27,6 +27,7 @@ mod composer;
 mod connection;
 mod chat_view;
 mod coordination;
+mod dashboards;
 pub mod lanes;
 mod form_events;
 pub use form_events::{FormEventStore, FormEvents};
@@ -35,6 +36,7 @@ mod narrator;
 mod outage;
 mod host_status;
 pub mod host_down;
+mod intentions;
 pub mod lifecycle;
 mod live;
 mod queue;
@@ -153,6 +155,10 @@ pub enum Change {
     Processes,
     /// The team list, the selected team, its messages, loading or error.
     Teams,
+    /// Tracked intentions, projected activity, filters, or mutation status changed.
+    Intentions,
+    /// Custom Host dashboards, active spec/HTML payload, or action status changed.
+    Dashboards,
     /// The profile's plan, heartbeat, prompts, loading or error.
     Profile,
     Voices,
@@ -451,6 +457,8 @@ pub struct Engine {
     artifact_summary: artifact_summary::ArtifactSummary,
     render_specs: render_spec::RenderSpecs,
     teams: teams::Teams,
+    intentions: intentions::Intentions,
+    dashboards: dashboards::Dashboards,
     profile: profile::Profile,
     publications: publications::Publications,
     avatars: avatars::Avatars,
@@ -619,6 +627,8 @@ impl Engine {
             artifact_summary: Default::default(),
             render_specs: Default::default(),
             teams: Default::default(),
+            intentions: Default::default(),
+            dashboards: Default::default(),
             profile: Default::default(),
             publications: Default::default(),
             avatars: Default::default(),
@@ -2245,8 +2255,8 @@ pub fn agent_name(agent: &Agent) -> &str {
 }
 
 #[inline]
-fn take_bit(mask: &mut u32, bit: u32) -> bool {
-    let flag = 1u32 << bit;
+fn take_bit(mask: &mut u64, bit: u32) -> bool {
+    let flag = 1u64 << bit;
     let fresh = (*mask & flag) == 0;
     *mask |= flag;
     fresh
@@ -2258,7 +2268,7 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
     if changes.len() <= 1 {
         return changes;
     }
-    let mut unit_mask: u32 = 0;
+    let mut unit_mask: u64 = 0;
     let mut keyed: HashSet<(u8, String)> = HashSet::new();
     let mut out: Vec<Change> = Vec::with_capacity(changes.len());
     for change in changes.drain(..) {
@@ -2286,6 +2296,8 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
             Change::Updates => take_bit(&mut unit_mask, 19),
             Change::Processes => take_bit(&mut unit_mask, 20),
             Change::Teams => take_bit(&mut unit_mask, 21),
+            Change::Intentions => take_bit(&mut unit_mask, 30),
+            Change::Dashboards => take_bit(&mut unit_mask, 31),
             Change::Profile => take_bit(&mut unit_mask, 22),
             Change::Voices => take_bit(&mut unit_mask, 23),
             Change::Media => take_bit(&mut unit_mask, 24),

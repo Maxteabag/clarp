@@ -233,6 +233,13 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         && (window.get_updates_loading()
             || window.get_update_jobs().iter().any(|j| j.active)))
         || (surface == "teams" && window.get_teams_loading())
+        || (surface == "intentions"
+            && (window.global::<crate::IntentionsBridge>().get_loading()
+                || window.global::<crate::IntentionsBridge>().get_mutating()))
+        || (surface == "dashboards"
+            && (window.global::<crate::DashboardsBridge>().get_loading()
+                || window.global::<crate::DashboardsBridge>().get_detail_loading()
+                || window.global::<crate::DashboardsBridge>().get_action_running()))
         || overlay_has_spinner(&overlay)
         || window.global::<crate::PlaybackBridge>().get_preparing();
     for view in app.panes.iter() {

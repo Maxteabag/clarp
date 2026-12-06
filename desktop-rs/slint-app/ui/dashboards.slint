@@ -1,0 +1,896 @@
+import { ListView, ScrollView, Spinner } from "std-widgets.slint";
+import { Palette, Look, ChromeText } from "theme.slint";
+import { TextButton, IconTextButton } from "agent_controls.slint";
+import { IconButton } from "updates.slint";
+
+export struct DashboardListItem {
+    id: string,
+    title: string,
+    subtitle: string,
+    kind: string,
+    kind-label: string,
+    has-command: bool,
+    refresh-label: string,
+    selected: bool,
+}
+
+export struct DashMetricTile {
+    label: string,
+    value: string,
+    delta: string,
+    tone: string,
+}
+
+export struct DashProgressRow {
+    label: string,
+    detail: string,
+    ratio: float,
+    percent-label: string,
+    tone: string,
+}
+
+export struct DashChartBar {
+    label: string,
+    value-label: string,
+    ratio: float,
+    tone: string,
+}
+
+export struct DashListRow {
+    title: string,
+    subtitle: string,
+    value: string,
+    badge: string,
+    tone: string,
+    action-index: int,
+}
+
+export struct DashPillItem {
+    label: string,
+    tone: string,
+}
+
+export struct DashActionButton {
+    label: string,
+    style: string,
+    action-index: int,
+}
+
+export struct DashTableRow {
+    cells: [string],
+}
+
+export struct DashBlockView {
+    kind: string,
+    title: string,
+    subtitle: string,
+    body: string,
+    tone: string,
+    columns: int,
+    metrics: [DashMetricTile],
+    progress: [DashProgressRow],
+    bars: [DashChartBar],
+    rows: [DashListRow],
+    pills: [DashPillItem],
+    actions: [DashActionButton],
+    table-headers: [string],
+    table-rows: [DashTableRow],
+}
+
+export global DashboardsBridge {
+    in property <[DashboardListItem]> dashboards;
+    in property <string> selected-id;
+    in property <string> active-title;
+    in property <string> active-subtitle;
+    in property <string> active-kind;
+    in property <string> active-badge;
+    in property <string> active-badge-tone;
+    in property <bool> active-has-header;
+    in property <bool> active-has-command;
+    in property <string> active-refresh-label;
+    in property <string> active-error;
+    in property <[DashBlockView]> blocks;
+    in property <string> html-preview;
+    in property <string> html-length-label;
+    in property <bool> html-has-content;
+    in property <bool> loading;
+    in property <bool> detail-loading;
+    in property <bool> action-running;
+    in property <string> error;
+    in property <string> toast;
+    in property <string> dir-hint;
+    in property <bool> confirm-delete;
+
+    callback select(string);
+    callback refresh-list();
+    callback refresh-active();
+    callback run-action(int);
+    callback open-html-browser();
+    callback request-delete();
+    callback confirm-delete-active();
+    callback cancel-delete();
+    callback clear-toast();
+}
+
+component DashToneBadge inherits Rectangle {
+    in property <string> label;
+    in property <string> tone;
+    property <color> tint:
+        root.tone == "good" ? Palette.success
+        : root.tone == "warn" ? Palette.warning
+        : root.tone == "bad" ? Palette.danger
+        : root.tone == "accent" ? Palette.accent
+        : Palette.muted;
+    height: 22px;
+    width: txt.preferred-width + 16px;
+    border-radius: Look.r-chip;
+    background: root.tint.with-alpha(0.16);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.32);
+    txt := Text {
+        text: root.label;
+        color: root.tint;
+        font-size: 11 * Look.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component MetricCard inherits Rectangle {
+    in property <DashMetricTile> tile;
+    property <color> tint:
+        root.tile.tone == "good" ? Palette.success
+        : root.tile.tone == "warn" ? Palette.warning
+        : root.tile.tone == "bad" ? Palette.danger
+        : root.tile.tone == "accent" ? Palette.accent
+        : Palette.muted;
+    horizontal-stretch: 1;
+    min-width: 140px;
+    background: Palette.raised;
+    border-width: 1px;
+    border-color: Palette.rule;
+    border-radius: Look.r-card;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 5px;
+        Text {
+            text: root.tile.label;
+            color: Palette.muted;
+            font-size: 11.5 * Look.unit;
+            font-weight: 500;
+            overflow: elide;
+        }
+        Text {
+            text: root.tile.value;
+            color: Palette.text;
+            font-size: 22 * Look.unit;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if root.tile.delta != "": Text {
+            text: root.tile.delta;
+            color: root.tint;
+            font-size: 11.5 * Look.unit;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+}
+
+export component Dashboards inherits Rectangle {
+    callback close();
+    background: Palette.window;
+    public function take-focus() { keys.focus(); }
+    out property <bool> focused: keys.has-focus;
+    keys := FocusScope { }
+
+    VerticalLayout {
+        // Top header bar
+        HorizontalLayout {
+            height: 54px;
+            padding-left: 16px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text {
+                text: Look.keyboard-focus ? @tr("DASHBOARDS") : @tr("Dashboards");
+                color: Palette.text;
+                font-size: Look.keyboard-focus ? 17 * Look.unit : ChromeText.title;
+                font-weight: 600;
+                letter-spacing: Look.keyboard-focus ? 1.5px : 0px;
+                vertical-alignment: center;
+            }
+            Text {
+                text: @tr("{n} dashboard" | "{n} dashboards" % DashboardsBridge.dashboards.length);
+                color: Palette.muted;
+                font-size: 11.5 * Look.unit;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if root.visible && (DashboardsBridge.loading || DashboardsBridge.detail-loading || DashboardsBridge.action-running): Spinner {
+                width: 18px;
+                height: 18px;
+                y: 18px;
+                indeterminate: true;
+            }
+            IconTextButton {
+                y: 11px;
+                icon: @image-url("icons/refresh.svg");
+                text: @tr("Refresh");
+                enabled: !DashboardsBridge.detail-loading;
+                clicked => { DashboardsBridge.refresh-active(); }
+            }
+            IconButton {
+                y: 13px;
+                icon: @image-url("icons/close.svg");
+                label: @tr("Back to chats");
+                clicked => { root.close(); }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.border; }
+
+        // Global error / toast banners
+        if DashboardsBridge.error != "": Rectangle {
+            height: 36px;
+            background: Palette.danger-surface;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 12px;
+                Text {
+                    text: DashboardsBridge.error;
+                    color: Palette.danger;
+                    font-size: 12 * Look.unit;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+        if DashboardsBridge.toast != "": Rectangle {
+            height: 36px;
+            background: Palette.success.with-alpha(0.14);
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 10px;
+                spacing: 8px;
+                Text {
+                    text: DashboardsBridge.toast;
+                    color: Palette.success;
+                    font-size: 12 * Look.unit;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    y: 4px;
+                    size: 26px;
+                    icon: @image-url("icons/rail-close.svg");
+                    label: @tr("Dismiss message");
+                    clicked => { DashboardsBridge.clear-toast(); }
+                }
+            }
+        }
+
+        // Main layout: left sidebar picker + right dashboard canvas
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            // Sidebar picker for all Host dashboards
+            Rectangle {
+                width: 260px;
+                background: Palette.sunken;
+                VerticalLayout {
+                    if DashboardsBridge.dashboards.length == 0 && !DashboardsBridge.loading: VerticalLayout {
+                        padding: 18px;
+                        spacing: 6px;
+                        alignment: center;
+                        Text {
+                            text: @tr("No dashboards");
+                            color: Palette.muted;
+                            font-size: 13 * Look.unit;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: @tr("Ask any agent to create a native or HTML dashboard on this Host.");
+                            color: Palette.faint;
+                            font-size: 11.5 * Look.unit;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    if DashboardsBridge.dashboards.length > 0: ListView {
+                        vertical-stretch: 1;
+                        for dash in DashboardsBridge.dashboards: Rectangle {
+                            height: 64px;
+                            Rectangle {
+                                x: 8px;
+                                y: 4px;
+                                width: parent.width - 16px;
+                                height: 56px;
+                                border-radius: Look.r-control;
+                                background: dash.selected ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
+                                border-width: dash.selected ? 1px : 0px;
+                                border-color: Palette.accent.with-alpha(0.6);
+                                accessible-role: list-item;
+                                accessible-label: dash.title;
+                                row-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { DashboardsBridge.select(dash.id); }
+                                }
+                                VerticalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    alignment: center;
+                                    spacing: 3px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: dash.title;
+                                            color: Palette.text;
+                                            font-size: 13 * Look.unit;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+                                        DashToneBadge {
+                                            label: dash.kind-label;
+                                            tone: dash.kind == "html" ? "accent" : "muted";
+                                        }
+                                    }
+                                    if dash.subtitle != "": Text {
+                                        text: dash.subtitle;
+                                        color: Palette.muted;
+                                        font-size: 11 * Look.unit;
+                                        overflow: elide;
+                                    }
+                                    if dash.subtitle == "": Text {
+                                        text: dash.has-command
+                                            ? (dash.refresh-label != "" ? @tr("Live · {}", dash.refresh-label) : @tr("Live command"))
+                                            : dash.id;
+                                        color: Palette.faint;
+                                        font-size: 11 * Look.unit;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { width: 1px; background: Palette.rule; }
+
+            // Right canvas
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Palette.window;
+                VerticalLayout {
+                    // Active dashboard toolbar
+                    if DashboardsBridge.selected-id != "": Rectangle {
+                        height: 50px;
+                        background: Palette.raised;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text {
+                                        text: DashboardsBridge.active-title;
+                                        color: Palette.text;
+                                        font-size: 15 * Look.unit;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    if DashboardsBridge.active-badge != "": DashToneBadge {
+                                        label: DashboardsBridge.active-badge;
+                                        tone: DashboardsBridge.active-badge-tone;
+                                    }
+                                }
+                                if DashboardsBridge.active-subtitle != "": Text {
+                                    text: DashboardsBridge.active-subtitle;
+                                    color: Palette.muted;
+                                    font-size: 11.5 * Look.unit;
+                                    overflow: elide;
+                                }
+                            }
+                            if DashboardsBridge.active-refresh-label != "": Text {
+                                text: DashboardsBridge.active-refresh-label;
+                                color: Palette.faint;
+                                font-size: 11 * Look.unit;
+                                vertical-alignment: center;
+                            }
+                            if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: IconTextButton {
+                                y: 9px;
+                                icon: @image-url("icons/external-link.svg");
+                                text: @tr("Open in browser");
+                                primary: true;
+                                clicked => { DashboardsBridge.open-html-browser(); }
+                            }
+                            if !DashboardsBridge.confirm-delete: IconButton {
+                                y: 11px;
+                                icon: @image-url("icons/delete.svg");
+                                tint: Palette.danger;
+                                label: @tr("Delete dashboard");
+                                clicked => { DashboardsBridge.request-delete(); }
+                            }
+                            if DashboardsBridge.confirm-delete: HorizontalLayout {
+                                y: 9px;
+                                spacing: 6px;
+                                TextButton {
+                                    height: 30px;
+                                    danger: true;
+                                    text: @tr("Confirm delete");
+                                    clicked => { DashboardsBridge.confirm-delete-active(); }
+                                }
+                                TextButton {
+                                    height: 30px;
+                                    text: @tr("Cancel");
+                                    clicked => { DashboardsBridge.cancel-delete(); }
+                                }
+                            }
+                        }
+                    }
+                    if DashboardsBridge.selected-id != "": Rectangle { height: 1px; background: Palette.rule; }
+
+                    // Per-dashboard Host command/render warning
+                    if DashboardsBridge.active-error != "": Rectangle {
+                        min-height: 36px;
+                        background: Palette.warning.with-alpha(0.14);
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            Text {
+                                text: DashboardsBridge.active-error;
+                                color: Palette.warning;
+                                font-size: 12 * Look.unit;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+
+                    // Body
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 14px;
+                            alignment: start;
+
+                            // Empty hub state
+                            if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading: Rectangle {
+                                min-height: 180px;
+                                background: Palette.raised;
+                                border-width: 1px;
+                                border-color: Palette.rule;
+                                border-radius: Look.r-card;
+                                VerticalLayout {
+                                    padding: 28px;
+                                    spacing: 10px;
+                                    alignment: center;
+                                    Text {
+                                        text: @tr("No custom dashboards on this Host yet");
+                                        color: Palette.text;
+                                        font-size: 16 * Look.unit;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                    }
+                                    Text {
+                                        text: @tr("Drop JSON specs or HTML dashboards into your Host's dashboards directory, or ask any Clarp agent to build a live dashboard for you.");
+                                        color: Palette.muted;
+                                        font-size: 13 * Look.unit;
+                                        wrap: word-wrap;
+                                        horizontal-alignment: center;
+                                    }
+                                    if DashboardsBridge.dir-hint != "": Text {
+                                        text: DashboardsBridge.dir-hint;
+                                        color: Palette.faint;
+                                        font-family: Palette.code-family;
+                                        font-size: 11.5 * Look.unit;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // Loading placeholder
+                            if DashboardsBridge.selected-id != "" && DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0 && !DashboardsBridge.html-has-content: Rectangle {
+                                height: 120px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        text: @tr("Loading live dashboard data…");
+                                        color: Palette.muted;
+                                        font-size: 13 * Look.unit;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // HTML dashboard viewer card
+                            if DashboardsBridge.active-kind == "html" && DashboardsBridge.html-has-content: Rectangle {
+                                background: Palette.raised;
+                                border-width: 1px;
+                                border-color: Palette.rule;
+                                border-radius: Look.r-card;
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 12px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        DashToneBadge { label: @tr("Interactive HTML"); tone: "accent"; }
+                                        if DashboardsBridge.html-length-label != "": Text {
+                                            text: DashboardsBridge.html-length-label;
+                                            color: Palette.faint;
+                                            font-size: 11.5 * Look.unit;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        IconTextButton {
+                                            icon: @image-url("icons/external-link.svg");
+                                            text: @tr("Open interactive view");
+                                            primary: true;
+                                            clicked => { DashboardsBridge.open-html-browser(); }
+                                        }
+                                    }
+                                    Text {
+                                        text: @tr("Opens with the live Clarp dashboard bridge (actions, refresh, agent chat links) in a dedicated browser window.");
+                                        color: Palette.muted;
+                                        font-size: 12.5 * Look.unit;
+                                        wrap: word-wrap;
+                                    }
+                                    if DashboardsBridge.html-preview != "": Rectangle {
+                                        background: Palette.window;
+                                        border-width: 1px;
+                                        border-color: Palette.rule;
+                                        border-radius: Look.r-control;
+                                        VerticalLayout {
+                                            padding: 12px;
+                                            spacing: 6px;
+                                            Text {
+                                                text: @tr("LIVE CONTENT PREVIEW");
+                                                color: Palette.muted;
+                                                font-size: 10.5 * Look.unit;
+                                                font-weight: 600;
+                                                letter-spacing: 0.9px;
+                                            }
+                                            Text {
+                                                text: DashboardsBridge.html-preview;
+                                                color: Palette.chrome-text;
+                                                font-size: 12.5 * Look.unit;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Native dashboard rendered blocks
+                            for block in DashboardsBridge.blocks: VerticalLayout {
+                                spacing: 8px;
+
+                                // Section heading
+                                if block.kind == "section-header": VerticalLayout {
+                                    padding-top: 6px;
+                                    spacing: 2px;
+                                    if block.title != "": Text {
+                                        text: block.title;
+                                        color: Palette.muted;
+                                        font-size: 11.5 * Look.unit;
+                                        font-weight: 700;
+                                        letter-spacing: 1px;
+                                    }
+                                    if block.subtitle != "": Text {
+                                        text: block.subtitle;
+                                        color: Palette.faint;
+                                        font-size: 12 * Look.unit;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                // KPI Metrics row
+                                if block.kind == "metrics": HorizontalLayout {
+                                    spacing: 10px;
+                                    for tile in block.metrics: MetricCard { tile: tile; }
+                                }
+
+                                // Progress bars card
+                                if block.kind == "progress": Rectangle {
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: Palette.rule;
+                                    border-radius: Look.r-card;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 12px;
+                                        for p in block.progress: VerticalLayout {
+                                            spacing: 5px;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                Text {
+                                                    text: p.label;
+                                                    color: Palette.text;
+                                                    font-size: 13 * Look.unit;
+                                                    font-weight: 600;
+                                                    horizontal-stretch: 1;
+                                                    overflow: elide;
+                                                }
+                                                if p.detail != "": Text {
+                                                    text: p.detail;
+                                                    color: Palette.muted;
+                                                    font-size: 12 * Look.unit;
+                                                }
+                                                Text {
+                                                    text: p.percent-label;
+                                                    color: Palette.chrome-text;
+                                                    font-size: 12 * Look.unit;
+                                                    font-weight: 600;
+                                                }
+                                            }
+                                            Rectangle {
+                                                height: 8px;
+                                                border-radius: 4px;
+                                                background: Palette.sunken;
+                                                Rectangle {
+                                                    x: 0;
+                                                    y: 0;
+                                                    width: parent.width * Math.clamp(p.ratio, 0, 1);
+                                                    height: parent.height;
+                                                    border-radius: 4px;
+                                                    background: p.tone == "good" ? Palette.success
+                                                        : p.tone == "warn" ? Palette.warning
+                                                        : p.tone == "bad" ? Palette.danger
+                                                        : Palette.accent;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Bar chart card
+                                if block.kind == "chart": Rectangle {
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: Palette.rule;
+                                    border-radius: Look.r-card;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 10px;
+                                        if block.title != "": Text {
+                                            text: block.title;
+                                            color: Palette.text;
+                                            font-size: 13.5 * Look.unit;
+                                            font-weight: 600;
+                                        }
+                                        for bar in block.bars: HorizontalLayout {
+                                            spacing: 10px;
+                                            Text {
+                                                text: bar.label;
+                                                color: Palette.muted;
+                                                font-size: 12 * Look.unit;
+                                                width: 110px;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                height: 12px;
+                                                y: 3px;
+                                                border-radius: 4px;
+                                                background: Palette.sunken;
+                                                Rectangle {
+                                                    x: 0;
+                                                    y: 0;
+                                                    width: Math.max(4px, parent.width * Math.clamp(bar.ratio, 0, 1));
+                                                    height: parent.height;
+                                                    border-radius: 4px;
+                                                    background: bar.tone == "good" ? Palette.success
+                                                        : bar.tone == "warn" ? Palette.warning
+                                                        : bar.tone == "bad" ? Palette.danger
+                                                        : Palette.accent;
+                                                }
+                                            }
+                                            Text {
+                                                text: bar.value-label;
+                                                color: Palette.text;
+                                                font-family: Palette.code-family;
+                                                font-size: 11.5 * Look.unit;
+                                                font-weight: 600;
+                                                width: 64px;
+                                                horizontal-alignment: right;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Key/value & List rows card
+                                if block.kind == "list": Rectangle {
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: Palette.rule;
+                                    border-radius: Look.r-card;
+                                    VerticalLayout {
+                                        padding: 6px;
+                                        spacing: 2px;
+                                        for row in block.rows: Rectangle {
+                                            min-height: 44px;
+                                            border-radius: Look.r-control;
+                                            background: r-touch.has-hover && row.action-index >= 0 ? Palette.hover : transparent;
+                                            r-touch := TouchArea {
+                                                enabled: row.action-index >= 0;
+                                                mouse-cursor: row.action-index >= 0 ? pointer : default;
+                                                clicked => { DashboardsBridge.run-action(row.action-index); }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                padding-top: 8px;
+                                                padding-bottom: 8px;
+                                                spacing: 10px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    alignment: center;
+                                                    spacing: 2px;
+                                                    Text {
+                                                        text: row.title;
+                                                        color: Palette.text;
+                                                        font-size: 13 * Look.unit;
+                                                        font-weight: 600;
+                                                        wrap: word-wrap;
+                                                    }
+                                                    if row.subtitle != "": Text {
+                                                        text: row.subtitle;
+                                                        color: Palette.muted;
+                                                        font-size: 11.5 * Look.unit;
+                                                        wrap: word-wrap;
+                                                    }
+                                                }
+                                                if row.value != "": Text {
+                                                    text: row.value;
+                                                    color: Palette.chrome-text;
+                                                    font-family: Palette.code-family;
+                                                    font-size: 12 * Look.unit;
+                                                    vertical-alignment: center;
+                                                }
+                                                if row.badge != "": DashToneBadge {
+                                                    y: 3px;
+                                                    label: row.badge;
+                                                    tone: row.tone;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Status pills strip
+                                if block.kind == "pills": HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    for pill in block.pills: DashToneBadge {
+                                        label: pill.label;
+                                        tone: pill.tone;
+                                    }
+                                }
+
+                                // Interactive action buttons
+                                if block.kind == "actions": HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    for btn in block.actions: TextButton {
+                                        text: btn.label;
+                                        primary: btn.style == "primary";
+                                        danger: btn.style == "destructive";
+                                        enabled: !DashboardsBridge.action-running;
+                                        clicked => { DashboardsBridge.run-action(btn.action-index); }
+                                    }
+                                }
+
+                                // Table card
+                                if block.kind == "table": Rectangle {
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: Palette.rule;
+                                    border-radius: Look.r-card;
+                                    VerticalLayout {
+                                        padding: 12px;
+                                        spacing: 6px;
+                                        if block.table-headers.length > 0: HorizontalLayout {
+                                            spacing: 12px;
+                                            for head in block.table-headers: Text {
+                                                text: head;
+                                                color: Palette.muted;
+                                                font-size: 11.5 * Look.unit;
+                                                font-weight: 700;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                            }
+                                        }
+                                        if block.table-headers.length > 0: Rectangle { height: 1px; background: Palette.border; }
+                                        for trow in block.table-rows: HorizontalLayout {
+                                            spacing: 12px;
+                                            for cell in trow.cells: Text {
+                                                text: cell;
+                                                color: Palette.text;
+                                                font-family: Palette.code-family;
+                                                font-size: 12 * Look.unit;
+                                                horizontal-stretch: 1;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Card / markdown / text block
+                                if block.kind == "card": Rectangle {
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: block.tone == "good" ? Palette.success.with-alpha(0.4)
+                                        : block.tone == "warn" ? Palette.warning.with-alpha(0.4)
+                                        : block.tone == "bad" ? Palette.danger.with-alpha(0.4)
+                                        : block.tone == "accent" ? Palette.accent.with-alpha(0.4)
+                                        : Palette.rule;
+                                    border-radius: Look.r-card;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 6px;
+                                        if block.title != "": Text {
+                                            text: block.title;
+                                            color: Palette.text;
+                                            font-size: 14 * Look.unit;
+                                            font-weight: 600;
+                                            wrap: word-wrap;
+                                        }
+                                        if block.body != "": Text {
+                                            text: block.body;
+                                            color: Palette.chrome-text;
+                                            font-size: 13 * Look.unit;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                // Divider
+                                if block.kind == "divider": Rectangle {
+                                    height: 1px;
+                                    background: Palette.rule;
+                                }
+                            }
+
+                            // Native dashboard with empty spec
+                            if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {
+                                background: Palette.raised;
+                                border-width: 1px;
+                                border-color: Palette.rule;
+                                border-radius: Look.r-card;
+                                VerticalLayout {
+                                    padding: 18px;
+                                    spacing: 6px;
+                                    Text {
+                                        text: @tr("This native dashboard has no blocks yet.");
+                                        color: Palette.text;
+                                        font-size: 14 * Look.unit;
+                                        font-weight: 600;
+                                    }
+                                    Text {
+                                        text: @tr("Ask any Clarp agent to populate its spec or wire a live data generator command.");
+                                        color: Palette.muted;
+                                        font-size: 12.5 * Look.unit;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
