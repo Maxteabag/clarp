@@ -31,7 +31,7 @@ fn fresh_new_session_archives_losslessly_clears_log_and_preserves_contact() {
         }),
     );
     let session = made["session"].as_str().unwrap().to_string();
-    let agent_id = made["agent_id"].as_str().unwrap().to_string();
+    let agent_id = made["agent"]["agent_id"].as_str().unwrap().to_string();
 
     // Brand-new agent has 0 messages and empty archive list.
     let initial = host.get(&format!("/agents/{session}/sessions"));
@@ -189,7 +189,7 @@ fn compacted_new_session_writes_handoff_row_and_carries_context_into_next_turn()
         }),
     );
     let session = made["session"].as_str().unwrap().to_string();
-    let agent_id = made["agent_id"].as_str().unwrap().to_string();
+    let agent_id = made["agent"]["agent_id"].as_str().unwrap().to_string();
 
     host.send(
         &session,
