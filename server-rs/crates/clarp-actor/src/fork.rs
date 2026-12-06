@@ -550,6 +550,7 @@ impl Actor {
                 spoken: message.speak.then_some(told.sound),
                 call: None,
                 text_ack: self.text_turn_ack(&message),
+                intention: None,
             }),
         });
         if !record.begun {

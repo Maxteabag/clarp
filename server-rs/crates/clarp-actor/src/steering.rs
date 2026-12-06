@@ -842,10 +842,11 @@ impl Actor {
             .waiting()
             .find(|waiting| waiting.id == turn);
         let seq = seq.map(|waiting| waiting.message_seq);
-        let asks = match seq {
-            Some(seq) => message_at(self.recorder.log(), seq)?.speak,
-            None => false,
+        let steered = match seq {
+            Some(seq) => Some(message_at(self.recorder.log(), seq)?),
+            None => None,
         };
+        let asks = steered.as_ref().is_some_and(|message| message.speak);
         let tell = (asks && !live.told_speech)
             .then_some(self.profile.told.as_ref())
             .flatten()
@@ -854,6 +855,9 @@ impl Actor {
                 spoken: Some(told.sound),
                 call: None,
                 text_ack: false,
+                intention: steered
+                    .as_ref()
+                    .and_then(|message| message.intention.clone()),
             });
         let blocks = match &tell {
             Some(told) => self
