@@ -80,7 +80,7 @@ const RESERVED: &[&str] = &["Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "C
 fn parent(state: &str) -> Option<&'static str> {
     Some(match state {
         "main" => "root",
-        "workspace" | "settings" | "settings-search" | "updates" | "teams" => "main",
+        "workspace" | "settings" | "settings-search" | "updates" | "teams" | "intentions" | "intentions-search" | "dashboards" => "main",
         "navigation" | "composer" | "search" => "workspace",
         "pane" | "sidebar" => "navigation",
         "modal" | "launch" | "blocked" | "hints" => "root",
@@ -449,6 +449,19 @@ fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Teams”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the keys that matter where the keyboard is, your own bindings included.
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
+        "intentions" => vec![
+            b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            b("help-keys", &["?"], tr!("Keys"), true, Always, false),
+        ],
+        "intentions-search" => vec![
+            b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+        ],
+        "dashboards" => vec![
+            b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            b("help-keys", &["?"], tr!("Keys"), true, Always, false),
+        ],
         "launch" => vec![
             // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
             b("switcher", &["Ctrl+K"], tr!("Commands"), true, Always, false),
@@ -521,7 +534,7 @@ fn state(name: &str) -> Vec<Binding> {
     }
 }
 
-pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "teams", "launch", "modal", "profile", "transit", "blocked", "hints"];
+pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "teams", "intentions", "intentions-search", "dashboards", "launch", "modal", "profile", "transit", "blocked", "hints"];
 
 /// What the guards test.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -587,6 +600,12 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     ("updates", crate::catalogue::en::tr!("Updates")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the teams page
     ("teams", crate::catalogue::en::tr!("Teams")),
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): tracked user intentions
+    ("intentions", crate::catalogue::en::tr!("Intentions")),
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): intentions search field
+    ("intentions-search", crate::catalogue::en::tr!("Intentions search")),
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): custom Host dashboards
+    ("dashboards", crate::catalogue::en::tr!("Dashboards")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the hub that starts a new agent
     ("launch", crate::catalogue::en::tr!("New agent hub")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile
@@ -601,7 +620,7 @@ pub fn context_name(state: &str) -> String {
 }
 
 /// Text fields, where a key without Ctrl or Alt types.
-const TYPING: &[&str] = &["composer", "search", "settings-search"];
+const TYPING: &[&str] = &["composer", "search", "settings-search", "intentions-search"];
 
 /// Keys added to and taken from one action's defaults in one context.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

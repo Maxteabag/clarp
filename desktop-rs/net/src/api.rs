@@ -195,6 +195,8 @@ fn is_coalesceable_get(url: &Url) -> bool {
             | ("orchestrator", Some("settings"), None)
             | ("voices", None, None)
             | ("teams", None, None)
+            | ("intentions", None, None)
+            | ("dashboards", None, None)
             | ("diagnostics", Some("health"), None)
             | ("transcription-capabilities", None, None)
             | ("tts", Some("providers"), None)
@@ -355,6 +357,66 @@ impl ApiClient {
     /// Creates a new artifact on the Host (`POST /artifacts`).
     pub fn create_artifact(&self, tag: &str, body: Value) {
         self.post_json(tag, "/artifacts", body, None);
+    }
+
+    // ---- intentions --------------------------------------------------------
+
+    /// Lists tracked intentions, projected uncaptured activity, and summary (`GET /intentions`).
+    pub fn list_intentions(&self, tag: &str) {
+        self.get(tag, "/intentions", &[]);
+    }
+
+    /// Loads one intention by id (`GET /intentions/{id}`).
+    pub fn get_intention(&self, tag: &str, id: &str) {
+        let path = format!("/intentions/{}", clarp_core::endpoint::percent_encode_segment(id));
+        self.get(tag, &path, &[]);
+    }
+
+    /// Creates or updates a tracked intention (`PUT /intentions/{id}`).
+    pub fn upsert_intention(&self, tag: &str, id: &str, body: Value) {
+        let path = format!("/intentions/{}", clarp_core::endpoint::percent_encode_segment(id));
+        self.put_json(tag, &path, body);
+    }
+
+    /// Deletes a tracked intention (`DELETE /intentions/{id}`).
+    pub fn delete_intention(&self, tag: &str, id: &str) {
+        let path = format!("/intentions/{}", clarp_core::endpoint::percent_encode_segment(id));
+        self.delete(tag, &path);
+    }
+
+    /// Merges a fragment intention into a target intention (`POST /intentions/merge`).
+    pub fn merge_intentions(&self, tag: &str, body: Value) {
+        self.post_json(tag, "/intentions/merge", body, None);
+    }
+
+    /// Promotes an uncaptured projected goal/plan into a tracked intention (`POST /intentions/promote`).
+    pub fn promote_intention(&self, tag: &str, body: Value) {
+        self.post_json(tag, "/intentions/promote", body, None);
+    }
+
+    // ---- dashboards --------------------------------------------------------
+
+    /// Lists all custom dashboards served by this Host (`GET /dashboards`).
+    pub fn list_dashboards(&self, tag: &str) {
+        self.get(tag, "/dashboards", &[]);
+    }
+
+    /// Loads a custom dashboard's live payload (`GET /dashboards/{id}`).
+    pub fn get_dashboard(&self, tag: &str, id: &str) {
+        let path = format!("/dashboards/{}", clarp_core::endpoint::percent_encode_segment(id));
+        self.get(tag, &path, &[]);
+    }
+
+    /// Runs a dashboard's `action_command` (`POST /dashboards/{id}/action`).
+    pub fn run_dashboard_action(&self, tag: &str, id: &str, body: Value) {
+        let path = format!("/dashboards/{}/action", clarp_core::endpoint::percent_encode_segment(id));
+        self.post_json(tag, &path, body, None);
+    }
+
+    /// Deletes a custom dashboard (`DELETE /dashboards/{id}`).
+    pub fn delete_dashboard(&self, tag: &str, id: &str) {
+        let path = format!("/dashboards/{}", clarp_core::endpoint::percent_encode_segment(id));
+        self.delete(tag, &path);
     }
 
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
@@ -816,6 +878,9 @@ mod tests {
         assert!(ok("/orchestrator/settings"));
         assert!(ok("/voices?for=rachel"));
         assert!(ok("/teams"));
+        assert!(ok("/intentions"));
+        assert!(ok("/dashboards"));
+        assert!(!ok("/dashboards/fleet-health"));
         assert!(!ok("/live?session=rachel"));
         assert!(!ok("/log?session=rachel&limit=100"));
         assert!(!ok("/search?q=hello"));

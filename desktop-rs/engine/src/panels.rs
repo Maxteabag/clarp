@@ -9,7 +9,13 @@ use crate::Engine;
 impl Engine {
     /// True when a panel owned the reply.
     pub(crate) fn panels_json(&mut self, tag: &str, object: &Object) -> bool {
-        self.artifact_summary_json(tag, object) || self.updates_json(tag, object) || self.teams_json(tag, object) || self.profile_json(tag, object) || self.publications_json(tag, object)
+        self.artifact_summary_json(tag, object)
+            || self.updates_json(tag, object)
+            || self.teams_json(tag, object)
+            || self.intentions_json(tag, object)
+            || self.dashboards_json(tag, object)
+            || self.profile_json(tag, object)
+            || self.publications_json(tag, object)
     }
 
     /// True when a panel owned the failure; the rest become the engine's error.
@@ -18,13 +24,20 @@ impl Engine {
         if self.artifact_summary_failure(tag, message, status) {
             return true;
         }
-        self.updates_failure(tag, &detail, status) || self.teams_failure(tag, &detail) || self.avatar_failure(tag, &detail) || self.profile_failure(tag, message, status, &detail)
+        self.updates_failure(tag, &detail, status)
+            || self.teams_failure(tag, &detail)
+            || self.intentions_failure(tag, message, status, &detail)
+            || self.dashboards_failure(tag, &detail)
+            || self.avatar_failure(tag, &detail)
+            || self.profile_failure(tag, message, status, &detail)
             || self.publications_failure(tag, message, status, &detail)
     }
 
     /// Watches the stream; the engine handles every signal after.
     pub(crate) fn panels_sse(&mut self, signal: &SseSignal) {
         self.updates_sse(signal);
+        self.intentions_sse(signal);
+        self.dashboards_sse(signal);
     }
 
     /// Byte replies (portraits, media images); anything else is unexpected.
