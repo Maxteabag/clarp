@@ -622,6 +622,7 @@ mod html_bridge {
     }
 
     fn inject_bridge(html: &str, token: &str) -> String {
+        // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
         let script = format!(
             r#"<script>
 (function(){{
