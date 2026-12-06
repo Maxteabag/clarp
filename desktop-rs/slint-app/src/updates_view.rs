@@ -11,7 +11,7 @@ use clarp_engine::Change;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc};
 
-use crate::{App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, commands, pump_now};
+use crate::{App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble, commands, pump_now};
 use clarp_core::tr;
 
 // i18n-screen: updates
@@ -186,6 +186,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "updates" {
         return;
     }
+    crate::model_sync::clear_model_rc(&window.get_update_stories(), |m| window.set_update_stories(m));
     crate::model_sync::clear_model_rc(&window.get_update_attention(), |m| window.set_update_attention(m));
     crate::model_sync::clear_model_rc(&window.get_update_jobs(), |m| window.set_update_jobs(m));
     crate::model_sync::clear_model_rc(&window.get_update_artifacts(), |m| window.set_update_artifacts(m));
@@ -203,18 +204,32 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
+    let story_groups = engine.story_groups();
     let attention: Vec<AttentionView> = objects(engine.attention_items()).map(|i| attention_view(&engine, i)).collect();
     let jobs: Vec<JobView> = objects(engine.background_jobs()).map(|j| job_view(&engine, j)).collect();
     let artifacts: Vec<ArtifactView> = updates_listed(engine.update_artifacts()).map(|a| artifact_view(&engine, a)).collect();
+    let loading = engine.updates_loading();
+    let err = engine.updates_error().to_owned();
+    drop(engine);
+    let stories: Vec<StoryBubble> = story_groups
+        .into_iter()
+        .map(|g| StoryBubble {
+            portrait: crate::avatar_view::portrait(app, &g.session, 42.0),
+            initial: crate::view::initial(&g.agent_name),
+            session: g.session.into(),
+            name: g.agent_name.into(),
+            unseen: g.unseen_count > 0,
+            count: g.slides.len() as i32,
+        })
+        .collect();
+    crate::model_sync::sync_model_rc(&window.get_update_stories(), stories, |m| window.set_update_stories(m));
     crate::model_sync::sync_model_rc(&window.get_update_attention(), attention, |m| window.set_update_attention(m));
     crate::model_sync::sync_model_rc(&window.get_update_jobs(), jobs, |m| window.set_update_jobs(m));
     crate::model_sync::sync_model_rc(&window.get_update_artifacts(), artifacts, |m| window.set_update_artifacts(m));
-    let loading = engine.updates_loading();
     if window.get_updates_loading() != loading {
         window.set_updates_loading(loading);
     }
-    let err = engine.updates_error();
-    if window.get_updates_error() != err {
+    if window.get_updates_error() != err.as_str() {
         window.set_updates_error(err.into());
     }
 }

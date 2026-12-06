@@ -359,13 +359,13 @@ impl Agent {
                 "context_window" => self.context_window = json::integer(fields, "context_window"),
                 "queue_revision" => self.queue_revision = json::integer(fields, "queue_revision"),
                 "queued_turn_count" => self.queued_turn_count = json::integer(fields, "queued_turn_count") as i32,
-                "queue_paused" => self.queue_paused = value.as_bool().unwrap_or(false),
-                "alive" => self.alive = value.as_bool().unwrap_or(false),
-                "focused" => self.focused = value.as_bool().unwrap_or(false),
-                "muted" => self.muted = value.as_bool().unwrap_or(false),
-                "heartbeat_enabled" => self.heartbeat_enabled = value.as_bool().unwrap_or(false),
+                "queue_paused" => self.queue_paused = json::boolean_value(value),
+                "alive" => self.alive = json::boolean_value(value),
+                "focused" => self.focused = json::boolean_value(value),
+                "muted" => self.muted = json::boolean_value(value),
+                "heartbeat_enabled" => self.heartbeat_enabled = json::boolean_value(value),
                 "archived_at" => self.archived = !matches!(value, Value::Null),
-                "is_janitor" => self.janitor = value.as_bool().unwrap_or(false),
+                "is_janitor" => self.janitor = json::boolean_value(value),
                 "coordination_visibility" => {
                     self.coordination_visibility = value.as_str().unwrap_or_default().to_owned();
                 }
@@ -373,8 +373,8 @@ impl Agent {
                     self.coordination_override = value.as_str().unwrap_or_default().to_owned();
                 }
                 "chat_view" => self.chat_view = value.as_str().unwrap_or_default().trim().to_ascii_lowercase(),
-                "conversation_fork" => self.conversation_fork = value.as_bool().unwrap_or(false),
-                "helper_chat" => self.helper_chat = value.as_bool().unwrap_or(false),
+                "conversation_fork" => self.conversation_fork = json::boolean_value(value),
+                "helper_chat" => self.helper_chat = json::boolean_value(value),
                 "moved" => {
                     self.moved_to = value
                         .get("to")

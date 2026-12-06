@@ -32,6 +32,10 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
     if !app.switcher.borrow().open && *app.overlay.borrow() == crate::publications_view::OVERLAY {
         return "publications";
     }
+    // The Story viewer handles Left/Right/Space/Esc directly.
+    if !app.switcher.borrow().open && *app.overlay.borrow() == crate::stories_view::OVERLAY {
+        return "stories";
+    }
     if app.switcher.borrow().open || !app.overlay.borrow().is_empty() {
         // ---- launch dialogs: the hub has its own keyboard state.
         if !app.switcher.borrow().open && *app.overlay.borrow() == crate::launch_view::HUB {
@@ -410,6 +414,11 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     }
     if state == "publications" {
         let used = crate::publications_view::key(&app, &window, &chord);
+        show_hints(&app, &window);
+        return used;
+    }
+    if state == "stories" {
+        let used = crate::stories_view::key(&app, &window, &chord);
         show_hints(&app, &window);
         return used;
     }
@@ -1466,6 +1475,7 @@ pub fn open_overlay(app: &App, window: &AppWindow, name: &str) {
 pub fn close_overlay(app: &App, window: &AppWindow) {
     let closed = std::mem::take(&mut *app.overlay.borrow_mut());
     window.set_overlay("".into());
+    crate::stories_view::on_overlay_closed(&closed);
     crate::artifact_panel::on_overlay_closed(window, &closed);
     crate::artifact_panel::sync_webview(app, window);
     crate::motion::sync(app, window);

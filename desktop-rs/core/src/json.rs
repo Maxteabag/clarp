@@ -20,8 +20,18 @@ pub fn integer(object: &Object, key: &str) -> i64 {
     }
 }
 
+/// Lenient boolean access supporting JSON booleans and SQLite integer `0`/`1`.
+/// Strings and other non-boolean types stay `false`.
+pub fn boolean_value(value: &Value) -> bool {
+    match value {
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_i64().is_some_and(|i| i != 0) || n.as_u64().is_some_and(|u| u != 0),
+        _ => false,
+    }
+}
+
 pub fn boolean(object: &Object, key: &str) -> bool {
-    object.get(key).and_then(Value::as_bool).unwrap_or(false)
+    object.get(key).is_some_and(boolean_value)
 }
 
 pub fn array(object: &Object, key: &str) -> Vec<Value> {

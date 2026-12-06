@@ -325,6 +325,8 @@ pub fn artifact_item(artifact: &Value) -> ArtifactItem {
 pub(crate) fn card_label(kind: &str) -> String {
     // Each line: a card's kind, shown small in capitals above its title (keep it short; capitals where the script has them).
     match kind {
+        // i18n: artifact card kind label, small capitals: a story
+        "story" => tr!("STORY"),
         // i18n: artifact card kind label, small capitals: a plan
         "plan" => tr!("PLAN"),
         // i18n: artifact card kind label, small capitals: a CI workflow run

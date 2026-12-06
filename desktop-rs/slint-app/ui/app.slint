@@ -16,6 +16,8 @@ import { PreviewPanel, PreviewBanner, PreviewWindow, PreviewVersion } from "prev
 import { Updates, AttentionView, JobView, ArtifactView } from "updates.slint";
 import { ReportView } from "report.slint";
 import { ImageView } from "image_view.slint";
+import { StoryViewer, StoryViewerBridge, StorySegmentBar, StoryBubble } from "story_viewer.slint";
+export { StoryViewerBridge, StorySegmentBar, StoryBubble }
 import { BlockView } from "block_view.slint";
 import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem } from "artifact_panel.slint";
 export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
@@ -248,6 +250,7 @@ export component AppWindow inherits Window {
     public function focus-sidebar() { sidebar.focus-list(); }
 
     callback chat-chosen(string);
+    callback story-opened(string);
     // Where `session` is in the explorer's list `kind` ("chats", "rooms",
     // "archived"), or -1.
     pure callback sidebar-row-index(string, string) -> int;
@@ -334,6 +337,7 @@ export component AppWindow inherits Window {
     // The dialog over the window ("" for none): Escape closes it.
     in property <string> overlay;
     // ---- updates and teams
+    in property <[StoryBubble]> update-stories;
     in property <[AttentionView]> update-attention;
     in property <[JobView]> update-jobs;
     in property <[ArtifactView]> update-artifacts;
@@ -363,6 +367,7 @@ export component AppWindow inherits Window {
     in property <int> image-view-count;
     callback image-view-moved(int);
     public function focus-image-view() { image-view.focus-keys(); }
+    public function focus-story-viewer() { story-viewer.focus-keys(); }
     // A code block or a table over the window: it, and a table's header
     // row and the rows under it.
     in property <MessageBlock> block-view;
@@ -604,6 +609,7 @@ export component AppWindow inherits Window {
                 new-agent => { root.run-command("new"); }
                 open-surface(surface) => { root.surface-chosen(surface); }
                 chosen(session) => { root.chat-chosen(session); }
+                story-opened(session) => { root.story-opened(session); }
                 processes(session, x, y) => { root.show-processes(session, x, y); }
                 filter-changed => { root.filter-changed(); }
                 done-toggled(parent) => { root.done-helpers-toggled(parent); }
@@ -690,11 +696,13 @@ export component AppWindow inherits Window {
                     visible: root.surface == "updates";
                     width: parent.width;
                     height: parent.height;
+                    stories: root.update-stories;
                     attention: root.update-attention;
                     jobs: root.update-jobs;
                     artifacts: root.update-artifacts;
                     loading: root.updates-loading;
                     error: root.updates-error;
+                    open-story(session) => { root.story-opened(session); }
                     refresh => { root.updates-refresh(); }
                     resolve(id, choice, revision) => { root.resolve-decision(id, choice, revision); }
                     cancel-job(id) => { root.cancel-job(id); }
@@ -996,6 +1004,11 @@ export component AppWindow inherits Window {
             index: root.image-view-index;
             moved(delta) => { root.image-view-moved(delta); }
             done => { root.overlay-closed(); }
+        }
+        story-viewer := StoryViewer {
+            visible: root.overlay == "stories";
+            width: parent.width;
+            height: parent.height;
         }
         block-viewer := BlockView {
             visible: root.overlay == "block" && !ArtifactPanelBridge.open;

@@ -31,6 +31,8 @@ export struct OverviewCard {
     muted: bool,
     heartbeat: bool,
     selected: bool,
+    story-unseen: bool,
+    story-seen: bool,
     schedules: [OverviewSchedule],
 }
 
@@ -67,6 +69,7 @@ export global OverviewBridge {
     callback new-agent();
     callback orchestrator();
     callback open(string);
+    callback open-stories(string);
     callback relaunch(string);
     callback voice(string);
     callback heartbeat(string);
@@ -111,6 +114,9 @@ component Card inherits Rectangle {
                 size: AvatarArt.card;
                 working: root.card.busy;
                 reduced-motion: OverviewBridge.reduced-motion;
+                story-unseen: root.card.story-unseen;
+                story-seen: root.card.story-seen;
+                story-clicked => { OverviewBridge.open-stories(root.card.session); }
             }
             VerticalLayout {
                 spacing: 2px;

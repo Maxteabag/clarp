@@ -31,7 +31,7 @@ export component AgentAvatar inherits Rectangle {
     // The initial's smallest size (a chat row's avatar follows its text).
     in property <length> min-letter: 9 * Look.unit;
     in property <color> initial-color: Palette.text;
-    // A ring round the avatar in `ring-color` (working, needs attention).
+    // A ring round the avatar in `ring-color` (Story indicator or attention queue).
     in property <bool> ringed;
     in property <color> ring-color: Palette.success;
     in property <float> ring-opacity: 1;
@@ -70,8 +70,8 @@ export component AgentAvatar inherits Rectangle {
     }
 }
 
-// AvatarActivity.qml: an avatar with a breathing ring while its agent works.
-// Reduced motion keeps the ring still.
+// Agent avatar with Story ring state and a shared working phase for ActivitySweep.
+// Working state never draws a green avatar ring (reserved exclusively for Stories).
 export component AvatarActivity inherits Rectangle {
     in property <image> portrait;
     in property <string> name;
@@ -80,7 +80,10 @@ export component AvatarActivity inherits Rectangle {
     in property <length> size: 40px;
     in property <bool> working;
     in property <bool> reduced-motion;
-    // One breath every 1.6 s; only a working, moving avatar follows the clock.
+    in property <bool> story-unseen;
+    in property <bool> story-seen;
+    callback story-clicked();
+    // Shared working phase for adjacent ActivitySweep indicators.
     out property <float> phase: root.working && !root.reduced-motion ? Math.mod(Motion.glow / 1600ms, 1.0) : 0.0;
     width: root.size;
     height: root.size;
@@ -90,9 +93,13 @@ export component AvatarActivity inherits Rectangle {
         initial: root.initial;
         symbol: root.symbol;
         size: root.size;
-        ringed: root.working;
-        ring-color: Palette.success;
-        ring-opacity: root.reduced-motion ? 0.6 : 0.35 + 0.65 * (1 + Math.cos(root.phase * 360deg)) / 2;
+        ringed: root.story-unseen || root.story-seen;
+        ring-color: root.story-unseen ? Palette.success : Palette.border;
+        ring-opacity: 1;
+    }
+    if root.story-unseen || root.story-seen: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.story-clicked(); }
     }
 }
 
