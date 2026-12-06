@@ -22,6 +22,10 @@ export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
 import { BlockBridge } from "transcript.slint";
 export { BlockBridge }
 import { Teams, TeamView, TeamMessageView, TeamMemberView, TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
+import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
+import { Dashboards, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
+export { IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView }
+export { DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
 import { ProcessPopover, ProcessJob, ProcessHelper } from "processes.slint";
 // ---- launch dialogs
 import { NewSessionHub, StartAgentDialog, LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice } from "launch.slint";
@@ -195,6 +199,7 @@ export component AppWindow inherits Window {
     in property <string> roster-note;
     in property <string> roster-note-detail;
     in property <int> attention;
+    in property <int> intentions-attention;
     in property <bool> muted;
     in property <string> server-initial;
     in-out property <string> surface: "chats";
@@ -419,6 +424,9 @@ export component AppWindow inherits Window {
     callback team-member-added(int);
     callback team-deleted();
     public function focus-teams() { teams.take-focus(); }
+    public function focus-intentions() { intentions-surface.take-focus(); }
+    public function focus-dashboards() { dashboards-surface.take-focus(); }
+    out property <bool> intentions-search-focused: intentions-surface.search-focused;
     public function open-team-create() { team-create.open(); }
     public function open-team-edit(name: string, colour: string) { team-edit.open(name, colour); }
     in property <string> process-name;
@@ -568,6 +576,7 @@ export component AppWindow inherits Window {
             if root.nav-rail-visible: NavRail {
                 surface: root.surface;
                 attention: root.attention;
+                intentions-attention: root.intentions-attention;
                 artifacts-open: ArtifactPanelBridge.open;
                 artifacts-count: ArtifactPanelBridge.total-count;
                 muted: root.muted;
@@ -630,7 +639,7 @@ export component AppWindow inherits Window {
                     // inside wrap rather than widening the layout past it.
                     min-width: 0px;
                     Workspace {
-                    visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams";
+                    visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards";
                     width: parent.width;
                     height: parent.height;
                     panes: root.panes;
@@ -707,7 +716,7 @@ export component AppWindow inherits Window {
                 }
                 // The only Host does not answer and nothing is cached: its
                 // page takes the chat area.
-                if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams": HostDownPage {
+                if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards": HostDownPage {
                     width: parent.width;
                     height: parent.height;
                     panel: HostDownBridge.page;
@@ -738,7 +747,19 @@ export component AppWindow inherits Window {
                     open-chat(session) => { root.open-chat(session); }
                     close => { root.surface-chosen("chats"); }
                 }
-                FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "teams"; }
+                intentions-surface := Intentions {
+                    visible: root.surface == "intentions";
+                    width: parent.width;
+                    height: parent.height;
+                    close => { root.surface-chosen("chats"); }
+                }
+                dashboards-surface := Dashboards {
+                    visible: root.surface == "dashboards";
+                    width: parent.width;
+                    height: parent.height;
+                    close => { root.surface-chosen("chats"); }
+                }
+                FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
                     // The error banner floats over the top of the surfaces:
                     // it never moves a row, a pane or the tab bar.
                     if root.error != "": Rectangle {

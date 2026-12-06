@@ -55,6 +55,8 @@ mod view;
 mod vim;
 mod vim_view;
 // ---- updates and teams
+mod dashboards_view;
+mod intentions_view;
 mod processes_view;
 mod teams_view;
 mod updates_view;
@@ -890,6 +892,8 @@ impl App {
         whole.lap("updates");
         teams_view::refresh(self, &window, changes);
         whole.lap("teams");
+        intentions_view::refresh(self, &window, changes);
+        dashboards_view::refresh(self, &window, changes);
         if changes.contains(&Change::Roster) {
             commands::show_hints(self, &window);
         }
@@ -1425,6 +1429,8 @@ fn main() {
                     window.set_surface("chats".into());
                     updates_view::clear_if_hidden(&window);
                     teams_view::clear_if_hidden(&window);
+                    intentions_view::clear_if_hidden(&window);
+                    dashboards_view::clear_if_hidden(&window);
                 }
             }
             app.engine.borrow_mut().select(&session);
@@ -2016,6 +2022,8 @@ fn main() {
     // ---- profile and overview
     profile_view::wire(&window);
     publications_view::wire(&window);
+    intentions_view::wire(&window);
+    dashboards_view::wire(&window);
     chat_menu::wire(&window);
     find_view::wire(&window);
     overview_view::wire(&window);
