@@ -129,6 +129,7 @@ pub mod screens;
 pub mod search;
 pub mod seats;
 mod send_settings;
+pub mod session_history;
 pub mod start;
 pub mod story_tool;
 mod takeover;

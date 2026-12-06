@@ -1156,6 +1156,31 @@ async fn by_a_model(app: &App, older: &[transit::Said]) -> Option<transit::Summa
     None
 }
 
+/// Formats a `transit::Summary` into clean markdown prose for session compaction handoffs.
+pub(crate) fn format_summary_markdown(summary: &transit::Summary) -> String {
+    let body: String = summary
+        .text
+        .trim()
+        .chars()
+        .take(transit::SUMMARY_MOST)
+        .collect();
+    body
+}
+
+/// Summarizes a conversation transcript with the Host's configured summarizer model, returning
+/// clean markdown prose when a summarizer succeeded (or `None` when none is available).
+pub(crate) async fn summarize_for_session_compaction(
+    app: &App,
+    said: &[transit::Said],
+) -> Option<String> {
+    if said.is_empty() {
+        return None;
+    }
+    let summary = by_a_model(app, said).await?;
+    let markdown = format_summary_markdown(&summary);
+    (!markdown.trim().is_empty()).then_some(markdown)
+}
+
 async fn post(State(app): State<App>, body: Bytes) -> Response {
     let asked = match crate::roster::object(&body) {
         Ok(asked) => asked,

@@ -227,6 +227,8 @@ mod roster_fields;
 mod router_phrases;
 #[path = "host/send_while_busy.rs"]
 mod send_while_busy;
+#[path = "host/session_history.rs"]
+mod session_history;
 #[path = "host/source_trace.rs"]
 mod source_trace;
 #[path = "host/speech_unset.rs"]

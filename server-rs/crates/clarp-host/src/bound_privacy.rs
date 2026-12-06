@@ -520,6 +520,11 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/agents/snapshot", Words(Query)),
     // One agent's row: blanked as the snapshot blanks it, never refused (issue 809).
     ("/agents/{session}", Words(Query)),
+    ("/agents/{session}/sessions", OwnerOnly(Segment(1))),
+    (
+        "/agents/{session}/sessions/{history_id}",
+        OwnerOnly(Segment(1)),
+    ),
     ("/artifact-catalogs/clarp.form/1", NoWords),
     ("/artifact-catalogs/clarp.form/2", NoWords),
     ("/artifacts", Words(Query)),

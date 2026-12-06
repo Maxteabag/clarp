@@ -77,7 +77,7 @@ impl Worker {
             && Settings::read().chat(Tool::OpenCode)
     }
 
-    fn opencode_lane_of(&self) -> Lane {
+    pub(super) fn opencode_lane_of(&self) -> Lane {
         Lane::of(&self.setup.profile.run_dir, &self.setup.record.agent_id)
     }
 
