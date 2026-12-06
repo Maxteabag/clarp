@@ -603,6 +603,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/oracle/contact", Words(Query)),
     ("/oracle/delegations", Words(Query)),
     ("/oracle/handoff", Words(Query)),
+    ("/oracle/primary", NoWords),
     ("/oracle/status", Words(Query)),
     ("/oracle/v2", OwnerOnly(Nobody)),
     ("/oracle/voice-provider", NoWords),

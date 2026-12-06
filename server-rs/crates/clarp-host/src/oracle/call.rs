@@ -263,11 +263,26 @@ impl Asked {
             let kept = directory.setting(CONTACT_KEY).unwrap_or("");
             let agents = agents(&directory);
             match strategy {
-                Strategy::Operator => rules::contact_of_a_call(kept, &json!(wanted), &agents),
+                Strategy::Operator => {
+                    let (contact, let_go) = rules::contact_of_a_call(kept, &json!(wanted), &agents);
+                    let contact = if contact.is_empty() {
+                        rules::INTERNAL_PRIMARY_SESSION.to_string()
+                    } else {
+                        contact
+                    };
+                    (contact, let_go)
+                }
                 Strategy::DirectContact => {
                     let (contact, let_go) =
                         rules::contact_of_a_direct_call(kept, &json!(wanted), &agents);
-                    (contact?, let_go)
+                    let contact = match contact {
+                        Ok(contact) => contact,
+                        Err(rules::NO_CONTACT_CHOSEN) => {
+                            rules::INTERNAL_PRIMARY_SESSION.to_string()
+                        }
+                        Err(why) => return Err(why.to_string()),
+                    };
+                    (contact, let_go)
                 }
             }
         };
@@ -311,7 +326,12 @@ impl Asked {
         }
         let transcription_language = match named(query, "transcription_language").as_slice() {
             [code] => {
-                let normalized = code.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+                let normalized = code
+                    .trim()
+                    .split(['-', '_'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 let normalized = match normalized.as_str() {
                     "nb" | "nn" => "no".to_string(),
                     _ => normalized,
@@ -419,6 +439,14 @@ async fn reached(
     )
     .await
     .ok_or(UNAVAILABLE)?;
+    if asked.contact == rules::INTERNAL_PRIMARY_SESSION
+        && super::ensure_internal_primary(app).await.is_err()
+    {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Internal Oracle primary agent unavailable",
+        ));
+    }
     Ok((thread_id, voice))
 }
 
@@ -638,13 +666,15 @@ impl Session<'_> {
                     });
                     return;
                 }
-                let (roster, contact_there) = {
+                let contact = self.call.asked.contact.as_str();
+                let contact_there = if contact == rules::INTERNAL_PRIMARY_SESSION {
+                    super::ensure_internal_primary(self.app).await.is_ok()
+                } else {
                     let directory = self.app.fleet.directory();
                     let agents = tools::agents(&directory);
-                    let contact = self.call.asked.contact.as_str();
-                    let there = tool_rules::resolve(&agents, &json!(contact)).is_ok();
-                    (tool_rules::list_agents(&agents, contact), there)
+                    tool_rules::resolve(&agents, &json!(contact)).is_ok()
                 };
+                let roster = tools::router_roster(self.app, contact).await;
                 let quiet = Fed::Quiet {
                     roster: &roster,
                     contact_there,
@@ -801,7 +831,7 @@ async fn carried(app: &App, mut line: Line, mut voice: Upstream, call: Call) {
     let no_cues = of_oracle("earcons").and_then(toml::Value::as_bool) == Some(false);
     let roster = {
         let directory = app.fleet.directory();
-        tool_rules::list_agents(&tools::agents(&directory), &call.asked.contact)
+        tools::voice_roster(&directory, &call.asked.contact)
     };
     let direct = call.asked.strategy == Strategy::DirectContact;
     let begun = with_memory(app, |memory| {
@@ -878,12 +908,17 @@ async fn carried(app: &App, mut line: Line, mut voice: Upstream, call: Call) {
     }
     if direct {
         // A phone that asked for it is told that no router is asked in this call.
-        session.said.phone(json!({
+        let is_internal = call.asked.contact == rules::INTERNAL_PRIMARY_SESSION;
+        let mut frame = json!({
             "type": "oracle_v2.routing_mode",
             "strategy": call.asked.strategy.word(),
-            "primary_contact": call.asked.contact,
+            "primary_contact": if is_internal { "" } else { call.asked.contact.as_str() },
             "operator_model_called": false,
-        }));
+        });
+        if is_internal {
+            frame["internal_primary"] = json!(true);
+        }
+        session.said.phone(frame);
     }
     // Of what the owner prepared for the contact, the voice is told the words.
     let prepared = call.asked.vocabulary.as_ref();

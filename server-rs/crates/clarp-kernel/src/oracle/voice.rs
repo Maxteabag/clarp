@@ -228,6 +228,16 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+const INTERNAL_PRIMARY_AUTO: &str = "\nYou have a built-in anonymous internal assistant and \
+    automatic Host routing. Never ask the user to pick or name an agent up front (for example, \
+    if they ask for help, ask what they need help with rather than which agent they want), and \
+    never mention any internal session name — treat the built-in primary assistant as part of \
+    Oracle itself. Hand every actionable request straight to the Host.";
+const INTERNAL_PRIMARY_DIRECT: &str = "\nYou have a built-in anonymous internal primary assistant \
+    handled automatically by the Host. Never ask the user to pick or name an agent, and never \
+    mention any internal session name — treat the built-in primary assistant as part of Oracle \
+    itself. Hand every actionable request straight to the Host.";
+
 /// What the voice is told when a call begins: the session it is asked for.
 pub fn beginning(told: &Beginning) -> Value {
     let mut instructions = word(if told.direct { "direct" } else { "prompt" }).to_string();
@@ -245,7 +255,15 @@ pub fn beginning(told: &Beginning) -> Value {
         };
         instructions += &format!("\nRoster: {names}.");
         let contact = said(&roster["oracle_contact"]);
-        instructions += &if contact.is_empty() {
+        let internal_primary = contact == super::INTERNAL_PRIMARY_SESSION
+            || (contact.is_empty() && roster["has_internal_primary"] == Value::Bool(true));
+        instructions += &if internal_primary {
+            if told.direct {
+                INTERNAL_PRIMARY_DIRECT.to_string()
+            } else {
+                INTERNAL_PRIMARY_AUTO.to_string()
+            }
+        } else if contact.is_empty() {
             "\nNo contact is configured; ask which agent should take work.".to_string()
         } else {
             format!("\nYour contact: {contact}.")

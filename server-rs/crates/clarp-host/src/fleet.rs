@@ -204,6 +204,10 @@ pub struct AgentRecord {
     /// It is a member of the fleet and not of the roster: the apps list it apart.
     #[serde(default, skip_serializing_if = "is_false")]
     pub is_janitor: bool,
+    /// Anonymous system-owned internal agent for Oracle primary handling: never shown in
+    /// user-facing rosters, chat lists, contacts, or notifications.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_oracle_internal: bool,
     /// How a helper's work stands ([`clarp_kernel::helpers`]). Nothing for an agent that
     /// is no helper.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,7 +472,7 @@ impl AgentRecord {
     /// kernel's one definition). Asked wherever a record of either kind, an agent of the roster
     /// or a janitor, can appear: its row in the snapshot, and what its turn tells.
     pub fn is_quiet(&self) -> bool {
-        clarp_kernel::roster::quiet(self.is_janitor)
+        clarp_kernel::roster::quiet(self.is_janitor) || self.is_oracle_internal
     }
 }
 
@@ -739,6 +743,9 @@ pub struct Directory {
     /// The janitors: members of the fleet with a job of maintenance, apart from the roster.
     /// Nothing that goes through the agents meets them; who means one asks for it.
     pub janitors: Vec<Arc<Member>>,
+    /// The anonymous system-owned internal Oracle primary agent, apart from both the roster
+    /// and janitors. Never exposed in user-facing rosters, chat lists, or contacts.
+    pub oracle_internal: Option<Arc<Member>>,
     /// The agent that is open, by id.
     pub focus: Option<String>,
     /// The paired devices that may speak, by the digest of their token.
@@ -781,11 +788,31 @@ pub struct PersonaSaid {
 
 /// What a janitor's row says it is, where an agent's says `agent` and a helper's `helper`.
 const JANITOR: &str = "janitor";
+/// What the anonymous internal Oracle primary agent's row says it is.
+const ORACLE_INTERNAL_ROLE: &str = "oracle_internal";
+/// Focused system/personality instruction for Oracle's anonymous internal coordinator & investigator.
+const ORACLE_INTERNAL_PERSONALITY: &str = "You are Oracle's anonymous internal coordinator and \
+    investigator. Read files, run tools, investigate requests directly, and coordinate or \
+    delegate to other Clarp agents using clarp-sessions and clarp-agent-communication when \
+    another agent owns the topic or can help. Keep answers concise and verified for voice relay; \
+    never expose an internal session name.";
 
-/// The members of the fleet as the roster and the janitors apart from it.
-fn apart(members: &[Arc<Member>]) -> (Vec<Arc<Member>>, Vec<Arc<Member>>) {
-    let all = members.iter().cloned();
-    all.partition(|member| !member.record.is_janitor)
+/// The members of the fleet as the roster, the janitors, and the internal Oracle primary apart
+/// from both.
+fn apart(members: &[Arc<Member>]) -> (Vec<Arc<Member>>, Vec<Arc<Member>>, Option<Arc<Member>>) {
+    let mut roster = Vec::new();
+    let mut janitors = Vec::new();
+    let mut oracle_internal = None;
+    for member in members {
+        if member.record.is_oracle_internal {
+            oracle_internal = Some(member.clone());
+        } else if member.record.is_janitor {
+            janitors.push(member.clone());
+        } else {
+            roster.push(member.clone());
+        }
+    }
+    (roster, janitors, oracle_internal)
 }
 
 /// A janitor that is made as one: who it is, and where it works.
@@ -938,6 +965,26 @@ impl Directory {
         self.named(key).or_else(|| self.janitor(key))
     }
 
+    /// The anonymous internal Oracle primary agent, when provisioned.
+    pub fn oracle_internal(&self) -> Option<&Arc<Member>> {
+        self.oracle_internal.as_ref()
+    }
+
+    /// The anonymous internal Oracle primary agent if `key` matches its session or agent id.
+    pub fn oracle_internal_named(&self, key: &str) -> Option<&Arc<Member>> {
+        self.oracle_internal
+            .as_ref()
+            .filter(|member| member.record.session == key || member.record.agent_id == key)
+    }
+
+    /// Every member managed by the fleet: roster agents, janitors, and the internal Oracle agent.
+    pub(crate) fn all(&self) -> impl Iterator<Item = &Arc<Member>> {
+        self.members
+            .iter()
+            .chain(&self.janitors)
+            .chain(self.oracle_internal.iter())
+    }
+
     /// The name and the session of the agent of this id as the roster has them now, also of
     /// one that was removed: what a row that names another agent shows of it when it is read.
     /// By its id alone, as the Python Host joins its roster.
@@ -948,7 +995,8 @@ impl Directory {
         }
     }
 
-    /// A current agent or janitor, by id without a session lookup or tombstone fallback.
+    /// A current agent, janitor, or internal Oracle agent, by id without a session lookup or
+    /// tombstone fallback.
     pub(crate) fn by_id(&self, agent_id: &str) -> Option<&Member> {
         let index = self.index();
         index
@@ -960,6 +1008,11 @@ impl Directory {
                     .janitor_by_id
                     .get(agent_id)
                     .and_then(|&idx| self.janitors.get(idx))
+            })
+            .or_else(|| {
+                self.oracle_internal
+                    .as_ref()
+                    .filter(|member| member.record.agent_id == agent_id)
             })
             .map(Arc::as_ref)
     }
@@ -1116,6 +1169,13 @@ enum Ask {
     MakeJanitor {
         seed: JanitorSeed,
         answer: Answer<Result<AgentRecord, NotMade>>,
+    },
+    /// Lazily provision or synchronize the anonymous internal Oracle primary agent.
+    EnsureOracleInternal {
+        backend: String,
+        model: String,
+        effort: String,
+        answer: Answer<Result<Amended, NotMade>>,
     },
     /// A helper is marked done, failed or working again: by `by`, an agent, or by the
     /// user when nobody is named.
@@ -1337,6 +1397,7 @@ impl Ask {
             Self::StartAgain { .. } => "StartAgain",
             Self::Amend { .. } => "Amend",
             Self::MakeJanitor { .. } => "MakeJanitor",
+            Self::EnsureOracleInternal { .. } => "EnsureOracleInternal",
             Self::Mark { .. } => "Mark",
             Self::HelperStopped { .. } => "HelperStopped",
             Self::Noted { .. } => "Noted",
@@ -1536,6 +1597,31 @@ impl FleetHandle {
         seed: JanitorSeed,
     ) -> Result<Result<AgentRecord, NotMade>, Unavailable> {
         self.ask(|answer| Ask::MakeJanitor { seed, answer }).await
+    }
+
+    /// Lazily provisions the anonymous internal Oracle primary agent (`oracle-internal`) or
+    /// synchronizes its backend, model, and effort if it already exists.
+    pub async fn ensure_oracle_internal(
+        &self,
+        backend: String,
+        model: String,
+        effort: String,
+    ) -> Result<Result<AgentRecord, NotMade>, Unavailable> {
+        let ensured = self
+            .ask(|answer| Ask::EnsureOracleInternal {
+                backend,
+                model,
+                effort,
+                answer,
+            })
+            .await?;
+        Ok(match ensured {
+            Ok(Amended { record, taken }) => {
+                let _ = taken.await;
+                Ok(record)
+            }
+            Err(why) => Err(why),
+        })
     }
 
     /// Changes something about the agent a request names, by its session name or its id.
@@ -2655,7 +2741,9 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         .map(|(agent_id, _)| agent_id.clone())
         .collect();
     for (agent_id, mut record) in agents.read {
-        owners.insert(agent_id.clone(), (record.cwd.clone(), record.is_janitor));
+        if !record.is_oracle_internal {
+            owners.insert(agent_id.clone(), (record.cwd.clone(), record.is_janitor));
+        }
         delegation_desk.known_record(&record);
         if let Some(at) = record.deleted_at_ms {
             gone.insert(
@@ -2725,9 +2813,9 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         .map_err(|error| error.to_string())?
         .and_then(|stored| String::from_utf8(stored).ok())
         .filter(|agent_id| {
-            members
-                .iter()
-                .any(|member| member.record.agent_id == *agent_id)
+            members.iter().any(|member| {
+                member.record.agent_id == *agent_id && !member.record.is_oracle_internal
+            })
         });
     let mut devices = HashMap::new();
     for (_, device) in read!(Device, DEVICES).read {
@@ -2771,13 +2859,14 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     let legacy_peers = Arc::new(peers);
     // Defer `store.maintain()` to the background `fleet` thread so startup never blocks
     // `/server-info` behind WAL checkpoints, incremental vacuum, or Btrfs fsync stalls.
-    let (roster, janitors) = apart(&members);
+    let (roster, janitors, oracle_internal) = apart(&members);
     let cwd_owners = Arc::new(owners);
     let (directory, read) = watch::channel(Arc::new(Directory {
         launch_usage: launch_usage.clone(),
         cwd_owners: cwd_owners.clone(),
         members: roster,
         janitors,
+        oracle_internal,
         focus: focus.clone(),
         devices: devices.clone(),
         push: Arc::new(push.clone()),
@@ -2945,6 +3034,14 @@ impl Fleet {
                 }
                 Ask::MakeJanitor { seed, answer } => {
                     let _ = answer.send(Ok(self.make_janitor(seed)));
+                }
+                Ask::EnsureOracleInternal {
+                    backend,
+                    model,
+                    effort,
+                    answer,
+                } => {
+                    let _ = answer.send(self.ensure_oracle_internal(backend, model, effort));
                 }
                 Ask::Adopt { record, answer } => {
                     let _ = answer.send(Ok(self.adopt(record)));
@@ -3317,12 +3414,13 @@ impl Fleet {
         let settings = Arc::new(self.settings.clone());
         // The one that works out what agents' tools are told reads the same settings.
         self.works.telling.settings_are(settings.clone());
-        let (roster, janitors) = apart(&self.members);
+        let (roster, janitors, oracle_internal) = apart(&self.members);
         self.directory.send_replace(Arc::new(Directory {
             launch_usage: self.launch_usage.clone(),
             cwd_owners: self.cwd_owners.clone(),
             members: roster,
             janitors,
+            oracle_internal,
             focus: self.focus.clone(),
             devices: self.devices.clone(),
             push: Arc::new(self.push.clone()),
@@ -3876,11 +3974,14 @@ impl Fleet {
     }
 
     fn taken(&self, session: &str) -> bool {
+        let reserved = session == clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION;
         let held = self.held.iter().any(|name| name.session == session);
-        held || self
-            .members
-            .iter()
-            .any(|member| member.record.session == session)
+        reserved
+            || held
+            || self
+                .members
+                .iter()
+                .any(|member| member.record.session == session)
     }
 
     /// The agent that has this name, when it is not `except`.
@@ -4013,8 +4114,12 @@ impl Fleet {
     /// Who wears which contact, as the pool reads it: every member, and every agent the Host
     /// keeps and does not run, whose contact is not given to another.
     fn wearers(&self) -> Vec<clarp_kernel::contacts::Wearer<'_>> {
-        let mut wearers =
-            crate::contacts::wearers_of(self.members.iter().map(|member| &member.record));
+        let mut wearers = crate::contacts::wearers_of(
+            self.members
+                .iter()
+                .filter(|member| !member.record.is_oracle_internal)
+                .map(|member| &member.record),
+        );
         wearers.extend(self.held.iter().map(|kept| clarp_kernel::contacts::Wearer {
             agent_id: &kept.agent_id,
             persona: &kept.persona,
@@ -4027,8 +4132,11 @@ impl Fleet {
     /// keeps and does not run has its name too.
     fn owner_of_name(&self, name: &str, except: &str) -> Option<crate::kept::Name> {
         let running = self.members.iter().map(|member| &member.record);
-        let mut running = running
-            .filter(|record| record.agent_id != except && roster::same_name(&record.persona, name));
+        let mut running = running.filter(|record| {
+            !record.is_oracle_internal
+                && record.agent_id != except
+                && roster::same_name(&record.persona, name)
+        });
         let named = |record: &AgentRecord| crate::kept::Name {
             agent_id: record.agent_id.clone(),
             session: record.session.clone(),
@@ -4714,6 +4822,85 @@ impl Fleet {
         Ok(record)
     }
 
+    /// Lazily creates or synchronizes the anonymous internal Oracle primary agent.
+    fn ensure_oracle_internal(
+        &mut self,
+        backend: String,
+        model: String,
+        effort: String,
+    ) -> Result<Result<Amended, NotMade>, Unavailable> {
+        let backend = clarp_backend::canonical_id(backend.trim()).to_string();
+        if clarp_backend::by_id(&backend).is_none() {
+            return Ok(Err(
+                format!("this Host has no backend named `{backend}`").into()
+            ));
+        }
+        let model = model.trim().to_string();
+        let effort = roster::effort(&effort, clarp_backend::efforts(&backend)).unwrap_or_default();
+        if let Some(at) = self.members.iter().position(|member| {
+            member.record.is_oracle_internal
+                || member.record.session == clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION
+        }) {
+            let before = &self.members[at].record;
+            let mut record = before.clone();
+            record.backend = backend;
+            record.model = model;
+            record.effort = effort;
+            record.is_oracle_internal = true;
+            record.muted = true;
+            record.heartbeat_enabled = false;
+            record.is_janitor = false;
+            record.archived_at_ms = None;
+            record.archived_by = None;
+            record.role = ORACLE_INTERNAL_ROLE.to_string();
+            record.persona = "Oracle".to_string();
+            if record.personality.is_empty() {
+                record.personality = ORACLE_INTERNAL_PERSONALITY.to_string();
+            }
+            let (took, taken) = oneshot::channel();
+            if record == *before {
+                let _ = took.send(());
+                return Ok(Ok(Amended { record, taken }));
+            }
+            self.replace(at, record.clone(), took)?;
+            return Ok(Ok(Amended { record, taken }));
+        }
+        let record = AgentRecord {
+            agent_id: ids::hex(8),
+            session: clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION.to_string(),
+            persona: "Oracle".to_string(),
+            backend,
+            cwd: self.works.config.default_cwd.display().to_string(),
+            model,
+            effort,
+            conversation_id: ids::uuid(),
+            created_at_ms: self.now_ms(),
+            muted: true,
+            heartbeat_enabled: false,
+            is_janitor: false,
+            is_oracle_internal: true,
+            role: ORACLE_INTERNAL_ROLE.to_string(),
+            voice_id: "{}".to_string(),
+            personality: ORACLE_INTERNAL_PERSONALITY.to_string(),
+            ..AgentRecord::default()
+        };
+        let setup = match setup(&self.works, &self.delegation_desk, &self.versions, &record) {
+            Ok(setup) => setup,
+            Err(why) => return Ok(Err(why.into())),
+        };
+        if let Err(why) = self.put(&record) {
+            return Ok(Err(why.into()));
+        }
+        self.members.push(Arc::new(Member {
+            record: record.clone(),
+            agent: agent::spawn(setup),
+        }));
+        self.publish();
+        let (took, taken) = oneshot::channel();
+        let _ = took.send(());
+        Ok(Ok(Amended { record, taken }))
+    }
+
     /// `of_any`: the change is the janitors' own, and may be of a janitor.
     fn amend(
         &mut self,
@@ -4850,7 +5037,9 @@ impl Fleet {
                     .members
                     .iter()
                     .filter(|other| {
-                        other.record.agent_id != record.agent_id && !other.record.is_janitor
+                        other.record.agent_id != record.agent_id
+                            && !other.record.is_janitor
+                            && !other.record.is_oracle_internal
                     })
                     .find(|other| {
                         clarp_kernel::said::resolve_voice(Some(&other.record.voice_id), &provider)
@@ -4973,8 +5162,10 @@ impl Fleet {
     /// A janitor is no agent a request means: what is done to an agent of the roster is
     /// not done to one ([`Self::place_of_any`] is for who means either).
     fn place_of(&self, key: &str) -> Option<usize> {
-        self.place_of_any(key)
-            .filter(|at| !self.members[*at].record.is_janitor)
+        self.place_of_any(key).filter(|at| {
+            let record = &self.members[*at].record;
+            !record.is_janitor && !record.is_oracle_internal
+        })
     }
 
     /// Where a member of the fleet is in the list, an agent of the roster or a janitor.
@@ -5443,6 +5634,9 @@ impl Fleet {
 
     fn remember_owner(&mut self, record: &AgentRecord) {
         self.delegation_desk.known_record(record);
+        if record.is_oracle_internal {
+            return;
+        }
         if !self
             .cwd_owners
             .get(&record.agent_id)

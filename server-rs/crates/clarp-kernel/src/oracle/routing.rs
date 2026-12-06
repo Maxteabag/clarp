@@ -128,12 +128,25 @@ pub enum Step {
     Over,
 }
 
+/// Additional router instructions appended when the Host provides an anonymous built-in
+/// internal primary assistant and enriched active-agent roster for auto-routing.
+pub const INTERNAL_PRIMARY_ROUTER_GUIDANCE: &str = "\nAuto-routing with built-in internal primary:\n\
+- If the user names an agent, call delegate_to_agent for that agent.\n\
+- If the user does NOT name an agent and one recent agent in the active roster clearly owns that exact repo, topic, or ongoing task (check cwd, personality, focus, recency, and recent_messages), auto-route directly via delegate_to_agent without asking the user.\n\
+- For general requests, new work, unclear ownership, or multi-agent coordination, call investigate_with_oracle — the Host dispatches it to Oracle's anonymous built-in internal primary assistant automatically. Never refuse for lack of an oracle_contact and never tell the user to pick an agent.\n";
+
 /// What a router is asked with: the question as a text, and what it is asked with every time.
 pub fn request(question: &Value) -> Value {
     let router = voice::router();
+    let base_instructions = router["instructions"].as_str().unwrap_or("");
+    let instructions = if question["roster"]["has_internal_primary"] == Value::Bool(true) {
+        format!("{base_instructions}{INTERNAL_PRIMARY_ROUTER_GUIDANCE}")
+    } else {
+        base_instructions.to_string()
+    };
     json!({
         "model": router["model"],
-        "instructions": router["instructions"],
+        "instructions": instructions,
         "input": python::dumps(question),
         "tools": router["tools"],
         "max_output_tokens": ANSWER_TOKENS,
@@ -318,9 +331,14 @@ impl Conversation {
         } else {
             &row.result_text
         };
+        let shown_agent = if row.session == super::INTERNAL_PRIMARY_SESSION {
+            "Oracle"
+        } else {
+            row.session.as_str()
+        };
         let mut record = json!({
             "operation_id": row.delegation_id,
-            "agent": row.session,
+            "agent": shown_agent,
             "status": row.status.word(),
             "request": python::first(&row.request_text, REQUEST_SHOWN),
             "result": python::first(answer, RESULT_SHOWN),
@@ -570,8 +588,13 @@ impl Conversation {
             } else {
                 ""
             };
+            let shown_contact = if self.contact == super::INTERNAL_PRIMARY_SESSION {
+                "Oracle"
+            } else {
+                self.contact.as_str()
+            };
             let facts = json!({
-                "agent": self.contact,
+                "agent": shown_contact,
                 "operation_id": receipt["operation_id"],
                 "status": status,
                 "original_request_excerpt": request_excerpt(request),
