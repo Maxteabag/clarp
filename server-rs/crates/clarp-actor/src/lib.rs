@@ -5482,6 +5482,166 @@ impl Actor {
         Ok((Ok(()), out))
     }
 
+    /// Reads the contact's non-conversation durable records (goals, goal ledger, artifacts, and
+    /// published media) in original log order so rotating `log.db` for a new or restored session
+    /// keeps contact state intact.
+    pub fn preserved_contact_items(&self) -> Result<Vec<NewItem>, ActorError> {
+        const PAGE: usize = 512;
+        let mut collected: Vec<(Seq, NewItem)> = Vec::new();
+        for kinds in [
+            kind::GOALS,
+            Kinds::only(kind::GOAL_LEDGER),
+            kind::ARTIFACTS,
+            kind::PUBLISHED,
+        ] {
+            let mut after = 0;
+            loop {
+                let batch = self.recorder.log().read_after(after, kinds, PAGE)?;
+                let Some(last) = batch.last() else {
+                    break;
+                };
+                after = last.seq;
+                for item in batch {
+                    let mut preserved = NewItem::new(item.kind, item.ts_ms, item.body);
+                    if let Some(key) = item.key {
+                        preserved = preserved.keyed(key);
+                    }
+                    collected.push((item.seq, preserved));
+                }
+            }
+        }
+        collected.sort_by_key(|(seq, _)| *seq);
+        Ok(collected.into_iter().map(|(_, item)| item).collect())
+    }
+
+    /// Seeds a freshly rotated session with compacted opening context (carried into the first turn
+    /// on any backend, which starts a new native backend session) and an optional visible handoff
+    /// notice row in the conversation.
+    pub fn seed_compacted_context(
+        &mut self,
+        opening: &str,
+        notice: Option<ImportedRow>,
+        now_ms: i64,
+    ) -> Result<Outputs, ActorError> {
+        let backend = self.backend_id().to_string();
+        let has_notice = notice.is_some();
+        let mut batch = self.recorder.batch();
+        if !opening.trim().is_empty() {
+            let seed = Command::ChangeTool {
+                from: backend.clone(),
+                backend,
+                selection: None,
+                backend_session: None,
+                opening: Some(opening.to_string()),
+            };
+            batch.command(seed, now_ms).map_err(JournalError::Refused)?;
+        }
+        if let Some(row) = notice {
+            let ts_ms = row.ts_ms;
+            let piece = Entry::Imported(Imported {
+                id: row.id,
+                row: row.row,
+            });
+            batch.item(written(&piece, ts_ms)?);
+        }
+        batch.commit()?;
+        self.remembered.answered_by = None;
+        self.remembered.context_tokens = None;
+        self.unstored_changes = 0;
+        Ok(Outputs {
+            changed: Changed {
+                conversation: has_notice,
+                status: true,
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        })
+    }
+
+    /// Restores an archived session's rows into a freshly rotated log, binding `backend_session`
+    /// when it is valid for the current backend or seeding `opening` carried context otherwise.
+    pub fn restore_session(
+        &mut self,
+        rows: Vec<ImportedRow>,
+        backend_session: Option<String>,
+        opening: Option<String>,
+        now_ms: i64,
+    ) -> Result<Outputs, ActorError> {
+        let has_rows = !rows.is_empty();
+        let valid_session = backend_session.filter(|id| clarp_kernel::native_session_name(id));
+        let binding = if self.backend_id() == "claude" {
+            valid_session
+                .as_ref()
+                .map(|native| clarp_kernel::provider_tasks::JournalEntry {
+                    native: native.clone(),
+                    session: clarp_kernel::provider_tasks::Session {
+                        revision: 1,
+                        bound_at: now_ms,
+                        cwd: self.profile.cwd.to_string_lossy().into_owned(),
+                        ..Default::default()
+                    },
+                    records: Vec::new(),
+                })
+        } else {
+            None
+        };
+        let backend = self.backend_id().to_string();
+        let mut batch = self.recorder.batch();
+        for row in rows {
+            let ts_ms = row.ts_ms;
+            let piece = Entry::Imported(Imported {
+                id: row.id,
+                row: row.row,
+            });
+            batch.item(written(&piece, ts_ms)?);
+        }
+        if let Some(session_id) = valid_session {
+            batch
+                .command(
+                    Command::TakeUp {
+                        backend_session: session_id,
+                    },
+                    now_ms,
+                )
+                .map_err(JournalError::Refused)?;
+        } else if let Some(opening_text) = opening.filter(|text| !text.trim().is_empty()) {
+            batch
+                .command(
+                    Command::ChangeTool {
+                        from: backend.clone(),
+                        backend,
+                        selection: None,
+                        backend_session: None,
+                        opening: Some(opening_text),
+                    },
+                    now_ms,
+                )
+                .map_err(JournalError::Refused)?;
+        }
+        if let Some(entry) = &binding {
+            batch.item(NewItem::new(
+                kind::PROVIDER_JOBS,
+                now_ms,
+                serde_json::to_vec(entry).map_err(|e| ActorError::Corrupt(e.to_string()))?,
+            ));
+        }
+        batch.commit()?;
+        if let Some(entry) = binding {
+            self.provider_sessions.insert(entry.native, entry.session);
+        }
+        self.remembered.answered_by = None;
+        self.remembered.context_tokens = None;
+        self.unstored_changes = 0;
+        Ok(Outputs {
+            changed: Changed {
+                conversation: has_rows,
+                status: true,
+                ..Changed::default()
+            },
+            ..Outputs::default()
+        })
+    }
+
     /// The agent says what it is busy with beyond its turns, or with an empty label, that it
     /// no longer is.
     pub fn label(&mut self, text: &str, now_ms: i64) -> Result<Outputs, ActorError> {

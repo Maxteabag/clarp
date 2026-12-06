@@ -558,6 +558,8 @@ pub enum Amend {
     /// where it is in its pool, else the pool's first, else one minted for it (`fetched`: the
     /// voices of Cartesia's this Host has listed, what a minted contact's is picked from first).
     ContactAuto(VoiceCatalogue),
+    /// Updates the contact's active `conversation_id` when rotating to a new or restored session.
+    ConversationId(String),
 }
 
 /// Why an agent was not changed.
@@ -5076,6 +5078,9 @@ impl Fleet {
             }
             // Chosen above.
             Amend::ContactAuto(_) => {}
+            Amend::ConversationId(conversation_id) => {
+                record.conversation_id = conversation_id;
+            }
             Amend::Contact(name, catalogue) => {
                 if let Some(owner) = self.owner_of_name(&name, &record.agent_id) {
                     return Ok(Err(NotAmended::Occupied {

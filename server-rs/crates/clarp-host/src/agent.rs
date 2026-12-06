@@ -107,6 +107,38 @@ impl Drop for TerminalLease {
     }
 }
 
+/// How a freshly rotated session is seeded after `log.db` is cleared and reopened.
+#[derive(Debug, Clone)]
+pub enum SessionSeed {
+    /// Brand-new empty conversation.
+    Fresh,
+    /// New session seeded with compacted context and a visible handoff notice row.
+    Compacted {
+        opening: String,
+        notice: Option<ImportedRow>,
+    },
+    /// Restored archived session rows, with optional native `backend_session` or carried opening.
+    Restored {
+        rows: Vec<ImportedRow>,
+        backend_session: Option<String>,
+        opening: Option<String>,
+    },
+}
+
+/// Why a session rotation was refused without changing anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RotateRefused {
+    Busy,
+}
+
+/// The state of the contact's newly rotated live session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotatedSession {
+    pub conversation_id: String,
+    pub head_revision: u64,
+    pub backend_session: Option<String>,
+}
+
 /// What a Stop did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stopped {
@@ -293,6 +325,14 @@ enum Ask {
     /// conversation begins anew. Answers whether it was: not while a turn of it runs.
     StartAgain {
         answer: Answer<bool>,
+    },
+    /// Rotates the agent's live `log.db` to a brand-new `conversation_id`, retiring any kept
+    /// backend lane, preserving durable contact books (goals, artifacts, media), and seeding
+    /// fresh, compacted, or restored session state atomically on the agent's thread.
+    RotateSession {
+        conversation_id: String,
+        seed: SessionSeed,
+        answer: Answer<Result<RotatedSession, RotateRefused>>,
     },
     /// What waits, in the order it will run.
     Queue {
@@ -646,6 +686,7 @@ impl Ask {
             Self::Repair { .. } => "Repair",
             Self::Resume { .. } => "Resume",
             Self::StartAgain { .. } => "StartAgain",
+            Self::RotateSession { .. } => "RotateSession",
             Self::Queue { .. } => "Queue",
             Self::Experience { .. } => "Experience",
             Self::OpeningRow { .. } => "OpeningRow",
@@ -1482,6 +1523,21 @@ impl AgentHandle {
     /// starts an agent again stops first.
     pub async fn start_again(&self) -> Result<bool, Unavailable> {
         self.ask(|answer| Ask::StartAgain { answer }).await
+    }
+
+    /// Rotates the contact's live session (`log.db`, spools, kept lanes) to `conversation_id`
+    /// with `seed`, refusing with [`RotateRefused::Busy`] if the agent has a live or waiting turn.
+    pub async fn rotate_session(
+        &self,
+        conversation_id: String,
+        seed: SessionSeed,
+    ) -> Result<Result<RotatedSession, RotateRefused>, Unavailable> {
+        self.ask(|answer| Ask::RotateSession {
+            conversation_id,
+            seed,
+            answer,
+        })
+        .await
     }
 
     pub(crate) async fn experience(
@@ -4732,6 +4788,188 @@ impl Worker {
         self.actor = None;
     }
 
+    /// Synchronously retires any kept backend lane so a rotated session never reuses an old
+    /// backend process or conversation state.
+    fn retire_kept_lanes_sync(&mut self) {
+        match self.setup.record.backend.as_str() {
+            "claude" => {
+                let lane = self.claude_lane();
+                let hold = lane.hold();
+                let _held = crate::lane::claude::held(&hold);
+                if let Err(error) = lane.retire_within(crate::lane::LEAVE_WAIT) {
+                    eprintln!("clarp-host: session rotation could not retire Claude lane: {error}");
+                }
+            }
+            "codex" => {
+                let lane = self.lane();
+                if let Err(error) = lane.endpoint().retire_within(crate::lane::LEAVE_WAIT) {
+                    eprintln!("clarp-host: session rotation could not retire Codex lane: {error}");
+                }
+            }
+            "muse" => {
+                let lane = self.muse_lane();
+                if let Err(error) = lane.endpoint().retire_within(crate::lane::LEAVE_WAIT) {
+                    eprintln!("clarp-host: session rotation could not retire Muse lane: {error}");
+                }
+            }
+            backend if crate::lane::Tool::of(backend) == Some(crate::lane::Tool::OpenCode) => {
+                let lane = self.opencode_lane_of();
+                if let Err(error) = lane.endpoint().retire_within(crate::lane::LEAVE_WAIT) {
+                    eprintln!(
+                        "clarp-host: session rotation could not retire OpenCode lane: {error}"
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Rotates `log.db` and turn spools cleanly on the agent's thread, preserving durable contact
+    /// books (goals, goal ledger, artifacts, media) and seeding fresh, compacted, or restored rows.
+    fn handle_rotate_session(
+        &mut self,
+        new_conversation_id: String,
+        seed: SessionSeed,
+        answer: Answer<Result<RotatedSession, RotateRefused>>,
+    ) -> Result<(), ActorError> {
+        let now = self.now_ms();
+        let Some(actor) = self.actor.as_mut() else {
+            let _ = answer.send(Err(Unavailable::new("the agent is not open".to_string())));
+            return Ok(());
+        };
+        if let Err(why) = actor.require_here() {
+            let _ = answer.send(Err(unavailable(&why)));
+            return Ok(());
+        }
+        let status = actor.status();
+        if status.live.is_some()
+            || status.queue_depth > 0
+            || !status.waiting.is_empty()
+            || actor.fork_runs()
+            || self.native.owns()
+            || self.terminals > 0
+            || self.muse.is_busy()
+        {
+            let _ = answer.send(Ok(Err(RotateRefused::Busy)));
+            return Ok(());
+        }
+        let preserved = match actor.preserved_contact_items() {
+            Ok(items) => items,
+            Err(error) => {
+                let _ = answer.send(Err(unavailable(&error)));
+                return Err(error);
+            }
+        };
+        self.retire_kept_lanes_sync();
+        self.actor = None;
+        self.glance.set(None);
+        self.glanced_books = None;
+        self.glanced = None;
+        let dir = self.setup.profile.dir.clone();
+        for name in ["log.db", "log.db-wal", "log.db-shm", BOOT_VIEW_FILE] {
+            let path = dir.join(name);
+            if let Err(err) = std::fs::remove_file(&path)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                if let Err(reopen_err) = self.open() {
+                    eprintln!(
+                        "clarp-host: could not reopen agent after failed rotation: {reopen_err}"
+                    );
+                }
+                let _ = answer.send(Err(Unavailable::new(format!(
+                    "could not remove {}: {err}",
+                    path.display()
+                ))));
+                return Ok(());
+            }
+        }
+        let spool_dir = dir.join("spool");
+        if let Err(err) = std::fs::remove_dir_all(&spool_dir)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            if let Err(reopen_err) = self.open() {
+                eprintln!("clarp-host: could not reopen agent after failed rotation: {reopen_err}");
+            }
+            let _ = answer.send(Err(Unavailable::new(format!(
+                "could not clear {}: {err}",
+                spool_dir.display()
+            ))));
+            return Ok(());
+        }
+        self.setup.record.conversation_id = new_conversation_id.clone();
+        self.setup.profile.conversation_id = new_conversation_id.clone();
+        if !preserved.is_empty() {
+            let mut fresh_log = match self.setup.engine.open(&dir, self.setup.codecs.clone()) {
+                Ok(log) => log,
+                Err(err) => {
+                    let _ = answer.send(Err(Unavailable::new(err.to_string())));
+                    return Ok(());
+                }
+            };
+            if let Err(err) = fresh_log.append(&preserved) {
+                drop(fresh_log);
+                let _ = answer.send(Err(Unavailable::new(err.to_string())));
+                return Ok(());
+            }
+        }
+        if let Err(why) = self.open() {
+            let _ = answer.send(Err(Unavailable::new(why)));
+            return Ok(());
+        }
+        let seed_result = match (self.actor.as_mut(), seed) {
+            (Some(_), SessionSeed::Fresh) => Ok(Outputs::default()),
+            (Some(actor), SessionSeed::Compacted { opening, notice }) => {
+                actor.seed_compacted_context(&opening, notice, now)
+            }
+            (
+                Some(actor),
+                SessionSeed::Restored {
+                    rows,
+                    backend_session,
+                    opening,
+                },
+            ) => actor.restore_session(rows, backend_session, opening, now),
+            (None, _) => Err(ActorError::Io("agent did not reopen after rotation".into())),
+        };
+        if let Err(error) = seed_result {
+            let _ = answer.send(Err(unavailable(&error)));
+            return Err(error);
+        }
+        self.newest = None;
+        self.listed_preview = None;
+        self.visible_previews = (None, None);
+        self.ended = None;
+        self.finished = None;
+        self.transcript_told = None;
+        self.transcript_due = None;
+        self.transcript_sent = None;
+        self.update_previews();
+        self.ended = self.last_end();
+        self.finished = self.last_finished();
+        let rotated = self.actor.as_ref().map(|actor| {
+            let status = actor.status();
+            RotatedSession {
+                conversation_id: new_conversation_id,
+                head_revision: status.head_revision,
+                backend_session: status.backend_session,
+            }
+        });
+        self.told = self.actor.as_ref().map(Actor::status);
+        self.publish_view();
+        match rotated {
+            Some(rotated) => {
+                let _ = answer.send(Ok(Ok(rotated)));
+                Ok(())
+            }
+            None => {
+                let _ = answer.send(Err(Unavailable::new(
+                    "agent actor unavailable after rotation".to_string(),
+                )));
+                Ok(())
+            }
+        }
+    }
+
     /// Something is asked of the agent's artifacts. What changed is published before the
     /// one who asked is answered, so that what it reads next is what it was told.
     fn handle_artifact(
@@ -5196,6 +5434,11 @@ impl Worker {
             }
             Ask::Artifact { want, answer } => return self.handle_artifact(&want, answer),
             Ask::ChangeTool { change, answer } => return self.handle_change_tool(&change, answer),
+            Ask::RotateSession {
+                conversation_id,
+                seed,
+                answer,
+            } => return self.handle_rotate_session(conversation_id, seed, answer),
             Ask::TransitHold { held, answer } => {
                 let held = held || self.setup.record.backend == clarp_backend::LEGACY_AGY;
                 let now = self.now_ms();
@@ -6218,6 +6461,7 @@ impl Worker {
             // Answered above, where what they change is published first.
             Ask::Artifact { .. }
             | Ask::ChangeTool { .. }
+            | Ask::RotateSession { .. }
             | Ask::TransitHold { .. }
             | Ask::Goal { .. }
             | Ask::Amended { .. }
@@ -8733,6 +8977,7 @@ fn refuse_for(
             Ok(Ask::Repair { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Resume { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::StartAgain { answer }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::RotateSession { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Queue { answer }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Experience { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::OpeningRow { answer, .. }) => drop(answer.send(Err(refusal()))),

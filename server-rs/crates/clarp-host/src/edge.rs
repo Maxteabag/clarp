@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 231;
+pub const HOST_CONTRACT: u64 = 232;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -661,6 +661,12 @@ pub const FEATURES: &[(&str, u64)] = &[
     // `provider.toml` credentials, failing closed as `provider_mismatch` and protected by
     // `bound_privacy`.
     ("agy_own_provider", 230),
+    // Per-contact lossless session history and fresh/compacted session rotation:
+    // `GET /agents/{session}/sessions`, `GET /agents/{session}/sessions/{history_id}`,
+    // `POST /agents/{session}/sessions/new` (`mode: "fresh" | "compacted"`),
+    // `POST /agents/{session}/sessions/{history_id}/restore`, and
+    // `DELETE /agents/{session}/sessions/{history_id}`.
+    ("contact_session_history", 232),
     ("teams", 1),
 ];
 
@@ -2692,6 +2698,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::calls::routes())
         .merge(crate::chip::routes())
         .merge(crate::compact::routes())
+        .merge(crate::session_history::routes())
         .merge(crate::turn_retry::routes())
         .merge(crate::schedules::routes())
         .merge(crate::heartbeat::routes())
