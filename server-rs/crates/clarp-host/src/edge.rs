@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 230;
+pub const HOST_CONTRACT: u64 = 231;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -180,6 +180,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("oracle_earcons", 15),
     ("oracle_handoff", 22),
     ("oracle_gemini_voice", 36),
+    ("oracle_internal_primary", 231),
     // The chip a phone shows of the fleet on its lock screen is kept current by pushes
     // (`POST /devices/live-activity`; `docs/live-items.md` §8). Listed only by a Host that
     // can reach an activity: one with a relay and an account of its own there.
@@ -2610,6 +2611,11 @@ impl App {
     /// janitor is looked at and not spoken to.
     pub(crate) fn anyone(&self, session: &str) -> Option<Arc<Member>> {
         self.fleet.directory().anyone(session).cloned()
+    }
+
+    /// The anonymous internal Oracle primary agent if `key` matches its session or agent id.
+    pub(crate) fn oracle_internal_named(&self, key: &str) -> Option<Arc<Member>> {
+        self.fleet.directory().oracle_internal_named(key).cloned()
     }
 }
 
@@ -6849,6 +6855,24 @@ pub(crate) async fn send_scheduled_prompt(
     send_as(app, request, true, None, &made, None).await
 }
 
+/// Hands a turn to an agent for Oracle delegation, allowing dispatch to the anonymous internal
+/// Oracle primary agent (`oracle-internal`) when `request.session` names it.
+pub(crate) async fn send_oracle_message(
+    app: &App,
+    request: SendRequest,
+) -> Result<SendResponse, ApiError> {
+    send_as_with(
+        app,
+        request,
+        false,
+        None,
+        &crate::coordination::Made::default(),
+        None,
+        true,
+    )
+    .await
+}
+
 async fn send_as(
     app: &App,
     request: SendRequest,
@@ -6856,6 +6880,18 @@ async fn send_as(
     binding: Option<(&str, &str, u64)>,
     made: &crate::coordination::Made,
     recipient: Option<&mut String>,
+) -> Result<SendResponse, ApiError> {
+    send_as_with(app, request, own, binding, made, recipient, false).await
+}
+
+async fn send_as_with(
+    app: &App,
+    request: SendRequest,
+    own: bool,
+    binding: Option<(&str, &str, u64)>,
+    made: &crate::coordination::Made,
+    recipient: Option<&mut String>,
+    allow_oracle_internal: bool,
 ) -> Result<SendResponse, ApiError> {
     // What the Python Host refuses a send with, in its order and its words (plain text).
     let text = python::strip(&request.text).to_string();
@@ -6890,7 +6926,12 @@ async fn send_as(
     };
     let forced = request.force_session == Some(true) || request.hands_free != Some(true);
     let (member, text, chosen) = if forced {
-        let Some(member) = app.member(asked) else {
+        let found = app.member(asked).or_else(|| {
+            allow_oracle_internal
+                .then(|| app.oracle_internal_named(asked))
+                .flatten()
+        });
+        let Some(member) = found else {
             return Err(ApiError::plain(
                 StatusCode::NOT_FOUND,
                 "unknown forced agent",
@@ -7135,7 +7176,7 @@ async fn send_as(
         async { wants_speak && app.mouth.can_speak(&member.record).await },
         app.calls.header(app, &member.record.session),
         async {
-            if by_a_person {
+            if by_a_person && !member.record.is_oracle_internal {
                 // The herald follows the owner's attention. A message from an agent or an
                 // automation cannot move it away from the chat or call the owner is using.
                 app.mouth.sent(&member.record.session).await;
@@ -7176,7 +7217,8 @@ async fn send_as(
         && made.turn.is_none()
         && !made.peer
         && !made.housekeeping
-        && !member.record.is_janitor)
+        && !member.record.is_janitor
+        && !member.record.is_oracle_internal)
         .then(|| {
             let message_id = if !message.told_id().is_empty() {
                 message.told_id().to_string()
@@ -7429,6 +7471,7 @@ async fn send_as(
     }
     if by_a_person
         && chosen
+        && !member.record.is_oracle_internal
         && app.fleet.directory().focus.as_deref() != Some(member.record.agent_id.as_str())
     {
         // Writing to an agent makes it the open one, without a word about it: an agent a

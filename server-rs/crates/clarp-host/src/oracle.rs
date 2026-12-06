@@ -12,19 +12,22 @@
 //! What calls it can hold it says itself (`GET /oracle/status`): an app offers a call where
 //! that says one can be held, and no more than is said there.
 
+use std::sync::Arc;
+
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use clarp_kernel::oracle::{
-    self, Agent, CONTACT_KEY, ELEVEN_MODEL_KEY, ElevenVoice, VOICE_KEY, Voices,
+    self, Agent, CONTACT_KEY, ELEVEN_MODEL_KEY, ElevenVoice, PRIMARY_BACKEND_KEY,
+    PRIMARY_EFFORT_KEY, PRIMARY_MODEL_KEY, VOICE_KEY, Voices,
 };
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::edge::{ApiError, App};
-use crate::fleet::Directory;
+use crate::fleet::{Directory, Member, NotMade};
 use crate::owner::{self, OwnerFile};
 use crate::personas::object;
 
@@ -90,6 +93,175 @@ fn agents(directory: &Directory) -> Vec<Agent<'_>> {
 /// text: what reads it takes that for nothing.
 async fn keep(app: &App, key: &str, text: String) -> Result<(), ApiError> {
     Ok(app.fleet.set(vec![(key.to_string(), text)]).await?)
+}
+
+/// Default backend for the anonymous internal Oracle primary agent when none is stored.
+const DEFAULT_PRIMARY_BACKEND: &str = "claude";
+
+/// Reads the stored internal Oracle primary configuration `(backend, model, effort)`.
+fn primary_config(directory: &Directory) -> (String, String, String) {
+    let stored_backend = directory
+        .setting(PRIMARY_BACKEND_KEY)
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .map(clarp_backend::canonical_id)
+        .filter(|b| clarp_backend::by_id(b).is_some())
+        .unwrap_or(DEFAULT_PRIMARY_BACKEND)
+        .to_string();
+    let stored_model = directory
+        .setting(PRIMARY_MODEL_KEY)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    let stored_effort = directory
+        .setting(PRIMARY_EFFORT_KEY)
+        .map(str::trim)
+        .and_then(|e| clarp_kernel::roster::effort(e, clarp_backend::efforts(&stored_backend)))
+        .unwrap_or_default();
+    (stored_backend, stored_model, stored_effort)
+}
+
+/// JSON payload for `GET /oracle/primary` and `POST /oracle/primary`.
+fn primary_payload(directory: &Directory) -> Value {
+    let (backend, model, effort) = primary_config(directory);
+    json!({
+        "backend": backend,
+        "model": model,
+        "effort": effort,
+        "anonymous": true,
+        "supported": true,
+    })
+}
+
+/// Lazily provisions the anonymous internal Oracle primary agent (`oracle-internal`) with the
+/// current `oracle.primary_*` settings, or synchronizes it if its backend/model/effort changed.
+pub(super) async fn ensure_internal_primary(app: &App) -> Result<Arc<Member>, String> {
+    let (backend, model, effort) = {
+        let directory = app.fleet.directory();
+        let cfg = primary_config(&directory);
+        if let Some(existing) = directory.oracle_internal()
+            && existing.record.backend == cfg.0
+            && existing.record.model == cfg.1
+            && existing.record.effort == cfg.2
+            && existing.record.archived_at_ms.is_none()
+        {
+            return Ok(existing.clone());
+        }
+        cfg
+    };
+    let ensured = app
+        .fleet
+        .ensure_oracle_internal(backend, model, effort)
+        .await
+        .map_err(|why| why.0)?;
+    if let Err(why) = ensured {
+        let msg = match why {
+            NotMade::Refused(msg) => msg,
+            NotMade::Occupied { session, .. } => format!("session already occupied: {session}"),
+            NotMade::Told(told) => told.message,
+        };
+        return Err(msg);
+    }
+    app.fleet
+        .directory()
+        .oracle_internal()
+        .cloned()
+        .ok_or_else(|| "internal Oracle primary agent unavailable".to_string())
+}
+
+/// `GET /oracle/primary`: configuration of the anonymous internal Oracle primary agent.
+async fn primary(State(app): State<App>) -> Json<Value> {
+    Json(primary_payload(&app.fleet.directory()))
+}
+
+/// `POST /oracle/primary` with optional `{"backend", "model", "effort"}`: validates, persists,
+/// and immediately applies changes to the internal Oracle agent if already provisioned.
+async fn configure_primary(State(app): State<App>, body: Bytes) -> Answered {
+    let said = object(&body)?;
+    let _turn = app.oracle.turn.lock().await;
+    let (cur_backend, cur_model, cur_effort) = primary_config(&app.fleet.directory());
+
+    let backend = match said.get("backend") {
+        None => cur_backend,
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "backend must not be empty",
+                ));
+            }
+            let canonical = clarp_backend::canonical_id(trimmed);
+            if clarp_backend::by_id(canonical).is_none() {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    format!("unknown backend: {canonical}"),
+                ));
+            }
+            canonical.to_string()
+        }
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "backend must be a string",
+            ));
+        }
+    };
+
+    let model = match said.get("model") {
+        None => cur_model,
+        Some(Value::Null) => String::new(),
+        Some(Value::String(raw)) => raw.trim().to_string(),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "model must be a string",
+            ));
+        }
+    };
+
+    let valid_efforts = clarp_backend::efforts(&backend);
+    let effort = match said.get("effort") {
+        None => {
+            if cur_effort.is_empty() {
+                String::new()
+            } else {
+                clarp_kernel::roster::effort(&cur_effort, valid_efforts).unwrap_or_default()
+            }
+        }
+        Some(Value::Null) => String::new(),
+        Some(Value::String(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                String::new()
+            } else {
+                clarp_kernel::roster::effort(trimmed, valid_efforts).ok_or_else(|| {
+                    ApiError::new(StatusCode::BAD_REQUEST, "invalid effort for backend")
+                })?
+            }
+        }
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "effort must be a string",
+            ));
+        }
+    };
+
+    app.fleet
+        .set(vec![
+            (PRIMARY_BACKEND_KEY.to_string(), backend),
+            (PRIMARY_MODEL_KEY.to_string(), model),
+            (PRIMARY_EFFORT_KEY.to_string(), effort),
+        ])
+        .await?;
+
+    let has_internal = app.fleet.directory().oracle_internal().is_some();
+    if has_internal && let Err(why) = ensure_internal_primary(&app).await {
+        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why));
+    }
+
+    Ok(Json(primary_payload(&app.fleet.directory())))
 }
 
 /// `GET /oracle/contact`: the contact, held against the agents there are now. One that
@@ -263,6 +435,7 @@ async fn status(State(app): State<App>) -> Json<Value> {
     let selected = &choice[choice["provider"].as_str().unwrap_or_default()];
     Json(json!({
         "available": false,
+        "internal_primary": true,
         "model": FIRST_KIND.0,
         "voice": FIRST_KIND.1,
         "transport": "clarp-websocket-proxy",
@@ -272,6 +445,7 @@ async fn status(State(app): State<App>) -> Json<Value> {
             "context_reset": true,
             "direct_contact": true,
             "direct_contact_available": key,
+            "internal_primary": true,
             "available": key,
             "model": selected["model"].as_str().unwrap_or(model),
             "voice": selected["voice"].as_str().unwrap_or(voice),
@@ -301,6 +475,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/oracle/status", get(status))
         .route("/oracle/contact", get(contact).post(choose_contact))
+        .route("/oracle/primary", get(primary).post(configure_primary))
         .route("/oracle/voice-provider", get(voice).post(choose_voice))
         .merge(delegations::routes())
         .merge(handoffs::routes())

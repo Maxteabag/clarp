@@ -336,10 +336,7 @@ impl Service {
 
     fn agent(&self, agent_id: &str) -> Option<crate::agent::AgentHandle> {
         let directory = self.fleet.get()?.directory();
-        let mut everyone = directory.members.iter().chain(&directory.janitors);
-        everyone
-            .find(|member| member.record.agent_id == agent_id)
-            .map(|member| member.agent.clone())
+        directory.by_id(agent_id).map(|member| member.agent.clone())
     }
 
     fn later(self: &Arc<Self>, timer: Timer, after_ms: i64) {

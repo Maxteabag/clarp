@@ -175,6 +175,8 @@ mod opencode_chat_lane;
 mod opencode_usage;
 #[path = "host/oracle_eleven.rs"]
 mod oracle_eleven;
+#[path = "host/oracle_internal_primary.rs"]
+mod oracle_internal_primary;
 #[path = "host/outside_signal.rs"]
 mod outside_signal;
 #[path = "host/owner_preempts.rs"]
@@ -25091,6 +25093,8 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
         ("GET", "/oracle/status"),
         ("GET", "/oracle/contact"),
         ("POST", "/oracle/contact"),
+        ("GET", "/oracle/primary"),
+        ("POST", "/oracle/primary"),
         ("GET", "/oracle/voice-provider"),
         ("GET", "/oracle/delegations"),
         ("POST", "/oracle/handoff"),
@@ -41209,10 +41213,6 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
             "Choose one Oracle delegation strategy",
         ),
         (
-            "delegation_strategy=direct_contact",
-            "Select a primary contact before using direct-to-primary mode",
-        ),
-        (
             "delegation_strategy=direct_contact&oracle_session=nobody",
             "Direct-to-primary mode requires a valid selected contact",
         ),
@@ -41271,10 +41271,14 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
         )
     );
     let instructions = begun["instructions"].as_str().unwrap();
-    let roster = format!(
-        "\nRoster: Theo ({theo}).\nNo contact is configured; ask which agent should take work."
+    assert!(
+        instructions.contains(&format!("\nRoster: Theo ({theo}).\n"))
+            && instructions.contains("built-in anonymous internal assistant")
+            && !instructions.contains("No contact is configured")
+            && !instructions.contains("ask which agent")
+            && !instructions.contains(clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION),
+        "{instructions}"
     );
-    assert!(instructions.ends_with(&roster), "{instructions}");
     let before = history_of(&begun);
     let thread = before["thread_id"].as_str().unwrap().to_string();
     assert!(
@@ -41339,9 +41343,15 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
     let (key, question) = router.question(0);
     assert_eq!(key, "Bearer a-key-of-the-test");
     let asked_with = words::router();
-    for name in ["model", "instructions", "tools"] {
+    for name in ["model", "tools"] {
         assert_eq!(question[name], asked_with[name], "{name}");
     }
+    let expected_instructions = format!(
+        "{}{}",
+        asked_with["instructions"].as_str().unwrap(),
+        clarp_kernel::oracle::routing::INTERNAL_PRIMARY_ROUTER_GUIDANCE
+    );
+    assert_eq!(question["instructions"], expected_instructions);
     assert_eq!(
         (
             &question["max_output_tokens"],

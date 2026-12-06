@@ -8064,6 +8064,11 @@ impl Worker {
             }
         }
         let (hub, record) = (self.setup.hub.clone(), self.setup.record.clone());
+        if record.is_oracle_internal {
+            self.told = Some(status);
+            self.publish_view();
+            return;
+        }
         // A helper that reported is shown working while a turn of its runs: when a turn
         // begins or ends, the apps are told to read the list again to see it, once the view
         // they read has the new status (below). A turn its parent's message began is told by
@@ -8446,6 +8451,9 @@ impl Worker {
     }
 
     fn tell_transcript(&mut self) {
+        if self.setup.record.is_oracle_internal {
+            return;
+        }
         self.transcript_due = None;
         self.transcript_sent = Some(Instant::now());
         let now = self.now_ms();

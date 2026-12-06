@@ -288,7 +288,15 @@ pub fn request_excerpt(request_text: &str) -> String {
 /// who relays knows; else its session.
 pub fn result_relay(row: &Delegation, agent: Option<&str>) -> Result<Relay, &'static str> {
     let named = agent.filter(|agent| !agent.is_empty());
-    let session = Some(row.session.as_str()).filter(|session| !session.is_empty());
+    let session = Some(row.session.as_str())
+        .filter(|session| !session.is_empty())
+        .map(|session| {
+            if session == super::INTERNAL_PRIMARY_SESSION {
+                "Oracle"
+            } else {
+                session
+            }
+        });
     let agent = named.or(session).unwrap_or("the agent");
     let (id, status) = (&row.delegation_id, row.status.word());
     Relay::new(

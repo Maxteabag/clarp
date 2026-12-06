@@ -155,8 +155,10 @@ pub async fn caller(app: &App, token: &str) -> Result<Option<Arc<Member>>, Unava
         return Ok(None);
     };
     let directory = app.fleet.directory();
-    let mut everyone = directory.members.iter().chain(directory.janitors.iter());
-    let Some(member) = everyone.find(|member| member.record.agent_id == claim.agent_id) else {
+    let Some(member) = directory
+        .all()
+        .find(|member| member.record.agent_id == claim.agent_id)
+    else {
         return Ok(None);
     };
     let standing = member.agent.standing(claim.turn).await;
@@ -206,8 +208,10 @@ pub async fn publishing_trace(
         return Ok(String::new());
     }
     let directory = app.fleet.directory();
-    let mut everyone = directory.members.iter().chain(directory.janitors.iter());
-    let Some(member) = everyone.find(|member| member.record.agent_id == claim.agent_id) else {
+    let Some(member) = directory
+        .all()
+        .find(|member| member.record.agent_id == claim.agent_id)
+    else {
         return Ok(String::new());
     };
     let running = member.agent.running_trace(claim.turn).await;

@@ -84,7 +84,10 @@ async fn written(app: &App, book: &mut Book) -> Result<(), Unavailable> {
 /// turns.
 async fn fate_of(app: &App, row: &Delegation) -> Result<(TurnFate, String), Unavailable> {
     let directory = app.fleet.directory();
-    let Some(member) = directory.named(&row.agent_id) else {
+    let Some(member) = directory
+        .named(&row.agent_id)
+        .or_else(|| directory.oracle_internal_named(&row.agent_id))
+    else {
         return Ok((TurnFate::Gone, String::new()));
     };
     let (message_id, _) = Message::filed(&row.client_msg_id);
@@ -206,9 +209,32 @@ async fn hand(
 pub(crate) async fn handed(
     app: &App,
     owner: &str,
-    (id, session, request): (&str, &str, &str),
+    work: (&str, &str, &str),
 ) -> Result<Value, ApiError> {
-    let member = app.anyone(python::strip(session));
+    handed_with(app, owner, work, false).await
+}
+
+/// Same as [`handed`], also permitting dispatch to the anonymous internal Oracle primary agent.
+pub(super) async fn handed_internal(
+    app: &App,
+    owner: &str,
+    work: (&str, &str, &str),
+) -> Result<Value, ApiError> {
+    handed_with(app, owner, work, true).await
+}
+
+async fn handed_with(
+    app: &App,
+    owner: &str,
+    (id, session, request): (&str, &str, &str),
+    allow_internal: bool,
+) -> Result<Value, ApiError> {
+    let stripped = python::strip(session);
+    let member = app.anyone(stripped).or_else(|| {
+        allow_internal
+            .then(|| app.oracle_internal_named(stripped))
+            .flatten()
+    });
     if let Some(member) = &member {
         member.agent.require_here()?;
     }
@@ -247,7 +273,11 @@ pub(crate) async fn handed(
             origin: Some("oracle".to_string()),
             ..SendRequest::default()
         };
-        let sent = match edge::send_message(app, turn).await {
+        let sent = match if allow_internal {
+            edge::send_oracle_message(app, turn).await
+        } else {
+            edge::send_message(app, turn).await
+        } {
             Ok(sent) => sent,
             Err(refused) => {
                 // A turn that cannot be admitted: the delegation failed, in the words of that.
@@ -372,7 +402,9 @@ pub(super) async fn called_off(
         // then is anything called off, so that a stop that fails leaves every delegation
         // as it was. What was not over before the stop is called off, whatever the stop
         // made of its turn.
-        let member = app.member(session);
+        let member = app
+            .member(session)
+            .or_else(|| app.oracle_internal_named(session));
         if let Some(member) = &member {
             let stopped = member.agent.stop("user".to_string()).await;
             let failed = || ApiError::new(StatusCode::BAD_GATEWAY, "agent cancellation failed");

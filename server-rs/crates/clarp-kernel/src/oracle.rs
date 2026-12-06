@@ -33,6 +33,12 @@ pub mod voice;
 /// Under what the contact is kept, and how long a name of one may be.
 pub const CONTACT_KEY: &str = "oracle.contact_session";
 pub const CONTACT_LONGEST: usize = 160;
+/// Anonymous system-owned internal Oracle primary agent session name.
+pub const INTERNAL_PRIMARY_SESSION: &str = "oracle-internal";
+/// Under what the internal Oracle primary agent's backend, model, and effort are kept.
+pub const PRIMARY_BACKEND_KEY: &str = "oracle.primary_backend";
+pub const PRIMARY_MODEL_KEY: &str = "oracle.primary_model";
+pub const PRIMARY_EFFORT_KEY: &str = "oracle.primary_effort";
 /// Under what the choice of a voice is kept, and the voices there are.
 pub const VOICE_KEY: &str = "oracle.voice_provider";
 pub const ELEVEN_MODEL_KEY: &str = "oracle.elevenlabs_model";

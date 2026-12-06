@@ -9,13 +9,26 @@
 use std::sync::Arc;
 
 use clarp_actor::conversation::Which;
+use clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION;
 use clarp_kernel::oracle::tools::{self as rules, Agent, Message, Plan, State as Doing};
-use serde_json::Value;
+use clarp_kernel::python;
+use serde_json::{Value, json};
 
 use super::delegations;
 use crate::edge::App;
-use crate::fleet::{Directory, Member};
+use crate::fleet::{AgentRecord, Directory, Member};
 use crate::wire;
+
+/// How many active top-level user agents are included in the voice prompt roster.
+const VOICE_ROSTER_MOST: usize = 40;
+/// How many active top-level user agents are included in the enriched router roster.
+const ROUTER_ROSTER_MOST: usize = 25;
+/// Compact character cap for personality and each recent message snippet in the router roster.
+const ROUTER_SNIPPET_SIGNS: usize = 240;
+/// Number of newest user/assistant messages to include per agent in the router roster.
+const ROUTER_RECENT_MESSAGES: usize = 2;
+/// How many raw non-automated rows to tail to find up to [`ROUTER_RECENT_MESSAGES`] talk rows.
+const ROUTER_TAIL_ROWS: usize = 6;
 
 /// What came of a tool.
 pub(super) struct Done {
@@ -40,11 +53,136 @@ fn known(member: &Member) -> Agent<'_> {
     }
 }
 
-/// The agents of this Host, as the tools of the fleet know them. Its janitors are apart
-/// from its roster, and no tool reaches one.
+/// The agents of this Host, as the tools of the fleet know them. Its janitors and internal
+/// Oracle agent are apart from its roster, and no user-facing tool resolves or lists them.
 pub(super) fn agents(directory: &Directory) -> Vec<Agent<'_>> {
     let roster = directory.members.iter();
     roster.map(|member| known(member)).collect()
+}
+
+/// Whether a record is a live, top-level user agent eligible for the recency-sorted voice and
+/// router rosters (excludes archived agents, janitors, helpers, child agents, and the internal
+/// Oracle primary agent).
+fn is_top_level_user_agent(record: &AgentRecord) -> bool {
+    record.archived_at_ms.is_none()
+        && !record.is_janitor
+        && !record.is_oracle_internal
+        && !record.is_helper()
+        && record.parent_agent_id.as_deref().is_none_or(str::is_empty)
+}
+
+/// Most recent activity timestamp (epoch ms) observed for a member.
+fn activity_ms(member: &Member) -> i64 {
+    let view = member.agent.view();
+    let mut best = member.record.created_at_ms;
+    best = best.max(view.last_real_message_ms);
+    best = best.max(view.latest_turn_start);
+    if let Some(at) = view.latest_turn_activity {
+        best = best.max(at);
+    }
+    if let Some(at) = view.status.completed_at_ms {
+        best = best.max(at);
+    }
+    if let Some(live) = view.status.live.as_ref() {
+        best = best.max(live.started_at_ms);
+    }
+    if let Some(last) = view.status.last.as_ref() {
+        best = best.max(last.ended_at_ms);
+    }
+    if let Some(newest) = view.newest.as_ref() {
+        best = best.max(newest.ts_ms);
+    }
+    best
+}
+
+/// Live top-level user agents ordered by most recent activity descending, then focus, then session.
+fn active_top_level(directory: &Directory, limit: usize) -> Vec<(Arc<Member>, i64, bool)> {
+    let focus = directory.focus.as_deref();
+    let mut ranked: Vec<(Arc<Member>, i64, bool)> = directory
+        .members
+        .iter()
+        .filter(|member| is_top_level_user_agent(&member.record))
+        .map(|member| {
+            let focused = focus == Some(member.record.agent_id.as_str());
+            (member.clone(), activity_ms(member), focused)
+        })
+        .collect();
+    ranked.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| a.0.record.session.cmp(&b.0.record.session))
+    });
+    ranked.truncate(limit);
+    ranked
+}
+
+/// Compact recency-sorted roster for the voice prompt (top 40 top-level user agents).
+/// Never exposes `oracle-internal` in `agents` or `oracle_contact`.
+pub(super) fn voice_roster(directory: &Directory, contact: &str) -> Value {
+    let ranked = active_top_level(directory, VOICE_ROSTER_MOST);
+    let shown: Vec<Agent<'_>> = ranked.iter().map(|(member, _, _)| known(member)).collect();
+    let is_internal = contact.is_empty() || contact == INTERNAL_PRIMARY_SESSION;
+    let shown_contact = if is_internal { "" } else { contact };
+    let mut roster = rules::list_agents(&shown, shown_contact);
+    if is_internal {
+        roster["has_internal_primary"] = json!(true);
+    }
+    roster
+}
+
+/// Enriched recency-sorted roster for the router (top 25 top-level user agents) with cwd, focus,
+/// recency age, truncated personality, and up to 2 tightly-truncated recent user/assistant
+/// messages (strictly gated on `speaks_to_cloud() && !bound()`). Never exposes `oracle-internal`.
+pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
+    let now_ms = app.clock.now_ms();
+    let ranked = {
+        let directory = app.fleet.directory();
+        active_top_level(&directory, ROUTER_ROSTER_MOST)
+    };
+    let mut shown = Vec::with_capacity(ranked.len());
+    for (member, last_ms, focused) in ranked {
+        let record = &member.record;
+        let last_activity_age = rules::age_text((last_ms > 0).then_some(last_ms), now_ms);
+        let recent_messages = if record.speaks_to_cloud() && !record.bound() {
+            let rows = said(&member, ROUTER_TAIL_ROWS).await.unwrap_or_default();
+            let talk: Vec<Value> = rows
+                .into_iter()
+                .filter(|row| {
+                    (row.role == "user" || row.role == "assistant")
+                        && !python::strip(&row.text).is_empty()
+                })
+                .map(|row| {
+                    let clean = python::strip(&row.text);
+                    json!({
+                        "role": row.role,
+                        "text": python::first(clean, ROUTER_SNIPPET_SIGNS),
+                    })
+                })
+                .collect();
+            let start = talk.len().saturating_sub(ROUTER_RECENT_MESSAGES);
+            talk[start..].to_vec()
+        } else {
+            Vec::new()
+        };
+        shown.push(json!({
+            "name": record.persona,
+            "session": record.session,
+            "backend": record.backend,
+            "cwd": record.cwd,
+            "focused": focused,
+            "last_activity_age": last_activity_age,
+            "personality": python::first(&record.personality, ROUTER_SNIPPET_SIGNS),
+            "recent_messages": recent_messages,
+        }));
+    }
+    let shown_contact =
+        Some(contact).filter(|contact| !contact.is_empty() && *contact != INTERNAL_PRIMARY_SESSION);
+    json!({
+        "agents": shown,
+        "oracle_contact": shown_contact,
+        "has_internal_primary": true,
+        "note": "Top active user agents by recency. Route named agents or clear topic/repo owners via delegate_to_agent; route general requests, new work, or multi-agent coordination via investigate_with_oracle (handled automatically by Oracle's anonymous internal primary assistant).",
+    })
 }
 
 /// A message of an agent's conversation, as it was read.
@@ -125,7 +263,38 @@ async fn answered(
     wanted: (&str, &Value, &str),
     left: &mut Option<String>,
 ) -> Option<Value> {
-    let todo = {
+    let todo = if wanted.0 == "list_agents" {
+        let directory = app.fleet.directory();
+        let agents = agents(&directory);
+        let shown_contact = if contact == INTERNAL_PRIMARY_SESSION {
+            ""
+        } else {
+            contact
+        };
+        let mut answer = rules::list_agents(&agents, shown_contact);
+        answer["has_internal_primary"] = json!(true);
+        Todo::Answer(answer)
+    } else if wanted.0 == "investigate_with_oracle"
+        && (contact.is_empty() || contact == INTERNAL_PRIMARY_SESSION)
+    {
+        let internal = super::ensure_internal_primary(app).await.ok()?;
+        let planned = {
+            let target = [known(&internal)];
+            match rules::plan(wanted, principal, &target, INTERNAL_PRIMARY_SESSION).ok()? {
+                Plan::Answer(answer) => Ok(answer),
+                Plan::Hand {
+                    operation_id,
+                    request,
+                    ..
+                } => Err((operation_id, request)),
+                _ => return None,
+            }
+        };
+        match planned {
+            Ok(answer) => Todo::Answer(answer),
+            Err((operation_id, request)) => Todo::Hand(internal, operation_id, request),
+        }
+    } else {
         let directory = app.fleet.directory();
         let agents = agents(&directory);
         let member = |agent: &Agent| directory.named(agent.agent_id).cloned();
@@ -210,7 +379,12 @@ async fn handed(
     (operation_id, session, request): (&str, &str, &str),
 ) -> Option<Value> {
     let work = (operation_id, session, request);
-    let taken = delegations::handed(app, owner, work).await.ok()?;
+    let taken = delegations::handed_internal(app, owner, work).await.ok()?;
     let status = taken["status"].as_str()?;
-    Some(rules::handed(status, operation_id, session))
+    let shown_session = if session == INTERNAL_PRIMARY_SESSION {
+        "Oracle"
+    } else {
+        session
+    };
+    Some(rules::handed(status, operation_id, shown_session))
 }

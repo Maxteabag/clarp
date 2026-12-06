@@ -69,9 +69,8 @@ pub(crate) async fn token_of(
 /// The session of an agent of this Host, a janitor's too, by its id.
 pub(crate) fn session_of(app: &App, agent_id: &str) -> Option<String> {
     let directory = app.fleet.directory();
-    let mut everyone = directory.members.iter().chain(directory.janitors.iter());
-    everyone
-        .find(|member| member.record.agent_id == agent_id)
+    directory
+        .by_id(agent_id)
         .map(|member| member.record.session.clone())
 }
 

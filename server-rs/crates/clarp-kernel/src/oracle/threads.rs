@@ -751,10 +751,15 @@ pub fn result_payload(row: &Delegation, room: usize) -> Map<String, Value> {
     let asked = python::strip(asked.unwrap_or(""));
     let mut finding = relay::result_text(&row.result_text, &row.error);
     let mut cut = false;
+    let shown_agent = if row.session == super::INTERNAL_PRIMARY_SESSION {
+        "Oracle"
+    } else {
+        row.session.as_str()
+    };
     let record = |finding: &str, cut: bool| {
         let mut record = Map::new();
         record.insert("operation_id".to_string(), json!(row.delegation_id));
-        record.insert("agent".to_string(), json!(row.session));
+        record.insert("agent".to_string(), json!(shown_agent));
         record.insert("status".to_string(), json!(row.status.word()));
         record.insert("finding".to_string(), json!(finding));
         record.insert("finding_excerpt".to_string(), json!(cut));
@@ -862,9 +867,14 @@ pub fn history(excerpt: &Excerpt, now_ms: i64, zone: &TimeZone) -> Value {
             } else {
                 &row.result_text
             };
+            let shown_agent = if row.session == super::INTERNAL_PRIMARY_SESSION {
+                "Oracle"
+            } else {
+                row.session.as_str()
+            };
             let mut record = Map::new();
             record.insert("operation_id".to_string(), json!(row.delegation_id));
-            record.insert("agent".to_string(), json!(row.session));
+            record.insert("agent".to_string(), json!(shown_agent));
             record.insert("status".to_string(), json!(row.status.word()));
             record.insert("request".to_string(), json!(row.request_text));
             record.insert("result".to_string(), json!(answer));
