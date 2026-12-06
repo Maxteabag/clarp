@@ -2435,6 +2435,7 @@ mod tests {
                     "[Group call] You are Maximus, on a voice call with the user.".to_string(),
                 ),
                 text_ack: false,
+                intention: None,
             }),
             ..spec.clone()
         });
@@ -2472,6 +2473,7 @@ mod tests {
                 spoken: None,
                 call: None,
                 text_ack: false,
+                intention: None,
             }),
             ..spec.clone()
         });
@@ -2519,6 +2521,7 @@ mod tests {
                     spoken: None,
                     call: None,
                     text_ack: false,
+                    intention: None,
                 }),
                 ..spec.clone()
             });

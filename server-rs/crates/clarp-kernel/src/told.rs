@@ -422,6 +422,20 @@ pub fn together(texts: &[&str]) -> String {
     }
 }
 
+/// What a turn's tool is told when Host prompt ingress captured a tracked intention for it.
+pub fn intention_note(id: &str) -> String {
+    let id = strip(id);
+    if id.is_empty() {
+        return String::new();
+    }
+    format!(
+        "[Intention captured: {id}] Keep this intention updated as you work: \
+         `clarp-admin intention checkpoint {id} --status active --text \"...\"`, \
+         mark done with evidence via `clarp-admin intention complete {id} --evidence-kind <commit|build|note> --evidence-label \"...\" --checkpoint \"...\"`, \
+         or run `clarp-admin intention dismiss {id}` if this message is not an actionable task."
+    )
+}
+
 /// What a turn's tool is told with its prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Turn {
@@ -433,6 +447,8 @@ pub struct Turn {
     pub call: Option<String>,
     /// The owner enabled the visible acknowledgment for this new text turn.
     pub text_ack: bool,
+    /// The Host-captured intention id for this turn's prompt, when ingress captured one.
+    pub intention: Option<String>,
 }
 
 impl Turn {
@@ -459,6 +475,15 @@ impl Turn {
                  for that single short line confirming the request and first action. Answer quick \
                  questions directly."
             ));
+        }
+        if let Some(note) = self
+            .intention
+            .as_deref()
+            .map(intention_note)
+            .filter(|note| !note.is_empty())
+        {
+            instruction.push_str("\n\n");
+            instruction.push_str(&note);
         }
         in_call(instruction, self.call.as_deref())
     }
@@ -858,5 +883,61 @@ mod tests {
         );
         assert_eq!(opened(None, "Next?"), "Next?");
         assert_eq!(carried_opening("A", "B", None, &[], 60_000), None);
+    }
+
+    #[test]
+    fn turn_includes_intention_note_only_when_captured() {
+        assert_eq!(intention_note(""), "");
+        assert_eq!(intention_note("   "), "");
+
+        let plain = Turn {
+            persona: "Mike".to_string(),
+            spoken: None,
+            call: None,
+            text_ack: false,
+            intention: None,
+        };
+        assert_eq!(plain.beside("mike"), beside("Mike", "mike", None));
+        assert_eq!(plain.at_head("mike"), at_head("Mike", "mike", None));
+        assert!(!plain.beside("mike").contains("[Intention captured:"));
+        assert!(!plain.at_head("mike").contains("[Intention captured:"));
+
+        let blank = Turn {
+            intention: Some("   ".to_string()),
+            ..plain.clone()
+        };
+        assert_eq!(blank.beside("mike"), plain.beside("mike"));
+        assert_eq!(blank.at_head("mike"), plain.at_head("mike"));
+
+        let captured = Turn {
+            intention: Some("int-abc123".to_string()),
+            ..plain
+        };
+        for rendered in [captured.beside("mike"), captured.at_head("mike")] {
+            assert!(
+                rendered.contains("[Intention captured: int-abc123]"),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("clarp-admin intention checkpoint int-abc123 --status active"),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("clarp-admin intention complete int-abc123 --evidence-kind"),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains("clarp-admin intention dismiss int-abc123"),
+                "{rendered}"
+            );
+        }
+
+        let in_voice_call = Turn {
+            call: Some("[Group call] You are Mike.".to_string()),
+            ..captured
+        };
+        let rendered = in_voice_call.beside("mike");
+        assert!(rendered.contains("[Intention captured: int-abc123]"));
+        assert!(rendered.ends_with("\n\n[Group call] You are Mike."));
     }
 }

@@ -1794,59 +1794,154 @@ fn starts_with_informational_opener(core: &[String]) -> bool {
         .any(|prefix| words_starts_with(core, prefix))
 }
 
-fn has_modal_or_desire_directive(words: &[String], core: &[String]) -> bool {
-    let is_hypothetical = matches!(core.first().map(String::as_str), Some("if" | "hvis"));
+fn is_conditional_prefix_before(words: &[String], start: usize) -> bool {
+    if start == 0 {
+        return false;
+    }
+    if matches!(
+        words[start - 1].as_str(),
+        "if" | "hvis"
+            | "when"
+            | "whenever"
+            | "når"
+            | "whether"
+            | "unless"
+            | "until"
+            | "because"
+            | "since"
+            | "why"
+    ) {
+        return true;
+    }
+    start >= 2 && matches!(words[start - 2].as_str(), "if" | "hvis")
+}
 
-    const FIRST_SECOND_PERSON_DIRECTIVES: &[&[&str]] = &[
-        &["we", "need", "to"],
-        &["i", "need", "to"],
+fn words_contains_non_conditional_phrase(words: &[String], phrase: &[&str]) -> bool {
+    if phrase.is_empty() || words.len() < phrase.len() {
+        return false;
+    }
+    words
+        .windows(phrase.len())
+        .enumerate()
+        .any(|(idx, window)| {
+            window
+                .iter()
+                .zip(phrase.iter())
+                .all(|(w, p)| w.as_str() == *p)
+                && !is_conditional_prefix_before(words, idx)
+        })
+}
+
+fn is_explanatory_prose_sentence(words: &[String]) -> bool {
+    if words.is_empty() {
+        return false;
+    }
+    if matches!(
+        words[0].as_str(),
+        "well" | "because" | "since" | "aha" | "hmm" | "hm" | "right"
+    ) {
+        return true;
+    }
+    if words_starts_with(words, &["so", "you"])
+        || words_starts_with(words, &["so", "it"])
+        || words_starts_with(words, &["so", "basically"])
+        || words_starts_with(words, &["then", "you"])
+    {
+        return true;
+    }
+    words_contains_phrase(words, &["thats", "why"])
+        || words_contains_phrase(words, &["that's", "why"])
+        || words_contains_phrase(words, &["that", "is", "why"])
+        || words_contains_phrase(words, &["practical", "consequence"])
+}
+
+fn is_modal_action_verb(word: &str) -> bool {
+    is_action_verb(word)
+        || matches!(
+            word,
+            "support"
+                | "handle"
+                | "have"
+                | "get"
+                | "allow"
+                | "let"
+                | "give"
+                | "stop"
+                | "keep"
+                | "ensure"
+                | "prevent"
+                | "avoid"
+        )
+}
+
+fn words_contains_action_modal_to(words: &[String], phrase: &[&str]) -> bool {
+    if phrase.is_empty() || words.len() <= phrase.len() {
+        return false;
+    }
+    words
+        .windows(phrase.len())
+        .enumerate()
+        .any(|(idx, window)| {
+            if !window
+                .iter()
+                .zip(phrase.iter())
+                .all(|(w, p)| w.as_str() == *p)
+                || is_conditional_prefix_before(words, idx)
+            {
+                return false;
+            }
+            let mut next = idx + phrase.len();
+            if words.get(next).is_some_and(|w| {
+                matches!(
+                    w.as_str(),
+                    "not" | "also" | "first" | "quickly" | "really" | "actually" | "just"
+                )
+            }) {
+                next += 1;
+            }
+            words.get(next).is_some_and(|w| is_modal_action_verb(w))
+        })
+}
+
+fn has_modal_or_desire_directive(words: &[String], core: &[String]) -> bool {
+    let is_hypothetical = matches!(
+        core.first().map(String::as_str),
+        Some("if" | "hvis" | "when" | "whenever" | "når")
+    );
+    if is_hypothetical {
+        return false;
+    }
+
+    const EXPLICIT_DIRECTIVES: &[&[&str]] = &[
         &["i", "need", "you", "to"],
-        &["you", "need", "to"],
+        &["i", "want", "you", "to"],
+        &["want", "you", "to"],
+        &["need", "you", "to"],
+        &["i'd", "like", "you", "to"],
+        &["id", "like", "you", "to"],
+        &["i", "would", "like", "you", "to"],
+        &["i'd", "like", "us", "to"],
+        &["id", "like", "us", "to"],
+        &["i", "would", "like", "us", "to"],
+        &["i", "want", "it", "to"],
+        &["i", "want", "us", "to"],
+        &["i", "want", "a"],
+        &["i", "want", "an"],
+        &["i", "want", "the"],
+        &["we", "want", "a"],
+        &["we", "want", "the"],
+        &["i'd", "like", "a"],
+        &["id", "like", "a"],
+        &["i", "would", "like", "a"],
         &["we", "need", "a"],
         &["i", "need", "a"],
         &["we", "need", "an"],
         &["i", "need", "an"],
-        &["we", "should"],
-        &["you", "should"],
-        &["we", "must"],
-        &["you", "must"],
-        &["we", "have", "to"],
-        &["i", "have", "to"],
-        &["you", "have", "to"],
-        &["i", "want", "to"],
-        &["i", "want", "you", "to"],
-        &["i", "want", "a"],
-        &["i", "want", "an"],
-        &["i", "want", "the"],
-        &["i", "want", "it", "to"],
-        &["i", "want", "us", "to"],
-        &["we", "want", "to"],
-        &["we", "want", "a"],
-        &["we", "want", "the"],
-        &["want", "you", "to"],
-        &["i'd", "like", "to"],
-        &["id", "like", "to"],
-        &["i", "would", "like", "to"],
-        &["i'd", "like", "a"],
-        &["id", "like", "a"],
-        &["i", "would", "like", "a"],
-        &["i'd", "like", "you", "to"],
-        &["i", "would", "like", "you", "to"],
-        &["i'd", "like", "us", "to"],
-        &["i", "would", "like", "us", "to"],
         &["make", "sure"],
         &["be", "sure", "to"],
         &["don't", "forget", "to"],
         &["dont", "forget", "to"],
         &["remember", "to"],
-        &["vi", "må"],
-        &["jeg", "må"],
-        &["du", "må"],
-        &["vi", "trenger"],
-        &["jeg", "trenger"],
-        &["vi", "bør"],
-        &["vi", "burde"],
-        &["du", "bør"],
         &["jeg", "vil", "ha"],
         &["jeg", "vil", "at"],
         &["jeg", "vil", "gjerne"],
@@ -1857,20 +1952,61 @@ fn has_modal_or_desire_directive(words: &[String], core: &[String]) -> bool {
         &["husk", "å"],
         &["pass", "på", "at"],
     ];
-    if FIRST_SECOND_PERSON_DIRECTIVES
+    if EXPLICIT_DIRECTIVES
         .iter()
-        .any(|phrase| words_contains_phrase(words, phrase))
+        .any(|phrase| words_contains_non_conditional_phrase(words, phrase))
     {
         return true;
     }
 
-    if is_hypothetical {
+    if is_explanatory_prose_sentence(words) {
         return false;
     }
 
-    const GENERAL_DIRECTIVES: &[&[&str]] = &[
+    const DESIRE_TO_DIRECTIVES: &[&[&str]] = &[
+        &["i", "want", "to"],
+        &["we", "want", "to"],
+        &["i'd", "like", "to"],
+        &["id", "like", "to"],
+        &["i", "would", "like", "to"],
+    ];
+    if DESIRE_TO_DIRECTIVES
+        .iter()
+        .any(|phrase| words_contains_non_conditional_phrase(words, phrase))
+    {
+        return true;
+    }
+
+    const ACTION_TO_MODALS: &[&[&str]] = &[
+        &["we", "need", "to"],
+        &["i", "need", "to"],
+        &["you", "need", "to"],
+        &["we", "have", "to"],
+        &["i", "have", "to"],
+        &["you", "have", "to"],
         &["need", "to"],
         &["needs", "to"],
+    ];
+    if ACTION_TO_MODALS
+        .iter()
+        .any(|phrase| words_contains_action_modal_to(words, phrase))
+    {
+        return true;
+    }
+
+    const GENERAL_DIRECTIVES: &[&[&str]] = &[
+        &["we", "should"],
+        &["you", "should"],
+        &["we", "must"],
+        &["you", "must"],
+        &["vi", "må"],
+        &["jeg", "må"],
+        &["du", "må"],
+        &["vi", "trenger"],
+        &["jeg", "trenger"],
+        &["vi", "bør"],
+        &["vi", "burde"],
+        &["du", "bør"],
         &["need", "a"],
         &["need", "an"],
         &["it", "should"],
@@ -1920,7 +2056,7 @@ fn has_modal_or_desire_directive(words: &[String], core: &[String]) -> bool {
     ];
     GENERAL_DIRECTIVES
         .iter()
-        .any(|phrase| words_contains_phrase(words, phrase))
+        .any(|phrase| words_contains_non_conditional_phrase(words, phrase))
 }
 
 fn has_feature_proposal_phrase(words: &[String]) -> bool {
@@ -2154,13 +2290,104 @@ fn sentence_has_actionable_intent(sentence: &str, ends_with_question: bool) -> b
     false
 }
 
-fn is_short_reply_to_agent_question(cleaned: &str, last_agent_message_was_question: bool) -> bool {
+fn has_explicit_agent_directive(words: &[String], cleaned: &str) -> bool {
+    const DIRECT_PHRASES: &[&[&str]] = &[
+        &["want", "you", "to"],
+        &["need", "you", "to"],
+        &["like", "you", "to"],
+        &["can", "you"],
+        &["can", "u"],
+        &["could", "you"],
+        &["could", "u"],
+        &["would", "you"],
+        &["will", "you"],
+        &["kan", "du"],
+        &["kunne", "du"],
+        &["vil", "at", "du"],
+        &["please"],
+        &["pls"],
+        &["plz"],
+        &["make", "sure"],
+        &["don't", "forget"],
+        &["dont", "forget"],
+        &["remember", "to"],
+        &["remember", "till"],
+        &["remember", "for", "later"],
+        &["sørg", "for"],
+        &["husk", "å"],
+    ];
+    if DIRECT_PHRASES
+        .iter()
+        .any(|phrase| words_contains_phrase(words, phrase))
+    {
+        return true;
+    }
+    if has_feature_proposal_phrase(words) {
+        return true;
+    }
+    for (sentence, _) in split_sentences(cleaned) {
+        let s_words = tokenize_words(&sentence);
+        if s_words.is_empty() {
+            continue;
+        }
+        let s_core = strip_leading_discourse(&s_words);
+        if s_core.is_empty() {
+            continue;
+        }
+        if is_polite_action_request(s_core) == Some(true)
+            || has_standing_rule_signal(&s_words, s_core)
+            || clause_has_imperative_action(&s_words)
+        {
+            return true;
+        }
+        if s_core.len() >= 3 && s_core[0] == "ask" {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_reply_to_agent_question(cleaned: &str, last_agent_message_was_question: bool) -> bool {
     if !last_agent_message_was_question {
         return false;
     }
     let words = tokenize_words(cleaned);
-    if words.is_empty() || words.len() > 8 {
+    if words.is_empty() {
         return false;
+    }
+    if words.len() > 8 {
+        let starts_like_conversational_answer = matches!(
+            words[0].as_str(),
+            "well"
+                | "right"
+                | "aha"
+                | "hmm"
+                | "hm"
+                | "so"
+                | "because"
+                | "basically"
+                | "actually"
+                | "yes"
+                | "yeah"
+                | "yep"
+                | "yup"
+                | "no"
+                | "nope"
+                | "nah"
+                | "ja"
+                | "nei"
+                | "fordi"
+                | "altså"
+                | "vel"
+        ) || words_starts_with(&words, &["i", "think"])
+            || words_starts_with(&words, &["i", "guess"])
+            || words_starts_with(&words, &["i", "believe"])
+            || words_starts_with(&words, &["i", "suppose"])
+            || words_starts_with(&words, &["from", "what"])
+            || words_starts_with(&words, &["the", "reason"])
+            || words_starts_with(&words, &["jeg", "tror"])
+            || words_starts_with(&words, &["jeg", "tenker"]);
+        return starts_like_conversational_answer && !has_explicit_agent_directive(&words, cleaned);
     }
     let starts_like_answer = matches!(
         words[0].as_str(),
@@ -2269,7 +2496,7 @@ pub fn qualifies_as_intention(text: &str, last_agent_message_was_question: bool)
     if is_trivial_prompt(&cleaned) {
         return false;
     }
-    if is_short_reply_to_agent_question(&cleaned, last_agent_message_was_question) {
+    if is_reply_to_agent_question(&cleaned, last_agent_message_was_question) {
         return false;
     }
     split_sentences(&cleaned)
@@ -2822,14 +3049,67 @@ pub fn capture_into_records(
 
 /// Captures a human user prompt into `<data_dir>/intentions/items.json`.
 /// Never blocks or fails message delivery: IO errors are logged and swallowed.
-pub(crate) fn capture_from_ingress_best_effort(app: &App, input: IngressCapture) {
+pub(crate) fn capture_from_ingress_best_effort(
+    app: &App,
+    input: IngressCapture,
+) -> Option<CaptureOutcome> {
     let root = intentions_root(app);
-    if let Err(why) = capture_from_ingress_at(&root, &input) {
-        eprintln!(
-            "clarp-host: intention capture failed for session {}: {}",
-            input.session,
-            why.message()
-        );
+    match capture_from_ingress_at(&root, &input) {
+        Ok(outcome) => Some(outcome),
+        Err(why) => {
+            eprintln!(
+                "clarp-host: intention capture failed for session {}: {}",
+                input.session,
+                why.message()
+            );
+            None
+        }
+    }
+}
+
+/// Rolls back an ingress capture mutation if the send is subsequently rejected (e.g. TraceTaken 409)
+/// or turns out to be a duplicate delivery.
+pub(crate) fn rollback_ingress_capture_best_effort(
+    app: &App,
+    outcome: &CaptureOutcome,
+    message_id: &str,
+) {
+    if !matches!(
+        outcome,
+        CaptureOutcome::Created(_) | CaptureOutcome::Appended(_)
+    ) {
+        return;
+    }
+    let root = intentions_root(app);
+    let now_ms = app.clock.now_ms();
+    let _guard = lock_store();
+    let mut records = load_tracked_records(&root, now_ms);
+    let changed = match outcome {
+        CaptureOutcome::Created(id) => delete_record(&mut records, id).is_ok(),
+        CaptureOutcome::Appended(id) if !message_id.is_empty() => records
+            .iter_mut()
+            .find(|rec| rec.id.eq_ignore_ascii_case(id))
+            .is_some_and(|rec| {
+                let before = rec.prompt_entries.len();
+                let removed_texts: Vec<String> = rec
+                    .prompt_entries
+                    .iter()
+                    .filter(|entry| entry.message_id == message_id)
+                    .map(|entry| entry.text.clone())
+                    .collect();
+                rec.prompt_entries
+                    .retain(|entry| entry.message_id != message_id);
+                for text in removed_texts {
+                    if !rec.prompt_entries.iter().any(|entry| entry.text == text) {
+                        rec.source_prompts.retain(|prompt| prompt.as_str() != text);
+                    }
+                }
+                rec.prompt_entries.len() != before
+            }),
+        _ => false,
+    };
+    if changed && let Err(why) = save_tracked_records(&root, &records) {
+        eprintln!("clarp-host: intention rollback failed: {}", why.message());
     }
 }
 
@@ -5493,5 +5773,46 @@ mod tests {
             panic!("invalid id should return BAD_REQUEST");
         };
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn rejects_socratic_explanatory_study_replies_while_keeping_real_directives() {
+        let socratic_false_positives = [
+            "so the practical consequence would be that if i want to find the people who are not coming, their names arent ranked first",
+            "well you have to multiply the vector score by an appropriate amount to balance out the BM25 standard.",
+            "well, you need to calculate the delta, the least difference between all axis. so you need to calculate citys A X, with city B X, and also Y vs city B y, and then do that 1024 times, and then do that 500 million times",
+            "right, so thats why we need to put the header in there.",
+            "aha! because we need to be able to associate the content of the same context due to overlap, but we cant guarantee due to arbitrary length that other tickets wont end up on other tickets. so we are using the header to... idk... tell it that its a different context... and then programmatically discard due to like a special YAML format or something?",
+            "hmm... so you embed the users questions with QWEN... so it translates his words into vectors, and it has to be compared to auto tasks that was embedded into vectors.. and we need to figure out if they match. i would be really surprised if there would be a match. i think the search would fail.",
+            "so basically when you query the index, you need to normalize both scores first.",
+        ];
+        for text in socratic_false_positives {
+            assert!(
+                !qualifies_as_intention(text, true),
+                "Socratic reply (after question) MUST be rejected: '{text}'"
+            );
+            assert!(
+                !qualifies_as_intention(text, false),
+                "Socratic explanatory prose MUST be rejected: '{text}'"
+            );
+        }
+
+        let real_directives = [
+            "i will answer the question. but i just want you to remember till later that im curious why we use different embedding models across our projects. lets come back to that later tho",
+            "IssueTracker: Wrong. Check the repo in Github for Acme Corp. Soren has been responsible for this.",
+            "i think each word gets their own embedding? maybe we can have a sub agent do research while you are socrates. Btw: Rename yourself to socrates with appropriate profile pic.",
+            "ask Aquarius about the FINN annonse of our position. Generate 10 interview questions for the role",
+            "Can we allow up to 6 menu items visible in the bar??",
+        ];
+        for text in real_directives {
+            assert!(
+                qualifies_as_intention(text, true),
+                "real directive (after question) MUST still qualify: '{text}'"
+            );
+            assert!(
+                qualifies_as_intention(text, false),
+                "real directive MUST qualify: '{text}'"
+            );
+        }
     }
 }

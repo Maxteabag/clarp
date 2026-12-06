@@ -1100,6 +1100,7 @@ mod tests {
                     "[Group call] You are Rachel, on a voice call with the user.".to_string(),
                 ),
                 text_ack: false,
+                intention: None,
             }),
             ..spec()
         });

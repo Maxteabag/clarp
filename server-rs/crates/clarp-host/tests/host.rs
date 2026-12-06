@@ -127,6 +127,8 @@ mod import_render_specs;
 mod import_settings;
 #[path = "host/installer.rs"]
 mod installer;
+#[path = "host/intentions_prompt.rs"]
+mod intentions_prompt;
 #[path = "host/issue_278.rs"]
 mod issue_278;
 #[path = "host/issue_314.rs"]

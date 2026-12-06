@@ -84,6 +84,10 @@ pub struct Message {
     /// A message whose turn started at once has none: its row's time is when it was sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at_ms: Option<i64>,
+    /// The id of the Host-captured intention for this message, when ingress captured one:
+    /// told to the agent's tool beside its prompt, never written into `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intention: Option<String>,
 }
 
 /// The key the log keeps a waiting message's send time under in its row ([`Message::sent_at_ms`]).

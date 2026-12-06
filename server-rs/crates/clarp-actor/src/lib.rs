@@ -6446,6 +6446,17 @@ impl Actor {
                     .unwrap_or_else(|| new_session.clone())
             })
             .filter(|id| !id.is_empty());
+        let intention = together
+            .iter()
+            .rev()
+            .find_map(|one| one.intention.as_deref().filter(|id| !id.trim().is_empty()))
+            .or_else(|| {
+                message
+                    .intention
+                    .as_deref()
+                    .filter(|id| !id.trim().is_empty())
+            })
+            .map(str::to_string);
         let mut launch = self.backend.launch(&TurnSpec {
             agent_id: self.profile.agent_id.clone(),
             session: self.profile.session.clone(),
@@ -6473,6 +6484,7 @@ impl Actor {
                     && !resumed_by_transit
                     && together.iter().all(|message| message.text_chat)
                     && self.text_turn_ack(&message),
+                intention,
             }),
         });
         // A goal lane sends no prompt and an opening of a call is answered by itself: neither
