@@ -252,17 +252,28 @@ fn on_tick() {
             && let Some(path) = slide.image_path.as_deref()
         {
             let key = media_cache_key(&slide.session, path);
-            if let Some(Ok(media)) = st.cache.get(&key)
-                && media.frames.len() > 1
-            {
-                st.gif_elapsed += Duration::from_millis(TICK_MS);
-                let frame_idx = st.gif_frame % media.frames.len();
-                let delay = media.frames[frame_idx].1;
-                if st.gif_elapsed >= delay {
-                    st.gif_elapsed = Duration::ZERO;
-                    st.gif_frame = (frame_idx + 1) % media.frames.len();
-                    bridge.set_media_image(media.frames[st.gif_frame].0.clone());
+            let next_image = {
+                let st_mut = &mut *st;
+                if let Some(Ok(media)) = st_mut.cache.get(&key)
+                    && media.frames.len() > 1
+                {
+                    st_mut.gif_elapsed += Duration::from_millis(TICK_MS);
+                    let frame_idx = st_mut.gif_frame % media.frames.len();
+                    let delay = media.frames[frame_idx].1;
+                    if st_mut.gif_elapsed >= delay {
+                        st_mut.gif_elapsed = Duration::ZERO;
+                        let next_idx = (frame_idx + 1) % media.frames.len();
+                        st_mut.gif_frame = next_idx;
+                        Some(media.frames[next_idx].0.clone())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
                 }
+            };
+            if let Some(image) = next_image {
+                bridge.set_media_image(image);
             }
         }
         if paused {
@@ -417,7 +428,7 @@ fn send_reply(app: &Rc<App>, window: &AppWindow, text: &str) {
     window.invoke_focus_story_viewer();
 }
 
-fn mark_active_seen_and_render(app: &App, window: &AppWindow) {
+fn mark_active_seen_and_render(app: &Rc<App>, window: &AppWindow) {
     let snapshot = STATE.with(|s| {
         let st = s.borrow();
         let nav = st.navigator.as_ref()?;
