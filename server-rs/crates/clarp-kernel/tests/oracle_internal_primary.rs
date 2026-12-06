@@ -133,8 +133,15 @@ fn internal_primary_session_is_masked_in_relays_and_thread_payloads() {
         updated_at: 2000,
         delivered_at: None,
     };
-    let mut r = relay::result_relay(&row, None).unwrap();
-    let part = r.part(0).unwrap();
+    let r = relay::result_relay(&row, None).unwrap();
+    let part = r.part(
+        0,
+        relay::Handed {
+            served: false,
+            resumed: false,
+            pause_after: false,
+        },
+    );
     assert!(
         !part.contains(INTERNAL_PRIMARY_SESSION),
         "relay leaked internal session: {part}"
