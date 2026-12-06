@@ -41165,7 +41165,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
         can["v2"],
         json!({
             "context_memory": true, "context_reset": true, "direct_contact": true,
-            "direct_contact_available": true, "available": true,
+            "direct_contact_available": true, "internal_primary": true, "available": true,
             "model": clarp_kernel::live_call::LIVE_MODEL_DEFAULT, "voice": words::voice(),
             "podcast": false, "podcast_history": false,
             "voice_provider": "openai", "voice_providers": ["openai"],
