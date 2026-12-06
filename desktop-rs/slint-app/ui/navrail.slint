@@ -12,6 +12,7 @@ component RailButton inherits Rectangle {
     background: root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     Image {
         source: root.icon;
@@ -53,6 +54,7 @@ component RailButton inherits Rectangle {
 export component NavRail inherits Rectangle {
     in property <string> surface: "chats";
     in property <int> attention;
+    in property <int> intentions-attention;
     in property <bool> artifacts-open;
     in property <int> artifacts-count;
     in property <bool> muted;
@@ -122,6 +124,10 @@ export component NavRail inherits Rectangle {
         RailButton { icon: @image-url("icons/artifacts.svg"); tip: @tr("Artifacts"); badge: root.artifacts-count; selected: root.artifacts-open; clicked => { root.toggle-artifacts(); } }
         // i18n: navigation rail, tooltip of the button that shows the updates page (noun, plural: new things that need the user)
         RailButton { icon: @image-url("icons/rail-updates.svg"); tip: @tr("Updates"); badge: root.attention; selected: root.surface == "updates"; clicked => { root.select-surface("updates"); } }
+        // i18n: navigation rail, tooltip of the button that shows tracked user intentions (noun, plural)
+        RailButton { icon: @image-url("icons/rail-intentions.svg"); tip: @tr("Intentions"); badge: root.intentions-attention; selected: root.surface == "intentions"; clicked => { root.select-surface("intentions"); } }
+        // i18n: navigation rail, tooltip of the button that shows custom Host dashboards (noun, plural)
+        RailButton { icon: @image-url("icons/rail-dashboards.svg"); tip: @tr("Dashboards"); selected: root.surface == "dashboards"; clicked => { root.select-surface("dashboards"); } }
         // i18n: navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
         RailButton { icon: @image-url("icons/rail-teams.svg"); tip: @tr("Teams"); selected: root.surface == "teams"; clicked => { root.select-surface("teams"); } }
     }

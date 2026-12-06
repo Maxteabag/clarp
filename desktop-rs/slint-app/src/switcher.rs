@@ -150,6 +150,8 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("chats", "Ctrl+1"),
         ("updates", "Ctrl+2"),
         ("teams", "Ctrl+3"),
+        ("intentions", ""),
+        ("dashboards", ""),
         ("settings", "Ctrl+,"),
         ("next-attention", "Ctrl+J"),
         ("next-agent", ""),

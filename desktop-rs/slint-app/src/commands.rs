@@ -71,6 +71,9 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
     match window.get_surface().as_str() {
         "updates" => return "updates",
         "teams" => return "teams",
+        "intentions" if window.get_intentions_search_focused() => return "intentions-search",
+        "intentions" => return "intentions",
+        "dashboards" => return "dashboards",
         "settings" if window.get_settings_search_focused() => return "settings-search",
         "settings" => return "settings",
         _ => {}
@@ -706,6 +709,8 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.set_surface("chats".into());
             crate::updates_view::clear_if_hidden(window);
             crate::teams_view::clear_if_hidden(window);
+            crate::intentions_view::clear_if_hidden(window);
+            crate::dashboards_view::clear_if_hidden(window);
             crate::motion::sync(app, window);
             app.focus_composer();
         }
@@ -960,8 +965,12 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // ---- updates and teams
         "updates" => crate::updates_view::open(app, window),
         "teams" => crate::teams_view::open(app, window),
+        "intentions" => crate::intentions_view::open(app, window),
+        "dashboards" => crate::dashboards_view::open(app, window),
         "next-attention" => crate::updates_view::next_attention(app, window),
         "refresh" if window.get_surface() == "updates" => app.engine.borrow_mut().load_updates(),
+        "refresh" if window.get_surface() == "intentions" => app.engine.borrow_mut().load_intentions(),
+        "refresh" if window.get_surface() == "dashboards" => app.engine.borrow_mut().refresh_active_dashboard(),
         "refresh" => app.engine.borrow_mut().refresh_session(&selected),
         "refresh-agents" => app.engine.borrow_mut().refresh_agents(),
         "tools" => {
@@ -1009,6 +1018,8 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.set_surface("chats".into());
             crate::updates_view::clear_if_hidden(window);
             crate::teams_view::clear_if_hidden(window);
+            crate::intentions_view::clear_if_hidden(window);
+            crate::dashboards_view::clear_if_hidden(window);
             crate::motion::sync(app, window);
             app.focus_composer();
         }
@@ -1294,6 +1305,8 @@ fn surface_takes_keyboard(window: &AppWindow) -> bool {
     match window.get_surface().as_str() {
         "updates" => window.invoke_focus_updates(),
         "teams" => window.invoke_focus_teams(),
+        "intentions" => window.invoke_focus_intentions(),
+        "dashboards" => window.invoke_focus_dashboards(),
         "settings" => window.invoke_focus_settings(),
         _ => return false,
     }

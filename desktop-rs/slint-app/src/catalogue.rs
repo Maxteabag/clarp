@@ -1189,6 +1189,24 @@ pub const ENTRIES: &[Entry] = &[
         &["groups", "team", "crews", "squads"],
     ),
     e(
+        "intentions",
+        // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens tracked user intentions.
+        en::tr!("Intentions"),
+        "destination",
+        // i18n: Ctrl+K command palette, the line under the command “Intentions” saying what it does
+        en::tr!("Opens tracked user intentions, checkpoints, and evidence."),
+        &["intentions", "goals", "tracker", "accountability", "requests"],
+    ),
+    e(
+        "dashboards",
+        // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens custom Host dashboards.
+        en::tr!("Dashboards"),
+        "destination",
+        // i18n: Ctrl+K command palette, the line under the command “Dashboards” saying what it does
+        en::tr!("Opens custom native and HTML dashboards served by your Host."),
+        &["dashboards", "custom dashboards", "metrics", "panels", "widgets"],
+    ),
+    e(
         "settings",
         // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens the settings page.
         en::tr!("Settings"),
