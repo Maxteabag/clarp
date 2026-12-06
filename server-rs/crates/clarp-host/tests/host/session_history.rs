@@ -111,7 +111,7 @@ fn fresh_new_session_archives_losslessly_clears_log_and_preserves_contact() {
     // Contact identity/model/settings stay intact.
     let row = host.get(&format!("/agents/{session}"));
     assert_eq!(row["agent_id"], agent_id);
-    assert_eq!(row["name"], "Nora");
+    assert_eq!(row["persona"], "Nora");
     assert_eq!(row["backend"], "scripted");
     assert_eq!(row["model"], "test-model-v1");
 
@@ -175,21 +175,65 @@ fn fresh_new_session_archives_losslessly_clears_log_and_preserves_contact() {
     );
 }
 
+const CLAUDE_COMPACT_PROBE: &str = r#"#!/usr/bin/env python3
+import json
+import os
+import pathlib
+import sys
+
+if "--version" in sys.argv:
+    print("2.1.320 (Claude Code)")
+    raise SystemExit(0)
+if "haiku" in sys.argv:
+    raise SystemExit(1)
+
+root = pathlib.Path(__file__).resolve().parent
+incoming = json.loads(sys.stdin.readline())
+blocks = [
+    block["text"]
+    for block in incoming["message"]["content"]
+    if block.get("type") == "text"
+]
+with (root / "prompts.jsonl").open("a") as lines:
+    lines.write(json.dumps({"argv": sys.argv[1:], "blocks": blocks}) + "\n")
+
+session_id = "compact-probe-" + os.environ.get("CLARP_SESSION", "default")
+if "--session-id" in sys.argv:
+    idx = sys.argv.index("--session-id")
+    if idx + 1 < len(sys.argv):
+        session_id = sys.argv[idx + 1]
+
+def send(kind, **fields):
+    print(json.dumps({"type": kind, "session_id": session_id, **fields}), flush=True)
+
+send("system", subtype="init")
+send("assistant", message={"id": "msg_1", "role": "assistant", "content": [
+    {"type": "text", "text": "Acknowledged."}
+]})
+send("result", subtype="success", is_error=False, result="Acknowledged.")
+"#;
+
 #[test]
 fn compacted_new_session_writes_handoff_row_and_carries_context_into_next_turn() {
     let place = Place::new("session-history-compacted");
-    let host = place.start_with("", &["--keep-spools"]);
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE_COMPACT_PROBE);
+    let host = place.start_in(
+        "",
+        &[],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    let prompts = place.root.join("prompts.jsonl");
 
     let made = host.post(
         "/agents",
         json!({
             "name": "Milo",
             "session": "milo",
-            "backend": "scripted",
+            "backend": "claude",
         }),
     );
     let session = made["session"].as_str().unwrap().to_string();
-    let agent_id = made["agent"]["agent_id"].as_str().unwrap().to_string();
 
     host.send(
         &session,
@@ -197,7 +241,9 @@ fn compacted_new_session_writes_handoff_row_and_carries_context_into_next_turn()
         "sh-compact-1",
     );
     wait_for("initial turn settles", || {
-        host.turns(&session).len() >= 2 && host.state(&session) == "done"
+        std::fs::read_to_string(&prompts).is_ok_and(|lines| lines.lines().count() >= 1)
+            && host.turns(&session).len() >= 2
+            && host.state(&session) == "done"
     });
 
     let compacted = host.post(
@@ -231,21 +277,38 @@ fn compacted_new_session_writes_handoff_row_and_carries_context_into_next_turn()
     );
     assert!(notice_text.contains("AURORA-42"), "{notice_text}");
 
-    // The very next turn's prompt sent to the backend carries the compacted context.
+    // The very next turn's prompt sent to the backend carries the compacted context
+    // in a fresh session (never resuming the archived session).
     host.send(&session, "What codename are we deploying?", "sh-compact-2");
     wait_for("next turn after compaction settles", || {
-        host.turns(&session).len() >= 3 && host.state(&session) == "done"
+        std::fs::read_to_string(&prompts).is_ok_and(|lines| lines.lines().count() >= 2)
+            && host.turns(&session).len() >= 3
+            && host.state(&session) == "done"
     });
 
-    let stdin_path = place
-        .root
-        .join("data")
-        .join("agents")
-        .join(&agent_id)
-        .join("spool")
-        .join("1.stdin");
-    let prompt_sent = std::fs::read_to_string(&stdin_path)
-        .unwrap_or_else(|err| panic!("could not read {}: {err}", stdin_path.display()));
+    let raw = std::fs::read_to_string(&prompts).unwrap();
+    let entries: Vec<Value> = raw
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let second = entries.last().unwrap();
+    let argv: Vec<&str> = second["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !argv.contains(&"--resume"),
+        "fresh compacted session must not pass --resume: {argv:?}"
+    );
+    let prompt_sent = second["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(
         prompt_sent.contains("AURORA-42"),
         "next turn prompt must carry compacted context: {prompt_sent}"
