@@ -1811,7 +1811,9 @@ component TranscriptRow inherits HorizontalLayout {
         // Expand & Save only on substantive replies).
         if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Rectangle {
             property <bool> has-panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
-            property <bool> active: hover.has-hover || float-copy-touch.has-hover || float-panel-touch.has-hover || float-save-touch.has-hover || root.copied || root.saved-artifact || root.vim-selected;
+            property <bool> panel-hover: false;
+            property <bool> save-hover: false;
+            property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
             x: parent.width - self.width - root.icon-room - 2px;
             y: 0px;
             width: float-row.preferred-width;
@@ -1820,7 +1822,7 @@ component TranscriptRow inherits HorizontalLayout {
             background: Palette.raised.with-alpha(0.94);
             border-width: 1px;
             border-color: Palette.border;
-            opacity: self.active ? 1 : 0;
+            visible: self.active;
             float-row := HorizontalLayout {
                 padding-left: 3px;
                 padding-right: 3px;
@@ -1876,6 +1878,7 @@ component TranscriptRow inherits HorizontalLayout {
                     float-panel-touch := TouchArea {
                         enabled: floating-actions.active;
                         mouse-cursor: pointer;
+                        changed has-hover => { floating-actions.panel-hover = self.has-hover; }
                         clicked => { BlockBridge.open-message(root.pane-id, root.message.id); }
                     }
                 }
@@ -1903,6 +1906,7 @@ component TranscriptRow inherits HorizontalLayout {
                     float-save-touch := TouchArea {
                         enabled: floating-actions.active;
                         mouse-cursor: pointer;
+                        changed has-hover => { floating-actions.save-hover = self.has-hover; }
                         clicked => {
                             BlockBridge.save-message-artifact(root.pane-id, root.message.id);
                             root.saved-artifact = true;
