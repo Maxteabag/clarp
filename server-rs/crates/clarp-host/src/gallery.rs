@@ -117,6 +117,9 @@ pub struct StreamTarget {
     pub generation: u64,
 }
 
+const WRITES_PER_MAINTAIN: u32 = 200;
+const DELETES_PER_MAINTAIN: u32 = 16;
+
 pub struct Store {
     pub index: Index,
     db: Box<dyn KeyValue>,
@@ -126,6 +129,7 @@ pub struct Store {
     due: BTreeSet<String>,
     reclaim: bool,
     writes_since_maintain: u32,
+    deletes_since_maintain: u32,
 }
 
 impl Store {
@@ -154,6 +158,7 @@ impl Store {
             due: BTreeSet::new(),
             reclaim: false,
             writes_since_maintain: 0,
+            deletes_since_maintain: 0,
         })
     }
 
@@ -370,19 +375,27 @@ impl Store {
     }
 
     fn release_due(&mut self) {
+        let mut released: u32 = 0;
         for name in std::mem::take(&mut self.due) {
-            if self.reclaim
-                && let Err(why) = self.release(&name)
-            {
-                eprintln!(
-                    "clarp-host: gallery removal remains pending: {}",
-                    why.words()
-                );
+            if self.reclaim {
+                match self.release(&name) {
+                    Ok(()) => released = released.saturating_add(1),
+                    Err(why) => {
+                        eprintln!(
+                            "clarp-host: gallery removal remains pending: {}",
+                            why.words()
+                        );
+                    }
+                }
             }
         }
         self.writes_since_maintain = self.writes_since_maintain.saturating_add(1);
-        if self.writes_since_maintain >= 200 {
+        self.deletes_since_maintain = self.deletes_since_maintain.saturating_add(released);
+        if self.writes_since_maintain >= WRITES_PER_MAINTAIN
+            || self.deletes_since_maintain >= DELETES_PER_MAINTAIN
+        {
             self.writes_since_maintain = 0;
+            self.deletes_since_maintain = 0;
             let _ = self.db.maintain();
         }
     }
@@ -439,6 +452,9 @@ impl Writer {
         std::thread::Builder::new()
             .name("clarp-gallery".to_owned())
             .spawn(move || {
+                // Run initial maintenance off the boot critical path so legacy freelist
+                // migration and WAL checkpointing happen cleanly without delaying startup.
+                let _ = store.db.maintain();
                 while let Some(work) = read.blocking_recv() {
                     work(&mut store);
                     store.release_due();
