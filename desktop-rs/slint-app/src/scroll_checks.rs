@@ -871,6 +871,104 @@ pub(super) fn scroll_check(out: String) {
             }
         })),
         reader_holds(s(), "an agent works after a touchpad swipe up", agent_turn("scroll", 3)),
+        // 10b. Sending while scrolled up respects conversation/scrollOnSend:
+        // off by default keeps the reader's place, on jumps to the latest,
+        // and sending while already at the bottom keeps following.
+        ("focus composer for scroll-on-send", Box::new(|_, _, _| {
+            app_now().focus_composer();
+            true
+        })),
+        ("send scrolled up with default off", Box::new({
+            let state = s();
+            move |app, _, elapsed| {
+                if !report().composer_focused || elapsed < Duration::from_millis(200) {
+                    return false;
+                }
+                check(!clarp_core::prefs::flag(app.engine.borrow().settings(), "scrollonsend"), "conversation/scrollOnSend defaults to false");
+                check(
+                    !report().follows && !report().at_end,
+                    &format!("the reader is scrolled up before sending (follows {}, at end {})", report().follows, report().at_end),
+                );
+                let mut st = state.borrow_mut();
+                st.anchor = geometry().anchor();
+                st.offset = report().offset;
+                headless::type_text("Stay scrolled up");
+                true
+            }
+        })),
+        ("submit scrolled up default off", Box::new(|_, _, elapsed| {
+            if app_now().active_draft() != "Stay scrolled up" || elapsed < Duration::from_millis(150) {
+                return false;
+            }
+            headless::press(Key::Return);
+            true
+        })),
+        ("stays scrolled up after send", Box::new({
+            let state = s();
+            move |app, window, elapsed| {
+                let echoed = app.engine.borrow().conversation("scroll").is_some_and(|c| c.rows().iter().any(|m| m.text == "Echo: Stay scrolled up"));
+                if !echoed || elapsed < Duration::from_millis(800) {
+                    return false;
+                }
+                let st = state.borrow();
+                let Some(anchor) = st.anchor.clone() else {
+                    check(false, "an anchor row was recorded before sending");
+                    return true;
+                };
+                let (held, numbers) = anchor_moved(&anchor);
+                check(
+                    held && !report().follows && !report().at_end,
+                    &format!("sending while scrolled up with default off keeps the reader's place (follows {}, at end {}): {numbers}", report().follows, report().at_end),
+                );
+                check((report().offset - st.offset).abs() <= 1.0, &format!("and keeps the scroll offset ({:.1} → {:.1})", st.offset, report().offset));
+                check(news(), "and the jump-to-latest dot marks the new messages below");
+                crate::settings_view::change(&app_now(), window, "scrollonsend", 1);
+                check(clarp_core::prefs::flag(app.engine.borrow().settings(), "scrollonsend"), "Scroll to bottom on send is turned on");
+                headless::type_text("Jump on send");
+                true
+            }
+        })),
+        ("submit scrolled up setting on", Box::new(|_, _, elapsed| {
+            if app_now().active_draft() != "Jump on send" || elapsed < Duration::from_millis(150) {
+                return false;
+            }
+            headless::press(Key::Return);
+            true
+        })),
+        ("scrolls down on send when enabled", Box::new(|app, window, elapsed| {
+            let echoed = app.engine.borrow().conversation("scroll").is_some_and(|c| c.rows().iter().any(|m| m.text == "Echo: Jump on send"));
+            if !echoed || elapsed < Duration::from_millis(800) {
+                return false;
+            }
+            let (visible, numbers) = last_row_visible();
+            check(
+                visible && report().follows && report().at_end,
+                &format!("with Scroll to bottom on send on, sending jumps to the bottom and follows (follows {}, at end {}): {numbers}", report().follows, report().at_end),
+            );
+            crate::settings_view::change(&app_now(), window, "scrollonsend", 1);
+            check(!clarp_core::prefs::flag(app.engine.borrow().settings(), "scrollonsend"), "Scroll to bottom on send is turned back off");
+            headless::type_text("Follow at bottom");
+            true
+        })),
+        ("submit at bottom default off", Box::new(|_, _, elapsed| {
+            if app_now().active_draft() != "Follow at bottom" || elapsed < Duration::from_millis(150) {
+                return false;
+            }
+            headless::press(Key::Return);
+            true
+        })),
+        ("follows at bottom after send", Box::new(|app, _, elapsed| {
+            let echoed = app.engine.borrow().conversation("scroll").is_some_and(|c| c.rows().iter().any(|m| m.text == "Echo: Follow at bottom"));
+            if !echoed || elapsed < Duration::from_millis(800) {
+                return false;
+            }
+            let (visible, numbers) = last_row_visible();
+            check(
+                visible && report().follows && report().at_end,
+                &format!("already at the bottom, sending keeps following with the setting off (follows {}, at end {}): {numbers}", report().follows, report().at_end),
+            );
+            true
+        })),
         // 11. An older page loading above keeps the reader's place.
         ("older pages", Box::new(|_, _, _| {
             check(

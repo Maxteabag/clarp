@@ -343,7 +343,18 @@ pub fn send_check(out: String) {
     let frames_from = std::rc::Rc::new(Cell::new(Duration::ZERO));
     let (f1, f2) = (frames_from.clone(), frames_from.clone());
     let previous = std::rc::Rc::new(RefCell::new(None::<String>));
-    let (p1, p2, p3, p4, p5, p6, p7) = (previous.clone(), previous.clone(), previous.clone(), previous.clone(), previous.clone(), previous.clone(), previous.clone());
+    let (p1, p2, p3, p4, p5, p6, p6b, p7) = (
+        previous.clone(),
+        previous.clone(),
+        previous.clone(),
+        previous.clone(),
+        previous.clone(),
+        previous.clone(),
+        previous.clone(),
+        previous.clone(),
+    );
+    let scrolled_offset = std::rc::Rc::new(Cell::new(0.0f32));
+    let (so1, so2) = (scrolled_offset.clone(), scrolled_offset.clone());
     let stages: Vec<Stage> = vec![
         ("rachel open", Box::new(|app, _window, _| {
             let open = app.engine.borrow().conversation("rachel").is_some_and(|c| !c.loading() && !c.rows().is_empty());
@@ -588,7 +599,9 @@ pub fn send_check(out: String) {
             let samples = stop_sampling();
             check(samples.iter().any(|s| s.phase == "flight" && s.flight.is_some()), "Ctrl+Enter's send flies too");
             check(super::sends().last().is_some_and(|s| s["body"]["queue_if_busy"] == true), "and was queued");
-            // A reader scrolled up: no flight, the usual jump to the latest.
+            // A reader scrolled up: no flight, stays scrolled up by default
+            // (conversation/scrollOnSend = false), and jumps to the latest
+            // when the setting is turned on.
             app_now().scroll_by(-900.0);
             true
         })),
@@ -604,19 +617,45 @@ pub fn send_check(out: String) {
             if !draft_is("Sent from above") || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(!report().at_end, "the reader is still scrolled up");
+            check(!report().at_end && !report().follows, "the reader is still scrolled up");
+            so1.set(report().offset);
             *p6.borrow_mut() = last_own().map(|(id, ..)| id);
             send_and_sample(false, &[], p6.borrow().clone());
             true
         })),
-        ("no flight", Box::new(|_, window, _| {
+        ("no flight", Box::new(move |_, window, _| {
             if since_send() < Duration::from_millis(900) {
                 return false;
             }
             let samples = stop_sampling();
             let flight = window.global::<crate::SendFlight>();
             check(flight.get_started() == STARTED.with(Cell::get) && samples.iter().all(|s| s.flight.is_none()), "scrolled up, a send does not fly");
-            check(report().at_end, "and the latest comes into view as before");
+            check(crate::settings_view::rows(&app_now()).iter().any(|r| r.id == "scrollonsend" && !r.on), "Settings show Scroll to bottom on send off by default");
+            check(!report().at_end && !report().follows, "by default, sending while scrolled up stays scrolled up");
+            check(near(report().offset, so2.get(), 1.0), &format!("and keeps the scroll offset: {} vs {}", report().offset, so2.get()));
+            crate::settings_view::change(&app_now(), window, "scrollonsend", 1);
+            type_draft("Jump to bottom on send");
+            true
+        })),
+        ("send from above with scroll on send", Box::new(move |_, _window, elapsed| {
+            if !draft_is("Jump to bottom on send") || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            check(crate::settings_view::rows(&app_now()).iter().any(|r| r.id == "scrollonsend" && r.on), "Settings show Scroll to bottom on send on");
+            check(!report().at_end && !report().follows, "the reader is still scrolled up before sending");
+            *p6b.borrow_mut() = last_own().map(|(id, ..)| id);
+            send_and_sample(false, &[], p6b.borrow().clone());
+            true
+        })),
+        ("scrolled down on send", Box::new(|_, window, _| {
+            if since_send() < Duration::from_millis(900) {
+                return false;
+            }
+            let samples = stop_sampling();
+            let flight = window.global::<crate::SendFlight>();
+            check(flight.get_started() == STARTED.with(Cell::get) && samples.iter().all(|s| s.flight.is_none()), "scrolled up with scroll-on-send on, a send still does not fly");
+            check(report().at_end && report().follows, "with Scroll to bottom on send on, sending jumps to the latest");
+            crate::settings_view::change(&app_now(), window, "scrollonsend", 1);
             type_draft("Nowhere to land");
             true
         })),

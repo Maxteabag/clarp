@@ -1155,13 +1155,25 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                 hands_free,
                 target,
             } => {
-                app.engine.borrow_mut().send_dictation(
-                    &text,
-                    &trace,
-                    &transcription,
-                    hands_free,
-                    &target,
-                );
+                let session = {
+                    let mut engine = app.engine.borrow_mut();
+                    let session = clarp_core::protocol::voice_delivery_session(
+                        &target,
+                        engine.selected_session(),
+                    )
+                    .to_owned();
+                    engine.send_dictation(
+                        &text,
+                        &trace,
+                        &transcription,
+                        hands_free,
+                        &target,
+                    );
+                    session
+                };
+                if !text.trim().is_empty() && !session.is_empty() {
+                    app.scroll_after_send_for_session(&session);
+                }
             }
             Notice::Changed => {
                 app.voice_state();
@@ -1481,22 +1493,25 @@ fn main() {
             if target != session {
                 app.engine.borrow_mut().select(&target);
             } else {
-                let engine = app.engine.borrow();
-                let unsent = engine.conversation(&session).and_then(|c| {
-                    c.rows()
-                        .iter()
-                        .rev()
-                        .find(|m| m.pending && m.role == "user")
-                        .map(|m| m.id.clone())
-                });
+                let unsent = {
+                    let engine = app.engine.borrow();
+                    engine.conversation(&session).and_then(|c| {
+                        c.rows()
+                            .iter()
+                            .rev()
+                            .find(|m| m.pending && m.role == "user")
+                            .map(|m| m.id.clone())
+                    })
+                };
                 row = unsent.unwrap_or_default().into();
                 #[cfg(feature = "e2e")]
                 if driver::lose_send_row() {
                     row = format!("{row}:not-drawn").into();
                 }
+                // Respect conversation/scrollOnSend when scrolled up; keep
+                // following seamlessly when already at the bottom.
+                app.scroll_after_send(&pane);
             }
-            // Your own message always brings the latest into view.
-            app.to_latest();
         }
         pump_now(&app);
         row
