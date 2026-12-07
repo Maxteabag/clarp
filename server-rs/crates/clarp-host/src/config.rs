@@ -217,6 +217,10 @@ pub struct Config {
     /// heartbeat sent from outside is refused (`CLARP_HEARTBEATS_DISABLED`, as on the
     /// Python Host).
     pub heartbeats_disabled: bool,
+    /// Whether the out-of-band intentions observer automatically captures committed human prompts
+    /// into `intentions/items.json` (`--intentions-auto-capture`, `CLARP_INTENTIONS_AUTO_CAPTURE`,
+    /// or `[intentions] auto_capture = true` in `config.toml`). Defaults to `false`.
+    pub intentions_auto_capture: bool,
 }
 
 /// The products' own times, which a test may make shorter: the hold of the Oracle's second
@@ -238,7 +242,7 @@ pub const USAGE: &str = "usage: clarp-host [--data DIR] [--run DIR] [--listen AD
 [--second-voice-hold-ms N] [--phone-idle-ms N] [--explain-within-ms N] \
 [--whisper-python PATH] [--whisper-worker PATH] [--whisper-model NAME] [--whisper-source NAME|DIR] \
 [--whisper-compute KIND] [--speech-language CODE] [--speech-keys FILE] [--transcription-engine NAME]
-[--push-keys FILE] [--peers FILE] [--config DIR]
+[--push-keys FILE] [--peers FILE] [--config DIR] [--intentions-auto-capture]
 [--static DIR] [--relay-config FILE] [--relay-also FILE ...]
 The administrator's token is read from CLARP_HOST_TOKEN. Additional administrator tokens can
 be listed in CLARP_HOST_TOKEN_ALIASES, separated by commas. The tools use the primary token
@@ -249,7 +253,8 @@ key at the push service ([apns] key_path, key_id, team_id). The Hosts this one i
 are read from and written to the file --peers names; a Host started without it has no peers.
 The owner's settings are read from config.toml in the folder --config names; a Host started
 without it takes every such setting's default and runs no account reset command.
-CLARP_HEARTBEATS_DISABLED=1 turns the heartbeat of every agent off.";
+CLARP_HEARTBEATS_DISABLED=1 turns the heartbeat of every agent off.
+CLARP_INTENTIONS_AUTO_CAPTURE=1 (or [intentions] auto_capture = true in config.toml) enables the out-of-band intentions observer.";
 
 /// The home of whoever runs this Host.
 pub fn home() -> PathBuf {
@@ -446,6 +451,23 @@ fn min_client_said(line: &str) {
     eprintln!("clarp-host: config.{MIN_CLIENT_KEY}: {line}");
 }
 
+/// Parses an explicit boolean environment variable value (`1`/`true`/`yes`/`on` vs
+/// `0`/`false`/`no`/`off`). Empty or unrecognized values return `None`.
+fn parse_bool_env(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Reads `[intentions] auto_capture` from a parsed TOML document.
+fn intentions_auto_capture_in(file: Option<&toml_edit::DocumentMut>) -> Option<bool> {
+    file.and_then(|doc| doc.get("intentions"))
+        .and_then(|table| table.get("auto_capture"))
+        .and_then(toml_edit::Item::as_bool)
+}
+
 /// A stand-in for a provider or an engine, given in `variable`: none where nothing is given, and
 /// otherwise an address on this machine by one rule for every one of them
 /// (`clarp_kernel::address::on_this_machine`), parsed as a client parses it and kept as it was
@@ -501,6 +523,7 @@ impl Config {
         let mut keep_spools = false;
         let mut ask_usage = false;
         let mut contact_pictures = false;
+        let mut intentions_auto_capture_flag = false;
         let mut accounts = clarp_kernel::recovery::Accounts::None;
         let mut seats_tool = String::new();
         let (mut skills, mut skills_other_releases, mut skills_chosen_before) = (None, None, None);
@@ -551,6 +574,7 @@ impl Config {
                 "--keep-spools" => keep_spools = true,
                 "--ask-usage" => ask_usage = true,
                 "--contact-pictures" => contact_pictures = true,
+                "--intentions-auto-capture" => intentions_auto_capture_flag = true,
                 "--accounts" => {
                     let named = value("none or follow")?;
                     accounts = clarp_kernel::recovery::Accounts::by_name(&named)
@@ -749,6 +773,16 @@ impl Config {
         let relay_stand_in = here("CLARP_RELAY_DIAL", Local::SOCKET)?;
         // The owner's file, read once for what this Host keeps of it.
         let owners = crate::owner::OwnerFile::new(speech_keys.clone()).read_document();
+        let host_config_doc = config_dir.as_ref().and_then(|dir| {
+            crate::owner::OwnerFile::new(Some(dir.join(CONFIG_FILE))).read_document()
+        });
+        let intentions_auto_capture = intentions_auto_capture_flag
+            || std::env::var("CLARP_INTENTIONS_AUTO_CAPTURE")
+                .ok()
+                .and_then(|raw| parse_bool_env(&raw))
+                .or_else(|| intentions_auto_capture_in(host_config_doc.as_ref()))
+                .or_else(|| intentions_auto_capture_in(owners.as_ref()))
+                .unwrap_or(false);
         Ok(Self {
             run_dir,
             listen: listen
@@ -872,6 +906,7 @@ impl Config {
                 let said = std::env::var("CLARP_HEARTBEATS_DISABLED").unwrap_or_default();
                 matches!(said.to_lowercase().as_str(), "1" | "true" | "yes")
             },
+            intentions_auto_capture,
         })
     }
 }
@@ -1172,5 +1207,59 @@ mod tests {
             refused,
             Err("CLARP_Y: a socket on this machine (ws://127.0.0.1:PORT)".to_string())
         );
+    }
+
+    #[test]
+    fn intentions_auto_capture_defaults_off_and_opts_in_via_flag_env_or_config() {
+        assert!(!parse(&[]).unwrap().intentions_auto_capture);
+        assert!(
+            parse(&["--intentions-auto-capture"])
+                .unwrap()
+                .intentions_auto_capture
+        );
+
+        assert_eq!(parse_bool_env("1"), Some(true));
+        assert_eq!(parse_bool_env("true"), Some(true));
+        assert_eq!(parse_bool_env("YES"), Some(true));
+        assert_eq!(parse_bool_env("on"), Some(true));
+        assert_eq!(parse_bool_env("0"), Some(false));
+        assert_eq!(parse_bool_env("false"), Some(false));
+        assert_eq!(parse_bool_env("no"), Some(false));
+        assert_eq!(parse_bool_env("off"), Some(false));
+        assert_eq!(parse_bool_env(""), None);
+        assert_eq!(parse_bool_env("maybe"), None);
+
+        let root = std::env::temp_dir().join(format!(
+            "clarp-intentions-cfg-{}-{}",
+            std::process::id(),
+            crate::ids::hex(4)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let cfg = root.join(CONFIG_FILE);
+
+        std::fs::write(&cfg, "[intentions]\nauto_capture = true\n").unwrap();
+        assert!(
+            parse(&["--config", root.to_str().unwrap()])
+                .unwrap()
+                .intentions_auto_capture
+        );
+
+        std::fs::write(&cfg, "[intentions]\nauto_capture = false\n").unwrap();
+        assert!(
+            !parse(&["--config", root.to_str().unwrap()])
+                .unwrap()
+                .intentions_auto_capture
+        );
+        assert!(
+            parse(&[
+                "--config",
+                root.to_str().unwrap(),
+                "--intentions-auto-capture"
+            ])
+            .unwrap()
+            .intentions_auto_capture
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
