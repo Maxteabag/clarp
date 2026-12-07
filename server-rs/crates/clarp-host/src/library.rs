@@ -1461,9 +1461,10 @@ fn slim_plan_extras(plan: &mut Value) {
 fn plan_is_bulky(plan: &Value) -> bool {
     let goal = plan.get("goal").and_then(Value::as_object);
     let goal_bulky = goal.is_some_and(|g| {
-        g.get("history")
-            .and_then(Value::as_array)
-            .is_some_and(|h| h.len() > LIST_PLAN_HISTORY_LIMIT)
+        g.get("history_omitted").is_some_and(Value::is_object)
+            || g.get("history")
+                .and_then(Value::as_array)
+                .is_some_and(|h| h.len() > LIST_PLAN_HISTORY_LIMIT)
             || g.get("checkpoint").is_some_and(Value::is_object)
             || g.get("updater").is_some_and(Value::is_object)
             || g.get("documents")
@@ -1581,6 +1582,7 @@ struct WireArtifactRow<'a> {
     capable: render_spec::Access,
     page_content: Option<&'a str>,
     attention_bucket: Option<&'static str>,
+    hydrated_plan: Option<&'a Value>,
 }
 
 impl Serialize for WireArtifactRow<'_> {
@@ -1706,10 +1708,18 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry("decision", &decision)?;
             }
             "plan" if !self.artifact.reference_id.is_empty() => {
-                let mut plan = self.goals.get(&self.artifact.reference_id, self.now_ms);
+                let mut plan = self
+                    .hydrated_plan
+                    .cloned()
+                    .or_else(|| self.goals.get(&self.artifact.reference_id, self.now_ms));
+                let dehydrated = self.hydrated_plan.is_none()
+                    && self
+                        .goals
+                        .plan(&self.artifact.reference_id)
+                        .is_some_and(|p| p.dehydrated);
                 if let Some(ref mut plan_val) = plan
                     && (self.representation == "summary-v1"
-                        || (!self.full && plan_is_bulky(plan_val)))
+                        || (!self.full && (dehydrated || plan_is_bulky(plan_val))))
                 {
                     omit_plan_history(plan_val);
                     slim_plan_extras(plan_val);
@@ -1758,6 +1768,7 @@ struct PreparedArtifact {
     artifact_id: String,
     page_content: Option<Arc<String>>,
     attention_bucket: Option<&'static str>,
+    hydrated_plan: Option<Value>,
 }
 
 impl PreparedArtifact {
@@ -1790,6 +1801,7 @@ impl Serialize for WireArtifactSlice<'_> {
                     capable: self.capable,
                     page_content: item.page_content.as_deref().map(String::as_str),
                     attention_bucket: item.attention_bucket,
+                    hydrated_plan: item.hydrated_plan.as_ref(),
                 })?;
             }
         }
@@ -1857,6 +1869,62 @@ fn library_ttl_ms_for_selected(items: &[PreparedArtifact], now_ms: i64) -> i64 {
         }
     }
     ttl
+}
+
+/// Lazily hydrates full plan JSON for selected `"plan"` artifacts when the caller explicitly
+/// asks for unslimmed output (`full=1` or `representation=flat-v1`). Normal list views
+/// (`summary-v1` and default `!full`) never wake dormant agents.
+async fn hydrate_plans_for_selected(
+    items: &mut [PreparedArtifact],
+    now_ms: i64,
+    representation: &str,
+    full: bool,
+) {
+    if !full && representation != "flat-v1" {
+        return;
+    }
+    for item in items.iter_mut() {
+        let Some(ref_id) = item
+            .artifact()
+            .filter(|artifact| artifact.kind == "plan" && !artifact.reference_id.is_empty())
+            .map(|artifact| artifact.reference_id.clone())
+        else {
+            continue;
+        };
+        if !item.view.books.goals.plan_needs_hydration(&ref_id) {
+            continue;
+        }
+        if let Ok(Some(plan)) = item.member.agent.goal_get(ref_id, now_ms).await {
+            item.hydrated_plan = Some(plan);
+        }
+    }
+}
+
+/// Lazily hydrates `row["plan"]` on a single-artifact or session-scoped full `"plan"` row when
+/// its owning agent is parked with a dehydrated `GoalBook`.
+async fn hydrate_plan_row(app: &App, row: &mut Value) {
+    if row["type"] != "plan" {
+        return;
+    }
+    let ref_id = row["reference_id"].as_str().unwrap_or("");
+    let agent_id = row["agent_id"].as_str().unwrap_or("");
+    if ref_id.is_empty() || agent_id.is_empty() {
+        return;
+    }
+    let member = app.fleet.directory().anyone(agent_id).cloned();
+    let Some(member) = member else {
+        return;
+    };
+    if !member.agent.view().books.goals.plan_needs_hydration(ref_id) {
+        return;
+    }
+    if let Ok(Some(plan)) = member
+        .agent
+        .goal_get(ref_id.to_owned(), app.clock.now_ms())
+        .await
+    {
+        row["plan"] = plan;
+    }
 }
 
 async fn load_pages_for_selected(
@@ -1984,6 +2052,7 @@ fn select_artifacts(fleet: &Fleet, listing: &Listing) -> Vec<PreparedArtifact> {
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
             attention_bucket: None,
+            hydrated_plan: None,
         })
         .collect()
 }
@@ -2018,6 +2087,7 @@ fn select_pinned(fleet: &Fleet, limit: i64) -> Vec<PreparedArtifact> {
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
             attention_bucket: None,
+            hydrated_plan: None,
         })
         .collect()
 }
@@ -2217,6 +2287,7 @@ fn select_inbox_page(
             artifact_id: artifact.artifact_id.clone(),
             page_content: None,
             attention_bucket: Some(bucket),
+            hydrated_plan: None,
         })
         .collect();
     let end = offset.saturating_add(items.len());
@@ -2469,7 +2540,8 @@ async fn list_artifacts(
         drop(fleet);
         (selected, None)
     };
-    let selected = load_pages_for_selected(&app, selected, representation, full).await;
+    let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
+    hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
     let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
@@ -2599,7 +2671,8 @@ async fn pinned_artifacts(
     let (fleet, miss_books) = Fleet::with_books(&directory);
     let selected = select_pinned(&fleet, 100);
     drop(fleet);
-    let selected = load_pages_for_selected(&app, selected, representation, false).await;
+    let mut selected = load_pages_for_selected(&app, selected, representation, false).await;
+    hydrate_plans_for_selected(&mut selected, now_ms, representation, false).await;
     let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
@@ -2710,9 +2783,10 @@ async fn get_artifact(
     if let Some(artifact_id) = rest.strip_suffix("/export") {
         return export(&app, artifact_id.trim_matches('/'), &principal, presented);
     }
-    let Some(row) = find(&app, rest) else {
+    let Some(mut row) = find(&app, rest) else {
         return Err(refused(StatusCode::NOT_FOUND, "artifact not found"));
     };
+    hydrate_plan_row(&app, &mut row).await;
     // A render spec is read whole only by a client that can see it.
     if row["type"] == spec::KIND {
         let opened = match spec_of(&app, rest) {
@@ -4130,10 +4204,13 @@ pub(crate) async fn of_session(app: &App, session: &str) -> Value {
         limit: 100,
         ..Listing::default()
     };
-    let rows = {
+    let mut rows = {
         let fleet = Fleet::scoped(app, &listing.session, &listing.agent_id);
         artifacts::list(&fleet.shelves(), &listing, app.clock.now_ms())
     };
+    for row in &mut rows {
+        hydrate_plan_row(app, row).await;
+    }
     json!({ "artifacts": all_shown(app, rows, "", render_spec::Access::default()).await })
 }
 

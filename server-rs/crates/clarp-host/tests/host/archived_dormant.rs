@@ -697,3 +697,525 @@ fn dormant_retirement_compacts_legacy_log_db_and_preserves_goals_ledger_and_arti
         "{log_after}"
     );
 }
+
+fn slim_agent_thread_count(pid: u32) -> usize {
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            std::fs::read_to_string(entry.path().join("comm"))
+                .map(|comm| comm.starts_with("agent-slim-"))
+                .unwrap_or(false)
+        })
+        .count()
+}
+
+fn strip_volatile_fields(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.remove("server_now");
+            map.remove("generated_at");
+            for v in map.values_mut() {
+                strip_volatile_fields(v);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                strip_volatile_fields(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
+    use clarp_ports::log::LogEngine as _;
+
+    let place = Place::new("dormant-slim-bootview");
+    drop(place.start());
+    let work = place.root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    let agent_id = "slim-0000";
+    let session = "slim-0000";
+    put_agent(
+        &place,
+        &json!({
+            "agent_id": agent_id,
+            "session": session,
+            "persona": "Slim Tester",
+            "backend": "scripted",
+            "cwd": work,
+            "conversation_id": format!("conv-{agent_id}"),
+            "created_at_ms": 1_000,
+        }),
+    );
+
+    // Start Host with long idle retirement while seeding multi-plan + multi-document goal state.
+    let host = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "120")]);
+
+    // Plan 1: completed durable goal with 60 checkpoints, large step details, and 4 large documents.
+    let created1 = goal(
+        &host,
+        &work,
+        &[
+            "goal",
+            session,
+            "done-plan",
+            "Completed Multi-Doc Goal",
+            &json!([
+                {"id": "build", "title": "Build core engine", "detail": "D".repeat(1_200)},
+                {"id": "ship", "title": "Ship release", "detail": "S".repeat(1_200)},
+            ])
+            .to_string(),
+            &json!({
+                "outcome": format!("Deliver complete slimmed architecture {}", "O".repeat(220)),
+                "limits": format!("Preserve rollback compatibility {}", "L".repeat(220)),
+                "criteria": ["All parity checks green", "RAM drops by >=80%"],
+                "enroll": false,
+            })
+            .to_string(),
+        ],
+    );
+    let p1 = created1["plan_id"].as_str().unwrap().to_string();
+    let mut rev1 = created1["revision"].as_i64().unwrap();
+    for i in 0..60_i64 {
+        let out = goal(
+            &host,
+            &work,
+            &[
+                "checkpoint",
+                &p1,
+                &rev1.to_string(),
+                &json!({
+                    "progress": format!("Completed milestone {i}: {}", "P".repeat(600)),
+                    "next_work": format!("Continue milestone {}: {}", i + 1, "N".repeat(400)),
+                })
+                .to_string(),
+            ],
+        );
+        rev1 = out["revision"].as_i64().unwrap();
+    }
+    for doc_rev in 0..4_i64 {
+        let out = goal(
+            &host,
+            &work,
+            &[
+                "document",
+                &p1,
+                &rev1.to_string(),
+                &json!({
+                    "name": "spec",
+                    "format": "markdown",
+                    "content": format!("# Spec v{doc_rev}\n{}", "B".repeat(12_000)),
+                    "reason": format!("spec rev {doc_rev}"),
+                    "document_revision": doc_rev,
+                })
+                .to_string(),
+            ],
+        );
+        rev1 = out["revision"].as_i64().unwrap();
+    }
+    for step in ["build", "ship"] {
+        let out = goal(
+            &host,
+            &work,
+            &["step", &p1, &rev1.to_string(), step, "completed", "done"],
+        );
+        rev1 = out["revision"].as_i64().unwrap();
+    }
+    let out = goal(
+        &host,
+        &work,
+        &[
+            "checkpoint",
+            &p1,
+            &rev1.to_string(),
+            &json!({
+                "progress": "Ready to complete",
+                "next_work": "Complete",
+                "evidence": {
+                    "criterion-1": "All tests green",
+                    "criterion-2": "Measured >=85% smaller",
+                },
+            })
+            .to_string(),
+        ],
+    );
+    rev1 = out["revision"].as_i64().unwrap();
+    let _ = goal(&host, &work, &["complete", &p1, &rev1.to_string()]);
+
+    // Plan 2: paused durable goal with 40 checkpoints and 3 large documents.
+    let created2 = goal(
+        &host,
+        &work,
+        &[
+            "goal",
+            session,
+            "paused-plan",
+            "Paused Multi-Doc Goal",
+            &json!([
+                {"id": "audit", "title": "Audit consumers", "detail": "A".repeat(1_000)},
+            ])
+            .to_string(),
+            &json!({
+                "outcome": "Keep paused plan lightweight in boot-view",
+                "limits": "No lost documents",
+                "criteria": ["Documents readable lazily"],
+                "enroll": false,
+            })
+            .to_string(),
+        ],
+    );
+    let p2 = created2["plan_id"].as_str().unwrap().to_string();
+    let mut rev2 = created2["revision"].as_i64().unwrap();
+    for i in 0..40_i64 {
+        let out = goal(
+            &host,
+            &work,
+            &[
+                "checkpoint",
+                &p2,
+                &rev2.to_string(),
+                &json!({
+                    "progress": format!("Paused step {i}: {}", "X".repeat(500)),
+                    "next_work": format!("Wait step {}", i + 1),
+                })
+                .to_string(),
+            ],
+        );
+        rev2 = out["revision"].as_i64().unwrap();
+    }
+    for doc_rev in 0..3_i64 {
+        let out = goal(
+            &host,
+            &work,
+            &[
+                "document",
+                &p2,
+                &rev2.to_string(),
+                &json!({
+                    "name": "notes",
+                    "format": "markdown",
+                    "content": format!("# Notes v{doc_rev}\n{}", "M".repeat(10_000)),
+                    "reason": format!("notes rev {doc_rev}"),
+                    "document_revision": doc_rev,
+                })
+                .to_string(),
+            ],
+        );
+        rev2 = out["revision"].as_i64().unwrap();
+    }
+    let _ = goal(
+        &host,
+        &work,
+        &[
+            "pause",
+            &p2,
+            &rev2.to_string(),
+            &json!({"reason": "paused for review"}).to_string(),
+        ],
+    );
+
+    // Capture full running baselines across every consumer endpoint.
+    let mut artifacts_default_before = host.get(&format!("/artifacts?session={session}"));
+    let mut artifacts_summary_before = host.get(&format!(
+        "/artifacts?session={session}&representation=summary-v1"
+    ));
+    let mut artifacts_full_before = host.get(&format!("/artifacts?session={session}&full=1"));
+    let mut artifacts_flat_before = host.get(&format!(
+        "/artifacts?session={session}&representation=flat-v1"
+    ));
+    let plan1_art_id = artifacts_default_before["artifacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["type"] == "plan" && a["reference_id"] == p1)
+        .unwrap()["artifact_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut artifact_single_before = host.get(&format!("/artifacts/{plan1_art_id}"));
+    let mut intentions_before = host.get("/intentions");
+    let mut task_plan_before = host.get(&format!("/task-plan?session={session}"));
+    let mut task_plans_before = host.get(&format!("/task-plans?session={session}"));
+    let doc_p1_latest_before = host.get(&format!("/task-plan/document?plan_id={p1}&name=spec"));
+    let doc_p1_rev1_before = host.get(&format!(
+        "/task-plan/document?plan_id={p1}&name=spec&revision=1"
+    ));
+    let doc_p2_latest_before = host.get(&format!("/task-plan/document?plan_id={p2}&name=notes"));
+    let mut cli_get_before = goal(&host, &work, &["get", &p1]);
+    let cli_read_before = goal(&host, &work, &["read", &p1, "spec"]);
+
+    for val in [
+        &mut artifacts_default_before,
+        &mut artifacts_summary_before,
+        &mut artifacts_full_before,
+        &mut artifacts_flat_before,
+        &mut artifact_single_before,
+        &mut intentions_before,
+        &mut task_plan_before,
+        &mut task_plans_before,
+        &mut cli_get_before,
+    ] {
+        strip_volatile_fields(val);
+    }
+
+    // Restart with 1s idle retirement so the agent parks cleanly and writes slim v2 boot-view.json.
+    drop(host);
+    let host_retire = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid_retire = host_retire.process.id();
+    wait_for("slim agent to retire to dormant", || {
+        slim_agent_thread_count(pid_retire) == 0
+    });
+
+    let agent_dir = place.root.join("data/agents").join(agent_id);
+    let boot_view_path = agent_dir.join("boot-view.json");
+    let v2_bytes = std::fs::read(&boot_view_path).unwrap();
+    let v2_json: Value = serde_json::from_slice(&v2_bytes).unwrap();
+    assert_eq!(v2_json["version"], 2, "expected boot-view v2");
+    assert_eq!(v2_json["goals"]["documents"], json!([]));
+    assert_eq!(v2_json["goals"]["documents_dehydrated"], json!(true));
+    for pid in [&p1, &p2] {
+        let p = &v2_json["goals"]["plans"][pid];
+        assert_eq!(p["dehydrated"], json!(true));
+        assert_eq!(p["goal"]["history"], json!([]));
+        assert!(
+            p["goal"]["history_summary"]["digest"]
+                .as_str()
+                .is_some_and(|d| d.starts_with("h1:")),
+            "{p}"
+        );
+    }
+
+    // Cold-restart from slim v2 boot-view.json: agent must stay dormant on hot fleet reads with
+    // 100% exact API parity.
+    drop(host_retire);
+    let host2 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid2 = host2.process.id();
+    wait_for("fast-booted slim agent view ready", || {
+        let arts = host2.get(&format!(
+            "/artifacts?session={session}&representation=summary-v1"
+        ));
+        arts["artifacts"]
+            .as_array()
+            .is_some_and(|rows| rows.len() >= 2)
+    });
+    assert_eq!(
+        slim_agent_thread_count(pid2),
+        0,
+        "agent should fast-park directly from slim v2 boot-view.json"
+    );
+
+    let snap = host2.get("/agents/snapshot");
+    assert!(
+        snap["agents"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|row| row["session"] == session)),
+        "{snap}"
+    );
+    let mut artifacts_default_dormant = host2.get(&format!("/artifacts?session={session}"));
+    let mut artifacts_summary_dormant = host2.get(&format!(
+        "/artifacts?session={session}&representation=summary-v1"
+    ));
+    let mut intentions_dormant = host2.get("/intentions");
+    for val in [
+        &mut artifacts_default_dormant,
+        &mut artifacts_summary_dormant,
+        &mut intentions_dormant,
+    ] {
+        strip_volatile_fields(val);
+    }
+    assert_eq!(
+        slim_agent_thread_count(pid2),
+        0,
+        "hot fleet reads (/agents/snapshot, /artifacts, /intentions) must not wake dormant agent"
+    );
+    assert_eq!(artifacts_default_dormant, artifacts_default_before);
+    assert_eq!(artifacts_summary_dormant, artifacts_summary_before);
+    assert_eq!(intentions_dormant, intentions_before);
+
+    // Lazy hydration endpoints must transparently hydrate and return 100% exact parity.
+    let doc_p1_latest_after = host2.get(&format!("/task-plan/document?plan_id={p1}&name=spec"));
+    let doc_p1_rev1_after = host2.get(&format!(
+        "/task-plan/document?plan_id={p1}&name=spec&revision=1"
+    ));
+    let doc_p2_latest_after = host2.get(&format!("/task-plan/document?plan_id={p2}&name=notes"));
+    assert_eq!(doc_p1_latest_after, doc_p1_latest_before);
+    assert_eq!(doc_p1_rev1_after, doc_p1_rev1_before);
+    assert_eq!(doc_p2_latest_after, doc_p2_latest_before);
+
+    wait_for("slim agent to re-retire after document read", || {
+        slim_agent_thread_count(pid2) == 0
+    });
+    let mut task_plan_after = host2.get(&format!("/task-plan?session={session}"));
+    strip_volatile_fields(&mut task_plan_after);
+    assert_eq!(task_plan_after, task_plan_before);
+
+    wait_for("slim agent to re-retire after /task-plan", || {
+        slim_agent_thread_count(pid2) == 0
+    });
+    let mut task_plans_after = host2.get(&format!("/task-plans?session={session}"));
+    strip_volatile_fields(&mut task_plans_after);
+    assert_eq!(task_plans_after, task_plans_before);
+
+    wait_for("slim agent to re-retire after /task-plans", || {
+        slim_agent_thread_count(pid2) == 0
+    });
+    let mut artifact_single_after = host2.get(&format!("/artifacts/{plan1_art_id}"));
+    strip_volatile_fields(&mut artifact_single_after);
+    assert_eq!(artifact_single_after, artifact_single_before);
+
+    wait_for("slim agent to re-retire after /artifacts/:id", || {
+        slim_agent_thread_count(pid2) == 0
+    });
+    let mut artifacts_full_after = host2.get(&format!("/artifacts?session={session}&full=1"));
+    let mut artifacts_flat_after = host2.get(&format!(
+        "/artifacts?session={session}&representation=flat-v1"
+    ));
+    strip_volatile_fields(&mut artifacts_full_after);
+    strip_volatile_fields(&mut artifacts_flat_after);
+    assert_eq!(artifacts_full_after, artifacts_full_before);
+    assert_eq!(artifacts_flat_after, artifacts_flat_before);
+
+    wait_for("slim agent to re-retire after full artifacts", || {
+        slim_agent_thread_count(pid2) == 0
+    });
+    let mut cli_get_after = goal(&host2, &work, &["get", &p1]);
+    strip_volatile_fields(&mut cli_get_after);
+    let cli_read_after = goal(&host2, &work, &["read", &p1, "spec"]);
+    assert_eq!(cli_get_after, cli_get_before);
+    assert_eq!(cli_read_after, cli_read_before);
+
+    // Synthesize a legacy v1 boot-view.json containing the full unslimmed GoalBookSnapshot,
+    // verify >=80% size savings of v2 vs v1, and confirm Host auto-upgrades v1 -> slim v2 on boot
+    // without waking the agent.
+    drop(host2);
+    let codecs = clarp_codec::standard_set("zstd").unwrap();
+    let engine = clarp_store_sqlite::SqliteEngine::new();
+    let profile = clarp_actor::Profile {
+        agent_id: agent_id.to_string(),
+        session: session.to_string(),
+        conversation_id: format!("conv-{agent_id}"),
+        dir: agent_dir.clone(),
+        run_dir: place.root.join("data/run"),
+        cwd: work.clone(),
+        model: None,
+        effort: None,
+        told: None,
+        tool_env: vec![],
+        stop_grace_ms: 3_000,
+        keep_spools: false,
+        accounts: clarp_kernel::recovery::Accounts::None,
+        epoch: "epoch-v1-check".to_string(),
+        hides_coordination: true,
+    };
+    let log = engine.open(&agent_dir, codecs).unwrap();
+    let (actor, _) = clarp_actor::Actor::open(
+        profile,
+        std::sync::Arc::new(clarp_backend::scripted::Scripted::echo()),
+        log,
+        9_000,
+    )
+    .unwrap();
+    let full_goals_snap = serde_json::to_value(actor.goals().to_snapshot()).unwrap();
+    drop(actor);
+
+    let file_sig = |path: &std::path::Path| -> Value {
+        let meta = std::fs::metadata(path).unwrap();
+        let mtime_ns = meta
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos() as i128;
+        json!({ "len": meta.len(), "mtime_ns": mtime_ns })
+    };
+    let wal_path = agent_dir.join("log.db-wal");
+    let wal_sig = match std::fs::metadata(&wal_path) {
+        Ok(meta) if meta.len() > 0 => Some(file_sig(&wal_path)),
+        _ => None,
+    };
+    let current_stamp = json!({
+        "log": file_sig(&agent_dir.join("log.db")),
+        "wal": wal_sig,
+    });
+
+    let mut legacy_v1 = v2_json.clone();
+    legacy_v1["version"] = json!(1);
+    legacy_v1["stamp"] = current_stamp;
+    legacy_v1["goals"] = full_goals_snap;
+    let v1_bytes = serde_json::to_vec(&legacy_v1).unwrap();
+    let v1_goals_len = serde_json::to_vec(&legacy_v1["goals"]).unwrap().len();
+    let v2_goals_len = serde_json::to_vec(&v2_json["goals"]).unwrap().len();
+    assert!(
+        v2_goals_len * 5 <= v1_goals_len,
+        "expected >=80% reduction in boot-view goals: v1={v1_goals_len} B, v2={v2_goals_len} B"
+    );
+    assert!(
+        v2_bytes.len() * 5 <= v1_bytes.len(),
+        "expected >=80% reduction in total boot-view.json: v1={} B, v2={} B",
+        v1_bytes.len(),
+        v2_bytes.len()
+    );
+    std::fs::write(&boot_view_path, &v1_bytes).unwrap();
+
+    let host3 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid3 = host3.process.id();
+    wait_for("legacy v1 boot-view.json auto-upgraded to v2", || {
+        std::fs::read(&boot_view_path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .is_some_and(|v| v["version"] == 2)
+    });
+    assert_eq!(
+        slim_agent_thread_count(pid3),
+        0,
+        "legacy v1 boot-view.json should fast-park cleanly without waking a worker thread"
+    );
+    let upgraded_bytes = std::fs::read(&boot_view_path).unwrap();
+    let upgraded_json: Value = serde_json::from_slice(&upgraded_bytes).unwrap();
+    assert_eq!(
+        upgraded_json["version"], 2,
+        "legacy v1 boot-view.json must be auto-upgraded to slim v2 on disk"
+    );
+    assert!(
+        upgraded_bytes.len() * 5 <= v1_bytes.len(),
+        "upgraded boot-view.json must shrink >=80%: v1={} B, upgraded={} B",
+        v1_bytes.len(),
+        upgraded_bytes.len()
+    );
+    let mut summary_after_v1 = host3.get(&format!(
+        "/artifacts?session={session}&representation=summary-v1"
+    ));
+    strip_volatile_fields(&mut summary_after_v1);
+    assert_eq!(summary_after_v1, artifacts_summary_before);
+    assert_eq!(slim_agent_thread_count(pid3), 0);
+
+    // Unrecognized future version (rollback compatibility check): Host must ignore it cleanly,
+    // regenerate slim v2 from log.db, and keep serving full plans and documents.
+    drop(host3);
+    let mut future_cache = upgraded_json;
+    future_cache["version"] = json!(99);
+    std::fs::write(&boot_view_path, serde_json::to_vec(&future_cache).unwrap()).unwrap();
+
+    let host4 = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid4 = host4.process.id();
+    wait_for("boot-view regenerated as v2 after unknown version", || {
+        slim_agent_thread_count(pid4) == 0
+            && std::fs::read(&boot_view_path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .is_some_and(|v| v["version"] == 2)
+    });
+    let regen_json: Value =
+        serde_json::from_slice(&std::fs::read(&boot_view_path).unwrap()).unwrap();
+    assert_eq!(regen_json["version"], 2);
+    assert_eq!(
+        host4.get(&format!("/task-plan/document?plan_id={p1}&name=spec")),
+        doc_p1_latest_before
+    );
+}
