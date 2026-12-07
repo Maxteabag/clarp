@@ -276,7 +276,7 @@ pub trait Backend: Send + Sync {
         session: &str,
         text: &str,
     ) -> Vec<String> {
-        let head = clarp_kernel::told::at_head(&told.persona, session, told.spoken);
+        let head = told.at_head(session);
         vec![clarp_kernel::told::headed(&head, None, text)]
     }
 

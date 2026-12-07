@@ -108,6 +108,7 @@ impl Actor {
         let Some(live) = self.live.take() else {
             return;
         };
+        self.settle_prompt_priming(&live);
         // What the turn's end says is kept for the agent's row.
         if let Ok(Some(end)) = self.turn_end(live.turn.0) {
             self.remembered.take(&end);
