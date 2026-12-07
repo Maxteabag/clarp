@@ -1249,7 +1249,7 @@ mod tests {
 
         assert_eq!(parse_bool_env("1"), Some(true));
         assert_eq!(parse_bool_env("true"), Some(true));
-        assert_eq!(parse_bool_env("YES"), Some(true));
+        assert_eq!(parse_bool_env("Yes"), Some(true));
         assert_eq!(parse_bool_env("on"), Some(true));
         assert_eq!(parse_bool_env("0"), Some(false));
         assert_eq!(parse_bool_env("false"), Some(false));

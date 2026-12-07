@@ -115,7 +115,7 @@ fn all_owners<'a>(
         }
         let mut seen: Vec<&str> = Vec::with_capacity(pairs.len());
         for (provider, voice) in pairs.iter().rev() {
-            if seen.iter().any(|known| *known == provider.as_str()) {
+            if seen.contains(&provider.as_str()) {
                 continue;
             }
             seen.push(provider.as_str());
