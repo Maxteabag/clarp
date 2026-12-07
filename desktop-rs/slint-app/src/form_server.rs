@@ -24,6 +24,14 @@ use clarp_core::tr;
 
 /// The largest request body a page may post.
 const MAX_BODY: usize = 1 << 20;
+/// Maximum HTML form pages kept in loopback memory (LRU-evicted).
+const MAX_SERVED_FORMS: usize = 32;
+
+fn next_form_tick() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CLOCK: AtomicU64 = AtomicU64::new(1);
+    CLOCK.fetch_add(1, Ordering::Relaxed)
+}
 
 struct Form {
     artifact_id: String,
@@ -36,6 +44,7 @@ struct Form {
     draft: Value,
     /// Where its events are queued; None on a Host without them.
     events: Option<Events>,
+    last_used: u64,
 }
 
 /// A form's event journal, and the Host its events belong to.
@@ -119,11 +128,17 @@ pub fn serve(artifact_id: &str, version: Value, html: &str, events: Option<Event
             form.version = version;
             form.html = html.to_owned();
             form.events = events;
+            form.last_used = next_form_tick();
             token
         }
         None => {
+            if forms.len() >= MAX_SERVED_FORMS
+                && let Some(victim) = forms.iter().min_by_key(|(_, f)| f.last_used).map(|(k, _)| k.clone())
+            {
+                forms.remove(&victim);
+            }
             let token = uuid::Uuid::new_v4().simple().to_string();
-            forms.insert(token.clone(), Form { artifact_id: artifact_id.to_owned(), version, html: html.to_owned(), draft: json!({}), events, connect_origins, interactive, owner_origin: owner_origin.to_owned() });
+            forms.insert(token.clone(), Form { artifact_id: artifact_id.to_owned(), version, html: html.to_owned(), draft: json!({}), events, connect_origins, interactive, owner_origin: owner_origin.to_owned(), last_used: next_form_tick() });
             token
         }
     };

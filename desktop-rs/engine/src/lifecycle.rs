@@ -643,6 +643,7 @@ impl Engine {
 
     pub fn set_agent_archived(&mut self, session: &str, archived: bool) {
         on_peer!(self.peer_mut(session), |engine, local| engine.set_agent_archived(local, archived));
+        self.note_archive_mutation(session, archived);
         self.post_agent_setting(session, "/agent-archive", json!({"session": session, "archived": archived}));
     }
 

@@ -3,7 +3,7 @@
 //! background and what agents produced. Loaded on demand, a moment after the
 //! event stream connects, and again whenever the Host says one changed.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use clarp_core::jobs::JobTracker;
@@ -14,6 +14,13 @@ use serde_json::{Value, json};
 
 use crate::{Change, Engine, Message};
 use clarp_core::tr;
+
+/// Memory bounds for transient Updates panel maps so long-running desktop
+/// sessions never retain unbounded artifact payloads or job log tails.
+const MAX_ARTIFACT_BYTES_ENTRIES: usize = 16;
+const MAX_ARTIFACT_BYTES_TOTAL: usize = 16 << 20;
+const MAX_JOB_DETAILS_ENTRIES: usize = 32;
+const MAX_STATUS_ENTRIES: usize = 256;
 
 // i18n-screen: updates
 
@@ -102,22 +109,104 @@ pub(crate) struct Updates {
     /// artifact id -> how its latest answer (a form's, a decision's) went,
     /// and the tone the card draws it in.
     artifact_status: std::collections::HashMap<String, (String, StatusTone)>,
+    artifact_status_order: VecDeque<String>,
     /// "purpose:artifact" -> the bytes fetched for it, or why not.
     artifact_bytes: std::collections::HashMap<String, Result<Vec<u8>, String>>,
+    artifact_bytes_order: VecDeque<String>,
+    artifact_bytes_total: usize,
     /// A transcript image request is owned by this Host connection.
     transcript_images: std::collections::HashMap<String, Option<Result<Vec<u8>, String>>>,
     /// job id -> its latest `GET /background-jobs/<id>` (timeline, log
     /// tail), or why it could not be read.
     job_details: std::collections::HashMap<String, Result<Object, String>>,
+    job_details_order: VecDeque<String>,
     /// Bumped whenever `attention_items` or `artifacts` actually change, so
     /// multi-host merging skips deep-cloning unchanged lists.
     data_version: u64,
+    /// Number of `GET /artifacts` refreshes satisfied by HTTP 304 Not Modified
+    /// without re-decoding or diffing the list.
+    artifacts_not_modified: u64,
     /// job id -> how its latest stop went ("Stopping…", "Stopped", "Not
     /// stopped: …").
     job_outcomes: std::collections::HashMap<String, String>,
+    job_outcomes_order: VecDeque<String>,
 }
 
 impl Updates {
+    fn put_artifact_status(&mut self, key: String, value: (String, StatusTone)) {
+        if self.artifact_status.insert(key.clone(), value).is_none() {
+            self.artifact_status_order.push_back(key);
+        }
+        while self.artifact_status.len() > MAX_STATUS_ENTRIES {
+            let Some(oldest) = self.artifact_status_order.pop_front() else { break };
+            self.artifact_status.remove(&oldest);
+        }
+    }
+
+    fn remove_artifact_status(&mut self, key: &str) {
+        if self.artifact_status.remove(key).is_some() {
+            self.artifact_status_order.retain(|k| k != key);
+        }
+    }
+
+    fn put_job_outcome(&mut self, key: String, value: String) {
+        if self.job_outcomes.insert(key.clone(), value).is_none() {
+            self.job_outcomes_order.push_back(key);
+        }
+        while self.job_outcomes.len() > MAX_STATUS_ENTRIES {
+            let Some(oldest) = self.job_outcomes_order.pop_front() else { break };
+            self.job_outcomes.remove(&oldest);
+        }
+    }
+
+    fn put_job_detail(&mut self, key: String, value: Result<Object, String>) {
+        self.job_details_order.retain(|k| k != &key);
+        self.job_details_order.push_back(key.clone());
+        self.job_details.insert(key, value);
+        while self.job_details.len() > MAX_JOB_DETAILS_ENTRIES {
+            let Some(oldest) = self.job_details_order.pop_front() else { break };
+            self.job_details.remove(&oldest);
+        }
+    }
+
+    fn put_artifact_bytes(&mut self, key: String, value: Result<Vec<u8>, String>) {
+        let len = value.as_ref().map_or(0, Vec::len);
+        if let Some(prev) = self.artifact_bytes.remove(&key) {
+            self.artifact_bytes_total = self.artifact_bytes_total.saturating_sub(prev.as_ref().map_or(0, Vec::len));
+            self.artifact_bytes_order.retain(|k| k != &key);
+        }
+        while !self.artifact_bytes.is_empty()
+            && (self.artifact_bytes.len() >= MAX_ARTIFACT_BYTES_ENTRIES
+                || self.artifact_bytes_total.saturating_add(len) > MAX_ARTIFACT_BYTES_TOTAL)
+        {
+            let Some(oldest) = self.artifact_bytes_order.pop_front() else { break };
+            if let Some(evicted) = self.artifact_bytes.remove(&oldest) {
+                self.artifact_bytes_total = self.artifact_bytes_total.saturating_sub(evicted.as_ref().map_or(0, Vec::len));
+            }
+        }
+        self.artifact_bytes_total = self.artifact_bytes_total.saturating_add(len);
+        self.artifact_bytes_order.push_back(key.clone());
+        self.artifact_bytes.insert(key, value);
+    }
+
+    fn take_artifact_bytes(&mut self, key: &str) -> Option<Result<Vec<u8>, String>> {
+        let value = self.artifact_bytes.remove(key)?;
+        self.artifact_bytes_total = self.artifact_bytes_total.saturating_sub(value.as_ref().map_or(0, Vec::len));
+        self.artifact_bytes_order.retain(|k| k != key);
+        Some(value)
+    }
+
+    pub(crate) fn clear_transient_caches(&mut self) {
+        self.artifact_bytes.clear();
+        self.artifact_bytes_order.clear();
+        self.artifact_bytes_total = 0;
+        self.job_details.clear();
+        self.job_details_order.clear();
+        self.artifact_status.clear();
+        self.artifact_status_order.clear();
+        self.job_outcomes.clear();
+        self.job_outcomes_order.clear();
+    }
     pub(crate) fn attention(&self) -> &[Value] {
         &self.attention_items
     }
@@ -206,6 +295,11 @@ impl Engine {
     }
     pub fn process_revision(&self) -> u64 {
         self.updates.process_revision
+    }
+
+    /// Number of `GET /artifacts` list refreshes satisfied by HTTP 304 Not Modified.
+    pub fn artifacts_not_modified_count(&self) -> u64 {
+        self.updates.artifacts_not_modified
     }
 
     /// Requests and bytes read per Updates route (`clarp_net::TRAFFIC_ROUTES`)
@@ -345,7 +439,7 @@ impl Engine {
 
     fn set_artifact_status_in(&mut self, artifact_id: &str, status: &str, tone: StatusTone) {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.set_artifact_status_in(artifact_id, status, tone));
-        self.updates.artifact_status.insert(artifact_id.to_owned(), (status.to_owned(), tone));
+        self.updates.put_artifact_status(artifact_id.to_owned(), (status.to_owned(), tone));
         self.changes.push(Change::Updates);
     }
 
@@ -359,7 +453,7 @@ impl Engine {
 
     pub fn take_artifact_bytes(&mut self, artifact_id: &str, purpose: &str) -> Option<Result<Vec<u8>, String>> {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.take_artifact_bytes(artifact_id, purpose));
-        self.updates.artifact_bytes.remove(&format!("{purpose}:{artifact_id}"))
+        self.updates.take_artifact_bytes(&format!("{purpose}:{artifact_id}"))
     }
 
     /// The endpoint that owns a displayed chat, including a peer's chat.
@@ -430,7 +524,7 @@ impl Engine {
         }
         self.updates.pending_actions.insert(key);
         // i18n: card status while its answer goes to the Host
-        self.updates.artifact_status.insert(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
+        self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
         self.changes.push(Change::Updates);
         let path = format!("/decisions/{}/{action}", clarp_core::endpoint::percent_encode_segment(decision_id));
         self.api.post_json(&format!("decision-answer:{artifact_id}|{decision_id}"), &path, body, None);
@@ -451,7 +545,7 @@ impl Engine {
         }
         self.updates.pending_actions.insert(key);
         // i18n: card status while its deletion goes to the Host
-        self.updates.artifact_status.insert(artifact_id.to_owned(), (tr!("Deleting…"), StatusTone::Plain));
+        self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Deleting…"), StatusTone::Plain));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/discard", clarp_core::endpoint::percent_encode_segment(artifact_id));
         self.api.post_json(
@@ -476,7 +570,7 @@ impl Engine {
         }
         let submission = uuid::Uuid::new_v4().to_string();
         // i18n: card status while its answer goes to the Host
-        self.updates.artifact_status.insert(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
+        self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/submit", clarp_core::endpoint::percent_encode_segment(artifact_id));
         let mut body = json!({"submission_id": submission, "version": version.clone(), "answers": answers});
@@ -595,7 +689,11 @@ impl Engine {
             }
         };
         self.changes.push(Change::Updates);
-        self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
+        if feed == Feed::Artifacts {
+            self.api.get_if_modified_with_timeout(&tag, &path, UPDATES_TIMEOUT);
+        } else {
+            self.api.get_with_timeout(&tag, &path, UPDATES_TIMEOUT);
+        }
     }
 
     /// A list's trailing reload is due.
@@ -648,7 +746,7 @@ impl Engine {
             return;
         }
         self.updates.pending_actions.insert(key);
-        self.updates.job_outcomes.insert(job_id.to_owned(), "Stopping…".into());
+        self.updates.put_job_outcome(job_id.to_owned(), "Stopping…".into());
         self.changes.push(Change::Updates);
         self.changes.push(Change::Processes);
         let path = format!("/background-jobs/{}", clarp_core::endpoint::percent_encode_segment(job_id));
@@ -809,14 +907,14 @@ impl Engine {
             }
             self.finish_item(artifact_id);
         } else if let Some(job_id) = tag.strip_prefix("job-detail:") {
-            self.updates.job_details.insert(job_id.to_owned(), Ok(object.clone()));
+            self.updates.put_job_detail(job_id.to_owned(), Ok(object.clone()));
             self.changes.push(Change::Processes);
         } else if let Some(action) = tag.strip_prefix("update-action:") {
             self.updates.pending_actions.remove(action);
             if let Some(job_id) = action.strip_prefix("job:") {
                 // i18n: processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
                 let outcome = if object.get("changed") == Some(&Value::Bool(false)) { tr!("Already stopped") } else { tr!("job" => "Stopped") };
-                self.updates.job_outcomes.insert(job_id.to_owned(), outcome);
+                self.updates.put_job_outcome(job_id.to_owned(), outcome);
                 self.changes.push(Change::Processes);
             }
             self.changes.push(Change::Updates);
@@ -824,12 +922,12 @@ impl Engine {
         } else if let Some(rest) = tag.strip_prefix("decision-answer:") {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
-            self.updates.artifact_status.remove(artifact);
+            self.updates.remove_artifact_status(artifact);
             self.changes.push(Change::Updates);
             self.load_updates();
         } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
             self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
-            self.updates.artifact_status.remove(artifact_id);
+            self.updates.remove_artifact_status(artifact_id);
             self.patch_artifact(artifact_id, None);
             self.remove_publication_artifact(artifact_id);
             self.changes.push(Change::Updates);
@@ -848,7 +946,7 @@ impl Engine {
                 // i18n: card status: refused because the Host's receipt differs from the answers sent
                 (tr!("Not sent: the Host's receipt did not match these answers"), StatusTone::Danger)
             };
-            self.updates.artifact_status.insert(artifact.to_owned(), status);
+            self.updates.put_artifact_status(artifact.to_owned(), status);
             self.changes.push(Change::Updates);
         } else if tag.starts_with("save-artifact:") {
             if let Some(artifact) = object.get("artifact").cloned()
@@ -864,6 +962,24 @@ impl Engine {
         true
     }
 
+    /// A conditional Updates list fetch answered `304 Not Modified`: the
+    /// Host's list matches what we already hold, so skip JSON diffing and
+    /// reconciliation completely.
+    pub(crate) fn updates_not_modified(&mut self, tag: &str) -> bool {
+        let Some(current) = self.current_list(tag) else {
+            return false;
+        };
+        let Some(feed) = current else {
+            return true;
+        };
+        if feed == Feed::Artifacts {
+            self.updates.item_overrides.clear();
+            self.updates.artifacts_not_modified += 1;
+        }
+        self.finish_list(feed);
+        true
+    }
+
     /// An artifact's bytes arrived.
     pub(crate) fn updates_bytes(&mut self, tag: &str, bytes: &[u8]) -> bool {
         if tag.starts_with("transcript-image:") {
@@ -874,7 +990,7 @@ impl Engine {
             return true;
         }
         let Some(key) = artifact_bytes_key(tag) else { return false };
-        self.updates.artifact_bytes.insert(key, Ok(bytes.to_vec()));
+        self.updates.put_artifact_bytes(key, Ok(bytes.to_vec()));
         self.changes.push(Change::Updates);
         true
     }
@@ -888,7 +1004,7 @@ impl Engine {
             return true;
         }
         if let Some(key) = artifact_bytes_key(tag) {
-            self.updates.artifact_bytes.insert(key, Err(detail.to_owned()));
+            self.updates.put_artifact_bytes(key, Err(detail.to_owned()));
             self.changes.push(Change::Updates);
             return true;
         }
@@ -921,14 +1037,14 @@ impl Engine {
             }
             self.finish_item(&artifact_id);
         } else if let Some(job_id) = tag.strip_prefix("job-detail:") {
-            self.updates.job_details.insert(job_id.to_owned(), Err(detail.to_owned()));
+            self.updates.put_job_detail(job_id.to_owned(), Err(detail.to_owned()));
             self.changes.push(Change::Processes);
         } else if let Some(action) = tag.strip_prefix("update-action:") {
             self.updates.pending_actions.remove(action);
             self.updates.error = detail.to_owned();
             if let Some(job_id) = action.strip_prefix("job:") {
                 // i18n: processes, outcome beside a background job whose Stop failed; {} is the reason
-                self.updates.job_outcomes.insert(job_id.to_owned(), tr!("Not stopped: {}", detail));
+                self.updates.put_job_outcome(job_id.to_owned(), tr!("Not stopped: {}", detail));
                 self.changes.push(Change::Processes);
             }
             self.changes.push(Change::Updates);
@@ -936,18 +1052,18 @@ impl Engine {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
             // i18n: card status: the answer or decision was not sent; {} is the reason
-            self.updates.artifact_status.insert(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
+            self.updates.put_artifact_status(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
             self.changes.push(Change::Updates);
         } else if let Some(artifact_id) = tag.strip_prefix("artifact-discard:") {
             self.updates.pending_actions.remove(&format!("artifact-discard:{artifact_id}"));
             // i18n: card status: the artifact could not be deleted; {} is the reason
-            self.updates.artifact_status.insert(artifact_id.to_owned(), (tr!("Not deleted: {}", detail), StatusTone::Danger));
+            self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Not deleted: {}", detail), StatusTone::Danger));
             self.updates.error = detail.to_owned();
             self.changes.push(Change::Updates);
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let artifact = rest.split('|').next().unwrap_or_default();
             // i18n: card status: the form's answers were not sent; {} is the reason
-            self.updates.artifact_status.insert(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
+            self.updates.put_artifact_status(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
             self.changes.push(Change::Updates);
         } else if tag.starts_with("save-artifact:") {
             // i18n: error banner when saving an assistant message as an artifact failed; {} is the reason
@@ -1019,4 +1135,43 @@ fn artifact_bytes_key(tag: &str) -> Option<String> {
     let rest = tag.strip_prefix("artifact-bytes:")?;
     let (key, _nonce) = rest.rsplit_once(':')?;
     Some(key.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transient_caches_enforce_entry_and_byte_caps() {
+        let mut u = Updates::default();
+        for i in 0..(MAX_JOB_DETAILS_ENTRIES + 8) {
+            u.put_job_detail(format!("job-{i}"), Ok(Object::new()));
+        }
+        assert_eq!(u.job_details.len(), MAX_JOB_DETAILS_ENTRIES);
+        assert!(!u.job_details.contains_key("job-0"));
+        assert!(u.job_details.contains_key(&format!("job-{}", MAX_JOB_DETAILS_ENTRIES + 7)));
+
+        for i in 0..(MAX_ARTIFACT_BYTES_ENTRIES + 4) {
+            u.put_artifact_bytes(format!("preview:a-{i}"), Ok(vec![1u8; 1024]));
+        }
+        assert_eq!(u.artifact_bytes.len(), MAX_ARTIFACT_BYTES_ENTRIES);
+        assert_eq!(u.artifact_bytes_total, MAX_ARTIFACT_BYTES_ENTRIES * 1024);
+        assert!(u.take_artifact_bytes("preview:a-0").is_none());
+        assert!(u.take_artifact_bytes(&format!("preview:a-{}", MAX_ARTIFACT_BYTES_ENTRIES + 3)).is_some());
+        assert_eq!(u.artifact_bytes_total, (MAX_ARTIFACT_BYTES_ENTRIES - 1) * 1024);
+
+        for i in 0..(MAX_STATUS_ENTRIES + 10) {
+            u.put_artifact_status(format!("a-{i}"), ("ok".into(), StatusTone::Success));
+            u.put_job_outcome(format!("j-{i}"), "Stopped".into());
+        }
+        assert_eq!(u.artifact_status.len(), MAX_STATUS_ENTRIES);
+        assert_eq!(u.job_outcomes.len(), MAX_STATUS_ENTRIES);
+
+        u.clear_transient_caches();
+        assert!(u.job_details.is_empty());
+        assert!(u.artifact_bytes.is_empty());
+        assert_eq!(u.artifact_bytes_total, 0);
+        assert!(u.artifact_status.is_empty());
+        assert!(u.job_outcomes.is_empty());
+    }
 }

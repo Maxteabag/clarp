@@ -84,6 +84,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "teams" {
         return;
     }
+    POLL.with(|p| p.borrow_mut().take());
     crate::model_sync::clear_model_rc(&window.get_team_list(), |m| window.set_team_list(m));
     crate::model_sync::clear_model_rc(&window.get_team_members(), |m| window.set_team_members(m));
     crate::model_sync::clear_model_rc(&window.get_team_messages(), |m| window.set_team_messages(m));

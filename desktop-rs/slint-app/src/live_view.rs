@@ -429,6 +429,10 @@ impl BlockCache {
     }
 }
 
+/// Maximum entries kept in [`Pacer`] so multi-day sessions do not accumulate
+/// reveal state for every historical streamed message.
+const MAX_PACER_ENTRIES: usize = 128;
+
 /// The paced reveal of streaming messages: how much of each item's text
 /// shows. New text flows out in word steps within a few frames instead of
 /// landing in bursts as the Host's appends arrive.
@@ -437,12 +441,25 @@ pub(crate) struct Pacer {
     shown: std::collections::HashMap<String, usize>,
     /// Frames each message took to show (for the checks).
     frames: std::collections::HashMap<String, usize>,
+    order: std::collections::VecDeque<String>,
 }
 
 impl Pacer {
+    fn touch_and_evict(&mut self, key: &str) {
+        if !self.shown.contains_key(key) {
+            self.order.push_back(key.to_owned());
+            while self.shown.len() >= MAX_PACER_ENTRIES {
+                let Some(oldest) = self.order.pop_front() else { break };
+                self.shown.remove(&oldest);
+                self.frames.remove(&oldest);
+            }
+        }
+    }
+
     /// The part of `text` to show now. A message first seen settled (or long,
     /// opening a chat mid-answer) shows whole.
     pub(crate) fn visible<'a>(&mut self, key: &str, text: &'a str, running: bool) -> &'a str {
+        self.touch_and_evict(key);
         let shown = *self.shown.entry(key.to_owned()).or_insert(if running && text.len() < 400 { 0 } else { text.len() });
         let mut end = shown.min(text.len());
         while !text.is_char_boundary(end) {
@@ -456,6 +473,7 @@ impl Pacer {
     pub(crate) fn advance(&mut self, texts: &[(String, usize, String)]) -> bool {
         let mut behind = false;
         for (key, _, text) in texts {
+            self.touch_and_evict(key);
             let shown = self.shown.entry(key.clone()).or_insert(0);
             if *shown < text.len() {
                 *shown = clarp_core::stream_text::next_reveal(*shown, text);
@@ -698,5 +716,17 @@ mod tests {
         assert_eq!(pacer.visible("live:a", text, true), text);
         assert!(frames >= 2, "{frames}");
         assert_eq!(pacer.visible("live:b", text, false), text, "settled at first sight: whole");
+    }
+
+    #[test]
+    fn pacer_evicts_oldest_entries_beyond_bound() {
+        let mut pacer = Pacer::default();
+        for i in 0..(super::MAX_PACER_ENTRIES + 24) {
+            let key = format!("live:msg:{i}");
+            let _ = pacer.visible(&key, "hello world", false);
+        }
+        assert!(pacer.shown.len() <= super::MAX_PACER_ENTRIES);
+        assert!(!pacer.shown.contains_key("live:msg:0"));
+        assert!(pacer.shown.contains_key(&format!("live:msg:{}", super::MAX_PACER_ENTRIES + 23)));
     }
 }

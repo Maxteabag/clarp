@@ -85,6 +85,12 @@ pub const DELIVERY_TIMEOUT: Duration = Duration::from_millis(20_000);
 pub const SPEECH_HEARD: &str = "audio/speechHeard";
 /// Snapshots are coalesced to at most one per interval.
 pub const SNAPSHOT_MIN_INTERVAL: Duration = Duration::from_millis(700);
+/// Host feature advertising `GET /agents/snapshot?include_archived=false` and `GET /agents/archived`.
+const SNAPSHOT_WITHOUT_ARCHIVED_FEATURE: &str = "snapshot_without_archived";
+const SNAPSHOT_PATH: &str = "/agents/snapshot";
+const SNAPSHOT_ACTIVE_ONLY_PATH: &str = "/agents/snapshot?include_archived=false";
+/// Page size for lazy `GET /agents/archived` reads.
+const ARCHIVED_PAGE_LIMIT: usize = 100;
 
 /// What a pump changed, for the UI to refresh.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +203,8 @@ enum Message {
     UpdatesDue,
     /// One Updates list's trailing reload is due.
     UpdatesFeedDue(updates::Feed),
+    /// Coalesced SSE refresh for `/intentions` is due.
+    IntentionsDue,
     /// Portraits rounded and written (or not) off the UI thread.
     PortraitsCached(Vec<avatars::Cached>),
     /// A chat's transcript is due to be cached.
@@ -364,6 +372,24 @@ pub struct Engine {
 
     roster: Roster,
     archived: Roster,
+    /// Host supports `?include_archived=false` on `/agents/snapshot` and lazy `GET /agents/archived`.
+    snapshot_without_archived: bool,
+    /// True once a real `200 OK` snapshot from this Host has been applied.
+    snapshot_applied: bool,
+    /// Count of `/agents/snapshot` refreshes satisfied by HTTP 304 Not Modified.
+    snapshot_not_modified_count: u64,
+    stall_feature_offered: bool,
+    availability_feature_offered: bool,
+    /// Total archived agents reported by active-only snapshots / `/agents/archived`.
+    archived_count: Option<usize>,
+    /// True while the user has an Archived view open (triggers lazy refresh when dirty).
+    archived_open: bool,
+    archived_loaded: bool,
+    archived_loading: bool,
+    archived_dirty: bool,
+    archived_generation: u64,
+    archived_next_cursor: Option<String>,
+    archived_raw: Vec<Value>,
     rooms: Vec<Value>,
     rooms_in_flight: bool,
     rooms_dirty: bool,
@@ -561,6 +587,19 @@ impl Engine {
             host_modules: clarp_core::modules::HostModuleManifest::default(),
             roster: Roster::default(),
             archived: Roster::archived(),
+            snapshot_without_archived: false,
+            snapshot_applied: false,
+            snapshot_not_modified_count: 0,
+            stall_feature_offered: false,
+            availability_feature_offered: false,
+            archived_count: None,
+            archived_open: false,
+            archived_loaded: false,
+            archived_loading: false,
+            archived_dirty: false,
+            archived_generation: 0,
+            archived_next_cursor: None,
+            archived_raw: Vec::new(),
             rooms: Vec::new(),
             rooms_in_flight: false,
             rooms_dirty: false,
@@ -682,6 +721,7 @@ impl Engine {
                 Message::CreatedAgentDue(session) => self.created_agent_due(&session),
                 Message::UpdatesDue => self.updates_due(),
                 Message::UpdatesFeedDue(feed) => self.updates_feed_due(feed),
+                Message::IntentionsDue => self.intentions_due(),
                 Message::PortraitsCached(cached) => cached.into_iter().for_each(|c| self.portrait_cached(c)),
                 Message::CacheSaveDue(session) => self.cache_save_due(&session),
                 Message::SearchCache(chats) => self.search_cache_read(chats),
@@ -778,6 +818,104 @@ impl Engine {
     }
     pub fn archived(&self) -> &Roster {
         &self.archived
+    }
+    /// Total archived agent count (from `archived_count` on active-only snapshots,
+    /// else the number of rows currently in `archived()`).
+    pub fn archived_count(&self) -> usize {
+        self.archived_count.unwrap_or_else(|| self.archived.agents().len())
+    }
+    pub fn archived_loading(&self) -> bool {
+        self.archived_loading
+    }
+    pub fn has_more_archived(&self) -> bool {
+        self.archived_next_cursor.is_some()
+    }
+    /// Whether this Host advertises active-only snapshot sync (`snapshot_without_archived`).
+    pub fn snapshot_without_archived(&self) -> bool {
+        self.snapshot_without_archived
+    }
+    /// Number of `/agents/snapshot` refreshes satisfied by HTTP 304 Not Modified.
+    pub fn snapshot_not_modified_count(&self) -> u64 {
+        self.snapshot_not_modified_count
+    }
+    /// Tracks whether the UI currently displays the Archived list; opening it
+    /// lazily loads `/agents/archived` when active-only snapshots are enabled.
+    pub fn set_archived_open(&mut self, open: bool) {
+        self.archived_open = open;
+        if open {
+            self.load_archived_agents();
+        }
+    }
+    /// Lazily fetches the first page of archived agents (`GET /agents/archived`)
+    /// when the Host supports active-only snapshots and the archive is not yet
+    /// loaded (or has changed since the last fetch).
+    pub fn load_archived_agents(&mut self) {
+        if !self.snapshot_without_archived || self.archived_loading {
+            return;
+        }
+        if self.archived_loaded && !self.archived_dirty {
+            return;
+        }
+        self.archived_generation += 1;
+        self.archived_loading = true;
+        self.archived_dirty = false;
+        self.archived_next_cursor = None;
+        let path = format!("/agents/archived?limit={ARCHIVED_PAGE_LIMIT}");
+        self.api.get_with_timeout(&format!("archived-agents:{}:reset", self.archived_generation), &path, self.snapshot_timeout);
+    }
+    /// Loads the next page of archived agents when `has_more_archived()` is true.
+    pub fn load_more_archived_agents(&mut self) {
+        if !self.snapshot_without_archived || self.archived_loading {
+            return;
+        }
+        let Some(cursor) = self.archived_next_cursor.clone() else {
+            return;
+        };
+        self.archived_generation += 1;
+        self.archived_loading = true;
+        let path = format!(
+            "/agents/archived?limit={ARCHIVED_PAGE_LIMIT}&cursor={}",
+            clarp_core::endpoint::percent_encode_segment(&cursor)
+        );
+        self.api.get_with_timeout(&format!("archived-agents:{}:more", self.archived_generation), &path, self.snapshot_timeout);
+    }
+    pub(crate) fn reset_archive_state(&mut self) {
+        let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
+        self.archived.apply_snapshot(&empty);
+        self.archived.take_ops();
+        self.snapshot_without_archived = false;
+        self.snapshot_applied = false;
+        self.stall_feature_offered = false;
+        self.availability_feature_offered = false;
+        self.archived_count = None;
+        self.archived_loaded = false;
+        self.archived_loading = false;
+        self.archived_dirty = false;
+        self.archived_next_cursor = None;
+        self.archived_raw.clear();
+        self.archived_generation += 1;
+    }
+    pub(crate) fn note_archive_mutation(&mut self, session: &str, archived: bool) {
+        self.archived_dirty = true;
+        if !archived && self.snapshot_without_archived {
+            let before = self.archived_raw.len();
+            self.archived_raw.retain(|row| row.get("session").and_then(Value::as_str) != Some(session));
+            let mut changed = self.archived_raw.len() != before;
+            if changed {
+                let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
+                self.archived.apply_snapshot(&wrapper);
+                let _ = self.archived.take_ops();
+            }
+            if let Some(count) = self.archived_count.as_mut()
+                && *count > 0
+            {
+                *count -= 1;
+                changed = true;
+            }
+            if changed {
+                self.changes.push(Change::Archive);
+            }
+        }
     }
     /// Agent-to-agent rooms (`pair:` conversations), each with `unread`.
     pub fn rooms(&self) -> &[Value] {
@@ -1041,9 +1179,14 @@ impl Engine {
         if !snapshot.is_empty() && self.roster.agents().is_empty() {
             self.mutate_roster(|r| r.apply_snapshot(&snapshot));
             self.changes.push(Change::Roster);
-            self.archived.apply_snapshot(&snapshot);
-            if !self.archived.take_ops().is_empty() {
+            if let Some(count) = snapshot.get("archived_count").and_then(Value::as_u64).map(|n| n as usize) {
+                self.archived_count = Some(count);
                 self.changes.push(Change::Archive);
+            } else {
+                self.archived.apply_snapshot(&snapshot);
+                if !self.archived.take_ops().is_empty() {
+                    self.changes.push(Change::Archive);
+                }
             }
             self.restored_from_cache = true;
             let restored = self.restored_session.clone();
@@ -1170,6 +1313,9 @@ impl Engine {
         self.snapshot_in_flight = false;
         self.snapshot_dirty = false;
         self.snapshot_retry = 0;
+        self.archived_loading = false;
+        self.archived_dirty = true;
+        self.archived_generation += 1;
         self.freshness.abandoned();
         self.changes.push(Change::RosterFreshness);
         self.pending_log_mode.clear();
@@ -1273,7 +1419,8 @@ impl Engine {
         self.snapshot_generation += 1;
         self.freshness.started();
         self.changes.push(Change::RosterFreshness);
-        self.api.get_with_timeout(&format!("snapshot:{}", self.snapshot_generation), "/agents/snapshot", self.snapshot_timeout);
+        let path = if self.snapshot_without_archived { SNAPSHOT_ACTIVE_ONLY_PATH } else { SNAPSHOT_PATH };
+        self.api.get_if_modified_with_timeout(&format!("snapshot:{}", self.snapshot_generation), path, self.snapshot_timeout);
     }
 
     fn complete_snapshot_request(&mut self) {
@@ -1317,6 +1464,7 @@ impl Engine {
     }
 
     fn apply_snapshot(&mut self, object: &Object) {
+        self.snapshot_applied = true;
         self.restored_from_cache = false;
         if self.live.enabled {
             self.live_explanations(object.get("tool_explanations").and_then(Value::as_object));
@@ -1331,10 +1479,44 @@ impl Engine {
                 self.changes.push(Change::Roster);
             }
         }
-        self.archived.apply_snapshot(object);
-        let archive_changed = !self.archived.take_ops().is_empty();
-        if archive_changed {
-            self.changes.push(Change::Archive);
+        let mut archive_changed = false;
+        if let Some(host_count) = object.get("archived_count").and_then(Value::as_u64).map(|n| n as usize) {
+            if !self.archived_raw.is_empty() {
+                let before = self.archived_raw.len();
+                self.archived_raw.retain(|row| {
+                    row.get("session")
+                        .and_then(Value::as_str)
+                        .is_none_or(|session| self.roster.find(session).is_none())
+                });
+                if self.archived_raw.len() != before {
+                    let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
+                    self.archived.apply_snapshot(&wrapper);
+                    let _ = self.archived.take_ops();
+                    archive_changed = true;
+                }
+            }
+            if self.archived_count != Some(host_count) {
+                self.archived_count = Some(host_count);
+                self.archived_dirty = true;
+                archive_changed = true;
+            }
+            if archive_changed {
+                self.changes.push(Change::Archive);
+            }
+            if self.archived_open && self.archived_dirty && !self.archived_loading {
+                self.load_archived_agents();
+            }
+        } else {
+            self.archived_count = None;
+            self.archived_loaded = true;
+            self.archived_dirty = false;
+            self.archived_next_cursor = None;
+            self.archived_raw.clear();
+            self.archived.apply_snapshot(object);
+            archive_changed = !self.archived.take_ops().is_empty();
+            if archive_changed {
+                self.changes.push(Change::Archive);
+            }
         }
         if (!self.roster_saved || roster_changed || archive_changed)
             && let Some(cache) = self.transcript_cache.clone()
@@ -1880,8 +2062,37 @@ impl Engine {
     fn handle_reply(&mut self, reply: ApiReply) {
         match reply {
             ApiReply::Json { tag, object } => self.handle_json(&tag, &object),
+            ApiReply::NotModified { tag } => self.handle_not_modified(&tag),
             ApiReply::Failed { tag, message, status } => self.handle_failure(&tag, &message, status),
             ApiReply::Bytes { tag, bytes, content_type } => self.panels_bytes(&tag, &bytes, &content_type),
+        }
+    }
+
+    fn handle_not_modified(&mut self, tag: &str) {
+        if self.panels_not_modified(tag) {
+            return;
+        }
+        if let Some(generation) = tag.strip_prefix("snapshot:") {
+            if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
+                return;
+            }
+            if !self.snapshot_applied {
+                self.snapshot_in_flight = false;
+                self.api.clear_conditional_etag(SNAPSHOT_PATH);
+                self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+                self.force_snapshot();
+                return;
+            }
+            self.snapshot_not_modified_count += 1;
+            self.complete_snapshot_request();
+            self.restored_from_cache = false;
+            if !self.roster_loaded {
+                self.roster_loaded = true;
+                self.changes.push(Change::Roster);
+            }
+            self.open_shown_panes();
+            let generation = self.snapshot_generation;
+            self.catch_up_snapshot(generation);
         }
     }
 
@@ -1954,10 +2165,41 @@ impl Engine {
                 self.changes.push(Change::Hosts);
             }
             self.set_connecting(false);
+            let features_have = |name: &str| {
+                object
+                    .get("capabilities")
+                    .and_then(|c| c.get("features"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(name)))
+            };
+            let without_archived = features_have(SNAPSHOT_WITHOUT_ARCHIVED_FEATURE);
+            let stall_offered = clarp_core::stall::offered_by(object);
+            let availability_offered = clarp_core::availability::offered_by(object);
+            let snapshot_features_changed = without_archived != self.snapshot_without_archived
+                || (stall_offered && !self.stall_feature_offered)
+                || (availability_offered && !self.availability_feature_offered);
+            let enabled_active_only = without_archived && !self.snapshot_without_archived;
+            self.snapshot_without_archived = without_archived;
+            self.stall_feature_offered = stall_offered;
+            self.availability_feature_offered = availability_offered;
+            self.mutate_roster(|r| r.set_stall_feature(stall_offered));
+            self.mutate_roster(|r| r.set_availability_feature(availability_offered));
+            if enabled_active_only && !self.archived_open {
+                let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
+                self.archived.apply_snapshot(&empty);
+                let _ = self.archived.take_ops();
+                self.archived_raw.clear();
+                self.archived_loaded = false;
+                self.archived_dirty = true;
+                self.archived_next_cursor = None;
+            }
+            if snapshot_features_changed {
+                self.api.clear_conditional_etag(SNAPSHOT_PATH);
+                self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+                self.snapshot_last = None;
+            }
             self.force_snapshot();
             self.live_server_info(object);
-            self.mutate_roster(|r| r.set_stall_feature(clarp_core::stall::offered_by(object)));
-            self.mutate_roster(|r| r.set_availability_feature(clarp_core::availability::offered_by(object)));
             self.coordination_server_info(object);
             self.lanes_server_info(object);
             self.launch_server_info(object);
@@ -1977,6 +2219,42 @@ impl Engine {
                 self.request_recoverable_clips(&selected);
             }
             self.sse.start();
+        } else if let Some(rest) = tag.strip_prefix("archived-agents:") {
+            let (generation, mode) = rest.split_once(':').unwrap_or((rest, "reset"));
+            if generation.parse::<u64>().ok() != Some(self.archived_generation) {
+                return;
+            }
+            self.archived_loading = false;
+            self.archived_loaded = true;
+            let page = object.get("agents").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+            if mode == "reset" {
+                self.archived_raw = page.to_vec();
+            } else {
+                let mut seen: HashSet<String> = self
+                    .archived_raw
+                    .iter()
+                    .filter_map(|row| row.get("session").and_then(Value::as_str).map(str::to_owned))
+                    .collect();
+                for row in page {
+                    let key = row.get("session").and_then(Value::as_str).unwrap_or_default();
+                    if !key.is_empty() && seen.insert(key.to_owned()) {
+                        self.archived_raw.push(row.clone());
+                    }
+                }
+            }
+            self.archived_next_cursor = object
+                .get("next_cursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|cursor| !cursor.is_empty())
+                .map(str::to_owned);
+            if let Some(total) = object.get("total").and_then(Value::as_u64).map(|n| n as usize) {
+                self.archived_count = Some(total);
+            }
+            let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
+            self.archived.apply_snapshot(&wrapper);
+            let _ = self.archived.take_ops();
+            self.changes.push(Change::Archive);
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
                 return;
@@ -2035,6 +2313,14 @@ impl Engine {
         if let Some((session, message_id)) = self.tool_detail_requests.remove(tag) {
             // Left available, so opening the row again retries.
             eprintln!("Engine: tool details for {session}/{message_id} failed ({status}): {message}");
+            return;
+        }
+        if let Some(rest) = tag.strip_prefix("archived-agents:") {
+            let (generation, _) = rest.split_once(':').unwrap_or((rest, ""));
+            if generation.parse::<u64>().ok() == Some(self.archived_generation) {
+                self.archived_loading = false;
+                self.archived_dirty = true;
+            }
             return;
         }
         if let Some(generation) = tag.strip_prefix("snapshot:") {
