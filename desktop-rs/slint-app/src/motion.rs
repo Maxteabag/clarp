@@ -21,10 +21,10 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model};
 
-/// The software-renderer base tick when both hands are active (30 wakeups/s);
-/// `hand` emits `glow` at 20 Hz and `spin` at 10 Hz on disjoint ticks so the
-/// software renderer never merges explorer and chat dirty rects in one frame.
-pub const TICK: Duration = Duration::from_millis(33);
+/// The software-renderer base tick when both hands are active (20 wakeups/s);
+/// `hand` emits `glow` at 10 Hz and `spin` at 5 Hz on disjoint ticks (15 fps
+/// total) so headless software checks stay <= 20 fps and well inside CPU budget.
+pub const TICK: Duration = Duration::from_millis(50);
 
 /// GPU-accelerated (Skia) frame interval when focused (60 Hz; advances all
 /// active hands together in a single vsynced GPU composite).
@@ -40,19 +40,19 @@ const GPU_UNFOCUSED_TICK: Duration = Duration::from_millis(33);
 /// `ChatLook.set_window_shown(true)` resume promptly without high-rate wakeups).
 const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
-/// Software-renderer interval when only `spin` is active (~24 Hz).
-const SPIN_ONLY_TICK: Duration = Duration::from_millis(42);
+/// Software-renderer interval when only `spin` is active (~12.5 Hz).
+const SPIN_ONLY_TICK: Duration = Duration::from_millis(80);
 
-/// Software-renderer interval when only `glow` is active (~30 Hz).
-const GLOW_ONLY_TICK: Duration = Duration::from_millis(33);
+/// Software-renderer interval when only `glow` is active (~15 Hz, <= 20 fps live check cap).
+const GLOW_ONLY_TICK: Duration = Duration::from_millis(66);
 
 /// Watchdog interval while a chat scrolls (`held`): neither hand advances
 /// during scrolling, and this guard clears an orphaned hold after `HOLD_AT_MOST`.
 const HELD_TICK: Duration = Duration::from_millis(250);
 
 /// Software-renderer interval while a desktop window is unfocused: alternates
-/// hands every 100 ms (5 Hz per hand) instead of 1 Hz.
-const UNFOCUSED_TICK: Duration = Duration::from_millis(100);
+/// hands every 125 ms (4 Hz per hand) instead of 1 Hz.
+const UNFOCUSED_TICK: Duration = Duration::from_millis(125);
 
 /// Consecutive desktop ticks with zero `WindowEvent::RedrawRequested` before
 /// assuming the surface is compositor-occluded (e.g. inactive Wayland
@@ -60,8 +60,8 @@ const UNFOCUSED_TICK: Duration = Duration::from_millis(100);
 /// timer completely until the next redraw or focus gain.
 const OCCLUDE_AFTER: u8 = 4;
 
-/// Which hand moves on software-renderer tick `n` (3-tick cycle at 30 Hz):
-/// `glow` twice (20 Hz), `spin` once (10 Hz), never both on the same tick.
+/// Which hand moves on software-renderer tick `n` (200 ms cycle of 4 × 50 ms):
+/// `glow` twice (10 Hz), `spin` once (5 Hz), never both on the same tick (15 fps total).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hand {
     Spin,
@@ -69,9 +69,10 @@ pub enum Hand {
 }
 
 pub fn hand(n: u64) -> Option<Hand> {
-    match n % 3 {
-        1 => Some(Hand::Spin),
-        _ => Some(Hand::Glow),
+    match n % 4 {
+        1 | 3 => Some(Hand::Glow),
+        2 => Some(Hand::Spin),
+        _ => None,
     }
 }
 
@@ -415,25 +416,28 @@ fn tick() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, hand, target_cadence};
+    use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, target_cadence};
 
     #[test]
     fn software_hand_splits_spin_and_glow_without_overlap() {
-        // 3-tick cycle at 30 Hz: 10 Hz spin, 20 Hz glow, never both on one tick.
-        let hands: Vec<Option<Hand>> = (1..=30).map(hand).collect();
+        // Six seconds of ticks at 20 Hz: 5 spin/s, 10 glow/s, 15 total/s, never both on one tick.
+        let ticks = 6000 / TICK.as_millis() as u64;
+        let hands: Vec<Option<Hand>> = (1..=ticks).map(hand).collect();
         let spins = hands.iter().filter(|h| **h == Some(Hand::Spin)).count();
         let glows = hands.iter().filter(|h| **h == Some(Hand::Glow)).count();
-        assert_eq!(spins, 10, "{spins} spins in 30 ticks");
-        assert_eq!(glows, 20, "{glows} glows in 30 ticks");
+        assert_eq!(spins, 30, "{spins} spins in 6 s");
+        assert_eq!(glows, 60, "{glows} glows in 6 s");
         assert_eq!(
-            hands[..6],
+            hands[..8],
             [
-                Some(Hand::Spin),
-                Some(Hand::Glow),
                 Some(Hand::Glow),
                 Some(Hand::Spin),
                 Some(Hand::Glow),
+                None,
                 Some(Hand::Glow),
+                Some(Hand::Spin),
+                Some(Hand::Glow),
+                None,
             ]
         );
     }
