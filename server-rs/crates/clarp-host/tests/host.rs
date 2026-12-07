@@ -193,6 +193,8 @@ mod peers_named;
 mod pictures;
 #[path = "host/plan_closed.rs"]
 mod plan_closed;
+#[path = "host/polling_and_payloads.rs"]
+mod polling_and_payloads;
 #[path = "host/provider_tasks.rs"]
 mod provider_tasks;
 #[path = "host/publish_window.rs"]
@@ -11312,9 +11314,13 @@ fn the_user_changes_who_an_agent_is_and_the_host_keeps_it() {
     let whole = host.get("/agents/snapshot");
     assert_eq!(sessions(&whole), ["ada", "bob", "robert-the-second"]);
     assert_eq!(whole.get("archived_count"), None);
-    // Any other word for it is the whole list, as it has always been.
+    // `include_archived=false` also omits archived agents; unrecognized values return the whole list.
     assert_eq!(
         sessions(&host.get("/agents/snapshot?include_archived=false")).len(),
+        2
+    );
+    assert_eq!(
+        sessions(&host.get("/agents/snapshot?include_archived=maybe")).len(),
         3
     );
     let page = host.get("/agents/archived");

@@ -173,6 +173,7 @@ async fn keep(
             .changes
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         app.janitors.mirror(after);
+        app.janitors.wake();
         if raised > 0 {
             // The apps read the janitors again, as the Python Host tells them.
             let told = json!({ "type": "agent-roster", "kind": "janitor-attention" });
@@ -213,6 +214,8 @@ pub struct Desk {
     /// The janitors' jobs and what reached their owners, as the book last kept them: read by
     /// what counts and lists for the owner without waiting for the book.
     attention: std::sync::RwLock<Book>,
+    /// Wakes the janitor runner when configuration, triggers, or keeper deadlines change.
+    wake: tokio::sync::Notify,
 }
 
 /// What the book asks of the Host around it: the fleet as it stands, the machine's zones,
@@ -310,6 +313,11 @@ impl Desk {
     /// How often the book was kept since the Host started.
     pub(crate) fn changes(&self) -> u64 {
         self.changes.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Wakes the janitor runner so it recomputes due work without waiting for the idle timer.
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
     }
 
     /// The book, read where it is kept the first time it is asked for.
@@ -823,16 +831,135 @@ fn visit_idle_bindings(app: &App, after: &mut (String, String)) {
     }
 }
 
-/// Starts the runner: it looks for what is due every so often.
+/// Maximum sleep duration of the janitor runner when no scheduled run, active keeper,
+/// or visitable idle binding is due sooner.
+const IDLE_CAP: Duration = Duration::from_secs(120);
+/// Sleep cap when the label-auditor janitor is enabled (matches its retry interval).
+const LABEL_AUDITOR_CAP: Duration = Duration::from_secs(15);
+
+/// Whether any agent currently has an idle provider binding that `visit_idle_bindings`
+/// needs to poll.
+fn has_visitable_bindings(app: &App) -> bool {
+    use clarp_kernel::provider_tasks::visit_binding;
+    let directory = app.fleet.directory();
+    let now = app.clock.now_ms();
+    for member in directory.members.iter().chain(&directory.janitors) {
+        let view = member.agent.view();
+        if view.broken.is_some() {
+            continue;
+        }
+        let current = view.status.backend_session.as_deref();
+        let unfinished = view
+            .jobs
+            .iter()
+            .any(|job| job.provider_owned() && job.status.is_active());
+        for (native, ended, first_exit) in &view.provider_bindings {
+            if first_exit.is_some_and(|at| clarp_kernel::provider_tasks::turn_link_expired(at, now))
+            {
+                return true;
+            }
+            if (view.status.live.is_none() || current != Some(native.as_str()))
+                && visit_binding(*ended, unfinished, now)
+            {
+                return true;
+            }
+        }
+        if member.record.backend == "claude"
+            && view.status.live.is_none()
+            && let Some(native) = current
+            && !view.provider_bindings.iter().any(|(id, _, _)| id == native)
+            && visit_binding(
+                view.status.last.as_ref().map(|turn| turn.ended_at_ms),
+                unfinished,
+                now,
+            )
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Computes the next sleep duration for the janitor runner from armed deadlines so an idle
+/// Host sleeps up to [`IDLE_CAP`] instead of waking every 2 seconds, while waking immediately
+/// via [`Desk::wake`] when configuration or triggers change.
+async fn next_wait(app: &App, every: Duration) -> Duration {
+    // Explicit sub-default test intervals keep their fast cadence.
+    if app.config.janitors_checked_every_ms < 2_000 {
+        return every;
+    }
+    if has_visitable_bindings(app) {
+        return every;
+    }
+    let min_sleep = Duration::from_millis(50);
+    let mut wait = IDLE_CAP;
+    let book_wait = app
+        .janitors
+        .read(app, |book, world, now_ms| {
+            let mut due = IDLE_CAP;
+            for id in book.scheduled(world) {
+                if book.out_for(&id).is_some() {
+                    return every;
+                }
+                let next_at = book.triggers.get(&id).and_then(|trigger| {
+                    let generation = book.configs.get(&trigger.agent_id).map(|c| c.generation);
+                    book.progress
+                        .get(&id)
+                        .filter(|p| Some(p.generation) == generation)
+                        .and_then(|p| p.next_run_at)
+                        .or(trigger.next_run_at)
+                });
+                match next_at {
+                    Some(at) => {
+                        let rem_ms = u64::try_from((at - now_ms).max(0)).unwrap_or(0);
+                        due = due.min(Duration::from_millis(rem_ms).max(min_sleep));
+                    }
+                    None => {
+                        due = due.min(every);
+                    }
+                }
+            }
+            if !book.eligible("audio-bookkeeper", world).is_empty() {
+                due = due.min(every);
+            }
+            if book
+                .resolve("label-auditor", None, world)
+                .ok()
+                .flatten()
+                .is_some()
+            {
+                due = due.min(LABEL_AUDITOR_CAP);
+            }
+            due
+        })
+        .await;
+    if let Ok(due) = book_wait {
+        wait = wait.min(due);
+    }
+    if let Some(at) = app.quota_keeper.next_due_ms(app.janitors.changes()) {
+        let now_ms = app.clock.now_ms();
+        let rem_ms = u64::try_from((at - now_ms).max(0)).unwrap_or(0);
+        wait = wait.min(Duration::from_millis(rem_ms).max(every));
+    }
+    wait.max(min_sleep)
+}
+
+/// Starts the runner: sleeps until the earliest armed janitor/keeper deadline (capped at
+/// [`IDLE_CAP`]) and wakes immediately on [`Desk::wake`] when configuration or triggers change.
 pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
     tokio::spawn(async move {
         let mut after = Default::default();
+        let mut wait = every;
         loop {
-            tokio::time::sleep(every).await;
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = app.janitors.wake.notified() => {}
+            }
             visit_idle_bindings(&app, &mut after);
             tick(&app).await;
+            wait = next_wait(&app, every).await;
         }
     });
 }

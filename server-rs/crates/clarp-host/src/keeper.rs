@@ -65,6 +65,12 @@ const PROGRESS: &str = "keeper-progress";
 const RECEIPTS: &str = "keeper-receipts";
 /// How many receipts of one goal are kept.
 const RECEIPTS_OF_A_GOAL: usize = 200;
+/// Maximum total keeper receipts kept across all goals in `fleet.db`.
+const RECEIPTS_MAX_TOTAL: usize = 500;
+/// Maximum retention age for keeper receipts (7 days).
+const RECEIPTS_MAX_AGE_MS: i64 = 7 * 86_400_000;
+/// Chunk size when pruning legacy excess receipts on load.
+const RECEIPTS_PRUNE_CHUNK: usize = 500;
 /// How long a model is given for one goal. A run is given up after three minutes.
 const WITHIN: Duration = Duration::from_secs(150);
 /// How many rows are asked of an agent at once.
@@ -151,6 +157,66 @@ fn clip(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
 }
 
+/// Enforces per-goal, age (7-day), and global rolling (500-row) retention caps on
+/// `keeper-receipts`, returning the `receipt_id`s to delete from `fleet.db`.
+fn prune_receipts(receipts: &mut BTreeMap<String, Vec<Value>>, now_ms: i64) -> Vec<String> {
+    let mut let_go = Vec::new();
+    for of_the_goal in receipts.values_mut() {
+        of_the_goal.sort_by_key(order);
+        let mut kept_rows = Vec::with_capacity(of_the_goal.len());
+        for receipt in of_the_goal.drain(..) {
+            let created_at = receipt["created_at"].as_i64().unwrap_or(0);
+            let expired = created_at > 0 && now_ms.saturating_sub(created_at) > RECEIPTS_MAX_AGE_MS;
+            if expired {
+                if let Some(id) = receipt["receipt_id"].as_str()
+                    && !id.is_empty()
+                {
+                    let_go.push(id.to_string());
+                }
+            } else {
+                kept_rows.push(receipt);
+            }
+        }
+        let over = kept_rows.len().saturating_sub(RECEIPTS_OF_A_GOAL);
+        for old in kept_rows.drain(..over) {
+            if let Some(id) = old["receipt_id"].as_str()
+                && !id.is_empty()
+            {
+                let_go.push(id.to_string());
+            }
+        }
+        *of_the_goal = kept_rows;
+    }
+    receipts.retain(|_, rows| !rows.is_empty());
+
+    let total: usize = receipts.values().map(Vec::len).sum();
+    if total > RECEIPTS_MAX_TOTAL {
+        let mut ranked: Vec<(i64, String)> = Vec::with_capacity(total);
+        for rows in receipts.values() {
+            for receipt in rows {
+                ranked.push(order(receipt));
+            }
+        }
+        ranked.sort();
+        let excess = total - RECEIPTS_MAX_TOTAL;
+        let drop_ids: std::collections::HashSet<String> = ranked
+            .into_iter()
+            .take(excess)
+            .map(|(_, id)| id)
+            .filter(|id| !id.is_empty())
+            .collect();
+        for rows in receipts.values_mut() {
+            rows.retain(|receipt| {
+                let id = receipt["receipt_id"].as_str().unwrap_or_default();
+                !drop_ids.contains(id)
+            });
+        }
+        receipts.retain(|_, rows| !rows.is_empty());
+        let_go.extend(drop_ids);
+    }
+    let_go
+}
+
 impl Desk {
     /// What the keeper keeps, read where it is kept the first time it is asked for.
     async fn held(
@@ -175,7 +241,16 @@ impl Desk {
             for of_a_goal in kept.receipts.values_mut() {
                 of_a_goal.sort_by_key(order);
             }
+            let let_go = prune_receipts(&mut kept.receipts, app.clock.now_ms());
             *held = Some(kept);
+            for chunk in let_go.chunks(RECEIPTS_PRUNE_CHUNK) {
+                let deletes: Vec<(&'static str, String)> =
+                    chunk.iter().map(|id| (RECEIPTS, id.clone())).collect();
+                if let Err(why) = app.fleet.change_together(Vec::new(), deletes).await {
+                    app.fleet.unkept(RECEIPTS, &why.0);
+                    break;
+                }
+            }
         }
         Ok(held)
     }
@@ -207,7 +282,7 @@ impl Desk {
             .await;
     }
 
-    /// Keeps a receipt, and of its goal no more than the newest two hundred.
+    /// Keeps a receipt, enforcing per-goal, 7-day, and global rolling caps.
     async fn keep_receipt(&self, app: &App, receipt: Value) {
         let (plan_id, id) = (
             receipt["plan_id"].as_str().unwrap_or_default().to_string(),
@@ -224,10 +299,7 @@ impl Desk {
             let of_the_goal = kept.receipts.entry(plan_id).or_default();
             of_the_goal.retain(|known| known["receipt_id"] != receipt["receipt_id"]);
             of_the_goal.push(receipt);
-            of_the_goal.sort_by_key(order);
-            let over = of_the_goal.len().saturating_sub(RECEIPTS_OF_A_GOAL);
-            let old = of_the_goal.drain(..over);
-            let_go.extend(old.filter_map(|old| old["receipt_id"].as_str().map(str::to_string)));
+            let_go = prune_receipts(&mut kept.receipts, app.clock.now_ms());
         }
         let rows = vec![(RECEIPTS, id, written)];
         let deletes: Vec<(&'static str, String)> =
@@ -1268,5 +1340,41 @@ mod tests {
             (e.event_id, e.at, e.kind.as_str(), e.delegation_id.as_str()),
             (75, 20, "updater", ROLE)
         );
+    }
+
+    #[test]
+    fn prune_receipts_enforces_age_and_global_rolling_cap() {
+        let now = 100 * 86_400_000;
+        let mut receipts: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        // 10 expired receipts (> 7 days old)
+        for i in 0..10 {
+            receipts
+                .entry("old-plan".to_string())
+                .or_default()
+                .push(json!({
+                    "receipt_id": format!("expired-{i}"),
+                    "plan_id": "old-plan",
+                    "created_at": now - RECEIPTS_MAX_AGE_MS - 1_000 - i,
+                }));
+        }
+        // 600 recent receipts spread across 6 goals (100 each)
+        for g in 0..6 {
+            let plan = format!("plan-{g}");
+            for i in 0..100 {
+                let ts = now - 60_000 + (g * 100 + i);
+                receipts.entry(plan.clone()).or_default().push(json!({
+                    "receipt_id": format!("r-{g}-{i:03}"),
+                    "plan_id": plan,
+                    "created_at": ts,
+                }));
+            }
+        }
+        let pruned = prune_receipts(&mut receipts, now);
+        // 10 expired + 100 oldest of the 600 recent = 110 pruned, leaving exactly 500.
+        assert_eq!(pruned.len(), 110);
+        let remaining: usize = receipts.values().map(Vec::len).sum();
+        assert_eq!(remaining, RECEIPTS_MAX_TOTAL);
+        assert!(!receipts.contains_key("old-plan"));
+        assert!(!receipts.contains_key("plan-0"));
     }
 }

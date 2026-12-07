@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -3622,6 +3622,28 @@ fn member_live_state(member: &Member, has_active_helper: bool) -> String {
     "idle".to_string()
 }
 
+/// Maximum number of projected `uncaptured_activity` rows returned by `GET /intentions`.
+const UNCAPTURED_ACTIVITY_MAX: usize = 25;
+/// Maximum title length for projected `uncaptured_activity` items in `GET /intentions`.
+const UNCAPTURED_TITLE_MAX_CHARS: usize = 200;
+/// Maximum summary/checkpoint snippet length for projected `uncaptured_activity` items.
+const UNCAPTURED_SNIPPET_MAX_CHARS: usize = 300;
+
+#[derive(Debug, Default, Deserialize)]
+struct IntentionsQuery {
+    include_uncaptured: Option<String>,
+}
+
+fn clip_chars(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let mut clipped: String = text.chars().take(max_chars).collect();
+    clipped.push('…');
+    clipped
+}
+
+#[cfg(test)]
 fn extract_goal_checkpoint(plan: &Value) -> (usize, usize, String) {
     let mut completed = 0usize;
     let mut total = 0usize;
@@ -3664,6 +3686,63 @@ fn extract_goal_checkpoint(plan: &Value) -> (usize, usize, String) {
                         completed += 1;
                     }
                 }
+            }
+        }
+    }
+
+    let checkpoint = active_title
+        .map(|t| format!("In progress: {t}"))
+        .or_else(|| pending_title.map(|t| format!("Next: {t}")))
+        .or_else(|| last_done_title.map(|t| format!("Completed: {t}")))
+        .unwrap_or_default();
+    (completed, total, checkpoint)
+}
+
+/// Extracts step counts and checkpoint directly from a typed `Plan` without allocating a
+/// full JSON plan DOM (skipping 200-entry goal histories, ledgers, and subgoals).
+fn extract_plan_checkpoint(plan: &clarp_kernel::goals::Plan) -> (usize, usize, String) {
+    let mut completed = 0usize;
+    let mut total = 0usize;
+    let mut active_title: Option<String> = None;
+    let mut pending_title: Option<String> = None;
+    let mut last_done_title: Option<String> = None;
+
+    let mut roots: Vec<&clarp_kernel::goals::Item> = plan
+        .items
+        .iter()
+        .filter(|item| item.parent_id.is_none())
+        .collect();
+    roots.sort_by_key(|item| item.position);
+
+    for root in roots {
+        let title = root.title.trim();
+        total += 1;
+        match root.status.as_str() {
+            "completed" | "done" => {
+                completed += 1;
+                if !title.is_empty() {
+                    last_done_title = Some(title.to_string());
+                }
+            }
+            "in_progress" | "active" => {
+                if active_title.is_none() && !title.is_empty() {
+                    active_title = Some(title.to_string());
+                }
+            }
+            _ => {
+                if pending_title.is_none() && !title.is_empty() {
+                    pending_title = Some(title.to_string());
+                }
+            }
+        }
+        for sub in plan
+            .items
+            .iter()
+            .filter(|item| item.parent_id.as_deref() == Some(root.item_id.as_str()))
+        {
+            total += 1;
+            if matches!(sub.status.as_str(), "completed" | "done") {
+                completed += 1;
             }
         }
     }
@@ -3750,53 +3829,33 @@ fn collect_fleet_live_state(
         }
 
         let view = member.agent.view();
-        if let Some(plans) = view.books.goals.list(now_ms).as_array() {
-            for plan in plans {
-                let plan_id = plan
-                    .get("plan_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim();
-                let title = plan
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim();
-                if plan_id.is_empty() || title.is_empty() {
-                    continue;
-                }
-                let raw_status = plan
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .unwrap_or("active");
-                let status = normalize_status(raw_status).to_string();
-                let (completed, total, checkpoint) = extract_goal_checkpoint(plan);
-                let created_at = plan
-                    .get("created_at")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(now_ms);
-                let updated_at = plan
-                    .get("updated_at")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(created_at);
-                live_goals_by_id.insert(
-                    plan_id.to_string(),
-                    LiveGoalInfo {
-                        plan_id: plan_id.to_string(),
-                        title: title.to_string(),
-                        status,
-                        completed_steps: completed,
-                        total_steps: total,
-                        checkpoint,
-                        created_at,
-                        updated_at,
-                        owner_session: member.record.session.clone(),
-                        owner_name: owner_name.clone(),
-                        worker_sessions: worker_sessions.clone(),
-                        live_state: live_state.clone(),
-                    },
-                );
+        let mut plans: Vec<&clarp_kernel::goals::Plan> = view.books.goals.plans().collect();
+        plans.sort_by_key(|plan| std::cmp::Reverse((plan.updated_at, plan.order)));
+        for plan in plans.into_iter().take(100) {
+            let plan_id = plan.plan_id.trim();
+            let title = plan.title.trim();
+            if plan_id.is_empty() || title.is_empty() {
+                continue;
             }
+            let status = normalize_status(&plan.status).to_string();
+            let (completed, total, checkpoint) = extract_plan_checkpoint(plan);
+            live_goals_by_id.insert(
+                plan_id.to_string(),
+                LiveGoalInfo {
+                    plan_id: plan_id.to_string(),
+                    title: title.to_string(),
+                    status,
+                    completed_steps: completed,
+                    total_steps: total,
+                    checkpoint,
+                    created_at: plan.created_at,
+                    updated_at: plan.updated_at,
+                    owner_session: member.record.session.clone(),
+                    owner_name: owner_name.clone(),
+                    worker_sessions: worker_sessions.clone(),
+                    live_state: live_state.clone(),
+                },
+            );
         }
 
         if let Some(native_goal) = &view.native_goal {
@@ -4059,9 +4118,29 @@ fn find_intention_view(app: &App, id: &str) -> Option<IntentionView> {
         .find(|item| item.id.eq_ignore_ascii_case(id))
 }
 
-/// `GET /intentions` — list tracked intentions, uncaptured activity, and summary.
-async fn list_intentions(State(app): State<App>) -> Result<Json<Value>, ApiError> {
-    let payload = build_intentions_payload(&app);
+/// `GET /intentions` — list tracked intentions, bounded uncaptured activity, and summary.
+/// Pass `?include_uncaptured=false` (or `0`) to omit projected `uncaptured_activity` rows.
+async fn list_intentions(
+    State(app): State<App>,
+    Query(query): Query<IntentionsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let include_uncaptured = !matches!(
+        query.include_uncaptured.as_deref(),
+        Some("0" | "false" | "FALSE" | "False")
+    );
+    let mut payload = build_intentions_payload(&app);
+    if !include_uncaptured {
+        payload.uncaptured_activity.clear();
+    } else {
+        payload
+            .uncaptured_activity
+            .truncate(UNCAPTURED_ACTIVITY_MAX);
+        for item in &mut payload.uncaptured_activity {
+            item.title = clip_chars(&item.title, UNCAPTURED_TITLE_MAX_CHARS);
+            item.summary = clip_chars(&item.summary, UNCAPTURED_SNIPPET_MAX_CHARS);
+            item.checkpoint = clip_chars(&item.checkpoint, UNCAPTURED_SNIPPET_MAX_CHARS);
+        }
+    }
     Ok(Json(json!(payload)))
 }
 
@@ -4278,7 +4357,7 @@ async fn import_intentions(State(app): State<App>, body: Bytes) -> Result<Json<V
         let merged: Vec<TrackedIntentionRecord> = by_key.into_values().collect();
         save_tracked_records(&root, &merged)?;
     }
-    list_intentions(State(app)).await
+    list_intentions(State(app), Query(IntentionsQuery::default())).await
 }
 
 pub fn routes() -> Router<App> {
