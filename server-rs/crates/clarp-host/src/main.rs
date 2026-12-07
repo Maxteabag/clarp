@@ -850,6 +850,9 @@ async fn serve(config: Config) -> Result<(), String> {
         }
         // And an idle agent's own label that outlived its time is taken back.
         clarp_host::labels::run(&app);
+        // Off-boot + daily bounded disk retention for heard clips, finished sub-agents, and
+        // orphaned upload staging temp files.
+        clarp_host::storage_hygiene::run(&app);
         steps.mark("started");
         // Said once the start has finished. The Host has answered since `answering`; whoever
         // waits for this line (the tests, an installer) finds the whole start done.

@@ -18,6 +18,7 @@ pub(super) async fn manual(app: &App, tool: String, alias: String) -> resume::An
     let task = tokio::spawn(async move {
         let answer = perform(&owner, &provider, &target, None).await;
         if answer.1["switched"] == true {
+            owner.seats.wake();
             let reader = owner.clone();
             tokio::spawn(async move {
                 reader.seats.read(&reader, true).await;

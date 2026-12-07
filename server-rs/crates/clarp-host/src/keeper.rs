@@ -99,6 +99,11 @@ const SHOWN_OF_A_RECEIPT: [&str; 10] = [
     "created_at",
 ];
 
+/// Maximum sleep when no enabled Goal keeper has any active durable goals to watch.
+const IDLE_CAP: Duration = Duration::from_secs(300);
+/// Intervals below this threshold are explicit test cadences and preserve fixed polling.
+const FAST_TEST_THRESHOLD: Duration = Duration::from_secs(5);
+
 /// The Goal keeper of this Host: what it keeps (`None` until it was read where it is kept),
 /// and what it has read of each goal's world since where the goal's update reads from.
 #[derive(Default)]
@@ -999,11 +1004,16 @@ fn open_goals(directory: &Directory, scope: &Map<String, Value>, now: i64) -> Ve
 }
 
 /// One keeper's turn at its goals: which are due, and a run for those that are. Answers
-/// whether a run was made.
-async fn keep_goals(app: &App, janitor: &str, config: &Value, scope: &Map<String, Value>) -> bool {
+/// `(ran, has_open_goals)`.
+async fn keep_goals(
+    app: &App,
+    janitor: &str,
+    config: &Value,
+    scope: &Map<String, Value>,
+) -> (bool, bool) {
     let watch = rules::watch(config);
     if watch.progress_attachment.is_empty() {
-        return false;
+        return (false, false);
     }
     let attachment = watch.progress_attachment.as_str();
     let now = app.clock.now_ms();
@@ -1016,6 +1026,7 @@ async fn keep_goals(app: &App, janitor: &str, config: &Value, scope: &Map<String
     }
     let directory = app.fleet.directory();
     let open = open_goals(&directory, scope, now);
+    let has_open = !open.is_empty();
     let ids: Vec<String> = open.iter().map(|goal| goal.plan_id.clone()).collect();
     app.keeper.forget_all_but(&ids);
     // Each goal's world is read before the rule looks: the rule does not wait. A goal that
@@ -1058,7 +1069,7 @@ async fn keep_goals(app: &App, janitor: &str, config: &Value, scope: &Map<String
         .collect();
     app.keeper.keep_progress(app, attachment, progress).await;
     if ready.is_empty() {
-        return false;
+        return (false, has_open);
     }
     let at_once = config["options"]["max_goals_per_run"].as_i64();
     let at_once = at_once.unwrap_or(GOALS_AT_ONCE).clamp(1, GOALS_AT_ONCE);
@@ -1088,7 +1099,7 @@ async fn keep_goals(app: &App, janitor: &str, config: &Value, scope: &Map<String
         book.claim_run(&run_id, world, now_ms).then_some(run)
     });
     let Some(begun) = begun.await.ok().flatten() else {
-        return false;
+        return (false, has_open);
     };
     let frozen = |key: &str| {
         let word = begun["configuration"][key].as_str();
@@ -1157,13 +1168,14 @@ async fn keep_goals(app: &App, janitor: &str, config: &Value, scope: &Map<String
         )
     });
     let _ = told.await;
-    true
+    (true, true)
 }
 
 /// One pass over the keepers that are on. One run is made at most, as on the Python Host.
-async fn pass(app: &App) {
+/// Returns `true` when at least one enabled keeper is watching active durable goals.
+async fn pass(app: &App) -> bool {
     let Ok(_one) = app.keeper.passing.try_lock() else {
-        return;
+        return true;
     };
     let keepers = app.janitors.read(app, |book, world, now_ms| {
         let on = book.eligible(ROLE, world).into_iter();
@@ -1174,21 +1186,76 @@ async fn pass(app: &App) {
         });
         read.collect::<Vec<_>>()
     });
+    let mut has_active_work = false;
     for (janitor, config, scope) in keepers.await.unwrap_or_default() {
-        if keep_goals(app, &janitor, &config, &scope).await {
-            return;
+        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope).await;
+        if ran {
+            return true;
+        }
+        has_active_work |= has_open;
+    }
+    has_active_work
+}
+
+fn next_sleep(has_active_work: bool, every: Duration, idle_cap: Duration) -> Duration {
+    if every < FAST_TEST_THRESHOLD || has_active_work {
+        every
+    } else {
+        idle_cap.max(every)
+    }
+}
+
+fn is_relevant_event(json: &str) -> bool {
+    json.contains("\"janitor-changed\"")
+        || json.contains("\"plan-updated\"")
+        || json.contains("\"agent-state\"")
+        || json.contains("\"transcript-updated\"")
+}
+
+async fn wait_relevant_event(
+    events: &mut tokio::sync::broadcast::Receiver<Arc<crate::hub::Published>>,
+    app: &App,
+    last_changes: u64,
+) {
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                if app.janitors.changes() != last_changes || is_relevant_event(&event.json) {
+                    return;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                std::future::pending::<()>().await;
+            }
         }
     }
 }
 
-/// Starts the keeper's loop.
+/// Starts the keeper's loop. Sleeps up to [`IDLE_CAP`] when no enabled keeper has active
+/// durable goals to watch, waking immediately on janitor or goal/agent activity.
 pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(app.config.goals_kept_every_ms.max(50));
     tokio::spawn(async move {
+        let mut events = app.hub.subscribe();
+        let mut wait = every;
         loop {
-            tokio::time::sleep(every).await;
-            pass(&app).await;
+            while matches!(
+                events.try_recv(),
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+            ) {}
+            let changes = app.janitors.changes();
+            if wait > every {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = wait_relevant_event(&mut events, &app, changes) => {}
+                }
+            } else {
+                tokio::time::sleep(wait).await;
+            }
+            let has_active_work = pass(&app).await;
+            wait = next_sleep(has_active_work, every, IDLE_CAP);
         }
     });
 }
@@ -1376,5 +1443,14 @@ mod tests {
         assert_eq!(remaining, RECEIPTS_MAX_TOTAL);
         assert!(!receipts.contains_key("old-plan"));
         assert!(!receipts.contains_key("plan-0"));
+    }
+
+    #[test]
+    fn keeper_sleep_idles_when_no_open_goals_and_preserves_fast_tests() {
+        let every = Duration::from_secs(15);
+        assert_eq!(next_sleep(false, every, IDLE_CAP), IDLE_CAP);
+        assert_eq!(next_sleep(true, every, IDLE_CAP), every);
+        let fast = Duration::from_millis(100);
+        assert_eq!(next_sleep(false, fast, IDLE_CAP), fast);
     }
 }

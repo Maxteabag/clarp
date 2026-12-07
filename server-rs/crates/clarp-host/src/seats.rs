@@ -129,6 +129,8 @@ pub struct Desk {
     renews: bool,
     state: tokio::sync::Mutex<State>,
     switches: [tokio::sync::Mutex<()>; 2],
+    /// Wakes the scheduled switcher when seats are read or switched manually.
+    wake: tokio::sync::Notify,
 }
 
 impl Desk {
@@ -138,7 +140,13 @@ impl Desk {
             renews,
             state: tokio::sync::Mutex::default(),
             switches: Default::default(),
+            wake: tokio::sync::Notify::new(),
         }
+    }
+
+    /// Wakes the scheduled switcher so it recomputes its next due time immediately.
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
     }
 
     /// Whether this Host was told its owner's tool: one that was not has no desk to show.
@@ -288,6 +296,7 @@ impl Desk {
         if made {
             // Whether another seat would take a turn of a tool near its limit.
             crate::quota::look_again(app).await;
+            self.wake();
         }
         if made { Outcome::Read } else { Outcome::Failed }
     }
