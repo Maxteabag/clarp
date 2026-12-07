@@ -430,13 +430,19 @@ fn snapshot_and_artifacts_short_circuit_on_etag_304_and_load_archived_lazily() {
             && e.snapshot_without_archived()
             && e.roster().agents().len() == 1
             && e.archived_count() == 2
+            && host.requests("/agents/snapshot").iter().any(|r| {
+                r.method == "GET"
+                    && r.target == "/agents/snapshot?include_archived=false"
+                    && r.status == 200
+            })
     });
     // Routine snapshot sync requested ?include_archived=false and did NOT load /agents/archived.
     let snaps = host.requests("/agents/snapshot");
     assert!(
-        snaps
-            .iter()
-            .any(|r| r.target == "/agents/snapshot?include_archived=false" && r.status == 200),
+        snaps.iter().any(|r| r.method == "GET"
+            && r.target == "/agents/snapshot?include_archived=false"
+            && r.if_none_match.is_none()
+            && r.status == 200),
         "expected active-only snapshot: {snaps:?}"
     );
     assert!(
@@ -460,6 +466,15 @@ fn snapshot_and_artifacts_short_circuit_on_etag_304_and_load_archived_lazily() {
     d.until("snapshot 304 short-circuit", |e| {
         e.snapshot_not_modified_count() > before_snap_304
     });
+    assert!(
+        host.requests("/agents/snapshot").iter().any(|r| {
+            r.method == "GET"
+                && r.target == "/agents/snapshot?include_archived=false"
+                && r.if_none_match.as_deref() == Some("W/\"snap-v1\"")
+                && r.status == 304
+        }),
+        "expected conditional If-None-Match 304 on /agents/snapshot?include_archived=false"
+    );
 
     // Artifacts refresh returns 304 Not Modified with 0 body bytes.
     let before_art_304 = d.engine.artifacts_not_modified_count();
@@ -467,6 +482,14 @@ fn snapshot_and_artifacts_short_circuit_on_etag_304_and_load_archived_lazily() {
     d.until("artifacts 304 short-circuit", |e| {
         e.artifacts_not_modified_count() > before_art_304 && !e.updates_loading()
     });
+    assert!(
+        host.requests("/artifacts").iter().any(|r| {
+            r.method == "GET"
+                && r.if_none_match.as_deref() == Some("W/\"art-v1\"")
+                && r.status == 304
+        }),
+        "expected conditional If-None-Match 304 on /artifacts"
+    );
     let traffic = d.engine.take_list_traffic();
     assert_eq!(traffic["artifacts"].requests, 1);
     assert_eq!(traffic["artifacts"].bytes, 0, "304 transfers 0 bytes");
