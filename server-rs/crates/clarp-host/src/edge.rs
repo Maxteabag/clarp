@@ -1246,7 +1246,8 @@ fn row_next_transition_ms(
 fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms: i64) -> i64 {
     let mut ttl = SNAPSHOT_TTL_QUIET_MS;
     for row in agents {
-        let last_alive = if row.busy {
+        let busy = row.busy.unwrap_or(false);
+        let last_alive = if busy {
             directory
                 .by_session_any(&row.session)
                 .and_then(|member| member.agent.last_alive_ms())
@@ -1254,8 +1255,7 @@ fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms:
             None
         };
         if let Some(availability) = row.availability.as_ref()
-            && let Some(next_at) =
-                row_next_transition_ms(availability, row.busy, last_alive, now_ms)
+            && let Some(next_at) = row_next_transition_ms(availability, busy, last_alive, now_ms)
         {
             ttl = ttl.min(next_at.saturating_sub(now_ms));
             if ttl == 0 {
@@ -4139,6 +4139,35 @@ pub(crate) fn agent_row_typed(
     } else {
         record.model.clone()
     };
+    let keep_str = |value: String| (!archived || !value.is_empty()).then_some(value);
+    let keep_bool = |value: bool| (!archived || value).then_some(value);
+    let keep_usize = |value: usize| (!archived || value != 0).then_some(value);
+    let keep_u64 = |value: u64| (!archived || value != 0).then_some(value);
+    let keep_i64 = |value: i64| (!archived || value != 0).then_some(value);
+    let mcp_servers = {
+        let servers = record.mcp_servers.clone().unwrap_or_default();
+        (!archived || !servers.is_empty()).then_some(servers)
+    };
+    let last_message_id = newest
+        .map(|row| row.entry.id())
+        .unwrap_or_default()
+        .to_owned();
+    let backend_quota = (!archived)
+        .then(|| quota.of(view.backend, &record.model))
+        .filter(|value| !value.is_null());
+    let transit = (!archived)
+        .then(|| crate::agent_transit::running_of(&record.agent_id))
+        .filter(|value| !value.is_null());
+    let last_compaction = if archived {
+        status.last_compaction.clone().map(Some)
+    } else {
+        Some(status.last_compaction.clone())
+    };
+    let moved = if archived {
+        status.moved.clone().map(Some)
+    } else {
+        Some(status.moved.clone())
+    };
     wire::WireAgentRow {
         agent_id: record.agent_id.clone(),
         session: record.session.clone(),
@@ -4148,14 +4177,14 @@ pub(crate) fn agent_row_typed(
         model,
         effort: record.effort.clone(),
         voice_id: record.voice_id.clone(),
-        avatar_symbol: record.avatar_symbol.clone(),
+        avatar_symbol: keep_str(record.avatar_symbol.clone()),
         avatar_url,
         avatar_generation_status: None,
-        model_avatar_url,
-        mcp_servers: record.mcp_servers.clone().unwrap_or_default(),
-        heartbeat_enabled: record.heartbeat_enabled,
-        muted: record.muted,
-        quiet: record.is_quiet(),
+        model_avatar_url: keep_str(model_avatar_url),
+        mcp_servers,
+        heartbeat_enabled: keep_bool(record.heartbeat_enabled),
+        muted: keep_bool(record.muted),
+        quiet: keep_bool(record.is_quiet()),
         archived_at: record.archived_at_ms,
         archived_by: record.archived_by.clone(),
         created_at: record.created_at_ms,
@@ -4163,8 +4192,8 @@ pub(crate) fn agent_row_typed(
         is_janitor: record.is_janitor,
         parent_agent_id: record.parent_agent_id.clone(),
         helper_state: families.helper_state(member).map(str::to_owned),
-        child_count,
-        running_children,
+        child_count: keep_usize(child_count),
+        running_children: keep_usize(running_children),
         team_ids,
         schedules: (!archived).then_some(&[]),
         goal: view
@@ -4178,35 +4207,32 @@ pub(crate) fn agent_row_typed(
             can_restart: !record.is_janitor,
             can_voice_target: !record.is_janitor,
         }),
-        backend_session_id: wire::session_name(record, status),
-        conversation_id: wire::conversation_id(record, status),
-        head_revision: status.head_revision,
-        last_message_id: newest
-            .map(|row| row.entry.id())
-            .unwrap_or_default()
-            .to_owned(),
-        last_message,
+        backend_session_id: keep_str(wire::session_name(record, status)),
+        conversation_id: keep_str(wire::conversation_id(record, status)),
+        head_revision: keep_u64(status.head_revision),
+        last_message_id: keep_str(last_message_id),
+        last_message: keep_str(last_message),
         last_message_preview,
-        last_completed_message,
+        last_completed_message: keep_str(last_completed_message),
         alive: true,
-        busy: live.is_some(),
-        focused,
+        busy: keep_bool(live.is_some()),
+        focused: keep_bool(focused),
         latest_state,
         latest_state_ts: wire::state_stamp(record, status),
-        turn_started_at: live.map_or(0, |live| live.started_at_ms),
+        turn_started_at: keep_i64(live.map_or(0, |live| live.started_at_ms)),
         last_activity,
-        last_turn_end: status.completed_at_ms.unwrap_or(0),
+        last_turn_end: keep_i64(status.completed_at_ms.unwrap_or(0)),
         status_text,
         activity,
         live_activity,
-        compacting: kind == clarp_protocol::events::AgentStateKind::Compacting,
+        compacting: keep_bool(kind == clarp_protocol::events::AgentStateKind::Compacting),
         context_tokens: status.context_tokens,
         context_window: clarp_backend::context_window(&record.backend),
-        last_compaction: status.last_compaction.clone(),
-        queued_turn_count: status.queue_depth,
-        queued_turn_revision: status.queue_revision,
-        queue_paused: status.paused,
-        backend_quota: (!archived).then(|| quota.of(view.backend, &record.model)),
+        last_compaction,
+        queued_turn_count: keep_usize(status.queue_depth),
+        queued_turn_revision: keep_u64(status.queue_revision),
+        queue_paused: keep_bool(status.paused),
+        backend_quota,
         background_jobs: (!archived).then_some(wire::WireBackgroundJobs {
             count: processes.len(),
             sub_agents: running_children,
@@ -4220,16 +4246,20 @@ pub(crate) fn agent_row_typed(
         helper_chat,
         stalled_since: view.stalled_since,
         stalled_action: view.stalled_since.map(|_| "stop"),
-        moved: status.moved.clone(),
+        moved,
         coordination_visibility: visibility,
         coordination_override: choice,
-        conversation_fork: forks.allows(&record.backend, &record.agent_id, &record.session),
+        conversation_fork: keep_bool(forks.allows(
+            &record.backend,
+            &record.agent_id,
+            &record.session,
+        )),
         chat_view: crate::chat_view::preference(directory, &record.agent_id),
         working_audience,
         working_with,
         availability: (!archived).then(|| crate::availability::of_member_typed(member, &view, at)),
-        transit: (!archived).then(|| crate::agent_transit::running_of(&record.agent_id)),
-        live_call_available,
+        transit,
+        live_call_available: keep_bool(live_call_available),
         voice_profile: None,
     }
 }
@@ -4313,7 +4343,7 @@ async fn agent_rows_typed(
             let mut row = agent_row_typed(member, &context, team_ids(member), false, "classic");
             let job = jobs.get(&member.record.agent_id).map_or("", String::as_str);
             row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
-            row.model_avatar_url.clear();
+            row.model_avatar_url = row.archived_at.is_none().then(String::new);
             agents.push(row);
         }
     }
@@ -4335,7 +4365,7 @@ async fn agent_rows_typed(
             }
         }
         for row in &mut agents {
-            let bare = row.avatar_symbol.is_empty()
+            let bare = row.avatar_symbol.as_deref().unwrap_or("").is_empty()
                 && !row.is_janitor
                 && directory.by_session(&row.session).is_some_and(|member| {
                     member.record.avatar.is_none() && member.record.avatar_symbol.is_empty()
@@ -4793,7 +4823,7 @@ async fn one_agent(
             let mut row = agent_row_typed(member, &context, team_ids, false, "classic");
             let job = jobs.get(&agent_id).map_or("", String::as_str);
             row.avatar_url = app.faces.janitor(clarp_kernel::janitors::portrait(job));
-            row.model_avatar_url.clear();
+            row.model_avatar_url = row.archived_at.is_none().then(String::new);
             row
         } else {
             let live_call_available = live_available.contains(&member.record.session);
@@ -4806,7 +4836,7 @@ async fn one_agent(
         };
         let under_way = crate::pictures::under_way(&app).await;
         if !under_way.is_empty()
-            && row.avatar_symbol.is_empty()
+            && row.avatar_symbol.as_deref().unwrap_or("").is_empty()
             && !row.is_janitor
             && member.record.avatar.is_none()
         {
@@ -4838,7 +4868,12 @@ async fn one_agent(
             .availability
             .as_ref()
             .and_then(|availability| {
-                row_next_transition_ms(availability, row.busy, member.agent.last_alive_ms(), now_ms)
+                row_next_transition_ms(
+                    availability,
+                    row.busy.unwrap_or(false),
+                    member.agent.last_alive_ms(),
+                    now_ms,
+                )
             })
             .map_or(SNAPSHOT_TTL_QUIET_MS, |at| {
                 at.saturating_sub(now_ms).clamp(1, SNAPSHOT_TTL_QUIET_MS)

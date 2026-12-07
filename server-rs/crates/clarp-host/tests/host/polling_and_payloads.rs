@@ -210,11 +210,23 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
     );
     assert_eq!(status, 201);
 
-    // 3. Bulky durable goal plan (> 5 history entries)
+    // 3. Bulky durable goal plan with steps, evidence, document, subgoal, and > 5 history entries
+    let long_outcome = format!("Ship slim artifacts {}", "O".repeat(260));
+    let long_limits = format!("Keep detail full {}", "L".repeat(260));
+    let long_evidence = "E".repeat(4_000);
+    let long_progress = "P".repeat(4_000);
+    let long_detail = "X".repeat(1_200);
+    let long_step_title = format!("Step two {}", "T".repeat(200));
+    let items = json!([
+        { "id": "step-1", "title": "Step one" },
+        { "id": "step-2", "title": long_step_title },
+        { "id": "step-3", "title": "Step three" },
+    ])
+    .to_string();
     let commitment = json!({
-        "outcome": "Ship slim artifacts",
+        "outcome": long_outcome,
         "criteria": ["List stays small"],
-        "limits": "Keep detail full",
+        "limits": long_limits,
     })
     .to_string();
     let plan = goal(
@@ -225,22 +237,59 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
             &session,
             "slim-plan",
             "Bulky Plan",
-            "[]",
+            &items,
             &commitment,
         ],
     );
     let plan_id = plan["plan_id"].as_str().unwrap().to_string();
-    for step in 0..7 {
+    let mut rev = 0_u64;
+    goal(
+        &host,
+        &place.root,
+        &[
+            "step",
+            &plan_id,
+            &rev.to_string(),
+            "step-1",
+            "completed",
+            &long_detail,
+        ],
+    );
+    rev += 1;
+    let note = json!({
+        "name": "working-notes.md",
+        "format": "markdown",
+        "content": "# Notes\nDetailed working context.",
+        "document_revision": 0,
+        "reason": "Initial findings",
+    })
+    .to_string();
+    goal(
+        &host,
+        &place.root,
+        &["document", &plan_id, &rev.to_string(), &note],
+    );
+    rev += 1;
+    let subgoal = json!({
+        "subgoal_id": "sg-1",
+        "title": "Subgoal one",
+        "intent": "Verify subgoals are omitted in list view",
+    })
+    .to_string();
+    goal(&host, &place.root, &["subgoal", &plan_id, "add", &subgoal]);
+    for step in 0..6 {
         let checkpoint = json!({
-            "progress": format!("Progress step {step}"),
+            "progress": format!("Progress step {step} {long_progress}"),
             "next_work": format!("Next step {}", step + 1),
+            "evidence": { "criterion-1": long_evidence },
         })
         .to_string();
         goal(
             &host,
             &place.root,
-            &["checkpoint", &plan_id, &step.to_string(), &checkpoint],
+            &["checkpoint", &plan_id, &rev.to_string(), &checkpoint],
         );
+        rev += 1;
     }
 
     // Default GET /artifacts list slims all 3 bulky artifacts.
@@ -286,11 +335,13 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
     );
 
     let plan_row = listed.iter().find(|row| row["type"] == "plan").unwrap();
+    let slim_plan = &plan_row["plan"];
+    let slim_goal = &slim_plan["goal"];
     assert!(
-        plan_row["plan"]["goal"].get("history").is_none(),
+        slim_goal.get("history").is_none(),
         "bulky plan history must be omitted in list view: {plan_row}"
     );
-    let hist_omitted = &plan_row["plan"]["goal"]["history_omitted"];
+    let hist_omitted = &slim_goal["history_omitted"];
     assert!(
         hist_omitted["count"].as_u64().is_some_and(|n| n >= 7),
         "{hist_omitted}"
@@ -301,8 +352,67 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
             .is_some_and(|s| s.starts_with("h1:") && s.len() == 67),
         "history_omitted digest must match iOS h1:<64 hex> contract: {hist_omitted}"
     );
+    for omitted_key in [
+        "subgoals",
+        "ledger",
+        "updater",
+        "counts",
+        "agent_id",
+        "session",
+        "recovery_enabled",
+        "completion_verified",
+    ] {
+        assert!(
+            slim_plan.get(omitted_key).is_none(),
+            "slimmed plan must omit {omitted_key}: {slim_plan}"
+        );
+    }
+    for omitted_goal_key in ["documents", "updater", "checkpoint", "native_session_id"] {
+        assert!(
+            slim_goal.get(omitted_goal_key).is_none(),
+            "slimmed goal must omit {omitted_goal_key}: {slim_goal}"
+        );
+    }
+    // Required iOS DurableTaskGoal fields stay present and decode-safe.
+    assert_eq!(slim_goal["criteria"], json!([]));
+    assert_eq!(slim_goal["limits"], "");
+    let slim_outcome = slim_goal["outcome"].as_str().unwrap();
+    assert!(
+        slim_outcome.chars().count() <= 121 && slim_outcome.ends_with('…'),
+        "long outcome should be truncated cleanly: {slim_outcome}"
+    );
+    assert!(slim_goal["continuation"]["state"].is_string());
+    assert!(slim_goal["continuation"]["reason"].is_string());
+    // All items stay present so iOS/Android/Desktop accomplishedCount stays exact.
+    let slim_items = slim_plan["items"].as_array().unwrap();
+    assert_eq!(slim_items.len(), 3);
+    assert_eq!(slim_items[0]["status"], "completed");
+    assert_eq!(slim_items[0]["detail"], "");
+    assert!(slim_items[0].get("plan_id").is_none());
+    for required_item_key in [
+        "item_id",
+        "position",
+        "title",
+        "detail",
+        "status",
+        "created_at",
+        "active_ms",
+        "elapsed_ms",
+        "subtasks",
+    ] {
+        assert!(
+            slim_items[0].get(required_item_key).is_some(),
+            "slimmed plan item must keep iOS required key {required_item_key}: {}",
+            slim_items[0]
+        );
+    }
+    let clipped_title = slim_items[1]["title"].as_str().unwrap();
+    assert!(
+        clipped_title.chars().count() <= 121 && clipped_title.ends_with('…'),
+        "long item title should be clipped cleanly: {clipped_title}"
+    );
 
-    // GET /artifacts/{id} detail preserves 100% of content and history!
+    // GET /artifacts/{id} detail preserves 100% of content, history, criteria, checkpoint, docs, subgoals, and item details!
     let full_report = host.get("/artifacts/big-report")["artifact"].clone();
     assert_eq!(full_report["content"], big_html);
     assert!(full_report.get("content_omitted").is_none());
@@ -319,8 +429,28 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
         "{full_plan}"
     );
     assert!(full_plan["plan"]["goal"].get("history_omitted").is_none());
+    assert_eq!(full_plan["plan"]["goal"]["outcome"], long_outcome);
+    assert_eq!(full_plan["plan"]["goal"]["limits"], long_limits);
+    assert_eq!(
+        full_plan["plan"]["goal"]["criteria"][0]["evidence"],
+        long_evidence
+    );
+    assert!(full_plan["plan"]["goal"]["checkpoint"].is_object());
+    assert_eq!(
+        full_plan["plan"]["goal"]["documents"][0]["name"],
+        "working-notes.md"
+    );
+    assert_eq!(full_plan["plan"]["subgoals"][0]["subgoal_id"], "sg-1");
+    assert_eq!(full_plan["plan"]["items"][0]["detail"], long_detail);
 
-    // GET /artifacts?full=true preserves complete payloads in list view too.
+    let slim_plan_bytes = serde_json::to_vec(slim_plan).unwrap().len();
+    let full_plan_bytes = serde_json::to_vec(&full_plan["plan"]).unwrap().len();
+    assert!(
+        slim_plan_bytes * 4 < full_plan_bytes,
+        "slimmed plan ({slim_plan_bytes} B) should be <25% of full plan ({full_plan_bytes} B)"
+    );
+
+    // GET /artifacts?full=true preserves complete payloads and full plans in list view too.
     let full_list = host.get(&format!("/artifacts?session={session}&full=true"))["artifacts"]
         .as_array()
         .unwrap()
@@ -335,6 +465,17 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
         .find(|row| row["artifact_id"] == "big-doc")
         .unwrap();
     assert_eq!(full_list_doc["content"], big_doc);
+    let full_list_plan = full_list.iter().find(|row| row["type"] == "plan").unwrap();
+    assert_eq!(
+        full_list_plan["plan"]["goal"]["criteria"][0]["evidence"],
+        long_evidence
+    );
+    assert_eq!(full_list_plan["plan"]["items"][0]["detail"], long_detail);
+    assert!(
+        full_list_plan["plan"]["goal"]
+            .get("history_omitted")
+            .is_none()
+    );
 }
 
 #[test]
@@ -358,8 +499,16 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
     let active_row = agents.iter().find(|a| a["session"] == active).unwrap();
     let archived_row = agents.iter().find(|a| a["session"] == archived).unwrap();
 
-    // Active row keeps live-only fields.
+    // Active row keeps required + live-only fields and omits absent optional fields.
     for key in [
+        "agent_id",
+        "session",
+        "persona",
+        "cwd",
+        "busy",
+        "is_janitor",
+        "last_compaction",
+        "moved",
         "activity",
         "availability",
         "interaction_capabilities",
@@ -372,9 +521,55 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
             "active row must keep {key}: {active_row}"
         );
     }
+    for omitted_null_key in [
+        "avatar_generation_status",
+        "archived_at",
+        "archived_by",
+        "parent_agent_id",
+        "helper_state",
+        "goal",
+        "last_message_preview",
+        "status_text",
+        "stalled_since",
+        "stalled_action",
+        "coordination_override",
+        "working_audience",
+        "working_with",
+        "backend_quota",
+        "transit",
+        "team_ids",
+    ] {
+        assert!(
+            active_row.get(omitted_null_key).is_none(),
+            "active row should omit absent/empty optional field {omitted_null_key}: {active_row}"
+        );
+    }
+    // Nested WireActivity omits empty/null optional fields on idle rows.
+    for omitted_act_key in [
+        "tool",
+        "file_path",
+        "call_id",
+        "started_at_ms",
+        "turn_started_ms",
+        "stalled_since",
+        "stalled_action",
+    ] {
+        assert!(
+            active_row["activity"].get(omitted_act_key).is_none(),
+            "idle activity should omit empty/null {omitted_act_key}: {}",
+            active_row["activity"]
+        );
+    }
 
-    // Archived row keeps required identity/display fields and omits live-only heavy fields.
-    for key in ["agent_id", "session", "persona", "cwd", "archived_at"] {
+    // Archived row keeps required identity/display fields and omits live-only + default fields.
+    for key in [
+        "agent_id",
+        "session",
+        "persona",
+        "cwd",
+        "archived_at",
+        "is_janitor",
+    ] {
         assert!(
             archived_row.get(key).is_some(),
             "archived row must keep required field {key}: {archived_row}"
@@ -390,10 +585,27 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
         "schedules",
         "transit",
         "voice_profile",
+        "last_completed_message",
+        "model_avatar_url",
+        "avatar_symbol",
+        "mcp_servers",
+        "turn_started_at",
+        "last_turn_end",
+        "queued_turn_count",
+        "queued_turn_revision",
+        "queue_paused",
+        "compacting",
+        "busy",
+        "focused",
+        "heartbeat_enabled",
+        "conversation_fork",
+        "live_call_available",
+        "last_compaction",
+        "moved",
     ] {
         assert!(
             archived_row.get(key).is_none(),
-            "archived row should omit live-only field {key}: {archived_row}"
+            "archived row should omit live-only/default field {key}: {archived_row}"
         );
     }
 
