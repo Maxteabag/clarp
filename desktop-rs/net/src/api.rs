@@ -32,6 +32,10 @@ const MEDIA_ETAG_MAX_ENTRIES: usize = 128;
 const MEDIA_ETAG_MAX_BYTES: usize = 32 * 1024 * 1024;
 const MEDIA_ETAG_MAX_ITEM_BYTES: usize = 12 * 1024 * 1024;
 
+const CONDITIONAL_ETAG_MAX_ENTRIES: usize = 128;
+const CONDITIONAL_ETAG_MAX_BYTES: usize = 64 * 1024;
+const CONDITIONAL_ETAG_MAX_ITEM_BYTES: usize = 1024;
+
 /// How long a request waits for its Host to accept the connection. A Host
 /// that is off, asleep or out of reach fails within this instead of the
 /// operating system's two minutes, so its chats say so soon.
@@ -45,6 +49,7 @@ pub const MEDIA_READ_TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiReply {
     Json { tag: String, object: Object },
+    NotModified { tag: String },
     Bytes { tag: String, bytes: Vec<u8>, content_type: String },
     Failed { tag: String, message: String, status: u16 },
 }
@@ -131,6 +136,12 @@ impl<V: Clone> EtagCache<V> {
         self.entries.insert(key, CachedEntry { etag, value, size_bytes, last_used: self.clock });
     }
 
+    fn remove(&mut self, key: &str) {
+        if let Some(removed) = self.entries.remove(key) {
+            self.total_bytes = self.total_bytes.saturating_sub(removed.size_bytes);
+        }
+    }
+
     fn clear(&mut self) {
         self.entries.clear();
         self.total_bytes = 0;
@@ -138,7 +149,7 @@ impl<V: Clone> EtagCache<V> {
 }
 
 type Sink = Arc<dyn Fn(ApiReply) + Send + Sync>;
-type JsonInFlightKey = (u64, String, Option<Duration>);
+type JsonInFlightKey = (u64, String, Option<Duration>, bool);
 type BytesInFlightKey = (u64, String);
 
 /// Requests to one of the Updates lists and the bytes they read (after
@@ -216,6 +227,7 @@ pub struct ApiClient {
     sink: Sink,
     traffic: Arc<Mutex<BTreeMap<&'static str, Traffic>>>,
     json_etag: Arc<Mutex<EtagCache<Object>>>,
+    conditional_etags: Arc<Mutex<EtagCache<()>>>,
     bytes_etag: Arc<Mutex<EtagCache<CachedBytes>>>,
     in_flight_json: Arc<Mutex<HashMap<JsonInFlightKey, Vec<String>>>>,
     in_flight_bytes: Arc<Mutex<HashMap<BytesInFlightKey, Vec<String>>>>,
@@ -293,6 +305,11 @@ impl ApiClient {
                 JSON_ETAG_MAX_BYTES,
                 JSON_ETAG_MAX_ITEM_BYTES,
             ))),
+            conditional_etags: Arc::new(Mutex::new(EtagCache::new(
+                CONDITIONAL_ETAG_MAX_ENTRIES,
+                CONDITIONAL_ETAG_MAX_BYTES,
+                CONDITIONAL_ETAG_MAX_ITEM_BYTES,
+            ))),
             bytes_etag: Arc::new(Mutex::new(EtagCache::new(
                 MEDIA_ETAG_MAX_ENTRIES,
                 MEDIA_ETAG_MAX_BYTES,
@@ -318,6 +335,7 @@ impl ApiClient {
         };
         if changed {
             self.json_etag.lock().expect("etag lock").clear();
+            self.conditional_etags.lock().expect("etag lock").clear();
             self.bytes_etag.lock().expect("etag lock").clear();
         }
         self.in_flight_json.lock().expect("in-flight lock").clear();
@@ -341,17 +359,38 @@ impl ApiClient {
             }
             url
         });
-        self.send_json(tag, Method::GET, url, Body::None, None);
+        self.send_json(tag, Method::GET, url, Body::None, None, false);
     }
 
     /// A GET that fails with a timeout once `timeout` passes without the
     /// whole reply (body included).
     pub fn get_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
-        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout));
+        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), false);
+    }
+
+    /// A conditional GET that stores only the response's `ETag` (never a
+    /// duplicate parsed JSON DOM) and answers `ApiReply::NotModified` on HTTP
+    /// 304 so callers that already hold the applied state skip JSON decoding
+    /// and state diffing altogether.
+    pub fn get_if_modified_with_timeout(&self, tag: &str, path: &str, timeout: Duration) {
+        self.send_json(tag, Method::GET, self.resolve(path), Body::None, Some(timeout), true);
+    }
+
+    /// Drops the stored conditional `ETag` for `path`, forcing the next
+    /// conditional GET to fetch a full `200 OK` body.
+    pub fn clear_conditional_etag(&self, path: &str) {
+        if let Some(url) = self.resolve(path) {
+            self.conditional_etags.lock().expect("etag lock").remove(url.as_str());
+        }
+    }
+
+    /// Drops all stored conditional `ETag`s for this client.
+    pub fn clear_conditional_etags(&self) {
+        self.conditional_etags.lock().expect("etag lock").clear();
     }
 
     pub fn post_json(&self, tag: &str, path: &str, body: Value, timeout: Option<Duration>) {
-        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout);
+        self.send_json(tag, Method::POST, self.resolve(path), Body::Json(body), timeout, false);
     }
 
     /// Creates a new artifact on the Host (`POST /artifacts`).
@@ -365,7 +404,7 @@ impl ApiClient {
         if flat {
             path.push_str("&representation=flat-v1");
         }
-        self.get_with_timeout(tag, &path, timeout);
+        self.get_if_modified_with_timeout(tag, &path, timeout);
     }
 
     // ---- intentions --------------------------------------------------------
@@ -373,6 +412,15 @@ impl ApiClient {
     /// Lists tracked intentions, projected uncaptured activity, and summary (`GET /intentions`).
     pub fn list_intentions(&self, tag: &str) {
         self.get(tag, "/intentions", &[]);
+    }
+
+    /// Lists tracked intentions, optionally omitting projected `uncaptured_activity` rows.
+    pub fn list_intentions_with_options(&self, tag: &str, include_uncaptured: bool) {
+        if include_uncaptured {
+            self.get(tag, "/intentions", &[]);
+        } else {
+            self.get(tag, "/intentions", &[("include_uncaptured", "false")]);
+        }
     }
 
     /// Loads one intention by id (`GET /intentions/{id}`).
@@ -429,23 +477,23 @@ impl ApiClient {
     }
 
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None);
+        self.send_json(tag, Method::PUT, self.resolve(path), Body::Json(body), None, false);
     }
 
     pub fn delete(&self, tag: &str, path: &str) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None);
+        self.send_json(tag, Method::DELETE, self.resolve(path), Body::None, None, false);
     }
 
     /// A DELETE that says which run it means (a background job's
     /// `expected_generation`).
     pub fn delete_json(&self, tag: &str, path: &str, body: Value) {
-        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None);
+        self.send_json(tag, Method::DELETE, self.resolve(path), Body::Json(body), None, false);
     }
 
     pub fn post_bytes(&self, tag: &str, path: &str, body: Vec<u8>, content_type: &str, headers: &[(&str, &str)]) {
         let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         let body = Body::Bytes { body, content_type: content_type.to_owned(), headers };
-        self.send_json(tag, Method::POST, self.resolve(path), body, None);
+        self.send_json(tag, Method::POST, self.resolve(path), body, None, false);
     }
 
     /// Fetch authenticated media (avatars, attachments). Only the Host's own
@@ -573,6 +621,7 @@ impl ApiClient {
             };
             match &mut item {
                 ApiReply::Json { tag: t, .. }
+                | ApiReply::NotModified { tag: t }
                 | ApiReply::Bytes { tag: t, .. }
                 | ApiReply::Failed { tag: t, .. } => *t = tag,
             }
@@ -589,7 +638,7 @@ impl ApiClient {
         }
     }
 
-    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>) {
+    fn send_json(&self, tag: &str, method: Method, url: Option<Url>, body: Body, timeout: Option<Duration>, tag_only: bool) {
         let tag = tag.to_owned();
         let Some(url) = url else {
             // i18n: error banner: no Host address is saved on this computer
@@ -603,7 +652,7 @@ impl ApiClient {
         let timeout = timeout.filter(|t| !t.is_zero());
         let cache_key = is_get.then(|| url.as_str().to_owned());
         let coalescing_key = (is_get && is_coalesceable_get(&url))
-            .then(|| (generation, cache_key.clone().expect("GET has cache key"), timeout));
+            .then(|| (generation, cache_key.clone().expect("GET has cache key"), timeout, tag_only));
         if let Some(ref key) = coalescing_key {
             let mut in_flight = self.in_flight_json.lock().expect("in-flight lock");
             if let Some(waiters) = in_flight.get_mut(key) {
@@ -612,14 +661,18 @@ impl ApiClient {
             }
             in_flight.insert(key.clone(), vec![tag.clone()]);
         }
-        let cached_etag = cache_key
-            .as_deref()
-            .and_then(|key| self.json_etag.lock().expect("etag lock").etag(key));
+        let cached_etag = cache_key.as_deref().and_then(|key| {
+            if tag_only {
+                self.conditional_etags.lock().expect("etag lock").etag(key)
+            } else {
+                self.json_etag.lock().expect("etag lock").etag(key)
+            }
+        });
         let this = self.clone();
         self.runtime.spawn(async move {
             let reply = if is_get {
                 let key = cache_key.as_deref().expect("GET has cache key");
-                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout).await
+                this.execute_get_json(&tag, url, auth, key, cached_etag, route, timeout, tag_only).await
             } else {
                 this.execute_mutate_json(&tag, method, url, auth, body, timeout).await
             };
@@ -642,6 +695,7 @@ impl ApiClient {
         mut cached_etag: Option<HeaderValue>,
         route: Option<&'static str>,
         timeout: Option<Duration>,
+        tag_only: bool,
     ) -> ApiReply {
         let mut retried_miss = false;
         loop {
@@ -667,6 +721,10 @@ impl ApiClient {
             let etag = response.headers().get(ETAG).cloned();
             if status == StatusCode::NOT_MODIFIED {
                 self.record_traffic(route, 0);
+                if tag_only {
+                    let _ = self.conditional_etags.lock().expect("etag lock").hit(cache_key, etag);
+                    return ApiReply::NotModified { tag: tag.to_owned() };
+                }
                 if let Some(object) = self.json_etag.lock().expect("etag lock").hit(cache_key, etag) {
                     return ApiReply::Json { tag: tag.to_owned(), object };
                 }
@@ -700,12 +758,22 @@ impl ApiClient {
                 Ok(body) => match serde_json::from_slice::<Value>(&body) {
                     Ok(Value::Object(object)) => {
                         if let Some(etag) = etag {
-                            self.json_etag.lock().expect("etag lock").insert(
-                                cache_key.to_owned(),
-                                etag,
-                                object.clone(),
-                                body.len(),
-                            );
+                            if tag_only {
+                                let size = etag.as_bytes().len();
+                                self.conditional_etags.lock().expect("etag lock").insert(
+                                    cache_key.to_owned(),
+                                    etag,
+                                    (),
+                                    size,
+                                );
+                            } else {
+                                self.json_etag.lock().expect("etag lock").insert(
+                                    cache_key.to_owned(),
+                                    etag,
+                                    object.clone(),
+                                    body.len(),
+                                );
+                            }
                         }
                         ApiReply::Json { tag: tag.to_owned(), object }
                     }

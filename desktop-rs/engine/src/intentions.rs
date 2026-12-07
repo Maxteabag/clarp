@@ -2,6 +2,8 @@
 //! and accountability mutations (`PUT /intentions/{id}`, `DELETE /intentions/{id}`,
 //! `POST /intentions/promote`, `POST /intentions/merge`).
 
+use std::time::{Duration, Instant};
+
 use clarp_core::intentions::{
     self, IntentionFilter, IntentionItem, IntentionStatus, IntentionsPayload, IntentionsSummary,
 };
@@ -10,7 +12,15 @@ use clarp_core::modules::ClarpModule;
 use clarp_net::SseSignal;
 use serde_json::{Value, json};
 
-use crate::{Change, Engine};
+use crate::{Change, Engine, Message};
+
+/// Coalescing interval for SSE-triggered `/intentions` refreshes while the
+/// Intentions surface is open.
+const INTENTIONS_WATCHING_SSE_MIN_INTERVAL: Duration = Duration::from_secs(3);
+/// Coalescing interval for dedicated intention SSE events while the Intentions
+/// surface is hidden (keeps the nav-rail attention badge updated without burst
+/// refetching).
+const INTENTIONS_BACKGROUND_SSE_MIN_INTERVAL: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub(crate) struct Intentions {
@@ -27,6 +37,11 @@ pub(crate) struct Intentions {
     generation: u64,
     loaded: bool,
     endpoint_host: String,
+    include_uncaptured: bool,
+    watching: bool,
+    last_loaded: Option<Instant>,
+    sse_reload_scheduled: bool,
+    sse_dirty: bool,
 }
 
 impl Intentions {
@@ -42,6 +57,9 @@ impl Intentions {
         self.generation += 1;
         self.loaded = false;
         self.endpoint_host = host.to_owned();
+        self.last_loaded = None;
+        self.sse_reload_scheduled = false;
+        self.sse_dirty = false;
     }
 }
 
@@ -161,10 +179,66 @@ impl Engine {
         }
         self.intentions.generation += 1;
         self.intentions.loading = true;
+        self.intentions.last_loaded = Some(Instant::now());
+        self.intentions.sse_dirty = false;
         self.intentions.error.clear();
         self.changes.push(Change::Intentions);
-        self.api
-            .list_intentions(&format!("intentions-list:{}", self.intentions.generation));
+        self.api.list_intentions_with_options(
+            &format!("intentions-list:{}", self.intentions.generation),
+            self.intentions.include_uncaptured,
+        );
+    }
+
+    /// Controls whether `GET /intentions` requests projected `uncaptured_activity`
+    /// rows (off by default to send `?include_uncaptured=false`).
+    pub fn set_intentions_include_uncaptured(&mut self, include: bool) {
+        if self.intentions.include_uncaptured != include {
+            self.intentions.include_uncaptured = include;
+            if self.intentions.watching || include {
+                self.load_intentions();
+            }
+        }
+    }
+
+    pub fn intentions_include_uncaptured(&self) -> bool {
+        self.intentions.include_uncaptured
+    }
+
+    /// Tracks whether the Intentions surface is currently visible so background
+    /// fleet SSE bursts do not repeatedly refetch `/intentions`.
+    pub fn set_intentions_watching(&mut self, watching: bool) {
+        self.intentions.watching = watching;
+    }
+
+    fn schedule_intentions_sse_reload(&mut self) {
+        let min_interval = if self.intentions.watching {
+            INTENTIONS_WATCHING_SSE_MIN_INTERVAL
+        } else {
+            INTENTIONS_BACKGROUND_SSE_MIN_INTERVAL
+        };
+        if self.intentions.loading {
+            self.intentions.sse_dirty = true;
+            return;
+        }
+        if let Some(elapsed) = self.intentions.last_loaded.map(|t| t.elapsed())
+            && elapsed < min_interval
+        {
+            self.intentions.sse_dirty = true;
+            if !self.intentions.sse_reload_scheduled {
+                self.intentions.sse_reload_scheduled = true;
+                self.after(min_interval - elapsed, Message::IntentionsDue);
+            }
+            return;
+        }
+        self.load_intentions();
+    }
+
+    pub(crate) fn intentions_due(&mut self) {
+        self.intentions.sse_reload_scheduled = false;
+        if !self.connected || !self.intentions.loaded || !self.intentions.sse_dirty {
+            return;
+        }
+        self.schedule_intentions_sse_reload();
     }
 
     pub fn set_intentions_filter(&mut self, filter: IntentionFilter) {
@@ -353,6 +427,9 @@ impl Engine {
                 self.intentions.selected_id.clear();
             }
             self.changes.push(Change::Intentions);
+            if self.intentions.sse_dirty {
+                self.schedule_intentions_sse_reload();
+            }
             return true;
         }
         if let Some(rest) = tag.strip_prefix("intentions-action:") {
@@ -428,22 +505,26 @@ impl Engine {
                     let host = self.base_url.clone();
                     self.intentions.reset_for_host(&host);
                     self.changes.push(Change::Intentions);
-                } else if self.intentions.loaded && !self.intentions.loading {
+                } else if self.intentions.watching && self.intentions.loaded && !self.intentions.loading {
                     self.load_intentions();
                 }
             }
             SseSignal::Event(event) => {
+                if !self.intentions.loaded {
+                    return;
+                }
                 let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
-                let relevant = matches!(
+                let dedicated = matches!(
                     kind,
                     "intentions-updated"
                         | "intention-updated"
                         | "goal-updated"
                         | "plan-updated"
-                ) || (self.intentions.loaded
-                    && matches!(kind, "artifact-updated" | "message-sent" | "turn-completed"));
-                if relevant && self.intentions.loaded && !self.intentions.loading {
-                    self.load_intentions();
+                );
+                let visible_fleet_event = self.intentions.watching
+                    && matches!(kind, "artifact-updated" | "message-sent" | "turn-completed");
+                if dedicated || visible_fleet_event {
+                    self.schedule_intentions_sse_reload();
                 }
             }
             _ => {}

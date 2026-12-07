@@ -402,6 +402,11 @@ impl Engine {
 
     // ---- replies -----------------------------------------------------------
 
+    /// Clears tracking for a conditional summary-v1 list request that returned 304.
+    pub(crate) fn artifact_summary_not_modified(&mut self, tag: &str) {
+        self.artifact_summary.list_tags.remove(tag);
+    }
+
     /// True when the reply was a hydration's (a list's goes on to Updates).
     pub(crate) fn artifact_summary_json(&mut self, tag: &str, object: &Object) -> bool {
         self.artifact_summary.list_tags.remove(tag);
@@ -531,6 +536,7 @@ impl Engine {
             s.unpinned.clear();
             s.refetched.clear();
             s.scope = scope;
+            self.api.clear_conditional_etags();
         }
         self.reconcile_artifacts();
     }

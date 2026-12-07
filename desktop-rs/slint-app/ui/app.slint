@@ -192,6 +192,7 @@ export component AppWindow inherits Window {
     in property <[ChatRow]> chats;
     in property <[ChatRow]> rooms;
     in property <[ChatRow]> archived;
+    in property <int> archived-count;
     in property <int> unread-rooms;
     // The explorer's triage chips' counts (triage.rs).
     in property <int> triage-working;
@@ -261,6 +262,7 @@ export component AppWindow inherits Window {
 
     callback chat-chosen(string);
     callback story-opened(string);
+    callback archive-toggled(bool);
     // Where `session` is in the explorer's list `kind` ("chats", "rooms",
     // "archived"), or -1.
     pure callback sidebar-row-index(string, string) -> int;
@@ -612,6 +614,7 @@ export component AppWindow inherits Window {
                 rows: root.chats;
                 rooms: root.rooms;
                 archived: root.archived;
+                archived-count: root.archived-count;
                 unread-rooms: root.unread-rooms;
                 triage-working: root.triage-working;
                 triage-needs: root.triage-needs;
@@ -633,6 +636,7 @@ export component AppWindow inherits Window {
                 story-opened(session) => { root.story-opened(session); }
                 processes(session, x, y) => { root.show-processes(session, x, y); }
                 filter-changed => { root.filter-changed(); }
+                archive-toggled(on) => { root.archive-toggled(on); }
                 done-toggled(parent) => { root.done-helpers-toggled(parent); }
                 fold-toggled(session) => { root.fold-toggled(session); }
                 restore(session) => { root.restore-agent(session); }

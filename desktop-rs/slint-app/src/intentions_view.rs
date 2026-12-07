@@ -114,8 +114,14 @@ pub fn wire(window: &AppWindow) {
         }
     });
     bridge.on_toggle_uncaptured(|| {
-        SHOW_UNCAPTURED.with(|s| s.set(!s.get()));
+        let next = SHOW_UNCAPTURED.with(|s| {
+            let next = !s.get();
+            s.set(next);
+            next
+        });
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            app.engine.borrow_mut().set_intentions_include_uncaptured(next);
+            pump_now(&app);
             show(&app, &window);
         }
     });
@@ -200,6 +206,12 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "intentions" {
         return;
     }
+    POLL.with(|p| p.borrow_mut().take());
+    if let Some(app) = crate::app()
+        && let Ok(mut engine) = app.engine.try_borrow_mut()
+    {
+        engine.set_intentions_watching(false);
+    }
     let bridge = window.global::<IntentionsBridge>();
     model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
     model_sync::clear_model_rc(&bridge.get_uncaptured(), |m| bridge.set_uncaptured(m));
@@ -209,12 +221,13 @@ pub fn clear_if_hidden(window: &AppWindow) {
 }
 
 pub fn show(app: &App, window: &AppWindow) {
-    let engine = app.engine.borrow();
-    window.set_intentions_attention(engine.intentions_attention_count() as i32);
+    let attention = app.engine.borrow().intentions_attention_count() as i32;
+    window.set_intentions_attention(attention);
     if window.get_surface() != "intentions" {
         clear_if_hidden(window);
         return;
     }
+    let engine = app.engine.borrow();
     let bridge = window.global::<IntentionsBridge>();
     let selected_id = engine.selected_intention_id().to_owned();
     let rows: Vec<IntentionRow> = engine
@@ -243,7 +256,7 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_count_attention(summary.attention as i32);
     bridge.set_count_done(summary.finished_count() as i32);
     bridge.set_count_all(summary.total as i32);
-    bridge.set_count_uncaptured(engine.uncaptured_intentions().len() as i32);
+    bridge.set_count_uncaptured(summary.uncaptured_count.max(engine.uncaptured_intentions().len()) as i32);
     bridge.set_loading(engine.intentions_loading());
     bridge.set_mutating(engine.intentions_mutating());
     bridge.set_error(engine.intentions_error().into());
@@ -354,7 +367,16 @@ pub fn open(app: &App, window: &AppWindow) {
     crate::updates_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
-    app.engine.borrow_mut().load_intentions();
+    {
+        let mut engine = app.engine.borrow_mut();
+        engine.set_intentions_watching(true);
+        let include = SHOW_UNCAPTURED.with(Cell::get);
+        if engine.intentions_include_uncaptured() != include {
+            engine.set_intentions_include_uncaptured(include);
+        } else {
+            engine.load_intentions();
+        }
+    }
     show(app, window);
     crate::motion::sync(app, window);
     window.invoke_focus_intentions();

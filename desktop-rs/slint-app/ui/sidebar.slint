@@ -393,6 +393,7 @@ export component Sidebar inherits Rectangle {
     in property <[ChatRow]> rows;
     in property <[ChatRow]> rooms;
     in property <[ChatRow]> archived;
+    in property <int> archived-count;
     in property <int> unread-rooms;
     // The triage chips' counts: working, needing you, snoozed.
     in property <int> triage-working;
@@ -416,13 +417,24 @@ export component Sidebar inherits Rectangle {
     // The All/Unread chips, as a click does.
     public function choose-scope(scope: string) { root.scope = scope; root.filter-changed(); }
     // The archive list, as its row's click does.
-    public function show-archive(on: bool) { root.showing-archive = on; root.showing-pairs = false; }
+    public function show-archive(on: bool) {
+        root.showing-archive = on;
+        root.showing-pairs = false;
+        root.archive-toggled(on);
+    }
     // The agent-to-agent rooms, as their switch's click does.
-    public function show-pairs(on: bool) { root.showing-pairs = on; root.showing-archive = false; }
+    public function show-pairs(on: bool) {
+        root.showing-pairs = on;
+        if (root.showing-archive) {
+            root.showing-archive = false;
+            root.archive-toggled(false);
+        }
+    }
     callback chosen(string);
     callback story-opened(string);
     callback processes(string, length, length);
     callback filter-changed();
+    callback archive-toggled(bool);
     callback restore(string);
     callback done-toggled(string);
     callback fold-toggled(string);
@@ -635,20 +647,20 @@ export component Sidebar inherits Rectangle {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
                 on: !root.showing-pairs && !root.showing-archive;
-                clicked => { root.showing-pairs = false; root.showing-archive = false; }
+                clicked => { root.show-archive(false); }
             }
             Chip {
                 // i18n: chat list compact view switcher: agent-to-agent conversations
                 label: @tr("Rooms");
                 count: root.rooms.length;
                 on: root.showing-pairs;
-                clicked => { root.showing-pairs = true; root.showing-archive = false; }
+                clicked => { root.show-pairs(true); }
             }
             Chip {
                 // i18n: chat list compact view switcher: archived chats
                 label: @tr("Archived");
                 on: root.showing-archive;
-                clicked => { root.showing-archive = true; root.showing-pairs = false; }
+                clicked => { root.show-archive(true); }
             }
         }
         // Minimal UI keeps the list alone: scope, rooms and the archive stay
@@ -808,15 +820,15 @@ export component Sidebar inherits Rectangle {
             glyph: "≡";
             // i18n: chat list, row at the bottom that opens the list of archived chats (adjective used as a list name; a count follows)
             label: @tr("Archived");
-            count: root.archived.length;
-            clicked => { root.showing-archive = true; }
+            count: root.archived-count;
+            clicked => { root.show-archive(true); }
         }
         if !root.showing-pairs && root.showing-archive: ListSwitch {
             glyph: "‹";
             // i18n: archived chats list, row at the bottom that goes back to the normal chat list (verb phrase)
             label: @tr("Back to chats");
-            count: root.archived.length;
-            clicked => { root.showing-archive = false; }
+            count: root.archived-count;
+            clicked => { root.show-archive(false); }
         }
         // When the left navigation rail is hidden in Standard mode, keep
         // one-click access to Overview, Updates, Teams, and Settings
