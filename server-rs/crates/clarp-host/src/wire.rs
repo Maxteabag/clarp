@@ -2517,10 +2517,12 @@ pub(crate) struct WireAgentRow {
     pub child_count: usize,
     pub running_children: usize,
     pub team_ids: Vec<String>,
-    pub schedules: &'static [(); 0],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub schedules: Option<&'static [(); 0]>,
     pub goal: Option<Value>,
     pub call_mode: &'static str,
-    pub interaction_capabilities: WireInteractionCapabilities,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interaction_capabilities: Option<WireInteractionCapabilities>,
     pub backend_session_id: String,
     pub conversation_id: String,
     pub head_revision: u64,
@@ -2537,8 +2539,10 @@ pub(crate) struct WireAgentRow {
     pub last_activity: i64,
     pub last_turn_end: i64,
     pub status_text: Option<String>,
-    pub activity: WireActivity,
-    pub live_activity: Option<WireLiveActivity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<WireActivity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_activity: Option<Option<WireLiveActivity>>,
     pub compacting: bool,
     pub context_tokens: Option<u64>,
     pub context_window: Option<u64>,
@@ -2546,8 +2550,10 @@ pub(crate) struct WireAgentRow {
     pub queued_turn_count: usize,
     pub queued_turn_revision: u64,
     pub queue_paused: bool,
-    pub backend_quota: Value,
-    pub background_jobs: WireBackgroundJobs,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backend_quota: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_jobs: Option<WireBackgroundJobs>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codex_home: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2571,8 +2577,10 @@ pub(crate) struct WireAgentRow {
     pub chat_view: clarp_kernel::chat_view::View,
     pub working_audience: Option<&'static str>,
     pub working_with: Option<WireWorkingWith>,
-    pub availability: crate::availability::Availability,
-    pub transit: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub availability: Option<crate::availability::Availability>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transit: Option<Value>,
     pub live_call_available: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_profile: Option<Value>,

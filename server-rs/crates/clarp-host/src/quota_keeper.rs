@@ -138,6 +138,20 @@ impl Desk {
             .lock()
             .map_or(true, |armed| quota::due(*armed, now_ms, changes))
     }
+
+    /// The next timestamp (in ms) when the Quota keeper will be due, or `None` when a pass is
+    /// already running or no quota-monitor janitor is enabled for the current book revision.
+    pub(crate) fn next_due_ms(&self, changes: u64) -> Option<i64> {
+        if self.looking.try_lock().is_err() {
+            return None;
+        }
+        let armed = *self.armed.lock().ok()?;
+        match armed {
+            Some((i64::MAX, at_changes)) if at_changes == changes => None,
+            Some((at, at_changes)) if at_changes == changes => Some(at),
+            _ => Some(0),
+        }
+    }
 }
 
 /// Name the failed read without the contents of its record. The fleet coalesces repeats.
@@ -256,13 +270,17 @@ pub(crate) fn look(app: &App) {
     };
     let app = app.clone();
     tokio::spawn(async move {
-        pass(&app).await;
+        let woke = pass(&app).await;
         drop(one);
+        if woke {
+            app.janitors.wake();
+        }
     });
 }
 
-/// One look of the keeper, where one is due.
-async fn pass(app: &App) {
+/// One look of the keeper, where one is due. Returns whether the runner should recompute its
+/// next-due sleep deadline (because a finite next-run timestamp was armed).
+async fn pass(app: &App) -> bool {
     let desk = &app.quota_keeper;
     // What changes the book from here on is seen at the next look.
     let changes = app.janitors.changes();
@@ -271,18 +289,24 @@ async fn pass(app: &App) {
         .read(app, |book, world, _| keeper_of(book, world));
     let keeper = match keeper.await {
         Ok(keeper) => keeper,
-        Err(why) => return failed(app, "the janitors' book", &why),
+        Err(why) => {
+            failed(app, "the janitors' book", &why);
+            return false;
+        }
     };
     let Some(keeper) = keeper else {
         // Nobody keeps: nothing is due until a janitor changes.
         desk.arm(i64::MAX, changes);
-        return;
+        return false;
     };
     let mut receipts = desk.receipts.lock().await;
     if receipts.is_none() {
         let kept = match app.fleet.kept_listed(RECEIPTS).await {
             Ok(kept) => kept,
-            Err(why) => return failed(app, "its receipts", &why),
+            Err(why) => {
+                failed(app, "its receipts", &why);
+                return false;
+            }
         };
         let read = kept.iter().filter_map(|(id, written)| {
             let receipt: Receipt = serde_json::from_slice(written).ok()?;
@@ -291,14 +315,17 @@ async fn pass(app: &App) {
         *receipts = Some(read.collect());
     }
     let Some(receipts) = receipts.as_mut() else {
-        return;
+        return false;
     };
     deliver(app, &keeper, receipts).await;
     // A card that was not made is asked at every look, whether one is due or not.
     ask_cards(app, &keeper, receipts).await;
     let lane = match app.fleet.kept(LANE, THE_LANE.to_string()).await {
         Ok(lane) => lane,
-        Err(why) => return failed(app, "its lane", &why),
+        Err(why) => {
+            failed(app, "its lane", &why);
+            return false;
+        }
     };
     let lane = lane.and_then(|kept| serde_json::from_slice::<Lane>(&kept).ok());
     let mut lane = Lane::of(lane, &keeper.agent_id, keeper.generation);
@@ -307,7 +334,7 @@ async fn pass(app: &App) {
     let next = lane.next_run(base);
     if now < next {
         desk.arm(next, changes);
-        return;
+        return true;
     }
     lane.start((base, longest), now);
     let usage = crate::usage::view(app, false).await;
@@ -327,7 +354,10 @@ async fn pass(app: &App) {
                 }
                 let kept = match app.fleet.kept(WINDOWS, name.clone()).await {
                     Ok(kept) => kept,
-                    Err(why) => return failed(app, "what it remembers of a window", &why),
+                    Err(why) => {
+                        failed(app, "what it remembers of a window", &why);
+                        return false;
+                    }
                 };
                 if let Some(kept) = kept.and_then(|kept| serde_json::from_slice(&kept).ok()) {
                     windows.kept.insert(name, kept);
@@ -351,7 +381,10 @@ async fn pass(app: &App) {
     let acted: std::collections::BTreeSet<String> = if accepted {
         match app.fleet.kept_listed(APPROVALS).await {
             Ok(kept) => kept.into_iter().map(|(id, _)| id).collect(),
-            Err(why) => return failed(app, "the cards a recovery ran by", &why),
+            Err(why) => {
+                failed(app, "the cards a recovery ran by", &why);
+                return false;
+            }
         }
     } else {
         std::collections::BTreeSet::new()
@@ -533,17 +566,21 @@ async fn pass(app: &App) {
     let next = match looked.await {
         Ok(next) => next,
         // A write that failed is said as the Host says every one (`FleetHandle::unkept`).
-        Err(why) => return app.fleet.unkept(LOOK, &why.0),
+        Err(why) => {
+            app.fleet.unkept(LOOK, &why.0);
+            return false;
+        }
     };
     // The keeper changed while it looked: the next look finds out how it stands.
     let Some(next) = next else {
-        return;
+        return true;
     };
     // Armed after its own write: only what changes the book from now on moves the count.
     desk.arm(next, app.janitors.changes());
     ask_cards(app, &keeper, receipts).await;
     deliver(app, &keeper, receipts).await;
     crate::janitors::changed(app);
+    true
 }
 
 /// The cards the keeper asks its owner by (`request_recovery` where the keeper asks): one for
