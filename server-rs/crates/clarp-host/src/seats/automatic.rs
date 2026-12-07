@@ -3,7 +3,16 @@
 use super::*;
 use clarp_kernel::janitors::adaptive;
 use clarp_kernel::seat_switch::{self, Demand};
+use std::sync::Arc;
+use tokio::sync::broadcast;
 const ROLE: &str = "account-hotseat";
+/// Defensive sleep ceiling when no scheduled seat check is due sooner or no `account-hotseat`
+/// janitor is enabled. Wakes immediately on [`Desk::wake`] or janitor/quota events.
+const IDLE_CAP: Duration = Duration::from_secs(300);
+/// Sub-second intervals are explicit test cadences and preserve fixed polling.
+const FAST_TEST_THRESHOLD: Duration = Duration::from_secs(1);
+/// Minimum sleep when a future due timestamp is slightly ahead of `now_ms`.
+const MIN_DUE_SLEEP: Duration = Duration::from_millis(50);
 
 async fn owner(app: &App) -> Option<(String, u64, Value)> {
     app.janitors
@@ -31,6 +40,90 @@ pub(super) async fn enabled(app: &App) -> bool {
     app.pools.iter().any(|pool| pool.has_selector()) || owner(app).await.is_some()
 }
 
+fn next_sleep(
+    now_ms: i64,
+    due_times: &[Option<i64>],
+    has_owner: bool,
+    every: Duration,
+    idle_cap: Duration,
+) -> Duration {
+    if every < FAST_TEST_THRESHOLD {
+        return every;
+    }
+    let cap = idle_cap.max(every);
+    if !has_owner {
+        return cap;
+    }
+    let mut earliest = cap;
+    for due in due_times {
+        let wait = match due {
+            Some(at) if *at > now_ms => {
+                let rem_ms = u64::try_from(at.saturating_sub(now_ms)).unwrap_or(0);
+                Duration::from_millis(rem_ms).max(MIN_DUE_SLEEP)
+            }
+            Some(_) | None => every,
+        };
+        earliest = earliest.min(wait);
+    }
+    earliest.min(cap)
+}
+
+async fn next_wait(app: &App, every: Duration) -> Duration {
+    if every < FAST_TEST_THRESHOLD {
+        return every;
+    }
+    let now = app.clock.now_ms();
+    let schedule = app
+        .janitors
+        .read(app, |book, world, _| {
+            let Some(id) = book.resolve(ROLE, None, world).ok().flatten() else {
+                return (false, [None, None]);
+            };
+            let Some(config) = book.configs.get(&id) else {
+                return (false, [None, None]);
+            };
+            let generation = config.generation;
+            let due = ["claude", "codex"].map(|tool| {
+                let lane = format!("account-switch/{id}/{tool}");
+                book.progress
+                    .get(&lane)
+                    .filter(|progress| progress.generation == generation)
+                    .and_then(|progress| progress.next_run_at)
+            });
+            (true, due)
+        })
+        .await;
+    match schedule {
+        Ok((has_owner, due_times)) => next_sleep(now, &due_times, has_owner, every, IDLE_CAP),
+        Err(_) => every,
+    }
+}
+
+fn is_relevant_event(json: &str) -> bool {
+    json.contains("\"janitor-changed\"")
+        || json.contains("\"janitor-attention\"")
+        || json.contains("\"backend-quota\"")
+        || json.contains("\"provider-limit\"")
+}
+
+async fn wait_relevant_event(
+    events: &mut broadcast::Receiver<Arc<crate::hub::Published>>,
+    app: &App,
+    last_changes: u64,
+) {
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                if app.janitors.changes() != last_changes || is_relevant_event(&event.json) {
+                    return;
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(_)) => return,
+            Err(broadcast::error::RecvError::Closed) => std::future::pending::<()>().await,
+        }
+    }
+}
+
 pub fn start(app: &App) {
     if app.config.accounts != Accounts::Select || !app.seats.told() {
         return;
@@ -40,11 +133,28 @@ pub fn start(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
         let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
+        let mut events = app.hub.subscribe();
+        tokio::select! {
+            () = tokio::time::sleep(every) => {}
+            () = app.seats.wake.notified() => {}
+        }
         loop {
-            tokio::time::sleep(every).await;
             if let Some((id, generation, options)) = owner(&app).await {
                 for provider in ["claude", "codex"] {
                     tick(&app, &id, generation, &options, provider).await;
+                }
+            }
+            while matches!(
+                events.try_recv(),
+                Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_))
+            ) {}
+            let changes = app.janitors.changes();
+            let wait = next_wait(&app, every).await;
+            if app.janitors.changes() == changes {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = app.seats.wake.notified() => {}
+                    () = wait_relevant_event(&mut events, &app, changes) => {}
                 }
             }
         }
@@ -395,4 +505,106 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         });
     }
     crate::janitors::changed(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_sleep_preserves_fast_test_cadence() {
+        let fast = Duration::from_millis(100);
+        assert_eq!(
+            next_sleep(1_000, &[None, None], false, fast, IDLE_CAP),
+            fast
+        );
+        assert_eq!(
+            next_sleep(1_000, &[Some(500_000), Some(900_000)], true, fast, IDLE_CAP),
+            fast
+        );
+    }
+
+    #[test]
+    fn next_sleep_idles_when_no_owner_is_enabled() {
+        let every = Duration::from_secs(2);
+        assert_eq!(
+            next_sleep(10_000, &[None, None], false, every, IDLE_CAP),
+            IDLE_CAP
+        );
+    }
+
+    #[test]
+    fn next_sleep_tracks_earliest_future_deadline_capped_at_idle_cap() {
+        let every = Duration::from_secs(2);
+        let now = 1_000_000;
+        // Claude due in 45s, Codex due in 900s -> sleep exact 45s.
+        assert_eq!(
+            next_sleep(
+                now,
+                &[Some(now + 45_000), Some(now + 900_000)],
+                true,
+                every,
+                IDLE_CAP
+            ),
+            Duration::from_secs(45)
+        );
+        // Both far in the future -> capped at IDLE_CAP (300s).
+        assert_eq!(
+            next_sleep(
+                now,
+                &[Some(now + 600_000), Some(now + 900_000)],
+                true,
+                every,
+                IDLE_CAP
+            ),
+            IDLE_CAP
+        );
+        // Very near future deadline -> clamps at MIN_DUE_SLEEP (50ms) rather than delaying to 2s.
+        assert_eq!(
+            next_sleep(
+                now,
+                &[Some(now + 10), Some(now + 600_000)],
+                true,
+                every,
+                IDLE_CAP
+            ),
+            MIN_DUE_SLEEP
+        );
+    }
+
+    #[test]
+    fn next_sleep_backs_off_to_every_when_overdue_or_unscheduled() {
+        let every = Duration::from_secs(2);
+        let now = 1_000_000;
+        assert_eq!(
+            next_sleep(
+                now,
+                &[Some(now - 500), Some(now + 300_000)],
+                true,
+                every,
+                IDLE_CAP
+            ),
+            every
+        );
+        assert_eq!(
+            next_sleep(now, &[None, Some(now + 300_000)], true, every, IDLE_CAP),
+            every
+        );
+    }
+
+    #[test]
+    fn relevant_event_filter_matches_janitor_and_quota_updates_only() {
+        assert!(is_relevant_event(
+            r#"{"type":"agent-roster","kind":"janitor-changed"}"#
+        ));
+        assert!(is_relevant_event(
+            r#"{"type":"agent-roster","kind":"backend-quota"}"#
+        ));
+        assert!(is_relevant_event(
+            r#"{"type":"provider-limit","kind":"hard_limit"}"#
+        ));
+        assert!(!is_relevant_event(
+            r#"{"type":"transcript-updated","session":"demo"}"#
+        ));
+    }
 }

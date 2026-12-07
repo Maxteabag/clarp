@@ -55,8 +55,13 @@ use crate::fleet::Member;
 
 /// A turn that ran this long with nothing coming of it is not responding.
 pub const UNRESPONSIVE_AFTER_MS: i64 = 180_000;
-/// How often the Host looks at every agent for what time alone changes.
+/// How often the Host looks at every agent for what time alone changes while active work or
+/// quota limits exist.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
+/// Sleep ceiling when every agent is idle with no upcoming clock-driven availability transition
+/// and no active quota warning/exhaustion. Wakes immediately on [`Hub::availability_wait`],
+/// quota changes, or relevant hub events.
+const IDLE_SWEEP_CAP: Duration = Duration::from_secs(300);
 /// How long a turn refused for a usage limit shows the switch to another seat, which takes the
 /// next turn: by then the Host has moved the tool.
 pub(crate) const SWITCH_SHOWN_MS: i64 = 120_000;
@@ -561,15 +566,98 @@ pub fn event(member: &Member, availability: Value) -> Value {
     })
 }
 
+/// Earliest strictly future wall-clock timestamp (`ms`) at which an agent's `Availability`
+/// row can change solely due to time passing. Past timestamps are ignored so already-elapsed
+/// estimates (such as a slow restart) do not cause tight resweep loops.
+fn next_future_transition_ms(
+    row: &Availability,
+    busy: bool,
+    last_alive_ms: Option<i64>,
+    now_ms: i64,
+) -> Option<i64> {
+    let mut earliest: Option<i64> = None;
+    let mut consider = |at: i64| {
+        if at > now_ms {
+            earliest = Some(match earliest {
+                Some(prev) => prev.min(at),
+                None => at,
+            });
+        }
+    };
+    if let Some(back) = row.back_at_ms {
+        consider(back);
+    }
+    match row.state {
+        "switching_account" => {
+            consider(row.since_ms.saturating_add(SWITCH_SHOWN_MS));
+        }
+        "usage_limit" => {
+            consider(row.since_ms.saturating_add(REFUSAL_SHOWN_MS));
+        }
+        _ => {}
+    }
+    if busy && row.state != "unresponsive" {
+        let alive = last_alive_ms.unwrap_or(row.since_ms);
+        consider(alive.saturating_add(UNRESPONSIVE_AFTER_MS));
+    }
+    earliest
+}
+
+/// Computes the next sweep sleep duration from tracked per-agent clock deadlines, sleeping up to
+/// [`IDLE_SWEEP_CAP`] when no agent has a future time-driven availability transition.
+fn next_sweep_wait(deadlines: &HashMap<String, i64>, now_ms: i64) -> Duration {
+    let soonest = deadlines.values().copied().filter(|at| *at > now_ms).min();
+    match soonest {
+        Some(at) => {
+            let rem_ms = u64::try_from(at.saturating_sub(now_ms)).unwrap_or(0);
+            Duration::from_millis(rem_ms).clamp(Duration::from_secs(1), IDLE_SWEEP_CAP)
+        }
+        None => IDLE_SWEEP_CAP,
+    }
+}
+
+fn is_quota_event(json: &str) -> bool {
+    json.contains("\"backend-quota\"") || json.contains("\"provider-limit\"")
+}
+
+async fn wait_quota_event(
+    events: &mut tokio::sync::broadcast::Receiver<Arc<crate::hub::Published>>,
+    app: &crate::edge::App,
+    last_version: u64,
+) {
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                if app.limits.version() != last_version || is_quota_event(&event.json) {
+                    return;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => return,
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+}
+
 /// Tells the apps when an agent's availability changes: one task for the whole Host. It looks at
-/// an agent at once when its status or queue moved (`Hub::availability_moved`), and at every
-/// agent every [`SWEEP_EVERY`], for the turns that fell silent and the accounts that changed.
-/// The accounts are read on a task of their own, so a slow reading never holds back the rest.
+/// an agent at once when its status or queue moved (`Hub::availability_moved`), and schedules
+/// time-driven sweeps from each agent's next transition deadline (capped at [`IDLE_SWEEP_CAP`]
+/// when all agents are idle). The accounts are read on a task of their own, waking immediately
+/// on quota changes and sleeping up to [`IDLE_SWEEP_CAP`] when no tool is near or at a limit.
 pub fn run(app: &crate::edge::App) {
     let reader = app.clone();
     tokio::spawn(async move {
+        let mut events = reader.hub.subscribe();
         loop {
+            while matches!(
+                events.try_recv(),
+                Ok(_) | Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_))
+            ) {}
             let rows = crate::quota::rows(&reader).await;
+            let active_quota = !rows.used_up().is_empty()
+                || !rows.of(crate::quota::CLAUDE, "").is_null()
+                || !rows.of(crate::quota::CODEX, "").is_null();
             reader.hub.availability_quota.send_if_modified(|previous| {
                 if **previous == rows {
                     return false;
@@ -577,21 +665,29 @@ pub fn run(app: &crate::edge::App) {
                 *previous = Arc::new(rows);
                 true
             });
-            tokio::time::sleep(SWEEP_EVERY).await;
+            let version = reader.limits.version();
+            let wait = if active_quota {
+                SWEEP_EVERY
+            } else {
+                IDLE_SWEEP_CAP
+            };
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = wait_quota_event(&mut events, &reader, version) => {}
+            }
         }
     });
     let mut accounts = app.hub.availability_quota.subscribe();
     let app = app.clone();
     tokio::spawn(async move {
         let mut told: HashMap<String, Availability> = HashMap::new();
+        let mut deadlines: HashMap<String, i64> = HashMap::new();
         // How every agent stands at the start says nothing new: an app reads it in the snapshot.
-        look(&app, None, &mut told, false);
-        let first = tokio::time::Instant::now() + SWEEP_EVERY;
-        let mut sweep = tokio::time::interval_at(first, SWEEP_EVERY);
-        sweep.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        look(&app, None, &mut told, &mut deadlines, false);
         loop {
+            let wait = next_sweep_wait(&deadlines, app.clock.now_ms());
             let moved = tokio::select! {
-                _ = sweep.tick() => None,
+                () = tokio::time::sleep(wait) => None,
                 Ok(()) = accounts.changed() => None,
                 () = app.hub.availability_wait() => {
                     // What moved in the same breath is looked at together.
@@ -599,7 +695,7 @@ pub fn run(app: &crate::edge::App) {
                     Some(app.hub.take_availability_moved())
                 }
             };
-            look(&app, moved.as_ref(), &mut told, true);
+            look(&app, moved.as_ref(), &mut told, &mut deadlines, true);
         }
     });
 }
@@ -610,6 +706,7 @@ fn look(
     app: &crate::edge::App,
     moved: Option<&HashSet<String>>,
     told: &mut HashMap<String, Availability>,
+    deadlines: &mut HashMap<String, i64>,
     tell: bool,
 ) {
     let directory = app.fleet.directory();
@@ -623,6 +720,15 @@ fn look(
         seen.insert(id.clone());
         let view = member.agent.view();
         let now = of(member, &view, &at);
+        let busy = view.status.live.is_some();
+        match next_future_transition_ms(&now, busy, member.agent.last_alive_ms(), at.now_ms) {
+            Some(deadline) => {
+                deadlines.insert(id.clone(), deadline);
+            }
+            None => {
+                deadlines.remove(id);
+            }
+        }
         // An agent first seen able to answer has nothing to tell: its row says so.
         let changed = match told.get(id) {
             Some(before) => before.shown() != now.shown(),
@@ -636,6 +742,7 @@ fn look(
     if moved.is_none() {
         // An agent the Host no longer has is forgotten.
         told.retain(|id, _| seen.contains(id));
+        deadlines.retain(|id, _| seen.contains(id));
     }
 }
 
@@ -1155,5 +1262,36 @@ mod tests {
         host_started(dir.path(), NOW + 100_000 + 3_600_000);
         let third = host_updating(NOW + 200_000, restart_estimate(dir.path()));
         assert_eq!(third["back_at_ms"], NOW + 200_000 + 12_000);
+    }
+
+    #[test]
+    fn sweep_deadlines_idle_when_all_agents_are_ok_and_track_future_transitions() {
+        let ok = decided(&idle(), &Value::Null, None);
+        assert_eq!(next_future_transition_ms(&ok, false, None, NOW), None);
+
+        let mut deadlines = HashMap::new();
+        assert_eq!(next_sweep_wait(&deadlines, NOW), IDLE_SWEEP_CAP);
+
+        // A live turn transitions to unresponsive at last_alive + UNRESPONSIVE_AFTER_MS.
+        let mut status = idle();
+        status.live = Some(running(NOW - 30_000));
+        let live_ok = decided(&status, &Value::Null, Some(NOW - 20_000));
+        let due = next_future_transition_ms(&live_ok, true, Some(NOW - 20_000), NOW);
+        assert_eq!(due, Some(NOW - 20_000 + UNRESPONSIVE_AFTER_MS));
+        deadlines.insert("a".into(), due.unwrap());
+        assert_eq!(next_sweep_wait(&deadlines, NOW), Duration::from_secs(160));
+
+        // Already-elapsed back_at_ms must not spin.
+        let past_restart = at_state(
+            "restarting",
+            "Restarting".into(),
+            NOW - 30_000,
+            Some(NOW - 5_000),
+            0,
+        );
+        assert_eq!(
+            next_future_transition_ms(&past_restart, false, None, NOW),
+            None
+        );
     }
 }
