@@ -4398,10 +4398,17 @@ mod tests {
         let ch = book.finish(&p1, "completed", "", Some(rev), now).unwrap();
         keep(&mut book, &ch, now);
 
-        // Plan 2: paused enrolled goal with dependency continuation and document.
+        // Plan 2: paused enrolled goal with continuation and checkpoints.
         now += 50;
-        let c2 = book
-            .create(
+        let c2 = {
+            let mut bound_world = World {
+                now_ms: now,
+                native_session: "native-1",
+                queue_revision: 0,
+                token_hex: &mut ids,
+                has_job: &|_, _| false,
+            };
+            book.create(
                 owner,
                 "paused-work",
                 "Paused Goal",
@@ -4412,9 +4419,10 @@ mod tests {
                     "criteria": ["Report written"],
                     "enroll": true,
                 })),
-                &mut world(now, &mut ids),
+                &mut bound_world,
             )
-            .unwrap();
+            .unwrap()
+        };
         let p2 = c2.plan.plan_id.clone();
         keep(&mut book, &c2, now);
         for i in 0..40_i64 {

@@ -966,14 +966,26 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
 
     // Restart with 1s idle retirement so the agent parks cleanly and writes slim v2 boot-view.json.
     drop(host);
-    let host_retire = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
-    let pid_retire = host_retire.process.id();
-    wait_for("slim agent to retire to dormant", || {
-        slim_agent_thread_count(pid_retire) == 0
-    });
-
     let agent_dir = place.root.join("data/agents").join(agent_id);
     let boot_view_path = agent_dir.join("boot-view.json");
+    let _ = std::fs::remove_file(&boot_view_path);
+    let host_retire = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid_retire = host_retire.process.id();
+    wait_for(
+        "slim agent to retire and write slim v2 boot-view.json",
+        || {
+            slim_agent_thread_count(pid_retire) == 0
+                && std::fs::read(&boot_view_path)
+                    .ok()
+                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                    .is_some_and(|v| {
+                        v["version"] == 2
+                            && v["goals"]["plans"].get(&p1).is_some()
+                            && v["goals"]["plans"].get(&p2).is_some()
+                    })
+        },
+    );
+
     let v2_bytes = std::fs::read(&boot_view_path).unwrap();
     let v2_json: Value = serde_json::from_slice(&v2_bytes).unwrap();
     assert_eq!(v2_json["version"], 2, "expected boot-view v2");
