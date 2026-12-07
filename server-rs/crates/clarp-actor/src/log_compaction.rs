@@ -144,7 +144,7 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use clarp_backend::Scripted;
+    use clarp_backend::scripted::Scripted;
     use clarp_codec::standard_set;
     use clarp_kernel::artifacts::{
         Artifact, ArtifactBook, Ctx as ArtifactCtx, Maker, New as NewArt,
