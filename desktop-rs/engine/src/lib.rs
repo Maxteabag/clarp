@@ -359,6 +359,7 @@ pub struct Engine {
     server_name: String,
     server_version: String,
     server_contract: Option<u32>,
+    server_info_loaded: bool,
     host_modules: clarp_core::modules::HostModuleManifest,
 
     roster: Roster,
@@ -556,6 +557,7 @@ impl Engine {
             server_name: String::new(),
             server_version: String::new(),
             server_contract: None,
+            server_info_loaded: false,
             host_modules: clarp_core::modules::HostModuleManifest::default(),
             roster: Roster::default(),
             archived: Roster::archived(),
@@ -1118,6 +1120,7 @@ impl Engine {
         self.sse.set_endpoint(endpoint.clone(), &self.token);
         self.reset_transient_state();
         // The features are read again from /server-info.
+        self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
         self.reset_launch_capabilities();
         self.reset_live();
@@ -1940,6 +1943,7 @@ impl Engine {
             self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Clarp").to_owned();
             self.server_version = json::string(object, "clarp_version");
             self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
+            self.server_info_loaded = true;
             self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
             self.changes.push(Change::ServerInfo);
             // A Host that answered is kept for switching back to it.
@@ -1968,6 +1972,10 @@ impl Engine {
             self.send_while_working_server_info(object);
             self.artifact_summary_server_info(object);
             self.live_rewatch();
+            if !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
+                let selected = self.selected.clone();
+                self.request_recoverable_clips(&selected);
+            }
             self.sse.start();
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
