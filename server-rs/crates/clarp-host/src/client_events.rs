@@ -283,6 +283,41 @@ fn migrate_legacy_auto_vacuum(path: &std::path::Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Step `PRAGMA incremental_vacuum(pages)` to `SQLITE_DONE` when `auto_vacuum = INCREMENTAL`
+/// and freelist pages exist. SQLite yields one `SQLITE_ROW` per freed page, so `execute_batch`
+/// only reclaims a single page; draining `Statement::query` reclaims up to `pages`.
+fn run_incremental_vacuum(path: &std::path::Path, pages: usize) -> Result<(), String> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let connection = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| error.to_string())?;
+    connection
+        .execute_batch("PRAGMA busy_timeout=5000;")
+        .map_err(|error| error.to_string())?;
+    let auto_vacuum: i64 = connection
+        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if auto_vacuum != 2 {
+        return Ok(());
+    }
+    let freelist_count: i64 = connection
+        .query_row("PRAGMA freelist_count", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if freelist_count == 0 {
+        return Ok(());
+    }
+    let mut stmt = connection
+        .prepare(&format!("PRAGMA incremental_vacuum({pages})"))
+        .map_err(|error| error.to_string())?;
+    let mut rows = stmt.query([]).map_err(|error| error.to_string())?;
+    while rows.next().map_err(|error| error.to_string())?.is_some() {}
+    Ok(())
+}
+
 pub struct Desk {
     path: PathBuf,
     connection: Arc<tokio::sync::Mutex<Option<Store>>>,
@@ -318,6 +353,18 @@ impl Desk {
         .map_err(|error| error.to_string())?
     }
 
+    pub(crate) async fn prune(self: &Arc<Self>, now: i64) -> Result<(), String> {
+        let path = self.path.clone();
+        self.call(move |store| {
+            store.prune(now).map_err(|e| e.to_string())?;
+            if let Err(why) = run_incremental_vacuum(&path, 256) {
+                eprintln!("clientEventsIncrementalVacuumSkip {why}");
+            }
+            Ok(())
+        })
+        .await
+    }
+
     pub fn age_out(self: &Arc<Self>, clock: Arc<dyn Clock + Send + Sync>) {
         let desk = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -326,10 +373,7 @@ impl Desk {
                 let Some(desk) = desk.upgrade() else { return };
                 if desk.path.is_file() {
                     let now = clock.now_ms();
-                    if let Err(why) = desk
-                        .call(move |store| store.prune(now).map_err(|e| e.to_string()))
-                        .await
-                    {
+                    if let Err(why) = desk.prune(now).await {
                         eprintln!("clientEventsPruneFail {why}");
                     }
                 }
@@ -745,9 +789,7 @@ mod tests {
         );
 
         let expired_now = base_ms + clarp_store_sqlite::client_events::CONTEXT_MS + 10_000;
-        desk.call(move |store| store.prune(expired_now).map_err(|e| e.to_string()))
-            .await
-            .unwrap();
+        desk.prune(expired_now).await.unwrap();
 
         let after_pages = pragma_i64(&path, "page_count");
         assert!(
