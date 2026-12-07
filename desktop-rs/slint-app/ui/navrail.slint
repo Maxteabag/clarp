@@ -60,6 +60,11 @@ export component NavRail inherits Rectangle {
     in property <bool> muted;
     in property <bool> keyboard-focus;
     in property <string> server-initial;
+    in property <bool> show-updates: true;
+    in property <bool> show-intentions: true;
+    in property <bool> show-dashboards: true;
+    in property <bool> show-teams: true;
+    in property <bool> show-voice: true;
     callback select-surface(string);
     callback new-agent();
     // The magnifier: message search across chats (Ctrl+Shift+F).
@@ -123,19 +128,19 @@ export component NavRail inherits Rectangle {
         // i18n: navigation rail, tooltip of the button that toggles the right-hand Artifacts side panel
         RailButton { icon: @image-url("icons/artifacts.svg"); tip: @tr("Artifacts"); badge: root.artifacts-count; selected: root.artifacts-open; clicked => { root.toggle-artifacts(); } }
         // i18n: navigation rail, tooltip of the button that shows the updates page (noun, plural: new things that need the user)
-        RailButton { icon: @image-url("icons/rail-updates.svg"); tip: @tr("Updates"); badge: root.attention; selected: root.surface == "updates"; clicked => { root.select-surface("updates"); } }
+        if root.show-updates: RailButton { icon: @image-url("icons/rail-updates.svg"); tip: @tr("Updates"); badge: root.attention; selected: root.surface == "updates"; clicked => { root.select-surface("updates"); } }
         // i18n: navigation rail, tooltip of the button that shows tracked user intentions (noun, plural)
-        RailButton { icon: @image-url("icons/rail-intentions.svg"); tip: @tr("Intentions"); badge: root.intentions-attention; selected: root.surface == "intentions"; clicked => { root.select-surface("intentions"); } }
+        if root.show-intentions: RailButton { icon: @image-url("icons/rail-intentions.svg"); tip: @tr("Intentions"); badge: root.intentions-attention; selected: root.surface == "intentions"; clicked => { root.select-surface("intentions"); } }
         // i18n: navigation rail, tooltip of the button that shows custom Host dashboards (noun, plural)
-        RailButton { icon: @image-url("icons/rail-dashboards.svg"); tip: @tr("Dashboards"); selected: root.surface == "dashboards"; clicked => { root.select-surface("dashboards"); } }
+        if root.show-dashboards: RailButton { icon: @image-url("icons/rail-dashboards.svg"); tip: @tr("Dashboards"); selected: root.surface == "dashboards"; clicked => { root.select-surface("dashboards"); } }
         // i18n: navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
-        RailButton { icon: @image-url("icons/rail-teams.svg"); tip: @tr("Teams"); selected: root.surface == "teams"; clicked => { root.select-surface("teams"); } }
+        if root.show-teams: RailButton { icon: @image-url("icons/rail-teams.svg"); tip: @tr("Teams"); selected: root.surface == "teams"; clicked => { root.select-surface("teams"); } }
     }
     VerticalLayout {
         y: parent.height - self.preferred-height;
         padding: 4px;
         spacing: 4px;
-        RailButton {
+        if root.show-voice: RailButton {
             icon: root.muted ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
             tip: root.muted
                 // i18n: navigation rail, tooltip of the speaker button while spoken replies are off (a state); Ctrl+M toggles it, key names left as is

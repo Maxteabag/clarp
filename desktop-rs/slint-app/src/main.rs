@@ -581,6 +581,8 @@ impl App {
             view::apply_app_theme(self, &window);
             look::apply(self, &window);
             scroll_journal::sync_dashcam_prop();
+        } else if changes.contains(&Change::ServerInfo) {
+            look::sync_modules(self, &window);
         }
         let selected = engine.selected_session().to_owned();
         if changes.iter().any(|c| {
@@ -869,7 +871,7 @@ impl App {
         if changes.iter().any(|c| {
             matches!(
                 c,
-                Change::Roster | Change::RosterFreshness | Change::Preferences | Change::Search
+                Change::Roster | Change::RosterFreshness | Change::Preferences | Change::ServerInfo | Change::Search
             ) || (searching && matches!(c, Change::Conversation(_)))
         }) {
             commands::refresh_switcher(self, &window);

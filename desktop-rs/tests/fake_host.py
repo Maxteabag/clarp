@@ -264,6 +264,9 @@ stall_feature = True
 # Why an agent cannot answer now (feature agent_availability, #918): on, as a
 # current Host has it; /__control/availability-feature turns it off.
 availability_feature = True
+# Module manifest advertisement (feature `module_manifest` + top-level `modules`
+# array in /server-info): off until /__control/modules sets it.
+module_manifest = {"feature": False, "contract": None, "modules": None}
 # Conversation and Session views (feature chat_view, #702) and conversation
 # forks (conversation_fork): off until /__control/chat-view turns them on.
 # `refuse`: POST /agent-chat-view answers 403 agents_may_not.
@@ -1861,6 +1864,12 @@ class Handler(BaseHTTPRequestHandler):
                 info["contract"]["features"]["search_positions"] = 218
             if message_search.get("contract") is not None:
                 info["contract"] = message_search["contract"]
+            if module_manifest["feature"]:
+                features.append("module_manifest")
+            if module_manifest["contract"] is not None:
+                info["contract"]["features"]["module_manifest"] = module_manifest["contract"]
+            if module_manifest["modules"] is not None:
+                info["modules"] = list(module_manifest["modules"])
             return self.reply(200, info)
         if url.path == "/agents/snapshot":
             if snapshot_delay[1] > 0:
@@ -1903,6 +1912,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"providers": ["whisper"]})
         if url.path == "/tts/providers":
             return self.reply(200, {"provider": "elevenlabs", "fallback": "none"})
+        if url.path == "/intentions":
+            return self.reply(200, {"items": [], "uncaptured_activity": [], "updated_at": 1})
+        if url.path == "/dashboards":
+            return self.reply(200, {"dir": "/tmp/dashboards", "dashboards": []})
         if url.path == "/voices":
             return self.reply(200, {"bio": "Warm and clear", "voices": [{"id": "v1", "label": "Warm", "taken_by": "Mike"}, {"id": "v2"}]})
         if url.path == "/orchestrator/settings":
@@ -2605,6 +2618,16 @@ class Handler(BaseHTTPRequestHandler):
             # client reads it from /server-info when it connects).
             global availability_feature
             availability_feature = bool(body.get("on", True))
+            return self.reply(200, {"ok": True})
+        if url.path == "/__control/modules":
+            # Test control: module_manifest feature + top-level modules array
+            # served by /server-info on connecting.
+            if "feature" in body:
+                module_manifest["feature"] = bool(body["feature"])
+            if "contract" in body:
+                module_manifest["contract"] = body["contract"]
+            if "modules" in body:
+                module_manifest["modules"] = list(body["modules"]) if body["modules"] is not None else None
             return self.reply(200, {"ok": True})
         if url.path == "/__control/live":
             # Test control: the live_items feature on or off (the client

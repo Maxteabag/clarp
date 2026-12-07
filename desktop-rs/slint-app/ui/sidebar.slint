@@ -438,6 +438,8 @@ export component Sidebar inherits Rectangle {
     in property <bool> nav-rail-visible;
     in property <string> surface: "chats";
     in property <int> attention;
+    in property <bool> show-updates: true;
+    in property <bool> show-teams: true;
     // The search shows only while in use: / opens it, and leaving it empty
     // hides it again.
     property <bool> searching;
@@ -861,7 +863,7 @@ export component Sidebar inherits Rectangle {
                         tip-ov := Text { text: @tr("All agents"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
-                Rectangle {
+                if root.show-updates: Rectangle {
                     horizontal-stretch: 1;
                     border-radius: root.surface == "updates" || foot-updates.has-hover ? 8px : 0px;
                     background: root.surface == "updates" ? Palette.control : foot-updates.has-hover ? Palette.hover : transparent;
@@ -908,7 +910,7 @@ export component Sidebar inherits Rectangle {
                         tip-up := Text { text: @tr("Updates"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
-                Rectangle {
+                if root.show-teams: Rectangle {
                     horizontal-stretch: 1;
                     border-radius: root.surface == "teams" || foot-teams.has-hover ? 8px : 0px;
                     background: root.surface == "teams" ? Palette.control : foot-teams.has-hover ? Palette.hover : transparent;

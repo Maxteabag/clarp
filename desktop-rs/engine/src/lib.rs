@@ -359,6 +359,8 @@ pub struct Engine {
     server_name: String,
     server_version: String,
     server_contract: Option<u32>,
+    server_info_loaded: bool,
+    host_modules: clarp_core::modules::HostModuleManifest,
 
     roster: Roster,
     archived: Roster,
@@ -555,6 +557,8 @@ impl Engine {
             server_name: String::new(),
             server_version: String::new(),
             server_contract: None,
+            server_info_loaded: false,
+            host_modules: clarp_core::modules::HostModuleManifest::default(),
             roster: Roster::default(),
             archived: Roster::archived(),
             rooms: Vec::new(),
@@ -737,6 +741,35 @@ impl Engine {
     /// The Host's `server_id` from `/server-info` (empty before it answered).
     pub fn server_id(&self) -> &str {
         &self.server_id
+    }
+    /// The Host's parsed `/server-info` module manifest.
+    pub fn host_modules(&self) -> &clarp_core::modules::HostModuleManifest {
+        &self.host_modules
+    }
+    /// Whether `module` is active for this Host connection (local preset/config
+    /// intersected with the Host's `module_manifest` when advertised).
+    pub fn module_enabled(&self, module: clarp_core::modules::ClarpModule) -> bool {
+        clarp_core::modules::module_enabled(&self.settings, Some(&self.host_modules), module)
+    }
+    /// Whether `module` is active on this Host or any connected peer Host.
+    pub fn module_enabled_across_hosts(&self, module: clarp_core::modules::ClarpModule) -> bool {
+        if self.peers.list.is_empty() {
+            return self.module_enabled(module);
+        }
+        let mut manifests = Vec::with_capacity(self.peers.list.len() + 1);
+        manifests.push(&self.host_modules);
+        for peer in &self.peers.list {
+            manifests.push(&peer.engine.host_modules);
+        }
+        clarp_core::modules::module_enabled_any_host(&self.settings, &manifests, module)
+    }
+    /// Whether this Host needs the global `/artifacts` and `/attention` feed.
+    pub fn needs_artifacts_and_attention_feed(&self) -> bool {
+        clarp_core::modules::needs_artifacts_and_attention_feed(&self.settings, Some(&self.host_modules))
+    }
+    /// Whether this Host needs transcription capabilities (`/transcription-capabilities`).
+    pub fn needs_transcription_capabilities(&self) -> bool {
+        clarp_core::modules::needs_transcription_capabilities(&self.settings, Some(&self.host_modules))
     }
     /// Whether the roster is current, being fetched, or stale since a
     /// failed snapshot (kept while the engine retries).
@@ -1087,6 +1120,8 @@ impl Engine {
         self.sse.set_endpoint(endpoint.clone(), &self.token);
         self.reset_transient_state();
         // The features are read again from /server-info.
+        self.server_info_loaded = false;
+        self.host_modules = clarp_core::modules::HostModuleManifest::default();
         self.reset_launch_capabilities();
         self.reset_live();
         self.reset_lanes();
@@ -1908,6 +1943,8 @@ impl Engine {
             self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Clarp").to_owned();
             self.server_version = json::string(object, "clarp_version");
             self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
+            self.server_info_loaded = true;
+            self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
             self.changes.push(Change::ServerInfo);
             // A Host that answered is kept for switching back to it.
             let before = clarp_core::hosts::list(&self.settings);
@@ -1935,6 +1972,10 @@ impl Engine {
             self.send_while_working_server_info(object);
             self.artifact_summary_server_info(object);
             self.live_rewatch();
+            if !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
+                let selected = self.selected.clone();
+                self.request_recoverable_clips(&selected);
+            }
             self.sse.start();
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {

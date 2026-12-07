@@ -952,6 +952,9 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             app.engine.borrow_mut().set_narrator_enabled(!enabled);
         }
         "talk" => {
+            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Voice) {
+                return false;
+            }
             let agent = !selected.is_empty() && !selected.starts_with("pair:");
             let recording = crate::platform::audio::with(|audio| audio.recording()).unwrap_or(false);
             if agent || recording {
@@ -959,14 +962,37 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
         }
         "mute" => {
+            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Voice) {
+                return false;
+            }
             let muted = app.engine.borrow().muted();
             app.engine.borrow_mut().set_muted(!muted);
         }
         // ---- updates and teams
-        "updates" => crate::updates_view::open(app, window),
-        "teams" => crate::teams_view::open(app, window),
-        "intentions" => crate::intentions_view::open(app, window),
-        "dashboards" => crate::dashboards_view::open(app, window),
+        "updates" => {
+            if !app.engine.borrow().module_enabled_across_hosts(clarp_core::modules::ClarpModule::Updates) {
+                return false;
+            }
+            crate::updates_view::open(app, window);
+        }
+        "teams" => {
+            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Teams) {
+                return false;
+            }
+            crate::teams_view::open(app, window);
+        }
+        "intentions" => {
+            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Intentions) {
+                return false;
+            }
+            crate::intentions_view::open(app, window);
+        }
+        "dashboards" => {
+            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Dashboards) {
+                return false;
+            }
+            crate::dashboards_view::open(app, window);
+        }
         "next-attention" => crate::updates_view::next_attention(app, window),
         "refresh" if window.get_surface() == "updates" => app.engine.borrow_mut().load_updates(),
         "refresh" if window.get_surface() == "intentions" => app.engine.borrow_mut().load_intentions(),
@@ -1058,7 +1084,17 @@ fn focus_sidebar(app: &App, window: &AppWindow) {
 // ---- the quick switcher ------------------------------------------------------
 
 fn toggles(app: &App) -> switcher::Toggles {
-    switcher::Toggles { preview_versions: crate::preview_view::enabled(), queue_shown: crate::queue_strip::shown(&app.engine.borrow()) }
+    use clarp_core::modules::ClarpModule;
+    let engine = app.engine.borrow();
+    switcher::Toggles {
+        preview_versions: crate::preview_view::enabled(),
+        queue_shown: crate::queue_strip::shown(&engine),
+        updates: engine.module_enabled_across_hosts(ClarpModule::Updates),
+        teams: engine.module_enabled(ClarpModule::Teams),
+        intentions: engine.module_enabled(ClarpModule::Intentions),
+        dashboards: engine.module_enabled(ClarpModule::Dashboards),
+        voice: engine.module_enabled(ClarpModule::Voice),
+    }
 }
 
 /// Ctrl+Shift+X, its command and its setting: the Host's tool explanations

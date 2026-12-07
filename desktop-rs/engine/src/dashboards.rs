@@ -4,6 +4,7 @@
 
 use clarp_core::dashboards::{self, DashboardDetail, DashboardList, DashboardSummary};
 use clarp_core::json::Object;
+use clarp_core::modules::ClarpModule;
 use clarp_net::SseSignal;
 use serde_json::{Value, json};
 
@@ -89,6 +90,14 @@ impl Engine {
     // ---- commands --------------------------------------------------------
 
     pub fn load_dashboards(&mut self) {
+        if !self.module_enabled(ClarpModule::Dashboards) {
+            if self.dashboards.list_loading || self.dashboards.detail_loading || !self.dashboards.list.dashboards.is_empty() || !self.dashboards.error.is_empty() {
+                let host = self.base_url.clone();
+                self.dashboards.reset_for_host(&host);
+                self.changes.push(Change::Dashboards);
+            }
+            return;
+        }
         if self.dashboards.endpoint_host != self.base_url {
             let host = self.base_url.clone();
             self.dashboards.reset_for_host(&host);
@@ -103,7 +112,7 @@ impl Engine {
 
     pub fn select_dashboard(&mut self, id: &str) {
         let id = id.trim();
-        if id.is_empty() {
+        if id.is_empty() || !self.module_enabled(ClarpModule::Dashboards) {
             return;
         }
         let changed = self.dashboards.selected_id != id;
@@ -132,7 +141,7 @@ impl Engine {
 
     pub fn run_dashboard_action(&mut self, id: &str, action: &str, payload: Value) {
         let (id, action) = (id.trim(), action.trim());
-        if id.is_empty() || action.is_empty() {
+        if id.is_empty() || action.is_empty() || !self.module_enabled(ClarpModule::Dashboards) {
             return;
         }
         self.dashboards.action_running = true;
@@ -147,7 +156,7 @@ impl Engine {
 
     pub fn delete_dashboard(&mut self, id: &str) {
         let id = id.trim();
-        if id.is_empty() {
+        if id.is_empty() || !self.module_enabled(ClarpModule::Dashboards) {
             return;
         }
         self.dashboards.action_running = true;
@@ -277,6 +286,9 @@ impl Engine {
     }
 
     pub(crate) fn dashboards_sse(&mut self, signal: &SseSignal) {
+        if !self.module_enabled(ClarpModule::Dashboards) {
+            return;
+        }
         match signal {
             SseSignal::Connected(true) => {
                 if self.dashboards.endpoint_host != self.base_url {

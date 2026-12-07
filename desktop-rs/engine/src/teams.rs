@@ -3,6 +3,7 @@
 //! team's messages when it lands.
 
 use clarp_core::json::{self, Object};
+use clarp_core::modules::ClarpModule;
 use clarp_core::protocol::display_name;
 use serde_json::{Value, json};
 
@@ -66,6 +67,18 @@ impl Engine {
     // ---- commands --------------------------------------------------------
 
     pub fn load_teams(&mut self) {
+        if !self.module_enabled(ClarpModule::Teams) {
+            if self.teams.list_loading || !self.teams.teams.is_empty() || !self.teams.messages.is_empty() || !self.teams.error.is_empty() {
+                self.teams.list_loading = false;
+                self.teams.messages_loading = false;
+                self.teams.teams.clear();
+                self.teams.messages.clear();
+                self.teams.selected.clear();
+                self.teams.error.clear();
+                self.changes.push(Change::Teams);
+            }
+            return;
+        }
         self.teams.list_generation += 1;
         self.teams.list_loading = true;
         self.teams.error.clear();
@@ -75,7 +88,7 @@ impl Engine {
 
     /// Shows a team and (re)loads its messages.
     pub fn select_team(&mut self, team_id: &str) {
-        if team_id.is_empty() {
+        if team_id.is_empty() || !self.module_enabled(ClarpModule::Teams) {
             return;
         }
         let changed = self.teams.selected != team_id;
@@ -91,6 +104,9 @@ impl Engine {
     }
 
     pub fn create_team(&mut self, name: &str, color: &str) {
+        if !self.module_enabled(ClarpModule::Teams) {
+            return;
+        }
         let name = name.trim();
         if !name.is_empty() {
             self.api.post_json("team-action:create", "/teams", json!({"name": name, "color": color}), None);
@@ -100,6 +116,9 @@ impl Engine {
     /// Renames or recolours a team, or names its leader, who must already
     /// be a member.
     pub fn update_team(&mut self, team_id: &str, name: &str, color: &str, leader_agent_id: &str) {
+        if !self.module_enabled(ClarpModule::Teams) {
+            return;
+        }
         let name = name.trim();
         if team_id.is_empty() || name.is_empty() {
             return;
@@ -120,7 +139,7 @@ impl Engine {
     }
 
     pub fn add_team_member(&mut self, team_id: &str, agent_id: &str) {
-        if team_id.is_empty() || agent_id.is_empty() {
+        if team_id.is_empty() || agent_id.is_empty() || !self.module_enabled(ClarpModule::Teams) {
             return;
         }
         let path = format!("/teams/{}/members", encode(team_id));
@@ -128,7 +147,7 @@ impl Engine {
     }
 
     pub fn remove_team_member(&mut self, team_id: &str, agent_id: &str) {
-        if team_id.is_empty() || agent_id.is_empty() {
+        if team_id.is_empty() || agent_id.is_empty() || !self.module_enabled(ClarpModule::Teams) {
             return;
         }
         let path = format!("/teams/{}/members/{}", encode(team_id), encode(agent_id));
@@ -136,13 +155,13 @@ impl Engine {
     }
 
     pub fn set_team_nudging(&mut self, team_id: &str, enabled: bool) {
-        if !team_id.is_empty() {
+        if !team_id.is_empty() && self.module_enabled(ClarpModule::Teams) {
             self.api.post_json("team-action:nudging", "/team-nudging", json!({"team_id": team_id, "nudge_enabled": enabled}), None);
         }
     }
 
     pub fn delete_team(&mut self, team_id: &str) {
-        if team_id.is_empty() {
+        if team_id.is_empty() || !self.module_enabled(ClarpModule::Teams) {
             return;
         }
         if self.teams.selected == team_id {
