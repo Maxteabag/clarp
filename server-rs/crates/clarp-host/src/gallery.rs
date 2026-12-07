@@ -485,6 +485,18 @@ impl Writer {
             .map_err(|_| Failure::TimedOut)?
             .map_err(|_| Failure::Stopped)?
     }
+
+    /// Runs bounded storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) on the gallery database through its writer thread.
+    pub async fn maintain(&self) -> Result<(), Failure> {
+        self.ask(|store| {
+            store.writes_since_maintain = 0;
+            store.deletes_since_maintain = 0;
+            store.db.maintain()?;
+            Ok(())
+        })
+        .await
+    }
 }
 
 #[cfg(test)]
