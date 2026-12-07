@@ -748,7 +748,7 @@ pub struct CompactLogReport {
 ///    key's earliest `seq` (`min_seq`, preserving insertion order) and deletes redundant newer rows
 ///    while never deleting the log's overall `MAX(seq)`.
 /// 3. Reclaims freed disk pages via [`vacuum::migrate_legacy_auto_vacuum`] (one-time rewrite when
-///    >50% dead or >=4 MiB & >=25% dead, preserving `PRAGMA user_version`) or bounded
+///    over 50% dead or >=4 MiB & >=25% dead, preserving `PRAGMA user_version`) or bounded
 ///    [`vacuum::drain_incremental_vacuum`].
 ///
 /// Never modifies `PRAGMA user_version`, never creates missing files, and never changes

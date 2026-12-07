@@ -365,7 +365,7 @@ fn dormant_retirement_compacts_legacy_log_db_and_preserves_goals_ledger_and_arti
         epoch: "epoch-compact".to_string(),
         hides_coordination: true,
     };
-    let backend = std::sync::Arc::new(clarp_backend::Scripted::echo());
+    let backend = std::sync::Arc::new(clarp_backend::scripted::Scripted::echo());
     let log = engine.open(&agent_dir, codecs.clone()).unwrap();
     let (mut actor, _) = clarp_actor::Actor::open(profile, backend, log, 1_000).unwrap();
 
