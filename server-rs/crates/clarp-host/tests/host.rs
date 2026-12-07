@@ -193,6 +193,8 @@ mod peers_named;
 mod pictures;
 #[path = "host/plan_closed.rs"]
 mod plan_closed;
+#[path = "host/prompt_diet.rs"]
+mod prompt_diet;
 #[path = "host/provider_tasks.rs"]
 mod provider_tasks;
 #[path = "host/publish_window.rs"]
@@ -23775,8 +23777,14 @@ fn an_agents_tool_is_told_who_the_agent_is_whose_turn_it_is_and_how_to_speak() {
         let handed = std::fs::read_to_string(&lines).unwrap();
         let handed: Value = serde_json::from_str(handed.lines().last().unwrap()).unwrap();
         let content = handed["message"]["content"].as_array().unwrap();
-        assert_eq!(content.len(), 2, "{handed}");
-        let text = |at: usize| content[at]["text"].as_str().unwrap().to_string();
+        assert!(matches!(content.len(), 1 | 2), "{handed}");
+        let text = |at: usize| {
+            content
+                .get(at)
+                .and_then(|block| block["text"].as_str())
+                .unwrap_or("")
+                .to_string()
+        };
         (identity, text(0), text(1))
     };
     let turns = std::cell::Cell::new(0);

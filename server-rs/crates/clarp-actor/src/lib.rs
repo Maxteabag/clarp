@@ -874,6 +874,9 @@ struct LiveTurn {
     answered: bool,
     /// The turn ended for the user before its process did, and how: its process lingers.
     ended_at: Option<lingering::EndsAt>,
+    /// The `(persona, session)` pair this non-bare attempt carried, used to mark the
+    /// backend session primed once the turn completes without compacting.
+    primed_with: Option<(String, String)>,
 }
 
 impl LiveTurn {
@@ -1058,6 +1061,21 @@ pub struct Actor {
     /// The process of the turn that ended before it, while it runs: no turn is launched until
     /// it is gone.
     lingering: Option<lingering::Lingering>,
+    /// What standing boilerplate the current backend session has already been told.
+    primed: Option<PrimedSession>,
+}
+
+/// What standing boilerplate the current backend session has already received.
+///
+/// The Host emits static Clarp `guidance` and the `whose` identity line on turn 1 of a
+/// backend session (and after reset, compaction, adopt/restore, or backend switch) rather
+/// than repeating them on every turn. When `persona` or `session` changes in the same
+/// backend session, `whose` is re-emitted once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PrimedSession {
+    backend_session: String,
+    persona: String,
+    session: String,
 }
 
 /// Which message a trace is of: its id, sender and origin.
@@ -1186,6 +1204,7 @@ pub struct BooksSnapshot {
     media: MediaBook,
     speech: SpeechBook,
     delegation: Option<delegation::Binding>,
+    primed: Option<PrimedSession>,
 }
 
 impl BooksSnapshot {
@@ -1887,7 +1906,7 @@ impl Actor {
         snapshot.jobs.heard_at(now_ms);
         snapshot.speech.forget_before(now_ms - KEPT_FOR_MS);
         let recorder = Recorder::from_state(log, snapshot.recorder);
-        let actor = Self::from_books(
+        let mut actor = Self::from_books(
             profile,
             backend,
             recorder,
@@ -1901,6 +1920,7 @@ impl Actor {
             snapshot.speech,
             snapshot.delegation,
         );
+        actor.primed = snapshot.primed;
         actor.finish_open(snapshot.older_imports, now_ms, transit_held)
     }
 
@@ -1917,6 +1937,7 @@ impl Actor {
             media: self.media.clone(),
             speech: self.speech.clone(),
             delegation: self.delegation.clone(),
+            primed: self.primed.clone(),
         }
     }
 
@@ -2110,6 +2131,7 @@ impl Actor {
             media: actor.media.clone(),
             speech: actor.speech.clone(),
             delegation: actor.delegation.clone(),
+            primed: None,
         };
         phases.begin("held");
         actor.read_held()?;
@@ -2416,6 +2438,7 @@ impl Actor {
             turn_notes: (0, 0),
             fork: fork::Lane::default(),
             lingering: None,
+            primed: None,
         }
     }
 
@@ -2517,6 +2540,7 @@ impl Actor {
                 out_until_ms: None,
                 answered: false,
                 ended_at: None,
+                primed_with: None,
             });
         }
         Ok(())
@@ -4982,6 +5006,7 @@ impl Actor {
         if let Some(entry) = binding {
             self.provider_sessions.insert(entry.native, entry.session);
         }
+        self.primed = None;
         self.unstored_changes = 0;
         let out = Outputs {
             changed: Changed {
@@ -5471,6 +5496,7 @@ impl Actor {
         // agent left: its row says nothing of either until the new tool's first answer.
         self.remembered.answered_by = None;
         self.remembered.context_tokens = None;
+        self.primed = None;
         let out = Outputs {
             changed: Changed {
                 conversation: !notice.trim().is_empty(),
@@ -5547,6 +5573,7 @@ impl Actor {
         batch.commit()?;
         self.remembered.answered_by = None;
         self.remembered.context_tokens = None;
+        self.primed = None;
         self.unstored_changes = 0;
         Ok(Outputs {
             changed: Changed {
@@ -5631,6 +5658,7 @@ impl Actor {
         }
         self.remembered.answered_by = None;
         self.remembered.context_tokens = None;
+        self.primed = None;
         self.unstored_changes = 0;
         Ok(Outputs {
             changed: Changed {
@@ -6617,6 +6645,11 @@ impl Actor {
                     .filter(|id| !id.trim().is_empty())
             })
             .map(str::to_string);
+        let fresh_context = takeover.is_some() || lost || carried_from.is_some();
+        let (include_guidance, include_whose) = told.map_or((true, true), |told| {
+            self.prompt_priming(backend_session.as_deref(), &told.persona, fresh_context)
+        });
+        let primed_with = told.map(|told| (told.persona.clone(), self.profile.session.clone()));
         let mut launch = self.backend.launch(&TurnSpec {
             agent_id: self.profile.agent_id.clone(),
             session: self.profile.session.clone(),
@@ -6645,6 +6678,8 @@ impl Actor {
                     && together.iter().all(|message| message.text_chat)
                     && self.text_turn_ack(&message),
                 intention,
+                include_guidance,
+                include_whose,
             }),
         });
         // A goal lane sends no prompt and an opening of a call is answered by itself: neither
@@ -6759,6 +6794,7 @@ impl Actor {
             out_until_ms: None,
             answered: false,
             ended_at: None,
+            primed_with,
         });
         // Never two sessions answer the user at once: a turn of the user's waits while the
         // agent's fork answers, and begins once the fork's turn is over, told what it said.
@@ -7202,6 +7238,7 @@ impl Actor {
             out_until_ms: None,
             answered: false,
             ended_at: None,
+            primed_with: None,
         });
         Ok(input_skipped)
     }
@@ -7228,10 +7265,66 @@ impl Actor {
         Ok(())
     }
 
+    /// Whether the next turn needs standing Clarp `guidance` and/or the `whose` identity line.
+    fn prompt_priming(
+        &self,
+        backend_session: Option<&str>,
+        persona: &str,
+        fresh_context: bool,
+    ) -> (bool, bool) {
+        if fresh_context {
+            return (true, true);
+        }
+        let Some(session_id) = backend_session.filter(|id| !id.is_empty()) else {
+            return (true, true);
+        };
+        let Some(primed) = &self.primed else {
+            return (true, true);
+        };
+        if primed.backend_session != session_id {
+            return (true, true);
+        }
+        let whose_changed = primed.persona != persona || primed.session != self.profile.session;
+        (false, whose_changed)
+    }
+
+    /// Updates session prompt-priming state after a live turn finishes.
+    fn settle_prompt_priming(&mut self, live: &LiveTurn) {
+        if live.origin.name() == COMPACTION || live.compacted.is_some() {
+            self.primed = None;
+            return;
+        }
+        let Some((persona, session)) = &live.primed_with else {
+            return;
+        };
+        let completed = self
+            .recorder
+            .agent()
+            .last()
+            .filter(|last| last.id == live.turn)
+            .is_some_and(|last| matches!(last.outcome, Outcome::Completed));
+        if !completed {
+            return;
+        }
+        if let Some(backend_session) = self
+            .recorder
+            .agent()
+            .backend_session()
+            .filter(|id| !id.is_empty())
+        {
+            self.primed = Some(PrimedSession {
+                backend_session: backend_session.to_owned(),
+                persona: persona.clone(),
+                session: session.clone(),
+            });
+        }
+    }
+
     /// The live turn is over, in the log: its files have done their work.
     fn forget_live(&mut self) {
         self.for_its_model = false;
         if let Some(live) = self.live.take() {
+            self.settle_prompt_priming(&live);
             // What the turn's end says is kept for the agent's row.
             if let Ok(Some(end)) = self.turn_end(live.turn.0) {
                 self.remembered.take(&end);

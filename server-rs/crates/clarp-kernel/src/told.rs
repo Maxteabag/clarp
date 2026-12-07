@@ -150,14 +150,26 @@ pub fn narration_options() -> Value {
 /// What a turn is told with its prompt by a tool that can be told beside it. `spoken` is
 /// how the answer is to sound, when it is read aloud.
 pub fn beside(persona: &str, session: &str, spoken: Option<Sound>) -> String {
-    beside_for_turn(persona, session, spoken, false)
+    beside_for_turn(persona, session, spoken, false, true, true)
 }
 
-fn beside_for_turn(persona: &str, session: &str, spoken: Option<Sound>, text_ack: bool) -> String {
-    let mut parts = vec![text("guidance").to_string()];
-    let whose = whose(persona, session);
-    if !whose.is_empty() {
-        parts.push(whose);
+fn beside_for_turn(
+    persona: &str,
+    session: &str,
+    spoken: Option<Sound>,
+    text_ack: bool,
+    include_guidance: bool,
+    include_whose: bool,
+) -> String {
+    let mut parts = Vec::new();
+    if include_guidance {
+        parts.push(text("guidance").to_string());
+    }
+    if include_whose {
+        let whose = whose(persona, session);
+        if !whose.is_empty() {
+            parts.push(whose);
+        }
     }
     if let Some(sound) = spoken {
         let (input, opening) = if text_ack {
@@ -180,14 +192,26 @@ fn beside_for_turn(persona: &str, session: &str, spoken: Option<Sound>, text_ack
 
 /// The same for a tool that is told in the words before the user's.
 pub fn at_head(persona: &str, session: &str, spoken: Option<Sound>) -> String {
-    at_head_for_turn(persona, session, spoken, false)
+    at_head_for_turn(persona, session, spoken, false, true, true)
 }
 
-fn at_head_for_turn(persona: &str, session: &str, spoken: Option<Sound>, text_ack: bool) -> String {
-    let mut parts = vec![text("guidance").to_string()];
-    let whose = whose(persona, session);
-    if !whose.is_empty() {
-        parts.push(whose);
+fn at_head_for_turn(
+    persona: &str,
+    session: &str,
+    spoken: Option<Sound>,
+    text_ack: bool,
+    include_guidance: bool,
+    include_whose: bool,
+) -> String {
+    let mut parts = Vec::new();
+    if include_guidance {
+        parts.push(text("guidance").to_string());
+    }
+    if include_whose {
+        let whose = whose(persona, session);
+        if !whose.is_empty() {
+            parts.push(whose);
+        }
     }
     if let Some(sound) = spoken {
         let opening = if text_ack {
@@ -208,9 +232,15 @@ fn at_head_for_turn(persona: &str, session: &str, spoken: Option<Sound>, text_ac
 /// A prompt with what the Host says before it, between a mark that opens it and one that
 /// ends it, so that whoever reads the tool's own record can take it off again
 /// ([`unheaded`]). `who` is who the agent is, for a tool that has no standing instruction.
+/// When both `head` and `who` are empty, returns `prompt` unwrapped.
 pub fn headed(head: &str, who: Option<&str>, prompt: &str) -> String {
-    let who = who.map_or_else(String::new, |who| format!("\n\n{who}"));
-    format!("{} {head}{who}{}{prompt}", text("head"), text("split"))
+    let who = who.filter(|who| !who.is_empty());
+    match (head.is_empty(), who) {
+        (true, None) => prompt.to_string(),
+        (true, Some(who)) => format!("{} {who}{}{prompt}", text("head"), text("split")),
+        (false, None) => format!("{} {head}{}{prompt}", text("head"), text("split")),
+        (false, Some(who)) => format!("{} {head}\n\n{who}{}{prompt}", text("head"), text("split")),
+    }
 }
 
 /// A prompt without what the Host said before it. What has no such head is itself.
@@ -436,8 +466,18 @@ pub fn intention_note(id: &str) -> String {
     )
 }
 
+fn append_section(target: &mut String, section: &str) {
+    if section.is_empty() {
+        return;
+    }
+    if !target.is_empty() {
+        target.push_str("\n\n");
+    }
+    target.push_str(section);
+}
+
 /// What a turn's tool is told with its prompt.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Turn {
     pub persona: String,
     /// How the answer is to sound, when it is read aloud.
@@ -449,6 +489,28 @@ pub struct Turn {
     pub text_ack: bool,
     /// The Host-captured intention id for this turn's prompt, when ingress captured one.
     pub intention: Option<String>,
+    /// Emit standing Clarp guidance on this turn. True on the first turn of a backend
+    /// session (and after reset, compaction, or backend switch); false on subsequent turns
+    /// of the same primed session.
+    pub include_guidance: bool,
+    /// Emit the `This turn belongs to ...` identity line on this turn. True on the first
+    /// turn of a backend session, after reset/compaction/fork/adopt, or when the agent's
+    /// persona or session name changed since the last primed turn.
+    pub include_whose: bool,
+}
+
+impl Default for Turn {
+    fn default() -> Self {
+        Self {
+            persona: String::new(),
+            spoken: None,
+            call: None,
+            text_ack: false,
+            intention: None,
+            include_guidance: true,
+            include_whose: true,
+        }
+    }
 }
 
 impl Turn {
@@ -463,18 +525,26 @@ impl Turn {
     fn finish(
         &self,
         session: &str,
-        guidance: fn(&str, &str, Option<Sound>, bool) -> String,
+        guidance: fn(&str, &str, Option<Sound>, bool, bool, bool) -> String,
     ) -> String {
         let text_ack = self.text_ack && self.call.is_none();
-        let mut instruction = guidance(&self.persona, session, self.spoken, text_ack);
+        let mut instruction = guidance(
+            &self.persona,
+            session,
+            self.spoken,
+            text_ack,
+            self.include_guidance,
+            self.include_whose,
+        );
         if text_ack {
-            instruction.push_str(&format!(
-                "\n\nFor substantial text work or several tool calls, make the first acknowledgment \
-                 visible before starting. Count any acknowledgment already visible for this request. \
-                 Otherwise, before any other tool, use `clarp-admin tell-user --from {session} --text '...'` \
-                 for that single short line confirming the request and first action. Answer quick \
-                 questions directly."
-            ));
+            append_section(
+                &mut instruction,
+                &format!(
+                    "For multi-tool work, skip if already acknowledged. \
+                     Otherwise, before any other tool, use `clarp-admin tell-user --from {session} --text '...'` \
+                     for a 1-line ack. Answer quick questions directly."
+                ),
+            );
         }
         if let Some(note) = self
             .intention
@@ -482,8 +552,7 @@ impl Turn {
             .map(intention_note)
             .filter(|note| !note.is_empty())
         {
-            instruction.push_str("\n\n");
-            instruction.push_str(&note);
+            append_section(&mut instruction, &note);
         }
         in_call(instruction, self.call.as_deref())
     }
@@ -494,6 +563,7 @@ impl Turn {
 /// before it.
 pub fn in_call(told: String, call: Option<&str>) -> String {
     match call.filter(|header| !header.is_empty()) {
+        Some(header) if told.is_empty() => header.to_string(),
         Some(header) => format!("{told}\n\n{header}"),
         None => told,
     }
@@ -896,6 +966,7 @@ mod tests {
             call: None,
             text_ack: false,
             intention: None,
+            ..Turn::default()
         };
         assert_eq!(plain.beside("mike"), beside("Mike", "mike", None));
         assert_eq!(plain.at_head("mike"), at_head("Mike", "mike", None));
@@ -939,5 +1010,107 @@ mod tests {
         let rendered = in_voice_call.beside("mike");
         assert!(rendered.contains("[Intention captured: int-abc123]"));
         assert!(rendered.ends_with("\n\n[Group call] You are Mike."));
+    }
+
+    #[test]
+    fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
+        let turn1 = Turn {
+            persona: "Mike".to_string(),
+            ..Turn::default()
+        };
+        let t1_beside = turn1.beside("mike-1234");
+        let t1_head = turn1.at_head("mike-1234");
+        assert!(t1_beside.starts_with("You are running inside Clarp."));
+        assert!(t1_beside.contains("This turn belongs to Mike (Clarp session mike-1234)."));
+        assert_eq!(t1_beside, t1_head);
+
+        // Primed plain text turn: zero repeated guidance or whose, zero wrapper.
+        let turn2 = Turn {
+            persona: "Mike".to_string(),
+            include_guidance: false,
+            include_whose: false,
+            ..Turn::default()
+        };
+        assert_eq!(turn2.beside("mike-1234"), "");
+        assert_eq!(turn2.at_head("mike-1234"), "");
+        assert_eq!(
+            headed(&turn2.at_head("mike-1234"), None, "Hello."),
+            "Hello."
+        );
+
+        // 30-turn plain text conversation saves >95% of boilerplate bytes.
+        let old_30 = t1_beside.len() * 30;
+        let new_30 = t1_beside.len() + turn2.beside("mike-1234").len() * 29;
+        assert!(
+            new_30 * 4 <= old_30,
+            "expected >=75% reduction: old={old_30}, new={new_30}"
+        );
+
+        // Persona rename on a primed session emits only `whose` without repeating `guidance`.
+        let renamed = Turn {
+            persona: "Michael".to_string(),
+            include_guidance: false,
+            include_whose: true,
+            ..Turn::default()
+        };
+        let renamed_beside = renamed.beside("mike-1234");
+        assert!(!renamed_beside.contains("You are running inside Clarp."));
+        assert!(
+            renamed_beside.starts_with("This turn belongs to Michael (Clarp session mike-1234).")
+        );
+
+        // Primed voice turn emits voice directives cleanly without repeated guidance/whose.
+        let voice = Turn {
+            persona: "Mike".to_string(),
+            spoken: Some(Sound::default()),
+            include_guidance: false,
+            include_whose: false,
+            ..Turn::default()
+        };
+        let voice_beside = voice.beside("mike-1234");
+        assert!(!voice_beside.contains("You are running inside Clarp."));
+        assert!(!voice_beside.contains("This turn belongs to"));
+        assert!(voice_beside.starts_with("This turn arrived via the user's phone over voice."));
+        assert!(voice_beside.contains("<speak>"));
+        let voice_head = voice.at_head("mike-1234");
+        assert!(!voice_head.contains("You are running inside Clarp."));
+        assert!(!voice_head.contains("This turn belongs to"));
+        assert!(voice_head.starts_with("This reply is read aloud over text-to-speech:"));
+
+        // Primed turn with dynamic directives only has no leading blank lines.
+        let with_intention = Turn {
+            persona: "Mike".to_string(),
+            intention: Some("int-xyz".to_string()),
+            include_guidance: false,
+            include_whose: false,
+            ..Turn::default()
+        };
+        assert!(
+            with_intention
+                .beside("mike-1234")
+                .starts_with("[Intention captured: int-xyz]")
+        );
+
+        let with_call = Turn {
+            persona: "Mike".to_string(),
+            call: Some("[Group call] You are Mike.".to_string()),
+            include_guidance: false,
+            include_whose: false,
+            ..Turn::default()
+        };
+        assert_eq!(with_call.beside("mike-1234"), "[Group call] You are Mike.");
+
+        let with_ack = Turn {
+            persona: "Mike".to_string(),
+            text_ack: true,
+            include_guidance: false,
+            include_whose: false,
+            ..Turn::default()
+        };
+        let ack_text = with_ack.beside("mike-1234");
+        assert!(!ack_text.starts_with('\n'));
+        assert!(ack_text.contains(
+            "Otherwise, before any other tool, use `clarp-admin tell-user --from mike-1234"
+        ));
     }
 }
