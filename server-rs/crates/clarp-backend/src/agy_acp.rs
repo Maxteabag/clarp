@@ -1114,6 +1114,17 @@ mod tests {
             order.headed, order.prompt,
             "no head without what the Host tells"
         );
+        // A primed plain text turn also emits no `[voice-mode]` head and empty append.
+        let mut primed_spec = spec("plain turn 2");
+        primed_spec.told = Some(told::Turn {
+            persona: "Nova".into(),
+            include_guidance: false,
+            include_whose: false,
+            ..told::Turn::default()
+        });
+        let primed_order = super::order(&primed_spec);
+        assert_eq!(primed_order.headed, "plain turn 2");
+        assert!(primed_order.append.is_empty());
         assert!(AgyAcp::new().message_most().is_none());
         assert_eq!(AgyAcp::new().runs_through(), Some("agy"));
     }
