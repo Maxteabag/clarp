@@ -133,7 +133,7 @@ pub fn start(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
         let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
-        let mut events = app.hub.subscribe();
+        let mut events = app.hub.resume(None).live;
         tokio::select! {
             () = tokio::time::sleep(every) => {}
             () = app.seats.wake.notified() => {}

@@ -648,7 +648,7 @@ async fn wait_quota_event(
 pub fn run(app: &crate::edge::App) {
     let reader = app.clone();
     tokio::spawn(async move {
-        let mut events = reader.hub.subscribe();
+        let mut events = reader.hub.resume(None).live;
         loop {
             while matches!(
                 events.try_recv(),
