@@ -1366,7 +1366,7 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
             { "id": "clarp-stories", "pack": "optional", "default_enabled": false, "description": "Opt-in story skill" },
             { "id": "clarp-voice-adapters", "pack": "optional", "default_enabled": false, "description": "Opt-in dead skill" },
             { "id": "clarp-github-actions", "pack": "artifacts", "description": "Needs gh", "requires": ["clarp-test-gh"] },
-            { "id": "clarp-whatsapp", "pack": "messaging", "description": "Needs wacli", "requires_bin": ["clarp-test-wacli"] }
+            { "id": "clarp-message-watch", "pack": "messaging", "description": "Needs wacli", "requires_bin": ["clarp-test-wacli"] }
         ]
     });
     std::fs::write(tree.join("manifest.json"), manifest.to_string()).unwrap();
@@ -1375,12 +1375,14 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
         "clarp-stories",
         "clarp-voice-adapters",
         "clarp-github-actions",
-        "clarp-whatsapp",
+        "clarp-message-watch",
     ] {
         skill(&tree, id);
         skill(&older, id);
     }
-    skill(&older, "clarp-other");
+    for retired in ["clarp-other", "clarp-whatsapp", "clarp-tasks"] {
+        skill(&older, retired);
+    }
 
     let claude = home.join(".claude/skills");
     let codex = home.join(".codex/skills");
@@ -1404,18 +1406,28 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
     let dead_release = root.join("elsewhere/clarp-host/releases/deadbeef1234/skills/clarp-stale");
     link(&claude.join("clarp-stale"), &dead_release);
     link(&agy.join("clarp-stale"), &dead_release);
-    // 3. Renamed stale symlink inside this Host's release root.
+    // 3. Renamed and retired stale symlinks inside this Host's release root.
     link(&claude.join("clarp-old-alias"), &older.join("clarp-other"));
-    // 4. User-owned clarp-* directory and user-owned clarp-* symlink outside Clarp releases.
+    link(
+        &claude.join("clarp-whatsapp"),
+        &older.join("clarp-whatsapp"),
+    );
+    link(&claude.join("clarp-tasks"), &older.join("clarp-tasks"));
+    // 4. User-owned directories and user-owned symlinks outside Clarp releases (including personal whatsapp).
     std::fs::create_dir_all(claude.join("clarp-car-mode-investigation")).unwrap();
     std::fs::write(
         claude.join("clarp-car-mode-investigation/SKILL.md"),
         "user own dir\n",
     )
     .unwrap();
+    std::fs::create_dir_all(claude.join("whatsapp")).unwrap();
+    std::fs::write(claude.join("whatsapp/SKILL.md"), "personal whatsapp dir\n").unwrap();
     let user_skill = root.join("user-skills/clarp-custom");
     skill(&root.join("user-skills"), "clarp-custom");
     link(&claude.join("clarp-custom"), &user_skill);
+    let personal_whatsapp = root.join("user-skills/whatsapp");
+    skill(&root.join("user-skills"), "whatsapp");
+    link(&codex.join("whatsapp"), &personal_whatsapp);
 
     let start = || {
         let path = format!("{}:{}", programs.display(), sealed::PATH);
@@ -1440,12 +1452,14 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
         std::fs::read_link(claude.join("clarp-sessions")).unwrap(),
         canonical_tree.join("clarp-sessions")
     );
-    // Opt-in and binary-gated skills are unlinked.
+    // Opt-in, binary-gated, and retired skills are unlinked.
     for id in [
         "clarp-stories",
         "clarp-voice-adapters",
         "clarp-github-actions",
+        "clarp-message-watch",
         "clarp-whatsapp",
+        "clarp-tasks",
         "clarp-stale",
         "clarp-old-alias",
     ] {
@@ -1456,14 +1470,22 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
     }
     assert!(std::fs::symlink_metadata(agy.join("clarp-stale")).is_err());
 
-    // User-owned clarp-* entries are preserved untouched.
+    // User-owned clarp-* and personal whatsapp entries are preserved untouched.
     assert_eq!(
         std::fs::read_to_string(claude.join("clarp-car-mode-investigation/SKILL.md")).unwrap(),
         "user own dir\n"
     );
     assert_eq!(
+        std::fs::read_to_string(claude.join("whatsapp/SKILL.md")).unwrap(),
+        "personal whatsapp dir\n"
+    );
+    assert_eq!(
         std::fs::read_link(claude.join("clarp-custom")).unwrap(),
         user_skill
+    );
+    assert_eq!(
+        std::fs::read_link(codex.join("whatsapp")).unwrap(),
+        personal_whatsapp
     );
 
     // Status clearly reports opt-in vs binary-gated rows.
@@ -1487,39 +1509,39 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
         "missing_binary"
     );
     assert_eq!(
-        row(&listed, "clarp-whatsapp")["missing_requirements"],
+        row(&listed, "clarp-message-watch")["missing_requirements"],
         json!(["clarp-test-wacli"])
     );
     assert_eq!(
-        row(&listed, "clarp-whatsapp")["skipped_reason"],
+        row(&listed, "clarp-message-watch")["skipped_reason"],
         "missing_binary"
     );
 
-    // Explicitly opting into clarp-stories and forcing clarp-whatsapp works and persists.
+    // Explicitly opting into clarp-stories and forcing clarp-message-watch works and persists.
     host.post(
         "/managed-skills",
         json!({ "skill_id": "clarp-stories", "enabled": true }),
     );
     host.post(
         "/managed-skills",
-        json!({ "skill_id": "clarp-whatsapp", "enabled": true }),
+        json!({ "skill_id": "clarp-message-watch", "enabled": true }),
     );
     assert_eq!(
         std::fs::read_link(claude.join("clarp-stories")).unwrap(),
         canonical_tree.join("clarp-stories")
     );
     assert_eq!(
-        std::fs::read_link(claude.join("clarp-whatsapp")).unwrap(),
-        canonical_tree.join("clarp-whatsapp")
+        std::fs::read_link(claude.join("clarp-message-watch")).unwrap(),
+        canonical_tree.join("clarp-message-watch")
     );
     let listed = host.get("/managed-skills");
-    assert_eq!(row(&listed, "clarp-whatsapp")["enabled"], true);
+    assert_eq!(row(&listed, "clarp-message-watch")["enabled"], true);
     assert_eq!(
-        row(&listed, "clarp-whatsapp")["health"],
+        row(&listed, "clarp-message-watch")["health"],
         "dependency-missing"
     );
     assert!(
-        row(&listed, "clarp-whatsapp")
+        row(&listed, "clarp-message-watch")
             .get("skipped_reason")
             .is_none()
     );
@@ -1534,7 +1556,7 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
     assert!(std::fs::symlink_metadata(claude.join("clarp-stories")).is_err());
 
     // Installing clarp-test-gh onto PATH and restarting activates clarp-github-actions automatically,
-    // while forced clarp-whatsapp stays linked and disabled clarp-stories stays off.
+    // while forced clarp-message-watch stays linked and disabled clarp-stories stays off.
     host.kill();
     program(&programs.join("clarp-test-gh"), "#!/bin/sh\n");
     let host = start();
@@ -1543,8 +1565,8 @@ fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
         canonical_tree.join("clarp-github-actions")
     );
     assert_eq!(
-        std::fs::read_link(claude.join("clarp-whatsapp")).unwrap(),
-        canonical_tree.join("clarp-whatsapp")
+        std::fs::read_link(claude.join("clarp-message-watch")).unwrap(),
+        canonical_tree.join("clarp-message-watch")
     );
     assert!(std::fs::symlink_metadata(claude.join("clarp-stories")).is_err());
     let listed = host.get("/managed-skills");

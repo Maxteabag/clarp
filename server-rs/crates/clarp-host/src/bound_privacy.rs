@@ -1787,8 +1787,179 @@ mod tests {
         assert!(withheld_update(&bound, &twin).is_none());
     }
 
-    /// Every `GET` route the Host declares, by the path it is declared with: read from the
-    /// sources, so a route added anywhere is seen.
+    fn is_test_attr(attrs: &[syn::Attribute]) -> bool {
+        attrs.iter().any(|attr| {
+            attr.path().is_ident("test")
+                || attr.path().is_ident("cfg")
+                    && attr
+                        .parse_args::<syn::Ident>()
+                        .is_ok_and(|arg| arg == "test")
+        })
+    }
+
+    fn is_read_handler(expr: &syn::Expr) -> bool {
+        struct ReadHandler(bool);
+        impl<'ast> syn::visit::Visit<'ast> for ReadHandler {
+            fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+                if let syn::Expr::Path(path) = call.func.as_ref()
+                    && path
+                        .path
+                        .segments
+                        .last()
+                        .is_some_and(|seg| seg.ident == "get" || seg.ident == "any")
+                {
+                    self.0 = true;
+                }
+                syn::visit::visit_expr_call(self, call);
+            }
+
+            fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+                if call.method == "get" || call.method == "any" {
+                    self.0 = true;
+                }
+                syn::visit::visit_expr_method_call(self, call);
+            }
+        }
+        let mut found = ReadHandler(false);
+        syn::visit::visit_expr(&mut found, expr);
+        found.0
+    }
+
+    struct DeclaredReads {
+        file: String,
+        loop_paths: Vec<(String, Vec<String>)>,
+        found: Vec<(String, String)>,
+    }
+
+    impl<'ast> syn::visit::Visit<'ast> for DeclaredReads {
+        fn visit_item(&mut self, item: &'ast syn::Item) {
+            let attrs = match item {
+                syn::Item::Const(i) => i.attrs.as_slice(),
+                syn::Item::Enum(i) => i.attrs.as_slice(),
+                syn::Item::ExternCrate(i) => i.attrs.as_slice(),
+                syn::Item::Fn(i) => i.attrs.as_slice(),
+                syn::Item::ForeignMod(i) => i.attrs.as_slice(),
+                syn::Item::Impl(i) => i.attrs.as_slice(),
+                syn::Item::Macro(i) => i.attrs.as_slice(),
+                syn::Item::Mod(i) => i.attrs.as_slice(),
+                syn::Item::Static(i) => i.attrs.as_slice(),
+                syn::Item::Struct(i) => i.attrs.as_slice(),
+                syn::Item::Trait(i) => i.attrs.as_slice(),
+                syn::Item::TraitAlias(i) => i.attrs.as_slice(),
+                syn::Item::Type(i) => i.attrs.as_slice(),
+                syn::Item::Union(i) => i.attrs.as_slice(),
+                syn::Item::Use(i) => i.attrs.as_slice(),
+                _ => &[],
+            };
+            if is_test_attr(attrs) {
+                return;
+            }
+            syn::visit::visit_item(self, item);
+        }
+
+        fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+            let attrs = match item {
+                syn::ImplItem::Const(i) => i.attrs.as_slice(),
+                syn::ImplItem::Fn(i) => i.attrs.as_slice(),
+                syn::ImplItem::Type(i) => i.attrs.as_slice(),
+                syn::ImplItem::Macro(i) => i.attrs.as_slice(),
+                _ => &[],
+            };
+            if is_test_attr(attrs) {
+                return;
+            }
+            syn::visit::visit_impl_item(self, item);
+        }
+
+        fn visit_expr_for_loop(&mut self, loop_expr: &'ast syn::ExprForLoop) {
+            let pushed = if let syn::Pat::Ident(ident) = loop_expr.pat.as_ref()
+                && let syn::Expr::Array(array) = loop_expr.expr.as_ref()
+            {
+                let paths: Vec<String> = array
+                    .elems
+                    .iter()
+                    .filter_map(|elem| {
+                        if let syn::Expr::Lit(syn::ExprLit {
+                            lit: syn::Lit::Str(text),
+                            ..
+                        }) = elem
+                        {
+                            Some(text.value())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+                if paths.is_empty() {
+                    false
+                } else {
+                    self.loop_paths.push((ident.ident.to_string(), paths));
+                    true
+                }
+            } else {
+                false
+            };
+            syn::visit::visit_expr_for_loop(self, loop_expr);
+            if pushed {
+                self.loop_paths.pop();
+            }
+        }
+
+        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            syn::visit::visit_expr_method_call(self, call);
+            if call.method != "route" || call.args.len() != 2 {
+                return;
+            }
+            let mut args = call.args.iter();
+            let (Some(mut named), Some(handler)) = (args.next(), args.next()) else {
+                return;
+            };
+            if !is_read_handler(handler) {
+                return;
+            }
+            while let syn::Expr::Reference(reference) = named {
+                named = reference.expr.as_ref();
+            }
+            if let syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(route),
+                ..
+            }) = named
+            {
+                let value = route.value();
+                if value.starts_with('/') {
+                    self.found.push((value, self.file.clone()));
+                }
+                return;
+            }
+            // A path in a variable: the paths of the loop that gives it, else the
+            // variable itself, which no class names, so the test says where it is.
+            if let syn::Expr::Path(path) = named
+                && let Some(ident) = path.path.get_ident()
+            {
+                let name = ident.to_string();
+                if let Some((_, paths)) = self
+                    .loop_paths
+                    .iter()
+                    .rev()
+                    .find(|(bound, _)| *bound == name)
+                {
+                    for route in paths {
+                        self.found.push((route.clone(), self.file.clone()));
+                    }
+                } else {
+                    self.found
+                        .push((format!("<the path in {name}>"), self.file.clone()));
+                }
+            } else {
+                self.found
+                    .push(("<dynamic route path>".to_string(), self.file.clone()));
+            }
+        }
+    }
+
+    /// Every `GET` route the Host declares, by the path it is declared with: parsed from the
+    /// production AST of every source file (skipping `#[cfg(test)]` items even when a file places
+    /// test helpers ahead of its `routes()`), so a route added anywhere is seen.
     fn declared_reads() -> Vec<(String, String)> {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![src];
@@ -1804,56 +1975,14 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&path).unwrap();
-            // The routes a test builds for itself are no routes of the Host.
-            let text = text.split("#[cfg(test)]").next().unwrap_or_default();
-            let mut rest = text;
-            while let Some(at) = rest.find(".route(") {
-                rest = &rest[at + ".route(".len()..];
-                // The call's arguments, to its closing parenthesis.
-                let mut depth = 1_i32;
-                let mut end = 0;
-                for (index, character) in rest.char_indices() {
-                    match character {
-                        '(' => depth += 1,
-                        ')' => depth -= 1,
-                        _ => {}
-                    }
-                    if depth == 0 {
-                        end = index;
-                        break;
-                    }
-                }
-                let arguments = rest[..end].trim_start();
-                let file = path.display().to_string();
-                let Some((named, handler)) = arguments.split_once(',') else {
-                    continue;
-                };
-                if !(handler.contains("get(") || handler.contains("any(")) {
-                    continue;
-                }
-                let named = named.trim();
-                if let Some(route) = named.strip_prefix('"').and_then(|r| r.strip_suffix('"')) {
-                    if route.starts_with('/') {
-                        found.push((route.to_string(), file));
-                    }
-                    continue;
-                }
-                // A path in a variable: the paths of the loop that gives it, else the
-                // variable itself, which no class names, so the test says where it is.
-                let name = named.trim_start_matches('&');
-                let before = &text[..text.len() - rest.len()];
-                let looped = before.rfind(&format!("for {name} in [")).map(|at| {
-                    let list = &before[at..];
-                    let list = &list[list.find('[').map_or(0, |open| open + 1)..];
-                    let list = &list[..list.find(']').unwrap_or(list.len())];
-                    let quoted = list.split('"').skip(1).step_by(2);
-                    quoted.map(str::to_string).collect::<Vec<_>>()
-                });
-                match looped.filter(|paths| !paths.is_empty()) {
-                    Some(paths) => found.extend(paths.into_iter().map(|p| (p, file.clone()))),
-                    None => found.push((format!("<the path in {name}>"), file)),
-                }
-            }
+            let ast = syn::parse_file(&text).unwrap();
+            let mut visitor = DeclaredReads {
+                file: path.display().to_string(),
+                loop_paths: Vec::new(),
+                found: Vec::new(),
+            };
+            syn::visit::visit_file(&mut visitor, &ast);
+            found.extend(visitor.found);
         }
         found
     }
@@ -1862,6 +1991,13 @@ mod tests {
     fn bound_privacy_every_read_route_has_a_class() {
         let declared = declared_reads();
         assert!(declared.len() > 100, "found {} routes", declared.len());
+        assert!(
+            declared.iter().any(|(route, _)| route == "/intentions")
+                && declared
+                    .iter()
+                    .any(|(route, _)| route == "/intentions/{id}"),
+            "production /intentions routes must remain visible past #[cfg(test)] helpers"
+        );
         let unclassed: Vec<String> = declared
             .iter()
             .filter(|(route, _)| class_of(route).is_none())

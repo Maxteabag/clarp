@@ -8,7 +8,7 @@ description: Shared low-level transport for Clarp artifact skills. Use a type-sp
 This core skill supplies the common authenticated helper and lifecycle rules.
 Do not select an artifact type from this file. Use the independently managed
 type skill installed on this computer. Images and galleries use `clarp-media`
-and must never be created as artifacts; plans use `clarp-tasks`.
+and must never be created as artifacts; plans use `clarp-goal`.
 
 Create an artifact only for a durable deliverable the user may reopen, inspect,
 download, share, or act on. Do not publish routine replies, logs, intermediate
