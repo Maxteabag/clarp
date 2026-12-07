@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use clarp_ports::codec::{CodecSet, CodecTag};
 use clarp_ports::kv::{KeyValue, KeyValueEngine, StoreError, Write};
 use clarp_ports::log::{AgentLog, Item, Kinds, LogEngine, LogError, NewItem, Seq};
-use rusqlite::{Connection, OpenFlags, Params, params};
+use rusqlite::{Connection, OpenFlags, Params, TransactionBehavior, params};
 
 pub mod client_events;
 pub mod commit_health;
@@ -611,7 +611,7 @@ impl AgentLog for SqliteLog {
     }
 
     fn prune_kind(&mut self, kind: u16, keep_latest: usize) -> Result<usize, LogError> {
-        const PRUNE_BATCH_LIMIT: i64 = 5_000;
+        const PRUNE_BATCH_LIMIT: i64 = 50_000;
         if self.read_only || keep_latest == 0 {
             return Ok(0);
         }
@@ -642,9 +642,7 @@ impl AgentLog for SqliteLog {
         };
         tx.commit().map_err(storage)?;
         if removed > 0 {
-            let _ =
-                vacuum::drain_incremental_vacuum(conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES);
-            let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
+            let _ = reclaim_log_space(conn);
         }
         Ok(removed)
     }
@@ -673,9 +671,7 @@ impl AgentLog for SqliteLog {
         }
         tx.commit().map_err(storage)?;
         if removed > 0 {
-            let _ =
-                vacuum::drain_incremental_vacuum(conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES);
-            let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
+            let _ = reclaim_log_space(conn);
         }
         Ok(removed)
     }
@@ -693,6 +689,343 @@ impl AgentLog for SqliteLog {
         self.conn = Some(conn);
         Ok(())
     }
+}
+
+fn reclaim_log_space(conn: &Connection) -> (bool, u32) {
+    let migrated = vacuum::migrate_legacy_auto_vacuum(conn).unwrap_or(false);
+    if migrated {
+        return (true, 0);
+    }
+    let freed = vacuum::drain_incremental_vacuum(conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES)
+        .unwrap_or(0);
+    let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
+    (false, freed)
+}
+
+/// Consolidated replacement payload for one keyed delta chain (e.g. a `kind::GOAL` plan's
+/// `g-<plan_id>` rows collapsed into a single full snapshot at its earliest `seq`).
+#[derive(Debug, Clone)]
+pub struct ConsolidatedKeyPayload {
+    /// Complete consolidated body replacing the earliest row (`min_seq`) of this key.
+    pub consolidated_body: Vec<u8>,
+    /// Minimal no-op delta body replacing `max_seq` when this key's newest row equals the log's
+    /// overall `MAX(seq)`, keeping `last_seq()` unchanged without double-applying state.
+    pub noop_tail_body: Option<Vec<u8>>,
+}
+
+/// Configuration for [`compact_log`].
+#[derive(Debug, Clone, Copy)]
+pub struct CompactLogSpec<'a> {
+    /// Expected `MAX(seq)` captured while the caller held sole ownership of the log.
+    /// If the log has advanced, compaction aborts cleanly without writing.
+    pub expected_last_seq: Seq,
+    /// Last-write-wins keyed item kinds whose older duplicate rows (`key IS NOT NULL` with a
+    /// strictly newer `seq` for the same `(kind, key)`) can be safely pruned.
+    pub superseded_kinds: &'a [u16],
+    /// Optional `(kind, required_key_prefix)` whose multi-row keyed delta chains can be
+    /// atomically consolidated onto each key's earliest `seq` via `build_consolidated`.
+    pub consolidated_kind: Option<(u16, &'a str)>,
+}
+
+/// Summary of work performed by [`compact_log`].
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct CompactLogReport {
+    /// Superseded rows removed from last-write-wins keyed kinds.
+    pub superseded_removed: usize,
+    /// Historical delta rows removed by key consolidation.
+    pub consolidated_removed: usize,
+    /// Whether legacy `auto_vacuum = NONE` was migrated to `INCREMENTAL` via one-time `VACUUM`.
+    pub migrated_auto_vacuum: bool,
+    /// Freelist pages reclaimed via bounded `PRAGMA incremental_vacuum`.
+    pub reclaimed_pages: u32,
+}
+
+/// Compacts one agent's SQLite `log.db` off-locks when no other writer connection is open:
+/// 1. Prunes superseded rows (older `seq` sharing `(kind, key)` where `key IS NOT NULL`) for
+///    every kind in `spec.superseded_kinds`, preserving the newest row for every key and never
+///    touching unique keys or `MAX(seq)`.
+/// 2. Atomically consolidates multi-row delta chains for `spec.consolidated_kind` onto each
+///    key's earliest `seq` (`min_seq`, preserving insertion order) and deletes redundant newer rows
+///    while never deleting the log's overall `MAX(seq)`.
+/// 3. Reclaims freed disk pages via [`vacuum::migrate_legacy_auto_vacuum`] (one-time rewrite when
+///    >50% dead or >=4 MiB & >=25% dead, preserving `PRAGMA user_version`) or bounded
+///    [`vacuum::drain_incremental_vacuum`].
+///
+/// Never modifies `PRAGMA user_version`, never creates missing files, and never changes
+/// `MAX(seq)`.
+pub fn compact_log<F>(
+    agent_dir: &Path,
+    codecs: &CodecSet,
+    spec: CompactLogSpec<'_>,
+    mut build_consolidated: F,
+) -> Result<CompactLogReport, LogError>
+where
+    F: FnMut(&str, bool) -> Result<Option<ConsolidatedKeyPayload>, LogError>,
+{
+    const MAX_SUPERSEDED_PER_KIND: i64 = 50_000;
+    let file = agent_dir.join(LOG_FILE);
+    if spec.expected_last_seq == 0 || !file.is_file() {
+        return Ok(CompactLogReport::default());
+    }
+    let expected_i64 = as_position(spec.expected_last_seq);
+    let mut conn = Connection::open_with_flags(
+        &file,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(storage)?;
+    conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+    ensure_wal_mode(&conn).map_err(storage)?;
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(storage)?;
+    if version != 1 && version != SCHEMA_VERSION {
+        return Err(LogError::Storage(format!(
+            "{} has schema {version}, this build reads schema {SCHEMA_VERSION}",
+            file.display()
+        )));
+    }
+    let current_max: i64 = conn
+        .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+        .map_err(storage)?;
+    if current_max != expected_i64 {
+        return Ok(CompactLogReport::default());
+    }
+
+    let mut report = CompactLogReport::default();
+
+    for &kind in spec.superseded_kinds {
+        let kind_i64 = i64::from(kind);
+        let (total, distinct): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), COUNT(DISTINCT key) FROM item WHERE kind = ?1 AND key IS NOT NULL",
+                [kind_i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(storage)?;
+        if total <= distinct {
+            continue;
+        }
+        let seqs: Vec<i64> = {
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT seq FROM ( \
+                        SELECT seq, ROW_NUMBER() OVER (PARTITION BY key ORDER BY seq DESC) AS rn \
+                        FROM item \
+                        WHERE kind = ?1 AND key IS NOT NULL \
+                     ) \
+                     WHERE rn > 1 AND seq < ?2 \
+                     LIMIT ?3",
+                )
+                .map_err(storage)?;
+            let rows = stmt
+                .query_map(
+                    params![kind_i64, expected_i64, MAX_SUPERSEDED_PER_KIND],
+                    |row| row.get(0),
+                )
+                .map_err(storage)?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row.map_err(storage)?);
+            }
+            out
+        };
+        if seqs.is_empty() {
+            continue;
+        }
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(storage)?;
+        let tx_max: i64 = tx
+            .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+            .map_err(storage)?;
+        if tx_max != expected_i64 {
+            return Ok(report);
+        }
+        let mut removed = 0usize;
+        {
+            let mut del = tx
+                .prepare_cached("DELETE FROM item WHERE seq = ?1")
+                .map_err(storage)?;
+            for seq in seqs {
+                if seq > 0 && seq < expected_i64 {
+                    removed += del.execute([seq]).map_err(storage)?;
+                }
+            }
+        }
+        tx.commit().map_err(storage)?;
+        report.superseded_removed += removed;
+    }
+
+    if let Some((kind, required_prefix)) = spec.consolidated_kind {
+        let kind_i64 = i64::from(kind);
+        let null_keys: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM item WHERE kind = ?1 AND key IS NULL",
+                [kind_i64],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if null_keys == 0 {
+            let groups: Vec<(String, i64, i64, i64)> = {
+                let mut stmt = conn
+                    .prepare_cached(
+                        "SELECT key, COUNT(*), MIN(seq), MAX(seq) \
+                         FROM item \
+                         WHERE kind = ?1 \
+                         GROUP BY key",
+                    )
+                    .map_err(storage)?;
+                let rows = stmt
+                    .query_map([kind_i64], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })
+                    .map_err(storage)?;
+                let mut out = Vec::new();
+                for row in rows {
+                    out.push(row.map_err(storage)?);
+                }
+                out
+            };
+            let all_match_prefix = groups
+                .iter()
+                .all(|(key, _, _, _)| key.starts_with(required_prefix));
+            if all_match_prefix {
+                struct Prepared {
+                    key: String,
+                    min_seq: i64,
+                    max_seq: i64,
+                    cons_tag: i64,
+                    cons_body: Vec<u8>,
+                    noop_tail: Option<(i64, Vec<u8>)>,
+                }
+                let mut prepared = Vec::new();
+                for (key, count, min_seq, key_max) in groups {
+                    let touches_max = key_max == expected_i64;
+                    let needs_compaction =
+                        (!touches_max && count > 1) || (touches_max && count > 2);
+                    if !needs_compaction {
+                        continue;
+                    }
+                    let Some(payload) = build_consolidated(&key, touches_max)? else {
+                        continue;
+                    };
+                    let (cons_tag, cons_stored) =
+                        codecs.encode_compact(&payload.consolidated_body)?;
+                    let noop_tail = if touches_max {
+                        let Some(noop_body) = payload.noop_tail_body else {
+                            continue;
+                        };
+                        let (noop_tag, noop_stored) = codecs.encode_compact(&noop_body)?;
+                        Some((i64::from(noop_tag.0), noop_stored.into_owned()))
+                    } else {
+                        None
+                    };
+                    prepared.push(Prepared {
+                        key,
+                        min_seq,
+                        max_seq: key_max,
+                        cons_tag: i64::from(cons_tag.0),
+                        cons_body: cons_stored.into_owned(),
+                        noop_tail,
+                    });
+                }
+                if !prepared.is_empty() {
+                    let tx = conn
+                        .transaction_with_behavior(TransactionBehavior::Immediate)
+                        .map_err(storage)?;
+                    let tx_max: i64 = tx
+                        .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+                        .map_err(storage)?;
+                    if tx_max != expected_i64 {
+                        return Ok(report);
+                    }
+                    let mut removed = 0usize;
+                    {
+                        let mut upd = tx
+                            .prepare_cached(
+                                "UPDATE item SET codec = ?1, body = ?2 \
+                                 WHERE seq = ?3 AND kind = ?4 AND key = ?5",
+                            )
+                            .map_err(storage)?;
+                        let mut del_mid = tx
+                            .prepare_cached(
+                                "DELETE FROM item \
+                                 WHERE kind = ?1 AND key = ?2 AND seq > ?3 AND seq < ?4",
+                            )
+                            .map_err(storage)?;
+                        let mut del_after = tx
+                            .prepare_cached(
+                                "DELETE FROM item \
+                                 WHERE kind = ?1 AND key = ?2 AND seq > ?3",
+                            )
+                            .map_err(storage)?;
+                        for entry in &prepared {
+                            let updated = upd
+                                .execute(params![
+                                    entry.cons_tag,
+                                    entry.cons_body.as_slice(),
+                                    entry.min_seq,
+                                    kind_i64,
+                                    entry.key.as_str()
+                                ])
+                                .map_err(storage)?;
+                            if updated != 1 {
+                                return Err(LogError::Storage(format!(
+                                    "goal compaction expected 1 row at seq {}, updated {updated}",
+                                    entry.min_seq
+                                )));
+                            }
+                            if let Some((noop_tag, noop_body)) = &entry.noop_tail {
+                                let tail_updated = upd
+                                    .execute(params![
+                                        *noop_tag,
+                                        noop_body.as_slice(),
+                                        entry.max_seq,
+                                        kind_i64,
+                                        entry.key.as_str()
+                                    ])
+                                    .map_err(storage)?;
+                                if tail_updated != 1 {
+                                    return Err(LogError::Storage(format!(
+                                        "goal compaction expected 1 tail row at seq {}, updated {tail_updated}",
+                                        entry.max_seq
+                                    )));
+                                }
+                                removed += del_mid
+                                    .execute(params![
+                                        kind_i64,
+                                        entry.key.as_str(),
+                                        entry.min_seq,
+                                        entry.max_seq
+                                    ])
+                                    .map_err(storage)?;
+                            } else {
+                                removed += del_after
+                                    .execute(params![kind_i64, entry.key.as_str(), entry.min_seq])
+                                    .map_err(storage)?;
+                            }
+                        }
+                    }
+                    tx.commit().map_err(storage)?;
+                    report.consolidated_removed += removed;
+                }
+            }
+        }
+    }
+
+    let migrated = vacuum::migrate_legacy_auto_vacuum(&conn).map_err(storage)?;
+    if migrated {
+        report.migrated_auto_vacuum = true;
+    } else {
+        let freed =
+            vacuum::drain_incremental_vacuum(&conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES)
+                .map_err(storage)?;
+        report.reclaimed_pages = freed;
+        if report.superseded_removed > 0 || report.consolidated_removed > 0 || freed > 0 {
+            let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
+        }
+    }
+    Ok(report)
 }
 
 /// The least key above every key that begins with `prefix`: the prefix with its last character
@@ -903,4 +1236,302 @@ fn apply_writes(conn: &Connection, writes: &[Write]) -> Result<(), StoreError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use clarp_codec::standard_set;
+
+    use super::*;
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(label: &str) -> Self {
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "clarp-log-compact-{label}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn pragma(conn: &Connection, name: &str) -> i64 {
+        conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn compact_log_prunes_superseded_keys_consolidates_deltas_and_migrates_legacy_db() {
+        for initial_user_version in [1_i64, SCHEMA_VERSION] {
+            let scratch = Scratch::new(&format!("legacy-v{initial_user_version}"));
+            let db_path = scratch.0.join(LOG_FILE);
+            let codecs = standard_set("none").unwrap();
+
+            // Seed a legacy auto_vacuum=NONE database with the requested user_version.
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(&format!(
+                "PRAGMA auto_vacuum=NONE;
+                 PRAGMA journal_mode=WAL;
+                 {SCHEMA_V1}
+                 {}
+                 PRAGMA user_version={initial_user_version};",
+                if initial_user_version >= SCHEMA_VERSION {
+                    INDEXES_V2
+                } else {
+                    ""
+                }
+            ))
+            .unwrap();
+
+            let mut seq = 0_i64;
+            let mut push = |kind: i64, key: Option<&str>, body: &[u8]| -> i64 {
+                seq += 1;
+                conn.execute(
+                    SQL_INSERT_ITEM,
+                    params![seq, Option::<i64>::None, kind, seq * 10, key, 0_i64, body],
+                )
+                .unwrap();
+                seq
+            };
+
+            // Conversation rows must stay untouched.
+            let msg_seq = push(100, Some("m-1"), b"{\"text\":\"hello\"}");
+            let reply_seq = push(101, Some("r-1"), b"{\"text\":\"world\"}");
+
+            // Plan 1 (`g-p1`): 120 bloated deltas ending before max_seq.
+            let p1_min_seq = push(400, Some("g-p1"), &vec![b'a'; 4000]);
+            for _ in 1..120 {
+                push(400, Some("g-p1"), &vec![b'a'; 4000]);
+            }
+
+            // Artifacts (`kind = 500`): 60 versions of `a-1` + 1 version of `a-2`.
+            for i in 0..60 {
+                push(500, Some("a-1"), format!("artifact-v{i}").as_bytes());
+            }
+            push(500, Some("a-2"), b"artifact-only");
+
+            // Goal ledger (`kind = 800`): 80 superseded counters/tails + 5 unique events & locators.
+            for i in 1..=80 {
+                push(800, Some("ledger/next"), format!("{i}").as_bytes());
+                push(800, Some("ledger/tail/p1"), format!("{i}").as_bytes());
+            }
+            for i in 1..=5 {
+                push(
+                    800,
+                    Some(&format!("ledger/event/p1/{i}")),
+                    format!("ev-{i}").as_bytes(),
+                );
+                push(
+                    800,
+                    Some(&format!("ledger/id/{i}")),
+                    format!("loc-{i}").as_bytes(),
+                );
+            }
+
+            // Plan 2 (`g-p2`): 40 bloated deltas ending AT max_seq.
+            let p2_min_seq = push(400, Some("g-p2"), &vec![b'b'; 4000]);
+            for _ in 1..40 {
+                push(400, Some("g-p2"), &vec![b'b'; 4000]);
+            }
+            let max_seq = seq;
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .unwrap();
+            let pages_before = pragma(&conn, "page_count");
+            let size_before = std::fs::metadata(&db_path).unwrap().len();
+            assert_eq!(pragma(&conn, "auto_vacuum"), 0);
+            assert_eq!(pragma(&conn, "user_version"), initial_user_version);
+            drop(conn);
+
+            let report = compact_log(
+                &scratch.0,
+                &codecs,
+                CompactLogSpec {
+                    expected_last_seq: max_seq as Seq,
+                    superseded_kinds: &[500, 800],
+                    consolidated_kind: Some((400, "g-")),
+                },
+                |key, touches_max| {
+                    Ok(Some(ConsolidatedKeyPayload {
+                        consolidated_body: format!("consolidated:{key}").into_bytes(),
+                        noop_tail_body: touches_max.then(|| format!("noop:{key}").into_bytes()),
+                    }))
+                },
+            )
+            .unwrap();
+
+            assert_eq!(report.superseded_removed, 59 + 79 + 79);
+            assert_eq!(report.consolidated_removed, 119 + 38);
+            assert!(report.migrated_auto_vacuum);
+
+            let after = Connection::open(&db_path).unwrap();
+            assert_eq!(pragma(&after, "auto_vacuum"), 2);
+            assert_eq!(
+                pragma(&after, "user_version"),
+                initial_user_version,
+                "compaction must never modify PRAGMA user_version"
+            );
+            assert_eq!(pragma(&after, "freelist_count"), 0);
+            let pages_after = pragma(&after, "page_count");
+            let size_after = std::fs::metadata(&db_path).unwrap().len();
+            assert!(
+                pages_after < pages_before / 3,
+                "expected >66% page shrink from {pages_before}, got {pages_after}"
+            );
+            assert!(
+                size_after < size_before / 3,
+                "expected >66% file shrink from {size_before} B, got {size_after} B"
+            );
+            drop(after);
+
+            // Reopen via SqliteEngine and verify exact contents and unchanged last_seq.
+            let log = SqliteEngine::new()
+                .open(&scratch.0, codecs.clone())
+                .unwrap();
+            assert_eq!(log.last_seq().unwrap(), max_seq as Seq);
+            assert_eq!(
+                log.find("m-1").unwrap().map(|i| i.seq),
+                Some(msg_seq as Seq)
+            );
+            assert_eq!(
+                log.find("r-1").unwrap().map(|i| i.seq),
+                Some(reply_seq as Seq)
+            );
+            assert_eq!(log.find("a-1").unwrap().unwrap().body, b"artifact-v59");
+            assert_eq!(log.find("a-2").unwrap().unwrap().body, b"artifact-only");
+            assert_eq!(log.read_after(0, Kinds::only(500), 100).unwrap().len(), 2);
+
+            assert_eq!(log.find("ledger/next").unwrap().unwrap().body, b"80");
+            assert_eq!(log.find("ledger/tail/p1").unwrap().unwrap().body, b"80");
+            for i in 1..=5 {
+                assert_eq!(
+                    log.find(&format!("ledger/event/p1/{i}"))
+                        .unwrap()
+                        .unwrap()
+                        .body,
+                    format!("ev-{i}").as_bytes()
+                );
+                assert_eq!(
+                    log.find(&format!("ledger/id/{i}")).unwrap().unwrap().body,
+                    format!("loc-{i}").as_bytes()
+                );
+            }
+
+            let goals = log.read_after(0, Kinds::only(400), 100).unwrap();
+            assert_eq!(goals.len(), 3);
+            assert_eq!(goals[0].seq, p1_min_seq as Seq);
+            assert_eq!(goals[0].key.as_deref(), Some("g-p1"));
+            assert_eq!(goals[0].body, b"consolidated:g-p1");
+            assert_eq!(goals[1].seq, p2_min_seq as Seq);
+            assert_eq!(goals[1].key.as_deref(), Some("g-p2"));
+            assert_eq!(goals[1].body, b"consolidated:g-p2");
+            assert_eq!(goals[2].seq, max_seq as Seq);
+            assert_eq!(goals[2].key.as_deref(), Some("g-p2"));
+            assert_eq!(goals[2].body, b"noop:g-p2");
+            drop(log);
+
+            // Second compaction pass is a complete idempotent no-op.
+            let second = compact_log(
+                &scratch.0,
+                &codecs,
+                CompactLogSpec {
+                    expected_last_seq: max_seq as Seq,
+                    superseded_kinds: &[500, 800],
+                    consolidated_kind: Some((400, "g-")),
+                },
+                |_, _| panic!("second pass must not rebuild already-compacted plans"),
+            )
+            .unwrap();
+            assert_eq!(second, CompactLogReport::default());
+        }
+    }
+
+    #[test]
+    fn compact_log_drains_incremental_vacuum_on_fresh_log_db() {
+        let scratch = Scratch::new("fresh-inc");
+        let codecs = standard_set("none").unwrap();
+        let mut log = SqliteEngine::new()
+            .open(&scratch.0, codecs.clone())
+            .unwrap();
+        let payload = vec![b'x'; 4000];
+        let mut batch = Vec::new();
+        for _ in 0..160 {
+            batch.push(NewItem::new(500, 1, payload.clone()).keyed("a-big"));
+        }
+        batch.push(NewItem::new(100, 2, b"tail".to_vec()).keyed("m-tail"));
+        let last = log.append(&batch).unwrap();
+        drop(log);
+
+        let conn = Connection::open(scratch.0.join(LOG_FILE)).unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+        let pages_before = pragma(&conn, "page_count");
+        assert_eq!(pragma(&conn, "auto_vacuum"), 2);
+        drop(conn);
+
+        let report = compact_log(
+            &scratch.0,
+            &codecs,
+            CompactLogSpec {
+                expected_last_seq: last,
+                superseded_kinds: &[500],
+                consolidated_kind: None,
+            },
+            |_, _| Ok(None),
+        )
+        .unwrap();
+        assert_eq!(report.superseded_removed, 159);
+        assert!(!report.migrated_auto_vacuum);
+        assert!(report.reclaimed_pages >= 100);
+
+        let conn = Connection::open(scratch.0.join(LOG_FILE)).unwrap();
+        assert_eq!(pragma(&conn, "user_version"), SCHEMA_VERSION);
+        assert!(pragma(&conn, "page_count") < pages_before / 3);
+    }
+
+    #[test]
+    fn compact_log_skips_when_expected_last_seq_drifted() {
+        let scratch = Scratch::new("drifted");
+        let codecs = standard_set("none").unwrap();
+        let mut log = SqliteEngine::new()
+            .open(&scratch.0, codecs.clone())
+            .unwrap();
+        let last = log
+            .append(&[
+                NewItem::new(500, 1, b"v1".to_vec()).keyed("a-1"),
+                NewItem::new(500, 2, b"v2".to_vec()).keyed("a-1"),
+            ])
+            .unwrap();
+        drop(log);
+
+        let report = compact_log(
+            &scratch.0,
+            &codecs,
+            CompactLogSpec {
+                expected_last_seq: last - 1,
+                superseded_kinds: &[500],
+                consolidated_kind: None,
+            },
+            |_, _| Ok(None),
+        )
+        .unwrap();
+        assert_eq!(report, CompactLogReport::default());
+
+        let log = SqliteEngine::new().open(&scratch.0, codecs).unwrap();
+        assert_eq!(log.read_after(0, Kinds::only(500), 10).unwrap().len(), 2);
+    }
 }
