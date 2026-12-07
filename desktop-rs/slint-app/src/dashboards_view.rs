@@ -307,7 +307,10 @@ fn sync_auto_refresh(window: &AppWindow, selected_id: &str, interval_sec: u64) {
                 return;
             }
             let engine = app.engine.borrow();
-            let should = engine.selected_dashboard_id() == id_owned && !engine.dashboard_detail_loading();
+            let should = engine.connected()
+                && !engine.outage_active()
+                && engine.selected_dashboard_id() == id_owned
+                && !engine.dashboard_detail_loading();
             drop(engine);
             if should {
                 app.engine.borrow_mut().select_dashboard(&id_owned);
@@ -640,8 +643,8 @@ mod html_bridge {
     }
 
     fn inject_bridge(html: &str, token: &str) -> String {
-        // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
         let script = format!(
+            // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
             r#"<script>
 (function(){{
   const base = "/dashboard/{token}";

@@ -116,7 +116,7 @@ pub enum MountOutcome {
     Fallback(&'static str),
 }
 
-pub const UNAVAILABLE_HINT: &str = "Embedded preview unavailable on this display backend — open in browser";
+pub const UNAVAILABLE_HINT: &str = "Embedded preview unavailable on this display backend: open in browser";
 
 #[cfg(feature = "embedded-webview")]
 mod imp {

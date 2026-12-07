@@ -74,6 +74,25 @@ impl SseTiming {
     pub fn jittered_delay(&self, attempt: u32) -> Duration {
         jitter(self.reconnect_delay(attempt), random_unit())
     }
+
+    /// Prolonged-outage backoff: uses [`Self::reconnect_delay`] for the first 8
+    /// attempts (~22 s with defaults) so brief Host restarts recover quickly,
+    /// then escalates exponentially up to 12× `maximum_reconnect` (60 s by
+    /// default) so an offline laptop or unreachable Host never spins tightly.
+    pub fn offline_reconnect_delay(&self, attempt: u32) -> Duration {
+        const SHORT_ATTEMPTS: u32 = 8;
+        if attempt < SHORT_ATTEMPTS {
+            return self.reconnect_delay(attempt);
+        }
+        let extra = (attempt - SHORT_ATTEMPTS + 1).min(4);
+        let cap = self.maximum_reconnect.saturating_mul(12);
+        self.maximum_reconnect.saturating_mul(1u32 << extra).min(cap)
+    }
+
+    /// Prolonged-outage backoff with up to a quarter jitter added.
+    pub fn offline_jittered_delay(&self, attempt: u32) -> Duration {
+        jitter(self.offline_reconnect_delay(attempt), random_unit())
+    }
 }
 
 /// `delay` stretched by `unit` (0 to 1) of a quarter of it.

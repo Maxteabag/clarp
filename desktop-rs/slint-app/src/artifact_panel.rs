@@ -197,6 +197,7 @@ pub(crate) fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> Pa
         return PanelRoute::ImageFile;
     }
     if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
+        || (kind == "plan" && clarp_core::artifact_summary::plan_marker(artifact).is_some())
         || kind == "html_form"
         || artifact
             .as_object()

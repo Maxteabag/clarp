@@ -1248,6 +1248,11 @@ impl Engine {
         self.reconnect();
     }
 
+    /// Overrides SSE watchdog and reconnect backoff timing (tests).
+    pub fn set_sse_timing(&mut self, timing: clarp_core::endpoint::SseTiming) {
+        self.sse.set_timing(timing);
+    }
+
     pub fn reconnect(&mut self) {
         self.host_down.started = true;
         self.rooms_unsupported = false;
@@ -1451,6 +1456,13 @@ impl Engine {
             return;
         }
         self.snapshot_retry = 0;
+        if !self.connected && self.outage_active() {
+            // Event stream is down during an outage: wait for reconnect /
+            // catch-up instead of spinning redundant `/agents/snapshot`
+            // fetches while offline.
+            self.snapshot_dirty = true;
+            return;
+        }
         self.snapshot_dirty = false;
         self.request_snapshot();
     }
