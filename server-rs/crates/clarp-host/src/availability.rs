@@ -428,43 +428,6 @@ pub(crate) fn of_member_typed(member: &Member, view: &crate::agent::View, at: &A
     of(member, view, at)
 }
 
-/// Earliest wall-clock timestamp (`ms`) at which an agent's `Availability` row can change solely
-/// due to time passing (reset window expiring, switch/refusal window elapsing, or a live turn
-/// crossing `UNRESPONSIVE_AFTER_MS`). Returns `None` when nothing in this row is clock-driven.
-pub(crate) fn next_transition_ms(
-    row: &Availability,
-    busy: bool,
-    last_alive_ms: Option<i64>,
-    now_ms: i64,
-) -> Option<i64> {
-    let mut earliest: Option<i64> = None;
-    let mut consider = |at: i64| {
-        earliest = Some(match earliest {
-            Some(prev) => prev.min(at),
-            None => at,
-        });
-    };
-    if let Some(back) = row.back_at_ms {
-        consider(back.max(now_ms));
-    }
-    match row.state {
-        "switching_account" => {
-            consider(row.since_ms.saturating_add(SWITCH_SHOWN_MS).max(now_ms));
-        }
-        "usage_limit" => {
-            consider(row.since_ms.saturating_add(REFUSAL_SHOWN_MS).max(now_ms));
-        }
-        _ => {}
-    }
-    if busy
-        && row.state != "unresponsive"
-        && let Some(alive) = last_alive_ms
-    {
-        consider(alive.saturating_add(UNRESPONSIVE_AFTER_MS).max(now_ms));
-    }
-    earliest
-}
-
 fn of(member: &Member, view: &crate::agent::View, at: &At) -> Availability {
     let quota = &at.quota;
     let backend_quota = quota.of(view.backend, &member.record.model);
