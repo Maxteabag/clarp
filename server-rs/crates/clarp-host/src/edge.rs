@@ -810,8 +810,10 @@ struct CachedLogEntry {
 #[derive(Default)]
 pub struct LogCache(Mutex<Vec<CachedLogEntry>>);
 
-const SNAPSHOT_CACHE_MAX: usize = 4;
-const SNAPSHOT_CACHE_TOTAL_MAX_BYTES: usize = 6 << 20;
+const SNAPSHOT_CACHE_MAX: usize = 8;
+const SNAPSHOT_CACHE_TOTAL_MAX_BYTES: usize = 8 << 20;
+const SCOPED_SNAPSHOT_CACHE_MAX: usize = 4;
+const SCOPED_SNAPSHOT_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
 const SNAPSHOT_TTL_QUIET_MS: i64 = 60_000;
 const ONE_AGENT_CACHE_MAX: usize = 32;
 const BG_JOBS_CACHE_MAX: usize = 4;
@@ -941,7 +943,7 @@ struct SnapshotCacheKey {
     calls_hash: u64,
     owners_stamp: Option<crate::owner::FileStamp>,
     forks_stamp: Option<crate::owner::FileStamp>,
-    mcp_stamp: Option<crate::owner::FileStamp>,
+    mcp_servers: Arc<Vec<String>>,
     quota_auth_stamps: Vec<Option<crate::owner::FileStamp>>,
     faces_stamps: (Option<DirStamp>, Option<DirStamp>),
     voice_names_sig: Option<String>,
@@ -968,6 +970,33 @@ struct CachedSnapshot {
     body: axum::body::Bytes,
     cached_at_ms: i64,
     ttl_ms: i64,
+}
+
+/// Post-`bound_privacy` cached `/agents/snapshot` entry strictly keyed by `tagged::Caller`
+/// so non-owner readers (`Reader::Agent`, `Reader::Unknown`, `Reader::Elsewhere`) reuse
+/// pre-serialized blanked bytes without any cross-caller privacy leakage.
+struct ScopedCachedSnapshot {
+    caller: crate::tagged::Caller,
+    key: SnapshotCacheKey,
+    directory: std::sync::Weak<Directory>,
+    availability_quota: std::sync::Weak<crate::quota::Rows>,
+    cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
+    views: Vec<std::sync::Weak<crate::agent::View>>,
+    alive_hash: u64,
+    etag: String,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+    cached_at_ms: i64,
+    ttl_ms: i64,
+}
+
+#[derive(Clone)]
+struct SnapshotCacheHint {
+    ttl_ms: i64,
+    directory: Arc<Directory>,
+    cached_at_ms: i64,
+    quota_epoch: Option<u64>,
+    limits_after: u64,
 }
 
 #[derive(PartialEq, Eq)]
@@ -1065,14 +1094,18 @@ struct PersistedModelOptions {
 #[derive(Default)]
 pub struct SnapshotCache {
     snapshots: Mutex<Vec<CachedSnapshot>>,
+    scoped_snapshots: Mutex<Vec<ScopedCachedSnapshot>>,
     one_agent: Mutex<Vec<CachedOneAgent>>,
     background_jobs: Mutex<Vec<CachedBackgroundJobs>>,
     hot_routes: Mutex<Vec<CachedHotRoute>>,
     quota_tracker: Mutex<QuotaTracker>,
     calls_probe: Mutex<Option<CachedCallsProbe>>,
+    mcp_cache: Mutex<Option<(Option<crate::owner::FileStamp>, Arc<Vec<String>>)>>,
     mutation_epoch: AtomicU64,
     model_options_refreshing: AtomicBool,
     model_options_disk_loaded: AtomicBool,
+    snapshot_fill: tokio::sync::Mutex<()>,
+    scoped_snapshot_fill: tokio::sync::Mutex<()>,
     model_options_fill: tokio::sync::Mutex<()>,
     harness_providers_fill: tokio::sync::Mutex<()>,
     backend_usage_fill: tokio::sync::Mutex<()>,
@@ -1266,6 +1299,163 @@ fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms:
     ttl
 }
 
+/// Equivalent of [`snapshot_ttl_ms`] for JSON-value agent rows built on the non-owner path.
+fn snapshot_value_ttl_ms(agents: &[Value], directory: &Directory, now_ms: i64) -> i64 {
+    let mut ttl = SNAPSHOT_TTL_QUIET_MS;
+    for row in agents {
+        let busy = row["busy"].as_bool().unwrap_or(false);
+        let session = row["session"].as_str().unwrap_or("");
+        let last_alive = if busy {
+            directory
+                .by_session_any(session)
+                .and_then(|member| member.agent.last_alive_ms())
+        } else {
+            None
+        };
+        let Some(avail) = row.get("availability").and_then(Value::as_object) else {
+            continue;
+        };
+        let state = match avail.get("state").and_then(Value::as_str) {
+            Some("switching_account") => "switching_account",
+            Some("usage_limit") => "usage_limit",
+            Some("unresponsive") => "unresponsive",
+            Some("restarting") => "restarting",
+            Some("busy") => "busy",
+            _ => "ok",
+        };
+        let availability = crate::availability::Availability {
+            state,
+            text: String::new(),
+            since_ms: avail.get("since_ms").and_then(Value::as_i64).unwrap_or(0),
+            back_at_ms: avail.get("back_at_ms").and_then(Value::as_i64),
+            queue_ahead: 0,
+            last_alive_ms: None,
+        };
+        if let Some(next_at) = row_next_transition_ms(&availability, busy, last_alive, now_ms) {
+            ttl = ttl.min(next_at.saturating_sub(now_ms));
+            if ttl == 0 {
+                break;
+            }
+        }
+    }
+    ttl
+}
+
+/// Resolves `available_mcp_servers` with a `FileStamp` fast path so Claude CLI writes to
+/// `~/.claude.json` do not bust the snapshot cache when the MCP server list is unchanged.
+async fn resolve_mcp_servers(app: &App) -> Arc<Vec<String>> {
+    let claude_json = crate::config::home().join(".claude.json");
+    let stamp = crate::owner::FileStamp::snapshot_stamp(Some(&claude_json));
+    if let Some(stamp) = stamp {
+        let guard = app
+            .snapshot_cache
+            .mcp_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((cached_stamp, servers)) = guard.as_ref()
+            && *cached_stamp == stamp
+        {
+            return Arc::clone(servers);
+        }
+    }
+    let servers = Arc::new(
+        crate::packed::run_heavy(crate::mcp::available)
+            .await
+            .unwrap_or_default(),
+    );
+    if let Some(stamp) = stamp {
+        *app.snapshot_cache
+            .mcp_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((stamp, Arc::clone(&servers)));
+    }
+    servers
+}
+
+fn lookup_owner_snapshot(
+    app: &App,
+    probe: &SnapshotCacheProbe,
+    directory: &Arc<Directory>,
+    now_ms: i64,
+) -> Option<(String, crate::tagged::ExactDigest, axum::body::Bytes)> {
+    let entries = app
+        .snapshot_cache
+        .snapshots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    entries
+        .iter()
+        .find(|entry| {
+            entry.key == probe.key
+                && now_ms >= entry.cached_at_ms
+                && now_ms - entry.cached_at_ms < entry.ttl_ms
+                && weak_arc_eq(&entry.directory, directory)
+                && weak_arc_eq(&entry.availability_quota, &probe.availability_quota)
+                && opt_weak_arc_eq(
+                    entry.cartesia_voices.as_ref(),
+                    probe.cartesia_voices.as_ref(),
+                )
+                && views_and_alive_match(&entry.views, entry.alive_hash, directory, now_ms)
+        })
+        .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+}
+
+fn lookup_scoped_snapshot(
+    app: &App,
+    caller: &crate::tagged::Caller,
+    probe: &SnapshotCacheProbe,
+    directory: &Arc<Directory>,
+    now_ms: i64,
+) -> Option<(String, crate::tagged::ExactDigest, axum::body::Bytes)> {
+    let entries = app
+        .snapshot_cache
+        .scoped_snapshots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    entries
+        .iter()
+        .find(|entry| {
+            entry.caller == *caller
+                && entry.key == probe.key
+                && now_ms >= entry.cached_at_ms
+                && now_ms - entry.cached_at_ms < entry.ttl_ms
+                && weak_arc_eq(&entry.directory, directory)
+                && weak_arc_eq(&entry.availability_quota, &probe.availability_quota)
+                && opt_weak_arc_eq(
+                    entry.cartesia_voices.as_ref(),
+                    probe.cartesia_voices.as_ref(),
+                )
+                && views_and_alive_match(&entry.views, entry.alive_hash, directory, now_ms)
+        })
+        .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+}
+
+fn store_scoped_snapshot(cache: &SnapshotCache, entry: ScopedCachedSnapshot) {
+    if entry.body.len() > SCOPED_SNAPSHOT_CACHE_TOTAL_MAX_BYTES {
+        return;
+    }
+    let mut entries = cache
+        .scoped_snapshots
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    entries.retain(|existing| {
+        !(existing.caller == entry.caller
+            && existing.key.without_archived == entry.key.without_archived)
+    });
+    let mut total_bytes: usize = entries.iter().map(|existing| existing.body.len()).sum();
+    while entries.len() >= SCOPED_SNAPSHOT_CACHE_MAX
+        || total_bytes.saturating_add(entry.body.len()) > SCOPED_SNAPSHOT_CACHE_TOTAL_MAX_BYTES
+    {
+        if entries.is_empty() {
+            break;
+        }
+        let evicted = entries.remove(0);
+        total_bytes = total_bytes.saturating_sub(evicted.body.len());
+    }
+    entries.push(entry);
+}
+
 fn collect_descendants(
     directory: &Directory,
     root_agent_id: &str,
@@ -1418,8 +1608,7 @@ async fn snapshot_cache_key(
     let owners_stamp = crate::owner::FileStamp::snapshot_stamp(app.config.speech_keys.as_deref())?;
     let host_cfg = crate::config::host_config_file();
     let forks_stamp = crate::owner::FileStamp::snapshot_stamp(host_cfg.as_deref())?;
-    let claude_json = crate::config::home().join(".claude.json");
-    let mcp_stamp = crate::owner::FileStamp::snapshot_stamp(Some(&claude_json))?;
+    let mcp_servers = resolve_mcp_servers(app).await;
     let quota_auth_stamps = quota_auth_stamps()?;
     let faces_stamps = faces_dir_stamps(app)?;
     let directory_epoch = app.fleet.directory_epoch();
@@ -1454,7 +1643,7 @@ async fn snapshot_cache_key(
             calls_hash,
             owners_stamp,
             forks_stamp,
-            mcp_stamp,
+            mcp_servers,
             quota_auth_stamps,
             faces_stamps,
             voice_names_sig,
@@ -1946,8 +2135,239 @@ fn query_asks_refresh(query: &str) -> bool {
     })
 }
 
+fn header_values_match_etag(values: &[HeaderValue], tag: &str) -> bool {
+    values
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|held| crate::tagged::matches(held, tag))
+}
+
+async fn scoped_snapshot_cache(
+    app: App,
+    principal: Principal,
+    request: Request,
+    next: Next,
+) -> Response {
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let Ok(reader) =
+        crate::bound_privacy::reader_of(&app, Some(&principal), request.headers()).await
+    else {
+        return next.run(request).await;
+    };
+    if reader == crate::bound_privacy::Reader::Owner {
+        return next.run(request).await;
+    }
+    let caller = crate::tagged::Caller { reader, limited };
+    let without_archived = request.uri().query().is_some_and(|query| {
+        url::form_urlencoded::parse(query.as_bytes())
+            .any(|(k, v)| k == "include_archived" && (v == "0" || v.eq_ignore_ascii_case("false")))
+    });
+    let held_etags: Vec<HeaderValue> = request
+        .headers()
+        .get_all(header::IF_NONE_MATCH)
+        .cloned()
+        .collect();
+    let now_ms = app.clock.now_ms();
+    let directory = app.fleet.directory();
+    if let Some(probe) = snapshot_cache_key(&app, &directory, without_archived, limited).await
+        && probe.quota_ready
+        && let Some((etag, exact_digest, body)) =
+            lookup_scoped_snapshot(&app, &caller, &probe, &directory, now_ms)
+    {
+        if header_values_match_etag(&held_etags, &etag) {
+            return crate::tagged::not_modified(&etag);
+        }
+        return cached_snapshot_response(&etag, exact_digest, body);
+    }
+    let _fill = app.snapshot_cache.scoped_snapshot_fill.lock().await;
+    let now_ms = app.clock.now_ms();
+    let directory = app.fleet.directory();
+    let mut cache_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
+    if let Some(probe) = &mut cache_probe {
+        if !probe.quota_ready {
+            let limits_before = app.limits.version();
+            let quota = Arc::new(crate::quota::rows(&app).await);
+            let limits_after = app.limits.version();
+            if let Some(ep) =
+                app.snapshot_cache
+                    .record_quota_rows(quota, limits_before, limits_after)
+            {
+                probe.key.quota_epoch = ep;
+                probe.quota_ready = true;
+            }
+        }
+        if probe.quota_ready
+            && let Some((etag, exact_digest, body)) =
+                lookup_scoped_snapshot(&app, &caller, probe, &directory, now_ms)
+        {
+            if header_values_match_etag(&held_etags, &etag) {
+                return crate::tagged::not_modified(&etag);
+            }
+            return cached_snapshot_response(&etag, exact_digest, body);
+        }
+    }
+    let miss_views_and_alive = cache_probe
+        .is_some()
+        .then(|| collect_views_and_alive(&directory, now_ms));
+    let mut response = next.run(request).await;
+    let hint = response.extensions_mut().remove::<SnapshotCacheHint>();
+    if response.status() != StatusCode::OK
+        || response.headers().contains_key(header::ETAG)
+        || response.extensions().get::<crate::tagged::Caller>() != Some(&caller)
+    {
+        return response;
+    }
+    let (Some(mut probe), Some((views, alive_hash)), Some(hint)) =
+        (cache_probe, miss_views_and_alive, hint)
+    else {
+        return response;
+    };
+    let (parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let hashed = bytes.clone();
+    let caller_for_hash = caller.clone();
+    let Some((etag, exact_digest)) = crate::packed::run_heavy(move || {
+        let raw = crate::tagged::tag_raw(&caller_for_hash, &hashed);
+        (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+    })
+    .await
+    else {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    if hint.ttl_ms > 0
+        && let Some(quota_epoch) = hint.quota_epoch
+        && Arc::ptr_eq(&hint.directory, &directory)
+        && app.limits.version() == hint.limits_after
+        && app.fleet.directory_epoch() == probe.key.directory_epoch
+        && (!app.config.contact_pictures
+            || app.fleet.computer_jobs_epoch() == probe.key.computer_jobs_epoch)
+        && (directory.janitors.is_empty()
+            || app.fleet.janitors_kept_epoch() == probe.key.janitors_kept_epoch)
+    {
+        probe.key.quota_epoch = quota_epoch;
+        store_scoped_snapshot(
+            &app.snapshot_cache,
+            ScopedCachedSnapshot {
+                caller,
+                key: probe.key,
+                directory: Arc::downgrade(&directory),
+                availability_quota: Arc::downgrade(&probe.availability_quota),
+                cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
+                views,
+                alive_hash,
+                etag: etag.clone(),
+                exact_digest,
+                body: bytes.clone(),
+                cached_at_ms: hint.cached_at_ms,
+                ttl_ms: hint.ttl_ms,
+            },
+        );
+    }
+    if header_values_match_etag(&held_etags, &etag) {
+        return crate::tagged::not_modified(&etag);
+    }
+    cached_snapshot_response(&etag, exact_digest, bytes)
+}
+
+async fn scoped_artifacts_cache(
+    app: App,
+    principal: Principal,
+    request: Request,
+    next: Next,
+) -> Response {
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    );
+    let Ok(reader) =
+        crate::bound_privacy::reader_of(&app, Some(&principal), request.headers()).await
+    else {
+        return next.run(request).await;
+    };
+    if reader == crate::bound_privacy::Reader::Owner {
+        return next.run(request).await;
+    }
+    let query_str = request.uri().query().unwrap_or("");
+    let Some(key) = library::parse_artifacts_cache_key(query_str, &app, request.headers(), limited)
+    else {
+        return next.run(request).await;
+    };
+    let caller = crate::tagged::Caller { reader, limited };
+    let now_ms = app.clock.now_ms();
+    let directory = app.fleet.directory();
+    if let Some(response) =
+        library::lookup_scoped_artifacts(&app, &caller, &key, &directory, request.headers(), now_ms)
+    {
+        return response;
+    }
+    let held_etags: Vec<HeaderValue> = request
+        .headers()
+        .get_all(header::IF_NONE_MATCH)
+        .cloned()
+        .collect();
+    let _fill = app.library_cache.scoped_artifacts_fill.lock().await;
+    let now_ms = app.clock.now_ms();
+    let directory = app.fleet.directory();
+    if let Some(response) =
+        library::lookup_scoped_artifacts(&app, &caller, &key, &directory, request.headers(), now_ms)
+    {
+        return response;
+    }
+    let mut response = next.run(request).await;
+    let hint = response
+        .extensions_mut()
+        .remove::<library::ArtifactsCacheHint>();
+    if response.status() != StatusCode::OK
+        || response.headers().contains_key(header::ETAG)
+        || response.extensions().get::<crate::tagged::Caller>() != Some(&caller)
+    {
+        return response;
+    }
+    let Some(hint) = hint else {
+        return response;
+    };
+    let (parts, body) = response.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let hashed = bytes.clone();
+    let caller_for_hash = caller.clone();
+    let Some((etag, exact_digest)) = crate::packed::run_heavy(move || {
+        crate::tagged::tag_and_exact_ignoring_clock(&caller_for_hash, &hashed)
+    })
+    .await
+    else {
+        return Response::from_parts(parts, axum::body::Body::from(bytes));
+    };
+    library::store_scoped_artifacts(
+        &app,
+        caller,
+        key,
+        hint,
+        etag.clone(),
+        exact_digest,
+        bytes.clone(),
+    );
+    if header_values_match_etag(&held_etags, &etag) {
+        return crate::tagged::not_modified(&etag);
+    }
+    library::cached_library_response(Some(&etag), exact_digest, bytes)
+}
+
 /// Response cache + weak `ETag` `304` + `ExactDigest` layer for expensive, frequently-polled
-/// metadata endpoints (`/agent-model-options`, `/harness-providers`, `/backend-usage`).
+/// metadata endpoints (`/agent-model-options`, `/harness-providers`, `/backend-usage`), plus
+/// privacy-scoped post-`bound_privacy` caching for non-owner `/agents/snapshot` and `/artifacts`.
 /// Invalidates immediately on any state mutation, config/auth file change, `Directory` swap,
 /// quota/seat update, or turn usage persistence.
 async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -> Response {
@@ -1974,6 +2394,19 @@ async fn hot_route_cache(State(app): State<App>, request: Request, next: Next) -
     }
     if method != Method::GET {
         return next.run(request).await;
+    }
+    if matches!(path.as_str(), "/agents/snapshot" | "/artifacts") {
+        let Some(principal) = request.extensions().get::<Principal>().cloned() else {
+            return next.run(request).await;
+        };
+        if is_owner_reader(&principal, request.headers()) {
+            return next.run(request).await;
+        }
+        return if path == "/agents/snapshot" {
+            scoped_snapshot_cache(app, principal, request, next).await
+        } else {
+            scoped_artifacts_cache(app, principal, request, next).await
+        };
     }
     let kind = match path.as_str() {
         "/agent-model-options" => HotRouteKind::ModelOptions,
@@ -4275,6 +4708,7 @@ struct TypedAgentRows {
 #[derive(Default)]
 struct PrefetchedRows {
     calls_taking: Option<(HashSet<String>, HashSet<String>)>,
+    quota: Option<(Arc<crate::quota::Rows>, Option<u64>, u64)>,
 }
 
 async fn agent_rows_typed(
@@ -4285,12 +4719,20 @@ async fn agent_rows_typed(
     without_archived: bool,
     prefetched: PrefetchedRows,
 ) -> TypedAgentRows {
-    let limits_before = app.limits.version();
-    let quota = Arc::new(crate::quota::rows(app).await);
-    let limits_after = app.limits.version();
-    let quota_epoch =
-        app.snapshot_cache
-            .record_quota_rows(Arc::clone(&quota), limits_before, limits_after);
+    let (quota, quota_epoch, limits_after) = match prefetched.quota {
+        Some(prefetched_quota) => prefetched_quota,
+        None => {
+            let limits_before = app.limits.version();
+            let quota = Arc::new(crate::quota::rows(app).await);
+            let limits_after = app.limits.version();
+            let quota_epoch = app.snapshot_cache.record_quota_rows(
+                Arc::clone(&quota),
+                limits_before,
+                limits_after,
+            );
+            (quota, quota_epoch, limits_after)
+        }
+    };
     let at = crate::availability::At::of(app);
     let (live_defaults, live_available) = match prefetched.calls_taking {
         Some(taking) => taking,
@@ -4495,6 +4937,8 @@ struct AgentRows {
     /// The personas, with the making of their pictures under way.
     personas: Vec<Value>,
     voices: clarp_kernel::voice_profile::HostView,
+    quota_epoch: Option<u64>,
+    limits_after: u64,
 }
 
 /// The rows of the agents and janitors `wanted` keeps, in the snapshot's order, each as
@@ -4509,7 +4953,12 @@ async fn agent_rows(
     wanted: &(dyn Fn(&Member) -> bool + Sync),
     single: Option<&Member>,
 ) -> AgentRows {
-    let quota = crate::quota::rows(app).await;
+    let limits_before = app.limits.version();
+    let quota = Arc::new(crate::quota::rows(app).await);
+    let limits_after = app.limits.version();
+    let quota_epoch =
+        app.snapshot_cache
+            .record_quota_rows(Arc::clone(&quota), limits_before, limits_after);
     let at = crate::availability::At::of(app);
     // Which agents the user calls live: by their profiles, as they are now.
     let (live_defaults, live_available) = app.calls.taking(app).await;
@@ -4655,6 +5104,8 @@ async fn agent_rows(
         agents,
         personas,
         voices,
+        quota_epoch,
+        limits_after,
     }
 }
 
@@ -4971,59 +5422,59 @@ async fn snapshot(
         }
     );
     let owner_reader = is_owner_reader(&principal, &headers);
-    let now_ms = app.clock.now_ms();
-    let cache_probe = if owner_reader {
-        snapshot_cache_key(&app, &directory, without_archived, limited).await
-    } else {
-        None
-    };
-    if let Some(probe) = &cache_probe
-        && probe.quota_ready
-    {
-        let hit = {
-            let entries = app
-                .snapshot_cache
-                .snapshots
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            entries
-                .iter()
-                .find(|entry| {
-                    entry.key == probe.key
-                        && now_ms >= entry.cached_at_ms
-                        && now_ms - entry.cached_at_ms < entry.ttl_ms
-                        && weak_arc_eq(&entry.directory, &directory)
-                        && weak_arc_eq(&entry.availability_quota, &probe.availability_quota)
-                        && opt_weak_arc_eq(
-                            entry.cartesia_voices.as_ref(),
-                            probe.cartesia_voices.as_ref(),
-                        )
-                        && views_and_alive_match(&entry.views, entry.alive_hash, &directory, now_ms)
-                })
-                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
-        };
-        if let Some((etag, exact_digest, body)) = hit {
+    let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
+    if owner_reader {
+        let now_ms = app.clock.now_ms();
+        let fast_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
+        if let Some(probe) = &fast_probe
+            && probe.quota_ready
+            && let Some((etag, exact_digest, body)) =
+                lookup_owner_snapshot(&app, probe, &directory, now_ms)
+        {
             if if_none_match_hits(&headers, &etag) {
                 return crate::tagged::not_modified(&etag);
             }
             return cached_snapshot_response(&etag, exact_digest, body);
         }
-    }
-    let miss_views_and_alive = cache_probe
-        .is_some()
-        .then(|| collect_views_and_alive(&directory, now_ms));
-    let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
-    let families = Families::of(&directory);
-    if owner_reader {
-        let (cache_probe, prefetched) = match cache_probe {
-            Some(mut probe) => {
-                let prefetched = PrefetchedRows {
-                    calls_taking: probe.calls_taking.take(),
-                };
-                (Some(probe), prefetched)
+        // Singleflight coalescing on cache miss or stale `limits.version()`: simultaneous client
+        // reconnects share one build + serialization, and read-only quota probes re-check the
+        // cache before constructing any agent rows.
+        let _fill = app.snapshot_cache.snapshot_fill.lock().await;
+        let directory = app.fleet.directory();
+        let now_ms = app.clock.now_ms();
+        let mut cache_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
+        let mut prefetched = PrefetchedRows::default();
+        if let Some(probe) = &mut cache_probe {
+            if !probe.quota_ready {
+                let limits_before = app.limits.version();
+                let quota = Arc::new(crate::quota::rows(&app).await);
+                let limits_after = app.limits.version();
+                let quota_epoch = app.snapshot_cache.record_quota_rows(
+                    Arc::clone(&quota),
+                    limits_before,
+                    limits_after,
+                );
+                if let Some(ep) = quota_epoch {
+                    probe.key.quota_epoch = ep;
+                    probe.quota_ready = true;
+                }
+                prefetched.quota = Some((quota, quota_epoch, limits_after));
             }
-            None => (None, PrefetchedRows::default()),
-        };
+            if probe.quota_ready
+                && let Some((etag, exact_digest, body)) =
+                    lookup_owner_snapshot(&app, probe, &directory, now_ms)
+            {
+                if if_none_match_hits(&headers, &etag) {
+                    return crate::tagged::not_modified(&etag);
+                }
+                return cached_snapshot_response(&etag, exact_digest, body);
+            }
+            prefetched.calls_taking = probe.calls_taking.take();
+        }
+        let miss_views_and_alive = cache_probe
+            .is_some()
+            .then(|| collect_views_and_alive(&directory, now_ms));
+        let families = Families::of(&directory);
         let TypedAgentRows {
             agents,
             personas,
@@ -5058,9 +5509,10 @@ async fn snapshot(
         drop(offered);
         let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
         drop(voices);
-        let available_mcp_servers = crate::packed::run_heavy(crate::mcp::available)
-            .await
-            .unwrap_or_default();
+        let available_mcp_servers = match &cache_probe {
+            Some(probe) => Arc::clone(&probe.key.mcp_servers),
+            None => resolve_mcp_servers(&app).await,
+        };
         let (archived_count, archived_parents) = if without_archived {
             let all = directory.members.iter().chain(&directory.janitors);
             let count = all.filter(|member| put_away(member)).count();
@@ -5083,7 +5535,7 @@ async fn snapshot(
                 voice_defaults: &voice_defaults,
                 voice_profile_version: &voice_profile_version,
                 personas: &personas,
-                available_mcp_servers: &available_mcp_servers,
+                available_mcp_servers: available_mcp_servers.as_slice(),
                 model_avatars,
                 tool_explanations,
                 archived_count,
@@ -5175,12 +5627,17 @@ async fn snapshot(
                 .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
         }
     }
+    let now_ms = app.clock.now_ms();
+    let families = Families::of(&directory);
     let wanted = |member: &Member| !(without_archived && member.record.archived_at_ms.is_some());
     let AgentRows {
         agents,
         personas,
         voices,
+        quota_epoch,
+        limits_after,
     } = agent_rows(&app, &directory, &principal, &families, &wanted, None).await;
+    let ttl_ms = snapshot_value_ttl_ms(&agents, &directory, now_ms);
     // The names an app offers: every persona's, then every agent's that is none of them,
     // whichever agents were asked for. A name is one name whatever the case of its letters.
     let mut roster: Vec<&str> = Vec::new();
@@ -5199,9 +5656,7 @@ async fn snapshot(
         }
     }
     let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
-    let available_mcp_servers = tokio::task::spawn_blocking(crate::mcp::available)
-        .await
-        .unwrap_or_default();
+    let available_mcp_servers = resolve_mcp_servers(&app).await;
     let mut body = json!({
         "agents": agents,
         "focus": directory.focus,
@@ -5209,7 +5664,7 @@ async fn snapshot(
         "voice_defaults": voice_defaults,
         "voice_profile_version": voice_profile_version,
         "personas": personas,
-        "available_mcp_servers": available_mcp_servers,
+        "available_mcp_servers": available_mcp_servers.as_slice(),
         "model_avatars": clarp_kernel::portraits::model_avatars(directory.setting(clarp_kernel::portraits::MODEL_SETTING)),
         // Nothing explains a tool's use here, and an app is told so wherever it asks: it
         // then shows the tool's own command on the row.
@@ -5221,7 +5676,15 @@ async fn snapshot(
         body["archived_count"] = json!(archived.count());
         body["archived_parents"] = json!(Families::archived_parents(&directory));
     }
-    Json(body).into_response()
+    let mut response = Json(body).into_response();
+    response.extensions_mut().insert(SnapshotCacheHint {
+        ttl_ms,
+        directory,
+        cached_at_ms: now_ms,
+        quota_epoch,
+        limits_after,
+    });
+    response
 }
 
 /// What the answer to making an agent says of it: the fields of its row that the Python
@@ -8614,6 +9077,10 @@ struct EventsQuery {
     /// The chats whose panes are on screen, as `live` names them: shown whole where followed
     /// too (feature `events_chat_previews`).
     visible: Option<String>,
+    /// Comma-separated optional module keys whose SSE frames should be skipped on this stream
+    /// (e.g. `teams,stories,dashboards,intentions,calls,voice,janitors`). Core events and
+    /// heartbeats are never excluded.
+    exclude_modules: Option<String>,
 }
 
 /// Whether a query's option is set.
@@ -8916,8 +9383,14 @@ fn event_frames(
         };
         (wanted, app.hub.watch(), marks)
     });
+    let module_filter = crate::hub::ModuleFilter::from_host_and_query(
+        &app.config.modules,
+        query.exclude_modules.as_deref(),
+    );
     let followed = watched.as_ref().map(|(wanted, _, _)| wanted);
-    let given = |published: &Published| replayed(previews.as_ref(), followed, published);
+    let given = |published: &Published| {
+        module_filter.allows(published.module) && replayed(previews.as_ref(), followed, published)
+    };
     let (mut first, live, last) = if compact {
         // A client that asked to be caught up compacted and resumes having missed something is
         // told so first, then given the newest of what it missed (feature `compact_resume`,
@@ -9059,6 +9532,11 @@ fn event_frames(
                             if published.id != 0 {
                                 last = last.max(published.id);
                             }
+                            // Skip SSE frames belonging to disabled Host modules or client-excluded
+                            // optional modules while keeping `last` monotonic for catch-up/resume.
+                            if !module_filter.allows(published.module) {
+                                continue;
+                            }
                             // Of a chat it previews, the change is folded into its preview; a
                             // send's receipt goes on as well.
                             if let Some(previews) = previews.as_mut() {
@@ -9146,7 +9624,8 @@ fn event_frames(
                             }
                             let followed = watched.as_ref().map(|(wanted, _, _)| wanted);
                             let given = |published: &Published| {
-                                replayed(previews.as_ref(), followed, published)
+                                module_filter.allows(published.module)
+                                    && replayed(previews.as_ref(), followed, published)
                             };
                             first = catch_up(caught.missed, caught.truncated, &given);
                             continue;
@@ -9477,6 +9956,7 @@ mod tests {
                 live_change: None,
                 chat_previews: None,
                 visible: None,
+                exclude_modules: None,
             };
             let answer = events(
                 State(app.clone()),
@@ -10176,5 +10656,210 @@ mod tests {
             None
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
+        let cache = SnapshotCache::default();
+        let dir = Arc::new(Directory::default());
+        let quota = Arc::new(crate::quota::Rows::unasked());
+        let make = |caller: crate::tagged::Caller, bytes: usize, tag: &str| ScopedCachedSnapshot {
+            caller,
+            key: SnapshotCacheKey {
+                without_archived: false,
+                limited: false,
+                directory_epoch: 1,
+                computer_jobs_epoch: 0,
+                janitors_kept_epoch: 0,
+                quota_epoch: 1,
+                seats_told: false,
+                teams_version: 0,
+                calls_hash: 0,
+                owners_stamp: None,
+                forks_stamp: None,
+                mcp_servers: Arc::new(Vec::new()),
+                quota_auth_stamps: Vec::new(),
+                faces_stamps: (None, None),
+                voice_names_sig: None,
+                ears_profile: (String::new(), String::new(), String::new()),
+            },
+            directory: Arc::downgrade(&dir),
+            availability_quota: Arc::downgrade(&quota),
+            cartesia_voices: None,
+            views: Vec::new(),
+            alive_hash: 0,
+            etag: tag.to_owned(),
+            exact_digest: crate::tagged::ExactDigest([0u8; 16]),
+            body: axum::body::Bytes::from(vec![b'x'; bytes]),
+            cached_at_ms: 1000,
+            ttl_ms: SNAPSHOT_TTL_QUIET_MS,
+        };
+        let agent_a = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Agent {
+                agent_id: "a1".into(),
+                kind: "claude".into(),
+                home: "/tmp/a".into(),
+                provider: "p1".into(),
+            },
+            limited: false,
+        };
+        let agent_b = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Agent {
+                agent_id: "a2".into(),
+                kind: "claude".into(),
+                home: "/tmp/b".into(),
+                provider: "p2".into(),
+            },
+            limited: false,
+        };
+        let unknown = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Unknown,
+            limited: false,
+        };
+        store_scoped_snapshot(&cache, make(agent_a.clone(), 2 << 20, "tag-a"));
+        store_scoped_snapshot(&cache, make(agent_b.clone(), 2 << 20, "tag-b"));
+        {
+            let entries = cache.scoped_snapshots.lock().unwrap();
+            assert_eq!(entries.len(), 2);
+            assert!(
+                entries
+                    .iter()
+                    .any(|e| e.caller == agent_a && e.etag == "tag-a")
+            );
+            assert!(
+                entries
+                    .iter()
+                    .any(|e| e.caller == agent_b && e.etag == "tag-b")
+            );
+            assert!(!entries.iter().any(|e| e.caller == unknown));
+        }
+        // Adding a 3 MiB entry evicts older entries to stay under 4 MiB total budget.
+        store_scoped_snapshot(&cache, make(unknown.clone(), 3 << 20, "tag-u"));
+        let entries = cache.scoped_snapshots.lock().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].caller, unknown);
+        assert_eq!(entries[0].etag, "tag-u");
+    }
+
+    #[tokio::test]
+    async fn catch_up_skips_excluded_module_events_while_keeping_core_events() {
+        let event = |id: u64, json: Value| Arc::new(Published::from_value(id, 0, &json));
+        let missed = vec![
+            event(10, json!({"type": "audio", "name": "c.mp3"})),
+            event(
+                11,
+                json!({"type": "agent-roster", "kind": "janitor-changed"}),
+            ),
+            event(12, json!({"type": "team-updated", "team_id": "t1"})),
+            event(13, json!({"type": "transcript-updated", "session": "s1"})),
+            event(14, json!({"type": "artifact-updated", "artifact_id": "a1"})),
+        ];
+        let filter = crate::hub::ModuleFilter::from_host_and_query(
+            &crate::modules::ModulesConfig::full(),
+            Some("voice,janitors,teams"),
+        );
+        let mut frames = catch_up(missed, false, &|p: &Published| filter.allows(p.module));
+        let hidden = |_: Arc<Published>| async { false };
+        let mut out = Vec::new();
+        while let Some(frame) = next_frame(&mut frames, hidden).await {
+            out.push(String::from_utf8(frame.to_vec()).unwrap());
+        }
+        assert!(out[0].contains("\"resync\":true") && out[0].contains("\"skipped\":3"));
+        assert!(
+            out.iter()
+                .any(|f| f.contains("transcript-updated") && f.contains("id: 13"))
+        );
+        assert!(
+            out.iter()
+                .any(|f| f.contains("artifact-updated") && f.contains("id: 14"))
+        );
+        assert!(!out.iter().any(|f| f.contains("\"type\":\"audio\"")));
+        assert!(!out.iter().any(|f| f.contains("janitor-changed")));
+        assert!(!out.iter().any(|f| f.contains("team-updated")));
+    }
+
+    #[tokio::test]
+    async fn live_events_stream_filters_excluded_modules_and_preserves_last_event_id_and_core() {
+        use futures_util::StreamExt;
+
+        async fn next(body: &mut axum::body::BodyDataStream) -> Option<String> {
+            tokio::time::timeout(Duration::from_secs(5), body.next())
+                .await
+                .expect("the stream says something within 5 s")
+                .map(|part| String::from_utf8(part.unwrap().to_vec()).unwrap())
+        }
+
+        let place = crate::unkept::at_the_port::place("sse-module-filter");
+        let app = place.app().await;
+        let query = EventsQuery {
+            last_event_id: None,
+            live: None,
+            rows: None,
+            rows_automated: None,
+            rows_coordination: None,
+            compact: Some("1".to_string()),
+            live_change: None,
+            chat_previews: None,
+            visible: None,
+            exclude_modules: Some(
+                "teams,stories,dashboards,intentions,calls,voice,janitors".into(),
+            ),
+        };
+        let answer = events(
+            State(app.clone()),
+            Extension(Principal::Administrator),
+            None,
+            HeaderMap::new(),
+            Query(query),
+        )
+        .await
+        .into_response();
+        let mut body = answer.into_body().into_data_stream();
+        // Initial agent-roster frame still arrives cleanly.
+        let initial = next(&mut body).await.unwrap();
+        assert!(initial.contains("agent-roster"), "{initial}");
+
+        let now = app.clock.now_ms();
+        // Publish suppressed optional-module events followed by core events.
+        let _e1 = app
+            .hub
+            .publish(json!({ "type": "team-updated", "team_id": "t1" }), now);
+        let _e2 = app
+            .hub
+            .publish(json!({ "type": "story-published", "id": "s1" }), now + 1);
+        let _e3 = app
+            .hub
+            .publish(json!({ "type": "dashboard-updated", "id": "d1" }), now + 2);
+        let _e4 = app
+            .hub
+            .publish(json!({ "type": "intention-updated", "id": "i1" }), now + 3);
+        let _e5 = app
+            .hub
+            .publish(json!({ "type": "audio", "name": "clip.mp3" }), now + 4);
+        let _e6 = app.hub.publish(
+            json!({ "type": "agent-roster", "kind": "janitor-changed" }),
+            now + 5,
+        );
+        let core_id = app.hub.publish(
+            json!({ "type": "transcript-updated", "session": "alpha", "head_revision": 3 }),
+            now + 6,
+        );
+        let artifact_id = app.hub.publish(
+            json!({ "type": "artifact-updated", "session": "alpha", "artifact_id": "art-1" }),
+            now + 7,
+        );
+
+        let first_live = next(&mut body).await.unwrap();
+        assert!(
+            first_live.contains("transcript-updated")
+                && first_live.contains(&format!("id: {core_id}")),
+            "suppressed optional-module events must be skipped before core event: {first_live}"
+        );
+        let second_live = next(&mut body).await.unwrap();
+        assert!(
+            second_live.contains("artifact-updated")
+                && second_live.contains(&format!("id: {artifact_id}")),
+            "core artifact-updated event must pass with intact Last-Event-ID: {second_live}"
+        );
     }
 }

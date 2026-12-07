@@ -624,29 +624,40 @@ impl Fleet {
     }
 
     /// Scoped variant of [`Self::with_books`] for `/artifacts?session=&agent_id=`.
-    fn scoped_with_books(
-        directory: &Directory,
-        session: &str,
-        id: &str,
-    ) -> (Self, Vec<Weak<Books>>) {
+    /// When scoped to a session or agent id, watches only the matching member(s)' `Books`
+    /// handles so unrelated agent writes never bust scoped artifact queries.
+    fn scoped_with_books(directory: &Directory, session: &str, id: &str) -> (Self, BookWatch) {
         if session.is_empty() && id.is_empty() {
-            return Self::with_books(directory);
+            let (fleet, books) = Self::with_books(directory);
+            return (fleet, BookWatch::All(books));
         }
-        let books = collect_books(directory);
-        let janitor = directory.janitor(if session.is_empty() { id } else { session });
-        let non_empty = directory
-            .members
-            .iter()
-            .chain(janitor)
-            .filter(|member| session.is_empty() || member.record.session == session)
-            .filter(|member| id.is_empty() || member.record.agent_id == id)
-            .filter_map(|member| {
-                let view = member.agent.view();
-                let has_artifacts = view.books.artifacts.artifacts().next().is_some();
-                has_artifacts.then(|| (member.clone(), view))
-            })
-            .collect();
-        (Self(non_empty), books)
+        let mut watched = Vec::new();
+        let mut non_empty = Vec::new();
+        for (idx, member) in directory.members.iter().enumerate() {
+            if (!session.is_empty() && member.record.session != session)
+                || (!id.is_empty() && member.record.agent_id != id)
+            {
+                continue;
+            }
+            let view = member.agent.view();
+            watched.push((idx, false, Arc::downgrade(&view.books)));
+            if view.books.artifacts.artifacts().next().is_some() {
+                non_empty.push((member.clone(), view));
+            }
+        }
+        for (idx, member) in directory.janitors.iter().enumerate() {
+            if (!session.is_empty() && member.record.session != session)
+                || (!id.is_empty() && member.record.agent_id != id)
+            {
+                continue;
+            }
+            let view = member.agent.view();
+            watched.push((idx, true, Arc::downgrade(&view.books)));
+            if view.books.artifacts.artifacts().next().is_some() {
+                non_empty.push((member.clone(), view));
+            }
+        }
+        (Self(non_empty), BookWatch::Scoped(watched))
     }
 
     /// Published and moved artifacts both take their session and id from the maker
@@ -1124,8 +1135,10 @@ fn representation(query: &std::collections::HashMap<String, String>) -> Result<&
 const LIBRARY_CACHE_MAX: usize = 8;
 const LIBRARY_CACHE_MAX_BYTES: usize = 12 << 20;
 const LIBRARY_CACHE_TOTAL_MAX_BYTES: usize = 12 << 20;
-const LIBRARY_TTL_QUIET_MS: i64 = 15_000;
-const LIBRARY_TTL_ACTIVE_MS: i64 = 1_000;
+const SCOPED_LIBRARY_CACHE_MAX: usize = 4;
+const SCOPED_LIBRARY_CACHE_TOTAL_MAX_BYTES: usize = 4 << 20;
+const LIBRARY_TTL_QUIET_MS: i64 = 60_000;
+const LIBRARY_TTL_ACTIVE_MS: i64 = 5_000;
 
 const RETIRED_ARTIFACT_TYPES: [&str; 4] = ["image", "image_gallery", "live_task", "event"];
 const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
@@ -1845,8 +1858,17 @@ fn estimate_selected_json_bytes(items: &[PreparedArtifact], representation: &str
     bytes.min(12 << 20)
 }
 
-fn library_ttl_ms_for_selected(items: &[PreparedArtifact], now_ms: i64) -> i64 {
-    let mut ttl = LIBRARY_TTL_QUIET_MS;
+#[derive(Debug, Clone, Copy)]
+struct LibraryTtl {
+    /// How long the serialized body may be served verbatim without refreshing ticking plan clocks.
+    body_ms: i64,
+    /// How long the clock-insensitive ETag stays valid before any decision deadline can fire.
+    etag_ms: i64,
+}
+
+fn library_ttl_for_selected(items: &[PreparedArtifact], now_ms: i64) -> LibraryTtl {
+    let mut etag_ms = LIBRARY_TTL_QUIET_MS;
+    let mut has_active_plan = false;
     for item in items {
         let Some(artifact) = item.artifact() else {
             continue;
@@ -1854,7 +1876,7 @@ fn library_ttl_ms_for_selected(items: &[PreparedArtifact], now_ms: i64) -> i64 {
         if let Some(exp) = artifact.decision.as_ref().and_then(|d| d.expires_at)
             && exp > now_ms
         {
-            ttl = ttl.min(exp.saturating_sub(now_ms));
+            etag_ms = etag_ms.min(exp.saturating_sub(now_ms));
         }
         if artifact.kind == "plan"
             && !artifact.reference_id.is_empty()
@@ -1865,10 +1887,15 @@ fn library_ttl_ms_for_selected(items: &[PreparedArtifact], now_ms: i64) -> i64 {
                 .plan(&artifact.reference_id)
                 .is_some_and(|plan| matches!(plan.status.as_str(), "in_progress" | "active"))
         {
-            ttl = ttl.min(LIBRARY_TTL_ACTIVE_MS);
+            has_active_plan = true;
         }
     }
-    ttl
+    let body_ms = if has_active_plan {
+        etag_ms.min(LIBRARY_TTL_ACTIVE_MS)
+    } else {
+        etag_ms
+    };
+    LibraryTtl { body_ms, etag_ms }
 }
 
 /// Lazily hydrates full plan JSON for selected `"plan"` artifacts when the caller explicitly
@@ -2304,8 +2331,8 @@ fn select_inbox_page(
     })
 }
 
-#[derive(PartialEq, Eq)]
-struct ArtifactsCacheKey {
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ArtifactsCacheKey {
     limited: bool,
     capable: render_spec::Access,
     representation: String,
@@ -2321,15 +2348,62 @@ struct ArtifactsCacheKey {
     by_creation: bool,
 }
 
+#[derive(Clone)]
+pub(crate) enum BookWatch {
+    All(Vec<Weak<Books>>),
+    Scoped(Vec<(usize, bool, Weak<Books>)>),
+}
+
+impl BookWatch {
+    pub(crate) fn matches(&self, directory: &Directory) -> bool {
+        match self {
+            Self::All(kept) => books_match(kept, directory),
+            Self::Scoped(kept) => kept.iter().all(|(idx, is_janitor, weak)| {
+                let member = if *is_janitor {
+                    directory.janitors.get(*idx)
+                } else {
+                    directory.members.get(*idx)
+                };
+                member.is_some_and(|member| weak_arc_eq(weak, &member.agent.view().books))
+            }),
+        }
+    }
+}
+
+/// Metadata passed from non-owner `list_artifacts` through `bound_privacy::guard` so
+/// post-privacy responses can be cached per `tagged::Caller` without re-walking `Books`.
+#[derive(Clone)]
+pub(crate) struct ArtifactsCacheHint {
+    pub(crate) books: BookWatch,
+    pub(crate) ttl_ms: i64,
+    pub(crate) etag_ttl_ms: i64,
+    pub(crate) directory: Arc<Directory>,
+    pub(crate) cached_at_ms: i64,
+}
+
 struct CachedArtifactsEntry {
     key: ArtifactsCacheKey,
     directory: Weak<Directory>,
-    books: Vec<Weak<Books>>,
+    books: BookWatch,
     etag: String,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
     cached_at_ms: i64,
     ttl_ms: i64,
+    etag_ttl_ms: i64,
+}
+
+struct ScopedArtifactsEntry {
+    caller: crate::tagged::Caller,
+    key: ArtifactsCacheKey,
+    directory: Weak<Directory>,
+    books: BookWatch,
+    etag: String,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+    cached_at_ms: i64,
+    ttl_ms: i64,
+    etag_ttl_ms: i64,
 }
 
 #[derive(PartialEq, Eq)]
@@ -2350,6 +2424,7 @@ struct CachedInboxEntry {
     body: axum::body::Bytes,
     cached_at_ms: i64,
     ttl_ms: i64,
+    etag_ttl_ms: i64,
 }
 
 #[derive(PartialEq, Eq)]
@@ -2381,32 +2456,29 @@ fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
         .all(|(weak, member)| weak_arc_eq(weak, &member.agent.view().books))
 }
 
-fn collect_books(directory: &Directory) -> Vec<Weak<Books>> {
-    directory
-        .members
-        .iter()
-        .chain(&directory.janitors)
-        .map(|member| Arc::downgrade(&member.agent.view().books))
-        .collect()
-}
-
 /// Per-Host cache of pre-serialized `/artifacts`, `/pinned-artifacts`, and `/attention/inbox`
-/// responses, keyed by ABA-safe `Weak<Directory>` and per-agent CoW `Weak<Books>` handles.
+/// responses, keyed by ABA-safe `Weak<Directory>`, per-agent CoW `Weak<Books>` handles, and
+/// exact caller privacy scope (`tagged::Caller`) for non-owner readers.
 #[derive(Default)]
 pub struct LibraryCache {
     artifacts: Mutex<Vec<CachedArtifactsEntry>>,
+    scoped_artifacts: Mutex<Vec<ScopedArtifactsEntry>>,
     inbox: Mutex<Vec<CachedInboxEntry>>,
     pinned: Mutex<Vec<CachedPinnedEntry>>,
+    artifacts_fill: tokio::sync::Mutex<()>,
+    pub(crate) scoped_artifacts_fill: tokio::sync::Mutex<()>,
 }
 
-fn evict_library_vec<T>(
+fn evict_bounded_vec<T>(
     entries: &mut Vec<T>,
+    max_entries: usize,
+    max_total_bytes: usize,
     incoming_bytes: usize,
     body_len: impl Fn(&T) -> usize,
 ) {
     let mut total_bytes: usize = entries.iter().map(&body_len).sum();
-    while entries.len() >= LIBRARY_CACHE_MAX
-        || total_bytes.saturating_add(incoming_bytes) > LIBRARY_CACHE_TOTAL_MAX_BYTES
+    while entries.len() >= max_entries
+        || total_bytes.saturating_add(incoming_bytes) > max_total_bytes
     {
         if entries.is_empty() {
             break;
@@ -2416,7 +2488,21 @@ fn evict_library_vec<T>(
     }
 }
 
-fn cached_library_response(
+fn evict_library_vec<T>(
+    entries: &mut Vec<T>,
+    incoming_bytes: usize,
+    body_len: impl Fn(&T) -> usize,
+) {
+    evict_bounded_vec(
+        entries,
+        LIBRARY_CACHE_MAX,
+        LIBRARY_CACHE_TOTAL_MAX_BYTES,
+        incoming_bytes,
+        body_len,
+    );
+}
+
+pub(crate) fn cached_library_response(
     etag: Option<&str>,
     exact_digest: crate::tagged::ExactDigest,
     body: axum::body::Bytes,
@@ -2437,6 +2523,186 @@ fn cached_library_response(
     }
     response.extensions_mut().insert(exact_digest);
     response
+}
+
+fn lookup_owner_artifacts(
+    app: &App,
+    key: &ArtifactsCacheKey,
+    directory: &Arc<Directory>,
+    headers: &HeaderMap,
+    now_ms: i64,
+) -> Option<Response> {
+    enum Hit {
+        NotModified(String),
+        Body(String, crate::tagged::ExactDigest, axum::body::Bytes),
+    }
+    let hit = {
+        let entries = app
+            .library_cache
+            .artifacts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        entries.iter().find_map(|entry| {
+            if entry.key != *key
+                || !weak_arc_eq(&entry.directory, directory)
+                || !entry.books.matches(directory)
+                || now_ms < entry.cached_at_ms
+                || now_ms - entry.cached_at_ms >= entry.etag_ttl_ms
+            {
+                return None;
+            }
+            if crate::edge::if_none_match_hits(headers, &entry.etag) {
+                return Some(Hit::NotModified(entry.etag.clone()));
+            }
+            if now_ms - entry.cached_at_ms < entry.ttl_ms {
+                return Some(Hit::Body(
+                    entry.etag.clone(),
+                    entry.exact_digest,
+                    entry.body.clone(),
+                ));
+            }
+            None
+        })
+    };
+    match hit? {
+        Hit::NotModified(etag) => Some(crate::tagged::not_modified(&etag)),
+        Hit::Body(etag, exact_digest, body) => {
+            Some(cached_library_response(Some(&etag), exact_digest, body))
+        }
+    }
+}
+
+pub(crate) fn parse_artifacts_cache_key(
+    query_str: &str,
+    app: &App,
+    headers: &HeaderMap,
+    limited: bool,
+) -> Option<ArtifactsCacheKey> {
+    let query: std::collections::HashMap<String, String> =
+        url::form_urlencoded::parse(query_str.as_bytes())
+            .into_owned()
+            .collect();
+    let repr = representation(&query).ok()?.to_owned();
+    let full = query.get("full").is_some_and(|v| {
+        let trimmed = v.trim();
+        trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+    });
+    let text = |key: &str| query.get(key).map_or("", |value| value.trim()).to_string();
+    let number = |key: &str, otherwise: Option<i64>| match query.get(key).map(String::as_str) {
+        None | Some("") => Some(otherwise),
+        Some(given) => given.trim().parse::<i64>().ok().map(Some),
+    };
+    let created_from = number("created_from", None)?;
+    let created_to = number("created_to", None)?;
+    let limit = number("limit", Some(100))?.unwrap_or(100);
+    let offset = number("offset", Some(0))?.unwrap_or(0);
+    Some(ArtifactsCacheKey {
+        limited,
+        capable: render_spec::capable(app, headers),
+        representation: repr,
+        full,
+        session: text("session"),
+        agent_id: text("agent_id"),
+        kind: text("type"),
+        search: text("search"),
+        created_from,
+        created_to,
+        limit,
+        offset,
+        by_creation: text("order") == "created",
+    })
+}
+
+pub(crate) fn lookup_scoped_artifacts(
+    app: &App,
+    caller: &crate::tagged::Caller,
+    key: &ArtifactsCacheKey,
+    directory: &Arc<Directory>,
+    headers: &HeaderMap,
+    now_ms: i64,
+) -> Option<Response> {
+    enum Hit {
+        NotModified(String),
+        Body(String, crate::tagged::ExactDigest, axum::body::Bytes),
+    }
+    let hit = {
+        let entries = app
+            .library_cache
+            .scoped_artifacts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        entries.iter().find_map(|entry| {
+            if entry.caller != *caller
+                || entry.key != *key
+                || !weak_arc_eq(&entry.directory, directory)
+                || !entry.books.matches(directory)
+                || now_ms < entry.cached_at_ms
+                || now_ms - entry.cached_at_ms >= entry.etag_ttl_ms
+            {
+                return None;
+            }
+            if crate::edge::if_none_match_hits(headers, &entry.etag) {
+                return Some(Hit::NotModified(entry.etag.clone()));
+            }
+            if now_ms - entry.cached_at_ms < entry.ttl_ms {
+                return Some(Hit::Body(
+                    entry.etag.clone(),
+                    entry.exact_digest,
+                    entry.body.clone(),
+                ));
+            }
+            None
+        })
+    };
+    match hit? {
+        Hit::NotModified(etag) => Some(crate::tagged::not_modified(&etag)),
+        Hit::Body(etag, exact_digest, body) => {
+            Some(cached_library_response(Some(&etag), exact_digest, body))
+        }
+    }
+}
+
+pub(crate) fn store_scoped_artifacts(
+    app: &App,
+    caller: crate::tagged::Caller,
+    key: ArtifactsCacheKey,
+    hint: ArtifactsCacheHint,
+    etag: String,
+    exact_digest: crate::tagged::ExactDigest,
+    body: axum::body::Bytes,
+) {
+    if hint.etag_ttl_ms <= 0
+        || body.len() > SCOPED_LIBRARY_CACHE_TOTAL_MAX_BYTES
+        || !Arc::ptr_eq(&app.fleet.directory(), &hint.directory)
+        || !hint.books.matches(&hint.directory)
+    {
+        return;
+    }
+    let mut entries = app
+        .library_cache
+        .scoped_artifacts
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    entries.retain(|entry| !(entry.caller == caller && entry.key == key));
+    evict_bounded_vec(
+        &mut entries,
+        SCOPED_LIBRARY_CACHE_MAX,
+        SCOPED_LIBRARY_CACHE_TOTAL_MAX_BYTES,
+        body.len(),
+        |entry| entry.body.len(),
+    );
+    entries.push(ScopedArtifactsEntry {
+        caller,
+        key,
+        directory: Arc::downgrade(&hint.directory),
+        books: hint.books,
+        etag,
+        exact_digest,
+        body,
+        cached_at_ms: hint.cached_at_ms,
+        ttl_ms: hint.ttl_ms,
+        etag_ttl_ms: hint.etag_ttl_ms,
+    });
 }
 
 type Params = Query<std::collections::HashMap<String, String>>;
@@ -2482,8 +2748,7 @@ async fn list_artifacts(
     );
     let owner_reader = crate::edge::is_owner_reader(&principal, &headers);
     let now_ms = app.clock.now_ms();
-    let cache_state = if owner_reader {
-        let directory = app.fleet.directory();
+    if owner_reader {
         let key = ArtifactsCacheKey {
             limited,
             capable,
@@ -2499,53 +2764,26 @@ async fn list_artifacts(
             offset: listing.offset,
             by_creation: listing.by_creation,
         };
-        Some((directory, key))
-    } else {
-        None
-    };
-    if let Some((directory, key)) = &cache_state {
-        let hit = {
-            let entries = app
-                .library_cache
-                .artifacts
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            entries
-                .iter()
-                .find(|entry| {
-                    entry.key == *key
-                        && weak_arc_eq(&entry.directory, directory)
-                        && books_match(&entry.books, directory)
-                        && now_ms >= entry.cached_at_ms
-                        && now_ms - entry.cached_at_ms < entry.ttl_ms
-                })
-                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
-        };
-        if let Some((etag, exact_digest, body)) = hit {
-            if crate::edge::if_none_match_hits(&headers, &etag) {
-                return Ok(crate::tagged::not_modified(&etag));
-            }
-            return Ok(cached_library_response(Some(&etag), exact_digest, body));
+        let directory = app.fleet.directory();
+        if let Some(response) = lookup_owner_artifacts(&app, &key, &directory, &headers, now_ms) {
+            return Ok(response);
         }
-    }
-    let (selected, miss_books) = if let Some((directory, _)) = &cache_state {
+        // Singleflight coalescing on miss: concurrent client refreshes share one build + serialize.
+        let _fill = app.library_cache.artifacts_fill.lock().await;
+        let now_ms = app.clock.now_ms();
+        let directory = app.fleet.directory();
+        if let Some(response) = lookup_owner_artifacts(&app, &key, &directory, &headers, now_ms) {
+            return Ok(response);
+        }
         let (fleet, books) =
-            Fleet::scoped_with_books(directory, &listing.session, &listing.agent_id);
+            Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
         let selected = select_artifacts(&fleet, &listing);
         drop(fleet);
-        (selected, Some(books))
-    } else {
-        let fleet = Fleet::scoped(&app, &listing.session, &listing.agent_id);
-        let selected = select_artifacts(&fleet, &listing);
-        drop(fleet);
-        (selected, None)
-    };
-    let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
-    hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
-    let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
-    let estimated = estimate_selected_json_bytes(&selected, representation);
-    let representation_owned = representation.to_owned();
-    if let (Some((directory, key)), Some(books)) = (cache_state, miss_books) {
+        let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
+        hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
+        let ttl = library_ttl_for_selected(&selected, now_ms);
+        let estimated = estimate_selected_json_bytes(&selected, representation);
+        let representation_owned = representation.to_owned();
         let built = crate::packed::run_heavy(move || {
             let envelope = WireArtifactsEnvelope {
                 artifacts: WireArtifactSlice {
@@ -2573,7 +2811,11 @@ async fn list_artifacts(
         .await
         .flatten();
         if let Some((bytes, etag, exact_digest)) = built {
-            if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
+            if ttl.etag_ms > 0
+                && bytes.len() <= LIBRARY_CACHE_MAX_BYTES
+                && Arc::ptr_eq(&app.fleet.directory(), &directory)
+                && books.matches(&directory)
+            {
                 let mut entries = app
                     .library_cache
                     .artifacts
@@ -2589,7 +2831,8 @@ async fn list_artifacts(
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: now_ms,
-                    ttl_ms,
+                    ttl_ms: ttl.body_ms,
+                    etag_ttl_ms: ttl.etag_ms,
                 });
             }
             if crate::edge::if_none_match_hits(&headers, &etag) {
@@ -2602,6 +2845,15 @@ async fn list_artifacts(
             "failed to serialize artifacts",
         ));
     }
+    let directory = app.fleet.directory();
+    let (fleet, books) = Fleet::scoped_with_books(&directory, &listing.session, &listing.agent_id);
+    let selected = select_artifacts(&fleet, &listing);
+    drop(fleet);
+    let mut selected = load_pages_for_selected(&app, selected, representation, full).await;
+    hydrate_plans_for_selected(&mut selected, now_ms, representation, full).await;
+    let ttl = library_ttl_for_selected(&selected, now_ms);
+    let estimated = estimate_selected_json_bytes(&selected, representation);
+    let representation_owned = representation.to_owned();
     let bytes = crate::packed::run_heavy(move || {
         let envelope = WireArtifactsEnvelope {
             artifacts: WireArtifactSlice {
@@ -2628,11 +2880,19 @@ async fn list_artifacts(
             "failed to serialize artifacts",
         )
     })?;
-    Ok(Response::builder()
+    let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/json")
         .body(axum::body::Body::from(bytes))
-        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    response.extensions_mut().insert(ArtifactsCacheHint {
+        books,
+        ttl_ms: ttl.body_ms,
+        etag_ttl_ms: ttl.etag_ms,
+        directory,
+        cached_at_ms: now_ms,
+    });
+    Ok(response)
 }
 
 async fn pinned_artifacts(
@@ -2673,7 +2933,7 @@ async fn pinned_artifacts(
     drop(fleet);
     let mut selected = load_pages_for_selected(&app, selected, representation, false).await;
     hydrate_plans_for_selected(&mut selected, now_ms, representation, false).await;
-    let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
+    let ttl_ms = library_ttl_for_selected(&selected, now_ms).body_ms;
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
     let built = crate::packed::run_heavy(move || {
@@ -3978,28 +4238,45 @@ async fn updates_page(
         None
     };
     if let Some((directory, key)) = &cache_state {
+        enum Hit {
+            NotModified(String),
+            Body(String, crate::tagged::ExactDigest, axum::body::Bytes),
+        }
         let hit = {
             let entries = app
                 .library_cache
                 .inbox
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            entries
-                .iter()
-                .find(|entry| {
-                    entry.key == *key
-                        && weak_arc_eq(&entry.directory, directory)
-                        && books_match(&entry.books, directory)
-                        && now_ms >= entry.cached_at_ms
-                        && now_ms - entry.cached_at_ms < entry.ttl_ms
-                })
-                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+            entries.iter().find_map(|entry| {
+                if entry.key != *key
+                    || !weak_arc_eq(&entry.directory, directory)
+                    || !books_match(&entry.books, directory)
+                    || now_ms < entry.cached_at_ms
+                    || now_ms - entry.cached_at_ms >= entry.etag_ttl_ms
+                {
+                    return None;
+                }
+                if crate::edge::if_none_match_hits(&headers, &entry.etag) {
+                    return Some(Hit::NotModified(entry.etag.clone()));
+                }
+                if now_ms - entry.cached_at_ms < entry.ttl_ms {
+                    return Some(Hit::Body(
+                        entry.etag.clone(),
+                        entry.exact_digest,
+                        entry.body.clone(),
+                    ));
+                }
+                None
+            })
         };
-        if let Some((etag, exact_digest, body)) = hit {
-            if crate::edge::if_none_match_hits(&headers, &etag) {
-                return Ok(crate::tagged::not_modified(&etag));
-            }
-            return Ok(cached_library_response(Some(&etag), exact_digest, body));
+        if let Some(hit) = hit {
+            return match hit {
+                Hit::NotModified(etag) => Ok(crate::tagged::not_modified(&etag)),
+                Hit::Body(etag, exact_digest, body) => {
+                    Ok(cached_library_response(Some(&etag), exact_digest, body))
+                }
+            };
         }
     }
     let (fleet, miss_books) = if let Some((directory, _)) = &cache_state {
@@ -4014,7 +4291,7 @@ async fn updates_page(
     })?;
     drop(fleet);
     let selected = load_pages_for_selected(&app, page.items, representation, false).await;
-    let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
+    let ttl = library_ttl_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
     let next_cursor = page.next_cursor;
@@ -4052,7 +4329,7 @@ async fn updates_page(
         .await
         .flatten();
         if let Some((bytes, etag, exact_digest)) = built {
-            if ttl_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
+            if ttl.etag_ms > 0 && bytes.len() <= LIBRARY_CACHE_MAX_BYTES {
                 let mut entries = app
                     .library_cache
                     .inbox
@@ -4068,7 +4345,8 @@ async fn updates_page(
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: now_ms,
-                    ttl_ms,
+                    ttl_ms: ttl.body_ms,
+                    etag_ttl_ms: ttl.etag_ms,
                 });
             }
             if crate::edge::if_none_match_hits(&headers, &etag) {
@@ -4516,5 +4794,87 @@ mod tests {
         let mut many: Vec<usize> = vec![1024; LIBRARY_CACHE_MAX];
         evict_library_vec(&mut many, 1024, |len| *len);
         assert_eq!(many.len(), LIBRARY_CACHE_MAX - 1);
+
+        // Scoped non-owner cache enforces its own tighter entry + byte caps.
+        let mut scoped: Vec<usize> = vec![2 << 20, 2 << 20];
+        evict_bounded_vec(
+            &mut scoped,
+            SCOPED_LIBRARY_CACHE_MAX,
+            SCOPED_LIBRARY_CACHE_TOTAL_MAX_BYTES,
+            2 << 20,
+            |len| *len,
+        );
+        assert_eq!(scoped, vec![2 << 20]);
+        let mut scoped_many: Vec<usize> = vec![512; SCOPED_LIBRARY_CACHE_MAX];
+        evict_bounded_vec(
+            &mut scoped_many,
+            SCOPED_LIBRARY_CACHE_MAX,
+            SCOPED_LIBRARY_CACHE_TOTAL_MAX_BYTES,
+            512,
+            |len| *len,
+        );
+        assert_eq!(scoped_many.len(), SCOPED_LIBRARY_CACHE_MAX - 1);
+    }
+
+    #[test]
+    fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
+        let dir = Arc::new(Directory::default());
+        let key = ArtifactsCacheKey {
+            limited: false,
+            capable: render_spec::Access::default(),
+            representation: String::new(),
+            full: false,
+            session: String::new(),
+            agent_id: String::new(),
+            kind: String::new(),
+            search: String::new(),
+            created_from: None,
+            created_to: None,
+            limit: 200,
+            offset: 0,
+            by_creation: false,
+        };
+        let agent_a = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Agent {
+                agent_id: "a1".into(),
+                kind: "claude".into(),
+                home: "/tmp/a".into(),
+                provider: "p1".into(),
+            },
+            limited: false,
+        };
+        let agent_b = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Agent {
+                agent_id: "a2".into(),
+                kind: "claude".into(),
+                home: "/tmp/b".into(),
+                provider: "p2".into(),
+            },
+            limited: false,
+        };
+        let unknown = crate::tagged::Caller {
+            reader: crate::bound_privacy::Reader::Unknown,
+            limited: false,
+        };
+        let entries = vec![ScopedArtifactsEntry {
+            caller: agent_a.clone(),
+            key: key.clone(),
+            directory: Arc::downgrade(&dir),
+            books: BookWatch::Scoped(Vec::new()),
+            etag: "tag-a".into(),
+            exact_digest: crate::tagged::ExactDigest([1u8; 16]),
+            body: axum::body::Bytes::from_static(br#"{"artifacts":[{"title":"secret-a"}]}"#),
+            cached_at_ms: 1000,
+            ttl_ms: 5000,
+            etag_ttl_ms: 60_000,
+        }];
+        let matches = |caller: &crate::tagged::Caller| {
+            entries.iter().any(|entry| {
+                entry.caller == *caller && entry.key == key && weak_arc_eq(&entry.directory, &dir)
+            })
+        };
+        assert!(matches(&agent_a));
+        assert!(!matches(&agent_b));
+        assert!(!matches(&unknown));
     }
 }
