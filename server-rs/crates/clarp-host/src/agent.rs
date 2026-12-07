@@ -451,6 +451,27 @@ enum Ask {
         limit: usize,
         answer: Answer<(Vec<clarp_kernel::goals::ledger::Event>, bool)>,
     },
+    /// Lazy read-only hydration of full goals/documents for a dormant agent whose `View` holds a
+    /// slimmed `GoalBook`.
+    GoalList {
+        now_ms: i64,
+        answer: Answer<Value>,
+    },
+    GoalShowForClient {
+        now_ms: i64,
+        answer: Answer<Value>,
+    },
+    GoalGet {
+        plan_id: String,
+        now_ms: i64,
+        answer: Answer<Option<Value>>,
+    },
+    GoalReadDocument {
+        plan_id: String,
+        name: String,
+        revision: Option<i64>,
+        answer: Answer<Result<Value, String>>,
+    },
     Tail {
         limit: usize,
         which: Which,
@@ -708,6 +729,10 @@ impl Ask {
             Self::Note { .. } => "Note",
             Self::KeeperEvents { .. } => "KeeperEvents",
             Self::GoalEvents { .. } => "GoalEvents",
+            Self::GoalList { .. } => "GoalList",
+            Self::GoalShowForClient { .. } => "GoalShowForClient",
+            Self::GoalGet { .. } => "GoalGet",
+            Self::GoalReadDocument { .. } => "GoalReadDocument",
             Self::Tail { .. } => "Tail",
             Self::After { .. } => "After",
             Self::Before { .. } => "Before",
@@ -779,6 +804,10 @@ impl Ask {
                 | Self::SaidSoFar { .. }
                 | Self::KeeperEvents { .. }
                 | Self::GoalEvents { .. }
+                | Self::GoalList { .. }
+                | Self::GoalShowForClient { .. }
+                | Self::GoalGet { .. }
+                | Self::GoalReadDocument { .. }
                 | Self::Tail { .. }
                 | Self::After { .. }
                 | Self::Before { .. }
@@ -2345,6 +2374,85 @@ impl AgentHandle {
         .await
     }
 
+    /// Reads the agent's full plan list, lazily waking a dormant agent only when its cached
+    /// `GoalBook` is dehydrated or uninitialized (`glanced`).
+    pub async fn goal_list(&self, now_ms: i64) -> Result<Value, Unavailable> {
+        let view = self.view();
+        if view.broken.is_some()
+            || (!view.glanced && (view.books.goals.is_empty() || !view.books.goals.is_dehydrated()))
+        {
+            return Ok(view.books.goals.list(now_ms));
+        }
+        self.ask(|answer| Ask::GoalList { now_ms, answer }).await
+    }
+
+    /// Reads the agent's active or paused plan for client display, lazily waking a dormant agent
+    /// only when it has an active/paused plan whose cached `GoalBook` is dehydrated (or `glanced`).
+    pub async fn goal_show_for_client(&self, now_ms: i64) -> Result<Value, Unavailable> {
+        let view = self.view();
+        if view.broken.is_some()
+            || (!view.glanced
+                && (!view.books.goals.has_active_or_paused()
+                    || !view.books.goals.active_or_paused_needs_hydration()))
+        {
+            return Ok(view.books.goals.show_for_client(now_ms));
+        }
+        self.ask(|answer| Ask::GoalShowForClient { now_ms, answer })
+            .await
+    }
+
+    /// Reads one full plan by id, lazily waking a dormant agent only when it owns that plan and
+    /// its cached `GoalBook` is dehydrated (or `glanced`).
+    pub async fn goal_get(
+        &self,
+        plan_id: String,
+        now_ms: i64,
+    ) -> Result<Option<Value>, Unavailable> {
+        let view = self.view();
+        if view.broken.is_some()
+            || (!view.glanced
+                && (view.books.goals.plan(&plan_id).is_none()
+                    || !view.books.goals.plan_needs_hydration(&plan_id)))
+        {
+            return Ok(view.books.goals.get(&plan_id, now_ms));
+        }
+        self.ask(|answer| Ask::GoalGet {
+            plan_id,
+            now_ms,
+            answer,
+        })
+        .await
+    }
+
+    /// Reads one version of a goal's document, lazily waking a dormant agent only when it owns
+    /// that plan and its cached documents are dehydrated (or `glanced`).
+    pub async fn goal_read_document(
+        &self,
+        plan_id: String,
+        name: String,
+        revision: Option<i64>,
+    ) -> Result<Result<Value, String>, Unavailable> {
+        let view = self.view();
+        if view.broken.is_some()
+            || (!view.glanced
+                && (view.books.goals.plan(&plan_id).is_none()
+                    || !view.books.goals.documents_are_dehydrated()))
+        {
+            return Ok(view
+                .books
+                .goals
+                .read(&plan_id, &name, revision)
+                .map_err(|why| why.to_string()));
+        }
+        self.ask(|answer| Ask::GoalReadDocument {
+            plan_id,
+            name,
+            revision,
+            answer,
+        })
+        .await
+    }
+
     pub fn view(&self) -> Arc<View> {
         self.view.borrow().clone()
     }
@@ -3258,7 +3366,8 @@ impl<T> Mailbox<T> {
 /// cleanly into `Dormant`, allowing subsequent Host boots to populate its authoritative
 /// `View` and keep it `Dormant` without opening `log.db` or replaying its journal.
 const BOOT_VIEW_FILE: &str = "boot-view.json";
-const BOOT_VIEW_VERSION: u32 = 1;
+const BOOT_VIEW_VERSION: u32 = 2;
+const LEGACY_BOOT_VIEW_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct FileSig {
@@ -3478,7 +3587,7 @@ fn persist_boot_view(
         provider_mirrors: view.provider_mirrors.clone(),
         provider_bindings: view.provider_bindings.clone(),
         artifacts: view.books.artifacts.artifacts().cloned().collect(),
-        goals: view.books.goals.to_snapshot(),
+        goals: view.books.goals.to_dormant_slim().to_snapshot(),
         media: view.books.media.assets().cloned().collect(),
         speech: view.speech.lines().to_vec(),
         owner_waits_ahead: view.owner_waits.ahead,
@@ -3511,7 +3620,8 @@ fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootView> {
     let stamp = log_stamp(dir)?;
     let bytes = std::fs::read(dir.join(BOOT_VIEW_FILE)).ok()?;
     let cache: BootViewCache = serde_json::from_slice(&bytes).ok()?;
-    if cache.version != BOOT_VIEW_VERSION
+    let is_legacy_v1 = cache.version == LEGACY_BOOT_VIEW_VERSION;
+    if (cache.version != BOOT_VIEW_VERSION && !is_legacy_v1)
         || cache.stamp != stamp
         || cache.backend != setup.record.backend
         || cache.conversation_id != setup.record.conversation_id
@@ -3535,44 +3645,66 @@ fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootView> {
         media.apply_owned(asset);
     }
     media.shrink_to_fit();
+    let loaded_goals = GoalBook::from_snapshot(cache.goals);
+    let goals = if is_legacy_v1 {
+        loaded_goals.to_dormant_slim()
+    } else {
+        loaded_goals
+    };
     let books = Arc::new(Books {
         artifacts: clarp_kernel::artifacts::ArtifactBook::from_artifacts(cache.artifacts),
-        goals: GoalBook::from_snapshot(cache.goals),
+        goals,
         media: Arc::new(media),
     });
     let mut speech = SpeechBook::from_lines(cache.speech);
     speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);
     let speech = Arc::new(speech);
+    let view = Arc::new(View {
+        team_activity_ms: cache.team_activity_ms,
+        last_real_message_ms: cache.last_real_message_ms,
+        native_goal: None,
+        latest_turn_start: cache.latest_turn_start,
+        latest_turn_activity: cache.latest_turn_activity,
+        stalled_since: None,
+        status: cache.status.into_status(),
+        newest: cache.newest,
+        visible_previews: cache.visible_previews,
+        working: None,
+        can_leave_note: setup.profile.hides_coordination,
+        ended: cache.ended,
+        finished: cache.finished.map(Arc::new),
+        backend: setup.backend.id(),
+        jobs,
+        provider_mirrors: cache.provider_mirrors,
+        provider_bindings,
+        books,
+        speech,
+        broken: None,
+        owner_waits: crate::availability::OwnerWaits {
+            steer: None,
+            after_turn: None,
+            take_over: None,
+            ahead: cache.owner_waits_ahead,
+        },
+        glanced: false,
+    });
+    // Upgrade legacy v1 boot-view files in place to slim v2 so subsequent boots skip parsing
+    // multi-MB historical goal histories and document bodies.
+    if is_legacy_v1 {
+        persist_boot_view(
+            dir,
+            &setup.record.backend,
+            &setup.record.conversation_id,
+            &setup.record.cwd,
+            setup.record.is_janitor,
+            setup.profile.hides_coordination,
+            &view,
+            cache.dormant_log.clone(),
+            cache.experience_quiet_since_ms,
+        );
+    }
     Some(LoadedBootView {
-        view: Arc::new(View {
-            team_activity_ms: cache.team_activity_ms,
-            last_real_message_ms: cache.last_real_message_ms,
-            native_goal: None,
-            latest_turn_start: cache.latest_turn_start,
-            latest_turn_activity: cache.latest_turn_activity,
-            stalled_since: None,
-            status: cache.status.into_status(),
-            newest: cache.newest,
-            visible_previews: cache.visible_previews,
-            working: None,
-            can_leave_note: setup.profile.hides_coordination,
-            ended: cache.ended,
-            finished: cache.finished.map(Arc::new),
-            backend: setup.backend.id(),
-            jobs,
-            provider_mirrors: cache.provider_mirrors,
-            provider_bindings,
-            books,
-            speech,
-            broken: None,
-            owner_waits: crate::availability::OwnerWaits {
-                steer: None,
-                after_turn: None,
-                take_over: None,
-                ahead: cache.owner_waits_ahead,
-            },
-            glanced: false,
-        }),
+        view,
         dormant_log: cache.dormant_log,
         experience_quiet_since_ms: cache.experience_quiet_since_ms,
     })
@@ -4255,6 +4387,25 @@ impl Worker {
         };
         let dormant_log =
             compacted_dormant_log.or_else(|| self.actor.as_ref().map(Actor::dormant_log_meta));
+        // Replace the published `View`'s `GoalBook` with its slimmed dormant projection so bulky
+        // historical goal histories and working document bodies return to the OS while parked.
+        let parked_view = {
+            let current = self.view.borrow().clone();
+            let slim_goals = current.books.goals.to_dormant_slim();
+            if slim_goals != current.books.goals {
+                let mut next = (*current).clone();
+                next.books = Arc::new(Books {
+                    artifacts: current.books.artifacts.clone(),
+                    goals: slim_goals,
+                    media: current.books.media.clone(),
+                });
+                let next = Arc::new(next);
+                self.view.send_replace(next.clone());
+                next
+            } else {
+                current
+            }
+        };
         let persist_meta = (self.setup.engine.name() == "sqlite"
             && self.setup.record.archived_at_ms.is_none()
             && self.setup.record.backend != clarp_backend::LEGACY_AGY
@@ -4271,7 +4422,7 @@ impl Worker {
                 self.setup.record.cwd.clone(),
                 self.setup.record.is_janitor,
                 self.setup.profile.hides_coordination,
-                self.view.borrow().clone(),
+                parked_view,
                 dormant_log.clone(),
             )
         });
@@ -6791,6 +6942,33 @@ impl Worker {
                 limit,
                 answer,
             } => return read(actor.goal_events(&plan, after, limit), answer),
+            Ask::GoalList { now_ms, answer } => {
+                return read(Ok(actor.goals().list(now_ms)), answer);
+            }
+            Ask::GoalShowForClient { now_ms, answer } => {
+                return read(Ok(actor.goals().show_for_client(now_ms)), answer);
+            }
+            Ask::GoalGet {
+                plan_id,
+                now_ms,
+                answer,
+            } => {
+                return read(Ok(actor.goals().get(&plan_id, now_ms)), answer);
+            }
+            Ask::GoalReadDocument {
+                plan_id,
+                name,
+                revision,
+                answer,
+            } => {
+                return read(
+                    Ok(actor
+                        .goals()
+                        .read(&plan_id, &name, revision)
+                        .map_err(|why| why.to_string())),
+                    answer,
+                );
+            }
             Ask::Row { id, answer } => return read(actor.row(&id), answer),
             Ask::Delivery {
                 mut turns,
@@ -9361,6 +9539,10 @@ fn refuse_for(
             Ok(Ask::Delegation { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::KeeperEvents { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::GoalEvents { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::GoalList { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::GoalShowForClient { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::GoalGet { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::GoalReadDocument { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Row { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Delivery { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::RevisionAt { answer, .. }) => drop(answer.send(Err(refusal()))),

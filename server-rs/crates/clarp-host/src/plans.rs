@@ -50,17 +50,12 @@ fn owner(app: &App, plan_id: &str) -> Option<Arc<Member>> {
 /// The plan a session is working, or nothing.
 async fn active(State(app): State<App>, Query(query): Params) -> Result<Json<Value>, ApiError> {
     let session = session_of(&query)?;
-    let mut plan = app
-        .member(session)
-        .map(|member| {
-            member
-                .agent
-                .view()
-                .books
-                .goals
-                .show_for_client(app.clock.now_ms())
-        })
-        .filter(|plan| plan.as_object().is_some_and(|fields| !fields.is_empty()));
+    let now_ms = app.clock.now_ms();
+    let mut plan = match app.member(session) {
+        Some(member) => Some(member.agent.goal_show_for_client(now_ms).await?),
+        None => None,
+    }
+    .filter(|plan| plan.as_object().is_some_and(|fields| !fields.is_empty()));
     crate::keeper::tell(&app, plan.iter_mut()).await;
     Ok(Json(json!({ "plan": plan })))
 }
@@ -68,10 +63,11 @@ async fn active(State(app): State<App>, Query(query): Params) -> Result<Json<Val
 /// A session's plans, the last changed first.
 async fn plans(State(app): State<App>, Query(query): Params) -> Result<Json<Value>, ApiError> {
     let session = session_of(&query)?;
-    let mut plans = app.member(session).map_or_else(
-        || json!([]),
-        |member| member.agent.view().books.goals.list(app.clock.now_ms()),
-    );
+    let now_ms = app.clock.now_ms();
+    let mut plans = match app.member(session) {
+        Some(member) => member.agent.goal_list(now_ms).await?,
+        None => json!([]),
+    };
     crate::keeper::tell(&app, plans.as_array_mut().into_iter().flatten()).await;
     Ok(Json(json!({ "plans": plans })))
 }
@@ -91,10 +87,13 @@ async fn document(State(app): State<App>, Query(query): Params) -> Result<Json<V
     let Some(member) = owner(&app, plan_id) else {
         return Err(not_found("goal document not found".to_string()));
     };
-    let books = member.agent.view().books.clone();
-    match books.goals.read(plan_id, given("name"), revision) {
+    match member
+        .agent
+        .goal_read_document(plan_id.to_owned(), given("name").to_owned(), revision)
+        .await?
+    {
         Ok(document) => Ok(Json(json!({ "document": document }))),
-        Err(why) => Err(not_found(why.to_string())),
+        Err(why) => Err(not_found(why)),
     }
 }
 

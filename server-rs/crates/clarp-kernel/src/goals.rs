@@ -172,6 +172,35 @@ pub struct Document {
     pub updated_at: i64,
 }
 
+fn is_false(flag: &bool) -> bool {
+    !*flag
+}
+
+/// Limits matching the list-view slimming in `clarp-host::library`.
+const SLIM_PLAN_HISTORY_LIMIT: usize = 5;
+const SLIM_ITEM_DETAIL_MAX_CHARS: usize = 160;
+const SLIM_GOAL_OUTCOME_MAX_CHARS: usize = 120;
+const SLIM_GOAL_REASON_MAX_CHARS: usize = 120;
+const SLIM_GOAL_BULKY_TEXT_BYTES: usize = 200;
+
+fn clip_with_ellipsis(text: &str, max_chars: usize) -> Option<String> {
+    if text.chars().count() <= max_chars {
+        return None;
+    }
+    let clipped: String = text.chars().take(max_chars).collect();
+    Some(format!("{clipped}…"))
+}
+
+/// Compact summary of a dehydrated goal's history, preserving exact `history_omitted`
+/// fields (`count`, `last_at`, `digest`) without pinning the full history array in RAM.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistorySummary {
+    pub count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_at: Option<Value>,
+    pub digest: String,
+}
+
 /// A goal: what it was given, how its work goes on, and the newest of what happened to it.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Goal {
@@ -184,6 +213,9 @@ pub struct Goal {
     pub history: Vec<Value>,
     /// How many older entries there were.
     pub history_offset: u64,
+    /// Present only on a dehydrated dormant view where `history` has been stripped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_summary: Option<HistorySummary>,
 }
 
 impl Goal {
@@ -206,12 +238,8 @@ impl Goal {
         self.fields.get(field).map(text).unwrap_or_default()
     }
 
-    /// The goal as it is read: one document. Its history's checkpoints keep excerpts, also
-    /// the entries written whole before that was so.
-    pub fn document(&self) -> Value {
-        let mut whole = self.fields.clone();
-        let history: Vec<Value> = self
-            .history
+    fn excerpted_history(&self) -> Vec<Value> {
+        self.history
             .iter()
             .map(|entry| {
                 let mut entry = entry.clone();
@@ -220,8 +248,46 @@ impl Goal {
                 }
                 entry
             })
-            .collect();
-        whole.insert("history".to_string(), json!(history));
+            .collect()
+    }
+
+    /// Computes (or returns the already-computed) compact summary of this goal's history,
+    /// matching the `history_omitted` digest format (`h1:<sha256(canonical(history))>`).
+    pub fn history_summary(&self) -> HistorySummary {
+        if let Some(summary) = &self.history_summary {
+            return summary.clone();
+        }
+        let history = self.excerpted_history();
+        let count = history.len();
+        let last_at = history.last().and_then(|entry| entry.get("at")).cloned();
+        let digest = format!(
+            "h1:{}",
+            sha256_hex(&crate::python::canonical(&Value::Array(history)))
+        );
+        HistorySummary {
+            count,
+            last_at,
+            digest,
+        }
+    }
+
+    /// The goal as it is read: one document. Its history's checkpoints keep excerpts, also
+    /// the entries written whole before that was so.
+    pub fn document(&self) -> Value {
+        let mut whole = self.fields.clone();
+        if let Some(summary) = &self.history_summary {
+            whole.insert(
+                "history_omitted".to_string(),
+                json!({
+                    "reason": "summary",
+                    "count": summary.count,
+                    "last_at": summary.last_at,
+                    "digest": summary.digest,
+                }),
+            );
+        } else {
+            whole.insert("history".to_string(), json!(self.excerpted_history()));
+        }
         whole.insert("continuation".to_string(), json!(self.continuation));
         if self.history_offset > 0 {
             whole.insert("history_offset".to_string(), json!(self.history_offset));
@@ -255,6 +321,9 @@ pub struct Plan {
     pub last_event_at: Option<i64>,
     /// The order plans were made in: it tells apart two that changed in the same moment.
     pub order: u64,
+    /// True when bulky fields (history, document bodies, subgoals, step details, etc.) were
+    /// stripped for a dormant/boot-view cache and must be hydrated lazily for full plan views.
+    pub dehydrated: bool,
 }
 
 /// What a command changed: the plan as it now stands, and the document versions it added.
@@ -463,6 +532,8 @@ pub struct PlanSnapshot {
     pub event_count: i64,
     pub last_event_at: Option<i64>,
     pub order: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dehydrated: bool,
 }
 
 /// Serializable snapshot of a [`GoalBook`] for persisted idle boot-view caching.
@@ -472,6 +543,8 @@ pub struct GoalBookSnapshot {
     pub plans: BTreeMap<String, PlanSnapshot>,
     pub documents: Vec<Document>,
     pub made: u64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub documents_dehydrated: bool,
 }
 
 /// The goals and plans of one agent.
@@ -483,6 +556,7 @@ pub struct GoalBook {
     /// Every version of every document, oldest first.
     documents: Vec<Arc<Document>>,
     made: u64,
+    documents_dehydrated: bool,
 }
 
 fn text(value: &Value) -> String {
@@ -945,12 +1019,14 @@ impl GoalBook {
                             event_count: p.event_count,
                             last_event_at: p.last_event_at,
                             order: p.order,
+                            dehydrated: p.dehydrated,
                         },
                     )
                 })
                 .collect(),
             documents: self.documents.iter().map(|d| (**d).clone()).collect(),
             made: self.made,
+            documents_dehydrated: self.documents_dehydrated,
         }
     }
 
@@ -986,15 +1062,242 @@ impl GoalBook {
                             event_count: p.event_count,
                             last_event_at: p.last_event_at,
                             order: p.order,
+                            dehydrated: p.dehydrated,
                         }),
                     )
                 })
                 .collect(),
             documents: snapshot.documents.into_iter().map(Arc::new).collect(),
             made: snapshot.made,
+            documents_dehydrated: snapshot.documents_dehydrated,
         };
         book.shrink_to_fit();
         book
+    }
+
+    fn plan_is_bulky_for_dormant(&self, plan: &Plan) -> bool {
+        if plan.dehydrated {
+            return true;
+        }
+        let has_docs = self.documents.iter().any(|d| d.plan_id == plan.plan_id);
+        let goal_bulky = plan.goal.as_ref().is_some_and(|g| {
+            g.history_summary.is_some()
+                || g.history.len() > SLIM_PLAN_HISTORY_LIMIT
+                || g.fields.get("checkpoint").is_some_and(Value::is_object)
+                || g.fields.get("updater").is_some_and(Value::is_object)
+                || has_docs
+                || g.fields
+                    .get("outcome")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.len() > SLIM_GOAL_BULKY_TEXT_BYTES)
+                || g.fields
+                    .get("limits")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| s.len() > SLIM_GOAL_BULKY_TEXT_BYTES)
+                || g.fields
+                    .get("criteria")
+                    .and_then(Value::as_array)
+                    .is_some_and(|criteria| {
+                        criteria.iter().any(|c| {
+                            c.get("evidence")
+                                .and_then(Value::as_str)
+                                .is_some_and(|e| !e.is_empty())
+                                || c.get("text")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|t| t.len() > SLIM_ITEM_DETAIL_MAX_CHARS)
+                        })
+                    })
+        });
+        let plan_history_big = plan.history.len() > SLIM_PLAN_HISTORY_LIMIT;
+        let has_accounting = self
+            .accounting
+            .get(&plan.plan_id)
+            .is_some_and(|a| !a.is_empty());
+        let has_subgoals = !plan.subgoals.is_empty();
+        let has_items = !plan.items.is_empty();
+        goal_bulky || plan_history_big || has_accounting || has_subgoals || has_items
+    }
+
+    /// Produces a slimmed projection suitable for dormant `View.books.goals` and `boot-view.json`.
+    ///
+    /// Strips bulky document bodies, goal histories (replaced with exact `HistorySummary` digests),
+    /// subgoals, accounting, non-active goal checkpoints/updaters/criteria/limits, terminal
+    /// continuation payloads, and durable-goal step details while keeping every field required by
+    /// hot fleet-wide endpoints (`/artifacts` summary/default, `/intentions`, `keeper`, `heartbeat`,
+    /// `request_tool`, `next_due`, `watched`). Full details and documents hydrate lazily from
+    /// `log.db` when explicitly requested.
+    pub fn to_dormant_slim(&self) -> Self {
+        let mut plans = BTreeMap::new();
+        let mut accounting = BTreeMap::new();
+        let empty_subgoals: Arc<Vec<Value>> = Arc::new(Vec::new());
+
+        for (id, arc_plan) in &self.plans {
+            if !self.plan_is_bulky_for_dormant(arc_plan) {
+                plans.insert(id.clone(), Arc::clone(arc_plan));
+                if let Some(acc) = self.accounting.get(id) {
+                    accounting.insert(id.clone(), Arc::clone(acc));
+                }
+                continue;
+            }
+            if arc_plan.dehydrated {
+                plans.insert(id.clone(), Arc::clone(arc_plan));
+                continue;
+            }
+            let has_goal = arc_plan.goal.is_some();
+            let is_active = arc_plan.status == "active";
+            let is_live = matches!(arc_plan.status.as_str(), "active" | "paused" | "blocked");
+
+            let mut items: Vec<Item> = arc_plan
+                .items
+                .iter()
+                .map(|item| {
+                    let mut slim = item.clone();
+                    if has_goal {
+                        slim.detail = String::new();
+                    } else if let Some(clipped) =
+                        clip_with_ellipsis(&slim.detail, SLIM_ITEM_DETAIL_MAX_CHARS)
+                    {
+                        slim.detail = clipped;
+                    }
+                    slim
+                })
+                .collect();
+            items.shrink_to_fit();
+
+            let goal = arc_plan.goal.as_ref().map(|g| {
+                let fields = if is_active {
+                    g.fields.clone()
+                } else {
+                    let mut slim_fields = Map::new();
+                    for (k, v) in &g.fields {
+                        match k.as_str() {
+                            "checkpoint" | "updater" | "native_session_id" | "owner_agent_id"
+                            | "recovery_limit" | "documents" => {}
+                            "outcome" => {
+                                let slim_v = match v.as_str() {
+                                    Some(s) => clip_with_ellipsis(s, SLIM_GOAL_OUTCOME_MAX_CHARS)
+                                        .map(Value::String)
+                                        .unwrap_or_else(|| v.clone()),
+                                    None => v.clone(),
+                                };
+                                slim_fields.insert(k.clone(), slim_v);
+                            }
+                            "limits" => {
+                                slim_fields.insert(k.clone(), Value::String(String::new()));
+                            }
+                            "criteria" => {
+                                slim_fields.insert(k.clone(), Value::Array(Vec::new()));
+                            }
+                            _ => {
+                                slim_fields.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                    slim_fields
+                };
+                let continuation = if is_live {
+                    g.continuation.clone()
+                } else {
+                    let state = g
+                        .continuation
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .unwrap_or("idle")
+                        .to_owned();
+                    let reason = if matches!(
+                        state.as_str(),
+                        "blocked" | "attention" | "waiting" | "retry"
+                    ) {
+                        let raw = g
+                            .continuation
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        clip_with_ellipsis(raw, SLIM_GOAL_REASON_MAX_CHARS)
+                            .unwrap_or_else(|| raw.to_owned())
+                    } else {
+                        String::new()
+                    };
+                    let mut slim_cont = Map::with_capacity(3);
+                    slim_cont.insert("state".to_owned(), Value::String(state));
+                    slim_cont.insert("reason".to_owned(), Value::String(reason));
+                    if let Some(due_at) = g.continuation.get("due_at").filter(|v| !v.is_null()) {
+                        slim_cont.insert("due_at".to_owned(), due_at.clone());
+                    }
+                    slim_cont
+                };
+                Goal {
+                    fields,
+                    continuation,
+                    history: Vec::new(),
+                    history_offset: g.history_offset,
+                    history_summary: Some(g.history_summary()),
+                }
+            });
+
+            plans.insert(
+                id.clone(),
+                Arc::new(Plan {
+                    plan_id: arc_plan.plan_id.clone(),
+                    agent_id: arc_plan.agent_id.clone(),
+                    session: arc_plan.session.clone(),
+                    title: arc_plan.title.clone(),
+                    status: arc_plan.status.clone(),
+                    created_at: arc_plan.created_at,
+                    updated_at: arc_plan.updated_at,
+                    completed_at: arc_plan.completed_at,
+                    revision: arc_plan.revision,
+                    recovery_enabled: arc_plan.recovery_enabled,
+                    goal,
+                    subgoals: Arc::clone(&empty_subgoals),
+                    history: Vec::new(),
+                    items,
+                    event_count: arc_plan.event_count,
+                    last_event_at: arc_plan.last_event_at,
+                    order: arc_plan.order,
+                    dehydrated: true,
+                }),
+            );
+        }
+
+        Self {
+            accounting,
+            plans,
+            documents: Vec::new(),
+            made: self.made,
+            documents_dehydrated: self.documents_dehydrated || !self.documents.is_empty(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.plans.is_empty()
+    }
+
+    pub fn is_dehydrated(&self) -> bool {
+        self.documents_dehydrated || self.plans.values().any(|p| p.dehydrated)
+    }
+
+    pub fn documents_are_dehydrated(&self) -> bool {
+        self.documents_dehydrated
+    }
+
+    pub fn plan_needs_hydration(&self, plan_id: &str) -> bool {
+        self.plan(plan_id)
+            .is_some_and(|p| p.dehydrated || self.documents_dehydrated)
+    }
+
+    pub fn has_active_or_paused(&self) -> bool {
+        self.plans()
+            .any(|p| matches!(p.status.as_str(), "active" | "paused"))
+    }
+
+    pub fn active_or_paused_needs_hydration(&self) -> bool {
+        let plans = self.newest_first();
+        plans
+            .iter()
+            .find(|p| p.status == "active")
+            .or_else(|| plans.iter().find(|p| p.status == "paused"))
+            .is_some_and(|p| p.dehydrated || self.documents_dehydrated)
     }
 
     pub fn plan(&self, plan_id: &str) -> Option<&Plan> {
@@ -1142,6 +1445,7 @@ impl GoalBook {
                 continuation,
                 history,
                 history_offset: history_offset.unwrap_or(0),
+                history_summary: None,
             }
         });
         let mut came = Vec::new();
@@ -1176,6 +1480,7 @@ impl GoalBook {
             last_event_at: ledger("last_event_at").and_then(Value::as_i64),
             order: 0,
             plan_id,
+            dehydrated: false,
         };
         Ok(Change {
             plan,
@@ -1207,6 +1512,7 @@ impl GoalBook {
         };
         let goal = record.goal.then(|| {
             let mut goal = old_goal.unwrap_or_default();
+            goal.history_summary = None;
             for key in &record.unset {
                 goal.fields.remove(key);
             }
@@ -1265,6 +1571,7 @@ impl GoalBook {
             event_count: record.event_count,
             last_event_at: record.last_event_at,
             order,
+            dehydrated: false,
         };
         self.plans.insert(plan_id, Arc::new(plan));
         self.documents
@@ -1553,6 +1860,7 @@ impl GoalBook {
                 event_count: i64::from(has_goal),
                 last_event_at: has_goal.then_some(now),
                 order: 0,
+                dehydrated: false,
             },
             documents: Vec::new(),
         })
@@ -3274,6 +3582,7 @@ impl GoalReplay {
                     history: replay.rev_history,
                     history_offset: replay.history_base_offset.unwrap_or(0)
                         + replay.history_dropped,
+                    history_summary: None,
                 }
             });
             let mut plan_history: Vec<Value> = Vec::new();
@@ -3307,6 +3616,7 @@ impl GoalReplay {
                 event_count: replay.header.event_count,
                 last_event_at: replay.header.last_event_at,
                 order: made,
+                dehydrated: false,
             };
             plans.insert(plan_id, Arc::new(plan));
         }
@@ -3318,6 +3628,7 @@ impl GoalReplay {
             plans,
             documents: self.documents_rev,
             made,
+            documents_dehydrated: false,
         };
         (book, older_imports)
     }
@@ -3949,7 +4260,7 @@ mod tests {
                 "next_work": format!("next-{rev}"),
             });
             if rev % 50 == 0 {
-                let mut doc = json!({
+                let doc = json!({
                     "name": "notes",
                     "format": "markdown",
                     "content": format!("rev {rev}"),
@@ -3974,5 +4285,261 @@ mod tests {
         let (reversed, older_imports) = replay.finish();
         assert_eq!(reversed, forward);
         assert!(older_imports.is_empty());
+    }
+
+    #[test]
+    fn dormant_slim_shrinks_snapshot_preserves_digest_and_reads_legacy_v1() {
+        let mut book = GoalBook::new();
+        let mut n = 0usize;
+        let mut ids = |len: usize| {
+            n += 1;
+            format!("{n:0>width$x}", width = len * 2)
+        };
+        let mut now = 1_000_i64;
+        let owner = Owner {
+            agent_id: "ag-slim",
+            session: "slim-session",
+        };
+
+        // Plan 1: completed durable goal with 80 checkpoints, large step details, and 5 large documents.
+        let c1 = book
+            .create(
+                owner,
+                "completed-work",
+                "Completed Heavy Goal",
+                &json!([
+                    {"id": "step-1", "title": "Build subsystem", "detail": "D".repeat(1_500)},
+                    {"id": "step-2", "title": "Verify rollout", "detail": "E".repeat(1_500)},
+                ]),
+                Some(&json!({
+                    "outcome": "Deliver full subsystem with verified metrics ".to_string() + &"O".repeat(220),
+                    "limits": "Zero downtime ".to_string() + &"L".repeat(220),
+                    "criteria": ["All checks pass", "Latency under budget"],
+                    "enroll": false,
+                })),
+                &mut world(now, &mut ids),
+            )
+            .unwrap();
+        let p1 = c1.plan.plan_id.clone();
+        keep(&mut book, &c1, now);
+
+        for i in 0..80_i64 {
+            now += 100;
+            let rev = book.plan(&p1).unwrap().revision;
+            let ch = book
+                .act(
+                    &p1,
+                    rev,
+                    "checkpoint",
+                    &json!({
+                        "progress": format!("Iteration {i}: {}", "P".repeat(600)),
+                        "next_work": format!("Next {i}: {}", "N".repeat(400)),
+                    }),
+                    &mut world(now, &mut ids),
+                )
+                .unwrap();
+            keep(&mut book, &ch, now);
+        }
+        for doc_rev in 0..5_i64 {
+            now += 50;
+            let rev = book.plan(&p1).unwrap().revision;
+            let ch = book
+                .act(
+                    &p1,
+                    rev,
+                    "document",
+                    &json!({
+                        "name": "architecture",
+                        "format": "markdown",
+                        "content": format!("# Architecture rev {doc_rev}\n{}", "B".repeat(12_000)),
+                        "reason": format!("rev {doc_rev}"),
+                        "document_revision": doc_rev,
+                    }),
+                    &mut world(now, &mut ids),
+                )
+                .unwrap();
+            keep(&mut book, &ch, now);
+        }
+        for step in ["step-1", "step-2"] {
+            now += 20;
+            let rev = book.plan(&p1).unwrap().revision;
+            let ch = book
+                .step(
+                    &format!("{p1}:{step}"),
+                    Some(rev),
+                    "completed",
+                    Some("done"),
+                    now,
+                )
+                .unwrap();
+            keep(&mut book, &ch, now);
+        }
+        now += 20;
+        let rev = book.plan(&p1).unwrap().revision;
+        let ch = book
+            .act(
+                &p1,
+                rev,
+                "checkpoint",
+                &json!({
+                    "progress": "All criteria verified",
+                    "next_work": "Complete",
+                    "evidence": {
+                        "criterion-1": "CI green",
+                        "criterion-2": "p99 4ms",
+                    },
+                }),
+                &mut world(now, &mut ids),
+            )
+            .unwrap();
+        keep(&mut book, &ch, now);
+        now += 20;
+        let rev = book.plan(&p1).unwrap().revision;
+        let ch = book.finish(&p1, "completed", "", Some(rev), now).unwrap();
+        keep(&mut book, &ch, now);
+
+        // Plan 2: paused enrolled goal with continuation and checkpoints.
+        now += 50;
+        let c2 = {
+            let mut bound_world = World {
+                now_ms: now,
+                native_session: "native-1",
+                queue_revision: 0,
+                token_hex: &mut ids,
+                has_job: &|_, _| false,
+            };
+            book.create(
+                owner,
+                "paused-work",
+                "Paused Goal",
+                &json!([{"id": "s1", "title": "Research", "detail": "R".repeat(800)}]),
+                Some(&json!({
+                    "outcome": "Finish research",
+                    "limits": "Stay scoped",
+                    "criteria": ["Report written"],
+                    "enroll": true,
+                })),
+                &mut bound_world,
+            )
+            .unwrap()
+        };
+        let p2 = c2.plan.plan_id.clone();
+        keep(&mut book, &c2, now);
+        for i in 0..40_i64 {
+            now += 50;
+            let rev = book.plan(&p2).unwrap().revision;
+            let ch = book
+                .act(
+                    &p2,
+                    rev,
+                    "checkpoint",
+                    &json!({
+                        "progress": format!("Paused progress {i}: {}", "X".repeat(500)),
+                        "next_work": "Wait for review",
+                    }),
+                    &mut world(now, &mut ids),
+                )
+                .unwrap();
+            keep(&mut book, &ch, now);
+        }
+        now += 50;
+        let rev = book.plan(&p2).unwrap().revision;
+        let ch = book
+            .act(
+                &p2,
+                rev,
+                "pause",
+                &json!({"reason": "waiting on owner"}),
+                &mut world(now, &mut ids),
+            )
+            .unwrap();
+        keep(&mut book, &ch, now);
+
+        let full_snap = book.to_snapshot();
+        let full_json = serde_json::to_vec(&full_snap).unwrap();
+        assert!(!book.is_dehydrated());
+        assert!(!full_snap.documents_dehydrated);
+
+        // Full snapshot JSON must not contain dehydration markers so log compaction stays untouched.
+        let full_text = std::str::from_utf8(&full_json).unwrap();
+        assert!(!full_text.contains("documents_dehydrated"));
+        assert!(!full_text.contains("history_summary"));
+        assert!(!full_text.contains("\"dehydrated\""));
+
+        let slim = book.to_dormant_slim();
+        assert!(slim.is_dehydrated());
+        assert!(slim.documents_are_dehydrated());
+        assert!(slim.plan_needs_hydration(&p1));
+        assert!(slim.plan_needs_hydration(&p2));
+        assert!(slim.has_active_or_paused());
+        assert!(slim.active_or_paused_needs_hydration());
+        assert_eq!(
+            slim,
+            slim.to_dormant_slim(),
+            "to_dormant_slim must be idempotent"
+        );
+
+        let slim_snap = slim.to_snapshot();
+        let slim_json = serde_json::to_vec(&slim_snap).unwrap();
+        assert!(
+            slim_json.len() * 5 <= full_json.len(),
+            "expected >=80% reduction: full={} slim={}",
+            full_json.len(),
+            slim_json.len()
+        );
+
+        // Round-trip through JSON preserves exact history_omitted count, last_at, and h1 digest.
+        let roundtripped = GoalBook::from_snapshot(serde_json::from_slice(&slim_json).unwrap());
+        assert_eq!(roundtripped, slim);
+        for pid in [&p1, &p2] {
+            let full_goal_doc = book.plan(pid).unwrap().goal.as_ref().unwrap().document();
+            let full_history = &full_goal_doc["history"];
+            let expected_entries = full_history.as_array().unwrap();
+            let expected_last_at = expected_entries.last().and_then(|e| e.get("at")).cloned();
+            let expected_digest =
+                format!("h1:{}", sha256_hex(&crate::python::canonical(full_history)));
+            let slim_goal_doc = roundtripped
+                .plan(pid)
+                .unwrap()
+                .goal
+                .as_ref()
+                .unwrap()
+                .document();
+            assert!(slim_goal_doc.get("history").is_none());
+            assert_eq!(
+                slim_goal_doc["history_omitted"],
+                json!({
+                    "reason": "summary",
+                    "count": expected_entries.len(),
+                    "last_at": expected_last_at,
+                    "digest": expected_digest,
+                })
+            );
+            // Step titles & statuses stay intact for /intentions and heartbeat.
+            let full_items = &book.plan(pid).unwrap().items;
+            let slim_items = &roundtripped.plan(pid).unwrap().items;
+            assert_eq!(full_items.len(), slim_items.len());
+            for (f, s) in full_items.iter().zip(slim_items.iter()) {
+                assert_eq!(f.item_id, s.item_id);
+                assert_eq!(f.title, s.title);
+                assert_eq!(f.status, s.status);
+                assert!(s.detail.is_empty());
+            }
+        }
+        // Paused goal preserves continuation state for request_tool / next_due.
+        assert_eq!(
+            roundtripped
+                .plan(&p2)
+                .unwrap()
+                .goal
+                .as_ref()
+                .unwrap()
+                .continuation,
+            book.plan(&p2).unwrap().goal.as_ref().unwrap().continuation
+        );
+        // Legacy v1 snapshot JSON (lacking new optional fields) deserializes cleanly.
+        let v1_loaded = GoalBook::from_snapshot(serde_json::from_slice(&full_json).unwrap());
+        assert_eq!(v1_loaded, book);
+        assert!(!v1_loaded.is_dehydrated());
     }
 }
