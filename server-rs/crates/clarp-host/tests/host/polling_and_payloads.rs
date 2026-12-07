@@ -562,7 +562,14 @@ fn agents_snapshot_slims_archived_rows_and_honors_include_archived_false() {
     }
 
     // Archived row keeps required identity/display fields and omits live-only + default fields.
-    for key in ["agent_id", "session", "persona", "cwd", "archived_at"] {
+    for key in [
+        "agent_id",
+        "session",
+        "persona",
+        "cwd",
+        "archived_at",
+        "is_janitor",
+    ] {
         assert!(
             archived_row.get(key).is_some(),
             "archived row must keep required field {key}: {archived_row}"
