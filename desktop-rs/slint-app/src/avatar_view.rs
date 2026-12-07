@@ -21,7 +21,7 @@ use crate::{App, AppWindow, AvatarArt};
 /// Maximum decoded portraits, avatar rings, and spinner frames kept in memory (LRU-evicted).
 const IMAGES_CAP: usize = 512;
 const RINGS_CAP: usize = 64;
-const SPINNERS_CAP: usize = 64;
+const SPINNERS_CAP: usize = 192;
 
 /// The avatar sizes, in logical pixels: an explorer row, a compact row,
 /// the profile header and an overview card.
@@ -462,10 +462,10 @@ fn ring(size: f32, stroke: f32) -> slint::Image {
     })
 }
 
-/// One cached 10-dot fading spinner frame inside a `size` square (logical px),
+/// One cached 30-step fading spinner frame inside a `size` square (logical px),
 /// rasterized once at device pixels and tinted by Slint's `colorize`.
 fn spinner(size: f32, step: i32) -> slint::Image {
-    const STEPS: u32 = 10;
+    const STEPS: u32 = 30;
     let side = device_side(size, scale());
     let step = step.rem_euclid(STEPS as i32) as u32;
     let key = (side, step);
