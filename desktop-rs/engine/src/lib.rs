@@ -2178,14 +2178,25 @@ impl Engine {
             let snapshot_features_changed = without_archived != self.snapshot_without_archived
                 || (stall_offered && !self.stall_feature_offered)
                 || (availability_offered && !self.availability_feature_offered);
+            let enabled_active_only = without_archived && !self.snapshot_without_archived;
             self.snapshot_without_archived = without_archived;
             self.stall_feature_offered = stall_offered;
             self.availability_feature_offered = availability_offered;
             self.mutate_roster(|r| r.set_stall_feature(stall_offered));
             self.mutate_roster(|r| r.set_availability_feature(availability_offered));
+            if enabled_active_only && !self.archived_open {
+                let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
+                self.archived.apply_snapshot(&empty);
+                let _ = self.archived.take_ops();
+                self.archived_raw.clear();
+                self.archived_loaded = false;
+                self.archived_dirty = true;
+                self.archived_next_cursor = None;
+            }
             if snapshot_features_changed {
                 self.api.clear_conditional_etag(SNAPSHOT_PATH);
                 self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+                self.snapshot_last = None;
             }
             self.force_snapshot();
             self.live_server_info(object);
