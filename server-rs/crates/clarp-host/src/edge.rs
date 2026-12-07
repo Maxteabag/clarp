@@ -1988,10 +1988,7 @@ fn spawn_model_options_refresh_notify(
         let Ok(response) = crate::models::routes()
             .with_state(app.clone())
             .oneshot(req)
-            .await
-        else {
-            return;
-        };
+            .await;
         if response.status() != StatusCode::OK {
             return;
         }
@@ -2171,6 +2168,7 @@ async fn scoped_snapshot_cache(
     let held_etags: Vec<HeaderValue> = request
         .headers()
         .get_all(header::IF_NONE_MATCH)
+        .iter()
         .cloned()
         .collect();
     let now_ms = app.clock.now_ms();
@@ -2314,6 +2312,7 @@ async fn scoped_artifacts_cache(
     let held_etags: Vec<HeaderValue> = request
         .headers()
         .get_all(header::IF_NONE_MATCH)
+        .iter()
         .cloned()
         .collect();
     let _fill = app.library_cache.scoped_artifacts_fill.lock().await;
