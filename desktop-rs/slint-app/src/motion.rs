@@ -21,37 +21,47 @@ use std::time::{Duration, Instant};
 
 use slint::{ComponentHandle, Model};
 
-/// The clock's base tick when both hands are active (20 wakeups/s); `hand`
-/// emits `glow` at 10 Hz and `spin` at 5 Hz on disjoint ticks (15 fps total).
+/// The software-renderer base tick when both hands are active (20 wakeups/s);
+/// `hand` emits `glow` at 10 Hz and `spin` at 5 Hz on disjoint ticks (15 fps
+/// total) so headless software checks stay <= 20 fps and well inside CPU budget.
 pub const TICK: Duration = Duration::from_millis(50);
+
+/// GPU-accelerated (Skia) frame interval when focused (60 Hz; advances all
+/// active hands together in a single vsynced GPU composite).
+pub const GPU_TICK: Duration = Duration::from_millis(16);
+
+/// GPU-accelerated frame interval while the desktop window is unfocused but
+/// still visible (e.g. tiling WM / second monitor: smooth 30 Hz instead of 1 Hz;
+/// still drops to `Cadence::Occluded` = 0 Hz if the compositor stops redrawing).
+const GPU_UNFOCUSED_TICK: Duration = Duration::from_millis(33);
 
 /// Slow guard poll used only while an animation is active in state, but the
 /// window is hidden or reduced-motion is enabled (so external toggles like
 /// `ChatLook.set_window_shown(true)` resume promptly without high-rate wakeups).
 const PAUSED_CHECK: Duration = Duration::from_millis(250);
 
-/// Interval when only `spin` is active (8 Hz, smooth spinner rotation).
-const SPIN_ONLY_TICK: Duration = Duration::from_millis(125);
+/// Software-renderer interval when only `spin` is active (~12.5 Hz).
+const SPIN_ONLY_TICK: Duration = Duration::from_millis(80);
 
-/// Interval when only `glow` is active (10 Hz, matching `hand`).
-const GLOW_ONLY_TICK: Duration = Duration::from_millis(100);
+/// Software-renderer interval when only `glow` is active (~15 Hz, <= 20 fps live check cap).
+const GLOW_ONLY_TICK: Duration = Duration::from_millis(66);
 
 /// Watchdog interval while a chat scrolls (`held`): neither hand advances
 /// during scrolling, and this guard clears an orphaned hold after `HOLD_AT_MOST`.
 const HELD_TICK: Duration = Duration::from_millis(250);
 
-/// Interval while a real desktop window is unfocused: alternates hands every
-/// 500 ms (1 Hz per hand) instead of spinning in the background.
-const UNFOCUSED_TICK: Duration = Duration::from_millis(500);
+/// Software-renderer interval while a desktop window is unfocused: alternates
+/// hands every 125 ms (4 Hz per hand) instead of 1 Hz.
+const UNFOCUSED_TICK: Duration = Duration::from_millis(125);
 
 /// Consecutive desktop ticks with zero `WindowEvent::RedrawRequested` before
 /// assuming the surface is compositor-occluded (e.g. inactive Wayland
 /// workspace) or all active spinners are scrolled off-screen, stopping the
 /// timer completely until the next redraw or focus gain.
-const OCCLUDE_AFTER: u8 = 2;
+const OCCLUDE_AFTER: u8 = 4;
 
-/// Which hand moves on tick `n` (200 ms cycle of 4 × 50 ms): `glow` twice
-/// (10 Hz), `spin` once (5 Hz), never both on the same tick (15 fps total).
+/// Which hand moves on software-renderer tick `n` (200 ms cycle of 4 × 50 ms):
+/// `glow` twice (10 Hz), `spin` once (5 Hz), never both on the same tick (15 fps total).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hand {
     Spin,
@@ -92,10 +102,12 @@ enum Cadence {
     Occluded,
     Paused,
     Unfocused,
+    GpuUnfocused,
     Held,
     SpinOnly,
     GlowOnly,
     Both,
+    GpuSmooth,
 }
 
 impl Cadence {
@@ -104,10 +116,12 @@ impl Cadence {
             Cadence::Stopped | Cadence::Occluded => None,
             Cadence::Paused => Some(PAUSED_CHECK),
             Cadence::Unfocused => Some(UNFOCUSED_TICK),
+            Cadence::GpuUnfocused => Some(GPU_UNFOCUSED_TICK),
             Cadence::Held => Some(HELD_TICK),
             Cadence::SpinOnly => Some(SPIN_ONLY_TICK),
             Cadence::GlowOnly => Some(GLOW_ONLY_TICK),
             Cadence::Both => Some(TICK),
+            Cadence::GpuSmooth => Some(GPU_TICK),
         }
     }
 }
@@ -117,6 +131,7 @@ fn target_cadence(
     window_shown: bool,
     reduced_motion: bool,
     headless: bool,
+    gpu: bool,
     focused: bool,
     held: bool,
     unconfirmed: u8,
@@ -128,9 +143,11 @@ fn target_cadence(
     } else if !headless && unconfirmed >= OCCLUDE_AFTER {
         Cadence::Occluded
     } else if !headless && !focused {
-        Cadence::Unfocused
+        if gpu { Cadence::GpuUnfocused } else { Cadence::Unfocused }
     } else if held {
         Cadence::Held
+    } else if gpu {
+        Cadence::GpuSmooth
     } else if demand.spin && demand.glow {
         Cadence::Both
     } else if demand.glow {
@@ -140,10 +157,23 @@ fn target_cadence(
     }
 }
 
+fn detect_gpu(headless: bool) -> bool {
+    if headless {
+        return false;
+    }
+    if let Ok(backend) = std::env::var("SLINT_BACKEND")
+        && backend.to_ascii_lowercase().contains("software")
+    {
+        return false;
+    }
+    true
+}
+
 thread_local! {
     static TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     static CADENCE: Cell<Cadence> = const { Cell::new(Cadence::Stopped) };
     static HEADLESS: Cell<bool> = const { Cell::new(false) };
+    static GPU: Cell<bool> = const { Cell::new(false) };
     static DEMAND: Cell<Demand> = const { Cell::new(Demand { spin: false, glow: false }) };
     static ORIGIN: Instant = Instant::now();
     static TICKS: Cell<u64> = const { Cell::new(0) };
@@ -162,6 +192,7 @@ const HOLD_AT_MOST: Duration = Duration::from_secs(3);
 /// starts on demand once [`sync`] sees an active spinner or glow consumer.
 pub fn start(headless: bool) {
     HEADLESS.with(|h| h.set(headless));
+    GPU.with(|g| g.set(detect_gpu(headless)));
     sync_now();
 }
 
@@ -272,6 +303,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         look.get_window_shown(),
         look.get_reduced_motion(),
         HEADLESS.with(Cell::get),
+        GPU.with(Cell::get),
         crate::platform::desktop::is_focused(),
         motion.get_held(),
         UNCONFIRMED_TICKS.with(Cell::get),
@@ -327,11 +359,13 @@ fn tick() {
         HELD.with(|h| h.set(None));
     }
     let headless = HEADLESS.with(Cell::get);
+    let gpu = GPU.with(Cell::get);
     let target = target_cadence(
         demand,
         look.get_window_shown(),
         look.get_reduced_motion(),
         headless,
+        gpu,
         crate::platform::desktop::is_focused(),
         motion.get_held(),
         UNCONFIRMED_TICKS.with(Cell::get),
@@ -339,39 +373,44 @@ fn tick() {
     if target != CADENCE.with(Cell::get) {
         set_cadence(target);
     }
-    let next_hand = match target {
+    let (advance_spin, advance_glow) = match target {
         Cadence::Stopped | Cadence::Occluded | Cadence::Paused | Cadence::Held => return,
-        Cadence::SpinOnly => Some(Hand::Spin),
-        Cadence::GlowOnly => Some(Hand::Glow),
+        Cadence::GpuSmooth | Cadence::GpuUnfocused => (demand.spin, demand.glow),
+        Cadence::SpinOnly => (demand.spin, false),
+        Cadence::GlowOnly => (false, demand.glow),
         Cadence::Unfocused => {
             let spin_turn = ALT_HAND.with(|a| {
                 let v = a.get();
                 a.set(!v);
                 v
             });
-            Some(if spin_turn { Hand::Spin } else { Hand::Glow })
+            let h = if spin_turn { Hand::Spin } else { Hand::Glow };
+            (h == Hand::Spin && demand.spin, h == Hand::Glow && demand.glow)
         }
         Cadence::Both => {
             let n = TICKS.with(|t| {
                 t.set(t.get() + 1);
                 t.get()
             });
-            hand(n)
+            match hand(n) {
+                Some(Hand::Spin) => (demand.spin, false),
+                Some(Hand::Glow) => (false, demand.glow),
+                None => (false, false),
+            }
         }
     };
-    let Some(hand) = next_hand else {
-        return;
-    };
-    if !demand.wants(hand) {
+    if !advance_spin && !advance_glow {
         return;
     }
     if !headless {
         UNCONFIRMED_TICKS.with(|u| u.set(u.get().saturating_add(1)));
     }
     let now = ORIGIN.with(Instant::elapsed).as_millis() as i64;
-    match hand {
-        Hand::Spin => motion.set_spin(now),
-        Hand::Glow => motion.set_glow(now),
+    if advance_spin {
+        motion.set_spin(now);
+    }
+    if advance_glow {
+        motion.set_glow(now);
     }
 }
 
@@ -380,8 +419,8 @@ mod tests {
     use super::{Cadence, Demand, Hand, OCCLUDE_AFTER, TICK, hand, target_cadence};
 
     #[test]
-    fn spin_moves_five_times_a_second_glow_ten_and_never_together() {
-        // Six seconds of ticks: 5 spin/s, 10 glow/s, 15 total/s, never both on one tick.
+    fn software_hand_splits_spin_and_glow_without_overlap() {
+        // Six seconds of ticks at 20 Hz: 5 spin/s, 10 glow/s, 15 total/s, never both on one tick.
         let ticks = 6000 / TICK.as_millis() as u64;
         let hands: Vec<Option<Hand>> = (1..=ticks).map(hand).collect();
         let spins = hands.iter().filter(|h| **h == Some(Hand::Spin)).count();
@@ -415,22 +454,25 @@ mod tests {
     }
 
     #[test]
-    fn cadence_matches_demand_focus_scroll_and_occlusion() {
+    fn cadence_matches_demand_focus_scroll_occlusion_and_gpu() {
         let idle = Demand::default();
         let spin = Demand { spin: true, glow: false };
         let glow = Demand { spin: false, glow: true };
         let both = Demand { spin: true, glow: true };
-        assert_eq!(target_cadence(idle, true, false, false, true, false, 0), Cadence::Stopped);
-        assert_eq!(target_cadence(both, false, false, false, true, false, 0), Cadence::Paused);
-        assert_eq!(target_cadence(both, true, true, false, true, false, 0), Cadence::Paused);
-        assert_eq!(target_cadence(spin, true, false, false, true, false, OCCLUDE_AFTER), Cadence::Occluded);
-        assert_eq!(target_cadence(spin, true, false, false, false, false, 0), Cadence::Unfocused);
-        assert_eq!(target_cadence(both, true, false, false, true, true, 0), Cadence::Held);
-        assert_eq!(target_cadence(spin, true, false, false, true, false, 0), Cadence::SpinOnly);
-        assert_eq!(target_cadence(glow, true, false, false, true, false, 0), Cadence::GlowOnly);
-        assert_eq!(target_cadence(both, true, false, false, true, false, 0), Cadence::Both);
-        // Headless checks ignore desktop focus and occlusion backpressure.
-        assert_eq!(target_cadence(spin, true, false, true, false, false, OCCLUDE_AFTER), Cadence::SpinOnly);
-        assert_eq!(target_cadence(both, true, false, true, false, false, OCCLUDE_AFTER), Cadence::Both);
+        assert_eq!(target_cadence(idle, true, false, false, false, true, false, 0), Cadence::Stopped);
+        assert_eq!(target_cadence(both, false, false, false, true, true, false, 0), Cadence::Paused);
+        assert_eq!(target_cadence(both, true, true, false, true, true, false, 0), Cadence::Paused);
+        assert_eq!(target_cadence(spin, true, false, false, true, true, false, OCCLUDE_AFTER), Cadence::Occluded);
+        assert_eq!(target_cadence(spin, true, false, false, false, false, false, 0), Cadence::Unfocused);
+        assert_eq!(target_cadence(spin, true, false, false, true, false, false, 0), Cadence::GpuUnfocused);
+        assert_eq!(target_cadence(both, true, false, false, true, true, true, 0), Cadence::Held);
+        assert_eq!(target_cadence(spin, true, false, false, false, true, false, 0), Cadence::SpinOnly);
+        assert_eq!(target_cadence(glow, true, false, false, false, true, false, 0), Cadence::GlowOnly);
+        assert_eq!(target_cadence(both, true, false, false, false, true, false, 0), Cadence::Both);
+        assert_eq!(target_cadence(both, true, false, false, true, true, false, 0), Cadence::GpuSmooth);
+        assert_eq!(target_cadence(spin, true, false, false, true, true, false, 0), Cadence::GpuSmooth);
+        // Headless checks ignore desktop focus, occlusion backpressure, and GPU mode.
+        assert_eq!(target_cadence(spin, true, false, true, false, false, false, OCCLUDE_AFTER), Cadence::SpinOnly);
+        assert_eq!(target_cadence(both, true, false, true, false, false, false, OCCLUDE_AFTER), Cadence::Both);
     }
 }

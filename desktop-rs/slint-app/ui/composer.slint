@@ -138,24 +138,82 @@ export component TipButton inherits Rectangle {
 component Chip inherits Rectangle {
     in property <Attachment> item;
     callback remove();
-    height: 24px;
-    border-radius: Look.r-chip;
-    background: Palette.control;
+    property <bool> is-image: root.item.thumbnail.width > 0;
+    property <bool> failed: root.item.status == "failed";
+    property <bool> pending: root.item.status != "ready" && !self.failed;
+    width: self.is-image ? 56px : file-row.preferred-width;
+    height: self.is-image ? 56px : 32px;
+    border-radius: 10px;
+    clip: true;
+    background: self.is-image ? Palette.window : Palette.control;
     border-width: 1px;
-    border-color: Palette.border;
-    HorizontalLayout {
-        padding-left: 7px;
-        spacing: 4px;
-        if root.item.thumbnail.width > 0: Image {
-            source: root.item.thumbnail;
-            width: 18px;
-            height: 18px;
-            y: 3px;
-            image-fit: cover;
+    border-color: self.failed ? Palette.danger : Palette.border;
+    // Image attachment: clean rounded thumbnail tile with corner close badge (no raw UUID text).
+    if self.is-image: Image {
+        source: root.item.thumbnail;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        opacity: root.pending ? 0.65 : 1;
+    }
+    if self.is-image && root.item.status != "ready": Rectangle {
+        x: 0px;
+        y: parent.height - 16px;
+        width: parent.width;
+        height: 16px;
+        background: root.failed ? Palette.danger.with-alpha(0.88) : Palette.window.with-alpha(0.78);
+        Text {
+            text: root.item.status;
+            color: root.failed ? Palette.accent-text : Palette.text;
+            font-size: 10 * Look.unit;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if self.is-image: Rectangle {
+        x: parent.width - 21px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: img-close-touch.pressed ? Palette.danger : img-close-touch.has-hover ? Palette.control : Palette.window.with-alpha(0.82);
+        border-width: 1px;
+        border-color: Palette.border;
+        accessible-role: button;
+        // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
+        accessible-label: @tr("Remove {}", root.item.name);
+        accessible-action-default => { root.remove(); }
+        Image {
+            source: @image-url("icons/rail-close.svg");
+            width: 10px;
+            height: 10px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            colorize: img-close-touch.has-hover ? Palette.text : Palette.muted;
+        }
+        img-close-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove(); }
+        }
+    }
+    // Non-image file attachment: compact file pill with icon, filename, and circular dismiss button.
+    file-row := HorizontalLayout {
+        visible: !root.is-image;
+        padding-left: 9px;
+        padding-right: 4px;
+        spacing: 6px;
+        Image {
+            source: @image-url("icons/attach.svg");
+            width: 13px;
+            height: 13px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.failed ? Palette.danger : Palette.muted;
         }
         Text {
             text: root.item.name + (root.item.status == "ready" ? "" : " · " + root.item.status);
-            color: root.item.status == "failed" ? Palette.danger : Palette.text;
+            color: root.failed ? Palette.danger : Palette.text;
             font-size: 12 * Look.unit;
             vertical-alignment: center;
             overflow: elide;
@@ -164,7 +222,9 @@ component Chip inherits Rectangle {
         TipButton {
             width: 22px;
             height: 22px;
-            y: 1px;
+            y: 5px;
+            corner-radius: 11px;
+            icon-size: 12px;
             icon: @image-url("icons/rail-close.svg");
             // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
             label: @tr("Remove {}", root.item.name);
@@ -494,7 +554,11 @@ export component Composer inherits FocusScope {
             }
         }
         if root.attachments.length > 0: HorizontalLayout {
-            spacing: 5px;
+            padding-left: Look.keyboard-focus ? 0px : 8px;
+            padding-right: Look.keyboard-focus ? 0px : 8px;
+            padding-top: Look.keyboard-focus ? 0px : 6px;
+            padding-bottom: Look.keyboard-focus ? 0px : 4px;
+            spacing: 8px;
             alignment: start;
             for item in root.attachments: Chip {
                 item: item;

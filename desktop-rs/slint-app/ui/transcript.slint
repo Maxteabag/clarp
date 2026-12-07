@@ -1494,9 +1494,9 @@ component TranscriptRow inherits HorizontalLayout {
     property <length> gutter: Math.max(16px, (root.list-width - root.lane) / 2 + 16px);
     property <length> content-width: Math.min(root.lane - 32px, root.message.author == "user" ? (root.lane - 32px) * Look.bubble-share : root.lane - 32px)
         - 2 * root.inset - root.icon-room;
-    // Hover actions appear in a subtle floating pill under the message;
-    // Conversation view's Show work icon keeps a slim slot when present.
-    property <bool> has-icons: root.message.author != "activity" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "";
+    // Hover actions appear in a sleek floating pill when hovered;
+    // exclude activity, live, error, receipt, and pure tool-call fold rows.
+    property <bool> has-icons: root.message.author != "activity" && root.message.author != "live" && root.message.author != "error" && root.message.receipt.key == "" && root.message.blocks.length > 0;
     property <length> icon-room: root.message.work-key != "" && root.message.author != "user" ? 28px * ChatText.scale : 0px;
     property <bool> icons-left: root.message.author == "user";
     // The space round a message's content: its bubble's, sized with its text.
@@ -1583,12 +1583,11 @@ component TranscriptRow inherits HorizontalLayout {
             }
             work-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.open(root.message.work-key); } }
         }
-        // Quiet copy icon tucked cleanly outside the left of a user bubble
+        // Quiet hover-only copy icon tucked cleanly outside the left of a user bubble
         // when no timestamp row is shown inside, keeping user bubbles tight and symmetric.
-        // Shown at calm low opacity in Standard mode so mouse-only users always see it.
         if root.message.author == "user" && root.has-icons && !root.measuring && root.message.stamp == "": user-copy := Rectangle {
-            property <bool> active: !Look.keyboard-focus || hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
             property <bool> bright: hover.has-hover || user-copy-touch.has-hover || root.copied || root.vim-selected;
+            property <bool> active: self.bright;
             x: -26px * ChatText.scale;
             y: (parent.height - self.height) / 2;
             width: 22px * ChatText.scale;
@@ -1608,7 +1607,7 @@ component TranscriptRow inherits HorizontalLayout {
                 source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
                 width: 13px * ChatText.scale;
                 height: 13px * ChatText.scale;
-                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : (user-copy.bright ? Palette.faint : Palette.faint.with-alpha(0.38));
+                colorize: root.copied ? Palette.success : user-copy-touch.has-hover ? Palette.accent : Palette.muted;
             }
             user-copy-touch := TouchArea {
                 enabled: user-copy.active;
@@ -1760,10 +1759,10 @@ component TranscriptRow inherits HorizontalLayout {
                 accessible-id: root.measuring ? "" : "failure:" + root.message.id;
                 accessible-label: self.text;
             }
-            if !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.stamp != "" || (root.message.author != "user" && root.has-icons && !root.measuring)) && (root.message.prompt.key == "" || root.message.prompt.expanded): HorizontalLayout {
+            if !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && root.message.stamp != "" && (root.message.prompt.key == "" || root.message.prompt.expanded): HorizontalLayout {
                 spacing: 4px;
                 alignment: root.message.author == "user" ? end : start;
-                if root.message.stamp != "": Text {
+                Text {
                     text: root.message.stamp;
                     color: Palette.faint;
                     font-size: ChatText.note;
@@ -1772,18 +1771,13 @@ component TranscriptRow inherits HorizontalLayout {
                     accessible-id: root.measuring ? "" : "status:" + root.message.id;
                     accessible-label: self.text;
                 }
-                // Quiet inline message actions below replies (always legible in
-                // Standard mode so mouse-only users can 1-click Copy / Side-panel / Save).
-                if root.has-icons && !root.measuring: action-strip := HorizontalLayout {
-                    property <bool> bright: hover.has-hover || copy-touch.has-hover || panel-touch.has-hover || save-touch.has-hover || root.copied || root.saved-artifact || root.vim-selected;
-                    property <bool> active: !Look.keyboard-focus || self.bright;
-                    property <color> icon-muted: self.bright ? Palette.muted : Palette.muted.with-alpha(0.80);
-                    opacity: self.active ? 1 : 0;
+                if root.message.author == "user" && root.has-icons && !root.measuring: action-strip := HorizontalLayout {
+                    property <bool> bright: hover.has-hover || copy-touch.has-hover || root.copied || root.vim-selected;
+                    opacity: self.bright ? 1 : 0;
                     spacing: 4px;
-                    // Copy full message text with 1.5s checkmark feedback.
                     Rectangle {
-                        width: 26px * ChatText.scale;
-                        height: 26px * ChatText.scale;
+                        width: 24px * ChatText.scale;
+                        height: 24px * ChatText.scale;
                         border-radius: copy-touch.pressed || copy-touch.has-hover ? Look.r-chip : 0px;
                         background: copy-touch.pressed ? Palette.control : copy-touch.has-hover ? Palette.hover : transparent;
                         accessible-role: button;
@@ -1796,12 +1790,12 @@ component TranscriptRow inherits HorizontalLayout {
                         }
                         Image {
                             source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
-                            width: 14px * ChatText.scale;
-                            height: 14px * ChatText.scale;
-                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : action-strip.icon-muted;
+                            width: 13px * ChatText.scale;
+                            height: 13px * ChatText.scale;
+                            colorize: root.copied ? Palette.success : copy-touch.has-hover ? Palette.accent : Palette.muted;
                         }
                         copy-touch := TouchArea {
-                            enabled: action-strip.active;
+                            enabled: action-strip.bright;
                             mouse-cursor: pointer;
                             clicked => {
                                 root.copy-message(root.message.id);
@@ -1809,58 +1803,113 @@ component TranscriptRow inherits HorizontalLayout {
                             }
                         }
                     }
-                    // Open long / code / artifact messages in the right-hand side panel.
-                    Rectangle {
-                        visible: root.message.can-open-panel || root.message.artifacts.length > 0;
-                        width: self.visible ? 26px * ChatText.scale : 0px;
-                        height: 26px * ChatText.scale;
-                        border-radius: panel-touch.pressed || panel-touch.has-hover ? Look.r-chip : 0px;
-                        background: panel-touch.pressed ? Palette.control : panel-touch.has-hover ? Palette.hover : transparent;
-                        accessible-role: button;
-                        accessible-id: "msg-panel:" + root.message.id;
-                        // i18n: chat, accessibility label of a message's open-in-side-panel icon
-                        accessible-label: @tr("Open in side panel");
-                        accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
-                        Image {
-                            source: @image-url("icons/expand.svg");
-                            width: 14px * ChatText.scale;
-                            height: 14px * ChatText.scale;
-                            colorize: panel-touch.has-hover ? Palette.accent : action-strip.icon-muted;
-                        }
-                        panel-touch := TouchArea {
-                            enabled: action-strip.active && parent.visible;
-                            mouse-cursor: pointer;
-                            clicked => { BlockBridge.open-message(root.pane-id, root.message.id); }
+                }
+            }
+        }
+        // Hover-only floating action pill for assistant messages (rendered on top in z-order;
+        // zero permanent icon clutter and zero wasted vertical gap between messages;
+        // Expand & Save only on substantive replies).
+        if root.message.author != "user" && root.has-icons && !root.measuring && !((root.message.pending && root.message.status-due) || root.message.failed || root.message.stopped) && (root.message.prompt.key == "" || root.message.prompt.expanded): floating-actions := Rectangle {
+            property <bool> has-panel-actions: root.message.can-open-panel || root.message.artifacts.length > 0;
+            property <bool> panel-hover: false;
+            property <bool> save-hover: false;
+            property <bool> active: hover.has-hover || float-copy-touch.has-hover || self.panel-hover || self.save-hover || root.copied || root.saved-artifact || root.vim-selected;
+            x: parent.width - self.width - root.icon-room - 2px;
+            y: 0px;
+            width: float-row.preferred-width;
+            height: 26px * ChatText.scale;
+            border-radius: 8px;
+            background: Palette.raised.with-alpha(0.94);
+            border-width: 1px;
+            border-color: Palette.border;
+            visible: self.active;
+            float-row := HorizontalLayout {
+                padding-left: 3px;
+                padding-right: 3px;
+                spacing: 2px;
+                // Copy full message text with 1.5s checkmark feedback.
+                Rectangle {
+                    width: 24px * ChatText.scale;
+                    height: 24px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: float-copy-touch.pressed || float-copy-touch.has-hover ? 6px : 0px;
+                    background: float-copy-touch.pressed ? Palette.control : float-copy-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "msg-copy:" + root.message.id;
+                    // i18n: chat, accessibility label of a message's copy icon (an action: copies the message text)
+                    accessible-label: root.copied ? @tr("Copied") : @tr("Copy message");
+                    accessible-action-default => {
+                        root.copy-message(root.message.id);
+                        root.copied = true;
+                    }
+                    Image {
+                        source: root.copied ? @image-url("icons/check.svg") : @image-url("icons/copy.svg");
+                        width: 13px * ChatText.scale;
+                        height: 13px * ChatText.scale;
+                        colorize: root.copied ? Palette.success : float-copy-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    float-copy-touch := TouchArea {
+                        enabled: floating-actions.active;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.copy-message(root.message.id);
+                            root.copied = true;
                         }
                     }
-                    // Quick "Save as artifact" action on assistant answers.
-                    Rectangle {
-                        visible: root.message.author != "user";
-                        width: self.visible ? 26px * ChatText.scale : 0px;
-                        height: 26px * ChatText.scale;
-                        border-radius: save-touch.pressed || save-touch.has-hover ? Look.r-chip : 0px;
-                        background: save-touch.pressed ? Palette.control : save-touch.has-hover ? Palette.hover : transparent;
-                        accessible-role: button;
-                        accessible-id: "msg-save-artifact:" + root.message.id;
-                        // i18n: chat, accessibility label of an assistant message's save-as-artifact icon
-                        accessible-label: root.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
-                        accessible-action-default => {
+                }
+                // Open long / code / artifact messages in the right-hand side panel.
+                if floating-actions.has-panel-actions: Rectangle {
+                    width: 24px * ChatText.scale;
+                    height: 24px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: float-panel-touch.pressed || float-panel-touch.has-hover ? 6px : 0px;
+                    background: float-panel-touch.pressed ? Palette.control : float-panel-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "msg-panel:" + root.message.id;
+                    // i18n: chat, accessibility label of a message's open-in-side-panel icon
+                    accessible-label: @tr("Open in side panel");
+                    accessible-action-default => { BlockBridge.open-message(root.pane-id, root.message.id); }
+                    Image {
+                        source: @image-url("icons/expand.svg");
+                        width: 13px * ChatText.scale;
+                        height: 13px * ChatText.scale;
+                        colorize: float-panel-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    float-panel-touch := TouchArea {
+                        enabled: floating-actions.active;
+                        mouse-cursor: pointer;
+                        changed has-hover => { floating-actions.panel-hover = self.has-hover; }
+                        clicked => { BlockBridge.open-message(root.pane-id, root.message.id); }
+                    }
+                }
+                // Quick "Save as artifact" action only on substantive assistant answers.
+                if floating-actions.has-panel-actions: Rectangle {
+                    width: 24px * ChatText.scale;
+                    height: 24px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: float-save-touch.pressed || float-save-touch.has-hover ? 6px : 0px;
+                    background: float-save-touch.pressed ? Palette.control : float-save-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "msg-save-artifact:" + root.message.id;
+                    // i18n: chat, accessibility label of an assistant message's save-as-artifact icon
+                    accessible-label: root.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
+                    accessible-action-default => {
+                        BlockBridge.save-message-artifact(root.pane-id, root.message.id);
+                        root.saved-artifact = true;
+                    }
+                    Image {
+                        source: root.saved-artifact ? @image-url("icons/check.svg") : @image-url("icons/artifacts.svg");
+                        width: 13px * ChatText.scale;
+                        height: 13px * ChatText.scale;
+                        colorize: root.saved-artifact ? Palette.success : float-save-touch.has-hover ? Palette.accent : Palette.muted;
+                    }
+                    float-save-touch := TouchArea {
+                        enabled: floating-actions.active;
+                        mouse-cursor: pointer;
+                        changed has-hover => { floating-actions.save-hover = self.has-hover; }
+                        clicked => {
                             BlockBridge.save-message-artifact(root.pane-id, root.message.id);
                             root.saved-artifact = true;
-                        }
-                        Image {
-                            source: root.saved-artifact ? @image-url("icons/check.svg") : @image-url("icons/artifacts.svg");
-                            width: 14px * ChatText.scale;
-                            height: 14px * ChatText.scale;
-                            colorize: root.saved-artifact ? Palette.success : save-touch.has-hover ? Palette.accent : action-strip.icon-muted;
-                        }
-                        save-touch := TouchArea {
-                            enabled: action-strip.active && parent.visible;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                BlockBridge.save-message-artifact(root.pane-id, root.message.id);
-                                root.saved-artifact = true;
-                            }
                         }
                     }
                 }
