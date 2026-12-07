@@ -4868,7 +4868,12 @@ async fn one_agent(
             .availability
             .as_ref()
             .and_then(|availability| {
-                row_next_transition_ms(availability, row.busy, member.agent.last_alive_ms(), now_ms)
+                row_next_transition_ms(
+                    availability,
+                    row.busy.unwrap_or(false),
+                    member.agent.last_alive_ms(),
+                    now_ms,
+                )
             })
             .map_or(SNAPSHOT_TTL_QUIET_MS, |at| {
                 at.saturating_sub(now_ms).clamp(1, SNAPSHOT_TTL_QUIET_MS)
