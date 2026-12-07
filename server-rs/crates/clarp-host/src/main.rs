@@ -16,6 +16,7 @@ use clarp_host::fleet::{self, Works};
 use clarp_host::hub::Hub;
 use clarp_host::ids;
 use clarp_host::launcher::Launcher;
+use clarp_host::modules::Module;
 use clarp_host::owner::OwnerFile;
 use clarp_host::pairing::{self, SERVER_ID};
 use clarp_host::pusher;
@@ -247,7 +248,9 @@ async fn serve(config: Config) -> Result<(), String> {
     clarp_host::data_flags::tell(&clarp_host::data_flags::at_start_roots(&config.data_dir));
     steps.mark("directories");
 
-    if let Err(reason) = clarp_host::calls::generation::bootstrap(&config.data_dir) {
+    if (config.modules.is_enabled(Module::Calls) || config.modules.is_enabled(Module::Voice))
+        && let Err(reason) = clarp_host::calls::generation::bootstrap(&config.data_dir)
+    {
         eprintln!(
             "clarp-host: listen-first generation unavailable ({})",
             reason.kind()
@@ -261,10 +264,11 @@ async fn serve(config: Config) -> Result<(), String> {
         .ok_or_else(|| format!("there is no store of files named `{}`", config.blobs))?
         .open(&config.data_dir.join("media"))
         .map_err(|error| error.to_string())?;
-    // Open the independent SQLite stores (`fleet.db`, `gallery.db`, `teams.db`) concurrently
-    // so warm boot pays max(fleet, gallery, teams) instead of their sum.
+    // Open the independent SQLite stores (`fleet.db`, `gallery.db`, and `teams.db` when enabled)
+    // concurrently so warm boot pays max(fleet, gallery, teams) instead of their sum.
     let tables_ref = tables.as_ref();
     let data_dir = &config.data_dir;
+    let teams_enabled = config.modules.is_enabled(Module::Teams);
     let (store_res, gallery_res, teams_res) = std::thread::scope(|scope| {
         let gallery_blobs = blobs.clone();
         let gallery_handle = scope.spawn(move || {
@@ -274,13 +278,15 @@ async fn serve(config: Config) -> Result<(), String> {
             clarp_host::gallery::Store::open(gallery_db, gallery_blobs)
                 .map_err(|error| error.words().to_owned())
         });
-        let teams_handle = scope.spawn(move || {
-            let team_disk = tables_ref
-                .open(&data_dir.join("teams.db"))
-                .map_err(|error| error.to_string())?;
-            clarp_host::teams::Desk::open(team_disk)
-                .map(Arc::new)
-                .map_err(|error| error.to_string())
+        let teams_handle = teams_enabled.then(|| {
+            scope.spawn(move || {
+                let team_disk = tables_ref
+                    .open(&data_dir.join("teams.db"))
+                    .map_err(|error| error.to_string())?;
+                clarp_host::teams::Desk::open(team_disk)
+                    .map(Arc::new)
+                    .map_err(|error| error.to_string())
+            })
         });
         let store_res = tables_ref
             .open(&data_dir.join("fleet.db"))
@@ -288,9 +294,12 @@ async fn serve(config: Config) -> Result<(), String> {
         let gallery_res = gallery_handle
             .join()
             .unwrap_or_else(|_| Err("the gallery store thread panicked".to_string()));
-        let teams_res = teams_handle
-            .join()
-            .unwrap_or_else(|_| Err("the teams store thread panicked".to_string()));
+        let teams_res = match teams_handle {
+            Some(handle) => handle
+                .join()
+                .unwrap_or_else(|_| Err("the teams store thread panicked".to_string())),
+            None => Ok(Arc::new(clarp_host::teams::Desk::disabled())),
+        };
         (store_res, gallery_res, teams_res)
     });
     let mut store = store_res?;
@@ -405,7 +414,7 @@ async fn serve(config: Config) -> Result<(), String> {
         )?;
     }
     let works = Works {
-        teams: Some(teams.clone()),
+        teams: teams_enabled.then(|| teams.clone()),
         runtime: tokio::runtime::Handle::current(),
         opening_gate,
         config: config.clone(),
@@ -556,14 +565,24 @@ async fn serve(config: Config) -> Result<(), String> {
         door: Arc::default(),
         connector: Arc::new(clarp_host::connector::Connector::told(&config)),
         // The index in its own folder (issue 848), made anew there once: the one beside the
-        // fleet's file before is removed once the new one has opened.
-        search: Arc::new(clarp_host::search::Desk::replacing(
-            config
-                .data_dir
-                .join(clarp_host::data_flags::SEARCH_FOLDER)
-                .join(clarp_host::search::SEARCH_DB),
-            config.data_dir.join(clarp_host::search::SEARCH_DB),
-        )),
+        // fleet's file before is removed once the new one has opened. Skipped when search is
+        // disabled in `[modules]`.
+        search: Arc::new(if config.modules.search_enabled() {
+            clarp_host::search::Desk::replacing(
+                config
+                    .data_dir
+                    .join(clarp_host::data_flags::SEARCH_FOLDER)
+                    .join(clarp_host::search::SEARCH_DB),
+                config.data_dir.join(clarp_host::search::SEARCH_DB),
+            )
+        } else {
+            clarp_host::search::Desk::disabled(
+                config
+                    .data_dir
+                    .join(clarp_host::data_flags::SEARCH_FOLDER)
+                    .join(clarp_host::search::SEARCH_DB),
+            )
+        }),
         terminals: Arc::default(),
         snapshot_cache: Arc::default(),
         library_cache: Arc::default(),
@@ -643,10 +662,13 @@ async fn serve(config: Config) -> Result<(), String> {
             }
             return Err("a step of the start failed (CLARP_TEST_START_FAILS_WHEN)".to_string());
         }
-        // The janitors a Host has of its own are installed, each once, paused. Before anything
-        // waits for the agents' rows: with these, every agent the start admits is in the
-        // roster, and "every agent is open" means all of them (issue 935).
-        if let Err(why) = clarp_host::janitors::install(&app).await {
+        // The janitors a Host has of its own are installed, each once, paused, when the
+        // `janitors` module is enabled. Before anything waits for the agents' rows: with these,
+        // every agent the start admits is in the roster, and "every agent is open" means all of
+        // them (issue 935).
+        if app.config.modules.is_enabled(Module::Janitors)
+            && let Err(why) = clarp_host::janitors::install(&app).await
+        {
             eprintln!("clarp-host: its own janitors were not installed: {}", why.0);
         }
         steps.mark("janitors");
@@ -714,7 +736,12 @@ async fn serve(config: Config) -> Result<(), String> {
                 app.start.reach(clarp_host::start::Stage::Agents);
             });
         }
-        app.mouth.start_voice_names().await;
+        let speech_modules_enabled = app.config.modules.is_enabled(Module::Voice)
+            || app.config.modules.is_enabled(Module::Calls)
+            || app.config.modules.is_enabled(Module::Meetings);
+        if speech_modules_enabled {
+            app.mouth.start_voice_names().await;
+        }
         steps.mark("voice_names");
         clarp_host::profile::migrate_at_start(&app).await;
         steps.mark("voice_shapes");
@@ -725,46 +752,56 @@ async fn serve(config: Config) -> Result<(), String> {
         // and its agent are told without anybody having to ask first.
         // Repair admissions before speech queued by surviving shims can be voiced.
         // What recovers, later, the call of an agent that does not answer now.
-        let recovering = clarp_host::calls::opening::Recovering(app.clone());
-        app.mouth.held.recovered_by(Arc::new(recovering));
-        steps.mark("rings");
-        app.calls.recover_bindings(&app).await.map_err(|e| e.0)?;
-        steps.mark("calls");
+        if app.config.modules.is_enabled(Module::Calls) {
+            let recovering = clarp_host::calls::opening::Recovering(app.clone());
+            app.mouth.held.recovered_by(Arc::new(recovering));
+            steps.mark("rings");
+            app.calls.recover_bindings(&app).await.map_err(|e| e.0)?;
+            steps.mark("calls");
+        }
         // A ring on an event stream is judged by these from now on (issue 935).
         app.start.recovered_calls();
         app.mouth.bindings_ready.notify_one();
-        clarp_host::calls::resume(&app);
-        let staging = app.clone();
-        tokio::spawn(async move {
-            let hour = std::time::Duration::from_secs(3600);
-            let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + hour, hour);
-            loop {
-                tick.tick().await;
-                if staging
-                    .ears
-                    .sweep_model_staging(&staging.fleet)
-                    .await
-                    .is_err()
-                {
-                    eprintln!("clarp-host: could not sweep orphaned transcription staging");
+        if app.config.modules.is_enabled(Module::Calls) {
+            clarp_host::calls::resume(&app);
+        }
+        if speech_modules_enabled {
+            let staging = app.clone();
+            tokio::spawn(async move {
+                let hour = std::time::Duration::from_secs(3600);
+                let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + hour, hour);
+                loop {
+                    tick.tick().await;
+                    if staging
+                        .ears
+                        .sweep_model_staging(&staging.fleet)
+                        .await
+                        .is_err()
+                    {
+                        eprintln!("clarp-host: could not sweep orphaned transcription staging");
+                    }
                 }
-            }
-        });
-        let pruning = app.clone();
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
-            loop {
-                tick.tick().await;
-                if let Err(why) = pruning.calls.prune_openings(&pruning).await {
-                    eprintln!("clarp-host: opening retention: {}", why.0);
+            });
+        }
+        if app.config.modules.is_enabled(Module::Calls) {
+            let pruning = app.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+                loop {
+                    tick.tick().await;
+                    if let Err(why) = pruning.calls.prune_openings(&pruning).await {
+                        eprintln!("clarp-host: opening retention: {}", why.0);
+                    }
                 }
-            }
-        });
+            });
+            tokio::spawn(clarp_host::calls::opening_launch::run(
+                app.clone(),
+                opening_requests,
+            ));
+        } else {
+            drop(opening_requests);
+        }
         // And the chips of the phones are kept current from now on.
-        tokio::spawn(clarp_host::calls::opening_launch::run(
-            app.clone(),
-            opening_requests,
-        ));
         clarp_host::chip::run(&app, is_limited);
         tokio::spawn(clarp_host::android_chip::run(app.clone()));
         // A contact's picture that was being made when the Host stopped ends failed, as a try:
@@ -779,24 +816,38 @@ async fn serve(config: Config) -> Result<(), String> {
         clarp_host::schedules::run(&app);
         clarp_host::experience_watch::run(&app);
         // And the conversations are kept searchable, their history read in the background.
-        clarp_host::search::run(&app);
+        if app.config.modules.search_enabled() {
+            clarp_host::search::run(&app);
+        }
         // And a handoff of the Oracle's that a phone does not get on with is not waited for.
-        clarp_host::oracle::run(&app);
+        if app.config.modules.is_enabled(Module::Oracle) {
+            clarp_host::oracle::run(&app);
+        }
         // And an idle agent that asked for it is given a heartbeat when one is due.
         clarp_host::heartbeat::run(&app);
-        clarp_host::teams::runtime::run(&app);
-        clarp_host::goal_listener::run(&app);
+        if app.config.modules.is_enabled(Module::Teams) {
+            clarp_host::teams::runtime::run(&app);
+        }
+        if app.config.modules.is_enabled(Module::Goals) {
+            clarp_host::goal_listener::run(&app);
+        }
         // And a janitor's scheduled task is run when its schedule says.
-        clarp_host::janitors::run(&app);
+        if app.config.modules.is_enabled(Module::Janitors) {
+            clarp_host::janitors::run(&app);
+        }
         // Opt-in out-of-band intentions observer (zero-cost no-op when disabled).
-        clarp_host::intentions::run(&app);
+        if app.config.modules.is_enabled(Module::Intentions) {
+            clarp_host::intentions::run(&app);
+        }
         clarp_host::seats::start_switcher(&app);
         // And whether an account is used up or near a limit is looked at again as it may change.
         clarp_host::quota::watch(&app);
         // And what waits to be explained of the use of tools is asked of its janitor's model.
         clarp_host::explain::run(&app);
         // And the open goals are kept current beside their owners, where a keeper is on.
-        clarp_host::keeper::run(&app);
+        if app.config.modules.is_enabled(Module::Goals) {
+            clarp_host::keeper::run(&app);
+        }
         // And an idle agent's own label that outlived its time is taken back.
         clarp_host::labels::run(&app);
         steps.mark("started");

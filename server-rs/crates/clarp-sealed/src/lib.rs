@@ -193,6 +193,11 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("DBUS_SESSION_BUS_ADDRESS", "caller"),
     // A switch: off unless a test turns it on.
     ("CLARP_HEARTBEATS_DISABLED", "switch"),
+    ("CLARP_INTENTIONS_AUTO_CAPTURE", "switch"),
+    ("CLARP_MODULES_PRESET", "switch"),
+    ("CLARP_MODULES_ENABLE", "switch"),
+    ("CLARP_MODULES_DISABLE", "switch"),
+    ("CLARP_MODULES_SEARCH", "switch"),
     ("CLARP_OPENCODE_LIVE", "switch"),
     ("CLARP_IMAGE_VERSION", "switch"),
     ("CLARP_SIGN_IN_MOST_MS", "switch"),

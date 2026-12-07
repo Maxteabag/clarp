@@ -221,6 +221,10 @@ pub struct Config {
     /// into `intentions/items.json` (`--intentions-auto-capture`, `CLARP_INTENTIONS_AUTO_CAPTURE`,
     /// or `[intentions] auto_capture = true` in `config.toml`). Defaults to `false`.
     pub intentions_auto_capture: bool,
+    /// Enabled Host product modules and optional subsystem switches (`--modules-preset`,
+    /// `CLARP_MODULES_*`, or `[modules]` in `config.toml`). Defaults to `Preset::Full` when
+    /// omitted for backward compatibility.
+    pub modules: crate::modules::ModulesConfig,
 }
 
 /// The products' own times, which a test may make shorter: the hold of the Oracle's second
@@ -242,7 +246,7 @@ pub const USAGE: &str = "usage: clarp-host [--data DIR] [--run DIR] [--listen AD
 [--second-voice-hold-ms N] [--phone-idle-ms N] [--explain-within-ms N] \
 [--whisper-python PATH] [--whisper-worker PATH] [--whisper-model NAME] [--whisper-source NAME|DIR] \
 [--whisper-compute KIND] [--speech-language CODE] [--speech-keys FILE] [--transcription-engine NAME]
-[--push-keys FILE] [--peers FILE] [--config DIR] [--intentions-auto-capture]
+[--push-keys FILE] [--peers FILE] [--config DIR] [--intentions-auto-capture] [--modules-preset standard|minimal|full]
 [--static DIR] [--relay-config FILE] [--relay-also FILE ...]
 The administrator's token is read from CLARP_HOST_TOKEN. Additional administrator tokens can
 be listed in CLARP_HOST_TOKEN_ALIASES, separated by commas. The tools use the primary token
@@ -254,7 +258,8 @@ are read from and written to the file --peers names; a Host started without it h
 The owner's settings are read from config.toml in the folder --config names; a Host started
 without it takes every such setting's default and runs no account reset command.
 CLARP_HEARTBEATS_DISABLED=1 turns the heartbeat of every agent off.
-CLARP_INTENTIONS_AUTO_CAPTURE=1 (or [intentions] auto_capture = true in config.toml) enables the out-of-band intentions observer.";
+CLARP_INTENTIONS_AUTO_CAPTURE=1 (or [intentions] auto_capture = true in config.toml) enables the out-of-band intentions observer.
+CLARP_MODULES_PRESET=standard|minimal|full (or [modules] preset/enable/disable/search in config.toml) configures enabled Host modules.";
 
 /// The home of whoever runs this Host.
 pub fn home() -> PathBuf {
@@ -524,6 +529,7 @@ impl Config {
         let mut ask_usage = false;
         let mut contact_pictures = false;
         let mut intentions_auto_capture_flag = false;
+        let mut modules_preset_flag: Option<String> = None;
         let mut accounts = clarp_kernel::recovery::Accounts::None;
         let mut seats_tool = String::new();
         let (mut skills, mut skills_other_releases, mut skills_chosen_before) = (None, None, None);
@@ -575,6 +581,9 @@ impl Config {
                 "--ask-usage" => ask_usage = true,
                 "--contact-pictures" => contact_pictures = true,
                 "--intentions-auto-capture" => intentions_auto_capture_flag = true,
+                "--modules-preset" => {
+                    modules_preset_flag = Some(value("standard, minimal or full")?)
+                }
                 "--accounts" => {
                     let named = value("none or follow")?;
                     accounts = clarp_kernel::recovery::Accounts::by_name(&named)
@@ -783,6 +792,25 @@ impl Config {
                 .or_else(|| intentions_auto_capture_in(host_config_doc.as_ref()))
                 .or_else(|| intentions_auto_capture_in(owners.as_ref()))
                 .unwrap_or(false);
+        let module_docs: Vec<&toml_edit::DocumentMut> = host_config_doc
+            .as_ref()
+            .into_iter()
+            .chain(owners.as_ref())
+            .collect();
+        let env_modules_preset = std::env::var("CLARP_MODULES_PRESET").ok();
+        let env_modules_enable = std::env::var("CLARP_MODULES_ENABLE").ok();
+        let env_modules_disable = std::env::var("CLARP_MODULES_DISABLE").ok();
+        let env_modules_search = std::env::var("CLARP_MODULES_SEARCH")
+            .ok()
+            .and_then(|raw| parse_bool_env(&raw));
+        let modules = crate::modules::ModulesConfig::resolve(
+            modules_preset_flag.as_deref(),
+            env_modules_preset.as_deref(),
+            env_modules_enable.as_deref(),
+            env_modules_disable.as_deref(),
+            env_modules_search,
+            &module_docs,
+        )?;
         Ok(Self {
             run_dir,
             listen: listen
@@ -907,6 +935,7 @@ impl Config {
                 matches!(said.to_lowercase().as_str(), "1" | "true" | "yes")
             },
             intentions_auto_capture,
+            modules,
         })
     }
 }
@@ -1259,6 +1288,41 @@ mod tests {
             .unwrap()
             .intentions_auto_capture
         );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn modules_config_reads_toml_and_cli_preset_and_defaults_to_full() {
+        let default_cfg = parse(&[]).unwrap();
+        assert_eq!(default_cfg.modules.preset(), crate::modules::Preset::Full);
+        assert_eq!(default_cfg.modules.manifest().len(), 19);
+
+        let standard_cli = parse(&["--modules-preset", "standard"]).unwrap();
+        assert_eq!(
+            standard_cli.modules.manifest(),
+            vec!["chats", "core", "notifications", "settings", "updates"]
+        );
+        assert!(parse(&["--modules-preset", "unknown"]).is_err());
+
+        let root = std::env::temp_dir().join(format!(
+            "clarp-modules-cfg-{}-{}",
+            std::process::id(),
+            crate::ids::hex(4)
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let cfg = root.join(CONFIG_FILE);
+        std::fs::write(
+            &cfg,
+            "[modules]\npreset = \"standard\"\nenable = [\"goals\"]\ndisable = [\"updates\", \"core\"]\nsearch = false\n",
+        )
+        .unwrap();
+        let from_file = parse(&["--config", root.to_str().unwrap()]).unwrap();
+        assert_eq!(
+            from_file.modules.manifest(),
+            vec!["chats", "core", "goals", "notifications", "settings"]
+        );
+        assert!(!from_file.modules.search_enabled());
 
         let _ = std::fs::remove_dir_all(&root);
     }
