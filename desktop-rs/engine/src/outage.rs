@@ -175,12 +175,24 @@ impl Engine {
     }
 
     /// reconnect(): requests in flight are dropped, so the round in flight
-    /// can never finish; the outage clock (same Host) keeps running.
+    /// can never finish; the outage clock (same Host) keeps running, while
+    /// manual reconnect resets retry backoff.
     pub(crate) fn outage_reconnecting(&mut self) {
         self.outage.retry += 1;
+        self.outage.server_info_attempt = 0;
         self.end_catch_up_round();
         self.outage.log_retry.clear();
         self.outage.log_sent.clear();
+    }
+
+    /// Resets reconnect backoff and wakes a sleeping SSE reconnect loop
+    /// immediately (used on manual "Try again", window focus, wake from sleep,
+    /// and when a Host-down probe hears the Host answer again).
+    pub(crate) fn retry_stream_now(&mut self) {
+        self.outage.server_info_attempt = 0;
+        if self.sse.running() && !self.connected {
+            self.sse.retry_now();
+        }
     }
 
     fn end_catch_up_round(&mut self) {
@@ -474,8 +486,8 @@ impl Engine {
         if tag == "server-info" {
             self.outage_failed(detail);
             let attempt = self.outage.server_info_attempt;
-            self.outage.server_info_attempt += 1;
-            let delay = SseTiming::default().jittered_delay(attempt);
+            self.outage.server_info_attempt = attempt.saturating_add(1);
+            let delay = SseTiming::default().offline_jittered_delay(attempt);
             self.after(delay, Message::ServerInfoRetryDue(self.outage.retry));
             return true;
         }

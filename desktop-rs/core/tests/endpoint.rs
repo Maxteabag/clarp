@@ -40,6 +40,17 @@ fn reconnect_backoff_doubles_to_the_cap() {
 }
 
 #[test]
+fn offline_reconnect_backoff_escalates_and_caps_at_sixty_seconds() {
+    let timing = SseTiming::default();
+    let delays: Vec<u128> = (0..14).map(|a| timing.offline_reconnect_delay(a).as_millis()).collect();
+    assert_eq!(delays, [250, 500, 1000, 2000, 4000, 5000, 5000, 5000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+    for attempt in 0..14 {
+        let (base, waited) = (timing.offline_reconnect_delay(attempt), timing.offline_jittered_delay(attempt));
+        assert!(waited >= base && waited <= base + base / 4, "{attempt}: {waited:?}");
+    }
+}
+
+#[test]
 fn reconnect_jitter_adds_at_most_a_quarter() {
     use clarp_core::endpoint::jitter;
     let five = Duration::from_secs(5);

@@ -23,6 +23,7 @@ struct RecordedRequest {
     target: String,
     if_none_match: Option<String>,
     status: u16,
+    at: Instant,
 }
 
 struct MockHostState {
@@ -30,6 +31,8 @@ struct MockHostState {
     snapshot_etag: String,
     artifacts_etag: String,
     sse_events: Vec<String>,
+    slim_plans: bool,
+    host_down: bool,
 }
 
 struct MockHost {
@@ -50,6 +53,8 @@ impl MockHost {
             snapshot_etag: "W/\"snap-v1\"".to_owned(),
             artifacts_etag: "W/\"art-v1\"".to_owned(),
             sse_events: Vec::new(),
+            slim_plans: false,
+            host_down: false,
         }));
         let shared = state.clone();
         let addr = runtime.block_on(async move {
@@ -91,11 +96,25 @@ impl MockHost {
                         let (path, query) = target.split_once('?').unwrap_or((target.as_str(), ""));
 
                         if path == "/events" {
+                            let down = shared.lock().unwrap().host_down;
+                            if down {
+                                shared.lock().unwrap().requests.push(RecordedRequest {
+                                    method,
+                                    target: target.clone(),
+                                    if_none_match: inm,
+                                    status: 503,
+                                    at: Instant::now(),
+                                });
+                                let resp = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                                let _ = socket.write_all(resp.as_bytes()).await;
+                                return;
+                            }
                             shared.lock().unwrap().requests.push(RecordedRequest {
                                 method,
                                 target: target.clone(),
                                 if_none_match: inm,
                                 status: 200,
+                                at: Instant::now(),
                             });
                             let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n: connected\n\n";
                             if socket.write_all(header.as_bytes()).await.is_err() {
@@ -104,16 +123,20 @@ impl MockHost {
                             let mut sent = 0usize;
                             loop {
                                 tokio::time::sleep(Duration::from_millis(20)).await;
-                                let pending: Vec<String> = {
+                                let (down, pending) = {
                                     let st = shared.lock().unwrap();
-                                    if sent < st.sse_events.len() {
+                                    let slice = if sent < st.sse_events.len() {
                                         let slice = st.sse_events[sent..].to_vec();
                                         sent = st.sse_events.len();
                                         slice
                                     } else {
                                         Vec::new()
-                                    }
+                                    };
+                                    (st.host_down, slice)
                                 };
+                                if down {
+                                    return;
+                                }
                                 for event in pending {
                                     let frame = format!("data: {event}\n\n");
                                     if socket.write_all(frame.as_bytes()).await.is_err() {
@@ -123,21 +146,40 @@ impl MockHost {
                             }
                         }
 
+                        let (slim_plans, host_down) = {
+                            let st = shared.lock().unwrap();
+                            (st.slim_plans, st.host_down)
+                        };
                         let (status, etag_out, body) = match path {
+                            "/server-info" if host_down => (503u16, None, String::new()),
                             "/server-info" => (
                                 200u16,
                                 None,
-                                json!({
-                                    "name": "PerfHost",
-                                    "clarp_version": "1.0.0",
-                                    "server_id": "srv-perf-1",
-                                    "contract": {"host": 233, "min_ios": 1},
-                                    "capabilities": {
-                                        "version": 1,
-                                        "features": ["list_etags", "snapshot_without_archived"]
-                                    }
-                                })
-                                .to_string(),
+                                if slim_plans {
+                                    json!({
+                                        "name": "PerfHost",
+                                        "clarp_version": "1.0.0",
+                                        "server_id": "srv-perf-1",
+                                        "contract": {"host": 233, "min_ios": 1, "features": {"artifact_summary_v1": 990}},
+                                        "capabilities": {
+                                            "version": 1,
+                                            "features": ["list_etags", "snapshot_without_archived", "artifact_summary_v1"]
+                                        }
+                                    })
+                                    .to_string()
+                                } else {
+                                    json!({
+                                        "name": "PerfHost",
+                                        "clarp_version": "1.0.0",
+                                        "server_id": "srv-perf-1",
+                                        "contract": {"host": 233, "min_ios": 1},
+                                        "capabilities": {
+                                            "version": 1,
+                                            "features": ["list_etags", "snapshot_without_archived"]
+                                        }
+                                    })
+                                    .to_string()
+                                },
                             ),
                             "/agents/snapshot" => {
                                 let tag = shared.lock().unwrap().snapshot_etag.clone();
@@ -247,6 +289,69 @@ impl MockHost {
                                 let tag = shared.lock().unwrap().artifacts_etag.clone();
                                 if inm.as_deref() == Some(tag.as_str()) {
                                     (304, Some(tag), String::new())
+                                } else if slim_plans {
+                                    (
+                                        200,
+                                        Some(tag),
+                                        json!({
+                                            "artifacts": [
+                                                {
+                                                    "artifact_id": "plan-goal-1",
+                                                    "type": "plan",
+                                                    "title": "Wave 4 Goal Plan",
+                                                    "summary": "Slim goal plan",
+                                                    "status": "active",
+                                                    "session": "rachel",
+                                                    "updated_at": 1_790_000_200i64,
+                                                    "plan": {
+                                                        "plan_id": "p-goal-1",
+                                                        "title": "Wave 4 Goal Plan",
+                                                        "status": "active",
+                                                        "revision": 4,
+                                                        "total_count": 2,
+                                                        "completed_count": 1,
+                                                        "items": [
+                                                            {"id": "s1", "title": "Clipped step title…", "detail": "", "status": "completed"},
+                                                            {"id": "s2", "title": "Hydrate on open", "detail": "", "status": "in_progress"}
+                                                        ],
+                                                        "goal": {
+                                                            "outcome": "Clipped outcome…",
+                                                            "limits": "",
+                                                            "criteria": [],
+                                                            "history_omitted": {
+                                                                "reason": "summary",
+                                                                "count": 2,
+                                                                "last_at": 1_790_000_200i64,
+                                                                "digest": "h1:1111111111111111111111111111111111111111111111111111111111111111"
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                {
+                                                    "artifact_id": "plan-stripped-1",
+                                                    "type": "plan",
+                                                    "title": "Stripped Plan One",
+                                                    "summary": "Metadata only",
+                                                    "status": "active",
+                                                    "session": "rachel",
+                                                    "has_plan": true,
+                                                    "plan": null,
+                                                    "updated_at": 1_790_000_150i64
+                                                },
+                                                {
+                                                    "artifact_id": "plan-stripped-2",
+                                                    "type": "plan",
+                                                    "title": "Stripped Plan Two",
+                                                    "summary": "Omitted marker",
+                                                    "status": "active",
+                                                    "session": "rachel",
+                                                    "plan_omitted": {"reason": "summary", "updated_at": 1_790_000_120i64},
+                                                    "updated_at": 1_790_000_120i64
+                                                }
+                                            ]
+                                        })
+                                        .to_string(),
+                                    )
                                 } else {
                                     (
                                         200,
@@ -264,6 +369,91 @@ impl MockHost {
                                     )
                                 }
                             }
+                            "/artifacts/plan-goal-1" => (
+                                200,
+                                None,
+                                json!({
+                                    "artifact": {
+                                        "artifact_id": "plan-goal-1",
+                                        "type": "plan",
+                                        "title": "Wave 4 Goal Plan",
+                                        "summary": "Slim goal plan",
+                                        "status": "active",
+                                        "session": "rachel",
+                                        "updated_at": 1_790_000_200i64,
+                                        "plan": {
+                                            "plan_id": "p-goal-1",
+                                            "title": "Wave 4 Goal Plan",
+                                            "status": "active",
+                                            "revision": 4,
+                                            "total_count": 2,
+                                            "completed_count": 1,
+                                            "items": [
+                                                {"id": "s1", "title": "Full unclipped step title for step one", "detail": "Verified end-to-end detail", "status": "completed"},
+                                                {"id": "s2", "title": "Hydrate on open", "detail": "Fetch full plan from GET /artifacts/<id>", "status": "in_progress"}
+                                            ],
+                                            "goal": {
+                                                "outcome": "Full unclipped goal outcome text",
+                                                "limits": "Zero regressions allowed",
+                                                "criteria": [{"id": "c1", "text": "Desktop CI green", "evidence": "All suites green"}],
+                                                "history": [
+                                                    {"at": 1_790_000_100i64, "kind": "created"},
+                                                    {"at": 1_790_000_200i64, "kind": "checked"}
+                                                ]
+                                            }
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ),
+                            "/artifacts/plan-stripped-1" => (
+                                200,
+                                None,
+                                json!({
+                                    "artifact": {
+                                        "artifact_id": "plan-stripped-1",
+                                        "type": "plan",
+                                        "title": "Stripped Plan One",
+                                        "status": "active",
+                                        "session": "rachel",
+                                        "updated_at": 1_790_000_150i64,
+                                        "content": {
+                                            "plan": {
+                                                "plan_id": "p-stripped-1",
+                                                "title": "Stripped Plan One",
+                                                "status": "active",
+                                                "total_count": 1,
+                                                "completed_count": 0,
+                                                "items": [{"id": "a1", "title": "Hydrated from content.plan", "detail": "Complete body", "status": "in_progress"}]
+                                            }
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ),
+                            "/artifacts/plan-stripped-2" => (
+                                200,
+                                None,
+                                json!({
+                                    "artifact": {
+                                        "artifact_id": "plan-stripped-2",
+                                        "type": "plan",
+                                        "title": "Stripped Plan Two",
+                                        "status": "active",
+                                        "session": "rachel",
+                                        "updated_at": 1_790_000_120i64,
+                                        "plan": {
+                                            "plan_id": "p-stripped-2",
+                                            "title": "Stripped Plan Two",
+                                            "status": "active",
+                                            "total_count": 1,
+                                            "completed_count": 1,
+                                            "items": [{"id": "b1", "title": "Hydrated from top-level plan", "detail": "Done", "status": "completed"}]
+                                        }
+                                    }
+                                })
+                                .to_string(),
+                            ),
                             "/attention" => (200, None, json!({"items": []}).to_string()),
                             "/background-jobs" => (200, None, json!({"jobs": []}).to_string()),
                             "/agent-conversations" => (200, None, json!({"conversations": []}).to_string()),
@@ -311,10 +501,12 @@ impl MockHost {
                             target,
                             if_none_match: inm,
                             status,
+                            at: Instant::now(),
                         });
 
                         let status_line = match status {
                             304 => "HTTP/1.1 304 Not Modified",
+                            503 => "HTTP/1.1 503 Service Unavailable",
                             _ => "HTTP/1.1 200 OK",
                         };
                         let etag_header = etag_out.map(|e| format!("ETag: {e}\r\n")).unwrap_or_default();
@@ -356,6 +548,14 @@ impl MockHost {
             .unwrap()
             .sse_events
             .push(event.to_string());
+    }
+
+    fn set_slim_plans(&self, on: bool) {
+        self.state.lock().unwrap().slim_plans = on;
+    }
+
+    fn set_host_down(&self, down: bool) {
+        self.state.lock().unwrap().host_down = down;
     }
 }
 
@@ -565,5 +765,187 @@ fn intentions_omits_uncaptured_by_default_and_suppresses_hidden_fleet_sse_storms
         host.requests("/intentions").len(),
         count_before,
         "hidden Intentions surface must ignore noisy fleet SSE events"
+    );
+}
+
+#[test]
+fn slim_plan_artifacts_hydrate_on_demand_with_bounded_cache() {
+    use clarp_engine::Hydration;
+
+    let host = MockHost::start();
+    host.set_slim_plans(true);
+    let mut d = MiniDriver::new(&host.base);
+    d.engine.start();
+    d.until("connected with summary-v1", |e| {
+        e.connected() && e.artifact_summary_enabled()
+    });
+
+    d.engine.load_updates();
+    d.until("slim plan list loaded", |e| {
+        e.update_artifacts().len() == 3 && !e.updates_loading()
+    });
+
+    // Listing slim plan artifacts must NOT eagerly fetch GET /artifacts/<id>.
+    assert_eq!(host.requests("/artifacts/plan-goal-1").len(), 0);
+    assert_eq!(host.requests("/artifacts/plan-stripped-1").len(), 0);
+    assert_eq!(host.requests("/artifacts/plan-stripped-2").len(), 0);
+    assert_eq!(
+        d.engine.artifact_hydration("plan-goal-1"),
+        Hydration::Omitted
+    );
+    assert_eq!(
+        d.engine.artifact_hydration("plan-stripped-1"),
+        Hydration::Omitted
+    );
+    assert_eq!(
+        d.engine.artifact_hydration("plan-stripped-2"),
+        Hydration::Omitted
+    );
+
+    // Opening a Wave 4 slimmed goal plan hydrates step details, unclipped titles,
+    // goal outcome/limits/criteria, and full goal history via GET /artifacts/<id>.
+    d.engine.set_artifact_in_view(Some("plan-goal-1"));
+    d.until("wave 4 goal plan hydrated", |e| {
+        e.artifact_hydration("plan-goal-1") == Hydration::Ready
+    });
+    assert_eq!(host.requests("/artifacts/plan-goal-1").len(), 1);
+    let hydrated_goal = d.engine.artifact_by_id("plan-goal-1").expect("plan-goal-1");
+    assert_eq!(
+        hydrated_goal["plan"]["items"][0]["detail"],
+        json!("Verified end-to-end detail")
+    );
+    assert_eq!(
+        hydrated_goal["plan"]["items"][0]["title"],
+        json!("Full unclipped step title for step one")
+    );
+    assert_eq!(
+        hydrated_goal["plan"]["goal"]["limits"],
+        json!("Zero regressions allowed")
+    );
+    assert_eq!(
+        hydrated_goal["plan"]["goal"]["criteria"][0]["evidence"],
+        json!("All suites green")
+    );
+    assert_eq!(
+        hydrated_goal["plan"]["goal"]["history"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+
+    // Reloading the artifact list keeps the hydrated full plan from cache (0 new item GETs).
+    d.engine.load_updates();
+    d.until("reloaded list", |e| !e.updates_loading());
+    assert_eq!(host.requests("/artifacts/plan-goal-1").len(), 1);
+    assert_eq!(
+        d.engine.artifact_by_id("plan-goal-1").unwrap()["plan"]["items"][0]["detail"],
+        json!("Verified end-to-end detail")
+    );
+
+    // Opening a stripped `has_plan: true` plan hydrates `content.plan` on demand.
+    d.engine.set_artifact_in_view(Some("plan-stripped-1"));
+    d.until("stripped plan 1 hydrated", |e| {
+        e.artifact_hydration("plan-stripped-1") == Hydration::Ready
+    });
+    assert_eq!(host.requests("/artifacts/plan-stripped-1").len(), 1);
+    let stripped_1 = d
+        .engine
+        .artifact_by_id("plan-stripped-1")
+        .expect("plan-stripped-1");
+    assert_eq!(
+        stripped_1["plan"]["items"][0]["title"],
+        json!("Hydrated from content.plan")
+    );
+
+    // Bounded cache: cap to 1 entry and hydrate `plan-stripped-2`; older plans evict cleanly.
+    d.engine.set_artifact_in_view(None);
+    d.engine.set_artifact_cache_limits(1, 1 << 20);
+    d.engine.need_artifact("plan-stripped-2");
+    d.until("stripped plan 2 hydrated", |e| {
+        e.artifact_hydration("plan-stripped-2") == Hydration::Ready
+    });
+    d.engine.release_artifact("plan-stripped-2");
+    assert_eq!(d.engine.artifact_cache_size().0, 1);
+    assert_eq!(
+        d.engine.artifact_hydration("plan-goal-1"),
+        Hydration::Omitted
+    );
+    assert_eq!(
+        d.engine.artifact_hydration("plan-stripped-1"),
+        Hydration::Omitted
+    );
+}
+
+#[test]
+fn offline_sse_backoff_caps_suppresses_list_polls_and_wakes_immediately() {
+    let host = MockHost::start();
+    let mut d = MiniDriver::new(&host.base);
+    d.engine.set_outage_grace(Duration::from_millis(200));
+    d.engine.set_sse_timing(clarp_core::endpoint::SseTiming {
+        watchdog: Duration::from_secs(5),
+        initial_reconnect: Duration::from_millis(20),
+        maximum_reconnect: Duration::from_millis(120),
+    });
+    d.engine.start();
+    d.until("live", |e| e.connected() && e.connection_state() == "live");
+
+    // Initial Updates load while online.
+    d.engine.load_updates();
+    d.until("updates loaded", |e| {
+        !e.updates_loading() && !e.update_artifacts().is_empty()
+    });
+
+    // Simulate unreachable Host / offline laptop: drop SSE and answer 503.
+    host.set_host_down(true);
+    d.until("outage shown", |e| {
+        !e.connected() && e.outage_active() && e.connection_state() == "reconnecting"
+    });
+
+    // Periodic list polls must NOT spin /artifacts, /attention, or /background-jobs while offline.
+    let artifacts_before = host.requests("/artifacts").len();
+    let attention_before = host.requests("/attention").len();
+    let jobs_before = host.requests("/background-jobs").len();
+    for _ in 0..3 {
+        d.engine.poll_updates();
+    }
+    d.settle(Duration::from_millis(200));
+    assert_eq!(host.requests("/artifacts").len(), artifacts_before);
+    assert_eq!(host.requests("/attention").len(), attention_before);
+    assert_eq!(host.requests("/background-jobs").len(), jobs_before);
+
+    // Wait until SSE has entered the escalated prolonged-outage backoff
+    // (attempt >= 10 -> 960ms..1800ms sleep per attempt).
+    d.until("escalated offline SSE backoff", |_| {
+        host.requests("/events")
+            .iter()
+            .filter(|r| r.status == 503)
+            .count()
+            >= 11
+    });
+    let failed: Vec<RecordedRequest> = host
+        .requests("/events")
+        .into_iter()
+        .filter(|r| r.status == 503)
+        .collect();
+    let last_gap = failed[failed.len() - 1]
+        .at
+        .saturating_duration_since(failed[failed.len() - 2].at);
+    assert!(
+        last_gap >= Duration::from_millis(400),
+        "expected escalated offline backoff gap >= 400ms, got {last_gap:?}"
+    );
+
+    // Host comes back while SSE is asleep in its long (~1.4s) backoff wait:
+    // wake_from_sleep() must immediately wake SSE and reset backoff.
+    host.set_host_down(false);
+    let wake_started = Instant::now();
+    d.engine.wake_from_sleep();
+    d.until("reconnected immediately after wake", |e| {
+        e.connected() && e.connection_state() == "live" && !e.outage_active()
+    });
+    assert!(
+        wake_started.elapsed() < Duration::from_millis(900),
+        "expected immediate wake reconnect (<900ms), took {:?}",
+        wake_started.elapsed()
     );
 }

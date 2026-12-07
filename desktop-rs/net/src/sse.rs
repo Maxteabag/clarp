@@ -12,6 +12,7 @@ use clarp_core::json::Object;
 use clarp_core::sse::SseParser;
 use reqwest::header::{CACHE_CONTROL, HeaderValue};
 use tokio::runtime::Handle;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use url::Url;
 
@@ -56,6 +57,7 @@ pub struct SseClient {
     runtime: Handle,
     timing: SseTiming,
     sink: Sink,
+    wake_now: Arc<Notify>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -67,7 +69,21 @@ impl SseClient {
             .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
             .expect("HTTP client builds");
-        Self { state: Arc::default(), http, runtime, timing, sink: Arc::new(sink), task: None }
+        Self { state: Arc::default(), http, runtime, timing, sink: Arc::new(sink), wake_now: Arc::new(Notify::new()), task: None }
+    }
+
+    /// Updates reconnect and watchdog timing for subsequent stream starts.
+    pub fn set_timing(&mut self, timing: SseTiming) {
+        self.timing = timing;
+    }
+
+    /// Wakes a sleeping backoff wait immediately and resets the reconnect
+    /// attempt counter to zero (e.g. on manual retry, focus, or wake from
+    /// sleep). Does nothing while already connected.
+    pub fn retry_now(&self) {
+        if !self.connected() {
+            self.wake_now.notify_one();
+        }
     }
 
     pub fn set_endpoint(&self, base: Url, token: &str) {
@@ -100,8 +116,9 @@ impl SseClient {
             state.resubscribing = true;
             state.run
         };
-        let (state, http, timing, sink) = (self.state.clone(), self.http.clone(), self.timing, self.sink.clone());
-        self.task = Some(self.runtime.spawn(stream_loop(state, http, timing, sink, run)));
+        self.wake_now = Arc::new(Notify::new());
+        let (state, http, timing, sink, wake_now) = (self.state.clone(), self.http.clone(), self.timing, self.sink.clone(), self.wake_now.clone());
+        self.task = Some(self.runtime.spawn(stream_loop(state, http, timing, sink, wake_now, run)));
     }
 
     pub fn connected(&self) -> bool {
@@ -130,8 +147,9 @@ impl SseClient {
             state.run += 1;
             state.run
         };
-        let (state, http, timing, sink) = (self.state.clone(), self.http.clone(), self.timing, self.sink.clone());
-        self.task = Some(self.runtime.spawn(stream_loop(state, http, timing, sink, run)));
+        self.wake_now = Arc::new(Notify::new());
+        let (state, http, timing, sink, wake_now) = (self.state.clone(), self.http.clone(), self.timing, self.sink.clone(), self.wake_now.clone());
+        self.task = Some(self.runtime.spawn(stream_loop(state, http, timing, sink, wake_now, run)));
     }
 
     /// Stop streaming. Emits `Connected(false)` if it was connected; no event
@@ -188,7 +206,7 @@ fn stamped(mut event: Object, opened: &[(String, String)]) -> Object {
     event
 }
 
-async fn stream_loop(state: Arc<Mutex<State>>, http: reqwest::Client, timing: SseTiming, sink: Sink, run: u64) {
+async fn stream_loop(state: Arc<Mutex<State>>, http: reqwest::Client, timing: SseTiming, sink: Sink, wake_now: Arc<Notify>, run: u64) {
     let mut attempt = 0u32;
     loop {
         let (request, opened) = {
@@ -252,7 +270,13 @@ async fn stream_loop(state: Arc<Mutex<State>>, http: reqwest::Client, timing: Ss
             && !emit(&state, &sink, run, |_| Some(signal)) {
                 return;
             }
-        tokio::time::sleep(timing.jittered_delay(attempt)).await;
-        attempt += 1;
+        tokio::select! {
+            () = tokio::time::sleep(timing.offline_jittered_delay(attempt)) => {
+                attempt = attempt.saturating_add(1);
+            }
+            () = wake_now.notified() => {
+                attempt = 0;
+            }
+        }
     }
 }

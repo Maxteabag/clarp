@@ -389,7 +389,11 @@ pub fn open(app: &App, window: &AppWindow) {
             POLL.with(|p| p.borrow_mut().take());
             return;
         }
-        if !app.engine.borrow().intentions_loading() {
+        let should = {
+            let engine = app.engine.borrow();
+            engine.connected() && !engine.outage_active() && !engine.intentions_loading()
+        };
+        if should {
             app.engine.borrow_mut().load_intentions();
             pump_now(&app);
         }

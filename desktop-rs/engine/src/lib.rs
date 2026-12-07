@@ -709,7 +709,9 @@ impl Engine {
                 }
                 Message::SnapshotDue => {
                     self.snapshot_scheduled = false;
-                    self.request_snapshot();
+                    if self.connection_state != "pairing" {
+                        self.request_snapshot();
+                    }
                 }
                 Message::SnapshotRetryDue(token) => self.snapshot_retry_due(token),
                 Message::DeliveryDue { client_id, token } => self.delivery_timed_out(&client_id, token),
@@ -1248,6 +1250,11 @@ impl Engine {
         self.reconnect();
     }
 
+    /// Overrides SSE watchdog and reconnect backoff timing (tests).
+    pub fn set_sse_timing(&mut self, timing: clarp_core::endpoint::SseTiming) {
+        self.sse.set_timing(timing);
+    }
+
     pub fn reconnect(&mut self) {
         self.host_down.started = true;
         self.rooms_unsupported = false;
@@ -1451,6 +1458,13 @@ impl Engine {
             return;
         }
         self.snapshot_retry = 0;
+        if !self.connected && self.outage_active() {
+            // Event stream is down during an outage: wait for reconnect /
+            // catch-up instead of spinning redundant `/agents/snapshot`
+            // fetches while offline.
+            self.snapshot_dirty = true;
+            return;
+        }
         self.snapshot_dirty = false;
         self.request_snapshot();
     }
@@ -1481,6 +1495,13 @@ impl Engine {
         }
         let mut archive_changed = false;
         if let Some(host_count) = object.get("archived_count").and_then(Value::as_u64).map(|n| n as usize) {
+            if !self.archived_loaded && !self.archived.agents().is_empty() {
+                let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
+                self.archived.apply_snapshot(&empty);
+                let _ = self.archived.take_ops();
+                self.archived_raw.clear();
+                archive_changed = true;
+            }
             if !self.archived_raw.is_empty() {
                 let before = self.archived_raw.len();
                 self.archived_raw.retain(|row| {
@@ -2196,6 +2217,11 @@ impl Engine {
             if snapshot_features_changed {
                 self.api.clear_conditional_etag(SNAPSHOT_PATH);
                 self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+                // Discard any pre-feature-detection snapshot still in flight so
+                // an older full snapshot cannot race ahead and populate archived
+                // rows after `snapshot_without_archived` turns on.
+                self.snapshot_in_flight = false;
+                self.snapshot_generation += 1;
                 self.snapshot_last = None;
             }
             self.force_snapshot();
