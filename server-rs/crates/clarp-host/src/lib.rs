@@ -93,6 +93,7 @@ pub mod media_created;
 pub mod media_manage;
 pub mod model_fallbacks;
 pub mod models;
+pub mod modules;
 mod native_goal_routes;
 mod native_lines;
 pub mod network;

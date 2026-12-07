@@ -8,7 +8,10 @@ fn server_info_advertises_contact_session_history_contract() {
     let place = Place::new("session-history-contract");
     let host = place.start();
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 232, "{info}");
+    assert!(
+        info["contract"]["host"].as_u64().unwrap_or(0) >= 232,
+        "{info}"
+    );
     assert_eq!(
         info["contract"]["features"]["contact_session_history"], 232,
         "{info}"

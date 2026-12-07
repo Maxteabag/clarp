@@ -3168,7 +3168,12 @@ fn next_cursor_revision(current: u64, page: &Page) -> u64 {
 /// When `config.intentions_auto_capture` is `false` (default), spawns nothing and consumes
 /// zero CPU, zero memory, and zero disk I/O.
 pub fn run(app: &App) {
-    if !app.config.intentions_auto_capture {
+    if !app.config.intentions_auto_capture
+        || !app
+            .config
+            .modules
+            .is_enabled(crate::modules::Module::Intentions)
+    {
         return;
     }
     let started_ms = app.clock.now_ms();

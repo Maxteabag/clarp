@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 232;
+pub const HOST_CONTRACT: u64 = 233;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -90,6 +90,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
     let chip = app.chip.pushes();
     let fcm = app.android.configured();
     let skills = crate::managed_skills::keeps(&app.config);
+    let search = app.config.modules.search_enabled();
     FEATURES.iter().filter(move |(feature, _)| {
         (*feature != CHIP || chip)
             && (!matches!(*feature, SEATS | "hotseat_desk_read_status") || seats)
@@ -97,6 +98,7 @@ fn features(app: &App) -> impl Iterator<Item = &'static (&'static str, u64)> {
             && (*feature != "backend_auth" || crate::logins::sign_in::keeps(app))
             && (!matches!(*feature, "push_fcm" | "live_activity_fcm") || fcm)
             && (*feature != "managed_skills" || skills)
+            && (!matches!(*feature, "message_search" | "search_positions") || search)
     })
 }
 
@@ -667,6 +669,9 @@ pub const FEATURES: &[(&str, u64)] = &[
     // `POST /agents/{session}/sessions/{history_id}/restore`, and
     // `DELETE /agents/{session}/sessions/{history_id}`.
     ("contact_session_history", 232),
+    // Host module manifest: top-level sorted `modules` array on `GET /server-info` advertising
+    // enabled canonical module IDs (`[modules]` preset/enable/disable in `config.toml`).
+    ("module_manifest", 233),
     ("teams", 1),
 ];
 
@@ -3508,6 +3513,7 @@ pub(crate) fn identity(app: &App) -> ServerInfo {
                 .map(|(feature, _)| (*feature).to_string())
                 .collect(),
         },
+        modules: Some(app.config.modules.manifest()),
         contract: Contract {
             host: HOST_CONTRACT,
             min_ios: MIN_IOS_CONTRACT,

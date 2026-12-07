@@ -157,6 +157,8 @@ mod mcp_selection;
 mod media_manage;
 #[path = "host/message_search.rs"]
 mod message_search;
+#[path = "host/modules_manifest.rs"]
+mod modules_manifest;
 #[path = "host/move_janitors.rs"]
 mod move_janitors;
 #[path = "host/muse_chat_lane.rs"]
