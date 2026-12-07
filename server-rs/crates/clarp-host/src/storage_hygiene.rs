@@ -12,6 +12,10 @@
 //!   an interrupted write and older than [`TEMP_STALE_AGE`].
 //! - `data/transcriptions/`: runs the existing 30-day idempotency cache cleanup daily so
 //!   long-running Hosts do not accumulate stale JSON files between restarts.
+//! - Shared SQLite databases (`fleet.db`, `gallery.db`, `teams.db`, `playback-receipts.sqlite`,
+//!   `client-events.sqlite`, `search.db`): runs bounded off-boot and daily non-blocking
+//!   `PRAGMA wal_checkpoint(TRUNCATE)`, incremental vacuum, and `PRAGMA shrink_memory` through
+//!   each store's existing writer so WAL files and SQLite pager caches never stay bloated.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -105,6 +109,37 @@ impl ActiveSubAgents {
     }
 }
 
+/// Summary of which shared Host SQLite databases completed the periodic WAL checkpoint +
+/// `PRAGMA shrink_memory` maintenance pass without error.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SharedDbHygieneReport {
+    pub fleet: bool,
+    pub gallery: bool,
+    pub teams: bool,
+    pub playback: bool,
+    pub client_events: bool,
+    pub search: bool,
+}
+
+/// Runs non-blocking WAL truncation checkpointing, bounded incremental vacuum, and
+/// `PRAGMA shrink_memory` across the Host's shared SQLite databases through their owning
+/// writers (never opening competing connections or stalling active readers/writers).
+pub async fn maintain_shared_databases(app: &App) -> SharedDbHygieneReport {
+    let teams = app.teams.clone();
+    let teams_ok = tokio::task::spawn_blocking(move || teams.maintain())
+        .await
+        .ok()
+        .is_some_and(|res| res.is_ok());
+    SharedDbHygieneReport {
+        fleet: app.fleet.maintain().await.is_ok(),
+        gallery: app.gallery.maintain().await.is_ok(),
+        teams: teams_ok,
+        playback: app.audio.maintain_playback().await.is_ok(),
+        client_events: app.client_events.maintain().await.is_ok(),
+        search: app.search.maintain().await.is_ok(),
+    }
+}
+
 /// Starts the off-boot + daily storage hygiene task.
 pub fn run(app: &App) {
     let app = app.clone();
@@ -123,6 +158,7 @@ pub fn run(app: &App) {
                 (heard, sub_agents, uploads)
             })
             .await;
+            let _db_report = maintain_shared_databases(&app).await;
             if let Ok((heard, sub_agents, uploads)) = swept
                 && (!heard.is_empty() || !sub_agents.is_empty() || !uploads.is_empty())
             {
@@ -593,5 +629,173 @@ mod tests {
         assert!(fresh_staging.exists());
         assert!(!stale_staging.exists());
         assert!(!stale_rec_staging.exists());
+    }
+
+    #[tokio::test]
+    async fn shared_db_hygiene_truncates_bloated_wals_across_host_stores() {
+        use clarp_ports::blobs::BlobEngine as _;
+        use clarp_ports::kv::KeyValueEngine as _;
+
+        let dir = TempDir::new("shared-db-wal");
+        let root = dir.path();
+
+        // Disabled / unopened desks must be clean no-ops that never create database files.
+        crate::teams::Desk::disabled().maintain().unwrap();
+        crate::audio::Desk::default()
+            .maintain_playback()
+            .await
+            .unwrap();
+        let missing_ce = root.join("unopened-client-events.sqlite");
+        crate::client_events::Desk::new(missing_ce.clone())
+            .maintain()
+            .await
+            .unwrap();
+        assert!(!missing_ce.exists());
+        let missing_search = root.join("unopened-search.db");
+        crate::search::Desk::disabled(missing_search.clone())
+            .maintain()
+            .await
+            .unwrap();
+        assert!(!missing_search.exists());
+
+        let seed_kv_bloated_wal = |path: &Path, table: &str, count: usize| {
+            let mut kv = clarp_store_sqlite::SqliteKeyValue::new()
+                .open(path)
+                .unwrap();
+            // Pin WAL briefly with a read-only connection so closing kv leaves the bloated WAL on disk.
+            let reader = rusqlite::Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .unwrap();
+            reader.execute_batch("BEGIN DEFERRED;").unwrap();
+            let _: i64 = reader
+                .query_row("SELECT count(*) FROM kv", [], |row| row.get(0))
+                .unwrap();
+            let payload = vec![b'z'; 4000];
+            let writes: Vec<_> = (0..count)
+                .map(|i| (table.to_owned(), format!("k-{i:04}"), Some(payload.clone())))
+                .collect();
+            kv.put_together(&writes).unwrap();
+            drop(kv);
+            drop(reader);
+        };
+
+        // 1. fleet.db via SqliteKeyValue::maintain()
+        let fleet_path = root.join("fleet.db");
+        let fleet_wal = root.join("fleet.db-wal");
+        seed_kv_bloated_wal(&fleet_path, "kept.test", 40);
+        assert!(fs::metadata(&fleet_wal).map_or(0, |m| m.len()) > 64 * 1024);
+        let mut fleet_kv = clarp_store_sqlite::SqliteKeyValue::new()
+            .open(&fleet_path)
+            .unwrap();
+        fleet_kv.maintain().unwrap();
+        assert_eq!(fs::metadata(&fleet_wal).map_or(0, |m| m.len()), 0);
+        assert_eq!(fleet_kv.list("kept.test").unwrap().len(), 40);
+        drop(fleet_kv);
+
+        // 2. teams.db via teams::Desk::maintain()
+        let teams_path = root.join("teams.db");
+        let teams_wal = root.join("teams.db-wal");
+        seed_kv_bloated_wal(&teams_path, "hygiene-pad", 40);
+        assert!(fs::metadata(&teams_wal).map_or(0, |m| m.len()) > 64 * 1024);
+        let teams_kv = clarp_store_sqlite::SqliteKeyValue::new()
+            .open(&teams_path)
+            .unwrap();
+        let teams_desk = crate::teams::Desk::open(teams_kv).unwrap();
+        teams_desk.maintain().unwrap();
+        assert_eq!(fs::metadata(&teams_wal).map_or(0, |m| m.len()), 0);
+        drop(teams_desk);
+
+        // 3. playback-receipts.sqlite via audio::Receipts::maintain()
+        let pb_path = root.join("playback-receipts.sqlite");
+        let pb_wal = root.join("playback-receipts.sqlite-wal");
+        seed_kv_bloated_wal(&pb_path, "hygiene-pad", 40);
+        assert!(fs::metadata(&pb_wal).map_or(0, |m| m.len()) > 64 * 1024);
+        let receipts = crate::audio::Receipts::open(&pb_path, true).unwrap();
+        receipts.maintain().await.unwrap();
+        assert_eq!(fs::metadata(&pb_wal).map_or(0, |m| m.len()), 0);
+        drop(receipts);
+
+        // 4. gallery.db via gallery::Writer::maintain()
+        let gallery_path = root.join("gallery.db");
+        let gallery_wal = root.join("gallery.db-wal");
+        seed_kv_bloated_wal(&gallery_path, "hygiene-pad", 40);
+        assert!(fs::metadata(&gallery_wal).map_or(0, |m| m.len()) > 64 * 1024);
+        let gallery_kv = clarp_store_sqlite::SqliteKeyValue::new()
+            .open(&gallery_path)
+            .unwrap();
+        let blobs = clarp_store_files::FileBlobs
+            .open(&root.join("media"))
+            .unwrap();
+        let gallery_store = crate::gallery::Store::open(gallery_kv, blobs).unwrap();
+        let gallery_writer = crate::gallery::Writer::start(gallery_store).unwrap();
+        gallery_writer.maintain().await.unwrap();
+        assert_eq!(fs::metadata(&gallery_wal).map_or(0, |m| m.len()), 0);
+        drop(gallery_writer);
+
+        // 5. client-events.sqlite via client_events::Desk::maintain()
+        let ce_path = root.join("client-events.sqlite");
+        let ce_wal = root.join("client-events.sqlite-wal");
+        let base_ms = 1_700_000_000_000_i64;
+        {
+            let mut store = clarp_store_sqlite::client_events::Store::open(&ce_path).unwrap();
+            let reader = rusqlite::Connection::open_with_flags(
+                &ce_path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .unwrap();
+            reader.execute_batch("BEGIN DEFERRED;").unwrap();
+            let _: i64 = reader
+                .query_row("SELECT count(*) FROM client_events", [], |row| row.get(0))
+                .unwrap();
+            let detail = "e".repeat(3000);
+            let rows: Vec<_> = (0..40_i64)
+                .map(|i| clarp_store_sqlite::client_events::Event {
+                    received_at: base_ms + i,
+                    device: "phone".into(),
+                    client: "ios".into(),
+                    client_build: "1".into(),
+                    client_contract: Some(233),
+                    server_id: "srv".into(),
+                    event: "error".into(),
+                    level: "error".into(),
+                    detail: Some(detail.clone()),
+                    trace_id: None,
+                    kept: true,
+                })
+                .collect();
+            store.record(&rows, "phone", base_ms + 100).unwrap();
+            drop(store);
+            drop(reader);
+        }
+        assert!(fs::metadata(&ce_wal).map_or(0, |m| m.len()) > 64 * 1024);
+        let ce_desk = crate::client_events::Desk::new(ce_path.clone());
+        // Open the Desk's connection with a non-expiring prune, then run hygiene maintain().
+        ce_desk.prune(base_ms + 200).await.unwrap();
+        ce_desk.maintain().await.unwrap();
+        assert_eq!(fs::metadata(&ce_wal).map_or(0, |m| m.len()), 0);
+
+        // Verify user_version remained untouched across every database.
+        for (path, expected_uv) in [
+            (&fleet_path, 1_i64),
+            (&teams_path, 1_i64),
+            (&pb_path, 1_i64),
+            (&gallery_path, 1_i64),
+            (&ce_path, 0_i64),
+        ] {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            let uv: i64 = conn
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(
+                uv,
+                expected_uv,
+                "{} user_version must not change",
+                path.display()
+            );
+        }
     }
 }

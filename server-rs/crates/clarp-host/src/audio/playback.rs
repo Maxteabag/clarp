@@ -213,4 +213,16 @@ impl Receipts {
         .await
         .map_err(refused)?
     }
+
+    /// Runs bounded storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) on `playback-receipts.sqlite`.
+    pub(crate) async fn maintain(self: &Arc<Self>) -> Result<(), Unavailable> {
+        let mut writer = self.writer.clone().lock_owned().await;
+        tokio::task::spawn_blocking(move || {
+            writer.maintain().map_err(refused)?;
+            Ok(())
+        })
+        .await
+        .map_err(refused)?
+    }
 }

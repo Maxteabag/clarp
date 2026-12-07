@@ -1386,6 +1386,11 @@ enum Ask {
         name: String,
         answer: Answer<PersonaRemoval>,
     },
+    /// Periodic off-boot storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) for `fleet.db`.
+    Maintain {
+        answer: Answer<()>,
+    },
 }
 
 impl Ask {
@@ -1437,6 +1442,7 @@ impl Ask {
             Self::BeginPortraits { .. } => "BeginPortraits",
             Self::AcceptPortraits { .. } => "AcceptPortraits",
             Self::PersonaRemove { .. } => "PersonaRemove",
+            Self::Maintain { .. } => "Maintain",
         }
     }
 }
@@ -1527,6 +1533,12 @@ impl FleetHandle {
         reply
             .await
             .map_err(|_| Unavailable::new("the fleet did not answer".to_string()))?
+    }
+
+    /// Runs bounded storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) on `fleet.db` via the fleet writer thread.
+    pub async fn maintain(&self) -> Result<(), Unavailable> {
+        self.ask(|answer| Ask::Maintain { answer }).await
     }
 
     /// Adds an agent. The inner error says why the request cannot be met.
@@ -3348,6 +3360,16 @@ impl Fleet {
                         None => crate::kept::listed(store, &table, left, log),
                     };
                     let _ = answer.send(Ok(listed.map_err(|e| Unavailable::new(e.to_string()))));
+                }
+                Ask::Maintain { answer } => {
+                    initial_maintain_done = true;
+                    maintained = Instant::now();
+                    pending_deletes = 0;
+                    let result = self
+                        .store
+                        .maintain()
+                        .map_err(|e| Unavailable::new(e.to_string()));
+                    let _ = answer.send(result);
                 }
             }
         }

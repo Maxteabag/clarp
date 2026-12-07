@@ -129,6 +129,15 @@ impl Desk {
         }
     }
 
+    /// Runs bounded storage maintenance on `playback-receipts.sqlite` when already opened.
+    /// Never lazily opens or creates the file during background hygiene.
+    pub(crate) async fn maintain_playback(&self) -> Result<(), Unavailable> {
+        let Some(receipts) = self.playback.get() else {
+            return Ok(());
+        };
+        receipts.maintain().await
+    }
+
     /// What was seen, read where it is kept the first time it is asked for. The numbers
     /// given so far stay given: no smaller than any fact that is kept, nor than any run
     /// the janitors' book still names by one.

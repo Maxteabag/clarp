@@ -4,23 +4,6 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 
-const PRAGMAS: &str = "
-PRAGMA busy_timeout=5000;
-PRAGMA synchronous=NORMAL;
-PRAGMA cache_size=-1024;
-PRAGMA mmap_size=0;
-PRAGMA temp_store=MEMORY;
-PRAGMA journal_size_limit=4194304;
-PRAGMA wal_autocheckpoint=2000;
-";
-
-const POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
-PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA analysis_limit=400;
-PRAGMA optimize;
-PRAGMA shrink_memory;
-";
-
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS client_events (
     id INTEGER PRIMARY KEY,
@@ -137,18 +120,18 @@ impl Store {
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(|error| error.to_string())?;
-        connection
-            .execute_batch(PRAGMAS)
-            .map_err(|error| error.to_string())?;
+        crate::vacuum::apply_wal_writer_pragmas(
+            &connection,
+            crate::vacuum::SMALL_DB_CACHE_SIZE_KIB,
+        )
+        .map_err(|error| error.to_string())?;
         let _ = crate::vacuum::ensure_incremental_auto_vacuum(&connection);
         crate::ensure_wal_mode(&connection).map_err(|error| error.to_string())?;
         connection
             .execute_batch(SCHEMA)
             .map_err(|error| error.to_string())?;
         let usage = load_usage(&connection).map_err(|error| error.to_string())?;
-        if let Err(error) = connection.execute_batch("PRAGMA shrink_memory;") {
-            drop(error);
-        }
+        crate::vacuum::shrink_memory(&connection);
         Ok(Self {
             connection,
             total: (50_000, 50 * 1024 * 1024),
@@ -224,19 +207,14 @@ impl Store {
     }
 
     fn run_maintenance(&self) {
-        if matches!(
-            crate::vacuum::migrate_legacy_auto_vacuum(&self.connection),
-            Ok(true)
-        ) {
-            return;
-        }
-        let _ = crate::vacuum::drain_incremental_vacuum(
-            &self.connection,
-            crate::vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
-        );
-        let _ = self
-            .connection
-            .execute_batch(POST_VACUUM_MAINTENANCE_PRAGMAS);
+        let _ = crate::vacuum::maintain_wal_connection(&self.connection, true);
+    }
+
+    /// Runs bounded incremental vacuum, non-blocking WAL truncation checkpoint, planner
+    /// optimize, and `PRAGMA shrink_memory` on this connection.
+    pub fn maintain(&mut self) {
+        self.run_maintenance();
+        self.dirty = false;
     }
 
     pub fn prune(&mut self, now: i64) -> rusqlite::Result<()> {
@@ -667,6 +645,16 @@ mod tests {
             .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
             .unwrap();
         assert_eq!(av, 2);
+        let cache_size: i64 = store
+            .connection
+            .query_row("PRAGMA cache_size", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(cache_size, crate::vacuum::SMALL_DB_CACHE_SIZE_KIB);
+        let journal_limit: i64 = store
+            .connection
+            .query_row("PRAGMA journal_size_limit", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(journal_limit, crate::vacuum::WAL_JOURNAL_SIZE_LIMIT_BYTES);
 
         let base_ms = 1_700_000_000_000_i64;
         let detail = "x".repeat(3000);
@@ -700,6 +688,12 @@ mod tests {
         assert!(
             pages_after < pages_before / 2,
             "expected Store::prune to drain incremental_vacuum from {pages_before} pages, got {pages_after}"
+        );
+        let wal_len =
+            std::fs::metadata(dir.join("client-events.sqlite-wal")).map_or(0, |m| m.len());
+        assert_eq!(
+            wal_len, 0,
+            "expected Store::prune maintenance to truncate client-events.sqlite-wal"
         );
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
