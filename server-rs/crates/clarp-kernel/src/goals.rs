@@ -4395,7 +4395,7 @@ mod tests {
         keep(&mut book, &ch, now);
         now += 20;
         let rev = book.plan(&p1).unwrap().revision;
-        let ch = book.finish(&p1, "completed", Some(rev), now).unwrap();
+        let ch = book.finish(&p1, "completed", "", Some(rev), now).unwrap();
         keep(&mut book, &ch, now);
 
         // Plan 2: paused enrolled goal with dependency continuation and document.
