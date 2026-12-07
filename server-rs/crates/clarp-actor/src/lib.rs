@@ -7289,7 +7289,7 @@ impl Actor {
     }
 
     /// Updates session prompt-priming state after a live turn finishes.
-    pub(super) fn settle_prompt_priming(&mut self, live: &LiveTurn) {
+    fn settle_prompt_priming(&mut self, live: &LiveTurn) {
         if live.origin.name() == COMPACTION || live.compacted.is_some() {
             self.primed = None;
             return;
