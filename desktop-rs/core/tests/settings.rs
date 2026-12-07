@@ -78,3 +78,18 @@ fn revision_bumps_on_set_and_remove() {
     let r2 = settings.revision();
     assert!(r2 != r1);
 }
+
+#[test]
+fn scroll_on_send_defaults_to_false_and_survives_reload() {
+    let dir = std::env::temp_dir().join(format!("clarp-settings-scroll-on-send-{}", std::process::id()));
+    let path = dir.join("settings.json");
+    let mut settings = Settings::at(&path);
+    assert!(!clarp_core::prefs::flag(&settings, "scrollonsend"));
+    assert!(!settings.boolean("conversation/scrollOnSend", false));
+
+    clarp_core::prefs::set_text(&mut settings, "scrollonsend", "true").unwrap();
+    let reloaded = Settings::at(&path);
+    assert!(clarp_core::prefs::flag(&reloaded, "scrollonsend"));
+    assert!(reloaded.boolean("conversation/scrollOnSend", false));
+    std::fs::remove_dir_all(dir).unwrap();
+}

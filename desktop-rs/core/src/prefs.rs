@@ -825,6 +825,18 @@ pub static SPECS: &[Spec] = &[
         scope: G,
     },
     Spec {
+        name: "scrollonsend",
+        key: "conversation/scrollOnSend",
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Jump to the bottom of the chat when you send a message while scrolled up
+        label: en::tr!("Scroll to bottom on send"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Scroll to bottom on send” saying what it does.
+        description: en::tr!("Jump to the bottom of the chat when you send a message while scrolled up"),
+        aliases: &["scroll on send", "jump to bottom", "autoscroll on send", "stay scrolled up", "scroll down"],
+        section: BEHAVIOUR,
+        kind: toggle(false),
+        scope: G,
+    },
+    Spec {
         name: "scrollspeed",
         key: "behaviour/scrollSpeed",
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal

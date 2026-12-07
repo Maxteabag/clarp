@@ -404,3 +404,33 @@ fn attention_numbers_defaults_to_auto_and_can_be_overridden_in_both_modes() {
     // Aliases find the preference.
     assert_eq!(prefs::find("queuenumbers").map(|s| s.name), Some("attentionnumbers"));
 }
+
+#[test]
+fn scroll_on_send_defaults_to_false_and_round_trips() {
+    let spec = prefs::find("scrollonsend").expect("scroll on send is a setting");
+    assert_eq!(spec.key, "conversation/scrollOnSend");
+    assert_eq!(spec.section, prefs::BEHAVIOUR);
+    for words in [
+        "scrollonsend",
+        "conversation/scrollOnSend",
+        "Scroll to bottom on send",
+        "scroll on send",
+        "jump to bottom",
+        "autoscroll on send",
+        "stay scrolled up",
+        "scroll down",
+    ] {
+        assert_eq!(prefs::find(words).map(|s| s.name), Some("scrollonsend"), "{words}");
+    }
+    let mut settings = Settings::in_memory();
+    assert!(!prefs::flag(&settings, "scrollonsend"), "defaults to false so sending while scrolled up stays put");
+    assert!(settings.get("conversation/scrollOnSend").is_none());
+
+    prefs::set_text(&mut settings, "scrollonsend", "on").unwrap();
+    assert!(prefs::flag(&settings, "scrollonsend"));
+    assert_eq!(settings.get("conversation/scrollOnSend"), Some(&json!(true)));
+
+    prefs::set_text(&mut settings, "scrollonsend", "off").unwrap();
+    assert!(!prefs::flag(&settings, "scrollonsend"));
+    assert!(settings.get("conversation/scrollOnSend").is_none(), "setting back to default clears the stored override");
+}

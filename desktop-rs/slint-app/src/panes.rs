@@ -629,6 +629,42 @@ impl App {
         self.bump(|p| p.to_latest += 1);
     }
 
+    /// Scrolls pane `id` to the latest message after a send: always when
+    /// `conversation/scrollOnSend` is on, or when the reader is already
+    /// following the end (so their own message disarms any earlier reply hold
+    /// and stays in view). When scrolled up with the setting off, the reader's
+    /// scroll position stays pinned in place.
+    pub fn scroll_after_send(&self, pane_id: &str) {
+        let scroll_on_send = clarp_core::prefs::flag(self.engine.borrow().settings(), "scrollonsend");
+        self.change_pane(pane_id, |pane| {
+            if scroll_on_send || pane.report.follows {
+                pane.to_latest += 1;
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    /// Scrolls every pane currently showing `session` after a send delivered
+    /// without a pane id (such as voice dictation), applying the same rule as
+    /// [`Self::scroll_after_send`].
+    pub fn scroll_after_send_for_session(&self, session: &str) {
+        if session.is_empty() {
+            return;
+        }
+        let scroll_on_send = clarp_core::prefs::flag(self.engine.borrow().settings(), "scrollonsend");
+        let mut panes = self.pane_state.borrow_mut();
+        for (index, pane) in panes.iter_mut().enumerate().filter(|(_, p)| p.session == session) {
+            if scroll_on_send || pane.report.follows {
+                pane.to_latest += 1;
+                let view = self.pane_view(pane);
+                pane.view = view.clone();
+                self.panes.set_row_data(index, view);
+            }
+        }
+    }
+
     /// The reader stops `session`'s turn (Stop, Ctrl+., a stalled turn's
     /// Stop). Every chat showing it hears so: what the stop settles (the
     /// partial answer, the line saying it was stopped) never moves the
