@@ -1238,7 +1238,7 @@ pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(app.config.goals_kept_every_ms.max(50));
     tokio::spawn(async move {
-        let mut events = app.hub.subscribe();
+        let mut events = app.hub.resume(None).live;
         let mut wait = every;
         loop {
             while matches!(
