@@ -4485,6 +4485,7 @@ mod tests {
                 capable: render_spec::Access::default(),
                 page_content: (repr != "summary-v1").then_some(page_html),
                 attention_bucket: Some("review"),
+                hydrated_plan: None,
             };
             let actual: Value =
                 serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap();
