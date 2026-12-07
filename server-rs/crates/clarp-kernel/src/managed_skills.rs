@@ -723,10 +723,12 @@ mod tests {
         let bad = br#"{"skills": [{"id": "x", "requires_bin": "wacli"}]}"#;
         let mut noted = None;
         assert_eq!(
-            manifest_noting(Some(bad), |index, problem| noted = Some((index, problem))),
+            manifest_noting(Some(bad), |index, problem| {
+                noted = Some((index, problem.to_owned()));
+            }),
             Err(Malformed)
         );
-        assert_eq!(noted, Some((0, "requires_bin is not a list")));
+        assert_eq!(noted, Some((0, "requires_bin is not a list".to_owned())));
 
         // Absent binaries gate default-enabled skills but allow explicit force via skills_on.
         let items = vec![gh.clone(), wa.clone(), opt_in_email.clone()];
