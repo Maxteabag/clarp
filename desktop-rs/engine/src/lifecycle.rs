@@ -614,6 +614,9 @@ impl Engine {
 
     pub fn set_agent_heartbeat(&mut self, session: &str, enabled: bool) {
         on_peer!(self.peer_mut(session), |engine, local| engine.set_agent_heartbeat(local, enabled));
+        if !self.module_enabled(clarp_core::modules::ClarpModule::Janitors) {
+            return;
+        }
         self.post_agent_setting(session, "/agent-heartbeat", json!({"session": session, "heartbeat_enabled": enabled}));
     }
 
@@ -644,6 +647,9 @@ impl Engine {
     }
 
     pub fn set_schedule_enabled(&mut self, schedule_id: &str, enabled: bool) {
+        if !self.module_enabled(clarp_core::modules::ClarpModule::Janitors) {
+            return;
+        }
         let id = schedule_id.trim();
         if !id.is_empty() {
             self.api.post_json("schedule-toggle:", "/agent-schedules/toggle", json!({"schedule_id": id, "enabled": enabled}), None);

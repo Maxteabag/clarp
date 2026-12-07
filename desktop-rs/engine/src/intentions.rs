@@ -6,6 +6,7 @@ use clarp_core::intentions::{
     self, IntentionFilter, IntentionItem, IntentionStatus, IntentionsPayload, IntentionsSummary,
 };
 use clarp_core::json::Object;
+use clarp_core::modules::ClarpModule;
 use clarp_net::SseSignal;
 use serde_json::{Value, json};
 
@@ -146,6 +147,14 @@ impl Engine {
     // ---- commands --------------------------------------------------------
 
     pub fn load_intentions(&mut self) {
+        if !self.module_enabled(ClarpModule::Intentions) {
+            if self.intentions.loading || !self.intentions.payload.items.is_empty() || !self.intentions.error.is_empty() {
+                let host = self.base_url.clone();
+                self.intentions.reset_for_host(&host);
+                self.changes.push(Change::Intentions);
+            }
+            return;
+        }
         if self.intentions.endpoint_host != self.base_url {
             let host = self.base_url.clone();
             self.intentions.reset_for_host(&host);
@@ -204,7 +213,7 @@ impl Engine {
         force_without_evidence: bool,
     ) {
         let id = id.trim();
-        if id.is_empty() {
+        if id.is_empty() || !self.module_enabled(ClarpModule::Intentions) {
             return;
         }
         self.intentions.mutating = true;
@@ -226,7 +235,7 @@ impl Engine {
     /// Triages a captured intention (`PUT /intentions/{id}` with `status = "triaged"`).
     pub fn triage_intention(&mut self, id: &str, owner_session: Option<&str>) {
         let id = id.trim();
-        if id.is_empty() {
+        if id.is_empty() || !self.module_enabled(ClarpModule::Intentions) {
             return;
         }
         self.intentions.mutating = true;
@@ -251,7 +260,7 @@ impl Engine {
     /// Dismisses an intention cleanly (`PUT /intentions/{id}` with `status = "closed"`).
     pub fn dismiss_intention(&mut self, id: &str) {
         let id = id.trim();
-        if id.is_empty() {
+        if id.is_empty() || !self.module_enabled(ClarpModule::Intentions) {
             return;
         }
         self.intentions.mutating = true;
@@ -271,7 +280,7 @@ impl Engine {
     /// Permanently deletes a tracked intention (`DELETE /intentions/{id}`).
     pub fn delete_intention(&mut self, id: &str) {
         let id = id.trim();
-        if id.is_empty() {
+        if id.is_empty() || !self.module_enabled(ClarpModule::Intentions) {
             return;
         }
         self.intentions.mutating = true;
@@ -286,7 +295,7 @@ impl Engine {
     /// Promotes an uncaptured live goal/plan into a tracked intention (`POST /intentions/promote`).
     pub fn promote_intention(&mut self, projected_id: &str, linked_plan_id: &str) {
         let projected_id = projected_id.trim();
-        if projected_id.is_empty() {
+        if projected_id.is_empty() || !self.module_enabled(ClarpModule::Intentions) {
             return;
         }
         self.intentions.mutating = true;
@@ -306,7 +315,7 @@ impl Engine {
     /// Merges a fragment intention into a target intention (`POST /intentions/merge`).
     pub fn merge_intentions(&mut self, source_id: &str, target_id: &str) {
         let (source_id, target_id) = (source_id.trim(), target_id.trim());
-        if source_id.is_empty() || target_id.is_empty() || source_id == target_id {
+        if source_id.is_empty() || target_id.is_empty() || source_id == target_id || !self.module_enabled(ClarpModule::Intentions) {
             return;
         }
         self.intentions.mutating = true;
@@ -410,6 +419,9 @@ impl Engine {
     }
 
     pub(crate) fn intentions_sse(&mut self, signal: &SseSignal) {
+        if !self.module_enabled(ClarpModule::Intentions) {
+            return;
+        }
         match signal {
             SseSignal::Connected(true) => {
                 if self.intentions.endpoint_host != self.base_url {

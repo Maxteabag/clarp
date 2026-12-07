@@ -204,6 +204,11 @@ export component AppWindow inherits Window {
     in property <int> intentions-attention;
     in property <bool> muted;
     in property <string> server-initial;
+    in property <bool> module-updates: true;
+    in property <bool> module-teams: true;
+    in property <bool> module-intentions: true;
+    in property <bool> module-dashboards: true;
+    in property <bool> module-voice: true;
     in-out property <string> surface: "chats";
     out property <string> query: sidebar.query;
     out property <string> scope: sidebar.scope;
@@ -587,6 +592,11 @@ export component AppWindow inherits Window {
                 muted: root.muted;
                 keyboard-focus: Look.keyboard-focus;
                 server-initial: root.server-initial;
+                show-updates: root.module-updates;
+                show-intentions: root.module-intentions;
+                show-dashboards: root.module-dashboards;
+                show-teams: root.module-teams;
+                show-voice: root.module-voice;
                 select-surface(surface) => { root.surface-chosen(surface); }
                 new-agent => { root.run-command("new"); }
                 toggle-artifacts => { ArtifactPanelBridge.toggle-panel(); }
@@ -614,6 +624,8 @@ export component AppWindow inherits Window {
                 nav-rail-visible: root.nav-rail-visible;
                 surface: root.surface;
                 attention: root.attention;
+                show-updates: root.module-updates;
+                show-teams: root.module-teams;
                 hide => { root.run-command("sidebar"); }
                 new-agent => { root.run-command("new"); }
                 open-surface(surface) => { root.surface-chosen(surface); }

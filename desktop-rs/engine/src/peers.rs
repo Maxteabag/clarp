@@ -602,6 +602,11 @@ impl Engine {
                     peer.engine.settings.set(key, value.clone());
                 }
             }
+            for key in [clarp_core::modules::PRESET_KEY, clarp_core::modules::ENABLED_KEY] {
+                if self.settings.get(key).is_none() && peer.engine.settings.get(key).is_some() {
+                    peer.engine.settings.remove(key);
+                }
+            }
             peer.engine.reload_preferences();
         }
     }
