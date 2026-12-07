@@ -912,6 +912,7 @@ pictures="$here/../static"
 open_files="$(python_unit LimitNOFILE)"
 case "$open_files" in ''|*[!0-9]*) open_files=65536 ;; esac
 arenas="$(python_unit Environment | tr ' ' '\n' | sed -n 's/^MALLOC_ARENA_MAX=//p' | head -1)"
+case "$arenas" in ''|*[!0-9]*) arenas=2 ;; esac
 
 for binary in clarp-host clarp-shim; do
     [ -x "$from/$binary" ] || { echo "install-host: $from/$binary is not there: build it with server-rs/tools/build release" >&2; exit 1; }
@@ -1374,7 +1375,7 @@ Environment="CLARP_SHARE_DIR=$share"
 Environment="CLARP_CACHE_DIR=$share/cache"
 Environment="CLAUDE_PWA_LOG_DIR=$share/logs"
 Environment="CLAUDE_PWA_DB=$share/data/no-python-state.sqlite"
-${arenas:+Environment="MALLOC_ARENA_MAX=$arenas"}
+Environment="MALLOC_ARENA_MAX=$arenas"
 # The Hosts this one is paired with are read only from the file --peers names, and the owner's
 # settings only from the folder --config names: a Host started without them has no peers, the
 # default of every setting, and no account reset command (issues 741 and 780).

@@ -624,6 +624,7 @@ pub fn limited_server_info(mut info: Value) -> Value {
         "clarp_version",
         "min_app_version",
         "capabilities",
+        "modules",
         "contract",
         "client",
         "local_connection",

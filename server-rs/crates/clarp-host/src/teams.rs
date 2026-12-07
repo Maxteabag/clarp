@@ -63,7 +63,44 @@ fn erase(table: &str, id: &str) -> Write {
     (table.into(), id.into(), None)
 }
 
+struct DisabledKeyValue;
+
+impl KeyValue for DisabledKeyValue {
+    fn get(&self, _table: &str, _key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        Ok(None)
+    }
+
+    fn put(&mut self, _table: &str, _key: &str, _value: &[u8]) -> Result<(), StoreError> {
+        Err(StoreError("teams module is disabled".into()))
+    }
+
+    fn put_together(&mut self, _writes: &[Write]) -> Result<(), StoreError> {
+        Err(StoreError("teams module is disabled".into()))
+    }
+
+    fn delete(&mut self, _table: &str, _key: &str) -> Result<bool, StoreError> {
+        Err(StoreError("teams module is disabled".into()))
+    }
+
+    fn list(&self, _table: &str) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        Ok(Vec::new())
+    }
+}
+
 impl Desk {
+    /// Empty in-memory desk used when the `teams` module is disabled, avoiding creating or
+    /// opening `teams.db` while still serving empty reads cleanly.
+    pub fn disabled() -> Self {
+        Self(Mutex::new(Stored {
+            disk: Box::new(DisabledKeyValue),
+            teams: Teams::new(),
+            delivery: Deliveries::new(),
+            delivery_order: 0,
+            latest_promotion: 0,
+            version: 0,
+        }))
+    }
+
     pub fn open(disk: Box<dyn KeyValue>) -> Result<Self, StoreError> {
         let latest_promotion = leader_memory::promotion_on_disk(&*disk)?;
         let teams = read::<Team>(&*disk, TEAMS)?
