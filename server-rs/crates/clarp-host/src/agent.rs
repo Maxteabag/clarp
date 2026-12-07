@@ -749,6 +749,54 @@ impl Ask {
             Self::Close(..) => "Close",
         }
     }
+
+    /// Whether handling this request represents real agent activity that should extend the
+    /// idle retirement countdown. Passive background provider polling, fleet broadcasts, and
+    /// pure read-only probes must not keep an idle worker thread pinned awake indefinitely;
+    /// `Ask::Amended` manages `idle_retire_at` explicitly inside `Worker::amended`.
+    fn resets_idle_retire(&self) -> bool {
+        !matches!(
+            self,
+            Self::Amended { .. }
+                | Self::VisitProvider(_)
+                | Self::ExpireProviderLinks(_)
+                | Self::HistoricalRead { .. }
+                | Self::HelperRead { .. }
+                | Self::RefreshTelling
+                | Self::LoginChanged
+                | Self::AccountBack
+                | Self::AccountHeld
+                | Self::AccountEnd
+                | Self::Explained { .. }
+                | Self::Experience { .. }
+                | Self::Queue { .. }
+                | Self::OpeningRow { .. }
+                | Self::Fate { .. }
+                | Self::UnrunRequest { .. }
+                | Self::Standing { .. }
+                | Self::RunningTrace { .. }
+                | Self::Shown { .. }
+                | Self::SaidSoFar { .. }
+                | Self::KeeperEvents { .. }
+                | Self::GoalEvents { .. }
+                | Self::Tail { .. }
+                | Self::After { .. }
+                | Self::Before { .. }
+                | Self::JobRecord { .. }
+                | Self::JobTimeline { .. }
+                | Self::Row { .. }
+                | Self::Delivery { .. }
+                | Self::RevisionAt { .. }
+                | Self::TerminalFacts { .. }
+                | Self::Delegation {
+                    command: DelegationCommand::Inspect(_)
+                        | DelegationCommand::Applied(..)
+                        | DelegationCommand::Baseline(_)
+                        | DelegationCommand::ListenerRead(..),
+                    ..
+                }
+        )
+    }
 }
 
 /// What an agent is doing, as anyone may read it at any time without asking the agent.
@@ -873,6 +921,33 @@ const ARCHIVED_IDLE_RETIRE: Duration = Duration::from_secs(30);
 /// back to dormant storage when it has no running turn, queue, jobs, speech, or pending timers.
 const ACTIVE_IDLE_RETIRE: Duration = Duration::from_secs(120);
 
+/// Minimum log sequence number for an active agent to qualify for keeping an Arc-shared
+/// `BooksSnapshot` in `ChannelState::Dormant` when retiring.
+const HEAVY_AGENT_SEQ: u64 = 15_000;
+
+/// Maximum age since the agent's newest conversation row for retaining `BooksSnapshot`
+/// across idle retirement (older heavy agents release their snapshot back to the OS).
+const HEAVY_RECENT_MS: i64 = 12 * 60 * 60 * 1_000;
+
+/// Whether a retiring idle worker should retain its in-memory `BooksSnapshot` inside
+/// `ChannelState::Dormant` for sub-2ms wake-ups. Only unpaused, unarchived, non-janitor heavy
+/// agents (`last_seq >= 15,000`) with recent conversation activity (within 12h) keep their
+/// snapshot; older, paused, archived, or janitor agents drop it so `RecorderState`, `JobBook`,
+/// `ArtifactBook`, and `GoalBook` return to the OS.
+fn should_keep_dormant_books(
+    is_janitor: bool,
+    is_archived: bool,
+    paused: bool,
+    last_seq: u64,
+    newest_ts_ms: Option<i64>,
+    now_ms: i64,
+) -> bool {
+    if is_janitor || is_archived || paused || last_seq < HEAVY_AGENT_SEQ {
+        return false;
+    }
+    newest_ts_ms.is_some_and(|ts_ms| now_ms.saturating_sub(ts_ms) <= HEAVY_RECENT_MS)
+}
+
 /// Maximum number of idle non-janitor active agents kept warm immediately after Host boot.
 /// Set to 0 so every completely idle active agent (including heavy ones) parks straight to
 /// dormant state once its initial view is populated and writes `boot-view.json` for sub-second
@@ -916,6 +991,10 @@ struct Dormant {
     /// Minimal read-only log metadata so `/log` reads on an idle dormant agent can read committed
     /// SQLite rows directly without waking the agent's OS thread or replaying its books.
     dormant_log: Option<clarp_actor::DormantLogMeta>,
+    /// Timestamp (ms since epoch) after which no experience-window events (user send reads or
+    /// failures) occurred while this agent was idle/dormant. Periodic experience sweeps whose
+    /// `since` is strictly newer than this timestamp can answer directly without waking the agent.
+    experience_quiet_since_ms: Option<i64>,
 }
 
 /// The way to an agent's thread (or its dormant record when archived).
@@ -1136,6 +1215,7 @@ impl AgentHandle {
                     view_tx,
                     books,
                     dormant_log: _,
+                    experience_quiet_since_ms: _,
                 } = *dormant;
                 let (tx, rx) = mpsc::channel();
                 let name = format!("agent-{}", setup.record.session);
@@ -1545,11 +1625,70 @@ impl AgentHandle {
         since: i64,
         now: i64,
     ) -> Result<crate::experience_watch::AgentFacts, Unavailable> {
+        let dormant_facts = {
+            let view = self.view.borrow().clone();
+            if view.broken.is_none()
+                && !view.glanced
+                && view.status.live.is_none()
+                && view.status.waiting.is_empty()
+                && view.status.queue_depth == 0
+            {
+                let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                match &*slot {
+                    ChannelState::Dormant(dormant)
+                        if dormant
+                            .experience_quiet_since_ms
+                            .is_some_and(|quiet| since > quiet) =>
+                    {
+                        Some(crate::experience_watch::AgentFacts {
+                            queue: Vec::new(),
+                            parked: None,
+                            paused: view.status.paused,
+                            window: clarp_kernel::experience::Window::default(),
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        };
+        if let Some(facts) = dormant_facts {
+            return Ok(facts);
+        }
         self.ask(|answer| Ask::Experience { since, now, answer })
             .await
     }
 
     pub async fn queue(&self) -> Result<(Vec<Waiting>, QueueState), Unavailable> {
+        let dormant_queue = {
+            let view = self.view.borrow().clone();
+            if view.broken.is_none()
+                && !view.glanced
+                && view.status.live.is_none()
+                && view.status.waiting.is_empty()
+                && view.status.queue_depth == 0
+            {
+                let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+                matches!(&*slot, ChannelState::Dormant(_)).then(|| {
+                    (
+                        Vec::new(),
+                        QueueState {
+                            waiting: 0,
+                            listed: view.status.listed_queue_depth,
+                            paused: view.status.paused,
+                            revision: view.status.queue_revision,
+                            steerable: false,
+                        },
+                    )
+                })
+            } else {
+                None
+            }
+        };
+        if let Some(queue) = dormant_queue {
+            return Ok(queue);
+        }
         self.ask(|answer| Ask::Queue { answer }).await
     }
 
@@ -1588,6 +1727,16 @@ impl AgentHandle {
 
     /// The trace of this turn when it is the agent's running turn now (`Actor::running_trace`).
     pub async fn running_trace(&self, turn: u64) -> Result<Option<String>, Unavailable> {
+        let dormant_idle = {
+            let view = self.view.borrow().clone();
+            view.broken.is_none()
+                && !view.glanced
+                && view.status.live.is_none()
+                && self.is_dormant()
+        };
+        if dormant_idle {
+            return Ok(None);
+        }
         self.ask(|answer| Ask::RunningTrace { turn, answer }).await
     }
 
@@ -1918,6 +2067,17 @@ impl AgentHandle {
     }
 
     pub async fn job_record(&self, id: String) -> Result<Option<Job>, Unavailable> {
+        let dormant_hit = {
+            let view = self.view.borrow().clone();
+            if view.broken.is_none() && !view.glanced && self.is_dormant() {
+                view.jobs.iter().find(|job| job.id == id).cloned()
+            } else {
+                None
+            }
+        };
+        if let Some(job) = dormant_hit {
+            return Ok(Some(job));
+        }
         self.ask(|answer| Ask::JobRecord { id, answer }).await
     }
     pub async fn job_timeline(
@@ -2175,6 +2335,20 @@ impl AgentHandle {
 
     pub fn view(&self) -> Arc<View> {
         self.view.borrow().clone()
+    }
+
+    /// Reads the cached `View` and current dormancy state without ever waking a dormant worker.
+    pub fn peek_dormant_or_running<T>(&self, read: impl FnOnce(&View, bool) -> T) -> T {
+        let view = self.view.borrow().clone();
+        let dormant = self.is_dormant();
+        read(&view, dormant)
+    }
+
+    /// Returns the agent's cached `Books` when its authoritative `View` is already loaded
+    /// (whether running or parked in `Dormant`), without waking a dormant worker thread.
+    pub fn books_if_loaded(&self) -> Option<Arc<Books>> {
+        let view = self.view.borrow().clone();
+        (view.broken.is_none() && !view.glanced).then(|| view.books.clone())
     }
 
     /// Tells the agent's thread what the agent now is: its name, whether it is muted or put
@@ -2481,6 +2655,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
         view_tx,
         books: None,
         dormant_log: None,
+        experience_quiet_since_ms: None,
     }))));
     AgentHandle {
         slot,
@@ -3226,6 +3401,14 @@ struct BootViewCache {
     owner_waits_ahead: usize,
     #[serde(default)]
     dormant_log: Option<clarp_actor::DormantLogMeta>,
+    #[serde(default)]
+    experience_quiet_since_ms: Option<i64>,
+}
+
+struct LoadedBootView {
+    view: Arc<View>,
+    dormant_log: Option<clarp_actor::DormantLogMeta>,
+    experience_quiet_since_ms: Option<i64>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3238,6 +3421,7 @@ fn persist_boot_view(
     hides_coordination: bool,
     view: &View,
     dormant_log: Option<clarp_actor::DormantLogMeta>,
+    experience_quiet_since_ms: Option<i64>,
 ) {
     if view.broken.is_some()
         || view.glanced
@@ -3287,6 +3471,7 @@ fn persist_boot_view(
         speech: view.speech.lines().to_vec(),
         owner_waits_ahead: view.owner_waits.ahead,
         dormant_log,
+        experience_quiet_since_ms,
     };
     let Ok(bytes) = serde_json::to_vec(&cache) else {
         return;
@@ -3309,10 +3494,7 @@ fn persist_boot_view(
     }
 }
 
-fn load_boot_view(
-    setup: &Setup,
-    now_ms: i64,
-) -> Option<(Arc<View>, Option<clarp_actor::DormantLogMeta>)> {
+fn load_boot_view(setup: &Setup, now_ms: i64) -> Option<LoadedBootView> {
     let dir = &setup.profile.dir;
     let stamp = log_stamp(dir)?;
     let bytes = std::fs::read(dir.join(BOOT_VIEW_FILE)).ok()?;
@@ -3349,8 +3531,8 @@ fn load_boot_view(
     let mut speech = SpeechBook::from_lines(cache.speech);
     speech.forget_before(now_ms - clarp_kernel::spoken::KEPT_FOR_MS);
     let speech = Arc::new(speech);
-    Some((
-        Arc::new(View {
+    Some(LoadedBootView {
+        view: Arc::new(View {
             team_activity_ms: cache.team_activity_ms,
             last_real_message_ms: cache.last_real_message_ms,
             native_goal: None,
@@ -3379,8 +3561,9 @@ fn load_boot_view(
             },
             glanced: false,
         }),
-        cache.dormant_log,
-    ))
+        dormant_log: cache.dormant_log,
+        experience_quiet_since_ms: cache.experience_quiet_since_ms,
+    })
 }
 
 fn count_requests_for(record: &AgentRecord, hub: &Hub, books: &Books, now: i64) -> usize {
@@ -3418,7 +3601,12 @@ impl Worker {
             return FastBoot::Miss(Box::new(self));
         }
         let now_ms = self.now_ms();
-        let Some((view, dormant_log)) = load_boot_view(&self.setup, now_ms) else {
+        let Some(LoadedBootView {
+            view,
+            dormant_log,
+            experience_quiet_since_ms,
+        }) = load_boot_view(&self.setup, now_ms)
+        else {
             return FastBoot::Miss(Box::new(self));
         };
         let route = self.route.clone();
@@ -3473,6 +3661,7 @@ impl Worker {
             view_tx: view,
             books: None,
             dormant_log,
+            experience_quiet_since_ms,
         }));
         drop(slot);
         drop(close_state);
@@ -3505,21 +3694,11 @@ impl Worker {
                 || warm_budget
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
                     .is_err());
-        // Retain Arc-shared `BooksSnapshot` at boot only for unpaused recently-active heavy
+        // Retain Arc-shared `BooksSnapshot` only for unpaused recently-active heavy
         // non-janitor agents (active within 12h and `last_seq >= 15,000`) so hot heavy agents
         // wake in <2ms while older or paused heavy agents release their RecorderState/JobBook.
-        const HEAVY_AGENT_SEQ: u64 = 15_000;
-        const HEAVY_RECENT_MS: i64 = 12 * 60 * 60 * 1_000;
         if should_park {
-            let recently_active = self
-                .newest
-                .as_ref()
-                .is_some_and(|row| self.now_ms().saturating_sub(row.ts_ms) <= HEAVY_RECENT_MS);
-            let keep_books = !self.setup.record.is_janitor
-                && recently_active
-                && self.actor.as_ref().is_some_and(|actor| {
-                    actor.last_seq() >= HEAVY_AGENT_SEQ && !actor.status().paused
-                });
+            let keep_books = self.keep_dormant_books();
             match self.try_retire_to_dormant(&rx, false, keep_books) {
                 Ok(()) => return,
                 Err((stay, pending_ask)) => {
@@ -3761,11 +3940,7 @@ impl Worker {
                 && retire_due.is_some_and(|at| at <= Instant::now())
                 && self.can_retire_idle(has_active_timers)
             {
-                let keep_books = !self.setup.record.is_janitor
-                    && self
-                        .actor
-                        .as_ref()
-                        .is_some_and(|actor| actor.last_seq() >= 15_000 && !actor.status().paused);
+                let keep_books = self.keep_dormant_books();
                 match self.try_retire_to_dormant(rx, true, keep_books) {
                     Ok(()) => return,
                     Err((stay, Some(pending))) => {
@@ -3842,7 +4017,7 @@ impl Worker {
                 drop(closed);
                 return;
             }
-            let was_amended = matches!(&ask, Ask::Amended { .. });
+            let resets_idle = ask.resets_idle_retire();
             if matches!(&ask, Ask::SpoolChanged) {
                 mailbox.drain_matching(rx, |pending| matches!(pending, Ask::SpoolChanged));
             }
@@ -3862,7 +4037,7 @@ impl Worker {
                 );
                 self.actor = None;
             }
-            if !was_amended {
+            if resets_idle {
                 self.idle_retire_at = idle_retire_for(&self.setup.record);
             }
             self.tell_shown();
@@ -3914,6 +4089,20 @@ impl Worker {
             && (is_archived || !actor.speech().has_active())
     }
 
+    fn keep_dormant_books(&self) -> bool {
+        let Some(actor) = self.actor.as_ref() else {
+            return false;
+        };
+        should_keep_dormant_books(
+            self.setup.record.is_janitor,
+            self.setup.record.archived_at_ms.is_some(),
+            actor.status().paused,
+            actor.last_seq(),
+            self.newest.as_ref().map(|row| row.ts_ms),
+            self.now_ms(),
+        )
+    }
+
     /// Atomically parks an idle worker back into [`ChannelState::Dormant`], respecting
     /// the global `close -> slot` lock order and draining any concurrently enqueued request.
     /// - `Ok(())`: retired cleanly; caller must return and end the thread.
@@ -3931,6 +4120,32 @@ impl Worker {
         if prune_cursors && let Some(actor) = self.actor.as_mut() {
             let _ = actor.prune_obsolete_cursors();
         }
+        // Compute a sound lower bound for empty experience windows before locking `close -> slot`
+        // so periodic `experience_watch` sweeps never wake long-idle dormant agents.
+        let now_ms = self.now_ms();
+        let experience_quiet_since_ms = self.actor.as_ref().map(|actor| {
+            const QUIET_PROBE_MS: i64 = 24 * 60 * 60 * 1_000;
+            let probe_since = now_ms.saturating_sub(QUIET_PROBE_MS);
+            let view = self.view.borrow();
+            let looks_quiet_24h = view.last_real_message_ms < probe_since
+                && view.team_activity_ms < probe_since
+                && view.latest_turn_start < probe_since
+                && view.status.completed_at_ms < probe_since
+                && view
+                    .status
+                    .last
+                    .as_ref()
+                    .is_none_or(|last| last.ended_at_ms < probe_since);
+            if looks_quiet_24h
+                && let Ok(window) = actor.experience_window(probe_since, now_ms)
+                && window.reads.is_empty()
+                && window.failed == 0
+            {
+                probe_since
+            } else {
+                now_ms
+            }
+        });
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();
@@ -3998,6 +4213,7 @@ impl Worker {
             view_tx: view,
             books,
             dormant_log,
+            experience_quiet_since_ms,
         }));
         drop(slot);
         drop(close_state);
@@ -4021,6 +4237,7 @@ impl Worker {
                 hides_coordination,
                 &view,
                 dormant_log,
+                experience_quiet_since_ms,
             );
         }
         Ok(())
@@ -9329,5 +9546,139 @@ mod mailbox_tests {
         assert_eq!(mailbox.next(&rx, None, now), Ok("get-log"));
         assert_eq!(mailbox.next(&rx, None, now), Ok("send"));
         assert!(mailbox.is_empty());
+    }
+
+    #[test]
+    fn should_keep_dormant_books_requires_recent_heavy_unpaused_active_agent() {
+        let now_ms = 1_800_000_000_000_i64;
+        let recent = Some(now_ms - HEAVY_RECENT_MS);
+        let stale = Some(now_ms - HEAVY_RECENT_MS - 1);
+
+        assert!(should_keep_dormant_books(
+            false,
+            false,
+            false,
+            HEAVY_AGENT_SEQ,
+            recent,
+            now_ms
+        ));
+        assert!(
+            !should_keep_dormant_books(false, false, false, HEAVY_AGENT_SEQ, stale, now_ms),
+            "stale heavy agents (>12h) must drop BooksSnapshot on idle retirement"
+        );
+        assert!(!should_keep_dormant_books(
+            false,
+            false,
+            false,
+            HEAVY_AGENT_SEQ,
+            None,
+            now_ms
+        ));
+        assert!(!should_keep_dormant_books(
+            false,
+            false,
+            false,
+            HEAVY_AGENT_SEQ - 1,
+            recent,
+            now_ms
+        ));
+        assert!(!should_keep_dormant_books(
+            false,
+            false,
+            true,
+            HEAVY_AGENT_SEQ,
+            recent,
+            now_ms
+        ));
+        assert!(!should_keep_dormant_books(
+            false,
+            true,
+            false,
+            HEAVY_AGENT_SEQ,
+            recent,
+            now_ms
+        ));
+        assert!(!should_keep_dormant_books(
+            true,
+            false,
+            false,
+            HEAVY_AGENT_SEQ,
+            recent,
+            now_ms
+        ));
+    }
+
+    #[test]
+    fn ask_resets_idle_retire_skips_background_and_read_only_probes() {
+        let (queue_tx, _) = oneshot::channel();
+        let (exp_tx, _) = oneshot::channel();
+        let (tail_tx, _) = oneshot::channel();
+        let (row_tx, _) = oneshot::channel();
+        let (label_tx, _) = oneshot::channel();
+        let (resume_tx, _) = oneshot::channel();
+        let (deleg_tx, _) = mpsc::channel();
+
+        assert!(!Ask::VisitProvider("native-1".into()).resets_idle_retire());
+        assert!(!Ask::ExpireProviderLinks("native-1".into()).resets_idle_retire());
+        assert!(!Ask::RefreshTelling.resets_idle_retire());
+        assert!(!Ask::LoginChanged.resets_idle_retire());
+        assert!(!Ask::AccountBack.resets_idle_retire());
+        assert!(!Ask::Queue { answer: queue_tx }.resets_idle_retire());
+        assert!(
+            !Ask::Experience {
+                since: 0,
+                now: 1,
+                answer: exp_tx,
+            }
+            .resets_idle_retire()
+        );
+        assert!(
+            !Ask::Tail {
+                limit: 10,
+                which: Which::All,
+                answer: tail_tx,
+            }
+            .resets_idle_retire()
+        );
+        assert!(
+            !Ask::Row {
+                id: "row-1".into(),
+                answer: row_tx,
+            }
+            .resets_idle_retire()
+        );
+        assert!(
+            !Ask::Delegation {
+                command: DelegationCommand::Inspect(None),
+                answer: deleg_tx,
+            }
+            .resets_idle_retire()
+        );
+
+        assert!(Ask::SpoolChanged.resets_idle_retire());
+        assert!(
+            Ask::Label {
+                text: "working".into(),
+                answer: label_tx,
+            }
+            .resets_idle_retire()
+        );
+        assert!(
+            Ask::Resume {
+                by: "user".into(),
+                answer: resume_tx,
+            }
+            .resets_idle_retire()
+        );
+    }
+
+    #[test]
+    fn non_waking_helpers_read_cached_view_and_books() {
+        let (agent, _rx) = agent_mailbox();
+        assert!(agent.books_if_loaded().is_some());
+        let (backend, dormant) =
+            agent.peek_dormant_or_running(|view, dormant| (view.backend, dormant));
+        assert_eq!(backend, "scripted");
+        assert!(!dormant);
     }
 }

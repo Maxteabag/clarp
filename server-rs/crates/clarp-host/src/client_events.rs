@@ -241,6 +241,48 @@ impl Source {
     }
 }
 
+/// Reclaim legacy `auto_vacuum = NONE` client-event databases whose freelist has grown past
+/// half of the file, switching them to `PRAGMA auto_vacuum = INCREMENTAL` via a one-time
+/// `VACUUM` without touching `user_version` so rollback stays safe.
+fn migrate_legacy_auto_vacuum(path: &std::path::Path) -> Result<bool, String> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let connection = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|error| error.to_string())?;
+    connection
+        .execute_batch("PRAGMA busy_timeout=5000;")
+        .map_err(|error| error.to_string())?;
+    let auto_vacuum: i64 = connection
+        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if auto_vacuum != 0 {
+        return Ok(false);
+    }
+    let page_count: i64 = connection
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if page_count == 0 {
+        connection
+            .execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")
+            .map_err(|error| error.to_string())?;
+        return Ok(true);
+    }
+    let freelist_count: i64 = connection
+        .query_row("PRAGMA freelist_count", [], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if freelist_count <= page_count / 2 {
+        return Ok(false);
+    }
+    connection
+        .execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+        .map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
 pub struct Desk {
     path: PathBuf,
     connection: Arc<tokio::sync::Mutex<Option<Store>>>,
@@ -262,6 +304,9 @@ impl Desk {
         let path = self.path.clone();
         tokio::task::spawn_blocking(move || {
             if connection.is_none() {
+                if let Err(why) = migrate_legacy_auto_vacuum(&path) {
+                    eprintln!("clientEventsVacuumSkip {why}");
+                }
                 *connection = Some(Store::open(&path)?);
             }
             let store = connection
@@ -586,5 +631,185 @@ mod tests {
             by[&("desktop-phone".to_owned(), "desktop".to_owned())].count,
             1
         );
+    }
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("clarp-client-events-{tag}-{}", crate::ids::hex(12)));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn pragma_i64(path: &std::path::Path, pragma: &str) -> i64 {
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.query_row(&format!("PRAGMA {pragma}"), [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn seed_legacy_db(path: &std::path::Path, total_rows: i64, keep_rows: i64) {
+        let mut conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "PRAGMA auto_vacuum=NONE;
+             PRAGMA journal_mode=WAL;
+             PRAGMA user_version=7;
+             CREATE TABLE client_events (
+                 id INTEGER PRIMARY KEY,
+                 received_at INTEGER NOT NULL,
+                 device TEXT NOT NULL,
+                 client TEXT NOT NULL,
+                 client_build TEXT NOT NULL,
+                 client_contract INTEGER,
+                 server_id TEXT NOT NULL,
+                 event TEXT NOT NULL,
+                 level TEXT NOT NULL,
+                 detail TEXT,
+                 trace_id TEXT,
+                 keep INTEGER NOT NULL,
+                 size INTEGER NOT NULL
+             ) STRICT;",
+        )
+        .unwrap();
+        let payload = "x".repeat(3500);
+        let tx = conn.transaction().unwrap();
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO client_events
+                     (received_at, device, client, client_build, client_contract, server_id,
+                      event, level, detail, trace_id, keep, size)
+                     VALUES (?1, 'phone', 'ios', '500', 80, 'host', 'log', 'info', ?2, NULL, 1, 3600)",
+                )
+                .unwrap();
+            for i in 0..total_rows {
+                stmt.execute(rusqlite::params![10_000_000 + i, payload])
+                    .unwrap();
+            }
+        }
+        if keep_rows < total_rows {
+            tx.execute(
+                "DELETE FROM client_events WHERE id <= ?1",
+                [total_rows - keep_rows],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn desk_enables_incremental_auto_vacuum_and_reclaims_pages_after_prune() {
+        let dir = TempDir::new("incremental");
+        let path = dir.0.join("client-events.sqlite");
+        let desk = Desk::new(path.clone());
+        let base_ms = 10_000_000_i64;
+        let payload = "p".repeat(3000);
+        let rows: Vec<Event> = (0..80)
+            .map(|i| Event {
+                received_at: base_ms + i,
+                device: "phone".into(),
+                client: "ios".into(),
+                client_build: "500".into(),
+                client_contract: Some(80),
+                server_id: "host".into(),
+                event: "note".into(),
+                level: "info".into(),
+                detail: Some(payload.clone()),
+                trace_id: None,
+                kept: false,
+            })
+            .collect();
+        desk.call(move |store| {
+            store
+                .record(&rows, "phone", base_ms + 100)
+                .map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(pragma_i64(&path, "auto_vacuum"), 2);
+        let before_pages = pragma_i64(&path, "page_count");
+        assert!(
+            before_pages > 40,
+            "expected populated DB pages, got {before_pages}"
+        );
+
+        let expired_now = base_ms + clarp_store_sqlite::client_events::CONTEXT_MS + 10_000;
+        desk.call(move |store| store.prune(expired_now).map_err(|e| e.to_string()))
+            .await
+            .unwrap();
+
+        let after_pages = pragma_i64(&path, "page_count");
+        assert!(
+            after_pages < before_pages / 2,
+            "expected incremental_vacuum after prune to shrink page_count from {before_pages}, got {after_pages}"
+        );
+    }
+
+    #[tokio::test]
+    async fn desk_migrates_legacy_freelist_heavy_db_without_changing_user_version() {
+        let dir = TempDir::new("migrate-legacy");
+        let path = dir.0.join("client-events.sqlite");
+        seed_legacy_db(&path, 120, 10);
+
+        let before_pages = pragma_i64(&path, "page_count");
+        let before_freelist = pragma_i64(&path, "freelist_count");
+        assert_eq!(pragma_i64(&path, "auto_vacuum"), 0);
+        assert_eq!(pragma_i64(&path, "user_version"), 7);
+        assert!(
+            before_freelist > before_pages / 2,
+            "expected >50% freelist before migration ({before_freelist}/{before_pages})"
+        );
+
+        let desk = Desk::new(path.clone());
+        let rows = desk
+            .call(|store| {
+                store
+                    .read(
+                        &Filters {
+                            device: None,
+                            since_ms: None,
+                            level: None,
+                            event: None,
+                            limit: 50,
+                        },
+                        10_001_000,
+                    )
+                    .map_err(|e| e.to_string())
+            })
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 10, "live rows must survive one-time VACUUM");
+
+        assert_eq!(pragma_i64(&path, "auto_vacuum"), 2);
+        assert_eq!(pragma_i64(&path, "user_version"), 7);
+        assert_eq!(pragma_i64(&path, "freelist_count"), 0);
+        let after_pages = pragma_i64(&path, "page_count");
+        assert!(
+            after_pages < before_pages / 2,
+            "expected legacy VACUUM to reclaim >50% of pages ({before_pages} -> {after_pages})"
+        );
+    }
+
+    #[test]
+    fn migrate_legacy_auto_vacuum_skips_healthy_db_under_half_freelist() {
+        let dir = TempDir::new("healthy-legacy");
+        let path = dir.0.join("client-events.sqlite");
+        seed_legacy_db(&path, 40, 40);
+
+        assert_eq!(pragma_i64(&path, "auto_vacuum"), 0);
+        assert_eq!(pragma_i64(&path, "freelist_count"), 0);
+        assert!(!migrate_legacy_auto_vacuum(&path).unwrap());
+        assert_eq!(pragma_i64(&path, "auto_vacuum"), 0);
     }
 }
