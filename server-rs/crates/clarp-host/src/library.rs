@@ -1278,6 +1278,168 @@ impl Serialize for PayloadWithContent<'_> {
     }
 }
 
+/// Threshold above which list responses omit bulky HTML form pages (emitting `content_omitted`)
+/// and strip redundant `payload.content` / `payload.diff` duplicates.
+const LIST_INLINE_CONTENT_LIMIT: usize = 4_096;
+/// Threshold above which list responses cap non-`html_form` inline `content`/`diff` blobs.
+const LIST_MAX_INLINE_TEXT_BYTES: usize = 16_384;
+/// Plan history count above which default list responses omit history via `history_omitted`.
+const LIST_PLAN_HISTORY_LIMIT: usize = 5;
+/// Maximum item detail characters kept in slimmed plan list rows.
+const LIST_ITEM_DETAIL_MAX_CHARS: usize = 512;
+/// Maximum subgoals kept inline in slimmed plan list rows.
+const LIST_PLAN_SUBGOALS_LIMIT: usize = 20;
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let finalized = Sha256::digest(bytes);
+    let mut out = String::with_capacity(finalized.len() * 2);
+    for byte in finalized {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn truncate_list_text(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = String::with_capacity(end + 32);
+    out.push_str(&text[..end]);
+    out.push_str("\n… (truncated in list view)");
+    out
+}
+
+fn clip_plan_item_details(items: &mut [Value]) {
+    for item in items {
+        if let Some(obj) = item.as_object_mut() {
+            if let Some(detail) = obj.get("detail").and_then(Value::as_str)
+                && detail.chars().count() > LIST_ITEM_DETAIL_MAX_CHARS
+            {
+                let clipped: String = detail.chars().take(LIST_ITEM_DETAIL_MAX_CHARS).collect();
+                obj.insert("detail".to_owned(), Value::String(format!("{clipped}…")));
+            }
+            if let Some(subtasks) = obj.get_mut("subtasks").and_then(Value::as_array_mut) {
+                clip_plan_item_details(subtasks);
+            }
+        }
+    }
+}
+
+fn slim_plan_extras(plan: &mut Value) {
+    let Some(obj) = plan.as_object_mut() else {
+        return;
+    };
+    if obj
+        .get("history")
+        .and_then(Value::as_array)
+        .is_some_and(|h| !h.is_empty())
+    {
+        obj.remove("history");
+    }
+    if let Some(ledger) = obj.get_mut("ledger").and_then(Value::as_object_mut) {
+        ledger.remove("accounting");
+    }
+    if obj
+        .get("subgoals")
+        .and_then(Value::as_array)
+        .is_some_and(|s| s.len() > LIST_PLAN_SUBGOALS_LIMIT)
+    {
+        obj.remove("subgoals");
+    }
+    if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
+        clip_plan_item_details(items);
+    }
+}
+
+fn plan_is_bulky(plan: &Value) -> bool {
+    let goal_history_big = plan
+        .get("goal")
+        .and_then(|g| g.get("history"))
+        .and_then(Value::as_array)
+        .is_some_and(|h| h.len() > LIST_PLAN_HISTORY_LIMIT);
+    let plan_history_big = plan
+        .get("history")
+        .and_then(Value::as_array)
+        .is_some_and(|h| h.len() > LIST_PLAN_HISTORY_LIMIT);
+    let has_accounting = plan
+        .get("ledger")
+        .and_then(|l| l.get("accounting"))
+        .and_then(Value::as_array)
+        .is_some_and(|a| !a.is_empty());
+    let subgoals_big = plan
+        .get("subgoals")
+        .and_then(Value::as_array)
+        .is_some_and(|s| s.len() > LIST_PLAN_SUBGOALS_LIMIT);
+    let details_big = plan
+        .get("items")
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items.iter().any(|item| {
+                item.get("detail")
+                    .and_then(Value::as_str)
+                    .is_some_and(|d| d.len() > LIST_ITEM_DETAIL_MAX_CHARS)
+            })
+        });
+    goal_history_big || plan_history_big || has_accounting || subgoals_big || details_big
+}
+
+struct SlimPayload<'a> {
+    payload: &'a Map<String, Value>,
+    page_content: Option<&'a str>,
+    omit_content: bool,
+    omit_large_duplicates: bool,
+}
+
+impl Serialize for SlimPayload<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap as _;
+        let mut map = serializer.serialize_map(None)?;
+        let mut wrote_content = false;
+        for (key, value) in self.payload {
+            if key == "content" {
+                if self.omit_content {
+                    continue;
+                }
+                if let Some(content) = self.page_content {
+                    map.serialize_entry("content", content)?;
+                    wrote_content = true;
+                    continue;
+                }
+                if self.omit_large_duplicates
+                    && value
+                        .as_str()
+                        .is_some_and(|text| text.len() > LIST_INLINE_CONTENT_LIMIT)
+                {
+                    continue;
+                }
+                map.serialize_entry(key, value)?;
+                wrote_content = true;
+            } else if key == "diff"
+                && self.omit_large_duplicates
+                && value
+                    .as_str()
+                    .is_some_and(|text| text.len() > LIST_INLINE_CONTENT_LIMIT)
+            {
+                continue;
+            } else {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        if !self.omit_content
+            && !wrote_content
+            && let Some(content) = self.page_content
+        {
+            map.serialize_entry("content", content)?;
+        }
+        map.end()
+    }
+}
+
 #[derive(Serialize)]
 struct ContentOmitted<'a> {
     reason: &'static str,
@@ -1295,6 +1457,7 @@ struct WireArtifactRow<'a> {
     goals: &'a GoalBook,
     now_ms: i64,
     representation: &'a str,
+    full: bool,
     capable: render_spec::Access,
     page_content: Option<&'a str>,
     attention_bucket: Option<&'static str>,
@@ -1317,6 +1480,19 @@ impl Serialize for WireArtifactRow<'_> {
             }
             return row.serialize(serializer);
         }
+        let is_html_form = self.artifact.kind == "html_form";
+        let omit_page = self.artifact.page.as_ref().is_some_and(|page| {
+            self.representation == "summary-v1"
+                || (!self.full && page.bytes > LIST_INLINE_CONTENT_LIMIT as u64)
+        });
+        let inline_html_content = (is_html_form && self.artifact.page.is_none())
+            .then(|| self.artifact.payload.get("content").and_then(Value::as_str))
+            .flatten();
+        let omit_inline_html = inline_html_content.is_some_and(|html| {
+            self.representation == "summary-v1"
+                || (!self.full && html.len() > LIST_INLINE_CONTENT_LIMIT)
+        });
+        let omit_html_content = omit_page || omit_inline_html;
         use serde::ser::SerializeMap as _;
         let mut map = serializer.serialize_map(None)?;
         map.serialize_entry("artifact_id", &self.artifact.artifact_id)?;
@@ -1339,7 +1515,17 @@ impl Serialize for WireArtifactRow<'_> {
         map.serialize_entry("agent_name", self.persona)?;
         map.serialize_entry("pinned", &self.artifact.pinned_at.is_some())?;
         if self.representation.is_empty() {
-            if let Some(content) = self.page_content {
+            if !self.full {
+                map.serialize_entry(
+                    "payload",
+                    &SlimPayload {
+                        payload: &self.artifact.payload,
+                        page_content: (!omit_page).then_some(self.page_content).flatten(),
+                        omit_content: omit_html_content,
+                        omit_large_duplicates: true,
+                    },
+                )?;
+            } else if let Some(content) = self.page_content {
                 map.serialize_entry(
                     "payload",
                     &PayloadWithContent {
@@ -1363,7 +1549,27 @@ impl Serialize for WireArtifactRow<'_> {
                     if key == "version" {
                         version_for_omitted = Some(value);
                     }
-                    if key == "content" && self.page_content.is_some() {
+                    if key == "content" {
+                        if self.artifact.page.is_some() || omit_inline_html {
+                            continue;
+                        }
+                        if !self.full
+                            && !is_html_form
+                            && let Some(text) = value.as_str()
+                            && text.len() > LIST_MAX_INLINE_TEXT_BYTES
+                        {
+                            let clipped = truncate_list_text(text, LIST_MAX_INLINE_TEXT_BYTES);
+                            map.serialize_entry(key, &clipped)?;
+                            continue;
+                        }
+                    }
+                    if key == "diff"
+                        && !self.full
+                        && let Some(text) = value.as_str()
+                        && text.len() > LIST_MAX_INLINE_TEXT_BYTES
+                    {
+                        let clipped = truncate_list_text(text, LIST_MAX_INLINE_TEXT_BYTES);
+                        map.serialize_entry(key, &clipped)?;
                         continue;
                     }
                     map.serialize_entry(key, value)?;
@@ -1381,10 +1587,12 @@ impl Serialize for WireArtifactRow<'_> {
             }
             "plan" if !self.artifact.reference_id.is_empty() => {
                 let mut plan = self.goals.get(&self.artifact.reference_id, self.now_ms);
-                if self.representation == "summary-v1"
-                    && let Some(ref mut plan_val) = plan
+                if let Some(ref mut plan_val) = plan
+                    && (self.representation == "summary-v1"
+                        || (!self.full && plan_is_bulky(plan_val)))
                 {
                     omit_plan_history(plan_val);
+                    slim_plan_extras(plan_val);
                 }
                 map.serialize_entry("plan", &plan)?;
             }
@@ -1394,7 +1602,7 @@ impl Serialize for WireArtifactRow<'_> {
             map.serialize_entry("attention_bucket", bucket)?;
         }
         if let Some(page) = &self.artifact.page {
-            if self.representation == "summary-v1" {
+            if omit_page {
                 map.serialize_entry(
                     "content_omitted",
                     &ContentOmitted {
@@ -1408,6 +1616,17 @@ impl Serialize for WireArtifactRow<'_> {
             } else {
                 map.serialize_entry("content", self.page_content.unwrap_or(""))?;
             }
+        } else if omit_inline_html && let Some(html) = inline_html_content {
+            map.serialize_entry(
+                "content_omitted",
+                &ContentOmitted {
+                    reason: "summary",
+                    bytes: html.len() as u64,
+                    sha256: format!("c1:{}", sha256_hex(html.as_bytes())),
+                    version: version_for_omitted,
+                    updated_at: self.artifact.updated_at,
+                },
+            )?;
         }
         map.end()
     }
@@ -1431,6 +1650,7 @@ struct WireArtifactSlice<'a> {
     items: &'a [PreparedArtifact],
     now_ms: i64,
     representation: &'a str,
+    full: bool,
     capable: render_spec::Access,
 }
 
@@ -1446,6 +1666,7 @@ impl Serialize for WireArtifactSlice<'_> {
                     goals: &item.view.books.goals,
                     now_ms: self.now_ms,
                     representation: self.representation,
+                    full: self.full,
                     capable: self.capable,
                     page_content: item.page_content.as_deref().map(String::as_str),
                     attention_bucket: item.attention_bucket,
@@ -1522,6 +1743,7 @@ async fn load_pages_for_selected(
     app: &App,
     mut items: Vec<PreparedArtifact>,
     representation: &str,
+    full: bool,
 ) -> Vec<PreparedArtifact> {
     if representation == "summary-v1" {
         return items;
@@ -1532,6 +1754,9 @@ async fn load_pages_for_selected(
         let Some(page) = item.artifact().and_then(|artifact| artifact.page.as_ref()) else {
             continue;
         };
+        if !full && page.bytes > LIST_INLINE_CONTENT_LIMIT as u64 {
+            continue;
+        }
         if let Some(content) = cached_page(blobs_ptr, page) {
             item.page_content = Some(content);
         } else {
@@ -1893,6 +2118,7 @@ struct ArtifactsCacheKey {
     limited: bool,
     capable: render_spec::Access,
     representation: String,
+    full: bool,
     session: String,
     agent_id: String,
     kind: String,
@@ -2031,6 +2257,10 @@ async fn list_artifacts(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let representation = representation(&query)?;
+    let full = query.get("full").is_some_and(|v| {
+        let trimmed = v.trim();
+        trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+    });
     let text = |key: &str| query.get(key).map_or("", |value| value.trim()).to_string();
     let number = |key: &str, otherwise: Option<i64>| match query.get(key).map(String::as_str) {
         None | Some("") => Ok(otherwise),
@@ -2067,6 +2297,7 @@ async fn list_artifacts(
             limited,
             capable,
             representation: representation.to_owned(),
+            full,
             session: listing.session.clone(),
             agent_id: listing.agent_id.clone(),
             kind: listing.kind.clone(),
@@ -2118,7 +2349,7 @@ async fn list_artifacts(
         drop(fleet);
         (selected, None)
     };
-    let selected = load_pages_for_selected(&app, selected, representation).await;
+    let selected = load_pages_for_selected(&app, selected, representation, full).await;
     let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
@@ -2129,6 +2360,7 @@ async fn list_artifacts(
                     items: &selected,
                     now_ms,
                     representation: &representation_owned,
+                    full,
                     capable,
                 },
             };
@@ -2184,6 +2416,7 @@ async fn list_artifacts(
                 items: &selected,
                 now_ms,
                 representation: &representation_owned,
+                full,
                 capable,
             },
         };
@@ -2246,7 +2479,7 @@ async fn pinned_artifacts(
     let (fleet, miss_books) = Fleet::with_books(&directory);
     let selected = select_pinned(&fleet, 100);
     drop(fleet);
-    let selected = load_pages_for_selected(&app, selected, representation).await;
+    let selected = load_pages_for_selected(&app, selected, representation, false).await;
     let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
@@ -2256,6 +2489,7 @@ async fn pinned_artifacts(
                 items: &selected,
                 now_ms,
                 representation: &representation_owned,
+                full: false,
                 capable,
             },
         };
@@ -3585,7 +3819,7 @@ async fn updates_page(
         InboxCursorError::Invalid => wrong(),
     })?;
     drop(fleet);
-    let selected = load_pages_for_selected(&app, page.items, representation).await;
+    let selected = load_pages_for_selected(&app, page.items, representation, false).await;
     let ttl_ms = library_ttl_ms_for_selected(&selected, now_ms);
     let estimated = estimate_selected_json_bytes(&selected, representation);
     let representation_owned = representation.to_owned();
@@ -3599,6 +3833,7 @@ async fn updates_page(
                     items: &selected,
                     now_ms,
                     representation: &representation_owned,
+                    full: false,
                     capable,
                 },
                 next_cursor: next_cursor.as_deref(),
@@ -3658,6 +3893,7 @@ async fn updates_page(
                 items: &selected,
                 now_ms,
                 representation: &representation_owned,
+                full: false,
                 capable,
             },
             next_cursor: next_cursor.as_deref(),
@@ -4048,6 +4284,7 @@ mod tests {
                 goals: &goals,
                 now_ms: 1_700_000_005_000,
                 representation: repr,
+                full: false,
                 capable: render_spec::Access::default(),
                 page_content: (repr != "summary-v1").then_some(page_html),
                 attention_bucket: Some("review"),
