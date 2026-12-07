@@ -121,6 +121,10 @@ impl Shelf {
     }
 
     fn link(&self, root: Root, skill: &str) -> Link {
+        self.link_info(root, skill).0
+    }
+
+    fn link_info(&self, root: Root, skill: &str) -> (Link, bool) {
         let place = self.place(root, skill);
         let resolved;
         let at = match std::fs::symlink_metadata(&place) {
@@ -131,7 +135,11 @@ impl Shelf {
             }
             Ok(_) => At::Thing,
         };
-        self.state_of(at, skill)
+        let releases: Vec<&str> = self.releases.iter().map(String::as_str).collect();
+        let source = text(&resolve(&self.source(skill)));
+        let link = rules::link_state(at, &source, &releases, skill);
+        let stale = rules::is_clarp_release_link(skill, at, &releases);
+        (link, stale)
     }
 
     /// How a place stands, given what is there: the kernel's rule.
@@ -183,22 +191,26 @@ impl Shelf {
     }
 
     /// The rows of `GET /managed-skills`.
-    fn status(&self, off: &[String]) -> Result<Vec<Value>, Malformed> {
+    fn status(&self, on: &[String], off: &[String]) -> Result<Vec<Value>, Malformed> {
         let roots = self.read_roots();
         let mut rows = Vec::new();
+        let mut found = on_path;
         for item in self.items()? {
             let skill = rules::skill_id(&item)?;
             let links = roots
                 .iter()
                 .map(|root| (*root, self.link(*root, &skill)))
                 .collect();
+            let requirements = rules::requirements(&item, &mut found)?;
+            let gated = rules::gated_by_requirements(&item, &skill, on, off, requirements.0);
+            let active = rules::active_with(&item, &skill, on, off, requirements.0);
             let facts = Facts {
                 links,
-                enabled: rules::enabled(&item, &skill, off),
+                enabled: active,
                 source: self.has_source(&skill),
-                requirements: rules::requirements(&item, &mut |name: &str| on_path(name))?,
+                requirements,
             };
-            rows.push(rules::row(&item, &facts));
+            rows.push(rules::row_with(&item, &facts, gated));
         }
         Ok(rows)
     }
@@ -381,6 +393,8 @@ fn on_path(name: &str) -> bool {
 #[serde(default)]
 struct InstallState {
     skills: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skills_on: Vec<String>,
     skills_off: Vec<String>,
     /// The releases the links of Clarp's may lead into (issue 935): install-host keeps every one
     /// of them. None where that is not known (a Host from before writes none, and a folder that
@@ -398,6 +412,7 @@ impl InstallState {
                     .and_then(|file| std::fs::read(file).ok())
                     .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
                 Ok(Self {
+                    skills_on: rules::first_on(other.as_ref()),
                     skills_off: rules::first_off(other.as_ref()),
                     ..Self::default()
                 })
@@ -499,7 +514,7 @@ pub(crate) async fn status(app: &App) -> Result<Vec<Value>, ApiError> {
     blocking(move || {
         let state = InstallState::load(&path, seed.as_deref()).map_err(disk_error)?;
         shelf
-            .status(&state.skills_off)
+            .status(&state.skills_on, &state.skills_off)
             .map_err(|Malformed| unavailable())
     })
     .await?
@@ -554,9 +569,15 @@ async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Resul
         shelf
             .intend(&mut state, &path, now, unlisted.is_empty())
             .map_err(disk_error)?;
+        let is_core = item.is_some_and(|entry| entry.get("pack") == Some(&json!("core")));
         state.skills_off = rules::chosen_after(&state.skills_off, &skill, !enabled);
+        if !is_core {
+            state.skills_on = rules::chosen_after(&state.skills_on, &skill, enabled);
+        }
+        let mut found = on_path;
         state.skills =
-            rules::enrolled(&state.skills_off, &items).map_err(|Malformed| unavailable())?;
+            rules::enrolled_with(&state.skills_on, &state.skills_off, &items, &mut found)
+                .map_err(|Malformed| unavailable())?;
         let undo = shelf.apply(&skill, &acts).map_err(disk_error)?;
         let unflushed = shelf.flush_folders(&written);
         let (after, unlisted) = shelf.linked_releases(&written);
@@ -775,8 +796,10 @@ impl Shelf {
         let items = self.items().map_err(|Malformed| NotReconciled::Manifest)?;
         steps.mark("manifest");
         let mut state = InstallState::load(path, seed).map_err(NotReconciled::Disk)?;
-        state.skills = rules::enrolled(&state.skills_off, &items)
-            .map_err(|Malformed| NotReconciled::Manifest)?;
+        let mut found = on_path;
+        state.skills =
+            rules::enrolled_with(&state.skills_on, &state.skills_off, &items, &mut found)
+                .map_err(|Malformed| NotReconciled::Manifest)?;
         steps.mark("choices");
         let roots = self.written_roots();
 
@@ -794,10 +817,13 @@ impl Shelf {
         steps.mark("intent");
         let mut done = Reconciled::default();
         for skill in candidates {
-            let enabled = state.skills.contains(&skill) && self.has_source(&skill);
+            let active = state.skills.contains(&skill) && self.has_source(&skill);
             let acts: Vec<(Root, Act)> = roots
                 .iter()
-                .map(|root| (*root, rules::at_start(self.link(*root, &skill), enabled)))
+                .map(|root| {
+                    let (link, stale) = self.link_info(*root, &skill);
+                    (*root, rules::at_start_for(link, active, stale))
+                })
                 .collect();
             match self.apply(&skill, &acts) {
                 Ok(_) => {

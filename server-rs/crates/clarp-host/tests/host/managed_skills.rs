@@ -265,22 +265,25 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
     let state_path = place.root.join("data/install.json");
     let state =
         || -> Value { serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap() };
-    // Start with explicit opt-outs, even when the previous on-list listed only a retired skill.
+    // Start with explicit opt-outs; default_enabled=false (art1) and missing-binary (dep) stay off.
     assert_eq!(state()["skills_off"], json!(["core1", "opt2"]));
+    assert!(state().get("skills_on").is_none());
     assert_eq!(
         state()["skills"],
-        json!([
-            "agyown", "art1", "core1", "core2", "dep", "mine", "nosrc", "opt1"
-        ])
+        json!(["agyown", "core1", "core2", "mine", "nosrc", "opt1"])
     );
     for tool in ["claude", "codex", "agy"] {
         assert_eq!(machine.leads(tool, "opt1"), ours("opt1"), "{tool}");
-        assert_eq!(machine.leads(tool, "dep"), ours("dep"), "{tool}");
+        assert_eq!(
+            machine.leads(tool, "dep"),
+            None,
+            "{tool}: gated by missing binary"
+        );
         assert_eq!(machine.leads(tool, "core1"), ours("core1"), "{tool}");
         assert_eq!(
             machine.leads(tool, "art1"),
-            ours("art1"),
-            "{tool}: on by default"
+            None,
+            "{tool}: opt-in by default_enabled=false"
         );
         assert_eq!(machine.leads(tool, "opt2"), None, "{tool}: opted out");
     }
@@ -325,7 +328,8 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
     let health = |id: &str| row(&listed, id)["health"].as_str().unwrap().to_owned();
     assert_eq!(health("core2"), "modified");
     assert_eq!(row(&listed, "core2")["links"]["codex"], "modified");
-    assert_eq!(health("art1"), "healthy");
+    assert_eq!(health("art1"), "inactive");
+    assert_eq!(row(&listed, "art1")["enabled"], false);
     assert!(row(&listed, "art1").get("default_enabled").is_none());
     assert_eq!(
         row(&listed, "art1")["requirements_ok"],
@@ -340,6 +344,8 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
         json!(["clarp-dir-tool"])
     );
     assert_eq!(health("dep"), "dependency-missing");
+    assert_eq!(row(&listed, "dep")["enabled"], false);
+    assert_eq!(row(&listed, "dep")["skipped_reason"], "missing_binary");
     assert_eq!(
         row(&listed, "dep")["missing_requirements"],
         json!(["clarp-plain-tool"])
@@ -449,6 +455,14 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
     );
     assert_eq!(health_now(&host, "opt2"), "dependency-missing");
     assert_eq!(state()["skills_off"], json!(["core1", "opt1"]));
+    assert_eq!(state()["skills_on"], json!(["agyown", "opt2"]));
+    // An opt-in skill explicitly enabled is linked and recorded in skills_on.
+    host.post(
+        "/managed-skills",
+        json!({ "skill_id": "art1", "enabled": true }),
+    );
+    assert_eq!(health_now(&host, "art1"), "healthy");
+    assert_eq!(state()["skills_on"], json!(["agyown", "art1", "opt2"]));
     // A core skill switched on again is linked again.
     let again = host.post(
         "/managed-skills",
@@ -481,21 +495,23 @@ fn a_host_that_keeps_the_tools_keeps_their_skills_installed() {
         .collect();
     assert_eq!(
         enabled,
-        [
-            "core1", "core2", "art1", "opt2", "mine", "agyown", "nosrc", "new"
-        ]
+        ["core1", "core2", "art1", "opt2", "mine", "agyown", "nosrc"]
     );
     assert_eq!(health_now(&host, "new"), "dependency-missing");
+    assert_eq!(row(&listed, "new")["skipped_reason"], "missing_binary");
     for tool in ["claude", "codex", "agy"] {
-        assert_eq!(machine.leads(tool, "new"), ours("new"), "{tool}");
+        assert_eq!(
+            machine.leads(tool, "new"),
+            None,
+            "{tool}: gated by absent binary"
+        );
         assert_eq!(machine.leads(tool, "dep"), None, "{tool}: retired");
     }
     assert_eq!(state()["skills_off"], json!(["opt1"]));
+    assert_eq!(state()["skills_on"], json!(["agyown", "art1", "opt2"]));
     assert_eq!(
         state()["skills"],
-        json!([
-            "agyown", "art1", "core1", "core2", "mine", "new", "nosrc", "opt2"
-        ])
+        json!(["agyown", "art1", "core1", "core2", "mine", "nosrc", "opt2"])
     );
     assert_eq!(
         machine.leads("claude", "agyown"),
@@ -614,9 +630,7 @@ fn the_skills_are_reconciled_beside_the_start_and_every_link_reads_throughout() 
     let state =
         || -> Value { serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap() };
     let release = |tree: &Path| tree.parent().unwrap().display().to_string();
-    let on = json!([
-        "agyown", "art1", "core1", "core2", "dep", "mine", "nosrc", "opt1", "opt2"
-    ]);
+    let on = json!(["agyown", "core1", "core2", "mine", "nosrc", "opt1", "opt2"]);
     let hold = place.root.join("skills-held");
     let started = |host: &Host| host.get("/host/start")["stage"] == "started";
 
@@ -727,7 +741,7 @@ fn the_skills_are_reconciled_beside_the_start_and_every_link_reads_throughout() 
     }
     assert_eq!(
         state(),
-        json!({ "skills": on, "skills_off": ["core1"], "linked_releases": [release(&r2)] })
+        json!({ "skills": on, "skills_on": ["opt2"], "skills_off": ["core1"], "linked_releases": [release(&r2)] })
     );
     // What is not Clarp's stays where it was.
     assert_eq!(
@@ -846,7 +860,7 @@ fn the_skills_are_reconciled_beside_the_start_and_every_link_reads_throughout() 
     // The opt-out and the roots are kept, and the record says where every link leads now.
     assert_eq!(
         state(),
-        json!({ "skills": on, "skills_off": ["core1"], "linked_releases": [release(&r1)] })
+        json!({ "skills": on, "skills_on": ["opt2"], "skills_off": ["core1"], "linked_releases": [release(&r1)] })
     );
     assert_eq!(
         machine.leads("codex", "core2"),
@@ -1330,5 +1344,216 @@ fn a_machine_shaped_reconciliation_says_what_each_step_took() {
             own
         );
     }
+    host.kill();
+}
+
+#[test]
+fn opt_in_binary_gating_and_stale_clarp_symlink_cleanup() {
+    let place = Place::new("skills-diet-gating");
+    let root = &place.root;
+    let home = root.join("home");
+    let older = root.join("share/releases/r1/skills");
+    let tree = root.join("share/releases/r2/skills");
+    let programs = root.join("programs");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::create_dir_all(&older).unwrap();
+    std::fs::create_dir_all(&programs).unwrap();
+
+    let manifest = json!({
+        "version": 1,
+        "skills": [
+            { "id": "clarp-sessions", "pack": "core", "description": "Core baseline" },
+            { "id": "clarp-stories", "pack": "optional", "default_enabled": false, "description": "Opt-in story skill" },
+            { "id": "clarp-voice-adapters", "pack": "optional", "default_enabled": false, "description": "Opt-in dead skill" },
+            { "id": "clarp-github-actions", "pack": "artifacts", "description": "Needs gh", "requires": ["clarp-test-gh"] },
+            { "id": "clarp-whatsapp", "pack": "messaging", "description": "Needs wacli", "requires_bin": ["clarp-test-wacli"] }
+        ]
+    });
+    std::fs::write(tree.join("manifest.json"), manifest.to_string()).unwrap();
+    for id in [
+        "clarp-sessions",
+        "clarp-stories",
+        "clarp-voice-adapters",
+        "clarp-github-actions",
+        "clarp-whatsapp",
+    ] {
+        skill(&tree, id);
+        skill(&older, id);
+    }
+    skill(&older, "clarp-other");
+
+    let claude = home.join(".claude/skills");
+    let codex = home.join(".codex/skills");
+    let agy = home.join(".gemini/config/skills");
+    std::fs::create_dir_all(&claude).unwrap();
+    std::fs::create_dir_all(&codex).unwrap();
+    std::fs::create_dir_all(&agy).unwrap();
+
+    // 1. Pre-existing symlinks from an older release for now-disabled/gated skills.
+    link(&claude.join("clarp-stories"), &older.join("clarp-stories"));
+    link(
+        &claude.join("clarp-voice-adapters"),
+        &older.join("clarp-voice-adapters"),
+    );
+    link(
+        &claude.join("clarp-github-actions"),
+        &older.join("clarp-github-actions"),
+    );
+    // 2. Dangling symlink pointing into an old clarp-host/releases/<rev>/skills/... path outside
+    //    this Host's configured release root.
+    let dead_release = root.join("elsewhere/clarp-host/releases/deadbeef1234/skills/clarp-stale");
+    link(&claude.join("clarp-stale"), &dead_release);
+    link(&agy.join("clarp-stale"), &dead_release);
+    // 3. Renamed stale symlink inside this Host's release root.
+    link(&claude.join("clarp-old-alias"), &older.join("clarp-other"));
+    // 4. User-owned clarp-* directory and user-owned clarp-* symlink outside Clarp releases.
+    std::fs::create_dir_all(claude.join("clarp-car-mode-investigation")).unwrap();
+    std::fs::write(
+        claude.join("clarp-car-mode-investigation/SKILL.md"),
+        "user own dir\n",
+    )
+    .unwrap();
+    let user_skill = root.join("user-skills/clarp-custom");
+    skill(&root.join("user-skills"), "clarp-custom");
+    link(&claude.join("clarp-custom"), &user_skill);
+
+    let start = || {
+        let path = format!("{}:{}", programs.display(), sealed::PATH);
+        let args = ["--skills", tree.to_str().unwrap(), "--accounts", "select"];
+        let world = [("HOME", home.to_str().unwrap()), ("PATH", path.as_str())];
+        let without = [
+            "CODEX_HOME",
+            "CLARP_CLAUDE_SKILLS",
+            "CLARP_CODEX_SKILLS",
+            "CLARP_AGY_SKILLS",
+        ];
+        let host = place.start_without("fixture", &args, &world, &without);
+        wait_for("diet skills reconciled", || reconciled(&host) > 0);
+        host
+    };
+
+    let host = start();
+    let canonical_tree = std::fs::canonicalize(&tree).unwrap();
+
+    // Only core skill clarp-sessions is linked by default.
+    assert_eq!(
+        std::fs::read_link(claude.join("clarp-sessions")).unwrap(),
+        canonical_tree.join("clarp-sessions")
+    );
+    // Opt-in and binary-gated skills are unlinked.
+    for id in [
+        "clarp-stories",
+        "clarp-voice-adapters",
+        "clarp-github-actions",
+        "clarp-whatsapp",
+        "clarp-stale",
+        "clarp-old-alias",
+    ] {
+        assert!(
+            std::fs::symlink_metadata(claude.join(id)).is_err(),
+            "claude/{id} should be unlinked"
+        );
+    }
+    assert!(std::fs::symlink_metadata(agy.join("clarp-stale")).is_err());
+
+    // User-owned clarp-* entries are preserved untouched.
+    assert_eq!(
+        std::fs::read_to_string(claude.join("clarp-car-mode-investigation/SKILL.md")).unwrap(),
+        "user own dir\n"
+    );
+    assert_eq!(
+        std::fs::read_link(claude.join("clarp-custom")).unwrap(),
+        user_skill
+    );
+
+    // Status clearly reports opt-in vs binary-gated rows.
+    let listed = host.get("/managed-skills");
+    assert_eq!(row(&listed, "clarp-sessions")["enabled"], true);
+    assert_eq!(row(&listed, "clarp-sessions")["health"], "healthy");
+    assert_eq!(row(&listed, "clarp-stories")["enabled"], false);
+    assert_eq!(row(&listed, "clarp-stories")["health"], "inactive");
+    assert!(
+        row(&listed, "clarp-stories")
+            .get("skipped_reason")
+            .is_none()
+    );
+    assert_eq!(row(&listed, "clarp-github-actions")["enabled"], false);
+    assert_eq!(
+        row(&listed, "clarp-github-actions")["health"],
+        "dependency-missing"
+    );
+    assert_eq!(
+        row(&listed, "clarp-github-actions")["skipped_reason"],
+        "missing_binary"
+    );
+    assert_eq!(
+        row(&listed, "clarp-whatsapp")["missing_requirements"],
+        json!(["clarp-test-wacli"])
+    );
+    assert_eq!(
+        row(&listed, "clarp-whatsapp")["skipped_reason"],
+        "missing_binary"
+    );
+
+    // Explicitly opting into clarp-stories and forcing clarp-whatsapp works and persists.
+    host.post(
+        "/managed-skills",
+        json!({ "skill_id": "clarp-stories", "enabled": true }),
+    );
+    host.post(
+        "/managed-skills",
+        json!({ "skill_id": "clarp-whatsapp", "enabled": true }),
+    );
+    assert_eq!(
+        std::fs::read_link(claude.join("clarp-stories")).unwrap(),
+        canonical_tree.join("clarp-stories")
+    );
+    assert_eq!(
+        std::fs::read_link(claude.join("clarp-whatsapp")).unwrap(),
+        canonical_tree.join("clarp-whatsapp")
+    );
+    let listed = host.get("/managed-skills");
+    assert_eq!(row(&listed, "clarp-whatsapp")["enabled"], true);
+    assert_eq!(
+        row(&listed, "clarp-whatsapp")["health"],
+        "dependency-missing"
+    );
+    assert!(
+        row(&listed, "clarp-whatsapp")
+            .get("skipped_reason")
+            .is_none()
+    );
+
+    // Disabling a former core skill succeeds (no CoreStays refusal).
+    let off = host.post(
+        "/managed-skills",
+        json!({ "skill_id": "clarp-stories", "enabled": false }),
+    );
+    assert_eq!(off["ok"], true);
+    assert_eq!(off["skill"]["enabled"], false);
+    assert!(std::fs::symlink_metadata(claude.join("clarp-stories")).is_err());
+
+    // Installing clarp-test-gh onto PATH and restarting activates clarp-github-actions automatically,
+    // while forced clarp-whatsapp stays linked and disabled clarp-stories stays off.
+    host.kill();
+    program(&programs.join("clarp-test-gh"), "#!/bin/sh\n");
+    let host = start();
+    assert_eq!(
+        std::fs::read_link(claude.join("clarp-github-actions")).unwrap(),
+        canonical_tree.join("clarp-github-actions")
+    );
+    assert_eq!(
+        std::fs::read_link(claude.join("clarp-whatsapp")).unwrap(),
+        canonical_tree.join("clarp-whatsapp")
+    );
+    assert!(std::fs::symlink_metadata(claude.join("clarp-stories")).is_err());
+    let listed = host.get("/managed-skills");
+    assert_eq!(row(&listed, "clarp-github-actions")["enabled"], true);
+    assert_eq!(row(&listed, "clarp-github-actions")["health"], "healthy");
+    assert!(
+        row(&listed, "clarp-github-actions")
+            .get("skipped_reason")
+            .is_none()
+    );
     host.kill();
 }
