@@ -134,6 +134,13 @@ impl Desk {
             .version
     }
 
+    /// Runs bounded storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) on `teams.db`. No-op when the teams module is disabled.
+    pub fn maintain(&self) -> Result<(), StoreError> {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        held.disk.maintain()
+    }
+
     /// Read all the team metadata and receipts from one consistent view.
     pub fn read<R>(&self, inspect: impl FnOnce(&Teams, &Deliveries) -> R) -> R {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);

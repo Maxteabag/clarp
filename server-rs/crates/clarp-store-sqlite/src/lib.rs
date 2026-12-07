@@ -46,48 +46,6 @@ CREATE INDEX IF NOT EXISTS item_rows_seq ON item(seq) WHERE kind BETWEEN 100 AND
 CREATE INDEX IF NOT EXISTS item_conv_seq ON item(seq) WHERE kind BETWEEN 100 AND 199;
 ";
 
-const LOG_WRITER_PRAGMAS: &str = "
-PRAGMA busy_timeout=5000;
-PRAGMA synchronous=NORMAL;
-PRAGMA cache_size=-256;
-PRAGMA mmap_size=0;
-PRAGMA temp_store=MEMORY;
-PRAGMA journal_size_limit=4194304;
-PRAGMA wal_autocheckpoint=2000;
-";
-
-const LOG_READER_PRAGMAS: &str = "
-PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-256;
-PRAGMA mmap_size=0;
-PRAGMA temp_store=MEMORY;
-";
-
-const KV_WRITER_PRAGMAS: &str = "
-PRAGMA busy_timeout=5000;
-PRAGMA synchronous=NORMAL;
-PRAGMA cache_size=-1024;
-PRAGMA mmap_size=0;
-PRAGMA temp_store=MEMORY;
-PRAGMA journal_size_limit=8388608;
-PRAGMA wal_autocheckpoint=2000;
-";
-
-const LOG_POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
-PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA analysis_limit=400;
-PRAGMA optimize;
-PRAGMA shrink_memory;
-";
-
-/// Maintenance batch for the single-index `WITHOUT ROWID` `kv(tbl, key)` store.
-/// Every `kv` query uses the primary key directly, so `PRAGMA optimize` adds 1+ second
-/// of random B-tree sampling and fsync without changing any query plan.
-const KV_POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
-PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA shrink_memory;
-";
-
 /// Switches a connection to WAL mode only when it is not already in WAL mode, avoiding
 /// an unnecessary write lock on warm reopens while ensuring `synchronous=NORMAL` is
 /// already active before any WAL header check or recovery runs.
@@ -103,13 +61,6 @@ pub(crate) fn ensure_wal_mode(conn: &Connection) -> rusqlite::Result<()> {
 /// Smaller idle logs keep `has_v2_indexes = false` at boot (avoiding hundreds of
 /// concurrent write/fsync migrations) and lazily upgrade on their first `append()`.
 const V2_EAGER_MIGRATE_SEQ: i64 = 2_000;
-
-const KV_EXISTING_PRAGMAS: &str = "
-PRAGMA busy_timeout=5000;
-PRAGMA cache_size=-1024;
-PRAGMA mmap_size=0;
-PRAGMA temp_store=MEMORY;
-";
 
 const SQL_MAX_SEQ: &str = "SELECT COALESCE(MAX(seq), 0) FROM item";
 const SQL_INSERT_ITEM: &str =
@@ -161,7 +112,7 @@ impl LogEngine for SqliteEngine {
             .map_err(|e| LogError::Storage(format!("{}: {e}", agent_dir.display())))?;
         let conn = Connection::open_with_flags(agent_dir.join(LOG_FILE), writer_flags())
             .map_err(storage)?;
-        conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+        vacuum::apply_wal_writer_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
         let _ = vacuum::ensure_incremental_auto_vacuum(&conn);
         ensure_wal_mode(&conn).map_err(storage)?;
         let version: i64 = conn
@@ -236,7 +187,7 @@ impl LogEngine for SqliteEngine {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .map_err(storage)?;
-        conn.execute_batch(LOG_READER_PRAGMAS).map_err(storage)?;
+        vacuum::apply_reader_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
         conn.execute_batch("BEGIN DEFERRED").map_err(storage)?;
         // The first read takes the moment every later read of this connection sees;
         // because this snapshot transaction never advances, `last_seq` stays fixed for its lifetime.
@@ -680,14 +631,27 @@ impl AgentLog for SqliteLog {
         if self.read_only {
             return Ok(());
         }
+        if let Some(conn) = self.conn.as_ref() {
+            let _ = vacuum::checkpoint_wal_truncate(conn);
+        }
         // Dropping the writer drops SQLite's POSIX inode lock count to 0 so SQLite immediately
         // closes any earlier overlapping read-only descriptor parked in its pending-close list.
         self.conn = None;
         let conn = Connection::open_with_flags(&self.file, writer_flags()).map_err(storage)?;
-        conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+        vacuum::apply_wal_writer_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
         ensure_wal_mode(&conn).map_err(storage)?;
         self.conn = Some(conn);
         Ok(())
+    }
+}
+
+impl Drop for SqliteLog {
+    fn drop(&mut self) {
+        if !self.read_only
+            && let Some(conn) = self.conn.as_ref()
+        {
+            let _ = vacuum::checkpoint_wal_truncate(conn);
+        }
     }
 }
 
@@ -698,7 +662,8 @@ fn reclaim_log_space(conn: &Connection) -> (bool, u32) {
     }
     let freed = vacuum::drain_incremental_vacuum(conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES)
         .unwrap_or(0);
-    let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
+    let _ = conn.execute_batch("PRAGMA analysis_limit=400; PRAGMA optimize;");
+    let _ = vacuum::checkpoint_wal_truncate(conn);
     (false, freed)
 }
 
@@ -773,7 +738,7 @@ where
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(storage)?;
-    conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+    vacuum::apply_wal_writer_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
     ensure_wal_mode(&conn).map_err(storage)?;
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -1022,8 +987,9 @@ where
                 .map_err(storage)?;
         report.reclaimed_pages = freed;
         if report.superseded_removed > 0 || report.consolidated_removed > 0 || freed > 0 {
-            let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
+            let _ = conn.execute_batch("PRAGMA analysis_limit=400; PRAGMA optimize;");
         }
+        let _ = vacuum::checkpoint_wal_truncate(&conn);
     }
     Ok(report)
 }
@@ -1094,17 +1060,28 @@ impl SqliteKeyValue {
     }
 }
 
+fn kv_cache_size_kib(path: &Path) -> i64 {
+    if path.file_name().and_then(|name| name.to_str()) == Some("fleet.db") {
+        vacuum::FLEET_CACHE_SIZE_KIB
+    } else {
+        vacuum::SMALL_DB_CACHE_SIZE_KIB
+    }
+}
+
 fn existing_tables(path: &Path, mode: OpenFlags) -> Result<SqliteTables, StoreError> {
     let conn = Connection::open_with_flags(path, mode | OpenFlags::SQLITE_OPEN_NO_MUTEX)
         .map_err(failed)?;
-    conn.execute_batch(KV_EXISTING_PRAGMAS).map_err(failed)?;
+    vacuum::apply_reader_pragmas(&conn, kv_cache_size_kib(path)).map_err(failed)?;
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(failed)?;
     if version != KV_SCHEMA_VERSION {
         return Err(StoreError("unexpected fleet store schema".into()));
     }
-    Ok(SqliteTables { conn })
+    Ok(SqliteTables {
+        conn,
+        read_only: !mode.contains(OpenFlags::SQLITE_OPEN_READ_WRITE),
+    })
 }
 
 fn failed(error: rusqlite::Error) -> StoreError {
@@ -1122,7 +1099,7 @@ impl KeyValueEngine for SqliteKeyValue {
                 .map_err(|e| StoreError(format!("{}: {e}", dir.display())))?;
         }
         let conn = Connection::open_with_flags(path, writer_flags()).map_err(failed)?;
-        conn.execute_batch(KV_WRITER_PRAGMAS).map_err(failed)?;
+        vacuum::apply_wal_writer_pragmas(&conn, kv_cache_size_kib(path)).map_err(failed)?;
         let _ = vacuum::ensure_incremental_auto_vacuum(&conn);
         ensure_wal_mode(&conn).map_err(failed)?;
         let version: i64 = conn
@@ -1142,12 +1119,24 @@ impl KeyValueEngine for SqliteKeyValue {
                 )));
             }
         }
-        Ok(Box::new(SqliteTables { conn }))
+        Ok(Box::new(SqliteTables {
+            conn,
+            read_only: false,
+        }))
     }
 }
 
 struct SqliteTables {
     conn: Connection,
+    read_only: bool,
+}
+
+impl Drop for SqliteTables {
+    fn drop(&mut self) {
+        if !self.read_only {
+            let _ = vacuum::checkpoint_wal_truncate(&self.conn);
+        }
+    }
 }
 
 impl KeyValue for SqliteTables {
@@ -1207,16 +1196,9 @@ impl KeyValue for SqliteTables {
     }
 
     fn maintain(&mut self) -> Result<(), StoreError> {
-        let migrated = vacuum::migrate_legacy_auto_vacuum(&self.conn).map_err(failed)?;
-        if !migrated {
-            let _ = vacuum::drain_incremental_vacuum(
-                &self.conn,
-                vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
-            );
-            self.conn
-                .execute_batch(KV_POST_VACUUM_MAINTENANCE_PRAGMAS)
-                .map_err(failed)?;
-        }
+        // Every `kv` query uses the primary key (`tbl, key`) directly, so `PRAGMA optimize`
+        // adds random B-tree sampling and fsync without changing any query plan.
+        vacuum::maintain_wal_connection(&self.conn, false).map_err(failed)?;
         Ok(())
     }
 }
@@ -1533,5 +1515,166 @@ mod tests {
 
         let log = SqliteEngine::new().open(&scratch.0, codecs).unwrap();
         assert_eq!(log.read_after(0, Kinds::only(500), 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn sqlite_log_drop_and_compact_truncate_wal_and_kv_uses_bounded_cache_tiers() {
+        assert_eq!(
+            kv_cache_size_kib(Path::new("/tmp/fleet.db")),
+            vacuum::FLEET_CACHE_SIZE_KIB
+        );
+        assert_eq!(
+            kv_cache_size_kib(Path::new("/tmp/gallery.db")),
+            vacuum::SMALL_DB_CACHE_SIZE_KIB
+        );
+        assert_eq!(
+            kv_cache_size_kib(Path::new("/tmp/teams.db")),
+            vacuum::SMALL_DB_CACHE_SIZE_KIB
+        );
+        assert_eq!(
+            kv_cache_size_kib(Path::new("/tmp/playback-receipts.sqlite")),
+            vacuum::SMALL_DB_CACHE_SIZE_KIB
+        );
+
+        let scratch = Scratch::new("wal-truncate");
+        let codecs = standard_set("none").unwrap();
+        let wal_path = scratch.0.join("log.db-wal");
+
+        // 1. Dropping a SqliteLog writer checkpoints & truncates/removes its WAL cleanly.
+        let mut log = SqliteEngine::new()
+            .open(&scratch.0, codecs.clone())
+            .unwrap();
+        let payload = vec![b'p'; 4000];
+        let batch: Vec<_> = (0..60)
+            .map(|i| NewItem::new(100, i + 1, payload.clone()).keyed(format!("m-{i}")))
+            .collect();
+        let last = log.append(&batch).unwrap();
+        let wal_while_open = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+        assert!(
+            wal_while_open > 64 * 1024,
+            "expected non-empty WAL while writer is open, got {wal_while_open}"
+        );
+        drop(log);
+        let wal_after_drop = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+        assert_eq!(
+            wal_after_drop, 0,
+            "dropping SqliteLog writer must checkpoint and truncate/remove log.db-wal"
+        );
+
+        // 2. compact_log truncates a leftover bloated WAL on a dormant log even with 0 rows pruned.
+        {
+            let conn = Connection::open(scratch.0.join(LOG_FILE)).unwrap();
+            conn.execute_batch("PRAGMA wal_autocheckpoint=0;").unwrap();
+            // Pin WAL with a reader while writing so closing writer leaves the bloated WAL on disk.
+            let reader = Connection::open_with_flags(
+                scratch.0.join(LOG_FILE),
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .unwrap();
+            reader.execute_batch("BEGIN DEFERRED;").unwrap();
+            let _: i64 = reader.query_row(SQL_MAX_SEQ, [], |row| row.get(0)).unwrap();
+            let tx = conn.unchecked_transaction().unwrap();
+            for i in 1..=40_i64 {
+                tx.execute(
+                    SQL_INSERT_ITEM,
+                    params![
+                        last as i64 + i,
+                        Option::<i64>::None,
+                        100_i64,
+                        1000 + i,
+                        format!("extra-{i}"),
+                        0_i64,
+                        payload
+                    ],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+            drop(conn);
+            drop(reader);
+        }
+        let dormant_last = last + 40;
+        let wal_before_compact = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+        assert!(
+            wal_before_compact > 64 * 1024,
+            "expected leftover dormant WAL before compact_log, got {wal_before_compact}"
+        );
+        let report = compact_log(
+            &scratch.0,
+            &codecs,
+            CompactLogSpec {
+                expected_last_seq: dormant_last,
+                superseded_kinds: &[],
+                consolidated_kind: None,
+            },
+            |_, _| Ok(None),
+        )
+        .unwrap();
+        assert_eq!(report, CompactLogReport::default());
+        assert_eq!(
+            std::fs::metadata(&wal_path).map_or(0, |m| m.len()),
+            0,
+            "compact_log must truncate leftover dormant WAL even when 0 rows were pruned"
+        );
+
+        let reopened = SqliteEngine::new().open(&scratch.0, codecs).unwrap();
+        assert_eq!(reopened.last_seq().unwrap(), dormant_last);
+        assert_eq!(
+            reopened.read_after(0, Kinds::only(100), 200).unwrap().len(),
+            100
+        );
+        drop(reopened);
+
+        // 3. SqliteKeyValue::maintain truncates a legacy auto_vacuum=NONE bloated WAL
+        //    (such as gallery.db-wal) without altering user_version or losing rows.
+        let gallery_path = scratch.0.join("gallery.db");
+        let gallery_wal = scratch.0.join("gallery.db-wal");
+        {
+            let conn = Connection::open(&gallery_path).unwrap();
+            conn.execute_batch(&format!(
+                "PRAGMA auto_vacuum=NONE;
+                 PRAGMA journal_mode=WAL;
+                 PRAGMA wal_autocheckpoint=0;
+                 {KV_SCHEMA}
+                 PRAGMA user_version={KV_SCHEMA_VERSION};"
+            ))
+            .unwrap();
+            let reader = Connection::open_with_flags(
+                &gallery_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .unwrap();
+            reader.execute_batch("BEGIN DEFERRED;").unwrap();
+            let _: i64 = reader
+                .query_row("SELECT count(*) FROM kv", [], |row| row.get(0))
+                .unwrap();
+            let tx = conn.unchecked_transaction().unwrap();
+            for i in 0..80_i64 {
+                tx.execute(
+                    "INSERT INTO kv(tbl, key, value) VALUES ('media', ?1, ?2)",
+                    params![format!("asset-{i:04}"), payload],
+                )
+                .unwrap();
+            }
+            tx.commit().unwrap();
+            drop(conn);
+            drop(reader);
+        }
+        assert!(
+            std::fs::metadata(&gallery_wal).map_or(0, |m| m.len()) > 128 * 1024,
+            "expected bloated gallery.db-wal before maintain()"
+        );
+        let mut kv = SqliteKeyValue::new().open(&gallery_path).unwrap();
+        kv.maintain().unwrap();
+        assert_eq!(
+            std::fs::metadata(&gallery_wal).map_or(0, |m| m.len()),
+            0,
+            "SqliteKeyValue::maintain() must truncate bloated gallery.db-wal to 0 bytes"
+        );
+        assert_eq!(kv.list("media").unwrap().len(), 80);
+        drop(kv);
+        let check_conn = Connection::open(&gallery_path).unwrap();
+        assert_eq!(pragma(&check_conn, "user_version"), KV_SCHEMA_VERSION);
+        assert_eq!(pragma(&check_conn, "auto_vacuum"), 0);
     }
 }

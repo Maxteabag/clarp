@@ -103,6 +103,8 @@ enum Command {
     },
     /// One-time background migration of a legacy `auto_vacuum = NONE` index to `INCREMENTAL`.
     MigrateLegacyAutoVacuum(Answer<bool>),
+    /// Periodic off-boot WAL truncation checkpoint, incremental vacuum, and `PRAGMA shrink_memory`.
+    Maintain(Answer<()>),
     /// A reader found the file damaged: it is thrown away and made anew.
     Discard,
 }
@@ -142,6 +144,13 @@ impl ReaderPool {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+    }
+
+    fn shrink_all(&self) {
+        let guard = self.readers.lock().unwrap_or_else(PoisonError::into_inner);
+        for reader in guard.iter() {
+            reader.shrink_memory();
+        }
     }
 }
 
@@ -238,6 +247,17 @@ impl Desk {
 
     async fn migrate_legacy_auto_vacuum(&self) -> Result<bool, SearchError> {
         self.ask(Command::MigrateLegacyAutoVacuum).await
+    }
+
+    /// Runs bounded storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) on `search.db` and any pooled readers without opening the
+    /// database when search is disabled or unopened.
+    pub(crate) async fn maintain(&self) -> Result<(), SearchError> {
+        if self.tx.is_none() {
+            return Ok(());
+        }
+        self.pool.shrink_all();
+        self.ask(Command::Maintain).await
     }
 
     /// A search, on a read-only connection of its own, off the runtime.
@@ -460,6 +480,17 @@ impl Writer {
                     }
                     let _ = answer.send(self.done(done));
                     dirty_since_shrink = true;
+                }
+                Command::Maintain(answer) => {
+                    let done = match self.index.as_mut() {
+                        Some(index) => {
+                            batches_since_maintain = 0;
+                            dirty_since_shrink = false;
+                            index.maintain()
+                        }
+                        None => Ok(()),
+                    };
+                    let _ = answer.send(self.done(done));
                 }
                 Command::Discard => {
                     self.discard("a search found it damaged");
@@ -1420,6 +1451,89 @@ mod tests {
         assert_eq!(uv, 0);
         drop(db);
         drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn desk_maintain_truncates_bloated_wal_and_respects_disabled_desk() {
+        let dir =
+            std::env::temp_dir().join(format!("clarp-search-wal-maintain-{}", crate::ids::hex(8)));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let disabled_path = dir.join("disabled-search.db");
+        let disabled = Desk::disabled(disabled_path.clone());
+        disabled.maintain().await.unwrap();
+        assert!(
+            !disabled_path.exists(),
+            "disabled search desk maintain must not create search.db"
+        );
+
+        let path = dir.join("search.db");
+        let wal_path = dir.join("search.db-wal");
+        let desk = Desk::new(path.clone());
+        let body = format!("trondheim fjord {}", "word ".repeat(500));
+        let rows: Vec<Row> = (0..60_u64)
+            .map(|i| Row {
+                row_id: format!("r-{i}"),
+                role: "user".to_string(),
+                ts_ms: i64::try_from(i).unwrap() + 1_000,
+                revision: i + 1,
+                text: body.clone(),
+            })
+            .collect();
+        let mark = Mark {
+            revision: 60,
+            begins_after: 0,
+            older_than: Some("r-0".to_string()),
+            complete: true,
+        };
+        desk.apply("agent-1", rows, mark).await.unwrap();
+        let wal_before = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+        assert!(
+            wal_before > 64 * 1024,
+            "expected search.db-wal >64 KiB before maintain(), got {wal_before} bytes"
+        );
+
+        // Warm the reader pool and verify maintain() truncates WAL cleanly without blocking.
+        let found_before = desk
+            .search(
+                "trondheim".to_string(),
+                vec!["agent-1".to_string()],
+                10,
+                None,
+                Whole::Not,
+            )
+            .await
+            .unwrap();
+        assert_eq!(found_before.hits.len(), 10);
+
+        desk.maintain().await.unwrap();
+        let wal_after = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+        assert_eq!(
+            wal_after, 0,
+            "search::Desk::maintain() must truncate search.db-wal to 0 bytes"
+        );
+
+        let found_after = desk
+            .search(
+                "trondheim".to_string(),
+                vec!["agent-1".to_string()],
+                10,
+                None,
+                Whole::Not,
+            )
+            .await
+            .unwrap();
+        assert_eq!(found_after.hits.len(), 10);
+        drop(desk);
+
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let uv: i64 = db
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(uv, 0);
+        drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

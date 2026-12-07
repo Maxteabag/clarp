@@ -242,8 +242,8 @@ impl Source {
 }
 
 /// Reclaim legacy `auto_vacuum = NONE` client-event databases whose freelist has grown past
-/// half of the file, switching them to `PRAGMA auto_vacuum = INCREMENTAL` via a one-time
-/// `VACUUM` without touching `user_version` so rollback stays safe.
+/// threshold, switching them to `PRAGMA auto_vacuum = INCREMENTAL` via a one-time `VACUUM`
+/// without touching `user_version` so rollback stays safe.
 fn migrate_legacy_auto_vacuum(path: &std::path::Path) -> Result<bool, String> {
     if !path.is_file() {
         return Ok(false);
@@ -253,69 +253,13 @@ fn migrate_legacy_auto_vacuum(path: &std::path::Path) -> Result<bool, String> {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|error| error.to_string())?;
-    connection
-        .execute_batch("PRAGMA busy_timeout=5000;")
-        .map_err(|error| error.to_string())?;
-    let auto_vacuum: i64 = connection
-        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
-        .map_err(|error| error.to_string())?;
-    if auto_vacuum != 0 {
-        return Ok(false);
-    }
-    let page_count: i64 = connection
-        .query_row("PRAGMA page_count", [], |row| row.get(0))
-        .map_err(|error| error.to_string())?;
-    if page_count == 0 {
-        connection
-            .execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")
-            .map_err(|error| error.to_string())?;
-        return Ok(true);
-    }
-    let freelist_count: i64 = connection
-        .query_row("PRAGMA freelist_count", [], |row| row.get(0))
-        .map_err(|error| error.to_string())?;
-    if freelist_count <= page_count / 2 {
-        return Ok(false);
-    }
-    connection
-        .execute_batch("PRAGMA auto_vacuum=INCREMENTAL; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
-        .map_err(|error| error.to_string())?;
-    Ok(true)
-}
-
-/// Step `PRAGMA incremental_vacuum(pages)` to `SQLITE_DONE` when `auto_vacuum = INCREMENTAL`
-/// and freelist pages exist. SQLite yields one `SQLITE_ROW` per freed page, so `execute_batch`
-/// only reclaims a single page; draining `Statement::query` reclaims up to `pages`.
-fn run_incremental_vacuum(path: &std::path::Path, pages: usize) -> Result<(), String> {
-    if !path.is_file() {
-        return Ok(());
-    }
-    let connection = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    clarp_store_sqlite::vacuum::apply_reader_pragmas(
+        &connection,
+        clarp_store_sqlite::vacuum::SMALL_DB_CACHE_SIZE_KIB,
     )
     .map_err(|error| error.to_string())?;
-    connection
-        .execute_batch("PRAGMA busy_timeout=5000;")
-        .map_err(|error| error.to_string())?;
-    let auto_vacuum: i64 = connection
-        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
-        .map_err(|error| error.to_string())?;
-    if auto_vacuum != 2 {
-        return Ok(());
-    }
-    let freelist_count: i64 = connection
-        .query_row("PRAGMA freelist_count", [], |row| row.get(0))
-        .map_err(|error| error.to_string())?;
-    if freelist_count == 0 {
-        return Ok(());
-    }
-    let mut stmt = connection
-        .prepare(&format!("PRAGMA incremental_vacuum({pages})"))
-        .map_err(|error| error.to_string())?;
-    let mut rows = stmt.query([]).map_err(|error| error.to_string())?;
-    while rows.next().map_err(|error| error.to_string())?.is_some() {}
-    Ok(())
+    clarp_store_sqlite::vacuum::migrate_legacy_auto_vacuum(&connection)
+        .map_err(|error| error.to_string())
 }
 
 pub struct Desk {
@@ -354,15 +298,24 @@ impl Desk {
     }
 
     pub(crate) async fn prune(self: &Arc<Self>, now: i64) -> Result<(), String> {
-        let path = self.path.clone();
-        self.call(move |store| {
-            store.prune(now).map_err(|e| e.to_string())?;
-            if let Err(why) = run_incremental_vacuum(&path, 256) {
-                eprintln!("clientEventsIncrementalVacuumSkip {why}");
+        self.call(move |store| store.prune(now).map_err(|e| e.to_string()))
+            .await
+    }
+
+    /// Runs bounded storage maintenance (WAL truncation checkpoint, incremental vacuum,
+    /// and `PRAGMA shrink_memory`) on `client-events.sqlite` when already opened.
+    pub(crate) async fn maintain(self: &Arc<Self>) -> Result<(), String> {
+        let mut connection = self.connection.clone().lock_owned().await;
+        if connection.is_none() {
+            return Ok(());
+        }
+        tokio::task::spawn_blocking(move || {
+            if let Some(store) = connection.as_mut() {
+                store.maintain();
             }
-            Ok(())
         })
         .await
+        .map_err(|error| error.to_string())
     }
 
     pub fn age_out(self: &Arc<Self>, clock: Arc<dyn Clock + Send + Sync>) {

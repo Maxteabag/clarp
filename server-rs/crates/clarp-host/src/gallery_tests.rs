@@ -234,3 +234,63 @@ fn stream_target_tracks_mid_stream_tombstones_without_revisiting_the_writer() {
         b"image"
     );
 }
+
+#[tokio::test]
+async fn gallery_writer_maintain_truncates_bloated_wal_without_losing_rows() {
+    let dir =
+        std::env::temp_dir().join(format!("clarp-gallery-wal-maintain-{}", crate::ids::hex(8)));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db_path = dir.join("gallery.db");
+    let wal_path = dir.join("gallery.db-wal");
+
+    let db = clarp_store_sqlite::SqliteKeyValue::new()
+        .open(&db_path)
+        .unwrap();
+    let blobs = clarp_store_files::FileBlobs
+        .open(&dir.join("blobs"))
+        .unwrap();
+    let store = Store::open(db, blobs).unwrap();
+    let writer = Writer::start(store).unwrap();
+
+    // Publish 30 images with 4 KiB captions (well below WRITES_PER_MAINTAIN=200) so the WAL
+    // grows past 100 KiB without triggering automatic maintenance.
+    let big_caption = "c".repeat(4000);
+    for id in 0..30_u64 {
+        let mut row = image(id, i64::try_from(id).unwrap() + 100, &format!("d-{id}"));
+        row.asset.caption.clone_from(&big_caption);
+        writer
+            .ask(move |store| store.publish(row, b"image"))
+            .await
+            .unwrap();
+    }
+
+    let wal_before = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+    assert!(
+        wal_before > 64 * 1024,
+        "expected gallery.db-wal to grow >64 KiB before maintain(), got {wal_before} bytes"
+    );
+
+    writer.maintain().await.unwrap();
+
+    let wal_after = std::fs::metadata(&wal_path).map_or(0, |m| m.len());
+    assert_eq!(
+        wal_after, 0,
+        "gallery::Writer::maintain() must truncate gallery.db-wal to 0 bytes"
+    );
+
+    let count = writer
+        .ask(|store| Ok(store.index.page("oak", false, "", 100).unwrap().rows.len()))
+        .await
+        .unwrap();
+    assert_eq!(count, 30);
+    drop(writer);
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let uv: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(uv, 1, "gallery maintenance must never alter user_version");
+    drop(conn);
+    let _ = std::fs::remove_dir_all(&dir);
+}

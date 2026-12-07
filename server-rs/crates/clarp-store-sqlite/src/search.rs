@@ -94,13 +94,6 @@ const COUNT_IN_SINGLE_CHAT: &str = "SELECT count(*) FROM hit h \
 /// Page budget reclaimed by `PRAGMA incremental_vacuum` after purging an agent's hits.
 const FORGET_VACUUM_PAGES: u32 = 512;
 
-const POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
-PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA analysis_limit=400;
-PRAGMA optimize;
-PRAGMA shrink_memory;
-";
-
 struct HeldHit {
     id: i64,
     role: String,
@@ -291,23 +284,13 @@ impl SearchIndex {
                 | OpenFlags::SQLITE_OPEN_CREATE
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        db.execute_batch(
-            "PRAGMA busy_timeout=5000;
-             PRAGMA synchronous=NORMAL;
-             PRAGMA cache_size=-2048;
-             PRAGMA mmap_size=0;
-             PRAGMA temp_store=MEMORY;
-             PRAGMA journal_size_limit=8388608;
-             PRAGMA wal_autocheckpoint=2000;",
-        )?;
+        crate::vacuum::apply_wal_writer_pragmas(&db, crate::vacuum::SEARCH_WRITER_CACHE_SIZE_KIB)?;
         let _ = crate::vacuum::ensure_incremental_auto_vacuum(&db);
         crate::ensure_wal_mode(&db)?;
         db.execute_batch(SCHEMA)?;
         // A file that is not what this index writes is found here, not at the first search.
         db.query_row("SELECT count(*) FROM agent", [], |row| row.get::<_, i64>(0))?;
-        if let Err(error) = db.execute_batch("PRAGMA shrink_memory;") {
-            drop(error);
-        }
+        crate::vacuum::shrink_memory(&db);
         private(path);
         Ok(Self {
             db,
@@ -473,14 +456,16 @@ impl SearchIndex {
         Ok(())
     }
 
-    /// Runs bounded incremental vacuum, non-blocking WAL checkpointing, planner optimize,
+    /// Runs bounded incremental vacuum, non-blocking WAL truncation checkpoint, planner optimize,
     /// and releases unused SQLite pager cache memory.
     pub fn maintain(&mut self) -> Result<(), SearchError> {
         let _ = crate::vacuum::drain_incremental_vacuum(
             &self.db,
             crate::vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
         );
-        self.db.execute_batch(POST_VACUUM_MAINTENANCE_PRAGMAS)?;
+        self.db
+            .execute_batch("PRAGMA analysis_limit=400; PRAGMA optimize;")?;
+        let _ = crate::vacuum::checkpoint_wal_truncate(&self.db);
         Ok(())
     }
 
@@ -529,9 +514,7 @@ impl SearchIndex {
 
     /// Releases clean pages from this connection's SQLite pager cache back to the allocator.
     pub fn shrink_memory(&self) {
-        if let Err(error) = self.db.execute_batch("PRAGMA shrink_memory;") {
-            drop(error);
-        }
+        crate::vacuum::shrink_memory(&self.db);
     }
 
     /// Takes everything of an agent out of the index: it was removed, moved away, or its
@@ -553,7 +536,7 @@ impl SearchIndex {
                 .db
                 .execute("INSERT INTO words(words, rank) VALUES('merge', -200)", []);
             let _ = crate::vacuum::drain_incremental_vacuum(&self.db, FORGET_VACUUM_PAGES);
-            let _ = self.db.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+            let _ = crate::vacuum::checkpoint_wal_truncate(&self.db);
         }
         Ok(())
     }
@@ -582,13 +565,8 @@ impl SearchReader {
             }
             Err(error) => return Err(error.into()),
         };
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
-        db.execute_batch(
-            "PRAGMA query_only=ON;
-             PRAGMA cache_size=-1024;
-             PRAGMA mmap_size=0;
-             PRAGMA temp_store=MEMORY;",
-        )?;
+        crate::vacuum::apply_reader_pragmas(&db, crate::vacuum::SEARCH_READER_CACHE_SIZE_KIB)?;
+        db.execute_batch("PRAGMA query_only=ON;")?;
         Ok(Some(Self {
             db,
             tables_ready: std::cell::Cell::new(false),
@@ -598,9 +576,7 @@ impl SearchReader {
     /// Releases clean pages from this reader's SQLite pager cache back to the allocator while
     /// keeping the connection and prepared statement cache warm.
     pub fn shrink_memory(&self) {
-        if let Err(error) = self.db.execute_batch("PRAGMA shrink_memory;") {
-            drop(error);
-        }
+        crate::vacuum::shrink_memory(&self.db);
     }
 
     /// The rows of these agents that have every word asked, newest first. An index whose

@@ -1,5 +1,6 @@
-//! Shared SQLite `auto_vacuum = INCREMENTAL` setup, one-time legacy freelist migration,
-//! and properly drained `PRAGMA incremental_vacuum(N)` reclamation.
+//! Shared SQLite memory-hygiene pragmas, non-blocking WAL truncation checkpoints,
+//! `auto_vacuum = INCREMENTAL` setup, one-time legacy freelist migration, and properly
+//! drained `PRAGMA incremental_vacuum(N)` reclamation.
 //!
 //! SQLite yields one `SQLITE_ROW` per freed page for `PRAGMA incremental_vacuum(N)`.
 //! `rusqlite::Connection::execute_batch` stops after the first row, reclaiming only 1 page
@@ -7,6 +8,35 @@
 //! requested pages are actually reclaimed.
 
 use rusqlite::Connection;
+
+/// Bounded WAL journal size limit (2 MiB) applied to Host SQLite WAL connections so
+/// `-wal` files never remain bloated indefinitely after write bursts.
+pub const WAL_JOURNAL_SIZE_LIMIT_BYTES: i64 = 2 * 1024 * 1024;
+
+/// WAL auto-checkpoint threshold in 4 KiB pages (~2 MiB), aligned with
+/// [`WAL_JOURNAL_SIZE_LIMIT_BYTES`] so WAL files checkpoint before growing multi-megabyte.
+pub const WAL_AUTOCHECKPOINT_PAGES: i64 = 512;
+
+/// Standard busy timeout (milliseconds) applied to SQLite connections.
+pub const BUSY_TIMEOUT_MS: i64 = 5_000;
+
+/// Bounded SQLite page cache size (negative = KiB) for per-agent `log.db` connections (256 KiB).
+pub const LOG_CACHE_SIZE_KIB: i64 = -256;
+
+/// Bounded SQLite page cache size (negative = KiB) for small shared Host databases
+/// (`gallery.db`, `teams.db`, `playback-receipts.sqlite`, `client-events.sqlite`: 512 KiB).
+pub const SMALL_DB_CACHE_SIZE_KIB: i64 = -512;
+
+/// Bounded SQLite page cache size (negative = KiB) for `fleet.db` (1 MiB).
+pub const FLEET_CACHE_SIZE_KIB: i64 = -1024;
+
+/// Bounded SQLite page cache size (negative = KiB) for the `search.db` writer (2 MiB;
+/// additionally idle-shrunk via `PRAGMA shrink_memory` after write bursts).
+pub const SEARCH_WRITER_CACHE_SIZE_KIB: i64 = -2048;
+
+/// Bounded SQLite page cache size (negative = KiB) for pooled `search.db` readers (1 MiB;
+/// shrunk via `PRAGMA shrink_memory` when returned to the pool).
+pub const SEARCH_READER_CACHE_SIZE_KIB: i64 = -1024;
 
 /// Minimum dead freelist size in bytes for the secondary >=25%-dead legacy migration threshold.
 /// Large databases such as `search.db` can hold tens of megabytes of dead freelist pages below
@@ -16,6 +46,101 @@ pub const LEGACY_VACUUM_MIN_FREELIST_BYTES: i64 = 4 * 1024 * 1024;
 
 /// Default page budget per bounded [`drain_incremental_vacuum`] pass (~1 MiB at 4 KiB pages).
 pub const DEFAULT_INCREMENTAL_VACUUM_PAGES: u32 = 256;
+
+/// Outcome of a SQLite `PRAGMA wal_checkpoint(TRUNCATE)` pass.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct WalCheckpointStats {
+    /// `true` if another connection held a lock that prevented full truncation.
+    pub busy: bool,
+    /// Total frames reported by SQLite in the WAL (`-1` if not in WAL mode).
+    pub log_frames: i64,
+    /// Frames checkpointed into the main database file (`-1` if not in WAL mode).
+    pub checkpointed_frames: i64,
+}
+
+/// Applies bounded memory and WAL hygiene pragmas to a read-write WAL connection:
+/// - `busy_timeout = 5000`
+/// - `synchronous = NORMAL`
+/// - `cache_size = cache_size_kib` (negative value in KiB)
+/// - `mmap_size = 0`
+/// - `temp_store = MEMORY`
+/// - `journal_size_limit = 2097152` (2 MiB)
+/// - `wal_autocheckpoint = 512` (~2 MiB)
+pub fn apply_wal_writer_pragmas(conn: &Connection, cache_size_kib: i64) -> rusqlite::Result<()> {
+    conn.execute_batch(&format!(
+        "PRAGMA busy_timeout={BUSY_TIMEOUT_MS};
+         PRAGMA synchronous=NORMAL;
+         PRAGMA cache_size={cache_size_kib};
+         PRAGMA mmap_size=0;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA journal_size_limit={WAL_JOURNAL_SIZE_LIMIT_BYTES};
+         PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT_PAGES};"
+    ))
+}
+
+/// Applies bounded memory pragmas to a read-only or existing-table helper connection:
+/// - `busy_timeout = 5000`
+/// - `cache_size = cache_size_kib` (negative value in KiB)
+/// - `mmap_size = 0`
+/// - `temp_store = MEMORY`
+pub fn apply_reader_pragmas(conn: &Connection, cache_size_kib: i64) -> rusqlite::Result<()> {
+    conn.execute_batch(&format!(
+        "PRAGMA busy_timeout={BUSY_TIMEOUT_MS};
+         PRAGMA cache_size={cache_size_kib};
+         PRAGMA mmap_size=0;
+         PRAGMA temp_store=MEMORY;"
+    ))
+}
+
+/// Releases clean pages from this SQLite connection's pager cache back to the allocator.
+pub fn shrink_memory(conn: &Connection) {
+    let _ = conn.execute_batch("PRAGMA shrink_memory;");
+}
+
+/// Runs a non-blocking `PRAGMA wal_checkpoint(TRUNCATE)` followed by `PRAGMA shrink_memory`.
+///
+/// Temporarily sets `PRAGMA busy_timeout = 0` while checkpointing so active readers or
+/// writers are never stalled: when no conflicting reader holds an older WAL snapshot, SQLite
+/// moves all frames into the main DB and truncates the `-wal` file to 0 bytes; when a reader
+/// is active, SQLite checkpoints up to that reader's mark and returns immediately with
+/// `busy = true`. The connection's prior `busy_timeout` is always restored before returning.
+pub fn checkpoint_wal_truncate(conn: &Connection) -> rusqlite::Result<WalCheckpointStats> {
+    let prev_timeout: i64 = conn
+        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+        .unwrap_or(BUSY_TIMEOUT_MS);
+    let _ = conn.execute_batch("PRAGMA busy_timeout=0;");
+    let result = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+        Ok(WalCheckpointStats {
+            busy: row.get::<_, i64>(0)? != 0,
+            log_frames: row.get(1)?,
+            checkpointed_frames: row.get(2)?,
+        })
+    });
+    let _ = conn.execute_batch(&format!("PRAGMA busy_timeout={prev_timeout};"));
+    shrink_memory(conn);
+    result
+}
+
+/// Runs bounded SQLite storage and memory maintenance on a WAL writer connection:
+/// 1. One-time legacy `auto_vacuum = NONE` -> `INCREMENTAL` migration when dead freelist
+///    exceeds threshold (which itself runs `VACUUM`, `wal_checkpoint(TRUNCATE)`, and
+///    `shrink_memory`).
+/// 2. Otherwise drains up to [`DEFAULT_INCREMENTAL_VACUUM_PAGES`] freelist pages, optionally
+///    runs `PRAGMA analysis_limit=400; PRAGMA optimize;` (for multi-index tables), and runs
+///    non-blocking [`checkpoint_wal_truncate`] + [`shrink_memory`].
+///
+/// Never modifies `PRAGMA user_version` and never blocks active readers.
+pub fn maintain_wal_connection(conn: &Connection, optimize: bool) -> rusqlite::Result<bool> {
+    if migrate_legacy_auto_vacuum(conn)? {
+        return Ok(true);
+    }
+    let _ = drain_incremental_vacuum(conn, DEFAULT_INCREMENTAL_VACUUM_PAGES);
+    if optimize {
+        let _ = conn.execute_batch("PRAGMA analysis_limit=400; PRAGMA optimize;");
+    }
+    let _ = checkpoint_wal_truncate(conn);
+    Ok(false)
+}
 
 /// Ensures a brand-new empty database enables `PRAGMA auto_vacuum = INCREMENTAL` before
 /// its first table is created.
@@ -418,5 +543,98 @@ mod tests {
         assert_eq!(pragma(&after_conn, "user_version"), 1);
         assert_eq!(pragma(&after_conn, "freelist_count"), 0);
         assert!(pragma(&after_conn, "page_count") < pages_before / 4);
+    }
+
+    #[test]
+    fn apply_wal_writer_pragmas_and_checkpoint_wal_truncate_reclaim_wal_without_blocking_readers() {
+        let scratch = Scratch::new("wal-hygiene");
+        let path = scratch.file("gallery.db");
+        let wal_path = scratch.file("gallery.db-wal");
+
+        let conn = Connection::open(&path).unwrap();
+        apply_wal_writer_pragmas(&conn, SMALL_DB_CACHE_SIZE_KIB).unwrap();
+        ensure_wal_mode(&conn).unwrap();
+        assert_eq!(pragma(&conn, "cache_size"), SMALL_DB_CACHE_SIZE_KIB);
+        assert_eq!(
+            pragma(&conn, "journal_size_limit"),
+            WAL_JOURNAL_SIZE_LIMIT_BYTES
+        );
+        assert_eq!(
+            pragma(&conn, "wal_autocheckpoint"),
+            WAL_AUTOCHECKPOINT_PAGES
+        );
+        assert_eq!(pragma(&conn, "mmap_size"), 0);
+        assert_eq!(pragma(&conn, "temp_store"), 2);
+        assert_eq!(pragma(&conn, "busy_timeout"), BUSY_TIMEOUT_MS);
+
+        conn.execute_batch(
+            "PRAGMA user_version=1;
+             CREATE TABLE kv(k TEXT PRIMARY KEY, v BLOB NOT NULL);
+             PRAGMA wal_autocheckpoint=0;",
+        )
+        .unwrap();
+        let payload = vec![b'w'; 4000];
+        let tx = conn.unchecked_transaction().unwrap();
+        for i in 0..80_i64 {
+            tx.execute(
+                "INSERT INTO kv(k, v) VALUES (?1, ?2)",
+                params![format!("k-{i:04}"), payload],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        conn.execute_batch(&format!(
+            "PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT_PAGES};"
+        ))
+        .unwrap();
+
+        let wal_before = std::fs::metadata(&wal_path).unwrap().len();
+        assert!(
+            wal_before > 128 * 1024,
+            "expected bloated WAL before checkpoint, got {wal_before} bytes"
+        );
+
+        // Hold an active read snapshot on a second connection: checkpoint must return
+        // immediately (non-blocking) with busy=true and restore busy_timeout.
+        let reader = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        apply_reader_pragmas(&reader, LOG_CACHE_SIZE_KIB).unwrap();
+        assert_eq!(pragma(&reader, "cache_size"), LOG_CACHE_SIZE_KIB);
+        reader.execute_batch("BEGIN DEFERRED;").unwrap();
+        let reader_count: i64 = reader
+            .query_row("SELECT count(*) FROM kv", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(reader_count, 80);
+
+        let blocked = checkpoint_wal_truncate(&conn).unwrap();
+        assert!(
+            blocked.busy,
+            "checkpoint must report busy while an active read snapshot holds the WAL"
+        );
+        assert_eq!(
+            pragma(&conn, "busy_timeout"),
+            BUSY_TIMEOUT_MS,
+            "busy_timeout must be restored after non-blocking checkpoint"
+        );
+        drop(reader);
+
+        // Once the reader finishes, checkpoint_wal_truncate truncates the WAL to 0 bytes
+        // without altering user_version or losing rows.
+        let flushed = checkpoint_wal_truncate(&conn).unwrap();
+        assert!(!flushed.busy);
+        assert_eq!(pragma(&conn, "busy_timeout"), BUSY_TIMEOUT_MS);
+        assert_eq!(pragma(&conn, "user_version"), 1);
+        assert_eq!(
+            std::fs::metadata(&wal_path).map_or(0, |m| m.len()),
+            0,
+            "WAL file must be truncated to 0 bytes"
+        );
+        let kept: i64 = conn
+            .query_row("SELECT count(*) FROM kv", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, 80);
     }
 }
