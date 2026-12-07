@@ -1248,8 +1248,9 @@ fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms:
         } else {
             None
         };
-        if let Some(next_at) =
-            row_next_transition_ms(&row.availability, row.busy, last_alive, now_ms)
+        if let Some(availability) = row.availability.as_ref()
+            && let Some(next_at) =
+                row_next_transition_ms(availability, row.busy, last_alive, now_ms)
         {
             ttl = ttl.min(next_at.saturating_sub(now_ms));
             if ttl == 0 {
@@ -3889,6 +3890,23 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     });
     row["helper_state"] = json!(families.helper_state(member));
     busy_with(&mut row, families, member, &view);
+    if member.record.archived_at_ms.is_some()
+        && let Some(fields) = row.as_object_mut()
+    {
+        for key in [
+            "activity",
+            "live_activity",
+            "availability",
+            "interaction_capabilities",
+            "background_jobs",
+            "backend_quota",
+            "schedules",
+            "transit",
+            "voice_profile",
+        ] {
+            fields.remove(key);
+        }
+    }
     row
 }
 
@@ -4036,28 +4054,44 @@ pub(crate) fn agent_row_typed(
             status_text = Some(helpers::work_summary(working_family, &processes));
         }
     }
-    let mut activity = wire::activity_typed(record, status, view.stalled_since);
-    let mut live_activity = wire::live_activity_typed(
-        record,
-        status,
-        view.backend,
-        view.ended.as_ref(),
-        view.stalled_since,
-    );
-    let working = view.working.as_ref();
-    let sender = working
-        .and_then(wire::WorkingWith::sender)
-        .and_then(|(id, _)| {
-            directory
-                .named(id)
-                .map(|known| (id, known.record.persona.as_str()))
-        });
-    if hides && working.is_some_and(|with| with.audience() == clarp_kernel::coordination::AGENTS) {
-        let headline =
-            clarp_kernel::hidden_coordination::working_headline(sender.map(|(_, name)| name));
-        wire::veil_activity_typed(&mut activity, &headline);
-        wire::veil_live_typed(&mut live_activity, &headline);
-    }
+    let archived = record.archived_at_ms.is_some();
+    let (activity, live_activity, working_audience, working_with) = if archived {
+        (None, None, None, None)
+    } else {
+        let mut activity = wire::activity_typed(record, status, view.stalled_since);
+        let mut live_activity = wire::live_activity_typed(
+            record,
+            status,
+            view.backend,
+            view.ended.as_ref(),
+            view.stalled_since,
+        );
+        let working = view.working.as_ref();
+        let sender = working
+            .and_then(wire::WorkingWith::sender)
+            .and_then(|(id, _)| {
+                directory
+                    .named(id)
+                    .map(|known| (id, known.record.persona.as_str()))
+            });
+        if hides
+            && working.is_some_and(|with| with.audience() == clarp_kernel::coordination::AGENTS)
+        {
+            let headline =
+                clarp_kernel::hidden_coordination::working_headline(sender.map(|(_, name)| name));
+            wire::veil_activity_typed(&mut activity, &headline);
+            wire::veil_live_typed(&mut live_activity, &headline);
+        }
+        (
+            Some(activity),
+            Some(live_activity),
+            working.map(wire::WorkingWith::audience),
+            sender.map(|(id, name)| wire::WireWorkingWith {
+                agent_id: id.to_owned(),
+                name: name.to_owned(),
+            }),
+        )
+    };
     let own = record.avatar.as_deref().map(|digest| {
         let version = clarp_kernel::personas::version(digest);
         clarp_kernel::portraits::address(crate::personas::OF_AGENTS, &record.agent_id, version)
@@ -4126,18 +4160,18 @@ pub(crate) fn agent_row_typed(
         child_count,
         running_children,
         team_ids,
-        schedules: &[],
+        schedules: (!archived).then_some(&[]),
         goal: view
             .native_goal
             .as_ref()
             .map(clarp_kernel::agent_goal::Goal::public),
         call_mode,
-        interaction_capabilities: wire::WireInteractionCapabilities {
+        interaction_capabilities: (!archived).then_some(wire::WireInteractionCapabilities {
             can_chat: !record.is_janitor,
             can_inspect: true,
             can_restart: !record.is_janitor,
             can_voice_target: !record.is_janitor,
-        },
+        }),
         backend_session_id: wire::session_name(record, status),
         conversation_id: wire::conversation_id(record, status),
         head_revision: status.head_revision,
@@ -4166,11 +4200,11 @@ pub(crate) fn agent_row_typed(
         queued_turn_count: status.queue_depth,
         queued_turn_revision: status.queue_revision,
         queue_paused: status.paused,
-        backend_quota: quota.of(view.backend, &record.model),
-        background_jobs: wire::WireBackgroundJobs {
+        backend_quota: (!archived).then(|| quota.of(view.backend, &record.model)),
+        background_jobs: (!archived).then_some(wire::WireBackgroundJobs {
             count: processes.len(),
             sub_agents: running_children,
-        },
+        }),
         codex_home,
         codex_provider,
         agy_home,
@@ -4185,13 +4219,10 @@ pub(crate) fn agent_row_typed(
         coordination_override: choice,
         conversation_fork: forks.allows(&record.backend, &record.agent_id, &record.session),
         chat_view: crate::chat_view::preference(directory, &record.agent_id),
-        working_audience: working.map(wire::WorkingWith::audience),
-        working_with: sender.map(|(id, name)| wire::WireWorkingWith {
-            agent_id: id.to_owned(),
-            name: name.to_owned(),
-        }),
-        availability: crate::availability::of_member_typed(member, &view, at),
-        transit: crate::agent_transit::running_of(&record.agent_id),
+        working_audience,
+        working_with,
+        availability: (!archived).then(|| crate::availability::of_member_typed(member, &view, at)),
+        transit: (!archived).then(|| crate::agent_transit::running_of(&record.agent_id)),
         live_call_available,
         voice_profile: None,
     }
@@ -4313,7 +4344,9 @@ async fn agent_rows_typed(
         .into_iter()
         .collect();
     for row in &mut agents {
-        if let Some(profile) = profiles.remove(row.session.as_str()) {
+        if row.archived_at.is_none()
+            && let Some(profile) = profiles.remove(row.session.as_str())
+        {
             row.voice_profile = Some(profile);
         }
     }
@@ -4795,15 +4828,15 @@ async fn one_agent(
         if limited {
             row.cwd.clear();
         }
-        let ttl_ms = row_next_transition_ms(
-            &row.availability,
-            row.busy,
-            member.agent.last_alive_ms(),
-            now_ms,
-        )
-        .map_or(SNAPSHOT_TTL_QUIET_MS, |at| {
-            at.saturating_sub(now_ms).clamp(1, SNAPSHOT_TTL_QUIET_MS)
-        });
+        let ttl_ms = row
+            .availability
+            .as_ref()
+            .and_then(|availability| {
+                row_next_transition_ms(availability, row.busy, member.agent.last_alive_ms(), now_ms)
+            })
+            .map_or(SNAPSHOT_TTL_QUIET_MS, |at| {
+                at.saturating_sub(now_ms).clamp(1, SNAPSHOT_TTL_QUIET_MS)
+            });
         if let Ok(mut serialized) = serde_json::to_vec(&row) {
             if serialized.capacity() > serialized.len() + serialized.len() / 8 {
                 serialized.shrink_to_fit();
@@ -4885,7 +4918,10 @@ async fn snapshot(
     headers: HeaderMap,
 ) -> Response {
     let directory = app.fleet.directory();
-    let without_archived = query.include_archived.as_deref() == Some("0");
+    let without_archived = query
+        .include_archived
+        .as_deref()
+        .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false"));
     let limited = matches!(
         principal,
         Principal::Device {

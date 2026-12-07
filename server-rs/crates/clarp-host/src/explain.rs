@@ -351,6 +351,15 @@ impl Desk {
         said.map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))
     }
 
+    /// Whether any explanation request currently waits at the desk.
+    async fn is_busy(&self) -> bool {
+        self.held
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(rules::Desk::busy)
+    }
+
     /// One look at the desk: what is due is asked of the model, and what it says is told
     /// to the desk. Answers whether there may be more to do right away.
     async fn look(&self, app: &App) -> bool {
@@ -549,55 +558,71 @@ impl Desk {
 }
 
 /// Watches what agents' turns show: every new row of a tool is handed to the rows, and the
-/// rows are looked at while any waits. With the owner's switch off nothing is read at all.
+/// rows are looked at while any waits. With the owner's switch off nothing is read at all,
+/// and while no row waits the task sleeps on the hub channel with zero idle wakeups.
 async fn watch(app: App) {
     use tokio::sync::broadcast::error::RecvError;
     let mut shown = app.hub.watch();
-    let mut round = tokio::time::interval(ROUND_EVERY);
-    round.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tokio::select! {
-            heard = shown.recv() => {
-                let event = match heard {
-                    Ok(event) => event,
-                    Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => return,
-                };
-                let (enabled, level) = setting(&app);
-                // Most of what is shown is an answer as it grows: only what shows a tool or a
-                // turn is read.
-                let of_interest = event.whole.contains("\"tool\"") || event.whole.contains("\"turn\"");
-                if !enabled || level == 0 || !of_interest {
+        let busy = app.explain.rows.lock().await.busy();
+        let heard = if busy {
+            tokio::select! {
+                heard = shown.recv() => heard,
+                () = tokio::time::sleep(ROUND_EVERY) => {
+                    if app.explain.rows.lock().await.busy() {
+                        app.explain.round(&app).await;
+                    }
                     continue;
                 }
-                let Ok(event) = serde_json::from_str::<Value>(&event.whole) else {
-                    continue;
-                };
-                let now = app.clock.now_ms();
-                let patches = app.explain.rows.lock().await.observe(&event, enabled, level, now);
-                put(&app, patches);
             }
-            _ = round.tick() => {
-                if app.explain.rows.lock().await.busy() {
-                    app.explain.round(&app).await;
-                }
-            }
+        } else {
+            shown.recv().await
+        };
+        let event = match heard {
+            Ok(event) => event,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let (enabled, level) = setting(&app);
+        // Most of what is shown is an answer as it grows: only what shows a tool or a
+        // turn is read.
+        let of_interest = event.whole.contains("\"tool\"") || event.whole.contains("\"turn\"");
+        if !enabled || level == 0 || !of_interest {
+            continue;
         }
+        let Ok(event) = serde_json::from_str::<Value>(&event.whole) else {
+            continue;
+        };
+        let now = app.clock.now_ms();
+        let patches = app
+            .explain
+            .rows
+            .lock()
+            .await
+            .observe(&event, enabled, level, now);
+        put(&app, patches);
     }
 }
 
 /// Starts the task that asks the model for what waits at the desk, and the one that puts
 /// explanations on the rows of tools while their turns are shown.
+///
+/// The drain task blocks on [`Desk::wake`] with zero timer wakeups while nothing waits at
+/// the desk, and only uses [`LOOKS_EVERY`] while a queued batch is waiting to be claimed.
 pub fn run(app: &App) {
     tokio::spawn(watch(app.clone()));
     let app = app.clone();
     tokio::spawn(async move {
         loop {
-            tokio::select! {
-                () = tokio::time::sleep(LOOKS_EVERY) => {}
-                () = app.explain.wake.notified() => {}
-            }
             while app.explain.look(&app).await {}
+            if app.explain.is_busy().await {
+                tokio::select! {
+                    () = tokio::time::sleep(LOOKS_EVERY) => {}
+                    () = app.explain.wake.notified() => {}
+                }
+            } else {
+                app.explain.wake.notified().await;
+            }
         }
     });
 }

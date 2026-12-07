@@ -218,9 +218,15 @@ pub fn set_lane_limits_default(name: Option<&str>) {
 }
 
 /// Idle lanes leave while the kernel says memory is short, between the starts that make their own
-/// room, unless `--no-lane-pressure` (issue 792). Started once, with the Host.
+/// room, unless `--no-lane-pressure` (issue 792). Skipped when no chat lanes are enabled and no
+/// lane sockets exist so an idle Host does not keep a dedicated OS thread alive.
 pub fn watch_lane_pressure(app: &edge::App) {
     if !app.config.lane_pressure {
+        return;
+    }
+    let settings = lane::Settings::read();
+    let any_enabled = lane::Tool::ALL.iter().any(|&tool| settings.chat(tool));
+    if !any_enabled && lane::lanes_in(&app.config.run_dir).is_empty() {
         return;
     }
     let run = app.config.run_dir.clone();
