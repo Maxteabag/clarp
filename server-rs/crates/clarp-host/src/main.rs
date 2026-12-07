@@ -788,6 +788,8 @@ async fn serve(config: Config) -> Result<(), String> {
         clarp_host::goal_listener::run(&app);
         // And a janitor's scheduled task is run when its schedule says.
         clarp_host::janitors::run(&app);
+        // Opt-in out-of-band intentions observer (zero-cost no-op when disabled).
+        clarp_host::intentions::run(&app);
         clarp_host::seats::start_switcher(&app);
         // And whether an account is used up or near a limit is looked at again as it may change.
         clarp_host::quota::watch(&app);

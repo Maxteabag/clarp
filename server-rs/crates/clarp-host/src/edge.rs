@@ -7235,7 +7235,7 @@ async fn send_as_with(
             && binding.is_none()
             && request.call_id.as_deref().map(python::strip) == Some(call.as_str())
     });
-    let mut message = Message {
+    let message = Message {
         managed_model: None,
         sent_at_ms: None,
         id,
@@ -7254,63 +7254,6 @@ async fn send_as_with(
         call: Some(call_header).filter(|header| !header.is_empty()),
         voice_call,
         intention: None,
-    };
-    let ingress_capture = (!own
-        && by_a_person
-        && coordination.is_none()
-        && made.turn.is_none()
-        && !made.peer
-        && !made.housekeeping
-        && !member.record.is_janitor
-        && !member.record.is_oracle_internal)
-        .then(|| {
-            let message_id = if !message.told_id().is_empty() {
-                message.told_id().to_string()
-            } else {
-                message.id.clone()
-            };
-            let owner_name = if member.record.persona.is_empty() {
-                member.record.session.clone()
-            } else {
-                member.record.persona.clone()
-            };
-            let last_agent_message_was_question = member
-                .agent
-                .view()
-                .newest
-                .as_ref()
-                .and_then(|version| match &version.entry {
-                    clarp_kernel::conversation::Entry::Reply(reply) => Some(reply.text.as_str()),
-                    clarp_kernel::conversation::Entry::Imported(imported)
-                        if imported.row["role"] == "assistant" =>
-                    {
-                        imported.row["text"].as_str()
-                    }
-                    _ => None,
-                })
-                .is_some_and(crate::intentions::agent_message_asks_question);
-            crate::intentions::IngressCapture {
-                text: message.text.clone(),
-                session: member.record.session.clone(),
-                owner_name,
-                message_id,
-                timestamp_ms: app.clock.now_ms(),
-                is_human_user: true,
-                last_agent_message_was_question,
-            }
-        });
-    let capture_message_id = ingress_capture
-        .as_ref()
-        .map(|capture| capture.message_id.clone())
-        .unwrap_or_default();
-    let capture_outcome = ingress_capture
-        .and_then(|capture| crate::intentions::capture_from_ingress_best_effort(app, capture));
-    message.intention = match capture_outcome.as_ref() {
-        Some(
-            crate::intentions::CaptureOutcome::Created(id)
-            | crate::intentions::CaptureOutcome::Appended(id),
-        ) => Some(id.clone()),
-        _ => None,
     };
     let writer = match &message.origin {
         Origin::Agent { agent_id } if !agent_id.is_empty() => Some(agent_id.clone()),
@@ -7359,42 +7302,17 @@ async fn send_as_with(
                 None
             }
             Ok(early) => early,
-            Err(why) => {
-                if let Some(outcome) = &capture_outcome {
-                    crate::intentions::rollback_ingress_capture_best_effort(
-                        app,
-                        outcome,
-                        &capture_message_id,
-                    );
-                }
-                return Err(why.into());
-            }
+            Err(why) => return Err(why.into()),
         };
         if let Some(early) = early {
             let kept = match early {
                 crate::agent::Early::TraceTaken => {
-                    if let Some(outcome) = &capture_outcome {
-                        crate::intentions::rollback_ingress_capture_best_effort(
-                            app,
-                            outcome,
-                            &capture_message_id,
-                        );
-                    }
                     return Err(ApiError::new(
                         StatusCode::CONFLICT,
                         clarp_actor::TRACE_TAKEN,
                     ));
                 }
-                crate::agent::Early::Had => {
-                    if let Some(outcome) = &capture_outcome {
-                        crate::intentions::rollback_ingress_capture_best_effort(
-                            app,
-                            outcome,
-                            &capture_message_id,
-                        );
-                    }
-                    None
-                }
+                crate::agent::Early::Had => None,
                 crate::agent::Early::Unkept(_) => None,
                 crate::agent::Early::Kept(kept) => Some(*kept),
             };
@@ -7468,15 +7386,6 @@ async fn send_as_with(
                 }
             }
             drop(route);
-            if kept.again
-                && let Some(outcome) = &capture_outcome
-            {
-                crate::intentions::rollback_ingress_capture_best_effort(
-                    app,
-                    outcome,
-                    &capture_message_id,
-                );
-            }
             return Ok(SendResponse {
                 ok: true,
                 session: member.record.session.clone(),
@@ -7505,13 +7414,6 @@ async fn send_as_with(
         // mark with them, to that message's turn.
         Ok(Err(clarp_actor::TraceTaken)) => {
             drop(guard);
-            if let Some(outcome) = &capture_outcome {
-                crate::intentions::rollback_ingress_capture_best_effort(
-                    app,
-                    outcome,
-                    &capture_message_id,
-                );
-            }
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 clarp_actor::TRACE_TAKEN,
@@ -7519,13 +7421,6 @@ async fn send_as_with(
         }
         Err(why) => {
             drop(guard);
-            if let Some(outcome) = &capture_outcome {
-                crate::intentions::rollback_ingress_capture_best_effort(
-                    app,
-                    outcome,
-                    &capture_message_id,
-                );
-            }
             return Err(why.into());
         }
     };
@@ -7558,11 +7453,6 @@ async fn send_as_with(
             .await?;
     }
     drop(guard);
-    if sent.duplicate
-        && let Some(outcome) = &capture_outcome
-    {
-        crate::intentions::rollback_ingress_capture_best_effort(app, outcome, &capture_message_id);
-    }
     if let Some(writer) = writer {
         // A helper that writes to the agent that made it has reported, and one that is
         // written to by it has more work.
