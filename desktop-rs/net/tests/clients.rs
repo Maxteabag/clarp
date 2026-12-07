@@ -561,3 +561,96 @@ async fn api_client_keeps_etag_on_same_endpoint_reconnect_and_clears_on_token_ch
     let headers = seen_inm.lock().unwrap();
     assert_eq!(headers.as_slice(), &[None, Some("\"row-v1\"".to_owned()), None]);
 }
+
+#[tokio::test]
+async fn api_client_conditional_get_returns_not_modified_and_resets_on_clear_or_token_change() {
+    let (server, url) = listen().await;
+    let seen_inm = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen_inm.clone();
+    tokio::spawn(async move {
+        let mut index = 0;
+        while let Ok((mut socket, _)) = server.accept().await {
+            let request = read_request(&mut socket).await;
+            let inm = header(&request, "if-none-match").map(str::to_owned);
+            recorded.lock().unwrap().push(inm.clone());
+            let response = if inm.as_deref() == Some("W/\"snap-1\"") && index < 3 {
+                "HTTP/1.1 304 Not Modified\r\nETag: W/\"snap-1\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+            } else {
+                let body = r#"{"agents":[],"archived_count":42}"#;
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nETag: W/\"snap-1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            index += 1;
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+    });
+
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url.clone(), "tok-1");
+
+    // 1. Cold fetch: 200 OK with ETag.
+    client.get_if_modified_with_timeout("snap:1", "/agents/snapshot?include_archived=false", Duration::from_secs(2));
+    match next(&mut replies).await {
+        ApiReply::Json { tag, object } => {
+            assert_eq!(tag, "snap:1");
+            assert_eq!(object["archived_count"], 42);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    // 2. Refresh: sends If-None-Match and returns NotModified (0 JSON decode).
+    client.get_if_modified_with_timeout("snap:2", "/agents/snapshot?include_archived=false", Duration::from_secs(2));
+    assert_eq!(next(&mut replies).await, ApiReply::NotModified { tag: "snap:2".into() });
+
+    // 3. Same-endpoint reconnect keeps conditional ETag.
+    client.set_endpoint(url.clone(), "tok-1");
+    client.get_if_modified_with_timeout("snap:3", "/agents/snapshot?include_archived=false", Duration::from_secs(2));
+    assert_eq!(next(&mut replies).await, ApiReply::NotModified { tag: "snap:3".into() });
+
+    // 4. Clearing the ETag forces a full 200 OK without If-None-Match.
+    client.clear_conditional_etag("/agents/snapshot?include_archived=false");
+    client.get_if_modified_with_timeout("snap:4", "/agents/snapshot?include_archived=false", Duration::from_secs(2));
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "snap:4"));
+
+    // 5. Rotating the token clears all conditional ETags.
+    client.set_endpoint(url, "tok-2");
+    client.get_if_modified_with_timeout("snap:5", "/agents/snapshot?include_archived=false", Duration::from_secs(2));
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "snap:5"));
+
+    let headers = seen_inm.lock().unwrap();
+    assert_eq!(
+        headers.as_slice(),
+        &[
+            None,
+            Some("W/\"snap-1\"".to_owned()),
+            Some("W/\"snap-1\"".to_owned()),
+            None,
+            None,
+        ]
+    );
+}
+
+#[tokio::test]
+async fn api_client_list_intentions_with_options_sends_include_uncaptured_query() {
+    let (server, url) = listen().await;
+    let seen_paths = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen_paths.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = server.accept().await {
+            let request = read_request(&mut socket).await;
+            let first = request.lines().next().unwrap_or_default();
+            let path = first.split_whitespace().nth(1).unwrap_or_default().to_owned();
+            recorded.lock().unwrap().push(path);
+            let _ = socket.write_all(json_response(r#"{"items":[],"uncaptured_activity":[]}"#).as_bytes()).await;
+        }
+    });
+    let (client, mut replies) = api_client();
+    client.set_endpoint(url, "tok");
+    client.list_intentions_with_options("int:1", false);
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "int:1"));
+    client.list_intentions_with_options("int:2", true);
+    assert!(matches!(next(&mut replies).await, ApiReply::Json { tag, .. } if tag == "int:2"));
+    assert_eq!(seen_paths.lock().unwrap().as_slice(), &["/intentions?include_uncaptured=false", "/intentions"]);
+}

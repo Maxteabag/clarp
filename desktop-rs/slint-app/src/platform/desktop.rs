@@ -271,7 +271,10 @@ fn watch_window() {
                         services.focused = focused;
                     }
                 });
-                later(move || crate::motion::on_focus_changed(focused));
+                later(move || {
+                    crate::motion::on_focus_changed(focused);
+                    presence_sync();
+                });
                 // After Slint has handed the focus back to what had it.
                 if focused {
                     later(regain_keyboard);
@@ -352,14 +355,15 @@ fn apply(reports: Vec<clarp_core::presence::Report>) {
     }
 }
 
-/// Once a second: is the window in front, and what the engine says.
-fn presence_tick() {
+/// Refreshes desktop presence and returns whether the window is actively
+/// in front or holding an active presence lease (which needs 1 s cadence).
+fn presence_sync() -> Option<bool> {
     let inputs = crate::app().map(|app| app.engine.borrow().presence_inputs()).unwrap_or((false, false));
     #[cfg(any(debug_assertions, feature = "e2e"))]
     let test_foreground = std::env::var_os("CLARP_TEST_FOREGROUND").is_some();
     #[cfg(not(any(debug_assertions, feature = "e2e")))]
     let test_foreground = false;
-    let reports = SERVICES.with(|slot| {
+    let result = SERVICES.with(|slot| {
         let mut slot = slot.borrow_mut();
         let services = slot.as_mut()?;
         let now = services.clock.elapsed().as_millis() as i64;
@@ -377,11 +381,23 @@ fn presence_tick() {
             reports.extend(services.presence.set_foreground(foreground, now));
         }
         reports.extend(services.presence.refresh(now));
-        Some(reports)
+        let fast = foreground || services.presence.active();
+        Some((reports, fast))
     });
-    let Some(reports) = reports else { return };
-    apply(reports);
-    runtime::after(Duration::from_secs(1), || later(presence_tick));
+    let (reports, fast) = result?;
+    if !reports.is_empty() {
+        apply(reports);
+    }
+    Some(fast)
+}
+
+/// Checks presence at 1 s while focused/active (for timely lease renewal and
+/// input-window expiry) and backs off to 5 s when unfocused and inactive;
+/// focus changes trigger an immediate sync via `WindowEvent::Focused`.
+fn presence_tick() {
+    let Some(fast) = presence_sync() else { return };
+    let delay = if fast { Duration::from_secs(1) } else { Duration::from_secs(5) };
+    runtime::after(delay, || later(presence_tick));
 }
 
 fn login_state(state: LoginState) {
@@ -1002,7 +1018,7 @@ async fn listen_to_popups() {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LoginState {
     Session { available: bool, unlocked: bool },
     Sleeping(bool),
@@ -1045,8 +1061,15 @@ async fn session_state(bus: &zbus::Connection, session: &str) -> zbus::Result<Lo
     Ok(LoginState::Session { available: active.is_some() && locked.is_some(), unlocked: active == Some(true) && locked == Some(false) })
 }
 
-/// Polls the login session (read only) every 10 s and follows suspend; an
-/// unknown state never suppresses phone alerts.
+/// Safety fallback resync interval when waiting on logind D-Bus signals.
+const LOGIN_SESSION_RESYNC: Duration = Duration::from_secs(120);
+/// Retry interval when the user's graphical login session path is not yet known.
+const LOGIN_SESSION_RETRY: Duration = Duration::from_secs(30);
+
+/// Follows the login session (read only) via D-Bus `PropertiesChanged` /
+/// `Lock` / `Unlock` signals and `PrepareForSleep`, with a slow safety resync
+/// fallback instead of polling every 10 s. Deduplicates unchanged states so
+/// idle sessions never wake the UI event loop.
 async fn watch_login_session() {
     use futures_util::StreamExt;
     let send = |state: LoginState| later(move || login_state(state));
@@ -1088,27 +1111,61 @@ async fn watch_login_session() {
             Err(error) => eprintln!("clarp-slint: cannot follow suspend: {error}"),
         }
     }
-    let mut session: Option<zbus::zvariant::OwnedObjectPath> = None;
-    loop {
-        if session.is_none() {
-            match login_session(&bus).await {
-                Ok(path) if path.as_str() != "/" => session = Some(path),
-                Ok(_) => {}
-                Err(error) => eprintln!("clarp-slint: no login session: {error}"),
-            }
+    let mut last_sent: Option<LoginState> = None;
+    let mut send_if_changed = |state: LoginState| {
+        if last_sent != Some(state) {
+            last_sent = Some(state);
+            send(state);
         }
-        let state = match &session {
-            Some(path) => match session_state(&bus, path.as_str()).await {
-                Ok(state) => state,
+    };
+    loop {
+        let session = match login_session(&bus).await {
+            Ok(path) if path.as_str() != "/" => path,
+            Ok(_) => {
+                send_if_changed(LoginState::Session { available: false, unlocked: false });
+                tokio::time::sleep(LOGIN_SESSION_RETRY).await;
+                continue;
+            }
+            Err(error) => {
+                eprintln!("clarp-slint: no login session: {error}");
+                send_if_changed(LoginState::Session { available: false, unlocked: false });
+                tokio::time::sleep(LOGIN_SESSION_RETRY).await;
+                continue;
+            }
+        };
+        // Subscribe to signals on this session object (PropertiesChanged for
+        // Active / LockedHint plus Lock / Unlock) before reading initial state
+        // so transitions are never missed.
+        let rule = zbus::MatchRule::builder()
+            .msg_type(zbus::message::Type::Signal)
+            .path(session.as_str())
+            .ok()
+            .map(|rule| rule.build().to_owned());
+        let mut stream = match rule {
+            Some(rule) => zbus::MessageStream::for_match_rule(rule, &bus, None).await.ok(),
+            None => None,
+        };
+        loop {
+            match session_state(&bus, session.as_str()).await {
+                Ok(state) => send_if_changed(state),
                 Err(error) => {
                     eprintln!("clarp-slint: login session state failed: {error}");
-                    session = None;
-                    LoginState::Session { available: false, unlocked: false }
+                    send_if_changed(LoginState::Session { available: false, unlocked: false });
+                    tokio::time::sleep(LOGIN_SESSION_RETRY).await;
+                    break;
                 }
-            },
-            None => LoginState::Session { available: false, unlocked: false },
-        };
-        send(state);
-        tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+            match stream.as_mut() {
+                Some(signals) => match tokio::time::timeout(LOGIN_SESSION_RESYNC, signals.next()).await {
+                    Ok(Some(Ok(_))) => continue,
+                    Ok(Some(Err(_))) | Ok(None) => {
+                        tokio::time::sleep(LOGIN_SESSION_RETRY).await;
+                        break;
+                    }
+                    Err(_) => continue,
+                },
+                None => tokio::time::sleep(LOGIN_SESSION_RESYNC).await,
+            }
+        }
     }
 }

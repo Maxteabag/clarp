@@ -36,6 +36,7 @@ impl Engine {
             return;
         }
         self.reset_transient_state();
+        self.updates.clear_transient_caches();
         self.reset_narrator();
         self.reset_outage();
         self.sse.stop();
@@ -48,8 +49,7 @@ impl Engine {
         self.server_contract = None;
         let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
         self.mutate_roster(|r| r.apply_snapshot(&empty));
-        self.archived.apply_snapshot(&empty);
-        self.archived.take_ops();
+        self.reset_archive_state();
         self.rooms.clear();
         self.conversations.clear();
         self.cache_saved_version.clear();
@@ -206,6 +206,8 @@ impl Engine {
         self.forget_notification_reads();
         self.token.clear();
         self.sse.stop();
+        self.api.clear_conditional_etags();
+        self.snapshot_applied = false;
         self.changes.push(Change::Endpoint);
         self.set_connecting(false);
         self.set_connection_state("offline");

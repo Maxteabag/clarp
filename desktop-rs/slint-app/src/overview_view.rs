@@ -28,6 +28,7 @@ pub fn open(app: &Rc<App>, window: &AppWindow) {
     bridge.set_menu("".into());
     bridge.set_confirm_release("".into());
     bridge.set_query("".into());
+    app.engine.borrow_mut().load_archived_agents();
     crate::profile_view::show(app, window, "overview");
     fill(app, window);
 }

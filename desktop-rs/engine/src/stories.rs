@@ -216,6 +216,20 @@ impl Engine {
         true
     }
 
+    pub(crate) fn stories_not_modified(&mut self, tag: &str) -> bool {
+        let Some(generation) = generation_from_tag(tag) else {
+            return false;
+        };
+        if !self.stories.pending || self.stories.generation != generation {
+            return true;
+        }
+        self.stories.pending = false;
+        if std::mem::take(&mut self.stories.owed) && self.connected {
+            self.load_stories();
+        }
+        true
+    }
+
     pub(crate) fn stories_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
         let Some(generation) = generation_from_tag(tag) else {
             return false;

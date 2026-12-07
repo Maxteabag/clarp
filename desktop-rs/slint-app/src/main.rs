@@ -694,9 +694,9 @@ impl App {
                 sync_rows(&self.rooms, rooms);
             }
             if archived_changed {
-                let archived: Vec<ChatRow> = {
+                let (archived, archived_count): (Vec<ChatRow>, i32) = {
                     let engine = self.engine.borrow();
-                    engine
+                    let rows = engine
                         .archived()
                         .rows()
                         .iter()
@@ -704,8 +704,12 @@ impl App {
                             archived: true,
                             ..chat_row(row, 0, &selected, 0)
                         })
-                        .collect()
+                        .collect();
+                    (rows, engine.archived_count() as i32)
                 };
+                if window.get_archived_count() != archived_count {
+                    window.set_archived_count(archived_count);
+                }
                 let archived =
                     self.frozen_order(&self.archived, self.with_portraits(&window, archived));
                 sync_rows(&self.archived, archived);
@@ -1421,6 +1425,12 @@ fn main() {
             if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
                 app.refresh(&[Change::Roster]);
             }
+        })
+    });
+    window.on_archive_toggled(|open| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().set_archived_open(open);
+            pump_now(app);
         })
     });
     window.on_restore_agent(|session| {

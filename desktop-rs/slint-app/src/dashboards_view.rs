@@ -569,15 +569,23 @@ mod html_bridge {
     use super::*;
 
     const MAX_BODY: usize = 512 * 1024;
+    const MAX_SERVED_DASHBOARDS: usize = 16;
 
     struct ServedDashboard {
         id: String,
         html: String,
+        last_used: u64,
     }
 
     fn store() -> &'static Mutex<HashMap<String, ServedDashboard>> {
         static STORE: OnceLock<Mutex<HashMap<String, ServedDashboard>>> = OnceLock::new();
         STORE.get_or_init(Mutex::default)
+    }
+
+    fn next_tick() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static CLOCK: AtomicU64 = AtomicU64::new(1);
+        CLOCK.fetch_add(1, Ordering::Relaxed)
     }
 
     fn port() -> Result<u16, String> {
@@ -611,11 +619,21 @@ mod html_bridge {
             .find(|(_, d)| d.id == dashboard_id)
             .map(|(t, _)| t.clone())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
+        if !map.contains_key(&token) && map.len() >= MAX_SERVED_DASHBOARDS {
+            if let Some(victim) = map
+                .iter()
+                .min_by_key(|(_, d)| d.last_used)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&victim);
+            }
+        }
         map.insert(
             token.clone(),
             ServedDashboard {
                 id: dashboard_id.to_owned(),
                 html: html.to_owned(),
+                last_used: next_tick(),
             },
         );
         Ok(format!("http://127.0.0.1:{port}/dashboard/{token}"))
