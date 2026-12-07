@@ -4189,7 +4189,7 @@ pub(crate) fn agent_row_typed(
         archived_by: record.archived_by.clone(),
         created_at: record.created_at_ms,
         role: record.role().to_owned(),
-        is_janitor: keep_bool(record.is_janitor),
+        is_janitor: record.is_janitor,
         parent_agent_id: record.parent_agent_id.clone(),
         helper_state: families.helper_state(member).map(str::to_owned),
         child_count: keep_usize(child_count),
@@ -4366,7 +4366,7 @@ async fn agent_rows_typed(
         }
         for row in &mut agents {
             let bare = row.avatar_symbol.as_deref().unwrap_or("").is_empty()
-                && !row.is_janitor.unwrap_or(false)
+                && !row.is_janitor
                 && directory.by_session(&row.session).is_some_and(|member| {
                     member.record.avatar.is_none() && member.record.avatar_symbol.is_empty()
                 });
@@ -4837,7 +4837,7 @@ async fn one_agent(
         let under_way = crate::pictures::under_way(&app).await;
         if !under_way.is_empty()
             && row.avatar_symbol.as_deref().unwrap_or("").is_empty()
-            && !row.is_janitor.unwrap_or(false)
+            && !row.is_janitor
             && member.record.avatar.is_none()
         {
             let [named, cartesia, gemini] = crate::owner::personas(&owners);

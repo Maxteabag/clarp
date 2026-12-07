@@ -2534,8 +2534,7 @@ pub(crate) struct WireAgentRow {
     pub archived_by: Option<crate::fleet::ArchivedBy>,
     pub created_at: i64,
     pub role: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_janitor: Option<bool>,
+    pub is_janitor: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_agent_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
