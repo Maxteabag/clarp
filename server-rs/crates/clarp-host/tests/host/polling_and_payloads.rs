@@ -690,3 +690,473 @@ fn intentions_bounds_uncaptured_activity_and_supports_include_uncaptured_false()
         assert_eq!(slim["summary"]["uncaptured_count"], 30, "{query}");
     }
 }
+
+fn raw_get(
+    host: &Host,
+    token: &str,
+    path: &str,
+    extra_headers: &[(&str, &str)],
+) -> (u16, Option<String>, Vec<u8>) {
+    let mut stream = TcpStream::connect(&host.address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut req = format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n");
+    if !token.is_empty() {
+        req.push_str(&format!("Authorization: Bearer {token}\r\n"));
+    }
+    for (name, value) in extra_headers {
+        req.push_str(&format!("{name}: {value}\r\n"));
+    }
+    req.push_str("\r\n");
+    stream.write_all(req.as_bytes()).unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).unwrap();
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or(raw.len());
+    let head = std::str::from_utf8(&raw[..split]).unwrap();
+    let body = if split + 4 <= raw.len() {
+        raw[split + 4..].to_vec()
+    } else {
+        Vec::new()
+    };
+    let status = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or_else(|| panic!("no status in: {head}"));
+    let etag = head.lines().skip(1).find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim()
+            .eq_ignore_ascii_case("etag")
+            .then(|| value.trim().to_string())
+    });
+    (status, etag, body)
+}
+
+#[test]
+fn hot_path_snapshot_and_artifacts_cache_serve_identical_hits_invalidate_and_isolate_privacy() {
+    let place = Place::new("hotpath-cache-privacy");
+    let token = "owner-hotpath-secret";
+    let host = place.start_in(token, &[], &[]);
+    let active = host.new_agent("Alpha");
+    let other = host.new_agent("Beta");
+    let archived = host.new_agent("Gamma");
+
+    assert_eq!(
+        host.post(
+            "/agent-archive",
+            json!({ "session": archived, "archived": true }),
+        )["archived"],
+        true
+    );
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/artifacts",
+            Some(&json!({
+                "session": active,
+                "artifact_id": "alpha-doc-1",
+                "type": "document",
+                "title": "Alpha Doc 1",
+                "summary": "Initial artifact",
+                "payload": { "content": "Hello alpha" },
+            })),
+        )
+        .0,
+        201
+    );
+
+    // 1. GET /agents/snapshot: non-304 repeat returns byte-identical body + identical ETag;
+    //    If-None-Match returns 304 with empty body.
+    let (s1, tag1, body1) = raw_get(&host, token, "/agents/snapshot", &[]);
+    assert_eq!(s1, 200);
+    let tag1 = tag1.expect("snapshot must carry ETag");
+    let (s2, tag2, body2) = raw_get(&host, token, "/agents/snapshot", &[]);
+    assert_eq!(s2, 200);
+    assert_eq!(tag2.as_deref(), Some(tag1.as_str()));
+    assert_eq!(
+        body2, body1,
+        "repeat non-304 snapshot must be byte-identical"
+    );
+    let (s304, tag304, body304) = raw_get(
+        &host,
+        token,
+        "/agents/snapshot",
+        &[("If-None-Match", tag1.as_str())],
+    );
+    assert_eq!(s304, 304);
+    assert_eq!(tag304.as_deref(), Some(tag1.as_str()));
+    assert!(body304.is_empty());
+
+    // 2. ?include_archived=false gets its own cache slot & ETag and stays byte-identical on repeat.
+    let (sf1, tag_f1, body_f1) =
+        raw_get(&host, token, "/agents/snapshot?include_archived=false", &[]);
+    assert_eq!(sf1, 200);
+    let tag_f1 = tag_f1.expect("filtered snapshot must carry ETag");
+    assert_ne!(tag_f1, tag1);
+    let (sf2, tag_f2, body_f2) =
+        raw_get(&host, token, "/agents/snapshot?include_archived=false", &[]);
+    assert_eq!(sf2, 200);
+    assert_eq!(tag_f2.as_deref(), Some(tag_f1.as_str()));
+    assert_eq!(body_f2, body_f1);
+
+    // 3. Privacy scope isolation: limited device and tools token never share owner's cache or ETag.
+    let (limited_token, _dev_id) = pair(&host, "LimitedCachePhone", "limited");
+    let (sl1, tag_l1, body_l1) = raw_get(&host, &limited_token, "/agents/snapshot", &[]);
+    assert_eq!(sl1, 200);
+    let tag_l1 = tag_l1.expect("limited snapshot must carry its own ETag");
+    assert_ne!(tag_l1, tag1, "limited scope must never share owner ETag");
+    // Sending owner's ETag as limited device must NOT return 304.
+    let (sl_cross, _, _) = raw_get(
+        &host,
+        &limited_token,
+        "/agents/snapshot",
+        &[("If-None-Match", tag1.as_str())],
+    );
+    assert_eq!(sl_cross, 200);
+    let (sl2, tag_l2, body_l2) = raw_get(&host, &limited_token, "/agents/snapshot", &[]);
+    assert_eq!(sl2, 200);
+    assert_eq!(tag_l2.as_deref(), Some(tag_l1.as_str()));
+    assert_eq!(body_l2, body_l1);
+
+    let tools_token = clarp_host::tool_token(token);
+    let (st1, tag_t1, body_t1) = raw_get(&host, &tools_token, "/agents/snapshot", &[]);
+    assert_eq!(st1, 200);
+    let tag_t1 = tag_t1.expect("tools snapshot must carry its own ETag");
+    assert_ne!(tag_t1, tag1, "tools scope must never share owner ETag");
+    assert_ne!(tag_t1, tag_l1, "tools scope must never share limited ETag");
+    let (st2, tag_t2, body_t2) = raw_get(&host, &tools_token, "/agents/snapshot", &[]);
+    assert_eq!(st2, 200);
+    assert_eq!(tag_t2.as_deref(), Some(tag_t1.as_str()));
+    assert_eq!(body_t2, body_t1);
+    let (st304, _, body_t304) = raw_get(
+        &host,
+        &tools_token,
+        "/agents/snapshot",
+        &[("If-None-Match", tag_t1.as_str())],
+    );
+    assert_eq!(st304, 304);
+    assert!(body_t304.is_empty());
+
+    // 4. Snapshot mutation immediately invalidates owner and non-owner caches (zero stale data).
+    let fresh = host.new_agent("Delta");
+    let (sm, tag_m, body_m) = raw_get(
+        &host,
+        token,
+        "/agents/snapshot",
+        &[("If-None-Match", tag1.as_str())],
+    );
+    assert_eq!(sm, 200);
+    assert_ne!(tag_m.as_deref(), Some(tag1.as_str()));
+    let snap_after: Value = serde_json::from_slice(&body_m).unwrap();
+    assert!(
+        snap_after["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["session"] == fresh),
+        "new agent must appear immediately after mutation"
+    );
+    let (smt, tag_mt, body_mt) = raw_get(
+        &host,
+        &tools_token,
+        "/agents/snapshot",
+        &[("If-None-Match", tag_t1.as_str())],
+    );
+    assert_eq!(smt, 200);
+    assert_ne!(tag_mt.as_deref(), Some(tag_t1.as_str()));
+    let tools_after: Value = serde_json::from_slice(&body_mt).unwrap();
+    assert!(
+        tools_after["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["session"] == fresh),
+        "non-owner scoped snapshot cache must invalidate immediately on mutation"
+    );
+
+    // 5. GET /artifacts?limit=200 & scoped GET /artifacts?session=...:
+    //    byte-identical hits, ETag 304, scoped isolation across unrelated agent writes, and
+    //    immediate invalidation on mutation + privacy scope isolation.
+    let (a1, atag1, abody1) = raw_get(&host, token, "/artifacts?limit=200", &[]);
+    assert_eq!(a1, 200);
+    let atag1 = atag1.expect("artifacts must carry ETag");
+    let (a2, atag2, abody2) = raw_get(&host, token, "/artifacts?limit=200", &[]);
+    assert_eq!(a2, 200);
+    assert_eq!(atag2.as_deref(), Some(atag1.as_str()));
+    assert_eq!(abody2, abody1);
+    let (a304, _, abody304) = raw_get(
+        &host,
+        token,
+        "/artifacts?limit=200",
+        &[("If-None-Match", atag1.as_str())],
+    );
+    assert_eq!(a304, 304);
+    assert!(abody304.is_empty());
+
+    // Limited device gets its own artifacts cache entry & ETag (never shares owner's).
+    let (al1, altag1, albody1) = raw_get(&host, &limited_token, "/artifacts?limit=200", &[]);
+    assert_eq!(al1, 200);
+    let altag1 = altag1.expect("limited artifacts must carry ETag");
+    assert_ne!(altag1, atag1);
+    let (al2, altag2, albody2) = raw_get(&host, &limited_token, "/artifacts?limit=200", &[]);
+    assert_eq!(al2, 200);
+    assert_eq!(altag2.as_deref(), Some(altag1.as_str()));
+    assert_eq!(albody2, albody1);
+
+    // Scoped /artifacts?session=<active>
+    let scoped_path = format!("/artifacts?session={active}");
+    let (sc1, sctag1, scbody1) = raw_get(&host, token, &scoped_path, &[]);
+    assert_eq!(sc1, 200);
+    let sctag1 = sctag1.expect("scoped artifacts must carry ETag");
+
+    // Mutate an UNRELATED agent's artifacts: global /artifacts invalidates immediately while
+    // scoped /artifacts?session=<active> remains byte-identical with the same ETag!
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/artifacts",
+            Some(&json!({
+                "session": other,
+                "artifact_id": "beta-doc-1",
+                "type": "document",
+                "title": "Beta Doc 1",
+                "summary": "Unrelated agent artifact",
+                "payload": { "content": "Hello beta" },
+            })),
+        )
+        .0,
+        201
+    );
+    let (am, atag_m, abody_m) = raw_get(
+        &host,
+        token,
+        "/artifacts?limit=200",
+        &[("If-None-Match", atag1.as_str())],
+    );
+    assert_eq!(am, 200);
+    assert_ne!(atag_m.as_deref(), Some(atag1.as_str()));
+    let arts_after: Value = serde_json::from_slice(&abody_m).unwrap();
+    assert!(
+        arts_after["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["artifact_id"] == "beta-doc-1")
+    );
+    let (sc2, sctag2, scbody2) = raw_get(&host, token, &scoped_path, &[]);
+    assert_eq!(sc2, 200);
+    assert_eq!(sctag2.as_deref(), Some(sctag1.as_str()));
+    assert_eq!(scbody2, scbody1);
+
+    // Mutating <active>'s own artifacts immediately invalidates the scoped query too.
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/artifacts",
+            Some(&json!({
+                "session": active,
+                "artifact_id": "alpha-doc-2",
+                "type": "document",
+                "title": "Alpha Doc 2",
+                "summary": "Updated artifact",
+                "payload": { "content": "Hello alpha 2" },
+            })),
+        )
+        .0,
+        201
+    );
+    let (sc3, sctag3, scbody3) = raw_get(
+        &host,
+        token,
+        &scoped_path,
+        &[("If-None-Match", sctag1.as_str())],
+    );
+    assert_eq!(sc3, 200);
+    assert_ne!(sctag3.as_deref(), Some(sctag1.as_str()));
+    let scoped_after: Value = serde_json::from_slice(&scbody3).unwrap();
+    assert!(
+        scoped_after["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["artifact_id"] == "alpha-doc-2")
+    );
+}
+
+#[test]
+fn sse_events_skip_excluded_and_disabled_modules_while_preserving_core_and_compat() {
+    // Part 1: Full Host (default backward-compatible profile) with client ?exclude_modules=
+    let place = Place::new("sse-exclude-query");
+    let host = place.start();
+    let agent = host.new_agent("VoiceCore");
+
+    let all_stream = host.listen_at("/events");
+    let filtered_stream = host.listen_at(
+        "/events?exclude_modules=janitors,voice,teams,stories,dashboards,intentions,calls",
+    );
+    wait_for("both SSE streams receive initial agent-roster", || {
+        !all_stream.lock().unwrap().is_empty() && !filtered_stream.lock().unwrap().is_empty()
+    });
+
+    // Trigger a voice module event (voice-changed), a janitor module event (janitor-changed),
+    // and core events (agent creation + artifact creation).
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/agent-voice",
+            Some(&json!({ "session": agent, "provider": "cartesia", "voice_id": "filter-v1" })),
+        )
+        .0,
+        200
+    );
+    let quota = host.get("/janitors/clarp-quota-monitor")["janitor"].clone();
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/janitors/clarp-quota-monitor/enabled",
+            Some(&json!({
+                "expected_revision": quota["revision"],
+                "enabled": true,
+            })),
+        )
+        .0,
+        200
+    );
+    let core_agent = host.new_agent("CoreAfter");
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/artifacts",
+            Some(&json!({
+                "session": core_agent,
+                "artifact_id": "core-art-1",
+                "type": "document",
+                "title": "Core Doc",
+                "summary": "Core artifact",
+                "payload": { "content": "Core body" },
+            })),
+        )
+        .0,
+        201
+    );
+
+    // Default /events receives BOTH optional-module events AND core events.
+    wait_for(
+        "unfiltered SSE stream receives voice, janitor, and core events",
+        || {
+            let seen = all_stream.lock().unwrap();
+            let has_voice = seen
+                .iter()
+                .any(|e| e["type"] == "agent-roster" && e["kind"] == "voice-changed");
+            let has_janitor = seen
+                .iter()
+                .any(|e| e["type"] == "agent-roster" && e["kind"] == "janitor-changed");
+            let has_artifact = seen
+                .iter()
+                .any(|e| e["type"] == "artifact-updated" && e["artifact_id"] == "core-art-1");
+            has_voice && has_janitor && has_artifact
+        },
+    );
+
+    // Filtered /events?exclude_modules=... receives core events with intact event_ids and
+    // NEVER receives the excluded voice or janitor module frames!
+    wait_for("filtered SSE stream receives core artifact-updated", || {
+        filtered_stream
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "artifact-updated" && e["artifact_id"] == "core-art-1")
+    });
+    {
+        let seen = filtered_stream.lock().unwrap();
+        assert!(
+            !seen
+                .iter()
+                .any(|e| e["type"] == "agent-roster" && e["kind"] == "voice-changed"),
+            "excluded voice module event must not be sent over wire: {seen:?}"
+        );
+        assert!(
+            !seen
+                .iter()
+                .any(|e| e["type"] == "agent-roster" && e["kind"] == "janitor-changed"),
+            "excluded janitor module event must not be sent over wire: {seen:?}"
+        );
+        let core_art = seen
+            .iter()
+            .find(|e| e["type"] == "artifact-updated" && e["artifact_id"] == "core-art-1")
+            .unwrap();
+        assert!(
+            core_art["event_id"].as_u64().is_some_and(|id| id > 0),
+            "core event must preserve Hub event_id: {core_art}"
+        );
+    }
+
+    // Part 2: Host-level [modules] disable suppresses disabled-module frames even without
+    // ?exclude_modules= on /events.
+    let disabled_place = Place::new("sse-host-modules-disabled");
+    let disabled_host = disabled_place.start_in(
+        "",
+        &[],
+        &[(
+            "CLARP_MODULES_DISABLE",
+            "voice,janitors,teams,stories,dashboards,intentions,calls",
+        )],
+    );
+    let host_agent = disabled_host.new_agent("DisabledModHost");
+    let plain_stream = disabled_host.listen_at("/events");
+    wait_for("plain stream on module-disabled Host connects", || {
+        !plain_stream.lock().unwrap().is_empty()
+    });
+    assert_eq!(
+        disabled_host
+            .ask(
+                "POST",
+                "/agent-voice",
+                Some(&json!({
+                    "session": host_agent,
+                    "provider": "cartesia",
+                    "voice_id": "disabled-v1",
+                })),
+            )
+            .0,
+        200
+    );
+    assert_eq!(
+        disabled_host
+            .ask(
+                "POST",
+                "/artifacts",
+                Some(&json!({
+                    "session": host_agent,
+                    "artifact_id": "core-art-2",
+                    "type": "document",
+                    "title": "Core Doc 2",
+                    "summary": "Core artifact on lean host",
+                    "payload": { "content": "Lean body" },
+                })),
+            )
+            .0,
+        201
+    );
+    wait_for(
+        "plain stream receives core event after suppressed voice event",
+        || {
+            plain_stream
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e["type"] == "artifact-updated" && e["artifact_id"] == "core-art-2")
+        },
+    );
+    let seen = plain_stream.lock().unwrap();
+    assert!(
+        !seen
+            .iter()
+            .any(|e| e["type"] == "agent-roster" && e["kind"] == "voice-changed"),
+        "Host-disabled voice module event must not stream over /events: {seen:?}"
+    );
+}

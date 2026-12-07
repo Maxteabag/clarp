@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
 
 use crate::fleet::Directory;
+use crate::modules::{Module, ModulesConfig};
 
 /// How long an event is kept for clients that reconnect.
 const KEEP_MS: i64 = 5 * 60 * 1000;
@@ -53,6 +54,159 @@ pub struct Published {
     pub preview: Option<PreviewMeta>,
     pub is_ring: bool,
     pub has_rows_from: bool,
+    /// Optional product module owning this event, or `None` for core events that always stream.
+    pub module: Option<Module>,
+}
+
+const fn module_bit(module: Module) -> u32 {
+    1u32 << (module as u32)
+}
+
+/// O(1) bitmask filter of optional modules excluded from an SSE `/events` stream.
+///
+/// Always-on core modules (`chats`, `core`, `settings`) and untagged core events
+/// (`agent`, `message`, `turn`, `artifact`, `decision`, `update`) are never suppressed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModuleFilter {
+    excluded_mask: u32,
+}
+
+impl ModuleFilter {
+    /// Combines Host-wide disabled modules from `[modules]` with optional per-stream
+    /// `?exclude_modules=` query tokens. Unknown tokens are ignored and core modules are never
+    /// excluded.
+    pub fn from_host_and_query(modules: &ModulesConfig, exclude_modules: Option<&str>) -> Self {
+        let mut excluded_mask = 0u32;
+        for module in Module::ALL {
+            if !module.is_core() && !modules.is_enabled(module) {
+                excluded_mask |= module_bit(module);
+            }
+        }
+        if let Some(raw) = exclude_modules {
+            for token in raw.split(',') {
+                if let Some(module) = Module::parse(token)
+                    && !module.is_core()
+                {
+                    excluded_mask |= module_bit(module);
+                }
+            }
+        }
+        Self { excluded_mask }
+    }
+
+    /// True when no optional modules are excluded (100% pass-through fast path).
+    pub const fn is_pass_through(self) -> bool {
+        self.excluded_mask == 0
+    }
+
+    /// True when an event with this optional module classification should be delivered on the wire.
+    pub const fn allows(self, module: Option<Module>) -> bool {
+        if self.excluded_mask == 0 {
+            return true;
+        }
+        match module {
+            None => true,
+            Some(module) => (self.excluded_mask & module_bit(module)) == 0,
+        }
+    }
+}
+
+/// Classifies an SSE event's owning optional [`Module`], returning `None` for core events
+/// (`agent`, `message`, `turn`, `artifact`, `decision`, `update`, settings, notifications) that
+/// must always be delivered over `/events`.
+pub fn event_module(event: &Value) -> Option<Module> {
+    let kind = event["type"].as_str().unwrap_or("");
+    match kind {
+        "agent-ring" | "group-call" => Some(Module::Calls),
+        k if k.starts_with("agent_live.") || k.starts_with("call-") || k.starts_with("call_") => {
+            Some(Module::Calls)
+        }
+        "audio" | "tts-error" => Some(Module::Voice),
+        "orchestrator-decision" => Some(Module::Oracle),
+        k if k.starts_with("oracle_v2.")
+            || k.starts_with("oracle-")
+            || k.starts_with("oracle_") =>
+        {
+            Some(Module::Oracle)
+        }
+        "goal-updated" | "task-plan-updated" => Some(Module::Goals),
+        k if k.starts_with("goal-") || k.starts_with("goal_") => Some(Module::Goals),
+        k if k.starts_with("team-") || k.starts_with("teams-") || k.starts_with("team_") => {
+            Some(Module::Teams)
+        }
+        k if k.starts_with("story-") || k.starts_with("stories-") || k.starts_with("story_") => {
+            Some(Module::Stories)
+        }
+        k if k.starts_with("dashboard-")
+            || k.starts_with("dashboards-")
+            || k.starts_with("dashboard_") =>
+        {
+            Some(Module::Dashboards)
+        }
+        k if k.starts_with("intention-")
+            || k.starts_with("intentions-")
+            || k.starts_with("intention_") =>
+        {
+            Some(Module::Intentions)
+        }
+        k if k.starts_with("janitor-")
+            || k.starts_with("janitors-")
+            || k.starts_with("janitor_") =>
+        {
+            Some(Module::Janitors)
+        }
+        k if k.starts_with("podcast-")
+            || k.starts_with("podcasts-")
+            || k.starts_with("podcast_") =>
+        {
+            Some(Module::Podcasts)
+        }
+        k if k.starts_with("meeting-")
+            || k.starts_with("meetings-")
+            || k.starts_with("meeting_") =>
+        {
+            Some(Module::Meetings)
+        }
+        k if k.starts_with("car-mode-")
+            || k.starts_with("car_mode-")
+            || k.starts_with("car_mode_") =>
+        {
+            Some(Module::CarMode)
+        }
+        k if k.starts_with("watch-") || k.starts_with("watch_") => Some(Module::Watch),
+        k if k.starts_with("flic-") || k.starts_with("flic_") => Some(Module::Flic),
+        "agent-roster" => {
+            let sub = event["kind"].as_str().unwrap_or("");
+            match sub {
+                "janitor-changed" | "janitor-attention" => Some(Module::Janitors),
+                k if k.starts_with("janitor-") => Some(Module::Janitors),
+                "voice-changed" | "voice-profile" | "voice-migrated" => Some(Module::Voice),
+                k if k.starts_with("voice-") => Some(Module::Voice),
+                k if k.starts_with("team-") || k.starts_with("teams-") => Some(Module::Teams),
+                k if k.starts_with("story-") || k.starts_with("stories-") => Some(Module::Stories),
+                k if k.starts_with("dashboard-") || k.starts_with("dashboards-") => {
+                    Some(Module::Dashboards)
+                }
+                k if k.starts_with("intention-") || k.starts_with("intentions-") => {
+                    Some(Module::Intentions)
+                }
+                _ => None,
+            }
+        }
+        "artifact-updated" => {
+            let sub = event["artifact_type"]
+                .as_str()
+                .or_else(|| event["kind"].as_str())
+                .unwrap_or("");
+            match sub {
+                "story" => Some(Module::Stories),
+                "dashboard" => Some(Module::Dashboards),
+                "podcast" => Some(Module::Podcasts),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 fn empty_id_str() -> Arc<str> {
@@ -113,10 +267,11 @@ pub(crate) fn format_sse_frame(data: &str, id: &str) -> Bytes {
     Bytes::from(buf)
 }
 
-fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
+fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool, Option<Module>) {
     let kind = event["type"].as_str().unwrap_or("");
     let is_ring = kind == "agent-ring";
     let has_rows_from = event.get("rows_from").is_some();
+    let module = event_module(event);
     let preview_kind = match kind {
         "transcript-updated" => Some(PreviewKind::TranscriptUpdated),
         "agent-activity" => Some(PreviewKind::AgentActivity),
@@ -129,12 +284,12 @@ fn extract_meta(event: &Value) -> (Option<PreviewMeta>, bool, bool) {
         session: event["session"].as_str().unwrap_or_default().to_owned(),
         agent_id: event["agent_id"].as_str().unwrap_or_default().to_owned(),
     });
-    (preview, is_ring, has_rows_from)
+    (preview, is_ring, has_rows_from, module)
 }
 
 impl Published {
     pub fn from_value(id: u64, at_ms: i64, event: &Value) -> Self {
-        let (preview, is_ring, has_rows_from) = extract_meta(event);
+        let (preview, is_ring, has_rows_from, module) = extract_meta(event);
         let id_str = format_id_str(id);
         let json = event.to_string();
         let sse_frame = format_sse_frame(&json, &id_str);
@@ -147,6 +302,7 @@ impl Published {
             preview,
             is_ring,
             has_rows_from,
+            module,
         }
     }
 }
@@ -657,7 +813,7 @@ impl Hub {
         {
             crate::roster_fields::add_to(&mut event, roster);
         }
-        let (preview, is_ring, has_rows_from) = extract_meta(&event);
+        let (preview, is_ring, has_rows_from, module) = extract_meta(&event);
         let is_object = if let Some(fields) = event.as_object_mut() {
             fields.remove("event_id");
             true
@@ -693,6 +849,7 @@ impl Hub {
             preview,
             is_ring,
             has_rows_from,
+            module,
         });
         while recent.events.len() >= KEEP_MAX
             || recent
@@ -1352,5 +1509,142 @@ mod tests {
             &format_sse_frame("a\nb\r\nc", "7")[..],
             b"data: a\ndata: b\ndata: c\nid: 7\n\n"
         );
+    }
+
+    #[test]
+    fn event_module_classifies_optional_modules_and_preserves_core_events() {
+        // Optional modules are tagged cleanly.
+        assert_eq!(
+            event_module(&json!({"type": "agent-ring", "ring_id": "r1"})),
+            Some(Module::Calls)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "group-call", "call_id": "c1"})),
+            Some(Module::Calls)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "audio", "name": "clip.mp3"})),
+            Some(Module::Voice)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "tts-error", "session": "s1"})),
+            Some(Module::Voice)
+        );
+        assert_eq!(
+            event_module(
+                &json!({"type": "agent-roster", "kind": "voice-changed", "session": "s1"})
+            ),
+            Some(Module::Voice)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "agent-roster", "kind": "voice-profile"})),
+            Some(Module::Voice)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "agent-roster", "kind": "janitor-changed"})),
+            Some(Module::Janitors)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "agent-roster", "kind": "janitor-attention"})),
+            Some(Module::Janitors)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "team-updated", "team_id": "t1"})),
+            Some(Module::Teams)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "story-published", "id": "st1"})),
+            Some(Module::Stories)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "artifact-updated", "artifact_type": "story"})),
+            Some(Module::Stories)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "dashboard-updated", "id": "d1"})),
+            Some(Module::Dashboards)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "intention-updated", "id": "i1"})),
+            Some(Module::Intentions)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "goal-updated", "plan_id": "p1"})),
+            Some(Module::Goals)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "task-plan-updated", "plan_id": "p1"})),
+            Some(Module::Goals)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "oracle_v2.session", "state": "open"})),
+            Some(Module::Oracle)
+        );
+        assert_eq!(
+            event_module(&json!({"type": "orchestrator-decision", "session": "s1"})),
+            Some(Module::Oracle)
+        );
+
+        // Core events (agent, message, turn, artifact, decision, update) always stay untagged.
+        for core_event in [
+            json!({"type": "transcript-updated", "session": "s1"}),
+            json!({"type": "agent-state", "session": "s1", "kind": "thinking"}),
+            json!({"type": "agent-activity", "session": "s1"}),
+            json!({"type": "agent-roster"}),
+            json!({"type": "agent-roster", "kind": "agent-created", "session": "s1"}),
+            json!({"type": "agent-roster", "kind": "availability", "session": "s1"}),
+            json!({"type": "agent-roster", "resync": true, "truncated": false, "skipped": 0}),
+            json!({"type": "artifact-updated", "session": "s1", "artifact_id": "a1"}),
+            json!({"type": "attention-updated", "attention_count": 2}),
+            json!({"type": "queue-updated", "session": "s1"}),
+            json!({"type": "server-version", "version": "1.0"}),
+            json!({"type": "host-updating"}),
+            json!({"type": "user-notification", "session": "s1"}),
+        ] {
+            assert_eq!(
+                event_module(&core_event),
+                None,
+                "must stay core: {core_event}"
+            );
+        }
+    }
+
+    #[test]
+    fn module_filter_combines_host_config_and_query_and_never_excludes_core() {
+        let full = ModulesConfig::full();
+        let default_filter = ModuleFilter::from_host_and_query(&full, None);
+        assert!(default_filter.is_pass_through());
+        for module in Module::ALL {
+            assert!(default_filter.allows(Some(module)));
+        }
+        assert!(default_filter.allows(None));
+
+        // Client query excludes optional modules and ignores unknown/core tokens.
+        let query_filter = ModuleFilter::from_host_and_query(
+            &full,
+            Some("teams, stories, voice, chats, core, settings, unknown_mod"),
+        );
+        assert!(!query_filter.is_pass_through());
+        assert!(!query_filter.allows(Some(Module::Teams)));
+        assert!(!query_filter.allows(Some(Module::Stories)));
+        assert!(!query_filter.allows(Some(Module::Voice)));
+        assert!(query_filter.allows(Some(Module::Calls)));
+        assert!(query_filter.allows(Some(Module::Janitors)));
+        assert!(query_filter.allows(Some(Module::Chats)));
+        assert!(query_filter.allows(Some(Module::Core)));
+        assert!(query_filter.allows(Some(Module::Settings)));
+        assert!(query_filter.allows(None));
+
+        // Host standard profile disables optional modules automatically even with no query param.
+        let standard = ModulesConfig::from_preset(crate::modules::Preset::Standard);
+        let host_filter = ModuleFilter::from_host_and_query(&standard, None);
+        assert!(!host_filter.allows(Some(Module::Teams)));
+        assert!(!host_filter.allows(Some(Module::Janitors)));
+        assert!(!host_filter.allows(Some(Module::Voice)));
+        assert!(!host_filter.allows(Some(Module::Calls)));
+        assert!(!host_filter.allows(Some(Module::Stories)));
+        assert!(!host_filter.allows(Some(Module::Dashboards)));
+        assert!(!host_filter.allows(Some(Module::Intentions)));
+        assert!(host_filter.allows(None));
     }
 }
