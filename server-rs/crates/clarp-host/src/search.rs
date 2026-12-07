@@ -1475,7 +1475,7 @@ mod tests {
         let body = format!("trondheim fjord {}", "word ".repeat(500));
         let rows: Vec<Row> = (0..60_u64)
             .map(|i| Row {
-                id: format!("r-{i}"),
+                row_id: format!("r-{i}"),
                 role: "user".to_string(),
                 ts_ms: i64::try_from(i).unwrap() + 1_000,
                 revision: i + 1,
