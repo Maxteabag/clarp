@@ -709,7 +709,9 @@ impl Engine {
                 }
                 Message::SnapshotDue => {
                     self.snapshot_scheduled = false;
-                    self.request_snapshot();
+                    if self.connection_state != "pairing" {
+                        self.request_snapshot();
+                    }
                 }
                 Message::SnapshotRetryDue(token) => self.snapshot_retry_due(token),
                 Message::DeliveryDue { client_id, token } => self.delivery_timed_out(&client_id, token),
