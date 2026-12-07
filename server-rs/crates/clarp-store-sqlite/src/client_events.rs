@@ -14,9 +14,8 @@ PRAGMA journal_size_limit=4194304;
 PRAGMA wal_autocheckpoint=2000;
 ";
 
-const MAINTENANCE_PRAGMAS: &str = "
+const POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA incremental_vacuum(256);
 PRAGMA analysis_limit=400;
 PRAGMA optimize;
 PRAGMA shrink_memory;
@@ -141,12 +140,7 @@ impl Store {
         connection
             .execute_batch(PRAGMAS)
             .map_err(|error| error.to_string())?;
-        let page_count: i64 = connection
-            .query_row("PRAGMA page_count", [], |row| row.get(0))
-            .unwrap_or(1);
-        if page_count == 0 {
-            let _ = connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;");
-        }
+        let _ = crate::vacuum::ensure_incremental_auto_vacuum(&connection);
         crate::ensure_wal_mode(&connection).map_err(|error| error.to_string())?;
         connection
             .execute_batch(SCHEMA)
@@ -229,11 +223,27 @@ impl Store {
         Ok(rows.len())
     }
 
+    fn run_maintenance(&self) {
+        if matches!(
+            crate::vacuum::migrate_legacy_auto_vacuum(&self.connection),
+            Ok(true)
+        ) {
+            return;
+        }
+        let _ = crate::vacuum::drain_incremental_vacuum(
+            &self.connection,
+            crate::vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
+        );
+        let _ = self
+            .connection
+            .execute_batch(POST_VACUUM_MAINTENANCE_PRAGMAS);
+    }
+
     pub fn prune(&mut self, now: i64) -> rusqlite::Result<()> {
         if self.usage_loaded && self.usage.total.0 == 0 {
             if self.dirty && now.saturating_sub(self.last_maintenance_ms) >= MAINTENANCE_INTERVAL_MS
             {
-                let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
+                self.run_maintenance();
                 self.dirty = false;
                 self.last_maintenance_ms = now;
             }
@@ -261,7 +271,7 @@ impl Store {
         if !has_expired {
             if self.dirty && now.saturating_sub(self.last_maintenance_ms) >= MAINTENANCE_INTERVAL_MS
             {
-                let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
+                self.run_maintenance();
                 self.dirty = false;
                 self.last_maintenance_ms = now;
             }
@@ -279,7 +289,7 @@ impl Store {
         tx.commit()?;
         self.usage = next;
         self.usage_loaded = true;
-        let _ = self.connection.execute_batch(MAINTENANCE_PRAGMAS);
+        self.run_maintenance();
         self.dirty = false;
         self.last_maintenance_ms = now;
         Ok(())
@@ -641,5 +651,57 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn prune_drains_incremental_vacuum_and_shrinks_page_count() {
+        let dir =
+            std::env::temp_dir().join(format!("clarp-client-events-vacuum-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("client-events.sqlite");
+
+        let mut store = Store::open(&path).unwrap();
+        let av: i64 = store
+            .connection
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(av, 2);
+
+        let base_ms = 1_700_000_000_000_i64;
+        let detail = "x".repeat(3000);
+        let rows: Vec<Event> = (0..180)
+            .map(|i| Event {
+                received_at: base_ms + i,
+                device: "phone".into(),
+                client: "ios".into(),
+                client_build: "1".into(),
+                client_contract: Some(233),
+                server_id: "srv".into(),
+                event: "noise".into(),
+                level: "info".into(),
+                detail: Some(detail.clone()),
+                trace_id: None,
+                kept: false,
+            })
+            .collect();
+        store.record(&rows, "phone", base_ms + 200).unwrap();
+        let pages_before: i64 = store
+            .connection
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        assert!(pages_before > 100);
+
+        store.prune(base_ms + CONTEXT_MS + 10_000).unwrap();
+        let pages_after: i64 = store
+            .connection
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            pages_after < pages_before / 2,
+            "expected Store::prune to drain incremental_vacuum from {pages_before} pages, got {pages_after}"
+        );
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

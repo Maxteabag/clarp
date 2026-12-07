@@ -2953,12 +2953,23 @@ impl Fleet {
         /// How the journal names this thread when one request holds it long.
         const THREAD: &str = "the fleet's thread";
         const MAINTENANCE_EVERY: Duration = Duration::from_secs(600);
+        const INITIAL_MAINTENANCE_AFTER: Duration = Duration::from_secs(5);
+        const BULK_DELETE_MAINTAIN_THRESHOLD: usize = 32;
         let every = Duration::from_millis(self.works.config.helpers_checked_every_ms.max(1));
-        let mut looked = Instant::now();
-        let mut maintained = Instant::now();
+        let started = Instant::now();
+        let mut looked = started;
+        let mut maintained = started;
+        let mut initial_maintain_done = false;
+        let mut pending_deletes: usize = 0;
         loop {
             // Now and then the fleet looks after the helpers nobody speaks of any more.
-            let ask = match rx.recv_timeout(every.saturating_sub(looked.elapsed())) {
+            let helper_wait = every.saturating_sub(looked.elapsed());
+            let wait = if !initial_maintain_done {
+                helper_wait.min(INITIAL_MAINTENANCE_AFTER.saturating_sub(started.elapsed()))
+            } else {
+                helper_wait
+            };
+            let ask = match rx.recv_timeout(wait) {
                 Ok(ask) => Some(ask),
                 Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -2973,8 +2984,13 @@ impl Fleet {
                     );
                 }
             }
-            if ask.is_none() && maintained.elapsed() >= MAINTENANCE_EVERY {
+            let initial_due =
+                !initial_maintain_done && started.elapsed() >= INITIAL_MAINTENANCE_AFTER;
+            let periodic_due = maintained.elapsed() >= MAINTENANCE_EVERY;
+            if ask.is_none() && (initial_due || periodic_due) {
+                initial_maintain_done = true;
                 maintained = Instant::now();
+                pending_deletes = 0;
                 let _ = self.store.maintain();
             }
             let Some(ask) = ask else { continue };
@@ -3250,7 +3266,19 @@ impl Fleet {
                     value,
                     answer,
                 } => {
-                    let _ = answer.send(Ok(self.keep(kind, &key, value)));
+                    let is_delete = value.is_none();
+                    let result = self.keep(kind, &key, value);
+                    let ok = result.is_ok();
+                    let _ = answer.send(Ok(result));
+                    if ok && is_delete {
+                        pending_deletes = pending_deletes.saturating_add(1);
+                        if pending_deletes >= BULK_DELETE_MAINTAIN_THRESHOLD {
+                            initial_maintain_done = true;
+                            maintained = Instant::now();
+                            pending_deletes = 0;
+                            let _ = self.store.maintain();
+                        }
+                    }
                 }
                 Ask::AppendVoice { rows, answer } => {
                     let result = self.append_voice(rows);
@@ -3263,17 +3291,31 @@ impl Fleet {
                 Ask::KeepTogether { writes, answer } => {
                     let touches_janitors =
                         writes.iter().any(|(table, _, _)| table == "kept.janitors");
+                    let deleted_count = writes
+                        .iter()
+                        .filter(|(_, _, value)| value.is_none())
+                        .count();
                     let result = self
                         .store
                         .put_together(&writes)
                         .map_err(|e| Unavailable::new(e.to_string()));
-                    if result.is_ok() {
+                    let ok = result.is_ok();
+                    if ok {
                         self.epochs.kept.fetch_add(1, Ordering::Release);
                         if touches_janitors {
                             self.epochs.janitors_kept.fetch_add(1, Ordering::Release);
                         }
                     }
                     let _ = answer.send(Ok(result));
+                    if ok && deleted_count > 0 {
+                        pending_deletes = pending_deletes.saturating_add(deleted_count);
+                        if pending_deletes >= BULK_DELETE_MAINTAIN_THRESHOLD {
+                            initial_maintain_done = true;
+                            maintained = Instant::now();
+                            pending_deletes = 0;
+                            let _ = self.store.maintain();
+                        }
+                    }
                 }
                 Ask::OpeningAudio {
                     agent,
