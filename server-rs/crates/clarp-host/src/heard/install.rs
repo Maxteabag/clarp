@@ -469,10 +469,20 @@ async fn monitor(app: App, id: String, generation: u64) {
     let key = job_id(&id);
     let ended = app.fleet.wait_computer_job_end(key.clone(), generation);
     tokio::pin!(ended);
-    let mut tick = tokio::time::interval(Duration::from_millis(500));
+    let mut poll = Duration::ZERO;
     let mut last_beat = tokio::time::Instant::now();
     loop {
-        let stop = tokio::select! { _=&mut ended=>true, _=tick.tick()=>false };
+        let stop = tokio::select! {
+            biased;
+            _ = &mut ended => true,
+            () = tokio::time::sleep(poll) => false,
+        };
+        poll = match poll.as_millis() {
+            0 => Duration::from_millis(250),
+            250 => Duration::from_millis(500),
+            500 => Duration::from_secs(1),
+            _ => Duration::from_secs(2),
+        };
         let desk = &app.ears.installs;
         let mut running = desk.running.lock().await;
         let Some(r) = running.get_mut(&id) else {

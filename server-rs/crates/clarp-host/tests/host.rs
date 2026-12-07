@@ -10423,6 +10423,7 @@ fn a_limited_device_is_refused_as_the_python_host_refuses_it_and_let_through_whe
         "clarp_version",
         "min_app_version",
         "capabilities",
+        "modules",
         "contract",
         "client",
         "local_connection",
