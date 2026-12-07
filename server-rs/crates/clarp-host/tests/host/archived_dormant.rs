@@ -517,7 +517,7 @@ fn dormant_retirement_compacts_legacy_log_db_and_preserves_goals_ledger_and_arti
                         title: "Live Report".into(),
                         summary: "v0".into(),
                         status: "ready".into(),
-                        payload: Some(json!({"body": body})),
+                        payload: Some(json!({"content": body})),
                         ..Default::default()
                     },
                     &mut ctx,
@@ -529,7 +529,7 @@ fn dormant_retirement_compacts_legacy_log_db_and_preserves_goals_ledger_and_arti
             let mut existing = actor.artifacts().any(&art_id).unwrap().clone();
             existing.summary = format!("v{i}");
             existing.updated_at = now;
-            existing.payload.insert("body".into(), json!(body));
+            existing.payload.insert("content".into(), json!(body));
             existing
         };
         actor

@@ -271,7 +271,7 @@ mod tests {
             .clone();
         let step_change = actor
             .goals()
-            .step(&step1_id, None, "completed", Some("done"), now)
+            .step(&step1_id, Some(0), "completed", Some("done"), now)
             .unwrap();
         actor
             .keep(
@@ -394,7 +394,7 @@ mod tests {
                             title: "Report".into(),
                             summary: "v0".into(),
                             status: "ready".into(),
-                            payload: Some(json!({"body": "v0"})),
+                            payload: Some(json!({"content": "v0"})),
                             ..Default::default()
                         },
                         &mut ctx,
