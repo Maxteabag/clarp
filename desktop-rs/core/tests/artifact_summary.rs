@@ -68,6 +68,68 @@ fn markers_are_read_and_an_omitted_body_is_not_complete() {
     assert!(summary::goal_history(&plan).is_none());
 }
 
+#[test]
+fn slim_plan_markers_and_full_plan_hydration_preserve_invariants() {
+    // Broken plan without plan object or slim markers is NOT treated as an omitted slim plan.
+    let broken = json!({"artifact_id": "p-broken", "type": "plan", "plan": null, "updated_at": 10});
+    assert!(summary::plan_marker(&broken).is_none());
+    assert!(summary::complete(&broken));
+
+    // Full plan with `has_plan: true` and an inline plan object is already complete.
+    let full_with_flag = json!({"artifact_id": "p-full", "type": "plan", "has_plan": true, "updated_at": 10, "plan": {"plan_id": "p", "items": []}});
+    assert!(summary::plan_marker(&full_with_flag).is_none());
+    assert!(summary::complete(&full_with_flag));
+
+    // Stripped slim plan with `has_plan: true` and `plan: null` is incomplete until hydrated.
+    let mut stripped = json!({"artifact_id": "p-slim", "type": "plan", "has_plan": true, "plan": null, "updated_at": 42});
+    let marker = summary::plan_marker(&stripped).expect("slim plan marker");
+    assert_eq!(marker.updated_at, 42);
+    assert!(!summary::complete(&stripped));
+    let from_content = json!({"artifact_id": "p-slim", "type": "plan", "content": {"plan": {"plan_id": "p-slim", "items": [{"title": "Step 1", "detail": "Full detail"}]}}});
+    let extracted = summary::extract_hydrated_plan(&from_content).expect("extracts content.plan");
+    summary::set_plan(&mut stripped, Some(extracted));
+    assert!(summary::complete(&stripped));
+    assert_eq!(stripped["plan"]["items"][0]["detail"], json!("Full detail"));
+
+    // Wave 4 slimmed goal plan: `apply_hydrated_plan` restores stripped step details and criteria
+    // while keeping `history_omitted` intact for cache reconciliation.
+    let mut wave4 = json!({
+        "artifact_id": "p-w4",
+        "type": "plan",
+        "updated_at": 100,
+        "plan": {
+            "plan_id": "p-w4",
+            "revision": 3,
+            "items": [{"title": "Clipped…", "detail": "", "status": "in_progress"}],
+            "goal": {
+                "outcome": "Clipped outcome…",
+                "limits": "",
+                "criteria": [],
+                "history_omitted": {"reason": "summary", "count": 2, "last_at": 99, "digest": "h1:abc"}
+            }
+        }
+    });
+    assert!(!summary::complete(&wave4));
+    let full_plan = json!({
+        "plan_id": "p-w4",
+        "revision": 3,
+        "items": [{"title": "Full step title", "detail": "Full step detail", "status": "in_progress"}],
+        "goal": {
+            "outcome": "Full goal outcome",
+            "limits": "Zero regressions",
+            "criteria": [{"id": "c1", "text": "Green CI", "evidence": "passed"}],
+            "history": [{"at": 90, "kind": "created"}, {"at": 99, "kind": "checked"}]
+        }
+    });
+    summary::apply_hydrated_plan(&mut wave4, &full_plan);
+    assert!(summary::complete(&wave4));
+    assert_eq!(wave4["plan"]["items"][0]["detail"], json!("Full step detail"));
+    assert_eq!(wave4["plan"]["items"][0]["title"], json!("Full step title"));
+    assert_eq!(wave4["plan"]["goal"]["limits"], json!("Zero regressions"));
+    assert_eq!(wave4["plan"]["goal"]["criteria"][0]["evidence"], json!("passed"));
+    assert!(summary::history_marker(&wave4).is_some(), "marker preserved after hydration");
+}
+
 /// Revision 5's vectors: the decoded string, its UTF-8 bytes, its hash.
 #[test]
 fn the_contract_hash_vectors_hold() {

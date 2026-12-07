@@ -83,6 +83,15 @@ pub struct HistoryMarker {
     pub digest: Option<String>,
 }
 
+/// A slim `plan` row whose `plan` object was stripped from `/artifacts`
+/// (carrying `plan_omitted` or `has_plan: true` without an inline `plan`
+/// object) and must be hydrated on demand via `GET /artifacts/<id>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanMarker {
+    pub updated_at: i64,
+    pub revision: Option<u64>,
+}
+
 fn summary_reason(marker: &Object) -> bool {
     marker.get("reason").and_then(Value::as_str) == Some("summary")
 }
@@ -124,11 +133,55 @@ pub fn history_marker(row: &Value) -> Option<HistoryMarker> {
     })
 }
 
+/// A slim `plan` row's omitted-plan marker: present when the Host emitted
+/// `plan_omitted` (whether or not the hydrated `plan` is currently attached),
+/// or when `has_plan: true` arrived without an inline `plan` object.
+pub fn plan_marker(row: &Value) -> Option<PlanMarker> {
+    if row.get("type").and_then(Value::as_str) != Some("plan") {
+        return None;
+    }
+    let omitted = row.get("plan_omitted").and_then(Value::as_object).filter(|m| summary_reason(m));
+    let slim_has_plan = row.get("has_plan").and_then(Value::as_bool) == Some(true) && plan_object(row).is_none();
+    if omitted.is_none() && !slim_has_plan {
+        return None;
+    }
+    let updated_at = omitted
+        .and_then(|m| m.get("updated_at").and_then(Value::as_i64))
+        .or_else(|| row.get("updated_at").and_then(Value::as_i64))
+        .unwrap_or(0);
+    let revision = omitted
+        .and_then(|m| m.get("revision").and_then(Value::as_u64))
+        .or_else(|| row.get("plan_revision").and_then(Value::as_u64))
+        .or_else(|| plan_revision(row));
+    Some(PlanMarker { updated_at, revision })
+}
+
+/// `row.plan` when it is an object.
+pub fn plan_object(row: &Value) -> Option<&Value> {
+    row.get("plan").filter(|p| p.is_object())
+}
+
+/// `row.plan.revision` when present.
+pub fn plan_revision(row: &Value) -> Option<u64> {
+    row.get("plan").and_then(|p| p.get("revision")).and_then(Value::as_u64)
+}
+
+/// Extracts the full `plan` object from a `GET /artifacts/<id>` artifact item
+/// (supporting top-level `plan`, `content.plan`, and legacy `payload.plan`).
+pub fn extract_hydrated_plan(item: &Value) -> Option<Value> {
+    item.get("plan")
+        .filter(|p| p.is_object())
+        .or_else(|| item.get("content").and_then(|c| c.get("plan")).filter(|p| p.is_object()))
+        .or_else(|| item.get("payload").and_then(|p| p.get("plan")).filter(|p| p.is_object()))
+        .cloned()
+}
+
 /// The row holds every body its markers stand for (always, without them).
 pub fn complete(row: &Value) -> bool {
     let content = content_marker(row).is_none() || row.get("content").is_some_and(Value::is_string);
     let history = history_marker(row).is_none() || goal_history(row).is_some();
-    content && history
+    let plan = plan_marker(row).is_none() || plan_object(row).is_some();
+    content && history && plan
 }
 
 /// `plan.goal.history` when the row holds it.
@@ -145,6 +198,35 @@ pub fn set_goal_history(row: &mut Value, history: Option<Value>) {
         }
         None => {
             goal.remove("history");
+        }
+    }
+}
+
+/// Puts a hydrated full `plan` object into a slimmed plan row while keeping
+/// any existing `plan.goal.history_omitted` marker so reconciliation and cache
+/// eviction continue to track it.
+pub fn apply_hydrated_plan(row: &mut Value, full_plan: &Value) {
+    let Some(object) = row.as_object_mut() else { return };
+    let marker = object.get("plan").and_then(|p| p.get("goal")).and_then(|g| g.get("history_omitted")).cloned();
+    let mut hydrated = full_plan.clone();
+    if let Some(marker) = marker
+        && let Some(goal) = hydrated.get_mut("goal").and_then(Value::as_object_mut)
+    {
+        goal.entry("history_omitted".to_owned()).or_insert(marker);
+    }
+    object.insert("plan".into(), hydrated);
+}
+
+/// Puts a hydrated `plan` object into a stripped slim `plan` row (or removes
+/// it on eviction: None).
+pub fn set_plan(row: &mut Value, plan: Option<Value>) {
+    let Some(object) = row.as_object_mut() else { return };
+    match plan {
+        Some(plan) => {
+            object.insert("plan".into(), plan);
+        }
+        None => {
+            object.remove("plan");
         }
     }
 }
@@ -182,6 +264,17 @@ pub fn content_key(scope: &str, artifact_id: &str, updated_at: i64, version: &Va
 /// The cache key of a plan's history.
 pub fn history_key(scope: &str, artifact_id: &str, digest: &str) -> String {
     format!("{scope}\u{0}history\u{0}{artifact_id}\u{0}{digest}")
+}
+
+/// The cache key of a Wave 4 slimmed plan (combining history digest with plan
+/// timestamp/revision so step-detail edits also refresh the cached plan).
+pub fn plan_history_key(scope: &str, artifact_id: &str, digest: &str, updated_at: i64, revision: Option<u64>) -> String {
+    format!("{scope}\u{0}plan-history\u{0}{artifact_id}\u{0}{digest}\u{0}{updated_at}\u{0}{}", revision.unwrap_or(0))
+}
+
+/// The cache key of a stripped slim `plan` artifact (`has_plan` / `plan_omitted`).
+pub fn plan_key(scope: &str, artifact_id: &str, updated_at: i64, revision: Option<u64>) -> String {
+    format!("{scope}\u{0}plan\u{0}{artifact_id}\u{0}{updated_at}\u{0}{}", revision.unwrap_or(0))
 }
 
 /// Hydrated content against its marker's hash.
@@ -222,6 +315,12 @@ impl Entry {
     pub fn history(artifact_id: &str, history: Value) -> Self {
         let bytes = history.to_string().len();
         Entry { artifact_id: artifact_id.to_owned(), value: history, bytes, sha256: None }
+    }
+
+    /// A hydrated full `plan` object.
+    pub fn plan(artifact_id: &str, plan: Value) -> Self {
+        let bytes = plan.to_string().len();
+        Entry { artifact_id: artifact_id.to_owned(), value: plan, bytes, sha256: None }
     }
 
     /// Whether the content has this hash (hashed here the first time).

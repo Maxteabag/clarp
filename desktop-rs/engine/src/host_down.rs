@@ -300,13 +300,16 @@ impl Engine {
         }
         watch.generation += 1;
         let generation = watch.generation;
-        // The Host answers: its own engine connects again (unless it is on
-        // the way already).
+        // The Host answers: its own engine connects again (or wakes a
+        // sleeping SSE backoff loop immediately if already reconnecting).
         if answered
             && let Some(engine) = self.watched_engine_mut(url)
-            && matches!(engine.connection_state(), "offline" | "unauthorized")
         {
-            engine.reconnect();
+            match engine.connection_state() {
+                "offline" | "unauthorized" => engine.reconnect(),
+                "reconnecting" => engine.retry_stream_now(),
+                _ => {}
+            }
         }
         self.after(delay, Message::HostProbeDue { url: url.to_owned(), generation });
         self.changes.push(Change::HostDown);
@@ -400,9 +403,13 @@ impl Engine {
         self.host_down.network.online == Some(false) && self.host_down.watches.iter().any(|w| w.down.is_some())
     }
 
-    /// Try again: `url` is probed at once, its backoff from the start.
+    /// Try again: `url` is probed at once, its backoff from the start, and
+    /// any sleeping SSE reconnect loop wakes immediately.
     pub fn host_try_again(&mut self, url: &str) {
         self.host_down.network = clarp_net::device::network();
+        if let Some(engine) = self.watched_engine_mut(url) {
+            engine.retry_stream_now();
+        }
         if let Some(watch) = self.host_down.watches.iter_mut().find(|w| w.url == url)
             && let Some(down) = watch.down.as_mut()
         {
@@ -421,6 +428,17 @@ impl Engine {
         let urls: Vec<String> = self.host_down.watches.iter().filter(|w| w.down.is_some()).map(|w| w.url.clone()).collect();
         for url in urls {
             self.host_try_again(&url);
+        }
+    }
+
+    /// The laptop woke from sleep or the window regained focus: probe any
+    /// Host marked down and reset/wake any disconnected SSE backoff loops
+    /// immediately (including those still inside the initial outage grace).
+    pub fn wake_from_sleep(&mut self) {
+        self.hosts_probe_now();
+        self.retry_stream_now();
+        for peer in &mut self.peers.list {
+            peer.engine.retry_stream_now();
         }
     }
 

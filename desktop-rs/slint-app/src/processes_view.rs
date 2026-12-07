@@ -148,7 +148,13 @@ fn open(app: &App, window: &AppWindow, session: &str, job: &str) {
             (!p.output.is_empty() && p.ticks % OUTPUT_EVERY == 0).then(|| p.output.clone())
         });
         if let Some(job) = due {
-            app.engine.borrow_mut().load_job_detail(&job);
+            let online = {
+                let engine = app.engine.borrow();
+                engine.connected() && !engine.outage_active()
+            };
+            if online {
+                app.engine.borrow_mut().load_job_detail(&job);
+            }
         }
         show(&app, &window);
     });

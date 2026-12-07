@@ -144,6 +144,7 @@ impl Attempt {
             Attempt::NoRoute => "no route to host".into(),
             Attempt::NameNotFound => "name not found".into(),
             Attempt::Tls => "TLS error".into(),
+            // ui-text: allow (plain-text diagnostics export & disclosure detail per host-down spec)
             Attempt::Http(status) => format!("HTTP {status}"),
             Attempt::NotThisHost => "not this Host".into(),
             Attempt::Other => "other error".into(),
@@ -400,6 +401,7 @@ pub fn diagnostics(d: &Diagnostics) -> String {
         ),
         format!("Host version: {host_version}"),
         format!("State: not answering since {} ({})", iso_utc(d.down_since_ms), duration_text(d.now_ms - d.down_since_ms)),
+        // ui-text: allow (plain-text diagnostics clipboard export format per host-down spec)
         format!("Likely reason: {} — {sentence}", d.reason.id()),
         format!("Last attempt: {}", d.last_attempt.map_or_else(|| "none yet".to_owned(), Attempt::describe)),
         format!("Attempts since down: {} · next in {next}", d.attempts),

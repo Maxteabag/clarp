@@ -54,6 +54,7 @@ pub enum Hydration {
 enum Kind {
     Content,
     History,
+    Plan,
 }
 
 /// One `GET /artifacts/<id>` in flight, and the marker it was asked for.
@@ -307,27 +308,65 @@ impl Engine {
                     needed.push(Request { artifact_id: id, key, kind: Kind::Content, updated_at: marker.updated_at, version: marker.version, sha256: marker.sha256, digest: None });
                 }
             } else if let Some(marker) = summary::history_marker(row) {
-                let key = summary::history_key(&scope, &id, marker.digest.as_deref().unwrap_or("pending"));
+                let updated_at = row.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
+                let revision = summary::plan_revision(row);
+                let key = summary::plan_history_key(&scope, &id, marker.digest.as_deref().unwrap_or("pending"), updated_at, revision);
                 current.insert(id.clone(), key.clone());
-                let history = match &marker.digest {
+                let cached = match &marker.digest {
                     Some(_) => self.artifact_summary.cache.peek(&key).map(|e| &e.value),
                     None => self
                         .artifact_summary
                         .unpinned
                         .get(&id)
                         .filter(|(count, last_at, _)| *count == marker.count && *last_at == marker.last_at)
-                        .map(|(_, _, history)| history),
+                        .map(|(_, _, value)| value),
                 };
-                let (available, had) = (history.is_some(), summary::goal_history(row).is_some());
+                let (available, had) = (cached.is_some(), summary::goal_history(row).is_some());
                 if available && !had {
-                    summary::set_goal_history(row, history.cloned());
+                    if let Some(value) = cached {
+                        if value.is_object() {
+                            summary::apply_hydrated_plan(row, value);
+                        } else {
+                            summary::set_goal_history(row, Some(value.clone()));
+                        }
+                    }
                     changed = true;
                 } else if !available && had {
                     summary::set_goal_history(row, None);
                     changed = true;
                 }
                 if !available && wanted && ready {
-                    needed.push(Request { artifact_id: id, key, kind: Kind::History, updated_at: 0, version: Value::Null, sha256: None, digest: marker.digest });
+                    needed.push(Request { artifact_id: id, key, kind: Kind::History, updated_at, version: Value::Null, sha256: None, digest: marker.digest });
+                }
+            } else if let Some(marker) = summary::plan_marker(row) {
+                // Stamp a summary `plan_omitted` marker when `has_plan: true`
+                // arrived without an inline `plan` object, so cache eviction
+                // and subsequent reconciliations still recognise it as slim.
+                if row.get("plan_omitted").is_none()
+                    && summary::plan_object(row).is_none()
+                    && let Some(obj) = row.as_object_mut()
+                {
+                    let mut m = serde_json::Map::new();
+                    m.insert("reason".into(), Value::String("summary".into()));
+                    m.insert("updated_at".into(), Value::from(marker.updated_at));
+                    if let Some(rev) = marker.revision {
+                        m.insert("revision".into(), Value::from(rev));
+                    }
+                    obj.insert("plan_omitted".into(), Value::Object(m));
+                }
+                let key = summary::plan_key(&scope, &id, marker.updated_at, marker.revision);
+                current.insert(id.clone(), key.clone());
+                let cached = self.artifact_summary.cache.peek(&key).map(|e| &e.value).filter(|v| v.is_object());
+                let (available, had) = (cached.is_some(), summary::plan_object(row).is_some());
+                if available && !had {
+                    summary::set_plan(row, cached.cloned());
+                    changed = true;
+                } else if !available && had {
+                    summary::set_plan(row, None);
+                    changed = true;
+                }
+                if !available && wanted && ready {
+                    needed.push(Request { artifact_id: id, key, kind: Kind::Plan, updated_at: marker.updated_at, version: Value::Null, sha256: None, digest: None });
                 }
             }
         }
@@ -451,21 +490,28 @@ impl Engine {
                 }
             }
             Kind::History => {
-                let Some(history) = item.get("plan").and_then(|p| p.get("goal")).and_then(|g| g.get("history")).filter(|h| h.is_array()).cloned() else {
+                let Some(plan) = summary::extract_hydrated_plan(&item).filter(|p| p.get("goal").and_then(|g| g.get("history")).is_some_and(Value::is_array)) else {
                     // i18n: artifact card, why a plan did not load, after "Not loaded:" (lowercase)
                     return self.hydration_failed(&id, &request.key, &tr!("the Host sent the plan without its history"));
                 };
                 match &request.digest {
                     Some(_) => {
-                        self.artifact_summary.cache.insert(request.key.clone(), Entry::history(&id, history));
+                        self.artifact_summary.cache.insert(request.key.clone(), Entry::plan(&id, plan));
                     }
                     None => {
                         let marker = self.updates.artifacts().iter().find(|a| id_of(a) == id).and_then(summary::history_marker);
                         if let Some(marker) = marker {
-                            self.artifact_summary.unpinned.insert(id.clone(), (marker.count, marker.last_at, history));
+                            self.artifact_summary.unpinned.insert(id.clone(), (marker.count, marker.last_at, plan));
                         }
                     }
                 }
+            }
+            Kind::Plan => {
+                let Some(plan) = summary::extract_hydrated_plan(&item) else {
+                    // i18n: artifact card, why a plan did not load, after "Not loaded:" (lowercase)
+                    return self.hydration_failed(&id, &request.key, &tr!("the Host sent the plan without its details"));
+                };
+                self.artifact_summary.cache.insert(request.key.clone(), Entry::plan(&id, plan));
             }
         }
         self.artifact_summary.failed.remove(&id);

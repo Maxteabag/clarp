@@ -488,8 +488,9 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
     }
     let row = app.engine.borrow().update_artifacts().iter().find(|a| a.get("artifact_id").and_then(Value::as_str) == Some(id)).cloned();
     let Some(row) = row else { return true };
-    let missing = row.get("type").and_then(Value::as_str) == Some("html_form") && row.get("content").is_none() && row.get("content_omitted").is_some();
-    if !missing {
+    let missing_form = row.get("type").and_then(Value::as_str) == Some("html_form") && row.get("content").is_none() && row.get("content_omitted").is_some();
+    let missing_plan = clarp_core::artifact_summary::plan_marker(&row).is_some() && clarp_core::artifact_summary::plan_object(&row).is_none();
+    if !missing_form && !missing_plan {
         return true;
     }
     let said = match state {
@@ -499,6 +500,7 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
         _ => tr!("Loading…"),
     };
     let title = row.get("title").and_then(Value::as_str).unwrap_or_default();
+    let kind = if missing_plan { "PLAN" } else { "REPORT" };
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
     crate::model_sync::clear_model_rc(&window.get_report_blocks(), |m| window.set_report_blocks(m));
     let empty_blocks = ModelRc::default();
@@ -508,7 +510,7 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
     window.set_report_browser(false);
     window.set_report_links(0);
     REPORT_LINKS.with(|l| l.borrow_mut().clear());
-    crate::artifact_panel::show_report(app, window, id, title, &said, "REPORT", false, false, 0, empty_blocks, "");
+    crate::artifact_panel::show_report(app, window, id, title, &said, kind, false, false, 0, empty_blocks, "");
     false
 }
 

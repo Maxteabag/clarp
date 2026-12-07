@@ -1535,8 +1535,14 @@ fn plan_items(plan: &Value) -> Vec<(usize, Value)> {
 fn plan_fields(item: &mut ArtifactItem, artifact: &Value) {
     let Some(plan) = artifact.get("plan").filter(|p| p.is_object()) else {
         item.progress_value = -1.0;
-        // i18n: plan card, note: the plan's steps could not be read
-        item.current = tr!("Plan details unavailable").into();
+        if clarp_core::artifact_summary::plan_marker(artifact).is_some() {
+            // Slim plan list row: full details hydrate on demand when opened.
+            // i18n: plan card, button (imperative)
+            item.action = tr!("Open plan").into();
+        } else {
+            // i18n: plan card, note: the plan's steps could not be read
+            item.current = tr!("Plan details unavailable").into();
+        }
         return;
     };
     let items = plan_items(plan);
@@ -1627,8 +1633,13 @@ pub fn detail(app: &App, id: &str) -> Option<clarp_core::json::Object> {
     let (summary, body) = match text(&artifact, "type").as_str() {
         "plan" => {
             let plan = artifact.get("plan").filter(|p| p.is_object())?;
+            let goal_summary = match plan.get("goal") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Object(obj)) => obj.get("outcome").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                _ => String::new(),
+            };
             // i18n: plan viewer summary: steps done of all; {} is "3/5"
-            let summary = [text(plan, "title"), text(plan, "goal"), tr!("{} done", card.progress_count)]
+            let summary = [text(plan, "title"), goal_summary, tr!("{} done", card.progress_count)]
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
@@ -2500,7 +2511,11 @@ pub fn open(app: &App, window: &AppWindow, id: &str) {
                 None => eprintln!("clarp-slint: not playing {url}: only the Host's media plays"),
             }
         }
-        "plan" | "code_change" | "data" | "release" if detail(app, id).is_some() => {
+        "plan" if detail(app, id).is_some() || clarp_core::artifact_summary::plan_marker(&artifact).is_some() => {
+            crate::updates_view::open_report(app, window, id);
+            RETURN_TO_CHAT.with(|r| r.set(true));
+        }
+        "code_change" | "data" | "release" if detail(app, id).is_some() => {
             crate::updates_view::open_report(app, window, id);
             RETURN_TO_CHAT.with(|r| r.set(true));
         }

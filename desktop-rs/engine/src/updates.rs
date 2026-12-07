@@ -606,8 +606,13 @@ impl Engine {
     }
 
     /// The open surface's timer: each list reloads when its interval allows.
+    /// Skips while disconnected or in an outage so periodic timers never spin
+    /// redundant list fetches against an unreachable Host.
     pub fn poll_updates(&mut self) {
         self.peers_load_updates(false);
+        if !self.connected || self.outage_active() {
+            return;
+        }
         for feed in Feed::ALL {
             self.request_list(feed, false);
         }

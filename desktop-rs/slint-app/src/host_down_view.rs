@@ -177,10 +177,12 @@ fn ticking(on: bool) {
     });
 }
 
-/// The window came to the front: every Host out of reach is asked at once.
+/// The window came to the front: every Host out of reach is asked at once
+/// and any sleeping SSE backoff loop resets immediately.
 pub fn window_focused(app: &App) {
-    if !app.engine.borrow().hosts_down().is_empty() {
-        app.engine.borrow_mut().hosts_probe_now();
+    let mut engine = app.engine.borrow_mut();
+    if !engine.hosts_down().is_empty() || engine.outage_active() {
+        engine.wake_from_sleep();
     }
 }
 
