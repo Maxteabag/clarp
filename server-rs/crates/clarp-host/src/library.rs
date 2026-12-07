@@ -1285,10 +1285,16 @@ const LIST_INLINE_CONTENT_LIMIT: usize = 4_096;
 const LIST_MAX_INLINE_TEXT_BYTES: usize = 16_384;
 /// Plan history count above which default list responses omit history via `history_omitted`.
 const LIST_PLAN_HISTORY_LIMIT: usize = 5;
-/// Maximum item detail characters kept in slimmed plan list rows.
-const LIST_ITEM_DETAIL_MAX_CHARS: usize = 512;
-/// Maximum subgoals kept inline in slimmed plan list rows.
-const LIST_PLAN_SUBGOALS_LIMIT: usize = 20;
+/// Maximum step title characters kept in slimmed plan list rows.
+const LIST_ITEM_TITLE_MAX_CHARS: usize = 120;
+/// Maximum item detail characters kept in slimmed non-goal plan list rows.
+const LIST_ITEM_DETAIL_MAX_CHARS: usize = 160;
+/// Maximum goal outcome characters kept in slimmed plan list rows.
+const LIST_GOAL_OUTCOME_MAX_CHARS: usize = 120;
+/// Maximum continuation reason characters kept for attention/blocked/waiting goals in list rows.
+const LIST_GOAL_REASON_MAX_CHARS: usize = 120;
+/// Maximum unslimmed goal text length before a plan is treated as bulky on default lists.
+const LIST_GOAL_BULKY_TEXT_BYTES: usize = 200;
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
@@ -1314,18 +1320,61 @@ fn truncate_list_text(text: &str, max_bytes: usize) -> String {
     out
 }
 
-fn clip_plan_item_details(items: &mut [Value]) {
+fn clip_chars(text: &str, max_chars: usize) -> Option<String> {
+    if text.chars().count() <= max_chars {
+        return None;
+    }
+    let clipped: String = text.chars().take(max_chars).collect();
+    Some(format!("{clipped}…"))
+}
+
+fn slim_plan_items(items: &mut [Value], has_goal: bool) {
     for item in items {
-        if let Some(obj) = item.as_object_mut() {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        obj.remove("plan_id");
+        if obj
+            .get("required")
+            .is_some_and(|v| v == &Value::Bool(true) || v.as_i64() == Some(1))
+        {
+            obj.remove("required");
+        }
+        if obj.get("parent_id").is_some_and(Value::is_null) {
+            obj.remove("parent_id");
+        }
+        if obj
+            .get("paused")
+            .is_some_and(|v| v.is_null() || v == &Value::Bool(false))
+        {
+            obj.remove("paused");
+        }
+        if let Some(title) = obj.get("title").and_then(Value::as_str)
+            && let Some(clipped) = clip_chars(title, LIST_ITEM_TITLE_MAX_CHARS)
+        {
+            obj.insert("title".to_owned(), Value::String(clipped));
+        }
+        if has_goal {
+            // Durable goal plans carry `history_omitted`, so clients hydrate full detail on open.
+            // Keep `detail: ""` (required String in iOS `AgentTaskItem`).
+            obj.insert("detail".to_owned(), Value::String(String::new()));
+            obj.remove("started_at");
+            obj.remove("completed_at");
+        } else {
             if let Some(detail) = obj.get("detail").and_then(Value::as_str)
-                && detail.chars().count() > LIST_ITEM_DETAIL_MAX_CHARS
+                && let Some(clipped) = clip_chars(detail, LIST_ITEM_DETAIL_MAX_CHARS)
             {
-                let clipped: String = detail.chars().take(LIST_ITEM_DETAIL_MAX_CHARS).collect();
-                obj.insert("detail".to_owned(), Value::String(format!("{clipped}…")));
+                obj.insert("detail".to_owned(), Value::String(clipped));
             }
-            if let Some(subtasks) = obj.get_mut("subtasks").and_then(Value::as_array_mut) {
-                clip_plan_item_details(subtasks);
+            if obj.get("started_at").is_some_and(Value::is_null) {
+                obj.remove("started_at");
             }
+            if obj.get("completed_at").is_some_and(Value::is_null) {
+                obj.remove("completed_at");
+            }
+        }
+        if let Some(subtasks) = obj.get_mut("subtasks").and_then(Value::as_array_mut) {
+            slim_plan_items(subtasks, has_goal);
         }
     }
 }
@@ -1334,34 +1383,111 @@ fn slim_plan_extras(plan: &mut Value) {
     let Some(obj) = plan.as_object_mut() else {
         return;
     };
-    if obj
-        .get("history")
-        .and_then(Value::as_array)
-        .is_some_and(|h| !h.is_empty())
-    {
-        obj.remove("history");
+    let has_goal = obj.get("goal").is_some_and(Value::is_object);
+    for key in [
+        "history",
+        "subgoals",
+        "ledger",
+        "updater",
+        "counts",
+        "agent_id",
+        "session",
+        "recovery_enabled",
+        "completion_verified",
+    ] {
+        obj.remove(key);
     }
-    if let Some(ledger) = obj.get_mut("ledger").and_then(Value::as_object_mut) {
-        ledger.remove("accounting");
+    if obj.get("completed_at").is_some_and(Value::is_null) {
+        obj.remove("completed_at");
     }
-    if obj
-        .get("subgoals")
-        .and_then(Value::as_array)
-        .is_some_and(|s| s.len() > LIST_PLAN_SUBGOALS_LIMIT)
-    {
-        obj.remove("subgoals");
+    if obj.get("legacy") == Some(&Value::Bool(false)) {
+        obj.remove("legacy");
     }
     if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
-        clip_plan_item_details(items);
+        slim_plan_items(items, has_goal);
+    }
+    if let Some(goal) = obj.get_mut("goal").and_then(Value::as_object_mut) {
+        for key in [
+            "documents",
+            "updater",
+            "checkpoint",
+            "native_session_id",
+            "owner_agent_id",
+            "recovery_limit",
+            "history_offset",
+        ] {
+            goal.remove(key);
+        }
+        if let Some(outcome) = goal.get("outcome").and_then(Value::as_str)
+            && let Some(clipped) = clip_chars(outcome, LIST_GOAL_OUTCOME_MAX_CHARS)
+        {
+            goal.insert("outcome".to_owned(), Value::String(clipped));
+        }
+        if goal.contains_key("limits") {
+            goal.insert("limits".to_owned(), Value::String(String::new()));
+        }
+        if goal.contains_key("criteria") {
+            goal.insert("criteria".to_owned(), Value::Array(Vec::new()));
+        }
+        if let Some(continuation) = goal.get("continuation").and_then(Value::as_object) {
+            let state = continuation
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("idle")
+                .to_owned();
+            let reason = if matches!(
+                state.as_str(),
+                "blocked" | "attention" | "waiting" | "retry"
+            ) {
+                let raw = continuation
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                clip_chars(raw, LIST_GOAL_REASON_MAX_CHARS).unwrap_or_else(|| raw.to_owned())
+            } else {
+                String::new()
+            };
+            let mut slim_cont = Map::with_capacity(3);
+            slim_cont.insert("state".to_owned(), Value::String(state));
+            slim_cont.insert("reason".to_owned(), Value::String(reason));
+            if let Some(due_at) = continuation.get("due_at").filter(|v| !v.is_null()) {
+                slim_cont.insert("due_at".to_owned(), due_at.clone());
+            }
+            goal.insert("continuation".to_owned(), Value::Object(slim_cont));
+        }
     }
 }
 
 fn plan_is_bulky(plan: &Value) -> bool {
-    let goal_history_big = plan
-        .get("goal")
-        .and_then(|g| g.get("history"))
-        .and_then(Value::as_array)
-        .is_some_and(|h| h.len() > LIST_PLAN_HISTORY_LIMIT);
+    let goal = plan.get("goal").and_then(Value::as_object);
+    let goal_bulky = goal.is_some_and(|g| {
+        g.get("history")
+            .and_then(Value::as_array)
+            .is_some_and(|h| h.len() > LIST_PLAN_HISTORY_LIMIT)
+            || g.get("checkpoint").is_some_and(Value::is_object)
+            || g.get("updater").is_some_and(Value::is_object)
+            || g.get("documents")
+                .and_then(Value::as_array)
+                .is_some_and(|d| !d.is_empty())
+            || g.get("outcome")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.len() > LIST_GOAL_BULKY_TEXT_BYTES)
+            || g.get("limits")
+                .and_then(Value::as_str)
+                .is_some_and(|s| s.len() > LIST_GOAL_BULKY_TEXT_BYTES)
+            || g.get("criteria")
+                .and_then(Value::as_array)
+                .is_some_and(|criteria| {
+                    criteria.iter().any(|c| {
+                        c.get("evidence")
+                            .and_then(Value::as_str)
+                            .is_some_and(|e| !e.is_empty())
+                            || c.get("text")
+                                .and_then(Value::as_str)
+                                .is_some_and(|t| t.len() > LIST_ITEM_DETAIL_MAX_CHARS)
+                    })
+                })
+    });
     let plan_history_big = plan
         .get("history")
         .and_then(Value::as_array)
@@ -1371,21 +1497,15 @@ fn plan_is_bulky(plan: &Value) -> bool {
         .and_then(|l| l.get("accounting"))
         .and_then(Value::as_array)
         .is_some_and(|a| !a.is_empty());
-    let subgoals_big = plan
+    let has_subgoals = plan
         .get("subgoals")
         .and_then(Value::as_array)
-        .is_some_and(|s| s.len() > LIST_PLAN_SUBGOALS_LIMIT);
-    let details_big = plan
+        .is_some_and(|s| !s.is_empty());
+    let has_items = plan
         .get("items")
         .and_then(Value::as_array)
-        .is_some_and(|items| {
-            items.iter().any(|item| {
-                item.get("detail")
-                    .and_then(Value::as_str)
-                    .is_some_and(|d| d.len() > LIST_ITEM_DETAIL_MAX_CHARS)
-            })
-        });
-    goal_history_big || plan_history_big || has_accounting || subgoals_big || details_big
+        .is_some_and(|items| !items.is_empty());
+    goal_bulky || plan_history_big || has_accounting || has_subgoals || has_items
 }
 
 struct SlimPayload<'a> {
