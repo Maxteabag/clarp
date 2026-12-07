@@ -189,7 +189,13 @@ pub fn open(app: &App, window: &AppWindow) {
             POLL.with(|p| p.borrow_mut().take());
             return;
         }
-        let selected = app.engine.borrow().selected_team_id().to_owned();
+        let selected = {
+            let engine = app.engine.borrow();
+            if !engine.connected() || engine.outage_active() {
+                return;
+            }
+            engine.selected_team_id().to_owned()
+        };
         if !selected.is_empty() {
             app.engine.borrow_mut().select_team(&selected);
             pump_now(&app);

@@ -108,6 +108,7 @@ impl Engine {
         };
         self.token.clear();
         self.sse.stop();
+        self.reset_transient_state();
         self.api.set_endpoint(endpoint, "");
         self.set_connecting(true);
         self.set_connection_state("pairing");

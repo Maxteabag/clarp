@@ -401,6 +401,7 @@ fn presence_tick() {
 }
 
 fn login_state(state: LoginState) {
+    let woke = matches!(state, LoginState::Sleeping(false));
     let reports = SERVICES.with(|slot| {
         let mut slot = slot.borrow_mut();
         let services = slot.as_mut()?;
@@ -412,6 +413,9 @@ fn login_state(state: LoginState) {
     });
     if let Some(reports) = reports {
         apply(reports);
+    }
+    if woke && let Some(app) = crate::app() {
+        app.engine.borrow_mut().wake_from_sleep();
     }
 }
 
