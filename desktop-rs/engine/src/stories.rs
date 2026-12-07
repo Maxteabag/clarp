@@ -252,7 +252,12 @@ impl Engine {
                 if event_type == "artifact-updated" {
                     let kind = event.get("artifact_type").or_else(|| event.get("kind")).and_then(Value::as_str).unwrap_or("");
                     let action = event.get("action").and_then(Value::as_str).unwrap_or("");
-                    if kind == "story" || action == "deleted" || action == "discarded" || kind.is_empty() {
+                    let artifact_id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    if kind == "story"
+                        || (matches!(action, "deleted" | "discarded")
+                            && !artifact_id.is_empty()
+                            && self.stories.items.iter().any(|item| item.get("artifact_id").and_then(Value::as_str) == Some(artifact_id)))
+                    {
                         self.load_stories();
                     }
                 } else if event_type == "story-updated" || event_type == "stories-updated" {

@@ -508,7 +508,6 @@ impl Engine {
         for feed in Feed::ALL {
             self.request_list(feed, true);
         }
-        self.load_stories();
         self.changes.push(Change::Updates);
     }
 
