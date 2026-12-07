@@ -36,6 +36,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 slint = { version = "1.18", default-features = false, features = [
     "std", "compat-1-2", "accessibility",
     "backend-winit",
+    "renderer-skia",
     "renderer-software", "software-renderer-systemfonts", "image-default-formats",
     # The window system's own events (focus, input) for desktop presence.
     "unstable-winit-030",
