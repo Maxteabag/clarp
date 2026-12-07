@@ -6188,7 +6188,7 @@ mod tests {
 
     #[test]
     fn capture_batch_skips_disk_io_when_no_messages_qualify_and_captures_when_actionable() {
-        let dir = TempDir::new("batch-prefilter");
+        let dir = TestDir::new("batch-prefilter");
         let items_path = dir.path().join(ITEMS_FILE);
 
         // Trivial & non-actionable prompts must not even create items.json on disk.
