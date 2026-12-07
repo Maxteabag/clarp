@@ -454,7 +454,7 @@ mod tests {
         let p2_step_id = actor.goals().plan(&plan2_id).unwrap().items[0]
             .item_id
             .clone();
-        for status in ["in_progress", "completed", "in_progress"] {
+        for status in ["in_progress", "pending", "in_progress"] {
             now += 50;
             let step_c = actor
                 .goals()
