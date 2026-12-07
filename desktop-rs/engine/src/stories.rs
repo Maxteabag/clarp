@@ -8,6 +8,7 @@ use std::path::Path;
 
 use clarp_core::all_hosts;
 use clarp_core::json::Object;
+use clarp_core::modules::ClarpModule;
 use clarp_core::stories::{
     AgentStoryGroup, DEFAULT_WINDOW_MS, StoryAgentMeta, StoryRingState, StorySeenStore, build_story_groups,
 };
@@ -66,7 +67,13 @@ impl Engine {
                 }
             }
         }
-        if !self.connected {
+        if !self.connected || !self.module_enabled(ClarpModule::Stories) {
+            if !self.module_enabled(ClarpModule::Stories) && !self.stories.items.is_empty() {
+                self.stories.items.clear();
+                self.stories.pending = false;
+                self.stories.owed = false;
+                self.changes.push(Change::Updates);
+            }
             return;
         }
         if self.stories.pending {
@@ -87,6 +94,9 @@ impl Engine {
 
     /// Deterministic variant of [`story_groups`](Self::story_groups) for tests.
     pub fn story_groups_at(&self, now_ms: i64) -> Vec<AgentStoryGroup> {
+        if !self.module_enabled_across_hosts(ClarpModule::Stories) {
+            return Vec::new();
+        }
         let agents: Vec<StoryAgentMeta> = self
             .roster()
             .agents()
@@ -235,11 +245,19 @@ impl Engine {
                 self.stories.generation += 1;
             }
             SseSignal::Event(event) => {
+                if !self.module_enabled(ClarpModule::Stories) {
+                    return;
+                }
                 let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");
                 if event_type == "artifact-updated" {
                     let kind = event.get("artifact_type").or_else(|| event.get("kind")).and_then(Value::as_str).unwrap_or("");
                     let action = event.get("action").and_then(Value::as_str).unwrap_or("");
-                    if kind == "story" || action == "deleted" || action == "discarded" || kind.is_empty() {
+                    let artifact_id = event.get("artifact_id").and_then(Value::as_str).unwrap_or("");
+                    if kind == "story"
+                        || (matches!(action, "deleted" | "discarded")
+                            && !artifact_id.is_empty()
+                            && self.stories.items.iter().any(|item| item.get("artifact_id").and_then(Value::as_str) == Some(artifact_id)))
+                    {
                         self.load_stories();
                     }
                 } else if event_type == "story-updated" || event_type == "stories-updated" {

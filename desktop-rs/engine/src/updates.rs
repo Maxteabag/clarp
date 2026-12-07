@@ -508,7 +508,6 @@ impl Engine {
         for feed in Feed::ALL {
             self.request_list(feed, true);
         }
-        self.load_stories();
         self.changes.push(Change::Updates);
     }
 
@@ -534,7 +533,7 @@ impl Engine {
     /// named it, or (with a summary list) its content is needed to open it.
     pub fn fetch_artifact(&mut self, artifact_id: &str) {
         on_peer!(self.owner_mut(artifact_id), |engine, _local| engine.fetch_artifact(artifact_id));
-        if artifact_id.is_empty() {
+        if artifact_id.is_empty() || !self.needs_artifacts_and_attention_feed() {
             return;
         }
         // A summary list's big form: its next list says what changed.
@@ -554,6 +553,11 @@ impl Engine {
     /// `user`: now, past the interval; otherwise an event's, at most once
     /// per interval with one trailing reload.
     fn request_list(&mut self, feed: Feed, user: bool) {
+        if matches!(feed, Feed::Attention | Feed::Artifacts) && !self.needs_artifacts_and_attention_feed() {
+            let state = self.updates.feed(feed);
+            state.owed = Owed::Nothing;
+            return;
+        }
         let interval = self.updates.interval(feed);
         let state = self.updates.feed(feed);
         if state.pending {
@@ -974,20 +978,29 @@ impl Engine {
                     // Attention and artifacts did not change.
                     self.request_list(Feed::Jobs, false);
                 }
-                "attention-updated" => self.request_list(Feed::Attention, false),
+                "attention-updated" => {
+                    if self.needs_artifacts_and_attention_feed() {
+                        self.request_list(Feed::Attention, false);
+                    }
+                }
                 // The Host names the artifact: read it alone. Before the
                 // first list there is nothing to patch; that list has it.
-                "artifact-updated" => match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
-                    "" => self.request_list(Feed::Artifacts, false),
-                    // Before the first list only an open question's card is
-                    // read (its popup closes once it is answered elsewhere).
-                    id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
-                        if self.question_popup_on(id) {
-                            self.fetch_artifact(id);
-                        }
+                "artifact-updated" => {
+                    if !self.needs_artifacts_and_attention_feed() {
+                        return;
                     }
-                    id => self.fetch_artifact(id),
-                },
+                    match event.get("artifact_id").and_then(Value::as_str).unwrap_or("") {
+                        "" => self.request_list(Feed::Artifacts, false),
+                        // Before the first list only an open question's card is
+                        // read (its popup closes once it is answered elsewhere).
+                        id if self.updates.feeds[Feed::Artifacts as usize].generation == 0 => {
+                            if self.question_popup_on(id) {
+                                self.fetch_artifact(id);
+                            }
+                        }
+                        id => self.fetch_artifact(id),
+                    }
+                }
                 _ => {}
             },
             _ => {}
