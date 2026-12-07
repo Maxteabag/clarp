@@ -948,6 +948,18 @@ fn should_keep_dormant_books(
     newest_ts_ms.is_some_and(|ts_ms| now_ms.saturating_sub(ts_ms) <= HEAVY_RECENT_MS)
 }
 
+fn take_warm_slot(warm_budget: &AtomicUsize) -> bool {
+    let mut current = warm_budget.load(Ordering::Acquire);
+    while let Some(next) = current.checked_sub(1) {
+        match warm_budget.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => return true,
+            Err(observed) => current = observed,
+        }
+    }
+    false
+}
+
 /// Maximum number of idle non-janitor active agents kept warm immediately after Host boot.
 /// Set to 0 so every completely idle active agent (including heavy ones) parks straight to
 /// dormant state once its initial view is populated and writes `boot-view.json` for sub-second
@@ -3690,10 +3702,7 @@ impl Worker {
         self.idle_retire_at = idle_retire_for(&self.setup.record);
         let has_active_timers = self.check_active_timers();
         let should_park = self.can_retire_idle(has_active_timers)
-            && (self.setup.record.is_janitor
-                || warm_budget
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
-                    .is_err());
+            && (self.setup.record.is_janitor || !take_warm_slot(warm_budget));
         // Retain Arc-shared `BooksSnapshot` only for unpaused recently-active heavy
         // non-janitor agents (active within 12h and `last_seq >= 15,000`) so hot heavy agents
         // wake in <2ms while older or paused heavy agents release their RecorderState/JobBook.
@@ -4130,7 +4139,10 @@ impl Worker {
             let looks_quiet_24h = view.last_real_message_ms < probe_since
                 && view.team_activity_ms < probe_since
                 && view.latest_turn_start < probe_since
-                && view.status.completed_at_ms < probe_since
+                && view
+                    .status
+                    .completed_at_ms
+                    .is_none_or(|at| at < probe_since)
                 && view
                     .status
                     .last
