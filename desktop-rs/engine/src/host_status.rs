@@ -3,6 +3,7 @@
 //! providers, with a command to change the voice routing.
 
 use clarp_core::json::Object;
+use clarp_core::modules::ClarpModule;
 use serde_json::json;
 
 use crate::{Change, Engine};
@@ -17,16 +18,28 @@ pub(crate) struct HostStatus {
 }
 
 impl Engine {
-    /// Asks the Host for all three again; older answers are ignored.
+    /// Asks the Host for status routes whose modules are enabled; older answers are ignored.
     pub fn load_host_status(&mut self) {
+        let need_transcription = self.needs_transcription_capabilities();
+        let need_tts = self.module_enabled(ClarpModule::Voice);
         let status = &mut self.host_status;
         status.generation += 1;
-        status.pending = 3;
+        status.pending = 1 + i32::from(need_transcription) + i32::from(need_tts);
+        if !need_transcription {
+            status.transcription.clear();
+        }
+        if !need_tts {
+            status.tts.clear();
+        }
         let generation = status.generation;
         self.changes.push(Change::HostStatus);
         self.api.get(&format!("settings-status:{generation}:diagnostics"), "/diagnostics/health", &[]);
-        self.api.get(&format!("settings-status:{generation}:transcription"), "/transcription-capabilities", &[]);
-        self.api.get(&format!("settings-status:{generation}:tts"), "/tts/providers", &[]);
+        if need_transcription {
+            self.api.get(&format!("settings-status:{generation}:transcription"), "/transcription-capabilities", &[]);
+        }
+        if need_tts {
+            self.api.get(&format!("settings-status:{generation}:tts"), "/tts/providers", &[]);
+        }
     }
 
     pub fn host_status_loading(&self) -> bool {
@@ -46,7 +59,7 @@ impl Engine {
     /// empty).
     pub fn set_tts_providers(&mut self, provider: &str, fallback: &str, voice: &str) {
         let provider = provider.trim();
-        if provider.is_empty() {
+        if provider.is_empty() || !self.module_enabled(ClarpModule::Voice) {
             return;
         }
         let fallback = if fallback.trim().is_empty() { "none" } else { fallback.trim() };

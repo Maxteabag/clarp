@@ -212,6 +212,50 @@ pub fn apply(app: &App, window: &AppWindow) {
     }
     clarp_core::time_format::set_clock_24h(choice("timeformat") == "24h");
     crate::view::set_prompts_folded(flag("foldprompts"));
+    sync_modules(app, window);
+}
+
+/// Applies module visibility (local preset intersected with Host module
+/// manifest) to navigation controls and retreats from any surface that was
+/// just disabled.
+pub fn sync_modules(app: &App, window: &AppWindow) {
+    use clarp_core::modules::ClarpModule;
+    let engine = app.engine.borrow();
+    let updates = engine.module_enabled_across_hosts(ClarpModule::Updates);
+    let teams = engine.module_enabled(ClarpModule::Teams);
+    let intentions = engine.module_enabled(ClarpModule::Intentions);
+    let dashboards = engine.module_enabled(ClarpModule::Dashboards);
+    let voice = engine.module_enabled(ClarpModule::Voice);
+    drop(engine);
+
+    if window.get_module_updates() != updates {
+        window.set_module_updates(updates);
+    }
+    if window.get_module_teams() != teams {
+        window.set_module_teams(teams);
+    }
+    if window.get_module_intentions() != intentions {
+        window.set_module_intentions(intentions);
+    }
+    if window.get_module_dashboards() != dashboards {
+        window.set_module_dashboards(dashboards);
+    }
+    if window.get_module_voice() != voice {
+        window.set_module_voice(voice);
+    }
+
+    let surface = window.get_surface();
+    let disabled = (surface == "updates" && !updates)
+        || (surface == "teams" && !teams)
+        || (surface == "intentions" && !intentions)
+        || (surface == "dashboards" && !dashboards);
+    if disabled {
+        window.set_surface("chats".into());
+        crate::updates_view::clear_if_hidden(window);
+        crate::teams_view::clear_if_hidden(window);
+        crate::intentions_view::clear_if_hidden(window);
+        crate::dashboards_view::clear_if_hidden(window);
+    }
 }
 
 /// After a setting changed: the engine's own copies, the window, and the

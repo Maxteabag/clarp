@@ -349,11 +349,12 @@ impl Engine {
     /// `/server-info` answered: whether the Host keeps settings per event.
     pub(crate) fn notifications_server_info(&mut self, info: &Object) {
         self.restore_notification_reads();
-        let offered = info
-            .get("capabilities")
-            .and_then(|c| c.get("features"))
-            .and_then(Value::as_array)
-            .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(notify_events::FEATURE)));
+        let offered = self.module_enabled(clarp_core::modules::ClarpModule::Notifications)
+            && info
+                .get("capabilities")
+                .and_then(|c| c.get("features"))
+                .and_then(Value::as_array)
+                .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(notify_events::FEATURE)));
         let was = (self.notifications.offered, self.notifications.settings.is_some());
         self.notifications.offered = offered;
         self.notifications.undo = info
@@ -463,7 +464,7 @@ impl Engine {
         if tag == SETTINGS_TAG {
             // The Host kept what it had: read it again and say why.
             eprintln!("Engine: notification settings failed: {detail}");
-            if self.notifications.offered {
+            if self.notifications.offered && self.module_enabled(clarp_core::modules::ClarpModule::Notifications) {
                 self.api.get(SETTINGS_TAG, SETTINGS_PATH, &[]);
             }
             self.set_error(&format!("Could not change notifications: {detail}"));

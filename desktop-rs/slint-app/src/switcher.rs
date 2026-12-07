@@ -80,11 +80,30 @@ fn command(action: &str, key: &str) -> Item {
 }
 
 /// What the commands depend on.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Toggles {
     pub preview_versions: bool,
     /// The queue strip shows: its command says Hide queue, else Show queue.
     pub queue_shown: bool,
+    pub updates: bool,
+    pub teams: bool,
+    pub intentions: bool,
+    pub dashboards: bool,
+    pub voice: bool,
+}
+
+impl Default for Toggles {
+    fn default() -> Self {
+        Self {
+            preview_versions: false,
+            queue_shown: false,
+            updates: true,
+            teams: true,
+            intentions: true,
+            dashboards: true,
+            voice: true,
+        }
+    }
 }
 
 /// The commands; the settings come from the settings page (`settings`).
@@ -163,7 +182,15 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
     .into_iter()
     .map(|(action, key)| command(action, key))
     .collect();
-    rows.retain(|c| c.target != "preview-versions" || toggles.preview_versions);
+    rows.retain(|c| match c.target.as_str() {
+        "preview-versions" => toggles.preview_versions,
+        "updates" | "next-attention" => toggles.updates,
+        "teams" => toggles.teams,
+        "intentions" => toggles.intentions,
+        "dashboards" => toggles.dashboards,
+        "talk" => toggles.voice,
+        _ => true,
+    });
     if let Some(queue) = rows.iter_mut().find(|c| c.target == "toggle-queue") {
         queue.label = if toggles.queue_shown {
             // i18n: command palette: hide the waiting messages (imperative)
@@ -511,5 +538,22 @@ mod tests {
         assert_eq!(keep_selection(&[b.clone(), a.clone()], &b.key_of()), 0, "the row moved; the selection follows it");
         assert_eq!(keep_selection(&[a], "Agent:gone"), 0);
         assert_eq!(keep_selection(&[], "x"), -1);
+    }
+
+    #[test]
+    fn disabled_module_commands_are_hidden_from_the_palette() {
+        let minimal = commands(Toggles {
+            updates: false,
+            teams: false,
+            intentions: false,
+            dashboards: false,
+            voice: false,
+            ..Toggles::default()
+        });
+        for hidden in ["updates", "next-attention", "teams", "intentions", "dashboards", "talk"] {
+            assert!(minimal.iter().all(|c| c.target != hidden), "{hidden} should be omitted when disabled");
+        }
+        assert!(minimal.iter().any(|c| c.target == "chats"), "core chats stays listed");
+        assert!(minimal.iter().any(|c| c.target == "settings"), "core settings stays listed");
     }
 }

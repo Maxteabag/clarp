@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use clarp_core::directory::Voice;
 use clarp_core::json::{self, Object};
+use clarp_core::modules::ClarpModule;
 use clarp_core::protocol::display_name;
 use serde_json::{Value, json};
 
@@ -98,6 +99,8 @@ impl Engine {
         if session.is_empty() {
             return;
         }
+        let goals_enabled = self.module_enabled(ClarpModule::Goals);
+        let janitors_enabled = self.module_enabled(ClarpModule::Janitors);
         let profile = &mut self.profile;
         profile.session = session.to_owned();
         profile.task_plan.clear();
@@ -106,12 +109,16 @@ impl Engine {
         profile.error.clear();
         profile.prompt_cursor.clear();
         profile.prompts_have_more = false;
-        profile.loading = true;
+        profile.loading = goals_enabled;
         profile.generation += 1;
         let generation = profile.generation;
         self.changes.push(Change::Profile);
-        self.api.get(&format!("profile:{generation}:{session}"), "/task-plan", &[("session", session)]);
-        self.api.get(&format!("profile-heartbeat:{generation}:{session}"), "/agent-heartbeat/status", &[("session", session)]);
+        if goals_enabled {
+            self.api.get(&format!("profile:{generation}:{session}"), "/task-plan", &[("session", session)]);
+        }
+        if janitors_enabled {
+            self.api.get(&format!("profile-heartbeat:{generation}:{session}"), "/agent-heartbeat/status", &[("session", session)]);
+        }
         self.load_prompt_history(session, false);
         self.load_updates();
         self.load_teams();
@@ -202,7 +209,7 @@ impl Engine {
 
     pub fn load_voices(&mut self, session: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.load_voices(local));
-        if session.is_empty() {
+        if session.is_empty() || !self.module_enabled(ClarpModule::Voice) {
             return;
         }
         self.profile.voice_bio.clear();
@@ -213,7 +220,7 @@ impl Engine {
 
     pub fn choose_voice(&mut self, session: &str, voice_id: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.choose_voice(local, voice_id));
-        if session.is_empty() || voice_id.is_empty() {
+        if session.is_empty() || voice_id.is_empty() || !self.module_enabled(ClarpModule::Voice) {
             return;
         }
         self.api.post_json(&format!("voice-select:{session}"), "/agent-voice", json!({"session": session, "voice_id": voice_id}), None);
@@ -223,7 +230,7 @@ impl Engine {
     /// like any other and the UI plays it.
     pub fn preview_voice(&mut self, session: &str, name: &str, voice_id: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.preview_voice(local, name, voice_id));
-        if session.is_empty() || voice_id.is_empty() {
+        if session.is_empty() || voice_id.is_empty() || !self.module_enabled(ClarpModule::Voice) {
             return;
         }
         let spoken = if name.is_empty() { session } else { name };

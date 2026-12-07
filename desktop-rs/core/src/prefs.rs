@@ -105,6 +105,9 @@ pub const INTERACTION_MODE_KEY: &str = "ui/interactionMode";
 pub const IN_PANEL_WEBVIEW_KEY: &str = "ui/inPanelWebView";
 pub const ATTENTION_NUMBERS_KEY: &str = "ui/attentionNumbers";
 pub const VIM_KEY: &str = "keymap/vim";
+pub const MODULE_PRESET_KEY: &str = crate::modules::PRESET_KEY;
+
+pub use crate::modules::module_enabled;
 
 const fn toggle(default: bool) -> Kind {
     Kind::Toggle { default, inverted: false }
@@ -212,6 +215,14 @@ const INTERACTION_MODES: &[(&str, &str)] = &[
     ("standard", en::tr!("Standard")),
     // i18n: Settings > Interaction mode, an option: modal keyboard-driven UI with Esc/Insert navigation
     ("keyboard", en::tr!("Keyboard focus")),
+];
+const MODULE_PRESETS: &[(&str, &str)] = &[
+    // i18n: Settings > Feature preset, an option: Chats, Settings, Core, Updates and Notifications
+    ("standard", en::tr!("Standard (Chats + Updates)")),
+    // i18n: Settings > Feature preset, an option: lightest footprint with Chats, Settings and Core only
+    ("minimal", en::tr!("Minimal (Chats Only)")),
+    // i18n: Settings > Feature preset, an option: all desktop feature modules enabled
+    ("full", en::tr!("Full")),
 ];
 
 macro_rules! color {
@@ -858,6 +869,18 @@ pub static SPECS: &[Spec] = &[
         aliases: &["ux mode", "keyboard focus", "standard mode", "conventional", "modal mode", "editing mode"],
         section: BEHAVIOUR,
         kind: Kind::Choice { default: "standard", options: INTERACTION_MODES, indexed: false },
+        scope: G,
+    },
+    Spec {
+        name: "modulespreset",
+        key: MODULE_PRESET_KEY,
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Which feature modules are active on this desktop (Full, Standard with Chats and Updates, or Minimal with Chats only)
+        label: en::tr!("Feature preset"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Feature preset” saying what it does.
+        description: en::tr!("Which feature modules are active on this desktop (Full, Standard with Chats and Updates, or Minimal with Chats only)"),
+        aliases: &["module preset", "modules", "features preset", "feature modules", "profile preset"],
+        section: BEHAVIOUR,
+        kind: Kind::Choice { default: "full", options: MODULE_PRESETS, indexed: false },
         scope: G,
     },
     Spec {
