@@ -14,25 +14,10 @@ fn has_thread_named(pid: u32, expected: &str) -> bool {
     })
 }
 
-const FAKE_EXPLAIN_CODEX: &str = r#"#!/usr/bin/env python3
-import json, pathlib, sys
-argv = sys.argv[1:]
-out_path = None
-for idx, arg in enumerate(argv):
-    if arg in ("-o", "--output-last-message") and idx + 1 < len(argv):
-        out_path = argv[idx + 1]
-text = json.dumps({"explanations": [{"index": 0, "explanation": "Explained promptly."}]})
-if out_path:
-    pathlib.Path(out_path).write_text(text)
-else:
-    print(text)
-"#;
-
 #[test]
 fn explain_and_janitors_wake_promptly_and_skip_unused_lane_pressure_thread() {
     let place = Place::new("polling-wakeup");
-    let fake_codex = place.root.join("codex");
-    program(&fake_codex, FAKE_EXPLAIN_CODEX);
+    let (fake_codex, _) = explaining_model(&place);
     let host = place.start_in(
         "",
         &[],
@@ -88,7 +73,7 @@ fn explain_and_janitors_wake_promptly_and_skip_unused_lane_pressure_thread() {
     wait_for("event-driven explain wakeup to answer promptly", || {
         ask()["items"][0]["status"] == "ready"
     });
-    assert_eq!(ask()["items"][0]["text"], "Explained promptly.");
+    assert_eq!(ask()["items"][0]["text"], "Runs custom_wakeup_probe.");
 
     // Enabling a janitor wakes the janitor runner via Notify without waiting for IDLE_CAP (120s).
     let quota = host.get("/janitors/clarp-quota-monitor")["janitor"].clone();
@@ -246,15 +231,15 @@ fn artifacts_list_slims_bulky_rows_while_detail_and_full_preserve_everything() {
     );
     let plan_id = plan["plan_id"].as_str().unwrap().to_string();
     for step in 0..7 {
+        let checkpoint = json!({
+            "progress": format!("Progress step {step}"),
+            "next_work": format!("Next step {}", step + 1),
+        })
+        .to_string();
         goal(
             &host,
             &place.root,
-            &[
-                "checkpoint",
-                &plan_id,
-                &format!("Progress step {step}"),
-                &format!("Next step {}", step + 1),
-            ],
+            &["checkpoint", &plan_id, &step.to_string(), &checkpoint],
         );
     }
 

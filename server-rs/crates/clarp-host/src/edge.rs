@@ -4918,10 +4918,10 @@ async fn snapshot(
     headers: HeaderMap,
 ) -> Response {
     let directory = app.fleet.directory();
-    let without_archived = matches!(
-        query.include_archived.as_deref(),
-        Some("0" | "false" | "FALSE" | "False")
-    );
+    let without_archived = query
+        .include_archived
+        .as_deref()
+        .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false"));
     let limited = matches!(
         principal,
         Principal::Device {

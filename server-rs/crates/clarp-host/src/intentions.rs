@@ -4124,10 +4124,10 @@ async fn list_intentions(
     State(app): State<App>,
     Query(query): Query<IntentionsQuery>,
 ) -> Result<Json<Value>, ApiError> {
-    let include_uncaptured = !matches!(
-        query.include_uncaptured.as_deref(),
-        Some("0" | "false" | "FALSE" | "False")
-    );
+    let include_uncaptured = !query
+        .include_uncaptured
+        .as_deref()
+        .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false"));
     let mut payload = build_intentions_payload(&app);
     if !include_uncaptured {
         payload.uncaptured_activity.clear();

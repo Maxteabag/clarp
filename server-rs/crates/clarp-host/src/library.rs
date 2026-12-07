@@ -2257,10 +2257,10 @@ async fn list_artifacts(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let representation = representation(&query)?;
-    let full = matches!(
-        query.get("full").map(|v| v.trim()),
-        Some("true" | "1" | "TRUE" | "True")
-    );
+    let full = query.get("full").is_some_and(|v| {
+        let trimmed = v.trim();
+        trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+    });
     let text = |key: &str| query.get(key).map_or("", |value| value.trim()).to_string();
     let number = |key: &str, otherwise: Option<i64>| match query.get(key).map(String::as_str) {
         None | Some("") => Ok(otherwise),
