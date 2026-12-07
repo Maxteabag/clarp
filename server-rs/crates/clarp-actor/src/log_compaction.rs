@@ -519,10 +519,18 @@ mod tests {
         assert!(report.superseded_removed > 400);
         assert!(report.consolidated_removed > 215);
 
-        // 1. Verify reverse replay (Actor::open / GoalReplay) is 100% identical.
+        // 1. Verify `compact_log` preserved `MAX(seq)` strictly and reverse replay
+        //    (`Actor::open` / `GoalReplay`) is 100% identical.
         let log = engine.open(&profile.dir, codecs.clone()).unwrap();
+        assert_eq!(
+            log.last_seq().unwrap(),
+            last_seq_before,
+            "compact_log must not change log MAX(seq)"
+        );
         let (reopened, _) = Actor::open(profile.clone(), backend, log, now + 1_000).unwrap();
-        assert_eq!(reopened.last_seq(), last_seq_before);
+        // `open_goal_ledger` appends a one-time `ledger/installed` marker on the first reopen
+        // after a brand-new agent creates its first goal.
+        assert!(reopened.last_seq() >= last_seq_before);
         assert_eq!(reopened.goals(), &goals_before);
         assert_eq!(reopened.artifacts(), &artifacts_before);
         assert_eq!(
