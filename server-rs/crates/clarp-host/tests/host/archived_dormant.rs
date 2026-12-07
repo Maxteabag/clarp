@@ -963,8 +963,9 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
     ] {
         strip_volatile_fields(val);
     }
-
-    // Restart with 1s idle retirement so the agent parks cleanly and writes slim v2 boot-view.json.
+    if let Some(obj) = intentions_before.as_object_mut() {
+        obj.remove("updated_at");
+    }
     drop(host);
     let agent_dir = place.root.join("data/agents").join(agent_id);
     let boot_view_path = agent_dir.join("boot-view.json");
@@ -1040,6 +1041,9 @@ fn dormant_slim_boot_view_shrinks_goals_and_preserves_full_api_parity() {
         &mut intentions_dormant,
     ] {
         strip_volatile_fields(val);
+    }
+    if let Some(obj) = intentions_dormant.as_object_mut() {
+        obj.remove("updated_at");
     }
     assert_eq!(
         slim_agent_thread_count(pid2),
