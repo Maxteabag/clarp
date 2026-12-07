@@ -196,6 +196,9 @@ async fn tick(app: &App, quiet_ms: i64) {
 }
 
 pub fn run(app: &App) {
+    if !app.config.modules.is_enabled(crate::modules::Module::Teams) {
+        return;
+    }
     let app = app.clone();
     let quiet = std::env::var("CLAUDE_PWA_TEAM_LEADER_QUIET_PERIOD_SEC")
         .ok()

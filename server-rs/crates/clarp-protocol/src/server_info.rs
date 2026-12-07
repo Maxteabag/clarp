@@ -21,6 +21,9 @@ pub struct ServerInfo {
     pub clarp_version: String,
     pub min_app_version: String,
     pub capabilities: Capabilities,
+    /// Sorted canonical module identifiers enabled on this Host (`module_manifest`, contract 233).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modules: Option<Vec<String>>,
     pub contract: Contract,
     /// Present when the client said who it is: whether this Host can serve it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

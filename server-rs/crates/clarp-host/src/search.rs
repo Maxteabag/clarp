@@ -81,6 +81,9 @@ const SLOW_EVERY: Duration = Duration::from_secs(60);
 /// A page read slower than this skips the agent's next minute: a slow disk never adds to a
 /// working agent's held time.
 const SLOW_READ: Duration = Duration::from_millis(500);
+/// Maximum UTF-8 byte length indexed per individual message row so gigantic pasted logs or tool
+/// dumps cannot bloat `search.db`'s FTS5 inverted index.
+const MAX_INDEXED_TEXT_BYTES: usize = 32 * 1024;
 
 // ---- the index's own thread ------------------------------------------------------------------
 
@@ -149,7 +152,7 @@ struct PendingApply {
 
 /// The way to the index: its writer's thread, and the file searches read.
 pub struct Desk {
-    tx: mpsc::Sender<Command>,
+    tx: Option<mpsc::Sender<Command>>,
     path: PathBuf,
     readers: Arc<Semaphore>,
     pool: Arc<ReaderPool>,
@@ -166,6 +169,17 @@ impl Desk {
         Self::start(path, Some(former))
     }
 
+    /// Disabled search desk used when `[modules] search = false`: spawns no writer thread and
+    /// never opens or creates `search.db` on disk.
+    pub fn disabled(path: PathBuf) -> Self {
+        Self {
+            tx: None,
+            path,
+            readers: Arc::new(Semaphore::new(READERS)),
+            pool: Arc::new(ReaderPool::default()),
+        }
+    }
+
     fn start(path: PathBuf, former: Option<PathBuf>) -> Self {
         let (tx, rx) = mpsc::channel::<Command>();
         let at = path.clone();
@@ -178,7 +192,7 @@ impl Desk {
             eprintln!("clarp-host: the search index has no thread: {why}");
         }
         Self {
-            tx,
+            tx: Some(tx),
             path,
             readers: Arc::new(Semaphore::new(READERS)),
             pool,
@@ -186,9 +200,13 @@ impl Desk {
     }
 
     async fn ask<T>(&self, make: impl FnOnce(Answer<T>) -> Command) -> Result<T, SearchError> {
+        let Some(tx) = self.tx.as_ref() else {
+            return Err(SearchError::Storage(
+                "message search is disabled".to_string(),
+            ));
+        };
         let (answer, reply) = oneshot::channel();
-        self.tx
-            .send(make(answer))
+        tx.send(make(answer))
             .map_err(|_| SearchError::Storage("the search index is closed".to_string()))?;
         reply
             .await
@@ -225,6 +243,9 @@ impl Desk {
         before: Option<String>,
         whole: Whole,
     ) -> Result<Found, SearchError> {
+        let Some(tx) = self.tx.as_ref() else {
+            return Ok(Found::default());
+        };
         let _turn = self
             .readers
             .clone()
@@ -265,7 +286,7 @@ impl Desk {
         .await
         .map_err(|why| SearchError::Storage(why.to_string()))?;
         if matches!(found, Err(SearchError::Broken(_))) {
-            let _ = self.tx.send(Command::Discard);
+            let _ = tx.send(Command::Discard);
         }
         found
     }
@@ -440,6 +461,9 @@ impl Writer {
 
 /// Starts keeping the index, once the Host is up. Never awaited by the start.
 pub fn run(app: &App) {
+    if !app.config.modules.search_enabled() {
+        return;
+    }
     let app = app.clone();
     tokio::spawn(async move {
         let events = app.hub.subscribe(None).1;
@@ -644,12 +668,12 @@ impl Indexer {
         self.due.entry(agent_id).or_insert(at);
     }
 
-    /// The agent of this id, while it is in the fleet and here.
+    /// The agent of this id, while it is in the fleet, here, and eligible for indexing.
     fn here(&self, agent_id: &str) -> Option<Arc<Member>> {
         let directory = self.app.fleet.directory();
         directory
             .anyone(agent_id)
-            .filter(|member| member.agent.view().status.moved.is_none())
+            .filter(|member| is_indexable(member))
             .cloned()
     }
 
@@ -678,8 +702,11 @@ impl Indexer {
         let mut rests = None;
         let mut works = None;
         for agent in wanted {
-            // One that is gone is taken out of the index by the read.
-            let Some(member) = directory.anyone(agent.as_str()) else {
+            // One that is gone or no longer indexable is taken out of the index by the read.
+            let Some(member) = directory
+                .anyone(agent.as_str())
+                .filter(|member| is_indexable(member))
+            else {
                 rests.get_or_insert(agent);
                 continue;
             };
@@ -719,13 +746,12 @@ impl Indexer {
         let present: Vec<(String, u64)> = directory
             .members
             .iter()
-            .chain(&directory.janitors)
-            .filter_map(|member| {
-                let view = member.agent.view();
-                view.status
-                    .moved
-                    .is_none()
-                    .then(|| (member.record.agent_id.clone(), view.status.head_revision))
+            .filter(|member| is_indexable(member))
+            .map(|member| {
+                (
+                    member.record.agent_id.clone(),
+                    member.agent.view().status.head_revision,
+                )
             })
             .collect();
         let here: HashSet<&str> = present.iter().map(|(id, _)| id.as_str()).collect();
@@ -904,6 +930,35 @@ impl Indexer {
     }
 }
 
+/// Whether an agent's conversation is indexed and searched in `search.db`.
+///
+/// Built-in/custom maintenance janitors and archived ephemeral helper agents are skipped so
+/// short-lived automation logs never bloat `search.db`. Active helpers and archived primary
+/// conversations remain searchable.
+fn is_indexable(member: &Member) -> bool {
+    if member.record.is_janitor {
+        return false;
+    }
+    if member.record.archived_at_ms.is_some() && member.record.is_helper_chat() {
+        return false;
+    }
+    member.agent.view().status.moved.is_none()
+}
+
+/// Caps a single indexed message body at [`MAX_INDEXED_TEXT_BYTES`] on a valid UTF-8 boundary
+/// so gigantic pasted logs or tool dumps never bloat `search.db`'s FTS5 inverted index.
+fn cap_indexed_text(mut text: String) -> String {
+    if text.len() <= MAX_INDEXED_TEXT_BYTES {
+        return text;
+    }
+    let mut end = MAX_INDEXED_TEXT_BYTES;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text
+}
+
 /// Whether an agent rests: no turn of it runs, and nothing waits that could run. What a Stop
 /// holds (its queue paused) runs nothing until someone speaks to the agent again, which may be
 /// never: such an agent rests.
@@ -973,7 +1028,7 @@ fn kept(version: &Versioned) -> Option<Row> {
         role,
         ts_ms,
         revision: version.revision,
-        text,
+        text: cap_indexed_text(text),
     })
 }
 
@@ -1042,13 +1097,12 @@ pub(crate) async fn find(app: &App, reader: &Reader, asking: Asking) -> Result<V
     let searched: Vec<&std::sync::Arc<Member>> = directory
         .members
         .iter()
-        .chain(&directory.janitors)
+        .filter(|member| is_indexable(member))
         .filter(|member| {
             session.as_ref().is_none_or(|session| {
                 member.record.session == *session || member.record.agent_id == *session
             })
         })
-        .filter(|member| member.agent.view().status.moved.is_none())
         .filter(|member| {
             withheld
                 .as_ref()
@@ -1175,5 +1229,34 @@ pub(crate) async fn tool(
             answer
         }
         Err(why) => ToolAnswer::said(1, format!("clarp-admin search: {}", why.message())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cap_indexed_text_bounds_oversized_messages_on_utf8_boundaries() {
+        let short = "hello world".to_string();
+        assert_eq!(cap_indexed_text(short.clone()), short);
+
+        let exact = "a".repeat(MAX_INDEXED_TEXT_BYTES);
+        assert_eq!(
+            cap_indexed_text(exact.clone()).len(),
+            MAX_INDEXED_TEXT_BYTES
+        );
+
+        let oversized = "x".repeat(MAX_INDEXED_TEXT_BYTES + 4096);
+        let capped = cap_indexed_text(oversized);
+        assert_eq!(capped.len(), MAX_INDEXED_TEXT_BYTES);
+
+        // Multi-byte UTF-8 character straddling the 32 KiB boundary is cleanly excluded.
+        let mut multibyte = "a".repeat(MAX_INDEXED_TEXT_BYTES - 1);
+        multibyte.push('ø'); // 2 bytes in UTF-8
+        multibyte.push_str("tail");
+        let capped_utf8 = cap_indexed_text(multibyte);
+        assert_eq!(capped_utf8.len(), MAX_INDEXED_TEXT_BYTES - 1);
+        assert!(capped_utf8.is_ascii());
     }
 }
