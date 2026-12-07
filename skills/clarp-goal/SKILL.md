@@ -6,8 +6,8 @@ description: Own a durable outcome across turns with acceptance criteria, explic
 # Clarp Goal
 
 Use `clarp-goal` as the single lifecycle entry point. This upgrades the existing
-task-plan artifact; `clarp-agent-tasks` and `clarp-tasks` remain compatibility
-routes. A goal is the outcome commitment. Its plan is your current strategy.
+task-plan artifact; `clarp-agent-tasks` remains a compatibility CLI
+route. A goal is the outcome commitment. Its plan is your current strategy.
 The native provider's goal loop is a separate execution capability, not the
 Host commitment. Host recovery yields while a native goal owns continuation.
 
@@ -138,7 +138,7 @@ when appropriate; no fixed self-prompt cadence is required.
 Historical plans remain readable and unenrolled. For an unfinished historical
 plan, explicitly `enroll PLAN_ID REVISION JSON_GOAL` with the actual outcome,
 criteria, limits and `enroll:true`; do not infer missing evidence or mass-enroll
-old commitments. On an older Host without `clarp-goal`, use `clarp-tasks` plus
+old commitments. On an older Host without `clarp-goal`, use `clarp-agent-tasks` plus
 `clarp-self-prompt`/background jobs and retain honest checkpoints until upgraded.
 
 ## Subgoals and the ledger
@@ -157,7 +157,7 @@ clarp-goal ledger PLAN_ID
 
 Every goal change you make is also kept in the append-only ledger with its
 reason and the state before and after; `ledger` reads it. If a bookkeeping
-delegate keeps your books (`clarp-goal-bookkeeping`), its observations and
+delegate keeps your books, its observations and
 claims appear there too, marked as its own; they never complete or change your goal.
 While a delegate keeps your books, the Host accepts changes to your goals only from
 your own turn (its Clarp identity), the apps, or verified peers, so run

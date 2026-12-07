@@ -6,7 +6,6 @@
     {"id": "clarp-dashboards", "pack": "optional", "default_enabled": false, "description": "Create, update, list, and delete custom native SwiftUI or HTML dashboards served by the Clarp Host"},
     {"id": "clarp-sessions", "pack": "core", "description": "Resolve Clarp agents and sessions, and search past messages"},
     {"id": "clarp-oracle-contact", "pack": "optional", "default_enabled": false, "description": "Put a live Oracle call through to an agent and back"},
-    {"id": "clarp-notifications", "pack": "optional", "default_enabled": false, "description": "Read or change what the user is notified of, per event and per agent, and mark chats read"},
     {"id": "clarp-calls", "pack": "optional", "default_enabled": false, "description": "Call the user yourself, or add, remove, hold and switch agents in the user's group call"},
     {"id": "clarp-adopt", "pack": "optional", "default_enabled": false, "description": "Resume a terminal CLI conversation as a Clarp agent"},
     {"id": "clarp-status-fork", "pack": "optional", "default_enabled": false, "description": "Status from, or questions to, a busy agent through a read-only fork"},
@@ -18,8 +17,6 @@
     {"id": "clarp-decisions", "pack": "core", "description": "Ask a native question or request explicit approval, with attention priority"},
     {"id": "clarp-html-forms", "pack": "artifacts", "default_enabled": false, "description": "Publish interactive HTML plans with native drafts and direct answer submission"},
     {"id": "clarp-native-forms", "pack": "artifacts", "default_enabled": false, "description": "Ask structured questions the app answers as a native form"},
-    {"id": "clarp-podcast-history", "pack": "artifacts", "default_enabled": false, "description": "Retrieve podcast exchanges, images and plan feedback with original source context"},
-    {"id": "clarp-countdown", "pack": "artifacts", "default_enabled": false, "description": "Publish a live countdown to any concrete date and time"},
     {"id": "clarp-documents", "pack": "artifacts", "default_enabled": false, "description": "Create HTML planning forms and explicitly requested PDFs"},
     {"id": "clarp-research", "pack": "artifacts", "default_enabled": false, "description": "Publish sourced research briefs"},
     {"id": "clarp-code-changes", "pack": "artifacts", "default_enabled": false, "description": "Publish repository changes and reviews"},
@@ -31,8 +28,6 @@
     {"id": "clarp-directories", "pack": "artifacts", "default_enabled": false, "description": "Publish safe file-explorer directory shortcuts"},
     {"id": "clarp-github-actions", "pack": "artifacts", "default_enabled": false, "description": "Track GitHub Actions workflow runs", "requires": ["gh"]},
     {"id": "clarp-goal", "pack": "optional", "default_enabled": false, "description": "Own durable outcomes, adaptive plans, working context, evidence and continuation"},
-    {"id": "clarp-goal-bookkeeping", "pack": "optional", "default_enabled": false, "description": "Keep the goal books for the agent you are a bookkeeping delegate of"},
-    {"id": "clarp-tasks", "pack": "optional", "default_enabled": false, "description": "Compatibility route to durable goals and adaptive task plans"},
     {"id": "clarp-agent-communication", "pack": "core", "description": "Send agent-to-agent work"},
     {"id": "clarp-agent-admin", "pack": "optional", "default_enabled": false, "description": "Create and refine agent personas"},
     {"id": "clarp-avatar-generation", "pack": "optional", "default_enabled": false, "description": "Generate and downsample persona avatars"},
@@ -45,7 +40,6 @@
     {"id": "clarp-calendar", "pack": "native", "default_enabled": false, "description": "Request Apple Calendar events"},
     {"id": "clarp-location", "pack": "native", "default_enabled": false, "description": "Request phone location"},
     {"id": "clarp-message-watch", "pack": "messaging", "default_enabled": false, "description": "Watch expected replies", "requires": ["wacli or himalaya"]},
-    {"id": "clarp-whatsapp", "pack": "messaging", "default_enabled": false, "description": "Use a paired WhatsApp account", "requires": ["wacli"]},
     {"id": "clarp-email", "pack": "messaging", "default_enabled": false, "description": "Read and send configured email", "requires": ["himalaya"]}
   ]
 }

@@ -657,7 +657,7 @@ mod tests {
     fn opt_in_defaults_and_explicit_preferences() {
         let core = json!({"id": "clarp-sessions", "pack": "core"});
         let opt_off = json!({"id": "clarp-stories", "pack": "optional", "default_enabled": false});
-        let opt_zero = json!({"id": "clarp-tasks", "pack": "optional", "default_enabled": 0});
+        let opt_zero = json!({"id": "clarp-opt-zero", "pack": "optional", "default_enabled": 0});
         let opt_on = json!({"id": "clarp-plain", "pack": "optional"});
 
         assert!(default_enabled(&core));
@@ -707,8 +707,8 @@ mod tests {
             "pack": "artifacts",
             "requires": ["gh"],
         });
-        let wa = json!({
-            "id": "clarp-whatsapp",
+        let mw = json!({
+            "id": "clarp-message-watch",
             "pack": "messaging",
             "requires_bin": ["wacli"],
         });
@@ -731,7 +731,7 @@ mod tests {
         assert_eq!(noted, Some((0, "requires_bin is not a list".to_owned())));
 
         // Absent binaries gate default-enabled skills but allow explicit force via skills_on.
-        let items = vec![gh.clone(), wa.clone(), opt_in_email.clone()];
+        let items = vec![gh.clone(), mw.clone(), opt_in_email.clone()];
         assert_eq!(
             enrolled_with(&[], &[], &items, &mut |_| false).unwrap(),
             Vec::<String>::new()
@@ -744,8 +744,8 @@ mod tests {
             false
         ));
         assert!(gated_by_requirements(
-            &wa,
-            "clarp-whatsapp",
+            &mw,
+            "clarp-message-watch",
             &[],
             &[],
             false
@@ -765,17 +765,17 @@ mod tests {
         );
 
         // Explicit force via skills_on overrides binary gating.
-        let forced = vec!["clarp-whatsapp".to_owned(), "clarp-email".to_owned()];
+        let forced = vec!["clarp-message-watch".to_owned(), "clarp-email".to_owned()];
         assert!(!gated_by_requirements(
-            &wa,
-            "clarp-whatsapp",
+            &mw,
+            "clarp-message-watch",
             &forced,
             &[],
             false
         ));
         assert_eq!(
             enrolled_with(&forced, &[], &items, &mut |_| false).unwrap(),
-            ["clarp-email", "clarp-whatsapp"]
+            ["clarp-email", "clarp-message-watch"]
         );
 
         // row_with marks gated rows cleanly without breaking normal rows.
@@ -821,6 +821,19 @@ mod tests {
             At::Link("/home/u/dotfiles/my-skills/clarp-custom"),
             &releases,
         ));
+        // Retired Clarp release symlink is cleaned up on upgrade.
+        assert!(is_clarp_release_link(
+            "clarp-whatsapp",
+            At::Link("/home/u/.local/share/clarp-host/releases/r1/skills/clarp-whatsapp"),
+            &releases,
+        ));
+        // Personal standalone whatsapp skill (directory or user symlink) is never treated as Clarp's.
+        assert!(!is_clarp_release_link("whatsapp", At::Thing, &releases));
+        assert!(!is_clarp_release_link(
+            "whatsapp",
+            At::Link("/home/u/.agents/skills/whatsapp"),
+            &releases,
+        ));
         // Non-clarp symlink outside configured releases.
         assert!(!is_clarp_release_link(
             "my-skill",
@@ -843,7 +856,25 @@ mod tests {
             return;
         };
         let items = manifest(Some(&bytes)).unwrap();
-        assert_eq!(items.len(), 46);
+        assert_eq!(items.len(), 40);
+
+        for removed in [
+            "clarp-countdown",
+            "clarp-podcast-history",
+            "clarp-goal-bookkeeping",
+            "clarp-notifications",
+            "clarp-tasks",
+            "clarp-whatsapp",
+        ] {
+            assert!(
+                entry(&items, removed).unwrap().is_none(),
+                "{removed} should be removed from skills/manifest.json"
+            );
+        }
+        let calendar = entry(&items, "clarp-calendar")
+            .unwrap()
+            .expect("clarp-calendar must remain in skills/manifest.json");
+        assert!(!default_enabled(calendar));
 
         let mut core_ids: Vec<String> = items
             .iter()
@@ -871,15 +902,12 @@ mod tests {
         let roots = [(Root::Claude, Link::Healthy), (Root::Codex, Link::Healthy)];
         for id in [
             "clarp-voice-adapters",
-            "clarp-tasks",
             "clarp-stories",
             "clarp-dashboards",
             "clarp-janitors",
             "clarp-calls",
             "clarp-oracle-contact",
             "clarp-issue-reporting",
-            "clarp-goal-bookkeeping",
-            "clarp-notifications",
             "clarp-switch-agent-host",
             "clarp-transcription",
             "clarp-transcription-model-installation",
