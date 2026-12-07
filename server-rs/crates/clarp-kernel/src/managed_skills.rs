@@ -33,6 +33,8 @@ pub const UNAVAILABLE: &str = "Clarp skill manifest is unavailable";
 pub const REQUIRED: &str = "skill_id and boolean enabled are required";
 /// What a body that is no JSON object is refused with.
 pub const BAD_JSON: &str = "bad json";
+/// Reason reported on a status row when binary-dependency gating skips symlinking a skill.
+pub const SKIPPED_MISSING_BINARY: &str = "missing_binary";
 
 /// A folder a tool reads skills from, in the order the reference writes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +125,42 @@ pub fn link_state(at: At, source: &str, releases: &[&str], name: &str) -> Link {
     }
 }
 
+/// Whether an entry is a Clarp-managed release symlink (including stale, renamed, or dangling
+/// `clarp-*` symlinks into any configured release root `<root>/<rev>/skills/<skill>` or any
+/// `.../clarp-host/releases/<rev>/skills/<skill>` path).
+///
+/// Directories, regular files, non-`clarp-*` names, and symlinks pointing outside Clarp release
+/// trees always return `false` so user-owned skills are preserved.
+pub fn is_clarp_release_link(name: &str, at: At, releases: &[&str]) -> bool {
+    if !name.starts_with("clarp-") {
+        return false;
+    }
+    let At::Link(resolved) = at else {
+        return false;
+    };
+    let in_known_release = releases.iter().any(|root| {
+        let Some(below) = resolved
+            .strip_prefix(root.trim_end_matches('/'))
+            .and_then(|rest| rest.strip_prefix('/'))
+        else {
+            return false;
+        };
+        let parts: Vec<&str> = below.split('/').filter(|part| !part.is_empty()).collect();
+        parts.len() == 3 && parts[1] == "skills"
+    });
+    if in_known_release {
+        return true;
+    }
+    let parts: Vec<&str> = resolved
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    parts.len() >= 5
+        && parts[parts.len() - 5] == "clarp-host"
+        && parts[parts.len() - 4] == "releases"
+        && parts[parts.len() - 2] == "skills"
+}
+
 /// Whether Antigravity's folder is used: its configuration folder is there, and the skills
 /// folder is no link that leads nowhere.
 pub fn agy_usable(parent_is_dir: bool, is_link: bool, is_dir: bool) -> bool {
@@ -207,6 +245,12 @@ fn item_problem(item: &Value) -> Option<&'static str> {
     {
         return Some("requires is not a list");
     }
+    if fields
+        .get("requires_bin")
+        .is_some_and(|requires| !requires.is_null() && !requires.is_array())
+    {
+        return Some("requires_bin is not a list");
+    }
     None
 }
 
@@ -233,20 +277,27 @@ fn expressions(requires: Option<&Value>) -> Result<Vec<String>, Malformed> {
 }
 
 /// Whether a skill's requirements are met, and those that are not. A requirement is one or
-/// more programs (`"wacli or himalaya"`); it is met when one of them is found on the path.
+/// more programs (`"wacli or himalaya"`) listed in `requires` or `requires_bin`; it is met
+/// when one of them is found on the path.
 pub fn requirements(
     item: &Value,
     found: &mut dyn FnMut(&str) -> bool,
 ) -> Result<(bool, Vec<String>), Malformed> {
     let mut missing = Vec::new();
-    for expression in expressions(item.get("requires"))? {
+    let mut all = expressions(item.get("requires"))?;
+    for extra in expressions(item.get("requires_bin"))? {
+        if !all.contains(&extra) {
+            all.push(extra);
+        }
+    }
+    for expression in all {
         let choices: Vec<&str> = expression
             .split(" or ")
             .map(python::strip)
             .filter(|choice| !choice.is_empty())
             .collect();
         if !choices.is_empty() && !choices.iter().any(|choice| found(choice)) {
-            missing.push(expression.clone());
+            missing.push(expression);
         }
     }
     Ok((missing.is_empty(), missing))
@@ -324,6 +375,19 @@ pub fn row(item: &Value, facts: &Facts) -> Value {
     row.insert("requirements_ok".into(), json!(requirements_ok));
     row.insert("missing_requirements".into(), json!(missing));
     Value::Object(row)
+}
+
+/// A skill's row in `GET /managed-skills`, also reflecting binary-dependency gating when a
+/// default-enabled skill was skipped because a required CLI binary is absent from `PATH`.
+pub fn row_with(item: &Value, facts: &Facts, gated: bool) -> Value {
+    let mut built = row(item, facts);
+    if gated && let Some(fields) = built.as_object_mut() {
+        if fields.get("health") == Some(&json!("inactive")) {
+            fields.insert("health".into(), json!("dependency-missing"));
+        }
+        fields.insert("skipped_reason".into(), json!(SKIPPED_MISSING_BINARY));
+    }
+    built
 }
 
 /// What `POST /managed-skills` asks: the skill and whether it is to be on. `None` for the
@@ -460,17 +524,104 @@ pub fn first_off(other: Option<&Value>) -> Vec<String> {
     off
 }
 
-/// Core skills are always on. Every other undecided skill is on by default.
+/// Explicit opt-ins from a previous Host's install record.
+pub fn first_on(other: Option<&Value>) -> Vec<String> {
+    let Some(Value::Array(listed)) = other.and_then(|state| state.get("skills_on")) else {
+        return Vec::new();
+    };
+    let mut on: Vec<String> = listed.iter().map(py_str).collect();
+    on.sort();
+    on.dedup();
+    on
+}
+
+/// Whether a skill is enabled by default on a clean install (no explicit user preference).
+/// Core skills are always enabled by default; optional skills default to enabled unless the
+/// manifest marks `"default_enabled": false` (or another falsy value).
+pub fn default_enabled(item: &Value) -> bool {
+    item.get("pack") == Some(&json!("core"))
+        || match item.get("default_enabled") {
+            None | Some(Value::Null) => true,
+            Some(value) => !falsy(value),
+        }
+}
+
+/// Legacy opt-out-only check retained for parity vectors: core skills are always on, and every
+/// other skill is on unless listed in `off`.
 pub fn enabled(item: &Value, id: &str, off: &[String]) -> bool {
     item.get("pack") == Some(&json!("core")) || !off.iter().any(|turned_off| turned_off == id)
 }
 
-/// The release's on-list, sorted, without duplicates or skills it no longer ships.
+/// Whether a skill is enabled by pack, explicit user preference (`on` / `off`), or manifest
+/// `default_enabled`.
+pub fn enabled_with(item: &Value, id: &str, on: &[String], off: &[String]) -> bool {
+    if item.get("pack") == Some(&json!("core")) {
+        return true;
+    }
+    if off.iter().any(|turned_off| turned_off == id) {
+        return false;
+    }
+    if on.iter().any(|turned_on| turned_on == id) {
+        return true;
+    }
+    default_enabled(item)
+}
+
+/// Whether a skill is skipped by binary-dependency gating: it would be enabled by default
+/// (not core, not turned off, and not explicitly forced on), yet a required binary is missing.
+pub fn gated_by_requirements(
+    item: &Value,
+    id: &str,
+    on: &[String],
+    off: &[String],
+    requirements_ok: bool,
+) -> bool {
+    if requirements_ok || item.get("pack") == Some(&json!("core")) {
+        return false;
+    }
+    let forced = on.iter().any(|turned_on| turned_on == id);
+    !forced && enabled_with(item, id, on, off)
+}
+
+/// Whether a skill should be active (symlinked into tool folders): enabled by pack, explicit
+/// preference, or default, and not skipped by binary-dependency gating.
+pub fn active_with(
+    item: &Value,
+    id: &str,
+    on: &[String],
+    off: &[String],
+    requirements_ok: bool,
+) -> bool {
+    enabled_with(item, id, on, off) && !gated_by_requirements(item, id, on, off, requirements_ok)
+}
+
+/// Legacy opt-out-only release on-list, sorted, without duplicates or retired skills.
 pub fn enrolled(off: &[String], items: &[Value]) -> Result<Vec<String>, Malformed> {
     let mut after = Vec::new();
     for item in items {
         let id = skill_id(item)?;
         if enabled(item, &id, off) {
+            after.push(id);
+        }
+    }
+    after.sort();
+    after.dedup();
+    Ok(after)
+}
+
+/// The release's active on-list, applying `default_enabled`, explicit `on`/`off` preferences,
+/// and binary-dependency gating. Sorted, without duplicates or retired skills.
+pub fn enrolled_with(
+    on: &[String],
+    off: &[String],
+    items: &[Value],
+    found: &mut dyn FnMut(&str) -> bool,
+) -> Result<Vec<String>, Malformed> {
+    let mut after = Vec::new();
+    for item in items {
+        let id = skill_id(item)?;
+        let (requirements_ok, _) = requirements(item, found)?;
+        if active_with(item, &id, on, off, requirements_ok) {
             after.push(id);
         }
     }
@@ -485,5 +636,269 @@ pub fn at_start(link: Link, enabled: bool) -> Act {
         (true, Link::Missing | Link::Outdated) => Act::Link,
         (false, Link::Healthy | Link::Outdated) => Act::Unlink,
         _ => Act::Leave,
+    }
+}
+
+/// Like [`at_start`], also replacing or removing stale/dangling `clarp-*` release links that
+/// point into another Clarp release path not covered by the current release's own tree.
+pub fn at_start_for(link: Link, enabled: bool, stale_clarp_link: bool) -> Act {
+    if stale_clarp_link && link == Link::Modified {
+        return if enabled { Act::Link } else { Act::Unlink };
+    }
+    at_start(link, enabled)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opt_in_defaults_and_explicit_preferences() {
+        let core = json!({"id": "clarp-sessions", "pack": "core"});
+        let opt_off = json!({"id": "clarp-stories", "pack": "optional", "default_enabled": false});
+        let opt_zero = json!({"id": "clarp-tasks", "pack": "optional", "default_enabled": 0});
+        let opt_on = json!({"id": "clarp-plain", "pack": "optional"});
+
+        assert!(default_enabled(&core));
+        assert!(!default_enabled(&opt_off));
+        assert!(!default_enabled(&opt_zero));
+        assert!(default_enabled(&opt_on));
+
+        // Clean install: only core and default-enabled skills are enabled.
+        let items = vec![
+            core.clone(),
+            opt_off.clone(),
+            opt_zero.clone(),
+            opt_on.clone(),
+        ];
+        assert_eq!(
+            enrolled_with(&[], &[], &items, &mut |_| true).unwrap(),
+            ["clarp-plain", "clarp-sessions"]
+        );
+
+        // Explicit opt-in enables a default_enabled=false skill.
+        let on = vec!["clarp-stories".to_owned()];
+        assert!(enabled_with(&opt_off, "clarp-stories", &on, &[]));
+        assert_eq!(
+            enrolled_with(&on, &[], &items, &mut |_| true).unwrap(),
+            ["clarp-plain", "clarp-sessions", "clarp-stories"]
+        );
+
+        // Explicit opt-out disables an optional skill even if default_enabled is true.
+        let off = vec!["clarp-plain".to_owned(), "clarp-sessions".to_owned()];
+        assert!(!enabled_with(&opt_on, "clarp-plain", &[], &off));
+        assert!(enabled_with(&core, "clarp-sessions", &[], &off));
+        assert_eq!(
+            enrolled_with(&on, &off, &items, &mut |_| true).unwrap(),
+            ["clarp-sessions", "clarp-stories"]
+        );
+
+        // Seed record reads skills_on cleanly.
+        let seed = json!({"skills_on": ["clarp-stories", "clarp-goal", "clarp-stories"]});
+        assert_eq!(first_on(Some(&seed)), ["clarp-goal", "clarp-stories"]);
+        assert!(first_on(None).is_empty());
+    }
+
+    #[test]
+    fn binary_dependency_gating_and_requires_bin() {
+        let gh = json!({
+            "id": "clarp-github-actions",
+            "pack": "artifacts",
+            "requires": ["gh"],
+        });
+        let wa = json!({
+            "id": "clarp-whatsapp",
+            "pack": "messaging",
+            "requires_bin": ["wacli"],
+        });
+        let opt_in_email = json!({
+            "id": "clarp-email",
+            "pack": "messaging",
+            "default_enabled": false,
+            "requires": ["himalaya"],
+        });
+
+        // Malformed requires_bin is refused by manifest validation.
+        let bad = br#"{"skills": [{"id": "x", "requires_bin": "wacli"}]}"#;
+        let mut noted = None;
+        assert_eq!(
+            manifest_noting(Some(bad), |index, problem| noted = Some((index, problem))),
+            Err(Malformed)
+        );
+        assert_eq!(noted, Some((0, "requires_bin is not a list")));
+
+        // Absent binaries gate default-enabled skills but allow explicit force via skills_on.
+        let items = vec![gh.clone(), wa.clone(), opt_in_email.clone()];
+        assert_eq!(
+            enrolled_with(&[], &[], &items, &mut |_| false).unwrap(),
+            Vec::<String>::new()
+        );
+        assert!(gated_by_requirements(
+            &gh,
+            "clarp-github-actions",
+            &[],
+            &[],
+            false
+        ));
+        assert!(gated_by_requirements(
+            &wa,
+            "clarp-whatsapp",
+            &[],
+            &[],
+            false
+        ));
+        assert!(!gated_by_requirements(
+            &opt_in_email,
+            "clarp-email",
+            &[],
+            &[],
+            false
+        ));
+
+        // When gh is on PATH, clarp-github-actions activates automatically.
+        assert_eq!(
+            enrolled_with(&[], &[], &items, &mut |bin| bin == "gh").unwrap(),
+            ["clarp-github-actions"]
+        );
+
+        // Explicit force via skills_on overrides binary gating.
+        let forced = vec!["clarp-whatsapp".to_owned(), "clarp-email".to_owned()];
+        assert!(!gated_by_requirements(
+            &wa,
+            "clarp-whatsapp",
+            &forced,
+            &[],
+            false
+        ));
+        assert_eq!(
+            enrolled_with(&forced, &[], &items, &mut |_| false).unwrap(),
+            ["clarp-email", "clarp-whatsapp"]
+        );
+
+        // row_with marks gated rows cleanly without breaking normal rows.
+        let facts = Facts {
+            links: vec![(Root::Claude, Link::Missing), (Root::Codex, Link::Missing)],
+            enabled: false,
+            source: true,
+            requirements: (false, vec!["gh".to_owned()]),
+        };
+        let gated_row = row_with(&gh, &facts, true);
+        assert_eq!(gated_row["enabled"], false);
+        assert_eq!(gated_row["health"], "dependency-missing");
+        assert_eq!(gated_row["skipped_reason"], SKIPPED_MISSING_BINARY);
+        let plain_row = row_with(&opt_in_email, &facts, false);
+        assert_eq!(plain_row["health"], "inactive");
+        assert!(plain_row.get("skipped_reason").is_none());
+    }
+
+    #[test]
+    fn stale_clarp_release_symlink_detection_preserves_user_skills() {
+        let releases = ["/home/u/.local/share/clarp-host/releases"];
+        // Dangling or old clarp-host release symlink (even from a different home/tree).
+        assert!(is_clarp_release_link(
+            "clarp-old",
+            At::Link("/other/share/clarp-host/releases/deadbeef/skills/clarp-old"),
+            &releases,
+        ));
+        // Renamed skill link inside a known release root.
+        assert!(is_clarp_release_link(
+            "clarp-renamed",
+            At::Link("/home/u/.local/share/clarp-host/releases/r1/skills/clarp-other"),
+            &releases,
+        ));
+        // User-owned directory starting with clarp- (e.g. clarp-car-mode-investigation).
+        assert!(!is_clarp_release_link(
+            "clarp-car-mode-investigation",
+            At::Thing,
+            &releases,
+        ));
+        // User-owned symlink outside Clarp release trees.
+        assert!(!is_clarp_release_link(
+            "clarp-custom",
+            At::Link("/home/u/dotfiles/my-skills/clarp-custom"),
+            &releases,
+        ));
+        // Non-clarp symlink outside configured releases.
+        assert!(!is_clarp_release_link(
+            "my-skill",
+            At::Link("/other/share/clarp-host/releases/r1/skills/my-skill"),
+            &releases,
+        ));
+
+        // at_start_for removes stale Clarp links when disabled and repairs them when enabled.
+        assert_eq!(at_start_for(Link::Modified, false, true), Act::Unlink);
+        assert_eq!(at_start_for(Link::Modified, true, true), Act::Link);
+        assert_eq!(at_start_for(Link::Modified, false, false), Act::Leave);
+        assert_eq!(at_start_for(Link::Modified, true, false), Act::Leave);
+    }
+
+    #[test]
+    fn repo_manifest_slims_core_to_eight_and_unlocks_former_core_skills() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../skills/manifest.json");
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let items = manifest(Some(&bytes)).unwrap();
+        assert_eq!(items.len(), 46);
+
+        let mut core_ids: Vec<String> = items
+            .iter()
+            .filter(|item| item.get("pack") == Some(&json!("core")))
+            .map(|item| skill_id(item).unwrap())
+            .collect();
+        core_ids.sort();
+        let expected_core = [
+            "clarp-agent-communication",
+            "clarp-background-jobs",
+            "clarp-decisions",
+            "clarp-files",
+            "clarp-media",
+            "clarp-self-prompt",
+            "clarp-sessions",
+            "clarp-sub-agents",
+        ];
+        assert_eq!(core_ids, expected_core);
+
+        // Clean install enrolls only the 8 baseline core skills.
+        let clean = enrolled_with(&[], &[], &items, &mut |_| true).unwrap();
+        assert_eq!(clean, expected_core);
+
+        // Former locked core skills are now unlockable (can be disabled without CoreStays).
+        let roots = [(Root::Claude, Link::Healthy), (Root::Codex, Link::Healthy)];
+        for id in [
+            "clarp-voice-adapters",
+            "clarp-tasks",
+            "clarp-stories",
+            "clarp-dashboards",
+            "clarp-janitors",
+            "clarp-calls",
+            "clarp-oracle-contact",
+            "clarp-issue-reporting",
+            "clarp-goal-bookkeeping",
+            "clarp-notifications",
+            "clarp-switch-agent-host",
+            "clarp-transcription",
+            "clarp-transcription-model-installation",
+            "clarp-avatar-generation",
+            "clarp-goal",
+        ] {
+            let item = entry(&items, id).unwrap().expect(id);
+            assert_ne!(item.get("pack"), Some(&json!("core")), "{id}");
+            assert!(!default_enabled(item), "{id} should be opt-in");
+            let acts = change(Some(item), id, false, true, &roots).unwrap();
+            assert_eq!(
+                acts,
+                vec![(Root::Claude, Act::Unlink), (Root::Codex, Act::Unlink)]
+            );
+        }
+
+        // Core skills remain protected from disabling.
+        let sessions = entry(&items, "clarp-sessions").unwrap();
+        assert_eq!(
+            change(sessions, "clarp-sessions", false, true, &roots),
+            Err(Refusal::CoreStays)
+        );
     }
 }
