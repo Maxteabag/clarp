@@ -1101,6 +1101,7 @@ mod tests {
                 ),
                 text_ack: false,
                 intention: None,
+                ..told::Turn::default()
             }),
             ..spec()
         });
@@ -1118,6 +1119,20 @@ mod tests {
             headed.args, fresh.args,
             "nothing of it is on the command line"
         );
+
+        // A primed plain text turn emits no `[voice-mode]` wrapper at all.
+        let primed = codex.launch(&TurnSpec {
+            told: Some(told::Turn {
+                persona: "Rachel".to_string(),
+                include_guidance: false,
+                include_whose: false,
+                ..told::Turn::default()
+            }),
+            ..spec()
+        });
+        let prompt = String::from_utf8(primed.stdin).unwrap();
+        assert_eq!(prompt, "What is in here?");
+        assert!(!prompt.contains("[voice-mode]"));
     }
 
     /// What a turn means for the conversation: everything but what is only shown.

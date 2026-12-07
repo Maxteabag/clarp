@@ -116,9 +116,11 @@ fn ingress_capture_injects_intention_reminder_without_polluting_transcript() {
     let raw_lines = std::fs::read_to_string(&prompts).unwrap();
     let second_blocks: Vec<String> =
         serde_json::from_str(raw_lines.lines().nth(1).unwrap()).unwrap();
-    assert_eq!(second_blocks.len(), 2, "{second_blocks:?}");
+    assert_eq!(second_blocks.len(), 1, "{second_blocks:?}");
     assert!(
-        !second_blocks[1].contains("[Intention captured:"),
+        !second_blocks
+            .iter()
+            .any(|block| block.contains("[Intention captured:")),
         "non-captured turn must not receive intention reminder: {second_blocks:?}"
     );
 

@@ -175,6 +175,8 @@ struct Running {
     over: bool,
     /// The user stopped it (`POST /stop`): however its tool ends, it was stopped.
     stopped: bool,
+    /// The `(persona, session)` pair this fork turn carried, for priming subsequent fork turns.
+    primed_with: Option<(String, String)>,
 }
 
 /// What the actor holds of its fork.
@@ -182,6 +184,8 @@ struct Running {
 pub(super) struct Lane {
     record: Option<Record>,
     running: Option<Running>,
+    /// `(fork_session, persona, session)` once the fork's session has been primed.
+    primed: Option<(String, String, String)>,
     /// How the fork's last turn ended, for what is shown of it: the status of its end row and
     /// the reason of a failure.
     ended: Option<(TurnId, &'static str, Option<String>)>,
@@ -529,6 +533,20 @@ impl Actor {
             self.recorder.agent().backend_session().map(str::to_owned)
         };
         let told = self.profile.told.as_ref();
+        let (include_guidance, include_whose) = if !record.begun {
+            (true, true)
+        } else if let Some(told) = told {
+            match &self.fork.primed {
+                Some((fork_session, persona, session)) if fork_session == &record.session => (
+                    false,
+                    persona != &told.persona || session != &self.profile.session,
+                ),
+                _ => (true, true),
+            }
+        } else {
+            (true, true)
+        };
+        let primed_with = told.map(|told| (told.persona.clone(), self.profile.session.clone()));
         // The agent's own model and effort: what its session's cache was made with.
         let preferences = self.launch_preferences(&message);
         let mut launch = self.backend.launch(&TurnSpec {
@@ -551,6 +569,8 @@ impl Actor {
                 call: None,
                 text_ack: self.text_turn_ack(&message),
                 intention: None,
+                include_guidance,
+                include_whose,
             }),
         });
         if !record.begun {
@@ -581,6 +601,7 @@ impl Actor {
             outcome: None,
             over: false,
             stopped: false,
+            primed_with,
         });
         let env = launch
             .env
@@ -794,6 +815,12 @@ impl Actor {
                 if asked.read {
                     if answered {
                         record.begun = true;
+                        if matches!(outcome, RunOutcome::Completed)
+                            && let Some((persona, session)) = &running.primed_with
+                        {
+                            self.fork.primed =
+                                Some((record.session.clone(), persona.clone(), session.clone()));
+                        }
                     } else if !record.begun {
                         // Whether the copy was made is not known: the next turn makes a new one.
                         let fresh = format!("{}:{}", record.session, turn.0);
@@ -1402,6 +1429,7 @@ impl Actor {
                 outcome: None,
                 over: false,
                 stopped: false,
+                primed_with: None,
             });
             out.actions.push(Action::ForkFollow {
                 turn,

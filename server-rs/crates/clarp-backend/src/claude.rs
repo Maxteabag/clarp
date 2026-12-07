@@ -77,7 +77,10 @@ impl Backend for Claude {
 
     /// The words, and the Host's reminder after them, as a turn is given its message.
     fn steered_with_speech(&self, told: &told::Turn, session: &str, text: &str) -> Vec<String> {
-        vec![text.to_string(), reminder(told, session)]
+        match reminder(told, session) {
+            Some(said) => vec![text.to_string(), said],
+            None => vec![text.to_string()],
+        }
     }
 
     /// A message Claude Code read inside a tool call can be in its session file without an
@@ -146,7 +149,10 @@ impl Backend for Claude {
         };
         // Normal turns keep the Host's reminder after the user's text. A takeover uses
         // exactly two user blocks, so its reminder travels with the system instructions.
-        let reminder = spec.told.as_ref().map(|told| reminder(told, &spec.session));
+        let reminder = spec
+            .told
+            .as_ref()
+            .and_then(|told| reminder(told, &spec.session));
         let identity = if first.is_some() {
             let instructions = spec
                 .identity
@@ -308,11 +314,14 @@ const SHOWN: &str = "cl";
 const REMINDER: (&str, &str) = ("<system-reminder>", "</system-reminder>");
 
 /// What the Host says after the user's words: who the agent is, whose turn it is, and how to
-/// speak when the answer is read aloud.
-fn reminder(told: &told::Turn, session: &str) -> String {
+/// speak when the answer is read aloud. `None` when a primed turn has no per-turn directives.
+fn reminder(told: &told::Turn, session: &str) -> Option<String> {
     let said = told.beside(session);
+    if said.is_empty() {
+        return None;
+    }
     let (opens, ends) = REMINDER;
-    format!("{opens}\n{said}\n{ends}")
+    Some(format!("{opens}\n{said}\n{ends}"))
 }
 
 /// What kind of item a block of a message is shown as.
@@ -2436,6 +2445,7 @@ mod tests {
                 ),
                 text_ack: false,
                 intention: None,
+                ..told::Turn::default()
             }),
             ..spec.clone()
         });
@@ -2474,12 +2484,48 @@ mod tests {
                 call: None,
                 text_ack: false,
                 intention: None,
+                ..told::Turn::default()
             }),
             ..spec.clone()
         });
         let sent: Value = serde_json::from_slice(&silent.stdin).unwrap();
         let said = sent["message"]["content"][1]["text"].as_str().unwrap();
         assert!(said.contains("This turn belongs to Maximus") && !said.contains("<speak>"));
+
+        // A primed plain text turn emits zero `<system-reminder>` block.
+        let primed_plain = Claude::new().launch(&TurnSpec {
+            told: Some(told::Turn {
+                persona: "Maximus".to_string(),
+                include_guidance: false,
+                include_whose: false,
+                ..told::Turn::default()
+            }),
+            ..spec.clone()
+        });
+        let sent: Value = serde_json::from_slice(&primed_plain.stdin).unwrap();
+        let content = sent["message"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1, "no system-reminder on primed plain turn");
+        assert_eq!(content[0]["text"], "say \"hi\"\nplease");
+
+        // A primed voice turn emits voice directives without repeating guidance or whose.
+        let primed_voice = Claude::new().launch(&TurnSpec {
+            told: Some(told::Turn {
+                persona: "Maximus".to_string(),
+                spoken: Some(told::Sound::default()),
+                include_guidance: false,
+                include_whose: false,
+                ..told::Turn::default()
+            }),
+            ..spec.clone()
+        });
+        let sent: Value = serde_json::from_slice(&primed_voice.stdin).unwrap();
+        let content = sent["message"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        let said = content[1]["text"].as_str().unwrap();
+        assert!(said.starts_with("<system-reminder>\nThis turn arrived via"));
+        assert!(said.contains("<speak>"));
+        assert!(!said.contains("You are running inside Clarp."));
+        assert!(!said.contains("This turn belongs to"));
 
         let named = Claude::new().launch(&TurnSpec {
             new_session: Some("conv-1".to_string()),
@@ -2522,6 +2568,7 @@ mod tests {
                     call: None,
                     text_ack: false,
                     intention: None,
+                    ..told::Turn::default()
                 }),
                 ..spec.clone()
             });
