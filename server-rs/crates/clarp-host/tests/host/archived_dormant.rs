@@ -228,3 +228,62 @@ fn idle_active_agents_retire_after_window_and_wake_transparently() {
         idle_agent_thread_count(pid) == 0
     });
 }
+
+#[test]
+fn dormant_idle_agents_answer_queue_and_log_without_waking_and_retire_under_read_probes() {
+    let place = Place::new("active-idle-probes");
+    drop(place.start());
+    let work = place.root.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+
+    put_agent(
+        &place,
+        &json!({
+            "agent_id": "idle-0000",
+            "session": "idle-0000",
+            "persona": "Idle Probe",
+            "backend": "scripted",
+            "cwd": work,
+            "conversation_id": "conv-idle-0000",
+            "created_at_ms": 1_000,
+        }),
+    );
+
+    let host = place.start_in("", &[], &[("CLARP_ACTIVE_IDLE_RETIRE_SECS", "1")]);
+    let pid = host.process.id();
+
+    wait_for("idle active agent to retire", || {
+        idle_agent_thread_count(pid) == 0
+    });
+
+    // Dormant read-only fast paths must answer /turn-queue and /log without waking a thread.
+    let queue = host.get("/turn-queue?session=idle-0000");
+    assert_eq!(queue["items"].as_array().map(Vec::len), Some(0), "{queue}");
+    let log = host.get("/log?session=idle-0000&limit=10");
+    assert!(log["turns"].is_array(), "{log}");
+    assert_eq!(
+        idle_agent_thread_count(pid),
+        0,
+        "GET /turn-queue and GET /log must not wake a dormant idle active agent"
+    );
+
+    // Wake the agent with a real turn, then keep polling read-only endpoints while idle:
+    // read-only probes must not extend idle_retire_at and pin the worker thread awake.
+    host.send("idle-0000", "hello under probes", "probe-msg");
+    wait_for("woken agent reply", || {
+        let log = host.get("/log?session=idle-0000&limit=10");
+        log["turns"]
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|r| r["role"] == "assistant"))
+    });
+    wait_for(
+        "idle agent to retire despite continuous read-only probes",
+        || {
+            let queue = host.get("/turn-queue?session=idle-0000");
+            assert!(queue["items"].is_array(), "{queue}");
+            let log = host.get("/log?session=idle-0000&limit=10");
+            assert!(log["turns"].is_array(), "{log}");
+            idle_agent_thread_count(pid) == 0
+        },
+    );
+}
