@@ -1,9 +1,9 @@
 //! First-class saved user intentions with accountability lifecycle and live enrichment.
 //!
 //! Tracked intentions persist durably under `<data_dir>/intentions/items.json`.
-//! Human user messages entering any non-janitor agent at Host prompt ingress pass
-//! through a precision-first, deterministic actionable-intent gate before creating
-//! or appending to `captured` intentions (with immutable `prompt_entries`).
+//! Automatic capture is opt-in (`intentions.auto_capture`, off by default) and runs as an
+//! out-of-band background observer subscribed to committed `transcript-updated` hub events,
+//! never on the synchronous `/send` hot path and with zero worker-agent prompt injection.
 //! Inline local upload/temp attachment paths are stripped before classification and
 //! title synthesis. Trivial reactions, choice replies, status checks, pure Q&A,
 //! conceptual discussion, and short answers to an agent's question are rejected.
@@ -22,21 +22,25 @@
 //! - `POST /intentions/promote` — promote an uncaptured live goal/plan into a tracked intention.
 //! - `POST /intentions/import` — explicitly import tracked intentions (canonical or register JSON).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use clarp_actor::conversation::{Page, Versioned, Which};
+use clarp_kernel::conversation::Entry;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 
 use crate::artifact_tool::parse;
 use crate::edge::{ApiError, App};
 use crate::fleet::Member;
+use crate::hub::{PreviewKind, Published};
 use crate::ids;
 use crate::tools::{ToolAnswer, ToolCall};
 
@@ -3020,7 +3024,7 @@ pub fn capture_into_records(
     let history = StatusHistoryEntry {
         status: "captured".to_string(),
         at_ms: input.timestamp_ms,
-        actor: "host-ingress".to_string(),
+        actor: "intentions-observer".to_string(),
         note: format!("Captured from user message in {}", input.session),
     };
     records.push(TrackedIntentionRecord {
@@ -3047,72 +3051,7 @@ pub fn capture_into_records(
     CaptureOutcome::Created(id)
 }
 
-/// Captures a human user prompt into `<data_dir>/intentions/items.json`.
-/// Never blocks or fails message delivery: IO errors are logged and swallowed.
-pub(crate) fn capture_from_ingress_best_effort(
-    app: &App,
-    input: IngressCapture,
-) -> Option<CaptureOutcome> {
-    let root = intentions_root(app);
-    match capture_from_ingress_at(&root, &input) {
-        Ok(outcome) => Some(outcome),
-        Err(why) => {
-            eprintln!(
-                "clarp-host: intention capture failed for session {}: {}",
-                input.session,
-                why.message()
-            );
-            None
-        }
-    }
-}
-
-/// Rolls back an ingress capture mutation if the send is subsequently rejected (e.g. TraceTaken 409)
-/// or turns out to be a duplicate delivery.
-pub(crate) fn rollback_ingress_capture_best_effort(
-    app: &App,
-    outcome: &CaptureOutcome,
-    message_id: &str,
-) {
-    if !matches!(
-        outcome,
-        CaptureOutcome::Created(_) | CaptureOutcome::Appended(_)
-    ) {
-        return;
-    }
-    let root = intentions_root(app);
-    let now_ms = app.clock.now_ms();
-    let _guard = lock_store();
-    let mut records = load_tracked_records(&root, now_ms);
-    let changed = match outcome {
-        CaptureOutcome::Created(id) => delete_record(&mut records, id).is_ok(),
-        CaptureOutcome::Appended(id) if !message_id.is_empty() => records
-            .iter_mut()
-            .find(|rec| rec.id.eq_ignore_ascii_case(id))
-            .is_some_and(|rec| {
-                let before = rec.prompt_entries.len();
-                let removed_texts: Vec<String> = rec
-                    .prompt_entries
-                    .iter()
-                    .filter(|entry| entry.message_id == message_id)
-                    .map(|entry| entry.text.clone())
-                    .collect();
-                rec.prompt_entries
-                    .retain(|entry| entry.message_id != message_id);
-                for text in removed_texts {
-                    if !rec.prompt_entries.iter().any(|entry| entry.text == text) {
-                        rec.source_prompts.retain(|prompt| prompt.as_str() != text);
-                    }
-                }
-                rec.prompt_entries.len() != before
-            }),
-        _ => false,
-    };
-    if changed && let Err(why) = save_tracked_records(&root, &records) {
-        eprintln!("clarp-host: intention rollback failed: {}", why.message());
-    }
-}
-
+#[cfg(test)]
 fn capture_from_ingress_at(
     root: &Path,
     input: &IngressCapture,
@@ -3127,6 +3066,340 @@ fn capture_from_ingress_at(
         save_tracked_records(root, &records)?;
     }
     Ok(outcome)
+}
+
+/// Classifies a batch of committed human messages off the async runtime and updates
+/// `<root>/items.json` only when at least one message qualifies as an actionable intention.
+/// Pre-filtering before acquiring `STORE_LOCK` keeps non-actionable traffic completely
+/// lock-free and disk-I/O-free.
+fn capture_batch_at(root: &Path, inputs: &[IngressCapture]) {
+    let candidates: Vec<&IngressCapture> = inputs
+        .iter()
+        .filter(|input| {
+            if !input.is_human_user {
+                return false;
+            }
+            let cleaned = strip_attachment_paths(input.text.trim());
+            !is_trivial_prompt(&cleaned)
+                && qualifies_as_intention(&cleaned, input.last_agent_message_was_question)
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let now_ms = candidates.last().map_or(0, |input| input.timestamp_ms);
+    let _guard = lock_store();
+    let mut records = load_tracked_records(root, now_ms);
+    let mut changed = false;
+    for input in candidates {
+        let outcome = capture_into_records(&mut records, input);
+        if matches!(
+            outcome,
+            CaptureOutcome::Created(_) | CaptureOutcome::Appended(_)
+        ) {
+            changed = true;
+        }
+    }
+    if changed && let Err(why) = save_tracked_records(root, &records) {
+        eprintln!(
+            "clarp-host: intention observer save failed: {}",
+            why.message()
+        );
+    }
+}
+
+/// Number of committed rows read per page by the out-of-band intentions observer.
+const OBSERVER_PAGE: usize = 64;
+/// Maximum recently seen message keys retained by the observer for idempotent dedup.
+const OBSERVER_SEEN_MAX: usize = 2_048;
+
+#[derive(Debug, Default)]
+struct ObserverCursor {
+    revision: u64,
+    begins_after: u64,
+    last_agent_message_was_question: bool,
+}
+
+#[derive(Default)]
+struct SeenMessageIds {
+    order: VecDeque<String>,
+    set: HashSet<String>,
+}
+
+impl SeenMessageIds {
+    fn insert(&mut self, id: String) -> bool {
+        if !self.set.insert(id.clone()) {
+            return false;
+        }
+        self.order.push_back(id);
+        while self.order.len() > OBSERVER_SEEN_MAX {
+            if let Some(oldest) = self.order.pop_front() {
+                self.set.remove(&oldest);
+            }
+        }
+        true
+    }
+}
+
+/// Computes the highest safe revision to advance the observer cursor to without skipping
+/// still-streaming (`live`) replies before they commit to the log.
+fn next_cursor_revision(current: u64, page: &Page) -> u64 {
+    if let Some(first_live) = page
+        .entries
+        .iter()
+        .filter(|entry| entry.live)
+        .map(|entry| entry.revision)
+        .min()
+    {
+        let committed_before_live = page
+            .entries
+            .iter()
+            .filter(|entry| !entry.live && entry.revision < first_live)
+            .map(|entry| entry.revision)
+            .max()
+            .unwrap_or(0);
+        current.max(committed_before_live)
+    } else {
+        current.max(page.latest_revision)
+    }
+}
+
+/// Starts the opt-in out-of-band intentions observer task.
+/// When `config.intentions_auto_capture` is `false` (default), spawns nothing and consumes
+/// zero CPU, zero memory, and zero disk I/O.
+pub fn run(app: &App) {
+    if !app.config.intentions_auto_capture {
+        return;
+    }
+    let started_ms = app.clock.now_ms();
+    let (_, events) = app.hub.subscribe(None);
+    let app = app.clone();
+    tokio::spawn(async move {
+        Observer::new(app, started_ms).run(events).await;
+    });
+}
+
+struct Observer {
+    app: App,
+    started_ms: i64,
+    cursors: HashMap<String, ObserverCursor>,
+    seen: SeenMessageIds,
+}
+
+impl Observer {
+    fn new(app: App, started_ms: i64) -> Self {
+        Self {
+            app,
+            started_ms,
+            cursors: HashMap::new(),
+            seen: SeenMessageIds::default(),
+        }
+    }
+
+    async fn run(mut self, mut events: broadcast::Receiver<Arc<Published>>) {
+        let mut dirty: HashSet<String> = HashSet::new();
+        let mut sweep_all = false;
+        loop {
+            match events.recv().await {
+                Ok(event) => Self::note_event(&event, &mut dirty),
+                Err(broadcast::error::RecvError::Lagged(_)) => sweep_all = true,
+                Err(broadcast::error::RecvError::Closed) => return,
+            }
+            // Coalesce any immediately queued hub notifications before reading conversations.
+            loop {
+                match events.try_recv() {
+                    Ok(event) => Self::note_event(&event, &mut dirty),
+                    Err(broadcast::error::TryRecvError::Empty) => break,
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => sweep_all = true,
+                    Err(broadcast::error::TryRecvError::Closed) => return,
+                }
+            }
+            if std::mem::take(&mut sweep_all) {
+                self.enqueue_awake_behind(&mut dirty);
+            }
+            if dirty.is_empty() {
+                continue;
+            }
+            let pending: Vec<String> = dirty.drain().collect();
+            let mut captures: Vec<IngressCapture> = Vec::new();
+            for agent_id in pending {
+                self.observe_agent(&agent_id, &mut captures).await;
+            }
+            if !captures.is_empty() {
+                let root = intentions_root(&self.app);
+                let _ =
+                    tokio::task::spawn_blocking(move || capture_batch_at(&root, &captures)).await;
+            }
+        }
+    }
+
+    fn note_event(event: &Published, dirty: &mut HashSet<String>) {
+        if let Some(preview) = event.preview.as_ref()
+            && preview.kind == PreviewKind::TranscriptUpdated
+            && !preview.agent_id.is_empty()
+        {
+            dirty.insert(preview.agent_id.clone());
+        }
+    }
+
+    /// After a broadcast lag, marks only already-awake non-dormant agents whose head moved
+    /// past our cursor. Never wakes dormant or archived agents.
+    fn enqueue_awake_behind(&self, dirty: &mut HashSet<String>) {
+        let directory = self.app.fleet.directory();
+        for member in &directory.members {
+            if member.record.deleted_at_ms.is_some()
+                || member.record.archived_at_ms.is_some()
+                || member.record.is_janitor
+                || member.record.is_oracle_internal
+                || member.agent.is_dormant()
+            {
+                continue;
+            }
+            let view = member.agent.view();
+            if view.status.moved.is_some() {
+                continue;
+            }
+            let head = view.status.head_revision;
+            if head > 0
+                && self
+                    .cursors
+                    .get(&member.record.agent_id)
+                    .is_none_or(|cursor| cursor.revision < head)
+            {
+                dirty.insert(member.record.agent_id.clone());
+            }
+        }
+    }
+
+    async fn observe_agent(&mut self, agent_id: &str, captures: &mut Vec<IngressCapture>) {
+        let member = {
+            let directory = self.app.fleet.directory();
+            directory.anyone(agent_id).cloned()
+        };
+        let Some(member) = member else {
+            self.cursors.remove(agent_id);
+            return;
+        };
+        if member.record.deleted_at_ms.is_some()
+            || member.record.archived_at_ms.is_some()
+            || member.record.is_janitor
+            || member.record.is_oracle_internal
+            || member.agent.is_dormant()
+            || member.agent.view().status.moved.is_some()
+        {
+            return;
+        }
+
+        let which = Which::WithoutAutomatedOrCoordination;
+        let mut cursor = match self.cursors.remove(agent_id) {
+            Some(existing) => existing,
+            None => {
+                let Ok(page) = member.agent.tail(OBSERVER_PAGE, which).await else {
+                    return;
+                };
+                let mut fresh = ObserverCursor {
+                    revision: 0,
+                    begins_after: page.begins_after,
+                    last_agent_message_was_question: false,
+                };
+                self.process_entries(&member, &page.entries, &mut fresh, captures);
+                fresh.revision = next_cursor_revision(0, &page);
+                self.cursors.insert(agent_id.to_string(), fresh);
+                return;
+            }
+        };
+
+        loop {
+            let since = cursor.revision;
+            let Ok(page) = member.agent.after(since, OBSERVER_PAGE, which).await else {
+                break;
+            };
+            if page.begins_after != cursor.begins_after || since > page.head_revision {
+                let Ok(tail_page) = member.agent.tail(OBSERVER_PAGE, which).await else {
+                    break;
+                };
+                cursor = ObserverCursor {
+                    revision: 0,
+                    begins_after: tail_page.begins_after,
+                    last_agent_message_was_question: false,
+                };
+                self.process_entries(&member, &tail_page.entries, &mut cursor, captures);
+                cursor.revision = next_cursor_revision(0, &tail_page);
+                break;
+            }
+            self.process_entries(&member, &page.entries, &mut cursor, captures);
+            let next_rev = next_cursor_revision(since, &page);
+            cursor.revision = next_rev;
+            cursor.begins_after = page.begins_after;
+            if !page.has_more || next_rev <= since {
+                break;
+            }
+        }
+        self.cursors.insert(agent_id.to_string(), cursor);
+    }
+
+    fn process_entries(
+        &mut self,
+        member: &Member,
+        entries: &[Versioned],
+        cursor: &mut ObserverCursor,
+        captures: &mut Vec<IngressCapture>,
+    ) {
+        let owner_name = if member.record.persona.is_empty() {
+            member.record.session.clone()
+        } else {
+            member.record.persona.clone()
+        };
+        for version in entries {
+            if version.live {
+                continue;
+            }
+            match &version.entry {
+                Entry::Reply(reply) => {
+                    cursor.last_agent_message_was_question =
+                        agent_message_asks_question(&reply.text);
+                }
+                Entry::Imported(imported) if imported.row["role"] == "assistant" => {
+                    cursor.last_agent_message_was_question = imported.row["text"]
+                        .as_str()
+                        .is_some_and(agent_message_asks_question);
+                }
+                Entry::Message(message) => {
+                    if version.coordination.is_some()
+                        || message.unminted
+                        || message.sender.is_some()
+                        || !message.origin.is_user_send()
+                    {
+                        continue;
+                    }
+                    let message_id = if !message.told_id().is_empty() {
+                        message.told_id().to_string()
+                    } else {
+                        message.id.clone()
+                    };
+                    let seen_key = format!("{}:{message_id}", member.record.agent_id);
+                    if !self.seen.insert(seen_key) {
+                        continue;
+                    }
+                    let last_was_question = cursor.last_agent_message_was_question;
+                    cursor.last_agent_message_was_question = false;
+                    if version.ts_ms < self.started_ms {
+                        continue;
+                    }
+                    captures.push(IngressCapture {
+                        text: message.text.clone(),
+                        session: member.record.session.clone(),
+                        owner_name: owner_name.clone(),
+                        message_id,
+                        timestamp_ms: version.ts_ms,
+                        is_human_user: true,
+                        last_agent_message_was_question: last_was_question,
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 fn apply_upsert_record(
@@ -3606,6 +3879,17 @@ fn apply_promote_record(
 }
 
 fn member_live_state(member: &Member, has_active_helper: bool) -> String {
+    if member.agent.is_dormant() {
+        if has_active_helper {
+            return "helper_working".to_string();
+        }
+        if let Some(state) =
+            clarp_kernel::helpers::shown_state(member.record.helper_state.as_deref(), false)
+        {
+            return state.to_string();
+        }
+        return "idle".to_string();
+    }
     let view = member.agent.view();
     if view.status.live.is_some() {
         return "working".to_string();
@@ -3800,8 +4084,15 @@ fn collect_fleet_live_state(
             .cloned()
             .unwrap_or_default();
         let has_active_helper = children.iter().any(|child| {
-            child.agent.view().status.live.is_some()
-                || matches!(child.shown_helper_state(), Some("running" | "working"))
+            if child.agent.is_dormant() {
+                matches!(
+                    clarp_kernel::helpers::shown_state(child.record.helper_state.as_deref(), false),
+                    Some("running" | "working")
+                )
+            } else {
+                child.agent.view().status.live.is_some()
+                    || matches!(child.shown_helper_state(), Some("running" | "working"))
+            }
         });
         let worker_sessions: Vec<String> = children
             .iter()
@@ -4923,7 +5214,7 @@ mod tests {
         assert_eq!(records[0].prompt_entries[0].message_id, "msg-1");
         assert_eq!(records[0].status_history.len(), 1);
         assert_eq!(records[0].status_history[0].status, "captured");
-        assert_eq!(records[0].status_history[0].actor, "host-ingress");
+        assert_eq!(records[0].status_history[0].actor, "intentions-observer");
         assert_eq!(records[0].progress, None);
 
         // 4. Duplicate message_id is ignored cleanly.
@@ -5893,5 +6184,80 @@ mod tests {
                 "real directive MUST qualify: '{text}'"
             );
         }
+    }
+
+    #[test]
+    fn capture_batch_skips_disk_io_when_no_messages_qualify_and_captures_when_actionable() {
+        let dir = TestDir::new("batch-prefilter");
+        let items_path = dir.path().join(ITEMS_FILE);
+
+        // Trivial & non-actionable prompts must not even create items.json on disk.
+        capture_batch_at(
+            dir.path(),
+            &[
+                IngressCapture {
+                    text: "ok thanks".to_string(),
+                    session: "alpha".to_string(),
+                    owner_name: "Alpha".to_string(),
+                    message_id: "m-1".to_string(),
+                    timestamp_ms: 1_700_000_000_000,
+                    is_human_user: true,
+                    last_agent_message_was_question: false,
+                },
+                IngressCapture {
+                    text: "well you have to multiply the vector score by an appropriate amount to balance out the BM25 standard.".to_string(),
+                    session: "alpha".to_string(),
+                    owner_name: "Alpha".to_string(),
+                    message_id: "m-2".to_string(),
+                    timestamp_ms: 1_700_000_001_000,
+                    is_human_user: true,
+                    last_agent_message_was_question: false,
+                },
+            ],
+        );
+        assert!(
+            !items_path.exists(),
+            "non-actionable batch must write no items.json"
+        );
+
+        // Actionable prompt writes items.json once and deduplicates on repeat.
+        let actionable = IngressCapture {
+            text: "Fix the terminal crash when opening from More menu".to_string(),
+            session: "alpha".to_string(),
+            owner_name: "Alpha".to_string(),
+            message_id: "m-3".to_string(),
+            timestamp_ms: 1_700_000_002_000,
+            is_human_user: true,
+            last_agent_message_was_question: false,
+        };
+        capture_batch_at(dir.path(), &[actionable.clone()]);
+        assert!(
+            items_path.exists(),
+            "actionable batch should write items.json"
+        );
+        let loaded = load_tracked_records(dir.path(), 1_700_000_003_000);
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].status, "captured");
+        assert_eq!(loaded[0].status_history[0].actor, "intentions-observer");
+
+        capture_batch_at(dir.path(), &[actionable]);
+        let after_dup = load_tracked_records(dir.path(), 1_700_000_004_000);
+        assert_eq!(after_dup.len(), 1);
+        assert_eq!(after_dup[0].prompt_entries.len(), 1);
+    }
+
+    #[test]
+    fn seen_message_ids_dedups_and_evicts_oldest_beyond_cap() {
+        let mut seen = SeenMessageIds::default();
+        assert!(seen.insert("k-0".to_string()));
+        assert!(!seen.insert("k-0".to_string()));
+        for i in 1..=OBSERVER_SEEN_MAX {
+            assert!(seen.insert(format!("k-{i}")));
+        }
+        assert_eq!(seen.set.len(), OBSERVER_SEEN_MAX);
+        assert!(
+            seen.insert("k-0".to_string()),
+            "oldest entry should have been evicted once cap exceeded"
+        );
     }
 }

@@ -6634,17 +6634,6 @@ impl Actor {
                     .unwrap_or_else(|| new_session.clone())
             })
             .filter(|id| !id.is_empty());
-        let intention = together
-            .iter()
-            .rev()
-            .find_map(|one| one.intention.as_deref().filter(|id| !id.trim().is_empty()))
-            .or_else(|| {
-                message
-                    .intention
-                    .as_deref()
-                    .filter(|id| !id.trim().is_empty())
-            })
-            .map(str::to_string);
         let fresh_context = takeover.is_some() || lost || carried_from.is_some();
         let (include_guidance, include_whose) = told.map_or((true, true), |told| {
             self.prompt_priming(backend_session.as_deref(), &told.persona, fresh_context)
@@ -6677,7 +6666,7 @@ impl Actor {
                     && !resumed_by_transit
                     && together.iter().all(|message| message.text_chat)
                     && self.text_turn_ack(&message),
-                intention,
+                intention: None,
                 include_guidance,
                 include_whose,
             }),

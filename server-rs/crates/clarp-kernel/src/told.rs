@@ -452,20 +452,6 @@ pub fn together(texts: &[&str]) -> String {
     }
 }
 
-/// What a turn's tool is told when Host prompt ingress captured a tracked intention for it.
-pub fn intention_note(id: &str) -> String {
-    let id = strip(id);
-    if id.is_empty() {
-        return String::new();
-    }
-    format!(
-        "[Intention captured: {id}] Keep this intention updated as you work: \
-         `clarp-admin intention checkpoint {id} --status active --text \"...\"`, \
-         mark done with evidence via `clarp-admin intention complete {id} --evidence-kind <commit|build|note> --evidence-label \"...\" --checkpoint \"...\"`, \
-         or run `clarp-admin intention dismiss {id}` if this message is not an actionable task."
-    )
-}
-
 fn append_section(target: &mut String, section: &str) {
     if section.is_empty() {
         return;
@@ -487,7 +473,8 @@ pub struct Turn {
     pub call: Option<String>,
     /// The owner enabled the visible acknowledgment for this new text turn.
     pub text_ack: bool,
-    /// The Host-captured intention id for this turn's prompt, when ingress captured one.
+    /// Retained for struct compatibility; never injected into worker turn prompts.
+    /// Intentions are tracked out-of-band so workers pay zero per-turn prompt tax.
     pub intention: Option<String>,
     /// Emit standing Clarp guidance on this turn. True on the first turn of a backend
     /// session (and after reset, compaction, or backend switch); false on subsequent turns
@@ -545,14 +532,6 @@ impl Turn {
                      for a 1-line ack. Answer quick questions directly."
                 ),
             );
-        }
-        if let Some(note) = self
-            .intention
-            .as_deref()
-            .map(intention_note)
-            .filter(|note| !note.is_empty())
-        {
-            append_section(&mut instruction, &note);
         }
         in_call(instruction, self.call.as_deref())
     }
@@ -956,10 +935,7 @@ mod tests {
     }
 
     #[test]
-    fn turn_includes_intention_note_only_when_captured() {
-        assert_eq!(intention_note(""), "");
-        assert_eq!(intention_note("   "), "");
-
+    fn turn_never_injects_intention_note() {
         let plain = Turn {
             persona: "Mike".to_string(),
             spoken: None,
@@ -973,42 +949,27 @@ mod tests {
         assert!(!plain.beside("mike").contains("[Intention captured:"));
         assert!(!plain.at_head("mike").contains("[Intention captured:"));
 
-        let blank = Turn {
-            intention: Some("   ".to_string()),
+        // Even when the compatibility field is populated, zero intention prompt tax is emitted.
+        let with_intention = Turn {
+            intention: Some("int-abc123".to_string()),
             ..plain.clone()
         };
-        assert_eq!(blank.beside("mike"), plain.beside("mike"));
-        assert_eq!(blank.at_head("mike"), plain.at_head("mike"));
-
-        let captured = Turn {
-            intention: Some("int-abc123".to_string()),
-            ..plain
-        };
-        for rendered in [captured.beside("mike"), captured.at_head("mike")] {
-            assert!(
-                rendered.contains("[Intention captured: int-abc123]"),
-                "{rendered}"
-            );
-            assert!(
-                rendered.contains("clarp-admin intention checkpoint int-abc123 --status active"),
-                "{rendered}"
-            );
-            assert!(
-                rendered.contains("clarp-admin intention complete int-abc123 --evidence-kind"),
-                "{rendered}"
-            );
-            assert!(
-                rendered.contains("clarp-admin intention dismiss int-abc123"),
-                "{rendered}"
-            );
+        assert_eq!(with_intention.beside("mike"), plain.beside("mike"));
+        assert_eq!(with_intention.at_head("mike"), plain.at_head("mike"));
+        for rendered in [
+            with_intention.beside("mike"),
+            with_intention.at_head("mike"),
+        ] {
+            assert!(!rendered.contains("[Intention captured:"), "{rendered}");
+            assert!(!rendered.contains("clarp-admin intention"), "{rendered}");
         }
 
         let in_voice_call = Turn {
             call: Some("[Group call] You are Mike.".to_string()),
-            ..captured
+            ..with_intention
         };
         let rendered = in_voice_call.beside("mike");
-        assert!(rendered.contains("[Intention captured: int-abc123]"));
+        assert!(!rendered.contains("[Intention captured:"));
         assert!(rendered.ends_with("\n\n[Group call] You are Mike."));
     }
 
@@ -1077,7 +1038,7 @@ mod tests {
         assert!(!voice_head.contains("This turn belongs to"));
         assert!(voice_head.starts_with("This reply is read aloud over text-to-speech:"));
 
-        // Primed turn with dynamic directives only has no leading blank lines.
+        // Primed turn pays zero intention prompt tax even if `intention` is set.
         let with_intention = Turn {
             persona: "Mike".to_string(),
             intention: Some("int-xyz".to_string()),
@@ -1085,11 +1046,8 @@ mod tests {
             include_whose: false,
             ..Turn::default()
         };
-        assert!(
-            with_intention
-                .beside("mike-1234")
-                .starts_with("[Intention captured: int-xyz]")
-        );
+        assert_eq!(with_intention.beside("mike-1234"), "");
+        assert_eq!(with_intention.at_head("mike-1234"), "");
 
         let with_call = Turn {
             persona: "Mike".to_string(),
