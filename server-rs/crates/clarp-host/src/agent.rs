@@ -4123,9 +4123,9 @@ impl Worker {
         prune_cursors: bool,
         keep_books: bool,
     ) -> Result<(), (Self, Option<Ask>)> {
-        // Prune obsolete historical spool cursors before taking the retirement locks (no disk I/O
-        // under locks) so `log.db` stays compact and `last_seq()` remains unchanged. Skipped on
-        // boot-time parking so startup remains read-only for idle agents.
+        // Prune obsolete historical spool & provider-job cursors before taking the retirement
+        // locks (no disk I/O under locks) so `log.db` stays compact and `last_seq()` remains
+        // unchanged. Skipped on boot-time parking so startup remains read-only for idle agents.
         if prune_cursors && let Some(actor) = self.actor.as_mut() {
             let _ = actor.prune_obsolete_cursors();
         }
@@ -4158,11 +4158,64 @@ impl Worker {
                 now_ms
             }
         });
+        // For SQLite logs during idle/archive retirement (never boot-time parking), drop the
+        // actor's sole writer connection off-locks and run superseded-key + consolidated-goal
+        // compaction plus legacy auto_vacuum migration / incremental_vacuum reclamation. Keeping a
+        // `BooksSnapshot` lets the rare concurrent-Ask abort reopen the actor in <2ms without
+        // replaying `log.db`.
+        let mut compacted_snapshot: Option<clarp_actor::BooksSnapshot> = None;
+        let mut compacted_dormant_log: Option<clarp_actor::DormantLogMeta> = None;
+        if prune_cursors
+            && self.setup.engine.name() == "sqlite"
+            && self
+                .actor
+                .as_ref()
+                .is_some_and(|actor| actor.last_seq() > 0)
+        {
+            if let Some(actor) = self.actor.as_ref() {
+                compacted_snapshot = Some(actor.snapshot_books());
+                compacted_dormant_log = Some(actor.dormant_log_meta());
+            }
+            self.actor = None;
+            if let Some(snapshot) = compacted_snapshot.as_ref() {
+                let mut goal_snapshot: Option<clarp_kernel::goals::GoalBookSnapshot> = None;
+                let _ = clarp_store_sqlite::compact_log(
+                    &self.setup.profile.dir,
+                    &self.setup.codecs,
+                    clarp_store_sqlite::CompactLogSpec {
+                        expected_last_seq: snapshot.last_seq(),
+                        superseded_kinds: clarp_actor::log_compaction::SUPERSEDED_KEYED_KINDS,
+                        consolidated_kind: Some(
+                            clarp_actor::log_compaction::CONSOLIDATED_GOAL_KIND,
+                        ),
+                    },
+                    |key, touches_max| {
+                        let goals =
+                            goal_snapshot.get_or_insert_with(|| snapshot.goals().to_snapshot());
+                        clarp_actor::log_compaction::build_goal_compaction_bodies(
+                            goals,
+                            key,
+                            touches_max,
+                        )
+                        .map(|opt| {
+                            opt.map(|bodies| clarp_store_sqlite::ConsolidatedKeyPayload {
+                                consolidated_body: bodies.consolidated,
+                                noop_tail_body: bodies.noop_tail,
+                            })
+                        })
+                        .map_err(|e| clarp_ports::log::LogError::Storage(e.to_string()))
+                    },
+                );
+            }
+        }
         let close = self.close.clone();
         let slot_arc = self.slot.clone();
         let close_state = close.lock();
         if *close_state != Closing::Open {
             drop(close_state);
+            if let Some(snapshot) = compacted_snapshot {
+                self.restore_actor_from_compaction(snapshot);
+            }
             return Err((self, None));
         }
         let mut slot = slot_arc.lock().unwrap_or_else(PoisonError::into_inner);
@@ -4170,6 +4223,9 @@ impl Worker {
             Ok(ask) => {
                 drop(slot);
                 drop(close_state);
+                if let Some(snapshot) = compacted_snapshot {
+                    self.restore_actor_from_compaction(snapshot);
+                }
                 return Err((self, Some(ask)));
             }
             Err(mpsc::TryRecvError::Disconnected) => {
@@ -4182,6 +4238,9 @@ impl Worker {
         if !matches!(*slot, ChannelState::Running(_)) {
             drop(slot);
             drop(close_state);
+            if let Some(snapshot) = compacted_snapshot {
+                self.restore_actor_from_compaction(snapshot);
+            }
             return Err((self, None));
         }
         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
@@ -4190,11 +4249,12 @@ impl Worker {
         // Keep a lightweight BooksSnapshot for recently-used active agents so waking them is
         // instantaneous (<2ms, zero log replay); boot-parked and archived agents release all memory.
         let books = if keep_books && self.setup.record.archived_at_ms.is_none() {
-            self.actor.as_ref().map(Actor::snapshot_books)
+            compacted_snapshot.or_else(|| self.actor.as_ref().map(Actor::snapshot_books))
         } else {
             None
         };
-        let dormant_log = self.actor.as_ref().map(Actor::dormant_log_meta);
+        let dormant_log =
+            compacted_dormant_log.or_else(|| self.actor.as_ref().map(Actor::dormant_log_meta));
         let persist_meta = (self.setup.engine.name() == "sqlite"
             && self.setup.record.archived_at_ms.is_none()
             && self.setup.record.backend != clarp_backend::LEGACY_AGY
@@ -4253,6 +4313,61 @@ impl Worker {
             );
         }
         Ok(())
+    }
+
+    /// Reopens the actor from its pre-compaction [`clarp_actor::BooksSnapshot`] when a concurrent
+    /// request or close aborts dormant retirement after `compact_log` closed the SQLite handle.
+    fn restore_actor_from_compaction(&mut self, snapshot: clarp_actor::BooksSnapshot) {
+        let Ok(log) = self
+            .setup
+            .engine
+            .open(&self.setup.profile.dir, self.setup.codecs.clone())
+        else {
+            return;
+        };
+        let telling = self.setup.telling.clone();
+        let teams = self
+            .setup
+            .teams
+            .clone()
+            .map(|teams| teams as Arc<dyn clarp_actor::teams::Runtime>);
+        let launch_defaults: Option<clarp_actor::LaunchDefaults> = if !self.setup.record.bound() {
+            Some(Box::new(move |backend| telling.launch_defaults(backend)))
+        } else {
+            None
+        };
+        let legacy_agy = self.setup.record.backend == clarp_backend::LEGACY_AGY;
+        let doing_transit =
+            legacy_agy || crate::agent_transit::holds_mailbox(&self.setup.record.agent_id);
+        let now = self.now_ms();
+        let opened = if log.last_seq().ok() == Some(snapshot.last_seq()) {
+            Actor::open_from_snapshot(
+                snapshot,
+                self.setup.profile.clone(),
+                self.setup.backend.clone(),
+                log,
+                now,
+                teams,
+                launch_defaults,
+                doing_transit,
+            )
+        } else {
+            Actor::open_with_teams(
+                self.setup.profile.clone(),
+                self.setup.backend.clone(),
+                log,
+                now,
+                teams,
+                launch_defaults,
+                doing_transit,
+            )
+        };
+        if let Ok((mut actor, _)) = opened {
+            if let Some(pool) = self.setup.pool() {
+                actor.pooled(pool.of(&self.setup.record.agent_id, None));
+            }
+            self.actor = Some(actor);
+        }
     }
 
     /// How the journal names this thread when something holds it long.

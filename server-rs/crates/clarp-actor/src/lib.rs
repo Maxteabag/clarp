@@ -77,6 +77,7 @@ use said::{Shown, Unfollowed, unfollowed, unfollowed_at_start};
 pub mod conversation;
 pub mod deliveries;
 pub mod helper_cells;
+pub mod log_compaction;
 pub mod provider_jobs;
 mod said;
 mod steering;
@@ -1212,6 +1213,11 @@ impl BooksSnapshot {
     pub fn last_seq(&self) -> Seq {
         self.recorder.last_seq()
     }
+
+    /// The captured goal book state for off-lock compaction during dormant retirement.
+    pub fn goals(&self) -> &GoalBook {
+        &self.goals
+    }
 }
 
 /// Lightweight conversation metadata persisted alongside an idle agent's boot view so
@@ -1965,7 +1971,7 @@ impl Actor {
     /// session, and leaving `last_seq()` unchanged. Bounded per call so even a large backlog
     /// drains smoothly across idle retirements without stalling I/O.
     pub fn prune_obsolete_cursors(&mut self) -> Result<usize, ActorError> {
-        const MAX_PROVIDER_PRUNE_PER_PASS: usize = 5_000;
+        const MAX_PROVIDER_PRUNE_PER_PASS: usize = 50_000;
         if self.recorder.agent().live().is_some() {
             return Ok(0);
         }
