@@ -184,6 +184,36 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     );
     assert_eq!(t2_to_4_overhead, 0);
 
+    // 2b. Primed user-typed text turn (`input_kind = "text"`) also emits 0 reminder bytes
+    //     because `text_turn_ack` defaults to opt-in (false).
+    {
+        let before = read_entries().len();
+        host.post(
+            "/send",
+            json!({
+                "session": session,
+                "text": "Plain typed follow-up",
+                "input_kind": "text",
+                "synthesize_audio": false,
+                "client_msg_id": "diet-typed-text",
+            }),
+        );
+        wait_for("typed plain turn to settle", || {
+            read_entries().len() > before && host.state(&session) == "done"
+        });
+        let blocks: Vec<String> = read_entries().last().unwrap()["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            blocks,
+            vec!["Plain typed follow-up"],
+            "primed typed text turn must omit text_turn_ack reminder by default"
+        );
+    }
+
     // 3. Voice turn on primed session preserves voice directives without repeating guidance/whose.
     let voice_blocks = send_turn(&session, "Read this aloud", true);
     assert_eq!(voice_blocks.len(), 2, "{voice_blocks:?}");

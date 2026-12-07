@@ -150,30 +150,30 @@ fn the_owner_controls_the_optional_text_acknowledgment() {
     );
     assert_eq!(
         host.ask_as(&full, "GET", path, None),
-        (200, json!({"enabled": true}))
+        (200, json!({"enabled": false}))
     );
     let on = json!({"enabled": true});
     let off = json!({"enabled": false});
     assert_eq!(host.ask_as(&limited, "GET", path, None).0, 403);
     assert_eq!(host.ask_as(&limited, "POST", path, Some(&on)).0, 403);
     assert_eq!(host.ask_as(&tools, "GET", path, None).0, 200);
-    assert_eq!(host.ask_as(&tools, "POST", path, Some(&off)).0, 200);
+    assert_eq!(host.ask_as(&tools, "POST", path, Some(&on)).0, 200);
     assert_eq!(
         host.ask_as(&full, "POST", path, Some(&json!({"enabled": "true"})))
             .0,
         400
     );
-    assert_eq!(host.get(path), off);
-    host.kill();
-    let host = place.start_with_token(token);
-    assert_eq!(host.get(path), off);
-    assert_eq!(
-        host.ask_as(&full, "POST", path, Some(&on)),
-        (200, on.clone())
-    );
+    assert_eq!(host.get(path), on);
     host.kill();
     let host = place.start_with_token(token);
     assert_eq!(host.get(path), on);
+    assert_eq!(
+        host.ask_as(&full, "POST", path, Some(&off)),
+        (200, off.clone())
+    );
+    host.kill();
+    let host = place.start_with_token(token);
+    assert_eq!(host.get(path), off);
 }
 
 #[test]
@@ -206,23 +206,35 @@ fn only_new_user_text_turns_get_the_enabled_instruction() {
     let prompts = place.root.join("prompts.jsonl");
     let marker =
         format!("Otherwise, before any other tool, use `clarp-admin tell-user --from {session}");
+    // Default is opt-in (false): a plain text turn before any toggle gets 0 text_turn_ack reminders.
+    assert_eq!(
+        host.get("/text-turn-ack/settings"),
+        json!({"enabled": false})
+    );
     let cases = [
         (
+            None,
+            "Default off text",
+            json!({"input_kind": "text"}),
             false,
+            false,
+        ),
+        (
+            Some(false),
             "Off text",
             json!({"input_kind": "text"}),
             false,
             false,
         ),
         (
-            true,
+            Some(true),
             "On text",
             json!({"input_kind": "text", "synthesize_audio": false}),
             true,
             false,
         ),
         (
-            true,
+            Some(true),
             "Typed with spoken reply",
             json!({
                 "input_kind": "text", "synthesize_audio": true, "hands_free": false,
@@ -232,37 +244,43 @@ fn only_new_user_text_turns_get_the_enabled_instruction() {
             true,
             true,
         ),
-        (true, "Legacy send with text reply", json!({}), false, false),
         (
-            true,
+            Some(true),
+            "Legacy send with text reply",
+            json!({}),
+            false,
+            false,
+        ),
+        (
+            Some(true),
             "Legacy send with spoken reply",
             json!({"synthesize_audio": true}),
             false,
             true,
         ),
         (
-            true,
+            Some(true),
             "Voice with text reply",
             json!({"input_kind": "voice", "synthesize_audio": false}),
             false,
             false,
         ),
         (
-            true,
+            Some(true),
             "Voice marked as text",
             json!({"input_kind": "text", "transcription_id": "voice"}),
             false,
             false,
         ),
         (
-            true,
+            Some(true),
             "Scheduled words",
             json!({"input_kind": "text", "origin": "schedule"}),
             false,
             false,
         ),
         (
-            false,
+            Some(false),
             "Off again",
             json!({"input_kind": "text"}),
             false,
@@ -270,7 +288,9 @@ fn only_new_user_text_turns_get_the_enabled_instruction() {
         ),
     ];
     for (index, (enabled, text, extra, acknowledgment, spoken)) in cases.into_iter().enumerate() {
-        host.post("/text-turn-ack/settings", json!({"enabled": enabled}));
+        if let Some(enabled) = enabled {
+            host.post("/text-turn-ack/settings", json!({"enabled": enabled}));
+        }
         let mut body =
             json!({"session": session, "text": text, "client_msg_id": format!("ack-{index}")});
         let body = body.as_object_mut().unwrap();

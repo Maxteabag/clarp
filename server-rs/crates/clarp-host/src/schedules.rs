@@ -41,6 +41,8 @@ pub struct Desk {
     schedules: tokio::sync::Mutex<Option<Schedules>>,
     /// The schedules kept that are not schedules of this Host's, put back with every save.
     carried: std::sync::Mutex<crate::kept::Carried>,
+    /// Wakes the runner when a schedule is created, updated, toggled, or removed.
+    wake: tokio::sync::Notify,
 }
 
 fn fits_book(stored: &[u8]) -> bool {
@@ -83,8 +85,46 @@ impl Desk {
             let kept = crate::kept::saved(&next.rows(), &carried);
             app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
             *schedules = next;
+            self.wake.notify_one();
         }
         Ok(answer)
+    }
+
+    /// Takes any due schedules without cloning or saving when nothing is due.
+    async fn take_due(&self, app: &App) -> Result<Vec<(String, String, String)>, Unavailable> {
+        let mut held = self.schedules.lock().await;
+        if held.is_none() {
+            let (rows, carried) = app
+                .fleet
+                .read_book::<Vec<Schedule>, Schedule>(KIND, ALL, &[])
+                .await?;
+            if let Ok(mut kept) = self.carried.lock() {
+                *kept = carried;
+            }
+            *held = Some(Schedules::kept(rows));
+        }
+        let Some(schedules) = held.as_mut() else {
+            return Err(Unavailable::new(
+                "the schedules could not be read".to_string(),
+            ));
+        };
+        let now = app.clock.now_ms();
+        let any_due = schedules
+            .rows()
+            .iter()
+            .any(|row| row.enabled && row.next_run_at.is_some_and(|at| at <= now));
+        if !any_due {
+            return Ok(Vec::new());
+        }
+        let mut next = schedules.clone();
+        let due = next.run(now);
+        if next != *schedules {
+            let carried = self.carried.lock().map(|c| c.clone()).unwrap_or_default();
+            let kept = crate::kept::saved(&next.rows(), &carried);
+            app.fleet.keep(KIND, ALL.to_string(), Some(kept)).await?;
+            *schedules = next;
+        }
+        Ok(due)
     }
 
     /// A schedule is made for the agent a request names by its session or its id. `Err`:
@@ -125,7 +165,7 @@ impl Desk {
 
     /// The runner's turn: what is due is moved on, and its prompts are sent.
     async fn run(&self, app: &App) {
-        let Ok(due) = self.ask(app, |schedules, now| schedules.run(now)).await else {
+        let Ok(due) = self.take_due(app).await else {
             return;
         };
         for (agent_id, _, prompt) in due {
@@ -157,17 +197,25 @@ impl Desk {
     }
 }
 
-/// Starts the runner: it looks for what is due every so often.
+/// Starts the runner: it looks for what is due every so often, and wakes immediately when
+/// schedules are created, updated, or toggled.
 pub fn run(app: &App) {
     let app = app.clone();
     let every = Duration::from_millis(app.config.schedules_checked_every_ms.max(50));
     tokio::spawn(async move {
         let desk = app.schedules.clone();
         loop {
-            tokio::time::sleep(every).await;
-            crate::request_tool::settle_failed_waits(&app).await;
-            desk.run(&app).await;
-            crate::turn_retry::run_due(&app).await;
+            let timer_fired = tokio::select! {
+                () = tokio::time::sleep(every) => true,
+                () = desk.wake.notified() => false,
+            };
+            if timer_fired {
+                crate::request_tool::settle_failed_waits(&app).await;
+                desk.run(&app).await;
+                crate::turn_retry::run_due(&app).await;
+            } else {
+                desk.run(&app).await;
+            }
         }
     });
 }

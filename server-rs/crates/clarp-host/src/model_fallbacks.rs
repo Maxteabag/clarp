@@ -5,6 +5,7 @@ use crate::once::Unanswered;
 use clarp_kernel::janitors::fallbacks::{Pick, choices, retryable};
 use serde_json::json;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// What this desk keeps, declared once (`kept.rs`). A receipt for each attempt, never let go,
@@ -13,9 +14,15 @@ use std::time::Duration;
 pub(crate) const KEPT: &[crate::kept::Kind] =
     &[crate::kept::Kind::book(KIND, crate::kept::Key::Plain, crate::kept::any).when_read()];
 
+/// Fallback cancellation check ceiling while a demand-run model call is in flight.
+/// When no call is in flight, no timer runs at all.
+const CHECK_EVERY: Duration = Duration::from_secs(1);
+
 const KIND: &str = "model-fallback-attempt";
 #[derive(Default)]
-pub struct Desk(tokio::sync::Mutex<()>);
+pub struct Desk {
+    writer: tokio::sync::Mutex<()>,
+}
 
 #[derive(Debug)]
 pub(crate) struct Failure {
@@ -98,18 +105,59 @@ async fn current(app: &App, run: &str) -> bool {
         .unwrap_or(false)
 }
 
+async fn current_deadline(app: &App, run: &str) -> Option<i64> {
+    app.janitors
+        .read(app, |book, world, at| {
+            if !book.is_current(run, world, at) {
+                return None;
+            }
+            let row = book.runs.get(run)?;
+            let expires_at = row
+                .configuration
+                .get("expires_at")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(row.created_at + clarp_kernel::janitors::demand::GIVEN_UP_AFTER_MS);
+            Some(expires_at)
+        })
+        .await
+        .ok()
+        .flatten()
+}
+
 async fn guarded<T>(
     app: &App,
     run: &str,
     call: impl Future<Output = Result<T, Failure>>,
 ) -> Result<T, Failure> {
+    let Some(expires_at) = current_deadline(app, run).await else {
+        return Err(Failure::control("request is no longer current"));
+    };
+    let mut last_changes = app.janitors.changes();
+    let mut last_dir = app.fleet.directory();
     tokio::pin!(call);
-    let mut tick = tokio::time::interval(Duration::from_millis(250));
-    tick.tick().await;
     loop {
+        let now = app.clock.now_ms();
+        let remaining_ms = u64::try_from(expires_at.saturating_sub(now).max(0)).unwrap_or(0);
+        if remaining_ms == 0 && !current(app, run).await {
+            return Err(Failure::control("request is no longer current"));
+        }
+        let wait = Duration::from_millis(remaining_ms.max(1)).min(CHECK_EVERY);
         tokio::select! {
-            result=&mut call=>return result,
-            _=tick.tick()=>if !current(app,run).await{return Err(Failure::control("request is no longer current"))},
+            biased;
+            result = &mut call => return result,
+            () = tokio::time::sleep(wait) => {}
+        }
+        let changes = app.janitors.changes();
+        let dir = app.fleet.directory();
+        let state_moved = changes != last_changes
+            || !Arc::ptr_eq(&dir, &last_dir)
+            || app.clock.now_ms() >= expires_at;
+        if state_moved {
+            last_changes = changes;
+            last_dir = dir;
+            if !current(app, run).await {
+                return Err(Failure::control("request is no longer current"));
+            }
         }
     }
 }
@@ -162,7 +210,7 @@ where
             "status":"running","reason":failure.reason,"result_json":null,"started_at":app.clock.now_ms(),"finished_at":null,"runtime_id":null});
         let unavailable = || Failure::control("fallback receipt store unavailable");
         {
-            let _writer = app.fallbacks.0.lock().await;
+            let _writer = app.fallbacks.writer.lock().await;
             if !current(app, run).await {
                 return Err(Failure::control("fallback configuration changed"));
             }

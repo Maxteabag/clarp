@@ -106,6 +106,8 @@ pub struct Desk {
     book: tokio::sync::Mutex<Option<Book>>,
     /// The entries of its document that are not its book's, put back with every save.
     carried: std::sync::Mutex<crate::kept::Carried>,
+    /// Wakes the runner when heartbeat settings or an agent's switch change.
+    wake: tokio::sync::Notify,
 }
 
 /// The fields of the heartbeat's book read entry by entry.
@@ -444,14 +446,42 @@ async fn tick(app: &App) {
     }
 }
 
+/// Defensive sleep ceiling when no agent currently has heartbeats enabled (wakes
+/// immediately via [`Desk::wake`] on `POST /agent-heartbeat` or `POST /heartbeat/settings`).
+const IDLE_CAP: Duration = Duration::from_secs(600);
+
+fn any_enabled(app: &App) -> bool {
+    let directory = app.fleet.directory();
+    directory.members.iter().any(|member| {
+        let record = &member.record;
+        record.heartbeat_enabled
+            && record.archived_at_ms.is_none()
+            && record.deleted_at_ms.is_none()
+    })
+}
+
 /// Starts the runner: it looks who is due every so often (once a minute, as a Host comes),
 /// the first time that long from now. A Host that has just come up wakes nobody.
+/// When heartbeats are disabled for this Host, no background task is spawned; when no agent
+/// has heartbeats enabled, the runner sleeps until woken by a switch or settings change.
 pub fn run(app: &App) {
+    if app.config.heartbeats_disabled {
+        return;
+    }
     let app = app.clone();
     let every = Duration::from_millis(app.config.heartbeats_checked_every_ms.max(50));
+    let idle_wait = if every < Duration::from_secs(5) {
+        every
+    } else {
+        every.max(IDLE_CAP)
+    };
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(every).await;
+            let wait = if any_enabled(&app) { every } else { idle_wait };
+            tokio::select! {
+                () = tokio::time::sleep(wait) => {}
+                () = app.heartbeat.wake.notified() => {}
+            }
             tick(&app).await;
         }
     });
@@ -506,7 +536,10 @@ async fn change_settings(State(app): State<App>, bytes: Bytes) -> Response {
         Ok::<Settings, String>(changed)
     });
     match changed.await {
-        Ok(Ok(settings)) => shown(&settings),
+        Ok(Ok(settings)) => {
+            app.heartbeat.wake.notify_one();
+            shown(&settings)
+        }
         Ok(Err(why)) => refuse(StatusCode::BAD_REQUEST, &why),
         Err(unavailable) => ApiError::from(unavailable).into_response(),
     }
@@ -547,6 +580,7 @@ async fn switch(State(app): State<App>, bytes: Bytes) -> Response {
     if let Err(unavailable) = active.await {
         return ApiError::from(unavailable).into_response();
     }
+    app.heartbeat.wake.notify_one();
     let answer = json!({
         "ok": true,
         "session": session,
