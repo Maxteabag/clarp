@@ -47,7 +47,7 @@ if blocks == ["/compact"]:
         usage={"input_tokens": 0, "output_tokens": 0},
     )
 else:
-    if blocks and "trigger-auto-compact" in blocks[0]:
+    if blocks and "auto-compact-marker" in blocks[0]:
         send(
             "system",
             subtype="compact_boundary",
@@ -207,8 +207,8 @@ fn claude_multi_turn_diet_suppresses_repeated_boilerplate_and_handles_lifecycle(
     assert_eq!(after_rename, vec!["Quiet again"]);
 
     // 5. Auto-compaction clears priming so the following turn re-emits guidance + whose.
-    let compacting = send_turn(&session, "Please trigger-auto-compact now", false);
-    assert_eq!(compacting, vec!["Please trigger-auto-compact now"]);
+    let compacting = send_turn(&session, "auto-compact-marker", false);
+    assert_eq!(compacting, vec!["auto-compact-marker"]);
     let post_auto = send_turn(&session, "After auto compaction", false);
     assert_eq!(post_auto.len(), 2, "{post_auto:?}");
     assert!(post_auto[1].contains("You are running inside Clarp."));

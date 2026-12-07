@@ -859,7 +859,7 @@ impl Actor {
                     .as_ref()
                     .and_then(|message| message.intention.clone()),
                 include_guidance: false,
-                include_whose: false,
+                include_whose: true,
             });
         let blocks = match &tell {
             Some(told) => self
