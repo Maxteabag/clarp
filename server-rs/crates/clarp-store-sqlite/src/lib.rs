@@ -16,6 +16,7 @@ use rusqlite::{Connection, OpenFlags, Params, params};
 pub mod client_events;
 pub mod commit_health;
 pub mod search;
+pub mod vacuum;
 
 /// The name of the log file inside an agent's directory.
 pub const LOG_FILE: &str = "log.db";
@@ -72,9 +73,8 @@ PRAGMA journal_size_limit=8388608;
 PRAGMA wal_autocheckpoint=2000;
 ";
 
-const MAINTENANCE_PRAGMAS: &str = "
+const LOG_POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA incremental_vacuum(256);
 PRAGMA analysis_limit=400;
 PRAGMA optimize;
 PRAGMA shrink_memory;
@@ -83,9 +83,8 @@ PRAGMA shrink_memory;
 /// Maintenance batch for the single-index `WITHOUT ROWID` `kv(tbl, key)` store.
 /// Every `kv` query uses the primary key directly, so `PRAGMA optimize` adds 1+ second
 /// of random B-tree sampling and fsync without changing any query plan.
-const KV_MAINTENANCE_PRAGMAS: &str = "
+const KV_POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA incremental_vacuum(256);
 PRAGMA shrink_memory;
 ";
 
@@ -163,6 +162,7 @@ impl LogEngine for SqliteEngine {
         let conn = Connection::open_with_flags(agent_dir.join(LOG_FILE), writer_flags())
             .map_err(storage)?;
         conn.execute_batch(LOG_WRITER_PRAGMAS).map_err(storage)?;
+        let _ = vacuum::ensure_incremental_auto_vacuum(&conn);
         ensure_wal_mode(&conn).map_err(storage)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -170,7 +170,7 @@ impl LogEngine for SqliteEngine {
         let (last_seq, has_v2_indexes) = match version {
             0 => {
                 conn.execute_batch(&format!(
-                    "PRAGMA auto_vacuum=INCREMENTAL; {SCHEMA_V1}{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
+                    "{SCHEMA_V1}{INDEXES_V2} PRAGMA user_version={SCHEMA_VERSION};"
                 ))
                 .map_err(storage)?;
                 (0i64, true)
@@ -642,7 +642,9 @@ impl AgentLog for SqliteLog {
         };
         tx.commit().map_err(storage)?;
         if removed > 0 {
-            let _ = conn.execute_batch(MAINTENANCE_PRAGMAS);
+            let _ =
+                vacuum::drain_incremental_vacuum(conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES);
+            let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
         }
         Ok(removed)
     }
@@ -671,7 +673,9 @@ impl AgentLog for SqliteLog {
         }
         tx.commit().map_err(storage)?;
         if removed > 0 {
-            let _ = conn.execute_batch(MAINTENANCE_PRAGMAS);
+            let _ =
+                vacuum::drain_incremental_vacuum(conn, vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES);
+            let _ = conn.execute_batch(LOG_POST_VACUUM_MAINTENANCE_PRAGMAS);
         }
         Ok(removed)
     }
@@ -786,6 +790,7 @@ impl KeyValueEngine for SqliteKeyValue {
         }
         let conn = Connection::open_with_flags(path, writer_flags()).map_err(failed)?;
         conn.execute_batch(KV_WRITER_PRAGMAS).map_err(failed)?;
+        let _ = vacuum::ensure_incremental_auto_vacuum(&conn);
         ensure_wal_mode(&conn).map_err(failed)?;
         let version: i64 = conn
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -793,7 +798,7 @@ impl KeyValueEngine for SqliteKeyValue {
         match version {
             0 => conn
                 .execute_batch(&format!(
-                    "PRAGMA auto_vacuum=INCREMENTAL; {KV_SCHEMA} PRAGMA user_version={KV_SCHEMA_VERSION};"
+                    "{KV_SCHEMA} PRAGMA user_version={KV_SCHEMA_VERSION};"
                 ))
                 .map_err(failed)?,
             KV_SCHEMA_VERSION => {}
@@ -869,9 +874,17 @@ impl KeyValue for SqliteTables {
     }
 
     fn maintain(&mut self) -> Result<(), StoreError> {
-        self.conn
-            .execute_batch(KV_MAINTENANCE_PRAGMAS)
-            .map_err(failed)
+        let migrated = vacuum::migrate_legacy_auto_vacuum(&self.conn).map_err(failed)?;
+        if !migrated {
+            let _ = vacuum::drain_incremental_vacuum(
+                &self.conn,
+                vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
+            );
+            self.conn
+                .execute_batch(KV_POST_VACUUM_MAINTENANCE_PRAGMAS)
+                .map_err(failed)?;
+        }
+        Ok(())
     }
 }
 

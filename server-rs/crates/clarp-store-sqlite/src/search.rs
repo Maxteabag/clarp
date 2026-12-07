@@ -91,9 +91,11 @@ const COUNT_IN_SINGLE_CHAT: &str = "SELECT count(*) FROM hit h \
      WHERE h.agent_id = ?2 \
      AND h.id IN (SELECT rowid FROM words WHERE words MATCH ?1)";
 
-const MAINTENANCE_PRAGMAS: &str = "
+/// Page budget reclaimed by `PRAGMA incremental_vacuum` after purging an agent's hits.
+const FORGET_VACUUM_PAGES: u32 = 512;
+
+const POST_VACUUM_MAINTENANCE_PRAGMAS: &str = "
 PRAGMA wal_checkpoint(PASSIVE);
-PRAGMA incremental_vacuum(256);
 PRAGMA analysis_limit=400;
 PRAGMA optimize;
 PRAGMA shrink_memory;
@@ -298,12 +300,7 @@ impl SearchIndex {
              PRAGMA journal_size_limit=8388608;
              PRAGMA wal_autocheckpoint=2000;",
         )?;
-        let page_count: i64 = db
-            .query_row("PRAGMA page_count", [], |row| row.get(0))
-            .unwrap_or(1);
-        if page_count == 0 {
-            let _ = db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;");
-        }
+        let _ = crate::vacuum::ensure_incremental_auto_vacuum(&db);
         crate::ensure_wal_mode(&db)?;
         db.execute_batch(SCHEMA)?;
         // A file that is not what this index writes is found here, not at the first search.
@@ -476,11 +473,58 @@ impl SearchIndex {
         Ok(())
     }
 
-    /// Runs non-blocking WAL checkpointing, bounded incremental vacuum, planner optimize,
+    /// Runs bounded incremental vacuum, non-blocking WAL checkpointing, planner optimize,
     /// and releases unused SQLite pager cache memory.
     pub fn maintain(&mut self) -> Result<(), SearchError> {
-        self.db.execute_batch(MAINTENANCE_PRAGMAS)?;
+        let _ = crate::vacuum::drain_incremental_vacuum(
+            &self.db,
+            crate::vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
+        );
+        self.db.execute_batch(POST_VACUUM_MAINTENANCE_PRAGMAS)?;
         Ok(())
+    }
+
+    /// Migrates a legacy `auto_vacuum = NONE` search index to `auto_vacuum = INCREMENTAL`
+    /// when dead freelist pages exceed threshold (>50% dead, or >=4 MiB dead).
+    ///
+    /// Runs FTS5 `optimize` before the one-time `VACUUM` so deleted FTS5 tombstone segments
+    /// collapse and return their pages to disk. Must be called off the boot/HTTP critical path
+    /// (on the background `search-index` writer thread). Never modifies `PRAGMA user_version`.
+    pub fn migrate_legacy_auto_vacuum(&mut self) -> Result<bool, SearchError> {
+        let auto_vacuum: i64 = self
+            .db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))?;
+        if auto_vacuum != 0 {
+            return Ok(false);
+        }
+        let page_count: i64 = self
+            .db
+            .query_row("PRAGMA page_count", [], |row| row.get(0))?;
+        if page_count == 0 {
+            self.db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
+            return Ok(true);
+        }
+        let freelist_count: i64 = self
+            .db
+            .query_row("PRAGMA freelist_count", [], |row| row.get(0))?;
+        if freelist_count <= 0 {
+            return Ok(false);
+        }
+        let page_size: i64 = self
+            .db
+            .query_row("PRAGMA page_size", [], |row| row.get(0))?;
+        let freelist_bytes = freelist_count.saturating_mul(page_size.max(0));
+        let qualifies = freelist_count > page_count / 2
+            || freelist_bytes >= crate::vacuum::LEGACY_VACUUM_MIN_FREELIST_BYTES;
+        if !qualifies {
+            return Ok(false);
+        }
+        // Collapse deleted FTS5 postings and tombstones before VACUUM so both words_data
+        // and sparse words_content B-tree pages compact back to disk.
+        self.db
+            .execute("INSERT INTO words(words) VALUES('optimize')", [])?;
+        crate::vacuum::vacuum_to_incremental(&self.db)?;
+        Ok(true)
     }
 
     /// Releases clean pages from this connection's SQLite pager cache back to the allocator.
@@ -491,18 +535,26 @@ impl SearchIndex {
     }
 
     /// Takes everything of an agent out of the index: it was removed, moved away, or its
-    /// conversation began again.
+    /// conversation began again. Reclaims freed FTS5 segments and pages incrementally.
     pub fn forget(&mut self, agent_id: &str) -> Result<(), SearchError> {
         let tx = self.db.transaction()?;
         tx.prepare_cached(
             "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = ?1)",
         )?
         .execute([agent_id])?;
-        tx.prepare_cached("DELETE FROM hit WHERE agent_id = ?1")?
+        let removed_hits = tx
+            .prepare_cached("DELETE FROM hit WHERE agent_id = ?1")?
             .execute([agent_id])?;
         tx.prepare_cached("DELETE FROM agent WHERE agent_id = ?1")?
             .execute([agent_id])?;
         tx.commit()?;
+        if removed_hits > 0 {
+            let _ = self
+                .db
+                .execute("INSERT INTO words(words, rank) VALUES('merge', -200)", []);
+            let _ = crate::vacuum::drain_incremental_vacuum(&self.db, FORGET_VACUUM_PAGES);
+            let _ = self.db.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+        }
         Ok(())
     }
 }
@@ -1706,5 +1758,186 @@ mod tests {
                 ("Friday".to_string(), true),
             ]
         );
+    }
+
+    #[test]
+    fn forget_drains_incremental_vacuum_and_reclaims_pages() {
+        let (mut index, _scratch) = index();
+        let av: i64 = index
+            .db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(av, 2, "new search.db must enable incremental auto_vacuum");
+
+        let body = "ephemeral helper diagnostic log output repeated ".repeat(60);
+        let rows: Vec<Row> = (0..220)
+            .map(|n| row(&format!("h-{n}"), 10_000 + n as i64, n as u64 + 1, &body))
+            .collect();
+        index.apply("helper-gone", &rows, &mark(220)).unwrap();
+        index
+            .apply(
+                "primary-kept",
+                &[row("p-1", 20_000, 1, "important Oslo meeting notes")],
+                &mark(1),
+            )
+            .unwrap();
+        index
+            .db
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
+        let pages_before: i64 = index
+            .db
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        assert!(pages_before > 120);
+
+        index.forget("helper-gone").unwrap();
+        let pages_after: i64 = index
+            .db
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        assert!(
+            pages_after < pages_before / 2,
+            "forget() must drain incremental_vacuum from {pages_before} pages, got {pages_after}"
+        );
+        assert_eq!(ids(&mut index, "oslo", &["primary-kept"]), ["p-1"]);
+    }
+
+    #[test]
+    fn migrate_legacy_auto_vacuum_shrinks_dead_search_db_without_changing_user_version() {
+        let unique = format!(
+            "clarp-search-legacy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _scratch = Scratch(dir.clone());
+        let path = dir.join("search.db");
+
+        // Build a legacy auto_vacuum=NONE search.db with >50% dead freelist.
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(&format!(
+                "PRAGMA auto_vacuum=NONE; PRAGMA journal_mode=WAL; {SCHEMA}"
+            ))
+            .unwrap();
+            let body = "archived janitor output payload words ".repeat(60);
+            let tx = db.unchecked_transaction().unwrap();
+            for n in 1..=220_i64 {
+                tx.execute(
+                    "INSERT INTO hit(id, agent_id, row_id, role, ts_ms, revision) VALUES (?1, 'janitor', ?2, 'assistant', ?3, ?4)",
+                    params![n * SAME_MS, format!("j-{n}"), n, n],
+                )
+                .unwrap();
+                tx.execute(
+                    "INSERT INTO words(rowid, text) VALUES (?1, ?2)",
+                    params![n * SAME_MS, body],
+                )
+                .unwrap();
+            }
+            tx.execute(
+                "INSERT INTO hit(id, agent_id, row_id, role, ts_ms, revision) VALUES (?1, 'kept', 'k-1', 'user', 500, 1)",
+                params![500 * SAME_MS],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO words(rowid, text) VALUES (?1, 'bergen ferry timetable')",
+                params![500 * SAME_MS],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO agent(agent_id, revision, begins_after, older_than, complete) VALUES ('kept', 1, 0, 'k-1', 1)",
+                [],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+            db.execute(
+                "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = 'janitor')",
+                [],
+            )
+            .unwrap();
+            db.execute("DELETE FROM hit WHERE agent_id = 'janitor'", [])
+                .unwrap();
+            db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .unwrap();
+        }
+
+        let (mut index, anew) = SearchIndex::open(&path).unwrap();
+        assert!(!anew);
+        // open() must never run VACUUM on the boot path.
+        let av_on_open: i64 = index
+            .db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(av_on_open, 0);
+        let pages_before: i64 = index
+            .db
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+
+        assert!(index.migrate_legacy_auto_vacuum().unwrap());
+        let av_after: i64 = index
+            .db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        let uv_after: i64 = index
+            .db
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        let pages_after: i64 = index
+            .db
+            .query_row("PRAGMA page_count", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(av_after, 2);
+        assert_eq!(uv_after, 0);
+        assert!(
+            pages_after < pages_before / 3,
+            "expected legacy search.db to shrink from {pages_before} pages, got {pages_after}"
+        );
+        assert_eq!(ids(&mut index, "bergen", &["kept"]), ["k-1"]);
+        // Subsequent calls are no-ops.
+        assert!(!index.migrate_legacy_auto_vacuum().unwrap());
+    }
+
+    #[test]
+    fn migrate_legacy_auto_vacuum_skips_healthy_search_db() {
+        let unique = format!(
+            "clarp-search-healthy-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _scratch = Scratch(dir.clone());
+        let path = dir.join("search.db");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch(&format!(
+                "PRAGMA auto_vacuum=NONE; PRAGMA journal_mode=WAL; {SCHEMA}"
+            ))
+            .unwrap();
+        }
+        let (mut index, anew) = SearchIndex::open(&path).unwrap();
+        assert!(!anew);
+        index
+            .apply(
+                "a1",
+                &[row("r1", 1000, 1, "healthy indexed conversation")],
+                &mark(1),
+            )
+            .unwrap();
+        assert!(!index.migrate_legacy_auto_vacuum().unwrap());
+        let av: i64 = index
+            .db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(av, 0);
     }
 }

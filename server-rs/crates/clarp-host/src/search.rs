@@ -101,6 +101,8 @@ enum Command {
         agent_id: String,
         answer: Answer<()>,
     },
+    /// One-time background migration of a legacy `auto_vacuum = NONE` index to `INCREMENTAL`.
+    MigrateLegacyAutoVacuum(Answer<bool>),
     /// A reader found the file damaged: it is thrown away and made anew.
     Discard,
 }
@@ -232,6 +234,10 @@ impl Desk {
         let agent_id = agent_id.to_string();
         self.ask(|answer| Command::Forget { agent_id, answer })
             .await
+    }
+
+    async fn migrate_legacy_auto_vacuum(&self) -> Result<bool, SearchError> {
+        self.ask(Command::MigrateLegacyAutoVacuum).await
     }
 
     /// A search, on a read-only connection of its own, off the runtime.
@@ -445,6 +451,16 @@ impl Writer {
                     let _ = answer.send(self.done(done));
                     dirty_since_shrink = true;
                 }
+                Command::MigrateLegacyAutoVacuum(answer) => {
+                    let done = self
+                        .index()
+                        .and_then(SearchIndex::migrate_legacy_auto_vacuum);
+                    if matches!(done, Ok(true)) {
+                        self.pool.invalidate();
+                    }
+                    let _ = answer.send(self.done(done));
+                    dirty_since_shrink = true;
+                }
                 Command::Discard => {
                     self.discard("a search found it damaged");
                     if let Err(error) = self.index() {
@@ -500,6 +516,8 @@ struct Indexer {
     /// [`BUSY_AFTER`] and [`SLOW_EVERY`], or what the Host's tests set.
     busy_after: Duration,
     slow_every: Duration,
+    /// Whether the one-time background legacy `auto_vacuum` migration check has run this boot.
+    legacy_vacuum_checked: bool,
 }
 
 /// What history is to be read: an agent's page now (and whether it works, so is read at the
@@ -537,6 +555,7 @@ impl Indexer {
             took: HashMap::new(),
             busy_after: waited("CLARP_SEARCH_BUSY_MS", BUSY_AFTER),
             slow_every: waited("CLARP_SEARCH_SLOW_MS", SLOW_EVERY),
+            legacy_vacuum_checked: false,
         }
     }
 
@@ -563,6 +582,16 @@ impl Indexer {
             }
             if !self.reread && std::mem::take(&mut self.roster_changed) {
                 self.sweep().await;
+            }
+            if !self.reread && !self.legacy_vacuum_checked {
+                self.legacy_vacuum_checked = true;
+                match self.app.search.migrate_legacy_auto_vacuum().await {
+                    Ok(true) => {
+                        eprintln!("clarp-host: search.db migrated to incremental auto_vacuum");
+                    }
+                    Ok(false) => {}
+                    Err(why) => self.failed(&why),
+                }
             }
             let now = Instant::now();
             let ready = self
@@ -763,8 +792,16 @@ impl Indexer {
             .collect();
         self.unread
             .retain(|agent_id| here.contains(agent_id.as_str()));
-        for agent_id in gone {
-            let _ = self.forget(&agent_id).await;
+        // Purge removed, janitor, and archived ephemeral helper agents in bounded chunks so
+        // upgrade cleanups never starve live searches or indexing on the background thread.
+        const PURGE_CHUNK: usize = 16;
+        for (idx, agent_id) in gone.into_iter().enumerate() {
+            if !self.forget(&agent_id).await && self.reread {
+                return;
+            }
+            if (idx + 1).is_multiple_of(PURGE_CHUNK) {
+                tokio::time::sleep(BREATH).await;
+            }
         }
         for (agent_id, head) in present {
             match self.marks.get(&agent_id) {
@@ -1233,6 +1270,7 @@ pub(crate) async fn tool(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
@@ -1258,5 +1296,130 @@ mod tests {
         let capped_utf8 = cap_indexed_text(multibyte);
         assert_eq!(capped_utf8.len(), MAX_INDEXED_TEXT_BYTES - 1);
         assert!(capped_utf8.is_ascii());
+    }
+
+    #[tokio::test]
+    async fn desk_migrates_legacy_search_db_on_background_thread() {
+        let unique = format!(
+            "clarp-host-search-vacuum-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(SEARCH_DB);
+
+        // Seed a legacy auto_vacuum=NONE search.db with >50% dead freelist.
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch(
+                "PRAGMA auto_vacuum=NONE;
+                 PRAGMA journal_mode=WAL;
+                 CREATE TABLE hit (
+                     id INTEGER PRIMARY KEY,
+                     agent_id TEXT NOT NULL,
+                     row_id TEXT NOT NULL,
+                     role TEXT NOT NULL,
+                     ts_ms INTEGER NOT NULL,
+                     revision INTEGER NOT NULL,
+                     UNIQUE (agent_id, row_id)
+                 ) STRICT;
+                 CREATE VIRTUAL TABLE words USING fts5(
+                     text, tokenize = 'unicode61 remove_diacritics 2'
+                 );
+                 CREATE TABLE agent (
+                     agent_id TEXT PRIMARY KEY,
+                     revision INTEGER NOT NULL,
+                     begins_after INTEGER NOT NULL,
+                     older_than TEXT,
+                     complete INTEGER NOT NULL
+                 ) STRICT;",
+            )
+            .unwrap();
+            let body = "ephemeral archived helper transcript noise ".repeat(60);
+            let tx = db.unchecked_transaction().unwrap();
+            for n in 1..=180_i64 {
+                tx.execute(
+                    "INSERT INTO hit(id, agent_id, row_id, role, ts_ms, revision) VALUES (?1, 'helper', ?2, 'assistant', ?3, ?4)",
+                    rusqlite::params![n << 10, format!("h-{n}"), n, n],
+                )
+                .unwrap();
+                tx.execute(
+                    "INSERT INTO words(rowid, text) VALUES (?1, ?2)",
+                    rusqlite::params![n << 10, body],
+                )
+                .unwrap();
+            }
+            tx.execute(
+                "INSERT INTO hit(id, agent_id, row_id, role, ts_ms, revision) VALUES (?1, 'kept', 'k-1', 'user', 500, 1)",
+                rusqlite::params![500_i64 << 10],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO words(rowid, text) VALUES (?1, 'trondheim harbour report')",
+                rusqlite::params![500_i64 << 10],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO agent(agent_id, revision, begins_after, older_than, complete) VALUES ('kept', 1, 0, 'k-1', 1)",
+                [],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+            db.execute(
+                "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = 'helper')",
+                [],
+            )
+            .unwrap();
+            db.execute("DELETE FROM hit WHERE agent_id = 'helper'", [])
+                .unwrap();
+            db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .unwrap();
+        }
+
+        let desk = Desk::new(path.clone());
+        // Warm the reader pool before migration to verify pool invalidation after VACUUM.
+        let before = desk
+            .search(
+                "trondheim".to_string(),
+                vec!["kept".to_string()],
+                10,
+                None,
+                Whole::Not,
+            )
+            .await
+            .unwrap();
+        assert_eq!(before.hits.len(), 1);
+
+        assert!(desk.migrate_legacy_auto_vacuum().await.unwrap());
+        assert!(!desk.migrate_legacy_auto_vacuum().await.unwrap());
+
+        let after = desk
+            .search(
+                "trondheim".to_string(),
+                vec!["kept".to_string()],
+                10,
+                None,
+                Whole::Not,
+            )
+            .await
+            .unwrap();
+        assert_eq!(after.hits.len(), 1);
+
+        let db = rusqlite::Connection::open(&path).unwrap();
+        let av: i64 = db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap();
+        let uv: i64 = db
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(av, 2);
+        assert_eq!(uv, 0);
+        drop(db);
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
