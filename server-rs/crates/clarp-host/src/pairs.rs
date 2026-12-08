@@ -14,6 +14,7 @@ use axum::http::HeaderMap;
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::conversation::Entry;
 use clarp_kernel::turn::Origin;
+use futures_util::stream::{self, StreamExt as _};
 use serde_json::{Value, json};
 
 use crate::bound_privacy;
@@ -21,8 +22,12 @@ use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{AgentRecord, Directory, Member};
 use crate::wire;
 
-/// Maximum rows scanned per participant log when projecting pair conversations.
+/// Maximum rows scanned per participant log when opening a single pair conversation.
 const PAIR_SCAN_LIMIT: usize = 2_000;
+/// Maximum rows scanned per active agent during the fleet-wide `GET /agent-conversations` list.
+const PAIR_LIST_SCAN_LIMIT: usize = 200;
+/// Bounded concurrency for `GET /agent-conversations` scans so large fleets never stampede.
+const PAIR_LIST_CONCURRENCY: usize = 8;
 
 /// Parses `pair:<first>:<second>` into its two non-empty, distinct agent IDs, canonicalized
 /// as `(low, high)` where `low < high`.
@@ -274,18 +279,19 @@ pub async fn list(
     let eligible: Vec<Arc<Member>> = directory
         .members
         .iter()
-        .filter(|m| !m.record.is_oracle_internal)
+        .filter(|m| !m.record.is_oracle_internal && m.record.archived_at_ms.is_none())
         .cloned()
         .collect();
 
-    let pages = futures_util::future::join_all(eligible.iter().map(|member| async move {
+    let pages: Vec<_> = stream::iter(eligible.into_iter().map(|member| async move {
         let page = member
             .agent
-            .tail(PAIR_SCAN_LIMIT, Which::chat(true))
-            .await
-            .ok();
+            .tail_without_waking(PAIR_LIST_SCAN_LIMIT, Which::chat(true))
+            .await;
         (member.record.agent_id.clone(), page)
     }))
+    .buffer_unordered(PAIR_LIST_CONCURRENCY)
+    .collect()
     .await;
 
     let mut grouped: BTreeMap<(String, String), Vec<ProjectedRow>> = BTreeMap::new();

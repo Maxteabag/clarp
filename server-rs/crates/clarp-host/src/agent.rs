@@ -2052,6 +2052,35 @@ impl AgentHandle {
         .await
     }
 
+    /// Reads the tail of a chat only if it is already awake or has read-only dormant metadata.
+    /// Never spawns an agent worker thread (used by fleet-wide scans like `GET /agent-conversations`).
+    pub async fn tail_without_waking(&self, limit: usize, which: Which) -> Option<Page> {
+        if let Some(read) = self
+            .read_glance(move |actor, _| actor.tail_of(limit, actor.chat_read(which)))
+            .await
+        {
+            return read.ok();
+        }
+        if let Some(page) = self
+            .read_dormant_log(which, move |log, meta, head, eff| {
+                clarp_actor::dormant_tail(log, meta, head, limit, eff)
+            })
+            .await
+        {
+            return Some(page);
+        }
+        if self.is_dormant() {
+            return None;
+        }
+        self.ask(|answer| Ask::Tail {
+            limit,
+            which,
+            answer,
+        })
+        .await
+        .ok()
+    }
+
     pub async fn after(
         &self,
         revision: u64,
