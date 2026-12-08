@@ -39,6 +39,7 @@ mod queue_strip;
 mod scroll_book;
 mod scroll_journal;
 mod settings_view;
+mod table_fit;
 mod triage;
 mod unasked;
 // ---- every preference, applied (Settings, Ctrl+K, :set, the settings file)
@@ -368,11 +369,22 @@ impl App {
             }
             chain
         };
+        // A snoozed chat (with its sub-agents) leaves the top of the list
+        // until it wakes: below every chat that is not snoozed, in order (#910).
+        let mut visible = visible;
+        if scope != "snoozed" && !snoozes.is_empty() {
+            let put_off = |row: &&clarp_core::roster::AgentRow| {
+                let top = ancestors(row).last().cloned().unwrap_or_else(|| row.session.clone());
+                snoozes.contains_key(&top)
+            };
+            let (later, now): (Vec<_>, Vec<_>) = visible.into_iter().partition(put_off);
+            visible = now.into_iter().chain(later).collect();
+        }
         let mut unfolded = self.unfolded.borrow().clone();
         if let Some(open) = by_session.get(selected).copied() {
             unfolded.extend(ancestors(open));
         }
-        let queue = engine.attention_queue();
+        let queue: Vec<String> = engine.attention_queue().into_iter().filter(|s| !snoozes.contains_key(s)).collect();
         let story_rings = engine.story_ring_map();
         let queue_pos: std::collections::HashMap<&str, i32> = queue
             .iter()
@@ -2132,6 +2144,8 @@ fn main() {
     intentions_view::wire(&window);
     dashboards_view::wire(&window);
     chat_menu::wire(&window);
+    triage::wire(&window);
+    table_fit::wire(&window);
     find_view::wire(&window);
     overview_view::wire(&window);
     stories_view::wire(&window);
