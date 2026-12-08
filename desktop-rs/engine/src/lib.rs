@@ -64,7 +64,7 @@ pub use render_spec::{FormState, FormView};
 pub use artifact_summary::Hydration;
 pub mod workspace;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -91,6 +91,13 @@ const SNAPSHOT_PATH: &str = "/agents/snapshot";
 const SNAPSHOT_ACTIVE_ONLY_PATH: &str = "/agents/snapshot?include_archived=false";
 /// Page size for lazy `GET /agents/archived` reads.
 const ARCHIVED_PAGE_LIMIT: usize = 100;
+/// Maximum number of inactive (not shown in any open pane) full conversations
+/// retained in memory; older inactive chats are evicted and re-hydrate cleanly
+/// from the transcript cache or Host when revisited.
+pub const MAX_INACTIVE_CONVERSATIONS: usize = 12;
+/// Tighter inactive conversation cap applied when the window is hidden or
+/// occluded to release heap memory while idle.
+const HIDDEN_INACTIVE_CONVERSATIONS: usize = 4;
 
 /// What a pump changed, for the UI to refresh.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -400,6 +407,9 @@ pub struct Engine {
     selected: String,
     waiting_for_session_choice: bool,
     conversations: HashMap<String, Conversation>,
+    /// Visited sessions ordered oldest (front) to most recently accessed (back)
+    /// for bounding inactive conversation memory.
+    conversation_lru: VecDeque<String>,
     muted: bool,
     presentation: clarp_core::presentation::Settings,
     presentation_cache: HashMap<String, CachedPresentation>,
@@ -558,6 +568,10 @@ impl Engine {
         // lifecycle
         let launch = lifecycle::Launch::new(&config.settings);
         let stories = stories::Stories::for_settings_path(config.settings.path());
+        let mut roster = Roster::default();
+        roster.suppress_ops();
+        let mut archived = Roster::archived();
+        archived.suppress_ops();
         Self {
             cache_key: normalized_base_url(&config.base_url),
             peers: Default::default(),
@@ -585,8 +599,8 @@ impl Engine {
             server_contract: None,
             server_info_loaded: false,
             host_modules: clarp_core::modules::HostModuleManifest::default(),
-            roster: Roster::default(),
-            archived: Roster::archived(),
+            roster,
+            archived,
             snapshot_without_archived: false,
             snapshot_applied: false,
             snapshot_not_modified_count: 0,
@@ -608,6 +622,7 @@ impl Engine {
             selected: String::new(),
             waiting_for_session_choice: false,
             conversations: HashMap::new(),
+            conversation_lru: VecDeque::new(),
             muted,
             presentation,
             presentation_cache: HashMap::new(),
@@ -710,7 +725,13 @@ impl Engine {
                 Message::SnapshotDue => {
                     self.snapshot_scheduled = false;
                     if self.connection_state != "pairing" {
-                        self.request_snapshot();
+                        if (!self.connected && self.outage_active())
+                            || (self.outage_active() && self.viewport_streaming() && self.live.viewport.stream_id.is_none())
+                        {
+                            self.snapshot_dirty = true;
+                        } else {
+                            self.request_snapshot();
+                        }
                     }
                 }
                 Message::SnapshotRetryDue(token) => self.snapshot_retry_due(token),
@@ -884,7 +905,7 @@ impl Engine {
     pub(crate) fn reset_archive_state(&mut self) {
         let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
         self.archived.apply_snapshot(&empty);
-        self.archived.take_ops();
+        let _ = self.archived.take_changed();
         self.snapshot_without_archived = false;
         self.snapshot_applied = false;
         self.stall_feature_offered = false;
@@ -906,7 +927,7 @@ impl Engine {
             if changed {
                 let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
                 self.archived.apply_snapshot(&wrapper);
-                let _ = self.archived.take_ops();
+                let _ = self.archived.take_changed();
             }
             if let Some(count) = self.archived_count.as_mut()
                 && *count > 0
@@ -951,6 +972,24 @@ impl Engine {
     pub fn conversation(&self, session: &str) -> Option<&Conversation> {
         on_peer!(self.peer_ref(session), |engine, local| engine.conversation(local));
         self.conversations.get(session)
+    }
+
+    /// Number of full conversations currently retained in RAM for this Host.
+    pub fn loaded_conversation_count(&self) -> usize {
+        self.conversations.len()
+    }
+
+    /// Releases non-essential in-memory caches (evicting older inactive
+    /// conversations, clearing presentation/block/transient caches) when the
+    /// window is hidden or occluded.
+    pub fn trim_memory(&mut self) {
+        self.evict_inactive_conversations(HIDDEN_INACTIVE_CONVERSATIONS);
+        self.presentation_cache.clear();
+        self.updates.clear_transient_caches();
+        blocks::clear_caches();
+        for peer in &mut self.peers.list {
+            peer.engine.trim_memory();
+        }
     }
     pub fn sending(&self) -> bool {
         self.sending
@@ -1186,7 +1225,7 @@ impl Engine {
                 self.changes.push(Change::Archive);
             } else {
                 self.archived.apply_snapshot(&snapshot);
-                if !self.archived.take_ops().is_empty() {
+                if self.archived.take_changed() {
                     self.changes.push(Change::Archive);
                 }
             }
@@ -1458,10 +1497,12 @@ impl Engine {
             return;
         }
         self.snapshot_retry = 0;
-        if !self.connected && self.outage_active() {
-            // Event stream is down during an outage: wait for reconnect /
-            // catch-up instead of spinning redundant `/agents/snapshot`
-            // fetches while offline.
+        if (!self.connected && self.outage_active())
+            || (self.outage_active() && self.viewport_streaming() && self.live.viewport.stream_id.is_none())
+        {
+            // Event stream is down or not yet named during an outage: wait for
+            // reconnect / catch-up instead of spinning redundant `/agents/snapshot`
+            // fetches before the stream's opening.
             self.snapshot_dirty = true;
             return;
         }
@@ -1471,7 +1512,7 @@ impl Engine {
 
     fn mutate_roster<R>(&mut self, change: impl FnOnce(&mut Roster) -> R) -> R {
         let result = change(&mut self.roster);
-        if !self.roster.take_ops().is_empty() {
+        if self.roster.take_changed() {
             self.changes.push(Change::Roster);
         }
         result
@@ -1498,7 +1539,7 @@ impl Engine {
             if !self.archived_loaded && !self.archived.agents().is_empty() {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
-                let _ = self.archived.take_ops();
+                let _ = self.archived.take_changed();
                 self.archived_raw.clear();
                 archive_changed = true;
             }
@@ -1512,7 +1553,7 @@ impl Engine {
                 if self.archived_raw.len() != before {
                     let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
                     self.archived.apply_snapshot(&wrapper);
-                    let _ = self.archived.take_ops();
+                    let _ = self.archived.take_changed();
                     archive_changed = true;
                 }
             }
@@ -1534,7 +1575,7 @@ impl Engine {
             self.archived_next_cursor = None;
             self.archived_raw.clear();
             self.archived.apply_snapshot(object);
-            archive_changed = !self.archived.take_ops().is_empty();
+            archive_changed = self.archived.take_changed();
             if archive_changed {
                 self.changes.push(Change::Archive);
             }
@@ -1724,6 +1765,9 @@ impl Engine {
             if self.panes.tree.active_session() != session {
                 self.with_panes(|panes| panes.set_active_session(session));
             }
+            self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
+        } else {
+            self.touch_conversation(session);
         }
         self.live_chat_opened(session);
         if session.starts_with("pair:") {
@@ -1807,16 +1851,112 @@ impl Engine {
                 eprintln!("clarp-engine: transcript cache: {error}");
             }
         });
+        self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
+    }
+
+    pub(crate) fn touch_conversation(&mut self, session: &str) {
+        if session.is_empty() || !self.conversations.contains_key(session) {
+            return;
+        }
+        if self.conversation_lru.back().map(String::as_str) != Some(session) {
+            self.conversation_lru.retain(|s| s != session);
+            self.conversation_lru.push_back(session.to_owned());
+        }
+    }
+
+    fn protected_conversation_sessions(&self) -> HashSet<String> {
+        let mut protected = HashSet::new();
+        if !self.selected.is_empty() {
+            protected.insert(self.selected.clone());
+        }
+        if self.peer {
+            protected.extend(self.live.shown.iter().cloned());
+        } else {
+            protected.extend(self.panes.tree.visible_sessions().into_iter().filter(|s| !s.is_empty()).map(str::to_owned));
+        }
+        protected.extend(self.log_in_flight.iter().cloned());
+        protected.extend(self.pending_log_mode.keys().cloned());
+        protected.extend(self.cache_save_due.iter().cloned());
+        protected.extend(self.deliveries.values().map(|(s, _)| s.clone()));
+        protected.extend(self.send_owners.values().map(|(s, _)| s.clone()));
+        protected.extend(self.tool_detail_requests.values().map(|(s, _)| s.clone()));
+        for (session, conversation) in &self.conversations {
+            if conversation.rows().iter().any(|m| m.pending || m.delivery_failed) {
+                protected.insert(session.clone());
+            }
+        }
+        protected
+    }
+
+    fn evict_conversation(&mut self, session: &str) {
+        self.search_before_evict(session);
+        self.conversations.remove(session);
+        self.presentation_cache.remove(session);
+        self.order_check.remove(session);
+        self.catching_up.remove(session);
+        self.cache_saved_version.remove(session);
+        self.live.viewport.deferred.remove(session);
+        self.live.viewport.after_read.remove(session);
+    }
+
+    /// Enforces an LRU cap of `max_inactive` conversations not currently shown
+    /// in any open pane or carrying in-flight/pending state.
+    pub(crate) fn evict_inactive_conversations(&mut self, max_inactive: usize) {
+        let protected = self.protected_conversation_sessions();
+        let mut inactive = self.conversations.keys().filter(|s| !protected.contains(*s)).count();
+        if inactive <= max_inactive {
+            return;
+        }
+        self.conversation_lru.retain(|s| self.conversations.contains_key(s));
+        let mut victims = Vec::with_capacity(inactive - max_inactive);
+        for session in &self.conversation_lru {
+            if inactive <= max_inactive {
+                break;
+            }
+            if !protected.contains(session) {
+                victims.push(session.clone());
+                inactive -= 1;
+            }
+        }
+        if inactive > max_inactive {
+            let mut extra: Vec<String> = self
+                .conversations
+                .keys()
+                .filter(|s| !protected.contains(*s) && !victims.contains(*s))
+                .cloned()
+                .collect();
+            extra.sort();
+            for session in extra {
+                if inactive <= max_inactive {
+                    break;
+                }
+                victims.push(session);
+                inactive -= 1;
+            }
+        }
+        for victim in &victims {
+            self.evict_conversation(victim);
+        }
+        if !victims.is_empty() {
+            let evicted: HashSet<&str> = victims.iter().map(String::as_str).collect();
+            self.conversation_lru.retain(|s| !evicted.contains(s.as_str()));
+        }
     }
 
     fn ensure_conversation(&mut self, session: &str) {
-        if session.is_empty() || self.conversations.contains_key(session) || clarp_core::all_hosts::is_peer_session(session) {
+        if session.is_empty() || clarp_core::all_hosts::is_peer_session(session) {
+            return;
+        }
+        if self.conversations.contains_key(session) {
+            self.touch_conversation(session);
             return;
         }
         let mut conversation = Conversation::new();
         conversation.open_session(session);
         conversation.take_ops();
         self.conversations.insert(session.to_owned(), conversation);
+        self.touch_conversation(session);
+        self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
     }
 
     /// Runs `change` on a conversation and records what it changed; a
@@ -1974,6 +2114,7 @@ impl Engine {
         self.continue_pending_log_request(session);
         self.viewport_log_settled(session);
         self.catch_up_log(session, answered);
+        self.evict_inactive_conversations(MAX_INACTIVE_CONVERSATIONS);
     }
 
     // ---- sending ---------------------------------------------------------
@@ -2208,7 +2349,7 @@ impl Engine {
             if enabled_active_only && !self.archived_open {
                 let empty = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(Vec::new()))]);
                 self.archived.apply_snapshot(&empty);
-                let _ = self.archived.take_ops();
+                let _ = self.archived.take_changed();
                 self.archived_raw.clear();
                 self.archived_loaded = false;
                 self.archived_dirty = true;
@@ -2279,7 +2420,7 @@ impl Engine {
             }
             let wrapper = serde_json::Map::from_iter([("agents".to_owned(), Value::Array(self.archived_raw.clone()))]);
             self.archived.apply_snapshot(&wrapper);
-            let _ = self.archived.take_ops();
+            let _ = self.archived.take_changed();
             self.changes.push(Change::Archive);
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {

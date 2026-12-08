@@ -738,12 +738,21 @@ fn decode_picture_later(key: PictureKey, bytes: Vec<u8>, max_side: u32) {
 
 /// Returns the decode's freed buffers to the system: glibc keeps freed
 /// memory in its arenas, so the RSS stayed at the peak.
-fn give_back_freed_memory() {
+pub(crate) fn give_back_freed_memory() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: malloc_trim only releases free heap pages.
     unsafe {
         libc::malloc_trim(0);
     }
+}
+
+/// Drops decoded video posters and completed chat picture caches when the
+/// window is hidden or occluded (in-flight `Picture::Loading` entries stay).
+pub(crate) fn trim_caches() {
+    POSTERS.with(|posters| posters.borrow_mut().clear());
+    PICTURES.with(|pictures| {
+        pictures.borrow_mut().retain(|_, picture| matches!(picture, Picture::Loading));
+    });
 }
 
 /// A picture's pixels, at most `max_side` on its longest side, plus whether

@@ -61,8 +61,11 @@ fn bounded_notification_reads() {
     settings.set(clarp_core::all_hosts::SETTING, true);
     let mut d = Driver::with_settings(&primary.base, settings);
     d.connect();
-    d.until("peer connected", |e| {
-        e.roster().find("@fake-host-2/mike").is_some()
+    d.until("primary and peer connected", |e| {
+        e.roster().find("mike").is_some()
+            && e.roster().find("rachel").is_some()
+            && e.roster().find("@fake-host-2/mike").is_some()
+            && e.live_epoch(&peer.base).is_some_and(|n| n >= 1)
     });
     d.engine.select("rachel");
     let unread = |d: &Driver, chat: &str| d.engine.roster().find(chat).unwrap().unread;

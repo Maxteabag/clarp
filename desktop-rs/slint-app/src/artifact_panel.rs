@@ -130,6 +130,30 @@ pub fn is_open(window: &AppWindow) -> bool {
     window.global::<ArtifactPanelBridge>().get_open()
 }
 
+/// Drops cached rasterized PDFs and decoded artifact images when the window is
+/// hidden or occluded (preserving the currently displayed artifact if open and
+/// any in-flight PDF load/render).
+pub(crate) fn trim_caches(window: &AppWindow) {
+    let keep_prefix = if is_open(window) {
+        CURRENT_ID.with(|id| {
+            let id = id.borrow();
+            (!id.is_empty()).then(|| format!("{id}\0"))
+        })
+    } else {
+        None
+    };
+    PDF_CACHE.with(|cache| {
+        cache.borrow_mut().retain(|k, entry| {
+            matches!(entry, PdfCacheEntry::Loading | PdfCacheEntry::Rendering { .. })
+                || keep_prefix.as_deref().is_some_and(|prefix| k.starts_with(prefix))
+        });
+    });
+    IMAGE_FILE_CACHE.with(|cache| match keep_prefix.as_deref() {
+        Some(prefix) => cache.borrow_mut().retain(|k, _| k.starts_with(prefix)),
+        None => cache.borrow_mut().clear(),
+    });
+}
+
 pub fn is_fullscreen(window: &AppWindow) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.get_open() && bridge.get_fullscreen()

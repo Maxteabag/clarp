@@ -47,6 +47,14 @@ thread_local! {
         RefCell::new(crate::model_sync::LruCache::new(REPORT_CACHE_CAP));
 }
 
+/// Drops cached parsed report blocks when no report is open and the window is
+/// hidden or occluded.
+pub(crate) fn trim_caches() {
+    if REPORT.with(|r| r.borrow().is_empty()) {
+        REPORT_BLOCKS_CACHE.with(|cache| cache.borrow_mut().clear());
+    }
+}
+
 #[derive(PartialEq, Eq)]
 struct ReportFingerprint {
     id: String,
