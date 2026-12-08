@@ -1055,6 +1055,9 @@ pub struct AgentHandle {
     /// mailbox takes every send. Held by a send while it is kept, and by the thread while it
     /// takes what was kept: no send is kept after that, nor lost between the two.
     route: Arc<tokio::sync::Mutex<bool>>,
+    /// Serializes background dormant `log.db` compaction against a waking worker's initial open.
+    /// Never acquired while holding `slot` or `close`.
+    log_maintenance: Arc<Mutex<()>>,
 }
 
 /// Where an agent's glance is kept between its reading and its opening: what is asked of an
@@ -1227,6 +1230,40 @@ impl AgentHandle {
         )
     }
 
+    /// Runs a bounded offline compaction pass on this agent's SQLite `log.db` only when the
+    /// agent is parked in [`ChannelState::Dormant`] with no live or queued work. Never wakes a
+    /// dormant agent and never races a waking worker thread.
+    pub(crate) fn compact_if_dormant<T>(
+        &self,
+        compact: impl FnOnce(&std::path::Path, &clarp_ports::codec::CodecSet) -> T,
+    ) -> Option<T> {
+        let Ok(_maintenance) = self.log_maintenance.try_lock() else {
+            return None;
+        };
+        let (dir, codecs) = {
+            let view = self.view.borrow().clone();
+            if view.broken.as_deref() == Some(OPENING)
+                || view.status.live.is_some()
+                || !view.status.waiting.is_empty()
+                || view.status.queue_depth > 0
+            {
+                return None;
+            }
+            let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+            let ChannelState::Dormant(dormant) = &*slot else {
+                return None;
+            };
+            if dormant.setup.engine.name() != "sqlite" {
+                return None;
+            }
+            (
+                dormant.setup.profile.dir.clone(),
+                dormant.setup.codecs.clone(),
+            )
+        };
+        Some(compact(&dir, &codecs))
+    }
+
     /// Sends a fire-and-forget notification only if the agent currently has a running thread.
     /// Dormant archived agents are never woken by fleet-wide broadcasts.
     fn send_if_running(&self, ask: Ask) {
@@ -1270,6 +1307,7 @@ impl AgentHandle {
                     self.alive.clone(),
                     self.glance.clone(),
                     self.route.clone(),
+                    self.log_maintenance.clone(),
                     true,
                     retire_at,
                 );
@@ -2784,6 +2822,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
         alive: Arc::new(AtomicI64::new(0)),
         glance,
         route,
+        log_maintenance: Arc::default(),
     }
 }
 
@@ -2819,6 +2858,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
     let glance: Arc<GlanceSlot> = Arc::default();
     let route: Arc<tokio::sync::Mutex<bool>> = Arc::default();
     let close: Arc<CloseState> = Arc::default();
+    let log_maintenance: Arc<Mutex<()>> = Arc::default();
     let slot = Arc::new(Mutex::new(ChannelState::Running(tx.clone())));
     let retire_at = idle_retire_for(&setup.record);
     let worker = Worker::new(
@@ -2830,6 +2870,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
         alive.clone(),
         glance.clone(),
         route.clone(),
+        log_maintenance.clone(),
         false,
         retire_at,
     );
@@ -2840,6 +2881,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
         alive,
         glance,
         route,
+        log_maintenance,
     };
     (handle, Unopened { worker, rx })
 }
@@ -2967,6 +3009,9 @@ struct Worker {
     slot: Arc<Mutex<ChannelState>>,
     /// Shared close state with [`AgentHandle`], always locked before `slot`.
     close: Arc<CloseState>,
+    /// Shared maintenance barrier with [`AgentHandle`] so waking waits for any in-flight dormant
+    /// hygiene compaction before opening `log.db`.
+    log_maintenance: Arc<Mutex<()>>,
     /// When an idle worker (archived or active) may retire its OS thread back to dormant state.
     idle_retire_at: Option<Instant>,
     /// Clears speech counts whenever this worker leaves (close, retirement, or panic).
@@ -3005,6 +3050,7 @@ impl Worker {
         alive: Arc<AtomicI64>,
         glance: Arc<GlanceSlot>,
         route: Arc<tokio::sync::Mutex<bool>>,
+        log_maintenance: Arc<Mutex<()>>,
         glance_read: bool,
         idle_retire_at: Option<Instant>,
     ) -> Self {
@@ -3072,6 +3118,7 @@ impl Worker {
             route,
             slot,
             close,
+            log_maintenance,
             idle_retire_at,
             _speaks_guard: speaks_guard,
             glance_read,
@@ -3930,6 +3977,15 @@ impl Worker {
         // How the journal names this thread when one request holds it long.
         let thread = self.thread_name();
         loop {
+            if self.actor.is_none() {
+                // Wait for any in-flight dormant hygiene compaction to finish before reading or
+                // opening `log.db`. Because `slot` is already `Running`, no new compaction starts.
+                drop(
+                    self.log_maintenance
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner),
+                );
+            }
             if self.actor.is_none() && !self.glance_read {
                 self.glance_read = true;
                 // Said as a slow hold of its thread is said, in the one line, with how long each
@@ -9773,9 +9829,18 @@ mod mailbox_tests {
                 alive: Arc::default(),
                 glance: Arc::default(),
                 route: Arc::default(),
+                log_maintenance: Arc::default(),
             },
             rx,
         )
+    }
+
+    #[test]
+    fn compact_if_dormant_skips_running_agent_without_invoking_closure() {
+        let (agent, _rx) = agent_mailbox();
+        assert!(!agent.is_dormant());
+        let ran = agent.compact_if_dormant(|_, _| true);
+        assert!(ran.is_none());
     }
 
     #[test]
