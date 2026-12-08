@@ -273,7 +273,7 @@ fn log_unavailable(reason: &str) -> String {
         // i18n: process output: the job has no log to show
         "no_log" => tr!("This process didn't register a log."),
         // i18n: process output: the log is in a folder Clarp is not allowed to read
-        "outside_allowed_roots" | "not_absolute" => tr!("Its log is outside the folders Clarp may read."),
+        "outside_allowed_roots" | "not_absolute" => tr!("Its log is outside the folders Pod may read."),
         // i18n: process output: the log file was deleted
         "missing" => tr!("Its log file is gone."),
         // i18n: process output: this device is not allowed to read logs

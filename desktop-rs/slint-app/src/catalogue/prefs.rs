@@ -129,7 +129,7 @@ pub(super) fn register() -> Vec<Setting> {
             en::tr!("Import settings…"),
             "settings",
             // i18n: Settings page and Ctrl+K, the line under the setting “Import settings…” saying what it does
-            en::tr!("Applies the valid preferences of a settings file exported from Clarp and reports the rest."),
+            en::tr!("Applies the valid preferences of a settings file exported from Pod and reports the rest."),
             &["restore", "load settings", "apply settings", "from file"],
         ),
         "ALL SETTINGS",

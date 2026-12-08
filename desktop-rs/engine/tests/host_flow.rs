@@ -317,7 +317,7 @@ fn connecting_pairing_and_forgetting_a_host() {
     d.engine.pair_device(&host.base, "123456");
     d.until("paired and live", |e| e.connection_state() == "live");
     let exchange = host.requests("POST", "/pairing/exchange").pop().unwrap();
-    assert_eq!(exchange["body"]["device_name"], "Clarp desktop");
+    assert_eq!(exchange["body"]["device_name"], "Pod desktop");
     let info = host.requests("GET", "/server-info");
     assert!(info.last().is_some_and(|r| r["authorization"] == "Bearer cld_probe_paired_device"), "the paired token is used: {info:?}");
     assert!(!d.engine.has_stored_credential(), "with the keyring off nothing is stored");

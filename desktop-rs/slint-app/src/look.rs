@@ -522,7 +522,7 @@ pub(crate) fn open_import(app: &Rc<App>, window: &AppWindow) {
     // i18n: settings, value editor title for importing a settings file (imperative)
     editor.set_label(tr!("Import settings").into());
     // i18n: settings, value editor description for importing a settings file
-    editor.set_description(tr!("A settings file exported from Clarp (or written by hand): its valid settings are applied, the rest is reported.").into());
+    editor.set_description(tr!("A settings file exported from Pod (or written by hand): its valid settings are applied, the rest is reported.").into());
     editor.set_key("".into());
     editor.set_range("".into());
     editor.set_colour(false);
@@ -719,7 +719,7 @@ pub(crate) fn edit_file(app: &App) -> bool {
             let script = format!("exec {editor} \"$1\"");
             let command: Vec<String> = vec!["sh".into(), "-c".into(), script, "sh".into(), file.clone()];
             let xdg = clarp_core::links::find_executable("xdg-terminal-exec").is_some();
-            let (program, arguments) = clarp_core::links::terminal_command(xdg, "Clarp settings", &folder, &command);
+            let (program, arguments) = clarp_core::links::terminal_command(xdg, "Pod settings", &folder, &command);
             let launcher = clarp_engine::lifecycle::default_terminal_launcher();
             launcher(&clarp_engine::lifecycle::TerminalCommand { program: program.clone(), arguments, directory: folder })
                 // i18n: settings notice: the terminal to edit the settings file did not start; {0} is the program, {1} the reason

@@ -9,7 +9,7 @@ pub const RESTORE_VARIABLES: &[&str] = &["CLARP_RESTORE_DESKTOP", "CLARP_RESTORE
 pub const BACKENDS: &[&str] = &["claude", "codex", "grok", crate::catalog::ANTIGRAVITY_ACP, "opencode", "deepseek", "muse"];
 
 pub const HELP: &str = "Usage: clarp-desktop [options]
-Clarp desktop and agent launcher
+Pod desktop and agent launcher
 
 Options:
   -h, --help               Displays help on commandline options.

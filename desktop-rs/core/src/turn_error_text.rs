@@ -68,7 +68,7 @@ fn template(language: &str, key: &str) -> Option<String> {
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the backend's process ended unexpectedly); {backend} is a backend name (Claude, Codex, ...), not translated
         "error.runner_exit" => tr!("error.runner_exit" => "{backend} stopped unexpectedly. Try again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (a signal from outside the Host ended the turn)
-        "error.ended_from_outside" => tr!("error.ended_from_outside" => "Something outside Clarp ended the turn. Send the message again."),
+        "error.ended_from_outside" => tr!("error.ended_from_outside" => "Something outside Pod ended the turn. Send the message again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the turn was cut off before it finished (a restart, a process that went without a word))
         "error.interrupted" => tr!("error.interrupted" => "The turn was cut off before it finished. Send the message again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the Host could not start the turn)

@@ -34,7 +34,7 @@ pub fn arguments(args: &[String], settings: &Settings) -> Option<Result<(String,
     };
     let valid = url::Url::parse(&host).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty()));
     if !valid {
-        return Some(Err(format!("{host} is not a Clarp server URL (https://host[:port])")));
+        return Some(Err(format!("{host} is not a Pod server URL (https://host[:port])")));
     }
     Some(Ok((session, host)))
 }
@@ -207,7 +207,7 @@ mod tests {
             assert!(matches!(arguments(&args(list), &settings), Some(Err(message)) if message.starts_with("usage:")), "{list:?}");
         }
         for url in ["ftp://host", "https://"] {
-            assert!(matches!(arguments(&args(&["--agent-terminal", "r", "--host", url]), &settings), Some(Err(m)) if m.contains("not a Clarp server URL")), "{url}");
+            assert!(matches!(arguments(&args(&["--agent-terminal", "r", "--host", url]), &settings), Some(Err(m)) if m.contains("not a Pod server URL")), "{url}");
         }
     }
 }

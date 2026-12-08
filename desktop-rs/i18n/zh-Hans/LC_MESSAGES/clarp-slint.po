@@ -71,8 +71,8 @@ msgstr "棕黑底色上暖羊皮纸色调的衬线字体，蓝光很少。适合
 
 #. settings, value editor description for importing a settings file
 msgid ""
-"A settings file exported from Clarp (or written by hand): its valid settings are applied, the rest is reported."
-msgstr "从 Clarp 导出（或手写）的设置文件：应用其中有效的设置，其余项会列出报告。"
+"A settings file exported from Pod (or written by hand): its valid settings are applied, the rest is reported."
+msgstr "从 Pod 导出（或手写）的设置文件：应用其中有效的设置，其余项会列出报告。"
 
 #. form card footnote, in place of a text field's label when it has none
 msgid "A text"
@@ -349,8 +349,8 @@ msgid "Anonymous agents by default"
 msgstr "默认使用匿名智能体"
 
 #. dictation error: another window records already
-msgid "Another Clarp window is recording. Stop that recording before starting here."
-msgstr "另一个 Clarp 窗口正在录音。请先停止那边的录音，再在此处开始。"
+msgid "Another Pod window is recording. Stop that recording before starting here."
+msgstr "另一个 Pod 窗口正在录音。请先停止那边的录音，再在此处开始。"
 
 #. window banner: another Clarp window saved its pane layout later; this window's is kept as a recovery copy
 msgid ""
@@ -408,8 +408,8 @@ msgstr "下一条消息时生效。"
 
 #. Settings page and Ctrl+K, the line under the setting “Import settings…” saying what it does
 msgid ""
-"Applies the valid preferences of a settings file exported from Clarp and reports the rest."
-msgstr "应用从 Clarp 导出的设置文件中的有效偏好设置，并报告其余项。"
+"Applies the valid preferences of a settings file exported from Pod and reports the rest."
+msgstr "应用从 Pod 导出的设置文件中的有效偏好设置，并报告其余项。"
 
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
@@ -853,12 +853,12 @@ msgid "Chosen"
 msgstr "已选择"
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
-msgid "Clarp preview versions"
-msgstr "Clarp 预览版本"
+msgid "Pod preview versions"
+msgstr "Pod 预览版本"
 
 #. the system media controls' title while Clarp reads a reply aloud
-msgid "Clarp voice reply"
-msgstr "Clarp 语音回复"
+msgid "Pod voice reply"
+msgstr "Pod 语音回复"
 
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
@@ -1133,8 +1133,8 @@ msgid "Connect and select an agent before assigning a contact"
 msgstr "请先连接并选择智能体，再指定联系人"
 
 #. Connection page, title (verb phrase); Clarp is the product name
-msgid "Connect to Clarp"
-msgstr "连接到 Clarp"
+msgid "Connect to Pod"
+msgstr "连接到 Pod"
 
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
@@ -1691,8 +1691,8 @@ msgid "Enlarge"
 msgstr "放大"
 
 #. pairing dialog, error: the Host address is not a web address
-msgid "Enter a valid Clarp server URL"
-msgstr "请输入有效的 Clarp 服务器 URL"
+msgid "Enter a valid Pod server URL"
+msgstr "请输入有效的 Pod 服务器 URL"
 
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
@@ -2392,8 +2392,8 @@ msgid "Its log is empty so far."
 msgstr "日志暂时为空。"
 
 #. process output: the log is in a folder Clarp is not allowed to read
-msgid "Its log is outside the folders Clarp may read."
-msgstr "其日志位于 Clarp 无权读取的文件夹中。"
+msgid "Its log is outside the folders Pod may read."
+msgstr "其日志位于 Pod 无权读取的文件夹中。"
 
 #. Settings > Appearance, description of the "Terminal" reading theme (font and product names stay as they are)
 msgid "JetBrains Mono on the dark palette. The default."
@@ -3629,8 +3629,8 @@ msgstr "在右侧打开第二个窗格。"
 
 #. Ctrl+K command palette, the line under the command “Open report in browser” saying what it does
 msgid ""
-"Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview."
-msgstr "在新的浏览器窗口中打开 HTML 报告的完整页面，包括图片和排版；简单的报告由 Clarp 快速预览。"
+"Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview."
+msgstr "在新的浏览器窗口中打开 HTML 报告的完整页面，包括图片和排版；简单的报告由 Pod 快速预览。"
 
 #. Ctrl+K command palette, the line under the command “Show work” saying what it does
 msgid ""
@@ -3663,8 +3663,8 @@ msgid "Opens the hub to start a new agent."
 msgstr "打开新建智能体面板。"
 
 #. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
-msgid "Opens the new-agent hub each time Clarp starts."
-msgstr "每次 Clarp 启动时打开新建智能体面板。"
+msgid "Opens the new-agent hub each time Pod starts."
+msgstr "每次 Pod 启动时打开新建智能体面板。"
 
 #. Ctrl+K command palette, the line under the command “Next agent” saying what it does
 msgid "Opens the next agent in the list."
@@ -4630,8 +4630,8 @@ msgid "Show / hide sidebar"
 msgstr "显示 / 隐藏侧栏"
 
 #. tray icon menu: bring the Clarp window forward
-msgid "Show Clarp"
-msgstr "显示 Clarp"
+msgid "Show Pod"
+msgstr "显示 Pod"
 
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
@@ -4946,12 +4946,12 @@ msgid "Start"
 msgstr "启动"
 
 #. Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
-msgid "Start a new agent when Clarp opens, instead of reopening the last chat"
-msgstr "Clarp 打开时启动新智能体，而不是重新打开上次的聊天"
+msgid "Start a new agent when Pod opens, instead of reopening the last chat"
+msgstr "Pod 打开时启动新智能体，而不是重新打开上次的聊天"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
-msgid "Start a new agent when opening Clarp"
-msgstr "打开 Clarp 时启动新智能体"
+msgid "Start a new agent when opening Pod"
+msgstr "打开 Pod 时启动新智能体"
 
 #. Start agent dialog, title (an action: start a new named agent)
 msgid "Start an agent"
@@ -5286,8 +5286,8 @@ msgid "Text weight"
 msgstr "文字粗细"
 
 #. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-msgid "The Clarp Host this window talks to, and its address and state."
-msgstr "此窗口连接的 Clarp Host，及其地址和状态。"
+msgid "The Pod Host this window talks to, and its address and state."
+msgstr "此窗口连接的 Pod Host，及其地址和状态。"
 
 #. agent terminal window, error: {0} is the Host's address, {1} a number of seconds
 msgid "The Host at {0} did not answer within {1} seconds."
@@ -5541,8 +5541,8 @@ msgid "This form is closed."
 msgstr "此表单已关闭。"
 
 #. form card in the chat, shown when the form uses features this app version does not know; "Clarp" stays as is
-msgid "This form needs a newer version of Clarp."
-msgstr "此表单需要更新版本的 Clarp。"
+msgid "This form needs a newer version of Pod."
+msgstr "此表单需要更新版本的 Pod。"
 
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
@@ -5755,8 +5755,8 @@ msgid "Up: {}"
 msgstr "纵轴：{}"
 
 #. decision card: this app is too old for the kind of question asked
-msgid "Update Clarp to answer this kind of question"
-msgstr "更新 Clarp 后才能回答此类问题"
+msgid "Update Pod to answer this kind of question"
+msgstr "更新 Pod 后才能回答此类问题"
 
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
@@ -7426,8 +7426,8 @@ msgstr "详细信息"
 #. chat, failed-turn card, the sentence saying why the agent's turn failed (a signal from outside the Host ended the turn)
 #. context: error.ended_from_outside
 msgctxt "error.ended_from_outside"
-msgid "Something outside Clarp ended the turn. Send the message again."
-msgstr "Clarp 之外的某个程序结束了本轮。请重新发送消息。"
+msgid "Something outside Pod ended the turn. Send the message again."
+msgstr "Pod 之外的某个程序结束了本轮。请重新发送消息。"
 
 #. chat, failed-turn card, the sentence saying why the agent's turn failed (the agent's folder is gone); {folder} is a folder path
 #. context: error.folder_missing
@@ -7896,8 +7896,8 @@ msgstr "等你回答"
 #. desktop notification, body of a private agent's question: its words are not shown
 #. context: notify.body.open_to_answer
 msgctxt "notify.body.open_to_answer"
-msgid "Open Clarp to answer."
-msgstr "打开 Clarp 以回答。"
+msgid "Open Pod to answer."
+msgstr "打开 Pod 以回答。"
 
 #. desktop notification, body when Undo came after the agent got the answer
 #. context: notify.body.too_late

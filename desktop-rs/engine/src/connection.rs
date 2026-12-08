@@ -112,7 +112,7 @@ impl Engine {
         self.set_base_url(&url);
         let Some(endpoint) = Url::parse(&self.base_url).ok().filter(|u| u.host_str().is_some_and(|h| !h.is_empty())) else {
             // i18n: pairing dialog, error: the Host address is not a web address
-            self.set_error(&tr!("Enter a valid Clarp server URL"));
+            self.set_error(&tr!("Enter a valid Pod server URL"));
             return;
         };
         self.token.clear();
@@ -122,7 +122,7 @@ impl Engine {
         self.set_connecting(true);
         self.set_connection_state("pairing");
         self.set_error("");
-        self.api.post_json("pairing", "/pairing/exchange", json!({"code": code, "device_name": "Clarp desktop"}), None);
+        self.api.post_json("pairing", "/pairing/exchange", json!({"code": code, "device_name": "Pod desktop"}), None);
     }
 
     pub(crate) fn handle_pairing(&mut self, object: &Object) {

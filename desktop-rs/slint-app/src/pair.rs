@@ -29,7 +29,7 @@ pub fn arguments(args: &[String]) -> Option<Result<(String, String), String>> {
     }
     let valid = url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty()));
     if !valid {
-        return Some(Err(format!("{url} is not a Clarp server URL (https://host[:port])")));
+        return Some(Err(format!("{url} is not a Pod server URL (https://host[:port])")));
     }
     Some(Ok((url, code)))
 }
@@ -54,7 +54,7 @@ fn device_name() -> String {
     let named = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0;
     let host = if named { String::from_utf8_lossy(&buffer[..buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len())]).into_owned() } else { String::new() };
     let host = host.trim().trim_end_matches(".local");
-    if host.is_empty() { "Clarp desktop".into() } else { format!("Clarp desktop on {host}") }
+    if host.is_empty() { "Pod desktop".into() } else { format!("Pod desktop on {host}") }
 }
 
 /// Stores and removes a throwaway item: what pairing will need.
@@ -141,7 +141,7 @@ mod tests {
             assert!(matches!(arguments(&args(list)), Some(Err(message)) if message.starts_with("usage:")), "{list:?}");
         }
         for url in ["workstation-b", "ftp://host", "https://"] {
-            assert!(matches!(arguments(&args(&["--pair", url, "123456"])), Some(Err(message)) if message.contains("not a Clarp server URL")), "{url}");
+            assert!(matches!(arguments(&args(&["--pair", url, "123456"])), Some(Err(message)) if message.contains("not a Pod server URL")), "{url}");
         }
     }
 

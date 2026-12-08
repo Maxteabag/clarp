@@ -607,7 +607,7 @@ impl Audio {
         if !self.lease.acquire(&session) {
             self.recording_session.clear();
             // i18n: dictation error: another window records already
-            self.notices.push(Notice::Error(clarp_core::tr!("Another Clarp window is recording. Stop that recording before starting here.")));
+            self.notices.push(Notice::Error(clarp_core::tr!("Another Pod window is recording. Stop that recording before starting here.")));
             return;
         }
         self.quiet();

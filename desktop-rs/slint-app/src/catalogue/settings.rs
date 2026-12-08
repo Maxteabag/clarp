@@ -436,10 +436,10 @@ fn startup() -> Vec<Setting> {
             e(
                 "new-agent-on-startup",
                 // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
-                en::tr!("Start a new agent when opening Clarp"),
+                en::tr!("Start a new agent when opening Pod"),
                 "startup",
                 // i18n: Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
-                en::tr!("Opens the new-agent hub each time Clarp starts."),
+                en::tr!("Opens the new-agent hub each time Pod starts."),
                 &["startup", "launch", "on open", "new session", "boot", "toggle"],
             ),
             "STARTUP",
@@ -945,7 +945,7 @@ fn host() -> Vec<Setting> {
                 en::tr!("Host connection"),
                 "host",
                 // i18n: Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-                en::tr!("The Clarp Host this window talks to, and its address and state."),
+                en::tr!("The Pod Host this window talks to, and its address and state."),
                 &["host", "server", "connect", "url", "address", "status"],
             ),
             "HOST",
@@ -953,7 +953,7 @@ fn host() -> Vec<Setting> {
         )
         .label_from(|app| {
             let engine = app.engine.borrow();
-            if engine.server_name().is_empty() { "Clarp Host".to_owned() } else { engine.server_name().to_owned() }
+            if engine.server_name().is_empty() { "Pod Host".to_owned() } else { engine.server_name().to_owned() }
         })
         .detail(|app| {
             let engine = app.engine.borrow();

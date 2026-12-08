@@ -58,7 +58,7 @@ impl ksni::Tray for ClarpTray {
         use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
         vec![
             // i18n: tray icon menu: bring the Clarp window forward
-            StandardItem { label: clarp_core::tr!("Show Clarp"), activate: Box::new(|tray: &mut Self| (tray.act)(Action::Show)), ..Default::default() }.into(),
+            StandardItem { label: clarp_core::tr!("Show Pod"), activate: Box::new(|tray: &mut Self| (tray.act)(Action::Show)), ..Default::default() }.into(),
             CheckmarkItem {
                 // i18n: tray icon menu, check item: stop reading agents' replies aloud
                 label: clarp_core::tr!("Mute voice replies"),

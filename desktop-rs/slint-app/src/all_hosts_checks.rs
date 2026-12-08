@@ -308,7 +308,7 @@ pub fn all_hosts_check(out: String) {
             check(!engine.host_answers_for_session(NOVA), "the peer's chat is read-only");
             check(engine.host_answers_for_session("rachel"), "the primary's chats still send");
             let diagnostics = engine.host_diagnostics(&peer_url(), "desktop-linux", "0", "check");
-            check(diagnostics.starts_with("Clarp diagnostics\n") && !diagnostics.contains("127.0.0.1") && !diagnostics.contains("Peer Host"),
+            check(diagnostics.starts_with("Pod diagnostics\n") && !diagnostics.contains("127.0.0.1") && !diagnostics.contains("Peer Host"),
                 &format!("the diagnostics name nothing private: {diagnostics}"));
             let nova = engine.roster().find(NOVA).cloned();
             check(nova.as_ref().is_some_and(|a| a.latest_state == "offline"), &format!("the peer's rows stay, offline: {:?}", nova.map(|a| a.latest_state)));

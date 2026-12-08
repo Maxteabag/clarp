@@ -75,9 +75,9 @@ msgstr ""
 
 #. settings, value editor description for importing a settings file
 msgid ""
-"A settings file exported from Clarp (or written by hand): its valid settings are applied, the rest is reported."
+"A settings file exported from Pod (or written by hand): its valid settings are applied, the rest is reported."
 msgstr ""
-"Clarp से एक्सपोर्ट की गई (या हाथ से लिखी गई) सेटिंग्स फ़ाइल: इसकी सही सेटिंग्स लागू की जाती हैं, बाकी के बारे में बताया जाता है।"
+"Pod से एक्सपोर्ट की गई (या हाथ से लिखी गई) सेटिंग्स फ़ाइल: इसकी सही सेटिंग्स लागू की जाती हैं, बाकी के बारे में बताया जाता है।"
 
 #. form card footnote, in place of a text field's label when it has none
 msgid "A text"
@@ -355,9 +355,9 @@ msgid "Anonymous agents by default"
 msgstr "डिफ़ॉल्ट रूप से गुमनाम एजेंट"
 
 #. dictation error: another window records already
-msgid "Another Clarp window is recording. Stop that recording before starting here."
+msgid "Another Pod window is recording. Stop that recording before starting here."
 msgstr ""
-"Clarp की दूसरी विंडो रिकॉर्ड कर रही है। यहां शुरू करने से पहले वह रिकॉर्डिंग रोकें।"
+"Pod की दूसरी विंडो रिकॉर्ड कर रही है। यहां शुरू करने से पहले वह रिकॉर्डिंग रोकें।"
 
 #. window banner: another Clarp window saved its pane layout later; this window's is kept as a recovery copy
 msgid ""
@@ -416,9 +416,9 @@ msgstr "अगले मैसेज से लागू होगा।"
 
 #. Settings page and Ctrl+K, the line under the setting “Import settings…” saying what it does
 msgid ""
-"Applies the valid preferences of a settings file exported from Clarp and reports the rest."
+"Applies the valid preferences of a settings file exported from Pod and reports the rest."
 msgstr ""
-"Clarp से एक्सपोर्ट की गई सेटिंग्स फ़ाइल की सही सेटिंग्स लागू करता है और बाकी के बारे में बताता है।"
+"Pod से एक्सपोर्ट की गई सेटिंग्स फ़ाइल की सही सेटिंग्स लागू करता है और बाकी के बारे में बताता है।"
 
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
@@ -869,12 +869,12 @@ msgid "Chosen"
 msgstr "चुना गया"
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
-msgid "Clarp preview versions"
-msgstr "Clarp प्रीव्यू वर्शन"
+msgid "Pod preview versions"
+msgstr "Pod प्रीव्यू वर्शन"
 
 #. the system media controls' title while Clarp reads a reply aloud
-msgid "Clarp voice reply"
-msgstr "Clarp का आवाज़ में जवाब"
+msgid "Pod voice reply"
+msgstr "Pod का आवाज़ में जवाब"
 
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
@@ -1149,8 +1149,8 @@ msgid "Connect and select an agent before assigning a contact"
 msgstr "संपर्क असाइन करने से पहले कनेक्ट करें और कोई एजेंट चुनें"
 
 #. Connection page, title (verb phrase); Clarp is the product name
-msgid "Connect to Clarp"
-msgstr "Clarp से कनेक्ट करें"
+msgid "Connect to Pod"
+msgstr "Pod से कनेक्ट करें"
 
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
@@ -1710,8 +1710,8 @@ msgid "Enlarge"
 msgstr "बड़ा करें"
 
 #. pairing dialog, error: the Host address is not a web address
-msgid "Enter a valid Clarp server URL"
-msgstr "Clarp सर्वर का सही URL डालें"
+msgid "Enter a valid Pod server URL"
+msgstr "Pod सर्वर का सही URL डालें"
 
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
@@ -2422,8 +2422,8 @@ msgid "Its log is empty so far."
 msgstr "इसका लॉग अभी तक खाली है।"
 
 #. process output: the log is in a folder Clarp is not allowed to read
-msgid "Its log is outside the folders Clarp may read."
-msgstr "इसका लॉग उन फ़ोल्डरों से बाहर है जिन्हें Clarp पढ़ सकता है।"
+msgid "Its log is outside the folders Pod may read."
+msgstr "इसका लॉग उन फ़ोल्डरों से बाहर है जिन्हें Pod पढ़ सकता है।"
 
 #. Settings > Appearance, description of the "Terminal" reading theme (font and product names stay as they are)
 msgid "JetBrains Mono on the dark palette. The default."
@@ -3666,9 +3666,9 @@ msgstr "दाईं ओर दूसरा पेन खोलता है।"
 
 #. Ctrl+K command palette, the line under the command “Open report in browser” saying what it does
 msgid ""
-"Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview."
+"Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview."
 msgstr ""
-"HTML रिपोर्ट का पूरा पेज, तस्वीरों और लेआउट समेत, नई ब्राउज़र विंडो में खोलता है; सादी रिपोर्ट Clarp झटपट प्रीव्यू में दिखाता है।"
+"HTML रिपोर्ट का पूरा पेज, तस्वीरों और लेआउट समेत, नई ब्राउज़र विंडो में खोलता है; सादी रिपोर्ट Pod झटपट प्रीव्यू में दिखाता है।"
 
 #. Ctrl+K command palette, the line under the command “Show work” saying what it does
 msgid ""
@@ -3703,8 +3703,8 @@ msgid "Opens the hub to start a new agent."
 msgstr "नया एजेंट शुरू करने के लिए हब खोलता है।"
 
 #. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
-msgid "Opens the new-agent hub each time Clarp starts."
-msgstr "हर बार Clarp शुरू होने पर नए एजेंट का हब खोलता है।"
+msgid "Opens the new-agent hub each time Pod starts."
+msgstr "हर बार Pod शुरू होने पर नए एजेंट का हब खोलता है।"
 
 #. Ctrl+K command palette, the line under the command “Next agent” saying what it does
 msgid "Opens the next agent in the list."
@@ -4675,8 +4675,8 @@ msgid "Show / hide sidebar"
 msgstr "साइडबार दिखाएं / छिपाएं"
 
 #. tray icon menu: bring the Clarp window forward
-msgid "Show Clarp"
-msgstr "Clarp दिखाएं"
+msgid "Show Pod"
+msgstr "Pod दिखाएं"
 
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
@@ -4997,12 +4997,12 @@ msgid "Start"
 msgstr "शुरू करें"
 
 #. Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
-msgid "Start a new agent when Clarp opens, instead of reopening the last chat"
-msgstr "Clarp खुलने पर पिछली चैट दोबारा खोलने के बजाय नया एजेंट शुरू करें"
+msgid "Start a new agent when Pod opens, instead of reopening the last chat"
+msgstr "Pod खुलने पर पिछली चैट दोबारा खोलने के बजाय नया एजेंट शुरू करें"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
-msgid "Start a new agent when opening Clarp"
-msgstr "Clarp खोलने पर नया एजेंट शुरू करें"
+msgid "Start a new agent when opening Pod"
+msgstr "Pod खोलने पर नया एजेंट शुरू करें"
 
 #. Start agent dialog, title (an action: start a new named agent)
 msgid "Start an agent"
@@ -5338,8 +5338,8 @@ msgid "Text weight"
 msgstr "टेक्स्ट का वज़न"
 
 #. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-msgid "The Clarp Host this window talks to, and its address and state."
-msgstr "यह विंडो जिस Clarp Host से बात करती है, उसका पता और स्थिति।"
+msgid "The Pod Host this window talks to, and its address and state."
+msgstr "यह विंडो जिस Pod Host से बात करती है, उसका पता और स्थिति।"
 
 #. agent terminal window, error: {0} is the Host's address, {1} a number of seconds
 msgid "The Host at {0} did not answer within {1} seconds."
@@ -5595,8 +5595,8 @@ msgid "This form is closed."
 msgstr "यह फ़ॉर्म बंद हो चुका है।"
 
 #. form card in the chat, shown when the form uses features this app version does not know; "Clarp" stays as is
-msgid "This form needs a newer version of Clarp."
-msgstr "इस फ़ॉर्म के लिए Clarp का नया वर्शन चाहिए।"
+msgid "This form needs a newer version of Pod."
+msgstr "इस फ़ॉर्म के लिए Pod का नया वर्शन चाहिए।"
 
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
@@ -5810,8 +5810,8 @@ msgid "Up: {}"
 msgstr "ऊर्ध्वाधर: {}"
 
 #. decision card: this app is too old for the kind of question asked
-msgid "Update Clarp to answer this kind of question"
-msgstr "इस तरह के सवाल का जवाब देने के लिए Clarp अपडेट करें"
+msgid "Update Pod to answer this kind of question"
+msgstr "इस तरह के सवाल का जवाब देने के लिए Pod अपडेट करें"
 
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
@@ -7539,8 +7539,8 @@ msgstr "जानकारी"
 #. chat, failed-turn card, the sentence saying why the agent's turn failed (a signal from outside the Host ended the turn)
 #. context: error.ended_from_outside
 msgctxt "error.ended_from_outside"
-msgid "Something outside Clarp ended the turn. Send the message again."
-msgstr "Clarp के बाहर से किसी चीज़ ने टर्न खत्म कर दिया। मैसेज फिर से भेजें।"
+msgid "Something outside Pod ended the turn. Send the message again."
+msgstr "Pod के बाहर से किसी चीज़ ने टर्न खत्म कर दिया। मैसेज फिर से भेजें।"
 
 #. chat, failed-turn card, the sentence saying why the agent's turn failed (the agent's folder is gone); {folder} is a folder path
 #. context: error.folder_missing
@@ -8023,8 +8023,8 @@ msgstr "आपके जवाब का इंतज़ार है"
 #. desktop notification, body of a private agent's question: its words are not shown
 #. context: notify.body.open_to_answer
 msgctxt "notify.body.open_to_answer"
-msgid "Open Clarp to answer."
-msgstr "जवाब देने के लिए Clarp खोलें।"
+msgid "Open Pod to answer."
+msgstr "जवाब देने के लिए Pod खोलें।"
 
 #. desktop notification, body when Undo came after the agent got the answer
 #. context: notify.body.too_late

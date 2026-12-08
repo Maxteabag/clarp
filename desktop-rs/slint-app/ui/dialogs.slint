@@ -326,7 +326,7 @@ export component ConnectionPage inherits Modal {
         padding: 28px;
         spacing: 14px;
         // i18n: Connection page, title (verb phrase); Clarp is the product name
-        Text { text: @tr("Connect to Clarp"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        Text { text: @tr("Connect to Pod"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
         // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
         if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: 11 * Look.unit; }
         // At most six (the app sends no more); Ctrl+K finds every saved Host.

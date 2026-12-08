@@ -1913,7 +1913,7 @@ fn voice_check(out: String) {
             if identity.is_empty() {
                 return false;
             }
-            check(identity.contains("\"Clarp\""), "the voice is a media player on the session bus");
+            check(identity.contains("\"Pod\""), "the voice is a media player on the session bus");
             check(property("org.mpris.MediaPlayer2.Player", "PlaybackStatus").contains("\"Stopped\""), "stopped once the clip ended");
             true
         })),

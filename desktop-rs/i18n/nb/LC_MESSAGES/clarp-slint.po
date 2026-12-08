@@ -75,9 +75,9 @@ msgstr ""
 
 #. settings, value editor description for importing a settings file
 msgid ""
-"A settings file exported from Clarp (or written by hand): its valid settings are applied, the rest is reported."
+"A settings file exported from Pod (or written by hand): its valid settings are applied, the rest is reported."
 msgstr ""
-"En innstillingsfil eksportert fra Clarp (eller skrevet for hånd): de gyldige innstillingene tas i bruk, resten rapporteres."
+"En innstillingsfil eksportert fra Pod (eller skrevet for hånd): de gyldige innstillingene tas i bruk, resten rapporteres."
 
 #. form card footnote, in place of a text field's label when it has none
 msgid "A text"
@@ -355,8 +355,8 @@ msgid "Anonymous agents by default"
 msgstr "Anonyme agenter som standard"
 
 #. dictation error: another window records already
-msgid "Another Clarp window is recording. Stop that recording before starting here."
-msgstr "Et annet Clarp-vindu tar opp. Stopp det opptaket før du starter her."
+msgid "Another Pod window is recording. Stop that recording before starting here."
+msgstr "Et annet Pod-vindu tar opp. Stopp det opptaket før du starter her."
 
 #. window banner: another Clarp window saved its pane layout later; this window's is kept as a recovery copy
 msgid ""
@@ -415,9 +415,9 @@ msgstr "Gjelder fra neste melding."
 
 #. Settings page and Ctrl+K, the line under the setting “Import settings…” saying what it does
 msgid ""
-"Applies the valid preferences of a settings file exported from Clarp and reports the rest."
+"Applies the valid preferences of a settings file exported from Pod and reports the rest."
 msgstr ""
-"Tar i bruk de gyldige innstillingene i en innstillingsfil eksportert fra Clarp og rapporterer resten."
+"Tar i bruk de gyldige innstillingene i en innstillingsfil eksportert fra Pod og rapporterer resten."
 
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
@@ -868,12 +868,12 @@ msgid "Chosen"
 msgstr "Valgt"
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
-msgid "Clarp preview versions"
-msgstr "Clarp-forhåndsversjoner"
+msgid "Pod preview versions"
+msgstr "Pod-forhåndsversjoner"
 
 #. the system media controls' title while Clarp reads a reply aloud
-msgid "Clarp voice reply"
-msgstr "Talesvar fra Clarp"
+msgid "Pod voice reply"
+msgstr "Talesvar fra Pod"
 
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
@@ -1148,8 +1148,8 @@ msgid "Connect and select an agent before assigning a contact"
 msgstr "Koble til og velg en agent før du tildeler en kontakt"
 
 #. Connection page, title (verb phrase); Clarp is the product name
-msgid "Connect to Clarp"
-msgstr "Koble til Clarp"
+msgid "Connect to Pod"
+msgstr "Koble til Pod"
 
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
@@ -1709,8 +1709,8 @@ msgid "Enlarge"
 msgstr "Forstørr"
 
 #. pairing dialog, error: the Host address is not a web address
-msgid "Enter a valid Clarp server URL"
-msgstr "Skriv inn en gyldig URL til en Clarp-server"
+msgid "Enter a valid Pod server URL"
+msgstr "Skriv inn en gyldig URL til en Pod-server"
 
 #. pairing dialog, error: the code field is empty
 msgid "Enter the one-time pairing code"
@@ -2424,8 +2424,8 @@ msgid "Its log is empty so far."
 msgstr "Loggen er tom så langt."
 
 #. process output: the log is in a folder Clarp is not allowed to read
-msgid "Its log is outside the folders Clarp may read."
-msgstr "Loggen ligger utenfor mappene Clarp har lov til å lese."
+msgid "Its log is outside the folders Pod may read."
+msgstr "Loggen ligger utenfor mappene Pod har lov til å lese."
 
 #. Settings > Appearance, description of the "Terminal" reading theme (font and product names stay as they are)
 msgid "JetBrains Mono on the dark palette. The default."
@@ -3667,9 +3667,9 @@ msgstr "Åpner en ny rute til høyre."
 
 #. Ctrl+K command palette, the line under the command “Open report in browser” saying what it does
 msgid ""
-"Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview."
+"Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview."
 msgstr ""
-"Åpner hele siden til en HTML-rapport, med bilder og oppsett, i et nytt nettleservindu; Clarp viser enkle rapporter som en rask forhåndsvisning."
+"Åpner hele siden til en HTML-rapport, med bilder og oppsett, i et nytt nettleservindu; Pod viser enkle rapporter som en rask forhåndsvisning."
 
 #. Ctrl+K command palette, the line under the command “Show work” saying what it does
 msgid ""
@@ -3704,8 +3704,8 @@ msgid "Opens the hub to start a new agent."
 msgstr "Åpner panelet for å starte en ny agent."
 
 #. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
-msgid "Opens the new-agent hub each time Clarp starts."
-msgstr "Åpner panelet for nye agenter hver gang Clarp starter."
+msgid "Opens the new-agent hub each time Pod starts."
+msgstr "Åpner panelet for nye agenter hver gang Pod starter."
 
 #. Ctrl+K command palette, the line under the command “Next agent” saying what it does
 msgid "Opens the next agent in the list."
@@ -4677,8 +4677,8 @@ msgid "Show / hide sidebar"
 msgstr "Vis / skjul sidepanelet"
 
 #. tray icon menu: bring the Clarp window forward
-msgid "Show Clarp"
-msgstr "Vis Clarp"
+msgid "Show Pod"
+msgstr "Vis Pod"
 
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
@@ -5000,13 +5000,13 @@ msgid "Start"
 msgstr "Start"
 
 #. Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
-msgid "Start a new agent when Clarp opens, instead of reopening the last chat"
+msgid "Start a new agent when Pod opens, instead of reopening the last chat"
 msgstr ""
-"Start en ny agent når Clarp åpnes, i stedet for å åpne den siste chatten igjen"
+"Start en ny agent når Pod åpnes, i stedet for å åpne den siste chatten igjen"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
-msgid "Start a new agent when opening Clarp"
-msgstr "Start en ny agent når Clarp åpnes"
+msgid "Start a new agent when opening Pod"
+msgstr "Start en ny agent når Pod åpnes"
 
 #. Start agent dialog, title (an action: start a new named agent)
 msgid "Start an agent"
@@ -5343,8 +5343,8 @@ msgid "Text weight"
 msgstr "Skrifttykkelse"
 
 #. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-msgid "The Clarp Host this window talks to, and its address and state."
-msgstr "Clarp-Hosten dette vinduet snakker med, og adressen og tilstanden dens."
+msgid "The Pod Host this window talks to, and its address and state."
+msgstr "Pod-Hosten dette vinduet snakker med, og adressen og tilstanden dens."
 
 #. agent terminal window, error: {0} is the Host's address, {1} a number of seconds
 msgid "The Host at {0} did not answer within {1} seconds."
@@ -5599,8 +5599,8 @@ msgid "This form is closed."
 msgstr "Dette skjemaet er lukket."
 
 #. form card in the chat, shown when the form uses features this app version does not know; "Clarp" stays as is
-msgid "This form needs a newer version of Clarp."
-msgstr "Dette skjemaet krever en nyere versjon av Clarp."
+msgid "This form needs a newer version of Pod."
+msgstr "Dette skjemaet krever en nyere versjon av Pod."
 
 #. process output: the job has no log to show
 msgid "This process didn't register a log."
@@ -5814,8 +5814,8 @@ msgid "Up: {}"
 msgstr "Loddrett: {}"
 
 #. decision card: this app is too old for the kind of question asked
-msgid "Update Clarp to answer this kind of question"
-msgstr "Oppdater Clarp for å svare på denne typen spørsmål"
+msgid "Update Pod to answer this kind of question"
+msgstr "Oppdater Pod for å svare på denne typen spørsmål"
 
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
@@ -7540,8 +7540,8 @@ msgstr "Detaljer"
 #. chat, failed-turn card, the sentence saying why the agent's turn failed (a signal from outside the Host ended the turn)
 #. context: error.ended_from_outside
 msgctxt "error.ended_from_outside"
-msgid "Something outside Clarp ended the turn. Send the message again."
-msgstr "Noe utenfor Clarp avsluttet runden. Send meldingen på nytt."
+msgid "Something outside Pod ended the turn. Send the message again."
+msgstr "Noe utenfor Pod avsluttet runden. Send meldingen på nytt."
 
 #. chat, failed-turn card, the sentence saying why the agent's turn failed (the agent's folder is gone); {folder} is a folder path
 #. context: error.folder_missing
@@ -8024,8 +8024,8 @@ msgstr "Venter på svaret ditt"
 #. desktop notification, body of a private agent's question: its words are not shown
 #. context: notify.body.open_to_answer
 msgctxt "notify.body.open_to_answer"
-msgid "Open Clarp to answer."
-msgstr "Åpne Clarp for å svare."
+msgid "Open Pod to answer."
+msgstr "Åpne Pod for å svare."
 
 #. desktop notification, body when Undo came after the agent got the answer
 #. context: notify.body.too_late

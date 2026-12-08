@@ -1167,7 +1167,7 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Open report in browser"),
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Open report in browser” saying what it does
-        en::tr!("Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview."),
+        en::tr!("Opens an HTML report's whole page, pictures and layout included, in a new browser window; Pod shows plain ones as a quick preview."),
         &["browser", "full page", "images", "html", "web page", "external"],
     ),
     e(

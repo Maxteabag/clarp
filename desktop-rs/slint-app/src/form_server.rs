@@ -357,7 +357,7 @@ const u = new URL(a.href, location.href); if (u.origin === location.origin && u.
 if (!a.target) a.target = '_blank'; a.rel = 'noopener noreferrer';}, true);</script>";
     let note = "<details style=\"position:fixed;top:8px;right:8px;background:#1a1b26;color:#e7e1dc;padding:6px;font:14px sans-serif\">\
 <summary>Network access</summary>HTTPS connections allowed (any HTTPS address, local networks included). \
-No http:, ws: or wss:. Clarp sends no credentials.</details>";
+No http:, ws: or wss:. Pod sends no credentials.</details>";
     format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
@@ -396,8 +396,8 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
   }}
   const say = (text) => {{ const s = document.getElementById('clarp-status'); if (s) s.textContent = text; }};
   const post = (type, answers) => fetch(location.pathname + '/' + type, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(answers)}})
-    .then((r) => {{ if (type === 'submit') say(r.ok ? 'Sent to Clarp. The chat shows whether the agent got them.' : 'Clarp did not take the answers.'); }})
-    .catch(() => say('Clarp is not running.'));
+    .then((r) => {{ if (type === 'submit') say(r.ok ? 'Sent to Pod. The chat shows whether the agent got them.' : 'Pod did not take the answers.'); }})
+    .catch(() => say('Pod is not running.'));
   function uuid() {{
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
@@ -418,7 +418,7 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
         const result = await r.json().catch(() => ({{}}));
         if (r.ok && result.queued === true) return result;
         throw new Error(result.error || 'Event was not recorded.');
-      }}, () => {{ throw new Error('Clarp is not running; the event was not recorded.'); }})
+      }}, () => {{ throw new Error('Pod is not running; the event was not recorded.'); }})
       .finally(() => {{ logging--; }});
     promise.catch(() => {{}});
     return promise;
@@ -439,7 +439,7 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
     );
     let bar = "<div id=\"clarp-bar\" style=\"position:fixed;left:0;right:0;bottom:0;padding:10px 16px;background:#1a1b26;color:#e7e1dc;font:14px sans-serif;display:flex;gap:12px;align-items:center\">\
 <button type=\"button\" onclick=\"window.clarpForm.submit()\" style=\"font:inherit;padding:6px 14px\">Send answers</button>\
-<span id=\"clarp-status\">Drafts are kept by Clarp until you send.</span></div><div style=\"height:56px\"></div>";
+<span id=\"clarp-status\">Drafts are kept by Pod until you send.</span></div><div style=\"height:56px\"></div>";
     format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
 <meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>{html}{bar}{network_info}"

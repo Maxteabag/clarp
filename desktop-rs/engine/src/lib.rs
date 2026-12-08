@@ -1301,7 +1301,7 @@ impl Engine {
             Ok(url) if url.host_str().is_some_and(|h| !h.is_empty()) => url,
             _ => {
                 // i18n: pairing dialog, error: the Host address is not a web address
-                self.set_error(&clarp_core::tr!("Enter a valid Clarp server URL"));
+                self.set_error(&clarp_core::tr!("Enter a valid Pod server URL"));
                 return;
             }
         };
@@ -2313,7 +2313,7 @@ impl Engine {
             }
             self.outage.server_info_attempt = 0;
             self.keep_working_token();
-            self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Clarp").to_owned();
+            self.server_name = object.get("name").and_then(Value::as_str).unwrap_or("Pod").to_owned();
             self.server_version = json::string(object, "clarp_version");
             self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
             self.server_info_loaded = true;

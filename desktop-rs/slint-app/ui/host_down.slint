@@ -79,13 +79,13 @@ export global HostDownBridge {
     }
     public pure function body(panel: HostDownPanel) -> string {
         // i18n: Host-down panel, sentence under the title when this computer has no network
-        if (panel.reason == "device_offline") { return @tr("host_down.device_offline.body" => "Clarp will reconnect when the network is back."); }
+        if (panel.reason == "device_offline") { return @tr("host_down.device_offline.body" => "Pod will reconnect when the network is back."); }
         // i18n: Host-down panel, sentence under the title; {0} is the Host's name
         if (panel.reason == "auth_expired") { return @tr("host_down.auth_expired.body" => "This device is no longer signed in to {0}.", panel.host); }
         // i18n: Host-down panel, sentence under the title when the Host is not at its saved address
         if (panel.reason == "wrong_address") { return @tr("host_down.wrong_address.body" => "The address may have changed."); }
         // i18n: Host-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
-        if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.body" => "The computer is on, but Clarp isn't running on it."); }
+        if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.body" => "The computer is on, but Pod isn't running on it."); }
         // i18n: Host-down panel, sentence under the title: the Tailscale VPN seems disconnected on this computer
         if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.body" => "Tailscale doesn't seem to be connected on this device."); }
         // i18n: Host-down panel, sentence under the title: the Host's computer seems switched off or sleeping

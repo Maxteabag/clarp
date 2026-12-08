@@ -538,7 +538,7 @@ fn question_stages(out: &str) -> Vec<Stage> {
             let written = card(window, "q-written").expect("written");
             check(written.answer == "Let's call it Fjord instead" && written.draft == "Let's call it Fjord instead", &format!("or the answer written: {:?}", written.answer));
             let ranking = card(window, "q-ranking").expect("ranking");
-            check(ranking.options.row_count() == 0 && ranking.meta.contains("Update Clarp"), &format!("a kind of question this app cannot answer says so: {:?}", ranking.meta));
+            check(ranking.options.row_count() == 0 && ranking.meta.contains("Update Pod"), &format!("a kind of question this app cannot answer says so: {:?}", ranking.meta));
             app.focus_transcript();
             true
         })),

@@ -74,10 +74,10 @@ impl Reason {
     /// Host": for the diagnostics text only, never the panel.
     pub fn english_body(self) -> &'static str {
         match self {
-            Reason::DeviceOffline => "Clarp will reconnect when the network is back.",
+            Reason::DeviceOffline => "Pod will reconnect when the network is back.",
             Reason::AuthExpired => "This device is no longer signed in to the Host.",
             Reason::WrongAddress => "The address may have changed.",
-            Reason::ServerStopped => "The computer is on, but Clarp isn't running on it.",
+            Reason::ServerStopped => "The computer is on, but Pod isn't running on it.",
             Reason::TailscaleOff => "Tailscale doesn't seem to be connected on this device.",
             Reason::HostAsleep => "The computer seems to be off or asleep.",
             Reason::Unknown => "The Host isn't responding right now.",
@@ -391,7 +391,7 @@ pub fn diagnostics(d: &Diagnostics) -> String {
     let sentence = d.reason.english_body();
     let next = d.next_in.map_or_else(|| "now".to_owned(), |left| format!("{} s", left.as_secs()));
     [
-        "Clarp diagnostics".to_owned(),
+        "Pod diagnostics".to_owned(),
         format!("App: {} {} ({})", d.platform, d.version, d.build),
         format!(
             "Host: {} · address kind: {} · scheme: {}",
@@ -534,7 +534,7 @@ mod tests {
         });
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.len() <= 15, "{text}");
-        assert_eq!(lines[0], "Clarp diagnostics");
+        assert_eq!(lines[0], "Pod diagnostics");
         assert_eq!(lines[1], "App: desktop-linux 0.6.8 (abc1234)");
         assert_eq!(lines[2], format!("Host: {} · address kind: tailnet · scheme: http", host_hash("srv-workstation-b-123")));
         assert!(lines[2].starts_with("Host: #") && lines[2][7..13].chars().all(|c| c.is_ascii_hexdigit()));

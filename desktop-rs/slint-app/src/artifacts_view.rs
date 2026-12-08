@@ -1287,7 +1287,7 @@ fn decision_fields(item: &mut ArtifactItem, artifact: &Value) {
         }
         if !item.approval && response != "single_choice" {
             // i18n: decision card: this app is too old for the kind of question asked
-            meta.push(tr!("Update Clarp to answer this kind of question"));
+            meta.push(tr!("Update Pod to answer this kind of question"));
         }
         item.meta = meta.join(" · ").into();
         if item.approval {

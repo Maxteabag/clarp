@@ -1017,7 +1017,7 @@ pub static SPECS: &[Spec] = &[
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Clarp opens, instead of reopening the last chat
         label: en::tr!("New agent on startup"),
         // i18n: Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
-        description: en::tr!("Start a new agent when Clarp opens, instead of reopening the last chat"),
+        description: en::tr!("Start a new agent when Pod opens, instead of reopening the last chat"),
         aliases: &["startup chat", "on launch", "open with new chat", "startup"],
         section: BEHAVIOUR,
         kind: toggle(false),
@@ -1928,7 +1928,7 @@ pub fn schema() -> Value {
     );
     json!({
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "title": "Clarp desktop settings",
+        "title": "Pod desktop settings",
         "description": "Every key is optional; a missing key is its default. The window reloads this file when it changes and reports invalid values without applying them. Keys not listed here are the window's own state (drafts, layouts, key bindings).",
         "type": "object",
         "properties": properties,
@@ -1940,7 +1940,7 @@ pub fn schema() -> Value {
 pub fn reference() -> String {
     let theme = reading_theme::default_theme_id();
     let mut out = String::from(
-        "# Clarp desktop settings\n\nEvery setting is in Ctrl+K and in Settings (Ctrl+,), and can be set by name with `:set name=value`. \
+        "# Pod desktop settings\n\nEvery setting is in Ctrl+K and in Settings (Ctrl+,), and can be set by name with `:set name=value`. \
          The settings file (`settings.json`) holds only what you changed; delete a key to go back to its default. \
          The window reloads the file when it changes and reports invalid values instead of applying them.\n\n\
          Colours and the font size belong to the reading theme: they are kept per theme under `appearance/colorOverrides` and `appearance/fontOverrides`.\n",

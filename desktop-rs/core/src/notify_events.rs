@@ -639,7 +639,7 @@ pub fn host_text(key: &str, args: &[String]) -> Option<String> {
         // i18n: desktop notification, title when an agent bound to privacy asks something; {} is the agent's name
         "notify.body.asks" => tr!("notify.body.asks" => "{} asks", a(0)),
         // i18n: desktop notification, body of a private agent's question: its words are not shown
-        "notify.body.open_to_answer" => tr!("notify.body.open_to_answer" => "Open Clarp to answer."),
+        "notify.body.open_to_answer" => tr!("notify.body.open_to_answer" => "Open Pod to answer."),
         // i18n: desktop notification, title of an agent's call ringing; {} is the agent's name
         "notify.body.call_ringing" => tr!("notify.body.call_ringing" => "{} is calling", a(0)),
         // i18n: desktop notification, title of a call not answered; {} is the agent's name
