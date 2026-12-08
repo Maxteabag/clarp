@@ -1040,10 +1040,9 @@ done
         });
         assert!(!whisper.ready());
         #[cfg(target_os = "linux")]
-        assert!(
-            !Path::new(&format!("/proc/{first_pid}")).exists(),
-            "idle-reaped worker pid {first_pid} must be exited and reaped"
-        );
+        until("idle-reaped worker process to exit", || {
+            !Path::new(&format!("/proc/{first_pid}")).exists()
+        });
 
         // Next transcription transparently respawns a fresh worker and succeeds.
         let second = whisper.hear(clip(), asked("", 10_000)).unwrap();

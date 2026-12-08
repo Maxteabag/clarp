@@ -1276,10 +1276,7 @@ mod tests {
                         rev,
                         "checkpoint",
                         &json!({
-                            "progress": format!(
-                                "Checkpoint {i}: {}",
-                                incompressible_pad(i as u64 + 1, 64)
-                            ),
+                            "progress": format!("Checkpoint {i}: progress update"),
                             "next_work": format!("Next after {i}"),
                         }),
                         &mut world,
@@ -1326,7 +1323,7 @@ mod tests {
                             summary: "v0".into(),
                             status: "ready".into(),
                             payload: Some(json!({
-                                "content": format!("v0 {}", incompressible_pad(999, 128))
+                                "content": format!("v0 {}", incompressible_pad(999, 384))
                             })),
                             ..Default::default()
                         },
@@ -1337,7 +1334,10 @@ mod tests {
                 made.artifact
             } else {
                 let mut existing = actor.artifacts().any(&art_id).unwrap().clone();
-                existing.summary = format!("v{i} {}", incompressible_pad(1000 + i as u64, 64));
+                existing.summary = format!("v{i}");
+                existing.payload = Some(json!({
+                    "content": format!("v{i} {}", incompressible_pad(1000 + i as u64, 384))
+                }));
                 existing.updated_at = now;
                 existing
             };
@@ -1455,12 +1455,12 @@ mod tests {
         let old = now - Duration::from_secs(3_600);
 
         // 1. Dormant legacy bloated agent (auto_vacuum=0, >200 checkpoints so history_offset > 0).
-        let dormant = seed_legacy_bloated_log(root, "dormant-a1", 215, 45, old);
+        let dormant = seed_legacy_bloated_log(root, "dormant-a1", 215, 100, old);
         // 2. Active/running agent with identical bloat — MUST be strictly skipped.
-        let active = seed_legacy_bloated_log(root, "active-a2", 215, 45, old);
+        let active = seed_legacy_bloated_log(root, "active-a2", 215, 100, old);
         // 3. Recently touched untracked directory (within ACTIVE_GRACE) — MUST be skipped.
         let fresh =
-            seed_legacy_bloated_log(root, "fresh-a3", 60, 20, now - Duration::from_secs(30));
+            seed_legacy_bloated_log(root, "fresh-a3", 40, 30, now - Duration::from_secs(30));
 
         for id in ["dormant-a1", "active-a2", "fresh-a3"] {
             let conn = rusqlite::Connection::open(agents_dir.join(id).join("log.db")).unwrap();
@@ -1616,9 +1616,9 @@ mod tests {
         let now = SystemTime::now();
         let old = now - Duration::from_secs(3_600);
 
-        let small = seed_legacy_bloated_log(root, "small-a", 30, 15, old);
-        let medium = seed_legacy_bloated_log(root, "medium-b", 90, 30, old);
-        let large = seed_legacy_bloated_log(root, "large-c", 180, 45, old);
+        let small = seed_legacy_bloated_log(root, "small-a", 20, 20, old);
+        let medium = seed_legacy_bloated_log(root, "medium-b", 40, 45, old);
+        let large = seed_legacy_bloated_log(root, "large-c", 60, 80, old);
         assert!(large.bytes_before > medium.bytes_before);
         assert!(medium.bytes_before > small.bytes_before);
 
