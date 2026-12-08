@@ -67,7 +67,9 @@ impl Folders {
 
     pub(super) fn free_bytes(&self) -> io::Result<u64> {
         let stats = fstatvfs(&self.root)?;
-        Ok(u64::from(stats.blocks_available()).saturating_mul(u64::from(stats.fragment_size())))
+        Ok(stats
+            .blocks_available()
+            .saturating_mul(stats.fragment_size()))
     }
 
     pub(super) fn path(&self) -> PathBuf {

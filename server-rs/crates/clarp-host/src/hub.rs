@@ -695,11 +695,13 @@ impl Hub {
     }
 
     /// Monotonic counter bumped on every published event or ended turn.
+    #[allow(dead_code)]
     pub(crate) fn activity_seq(&self) -> u64 {
         self.activity_seq.load(Ordering::Acquire)
     }
 
     /// Latest event or turn-end timestamp recorded on this Hub (0 if none yet).
+    #[allow(dead_code)]
     pub(crate) fn last_activity_ms(&self) -> i64 {
         self.last_activity_ms.load(Ordering::Acquire)
     }

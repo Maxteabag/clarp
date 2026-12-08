@@ -698,7 +698,7 @@ fn is_streamed_av(mime_type: &str) -> bool {
     mime_type.starts_with("video/") || mime_type.starts_with("audio/")
 }
 
-async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Response> {
+async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Box<Response>> {
     if let Some(cached) = media_cache()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -714,8 +714,10 @@ async fn resolve_asset_meta(app: &App, id: &str) -> Result<CachedAssetMeta, Resp
         .await
     {
         Ok(found) => found,
-        Err(crate::gallery::Failure::Refused(Refusal::Unknown)) => return Err(not_found()),
-        Err(why) => return Err(media_manage::error(id, why).into_response()),
+        Err(crate::gallery::Failure::Refused(Refusal::Unknown)) => {
+            return Err(Box::new(not_found()));
+        }
+        Err(why) => return Err(Box::new(media_manage::error(id, why).into_response())),
     };
     let disk_path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &target.blob);
     let meta = CachedAssetMeta {
@@ -938,7 +940,7 @@ async fn content(
     let id = asset_id.to_owned();
     let meta = match resolve_asset_meta(&app, &id).await {
         Ok(found) => found,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     serve_media_meta(&app.hub, method, id, meta, &headers).await
 }
@@ -1361,7 +1363,7 @@ where
 }
 
 async fn probe_with_ffprobe(path: &std::path::Path) -> Option<i64> {
-    let mut cmd = tokio::process::Command::new("ffprobe");
+    let mut cmd = crate::child::asynchronous("ffprobe");
     cmd.args([
         "-v",
         "error",

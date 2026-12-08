@@ -1524,7 +1524,11 @@ fn bound_profile_launches_with_isolated_dirs_telemetry_and_adc_env_and_fails_clo
     let profile_dir = place.dir.join("bound-eu");
     std::fs::create_dir_all(&profile_dir).unwrap();
     let adc_file = profile_dir.join("adc.json");
-    std::fs::write(&adc_file, r#"{"type":"authorized_user","client_id":"demo"}"#).unwrap();
+    std::fs::write(
+        &adc_file,
+        r#"{"type":"authorized_user","client_id":"demo"}"#,
+    )
+    .unwrap();
 
     let mut order = place.order("");
     order.bound_profile = Some(clarp_acp::agy::BoundProfile {
@@ -1544,10 +1548,17 @@ fn bound_profile_launches_with_isolated_dirs_telemetry_and_adc_env_and_fails_clo
         ],
     );
     let done = child.wait_with_output().unwrap();
-    assert!(done.status.success(), "{:?}", String::from_utf8_lossy(&done.stderr));
-    let launch: Value =
-        serde_json::from_str(std::fs::read_to_string(place.dir.join("argv")).unwrap().trim())
-            .unwrap();
+    assert!(
+        done.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    let launch: Value = serde_json::from_str(
+        std::fs::read_to_string(place.dir.join("argv"))
+            .unwrap()
+            .trim(),
+    )
+    .unwrap();
     let argv: Vec<&str> = launch["argv"]
         .as_array()
         .unwrap()
@@ -1555,14 +1566,25 @@ fn bound_profile_launches_with_isolated_dirs_telemetry_and_adc_env_and_fails_clo
         .filter_map(Value::as_str)
         .collect();
     let home_str = profile_dir.display().to_string();
-    assert!(argv.windows(2).any(|w| w == ["--gemini-dir", home_str.as_str()]), "{argv:?}");
-    assert!(argv.windows(2).any(|w| w == ["--app-data-dir", "antigravity-cli"]), "{argv:?}");
+    assert!(
+        argv.windows(2)
+            .any(|w| w == ["--gemini-dir", home_str.as_str()]),
+        "{argv:?}"
+    );
+    assert!(
+        argv.windows(2)
+            .any(|w| w == ["--app-data-dir", "antigravity-cli"]),
+        "{argv:?}"
+    );
     assert!(argv.contains(&"--disable-telemetry"), "{argv:?}");
     assert_eq!(launch["env"]["GEMINI_API_KEY"], Value::Null);
     assert_eq!(launch["env"]["CLARP_AGY_ACP_PROFILE"], Value::Null);
     assert_eq!(launch["env"]["AGY_ACP_FORCE_FILE_STORAGE"], "1");
     assert_eq!(launch["env"]["AGY_ADC_AUTH"], "true");
-    assert_eq!(launch["env"]["GOOGLE_APPLICATION_CREDENTIALS"], adc_file.display().to_string());
+    assert_eq!(
+        launch["env"]["GOOGLE_APPLICATION_CREDENTIALS"],
+        adc_file.display().to_string()
+    );
     assert_eq!(launch["env"]["GOOGLE_CLOUD_QUOTA_PROJECT"], "eu-proj");
     assert_eq!(launch["env"]["GOOGLE_CLOUD_PROJECT"], "eu-proj");
     assert_eq!(launch["env"]["GOOGLE_CLOUD_LOCATION"], "eu");

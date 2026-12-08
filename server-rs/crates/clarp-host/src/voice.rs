@@ -3365,14 +3365,14 @@ async fn of_message(
     let mut events = Vec::with_capacity(lines.len());
     for line in lines {
         let mut event = wire::audio_kept(&member.record, line).ok_or_else(unavailable)?;
-        if !opening_cache.contains_key(&line.turn) {
+        if let std::collections::hash_map::Entry::Vacant(entry) = opening_cache.entry(line.turn) {
             let fetched = app
                 .mouth
                 .opening_audio(&member.record.agent_id, line.turn)
                 .await
                 .ok()
                 .flatten();
-            opening_cache.insert(line.turn, fetched);
+            entry.insert(fetched);
         }
         if let Some(Some(tag)) = opening_cache.get(&line.turn) {
             add_opening_tag(&mut event, tag);

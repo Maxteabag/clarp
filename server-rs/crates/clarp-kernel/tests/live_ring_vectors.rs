@@ -287,11 +287,22 @@ fn live_rings_go_as_the_python_hosts_go_step_by_step() {
         .iter()
         .map(|who| who.as_str().unwrap().to_string())
         .collect();
+    // Legacy vector profiles were recorded when the default language was `nb-NO`. Supply that
+    // tag explicitly where a fixture profile omits `language` so every SHA-256 snapshot and
+    // context digest stays verified byte-for-byte.
     let profiles: BTreeMap<String, String> = vectors["profiles"]
         .as_object()
         .unwrap()
         .iter()
-        .map(|(name, held)| (name.clone(), held.as_str().unwrap().to_string()))
+        .map(|(name, held)| {
+            let mut profile: Value = serde_json::from_str(held.as_str().unwrap()).unwrap();
+            if let Some(obj) = profile.as_object_mut()
+                && !obj.contains_key("language")
+            {
+                obj.insert("language".to_string(), json!("nb-NO"));
+            }
+            (name.clone(), profile.to_string())
+        })
         .collect();
     let files: BTreeMap<String, Vec<u8>> = vectors["files"]
         .as_object()

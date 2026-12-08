@@ -486,7 +486,7 @@ impl Writer {
                         Some(index) => {
                             batches_since_maintain = 0;
                             dirty_since_shrink = false;
-                            index.maintain()
+                            index.compact()
                         }
                         None => Ok(()),
                     };
@@ -981,7 +981,10 @@ impl Indexer {
     }
 
     async fn keep_page(&mut self, agent_id: &str, page: &Page, mark: Mark) -> bool {
-        let rows = page.entries.iter().filter_map(kept).collect();
+        let rows: Vec<Row> = page.entries.iter().filter_map(kept).collect();
+        if rows.is_empty() && self.marks.get(agent_id) == Some(&mark) {
+            return true;
+        }
         match self.app.search.apply(agent_id, rows, mark.clone()).await {
             Ok(()) => {
                 self.marks.insert(agent_id.to_string(), mark);
@@ -1534,6 +1537,84 @@ mod tests {
             .unwrap();
         assert_eq!(uv, 0);
         drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn desk_maintain_compacts_fragmented_fts5_and_bounds_regrowth() {
+        let dir = std::env::temp_dir().join(format!("clarp-search-compact-{}", crate::ids::hex(8)));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(SEARCH_DB);
+
+        let desk = Desk::new(path.clone());
+        let baseline: Vec<Row> = (1..=600_u64)
+            .map(|n| Row {
+                row_id: format!("k-{n}"),
+                role: "assistant".to_string(),
+                ts_ms: i64::try_from(n).unwrap() + 10_000,
+                revision: n,
+                text: format!("trondheim harbour entry {n} tok{} tok{} ", n % 251, n % 397)
+                    .repeat(4),
+            })
+            .collect();
+        desk.apply(
+            "primary",
+            baseline,
+            Mark {
+                revision: 600,
+                begins_after: 0,
+                older_than: Some("k-1".to_string()),
+                complete: true,
+            },
+        )
+        .await
+        .unwrap();
+        desk.maintain().await.unwrap();
+        let size_after_baseline = std::fs::metadata(&path).unwrap().len();
+
+        for cycle in 0..25_u64 {
+            let helper = format!("ephemeral-{cycle}");
+            let rows = vec![Row {
+                row_id: format!("e-{cycle}"),
+                role: "assistant".to_string(),
+                ts_ms: i64::try_from(cycle).unwrap() + 50_000,
+                revision: 1,
+                text: format!("ephemeral helper {cycle} output uniq{cycle} ").repeat(6),
+            }];
+            desk.apply(
+                &helper,
+                rows,
+                Mark {
+                    revision: 1,
+                    begins_after: 0,
+                    older_than: Some(format!("e-{cycle}")),
+                    complete: true,
+                },
+            )
+            .await
+            .unwrap();
+            desk.forget(&helper).await.unwrap();
+        }
+        desk.maintain().await.unwrap();
+
+        let size_after_churn = std::fs::metadata(&path).unwrap().len();
+        assert!(
+            size_after_churn <= size_after_baseline + 256 * 1024,
+            "search.db regrew unexpectedly after ephemeral churn: baseline={size_after_baseline}B after={size_after_churn}B"
+        );
+        let found = desk
+            .search(
+                "harbour".to_string(),
+                vec!["primary".to_string()],
+                5,
+                None,
+                Whole::Not,
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.hits.len(), 5);
+        drop(desk);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

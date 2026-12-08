@@ -327,13 +327,10 @@ fn the_snapshot_of_a_ring_and_what_its_voice_is_told_are_the_python_hosts() {
                 python::dumps(&expected_snapshot),
                 "{name}"
             );
-            let expected_instructions = row["instructions"]
-                .as_str()
-                .unwrap()
-                .replace(
-                    ", in Norwegian bokm\u{e5}l.",
-                    &format!(" (language: {}).", live::DEFAULT_LANGUAGE),
-                );
+            let expected_instructions = row["instructions"].as_str().unwrap().replace(
+                ", in Norwegian bokm\u{e5}l.",
+                &format!(" (language: {}).", live::DEFAULT_LANGUAGE),
+            );
             assert_eq!(live::instructions(ours), expected_instructions, "{name}");
         }
         held(ours, (&expected_snapshot, &row["refused"]), name);

@@ -263,7 +263,11 @@ fn ask_body(cmd: &str, args: &[String], now_ms: i64) -> Result<(Map<String, Valu
             cards.push(item.clone());
         }
     }
-    if let Some(photo) = parsed.option("--photo").map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(photo) = parsed
+        .option("--photo")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         cards.push(json!({ "type": "photo", "url": photo }));
     }
     if let Some(raw_photos) = parsed.option("--photos") {
@@ -285,7 +289,9 @@ fn ask_body(cmd: &str, args: &[String], now_ms: i64) -> Result<(Map<String, Valu
                 }
                 cards.push(Value::Object(slide));
             } else {
-                return Err("each entry in --photos must be a path/URL string or object".to_string());
+                return Err(
+                    "each entry in --photos must be a path/URL string or object".to_string()
+                );
             }
         }
     }
@@ -436,13 +442,15 @@ async fn materialize_decision_photos(
             .or_else(|| obj.get("title").and_then(Value::as_str))
             .unwrap_or("")
             .to_string();
-        if member_cache.is_none() {
-            let member = app
-                .member(&session)
-                .ok_or_else(|| format!("unknown session: '{session}'"))?;
-            member_cache = Some(member);
-        }
-        let member = member_cache.as_ref().unwrap();
+        let member = match member_cache.as_ref() {
+            Some(member) => member,
+            None => {
+                let member = app
+                    .member(&session)
+                    .ok_or_else(|| format!("unknown session: '{session}'"))?;
+                member_cache.insert(member)
+            }
+        };
         let stored = crate::media::store_bytes(
             app,
             member,
@@ -457,7 +465,10 @@ async fn materialize_decision_photos(
             crate::media_manage::Denied::Error(err) => refusal(&err),
             crate::media_manage::Denied::Gone { id, .. } => format!("media asset removed: {id}"),
         })?;
-        obj.insert("url".to_string(), json!(format!("/media/{}", stored.asset.asset_id)));
+        obj.insert(
+            "url".to_string(),
+            json!(format!("/media/{}", stored.asset.asset_id)),
+        );
         obj.remove("path");
     }
     Ok(())

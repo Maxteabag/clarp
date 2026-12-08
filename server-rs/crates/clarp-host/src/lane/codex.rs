@@ -92,12 +92,7 @@ impl Lane {
             return Err(io::Error::new(io::ErrorKind::NotFound, why));
         }
         let settings = Settings::read();
-        let options = self.options(
-            profile,
-            login,
-            thread,
-            settings.idle_ms_for(Tool::Codex),
-        )?;
+        let options = self.options(profile, login, thread, settings.idle_ms_for(Tool::Codex))?;
         let digest = options[key::OPTIONS_DIGEST]
             .as_str()
             .unwrap_or_default()
