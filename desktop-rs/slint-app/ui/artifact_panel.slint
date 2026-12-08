@@ -1,5 +1,5 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Palette, Look, ChatLook, ChatText, ChromeText } from "theme.slint";
+import { Palette, Look, ChatText, ChromeText } from "theme.slint";
 import { Block, MessageBlock, TableRow, MessageImage, BlockIcon, CopyIcon } from "transcript.slint";
 
 // One artifact entry in the chat's Artifacts list and switcher.
@@ -161,10 +161,6 @@ export component ArtifactSidePanel inherits Rectangle {
     property <bool> panel-settled: !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
     width: root.target-width;
-    animate width {
-        duration: ChatLook.reduced-motion || root.resizing ? 0ms : 180ms;
-        easing: ease-out;
-    }
     changed width => {
         report-container.emit-bounds();
     }

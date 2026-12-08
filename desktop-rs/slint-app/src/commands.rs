@@ -425,9 +425,16 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         show_hints(&app, &window);
         return used;
     }
+    let panel_owns_keys = crate::artifact_panel::is_fullscreen(&window)
+        || window.get_artifact_panel_focused()
+        || (matches!(app.overlay.borrow().as_str(), "report" | crate::block_view::OVERLAY)
+            && !window.get_search_focused()
+            && !app.active_report().composer_focused
+            && !window.global::<crate::ArtifactBridge>().get_editing()
+            && !window.get_sidebar_focused());
     if !app.switcher.borrow().open
         && crate::artifact_panel::is_open(&window)
-        && (crate::artifact_panel::is_fullscreen(&window) || window.get_artifact_panel_focused())
+        && panel_owns_keys
         && crate::artifact_panel::key(&app, &window, &chord)
     {
         show_hints(&app, &window);
