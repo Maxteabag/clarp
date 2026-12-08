@@ -16,9 +16,9 @@ pub fn format_plan_action_prompt(approve: bool, edited_steps: &str) -> String {
     let edited = edited_steps.trim();
     if approve {
         if edited.is_empty() {
-            "Approved — please proceed with executing this plan.".to_owned()
+            "Approved: please proceed with executing this plan.".to_owned()
         } else {
-            format!("Approved with updated steps — please execute this plan:\n\n{edited}")
+            format!("Approved with updated steps. Please execute this plan:\n\n{edited}")
         }
     } else if edited.is_empty() {
         "Please revise the plan before running: ".to_owned()

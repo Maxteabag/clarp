@@ -2063,7 +2063,8 @@ impl App {
 
     /// Groups runs of 2+ consecutive un-folded reasoning/explore/tool live rows
     /// within a turn into one calm collapsible Thinking & Work accordion row
-    /// (preserving failed/interrupted steps and existing `live:fold:` groups).
+    /// (preserving failed/interrupted steps, existing `live:fold:` groups, and
+    /// individual rows belonging to an expanded `live:fold:` group).
     fn fold_thinking_runs(&self, pane: &mut PaneState, fresh: &mut Vec<Shown>, rows: &mut Vec<MessageRow>) {
         if rows.len() < 2 {
             return;
@@ -2074,9 +2075,19 @@ impl App {
         let taken_fresh = std::mem::take(fresh);
         let taken_rows = std::mem::take(rows);
         let mut iter = taken_fresh.into_iter().zip(taken_rows).peekable();
+        let mut in_open_fold = false;
 
         while let Some((s, r)) = iter.next() {
-            if !is_foldable_thinking_row(&r) {
+            if r.author == "live" && r.live.kind == "fold" {
+                in_open_fold = r.live.expanded;
+                out_fresh.push(s);
+                out_rows.push(r);
+                continue;
+            }
+            if r.author == "user" || (r.author == "assistant" && r.live.key.is_empty()) {
+                in_open_fold = false;
+            }
+            if in_open_fold || !is_foldable_thinking_row(&r) {
                 out_fresh.push(s);
                 out_rows.push(r);
                 continue;
@@ -2188,7 +2199,7 @@ pub(crate) fn summarize_thinking_group(steps: &[ThinkingStep]) -> ThinkingGroupS
             "✓"
         };
         let detail = if !step.secondary.is_empty() {
-            format!("{glyph} {} — {}", step.title, step.secondary)
+            format!("{glyph} {} · {}", step.title, step.secondary)
         } else {
             format!("{glyph} {}", step.title)
         };
@@ -2235,7 +2246,7 @@ mod thinking_group_tests {
         assert_eq!(summary.title, "Thought · 3 steps");
         assert_eq!(summary.phase_summary, "1 thought · 1 explore · 1 tool");
         assert_eq!(summary.step_lines.len(), 3);
-        assert!(summary.step_lines[2].contains("Ran cargo check — ok"));
+        assert!(summary.step_lines[2].contains("Ran cargo check · ok"));
     }
 
     #[test]
