@@ -578,6 +578,11 @@ pub fn start_check(name: &str, out: String) {
     if name != "vim" {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
+            // Browser-form and external-opener artifact checks exercise the
+            // loopback form server / desktop opener rather than an embedded WebView.
+            if matches!(name, "artifacts" | "artifact-open" | "artifact-summary" | "artifact-keys") {
+                app.engine.borrow_mut().settings_mut().set(clarp_core::prefs::IN_PANEL_WEBVIEW_KEY, "off");
+            }
         }
     }
     match name {
@@ -3541,7 +3546,10 @@ fn updates_check(out: String) {
             }
             check(true, "the job shows in Rachel's row and the rail counts two decisions");
             // The spinner on Rachel's row.
-            click_at(window, 297.0, 128.0);
+            let (px, py) = labelled("1 background job running")
+                .map(|r| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0))
+                .unwrap_or((297.0, 128.0));
+            click_at(window, px, py);
             let jobs: Vec<crate::ProcessJob> = window.get_process_jobs().iter().collect();
             check(window.get_overlay() == "processes", "clicking the row's indicator opens the process popover");
             check(!spinners(true).is_empty(), "Rachel's row shows a turning spinner for the job");
@@ -3743,8 +3751,13 @@ fn updates_check(out: String) {
             window.invoke_open_report("html1".into());
             let heading = window.get_report_blocks().row_data(0);
             check(window.get_report_html() && heading.is_some_and(|b| b.kind == "heading"), "an HTML report reads as its headings and text");
-            click_at(window, 60.0, 400.0);
-            check(window.get_overlay().is_empty(), "a click outside closes the report");
+            if window.global::<crate::ArtifactPanelBridge>().get_open() {
+                window.global::<crate::ArtifactPanelBridge>().invoke_close();
+                check(window.get_overlay().is_empty(), "closing the side panel closes the report");
+            } else {
+                click_at(window, 60.0, 400.0);
+                check(window.get_overlay().is_empty(), "a click outside closes the report");
+            }
             headless::press(Key::Escape);
             true
         })),

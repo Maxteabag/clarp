@@ -390,8 +390,12 @@ export component AppWindow inherits Window {
     public function focus-artifact-panel() {
         if (ArtifactPanelBridge.fullscreen) {
             artifact-panel-full.focus-body();
-        } else {
+        } else if (artifact-panel.width > 0px) {
             artifact-panel.focus-body();
+        } else {
+            // While the side panel is still at 0px on its first animated frame,
+            // keep keyboard focus on the window root so Escape works immediately.
+            keys.focus();
         }
     }
     public function focus-block-view() {

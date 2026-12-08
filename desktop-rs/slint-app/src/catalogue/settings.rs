@@ -1131,5 +1131,39 @@ fn keyboard() -> Vec<Setting> {
             },
         )
         .default("300"),
+        Setting::action(
+            e(
+                "key-bindings",
+                // i18n: Settings > Keyboard, action row label (noun): opens the key-binding editor
+                en::tr!("Key bindings"),
+                "keyboard",
+                // i18n: Settings > Keyboard, the line under "Key bindings" saying what it does
+                en::tr!("Opens the editor for every keyboard shortcut."),
+                &["keymap", "shortcuts", "hotkeys", "keyboard", "rebind", "bindings"],
+            ),
+            "KEYBOARD",
+            run_command("edit-keymap"),
+        )
+        .detail(|app| {
+            let overrides = crate::commands::overrides_of(&app.engine.borrow());
+            crate::keymap::shown("pane", "edit-keymap", &overrides).unwrap_or_default()
+        }),
+        Setting::action(
+            e(
+                "command-palette",
+                // i18n: Settings > Keyboard, action row label (noun): opens the command palette (Ctrl+K)
+                en::tr!("Command palette"),
+                "keyboard",
+                // i18n: Settings > Keyboard, the line under "Command palette" saying what it does
+                en::tr!("Opens the quick command palette to search agents, settings and actions."),
+                &["switcher", "palette", "commands", "quick open", "ctrl+k"],
+            ),
+            "KEYBOARD",
+            run_command("switcher"),
+        )
+        .detail(|app| {
+            let overrides = crate::commands::overrides_of(&app.engine.borrow());
+            crate::keymap::shown("pane", "switcher", &overrides).unwrap_or_default()
+        }),
     ]
 }

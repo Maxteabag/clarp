@@ -46,6 +46,9 @@ export component OrchestratorDialog inherits Modal {
     card-width: 590px;
     card-height: 600px;
     dismissed => { OrchestratorBridge.close(); }
+    // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
+    holder := FocusScope { width: 0; height: 0; }
+    init => { holder.focus(); }
     VerticalLayout {
         padding: 24px;
         spacing: 12px;

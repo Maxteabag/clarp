@@ -175,6 +175,9 @@ export component ArtifactSidePanel inherits Rectangle {
     }
     changed panel-settled => {
         if (self.panel-settled) {
+            if (ArtifactPanelBridge.open && !root.panel-focused) {
+                keys.focus();
+            }
             report-container.emit-bounds();
         }
     }
