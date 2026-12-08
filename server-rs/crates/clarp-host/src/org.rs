@@ -375,7 +375,7 @@ impl OrgClient {
             .agent
             .get(&url)
             .header("Accept", "application/json")
-            .header("Authorization", &format!("Bearer {}", self.bearer_token));
+            .header("Authorization", format!("Bearer {}", self.bearer_token));
         if let Some(etag) = &self.cached_etag {
             req = req.header("If-None-Match", etag);
         }
@@ -822,12 +822,12 @@ fn dlp_patterns() -> &'static [(&'static str, &'static str, Regex)] {
             (
                 "linux_home_path",
                 "[REDACTED:LOCAL_PATH]",
-                r"/home/[A-Za-z0-9._-]+(?:/[^\s\x22'`<>|)]*)?",
+                r#"/home/[A-Za-z0-9._-]+(?:/[^\s"'`<>|)]*)?"#,
             ),
             (
                 "macos_home_path",
                 "[REDACTED:LOCAL_PATH]",
-                r"/Users/[A-Za-z0-9._-]+(?:/[^\s\x22'`<>|)]*)?",
+                r#"/Users/[A-Za-z0-9._-]+(?:/[^\s"'`<>|)]*)?"#,
             ),
         ];
         specs
