@@ -260,6 +260,8 @@ fn state(name: &str) -> Vec<Binding> {
             b("split-right", &["Ctrl+Alt+V"], tr!("Split right"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
             b("split-down", &["Ctrl+Alt+S"], tr!("Split down"), false, Always, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
+            b("toggle-split", &["Ctrl+Alt+F"], tr!("Flip split"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
             b("close-pane", &["Ctrl+Alt+X"], tr!("Close pane"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fills the window with the active pane, or restores the split.
@@ -353,6 +355,8 @@ fn state(name: &str) -> Vec<Binding> {
             b("split-right", &["Alt+V", "Ctrl+Alt+V", "Ctrl+Shift+V"], tr!("Split right"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
             b("split-down", &["Alt+S", "Ctrl+Alt+S", "Ctrl+Shift+H"], tr!("Split down"), false, Always, false),
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It flips the active split between side-by-side and stacked top/bottom.
+            b("toggle-split", &["Alt+F", "Ctrl+Alt+F"], tr!("Flip split"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It closes the active pane.
             b("close-pane", &["Alt+X", "Ctrl+Alt+X", "Ctrl+Shift+W"], tr!("Close pane"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fills the window with the active pane, or restores the split.

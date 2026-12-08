@@ -775,6 +775,15 @@ pub const ENTRIES: &[Entry] = &[
         &["horizontal split", "stack", "pane", "rows", "divide"],
     ),
     e(
+        "toggle-split",
+        // i18n: Ctrl+K command palette, a command's name. Flips the active split between horizontal and vertical.
+        en::tr!("Flip split"),
+        "layout",
+        // i18n: Ctrl+K command palette, the line under the command “Flip split” saying what it does
+        en::tr!("Flips the active split between side-by-side and top-to-bottom."),
+        &["rotate split", "horizontal vertical", "toggle split", "orientation", "pane"],
+    ),
+    e(
         "move-pane-left",
         // i18n: Ctrl+K command palette, a command's name. Moves the active pane left in the split layout.
         en::tr!("Move pane left"),

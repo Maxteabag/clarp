@@ -923,6 +923,11 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             app.engine.borrow_mut().with_panes(|p| p.split_active(direction, &selected));
             layout_changed = true;
         }
+        "toggle-split" => {
+            if app.engine.borrow_mut().with_panes(|p| p.toggle_split()) {
+                layout_changed = true;
+            }
+        }
         "close-pane" => {
             let (active, is_artifact) = {
                 let engine = app.engine.borrow();

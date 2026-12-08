@@ -164,6 +164,45 @@ impl Node {
         true
     }
 
+    /// Flip the nearest split containing `target` between `"vertical"`
+    /// (side-by-side) and `"horizontal"` (top/bottom).
+    fn toggle_nearest_split(&mut self, target: &str) -> bool {
+        let Self::Split { direction, first, second, .. } = self else { return false };
+        let in_first = first.find(target).is_some();
+        if !in_first && second.find(target).is_none() {
+            return false;
+        }
+        let child = if in_first { first } else { second };
+        if !child.is_leaf() && child.toggle_nearest_split(target) {
+            return true;
+        }
+        *direction = if direction == "vertical" { "horizontal".into() } else { "vertical".into() };
+        true
+    }
+
+    /// Re-orient the nearest split containing `target` to `want_direction`
+    /// (`"vertical"` or `"horizontal"`) when it currently runs perpendicular,
+    /// placing `target`'s branch in `first` (`put_first == true`) or `second`.
+    fn reorient_parent_split(&mut self, target: &str, want_direction: &str, put_first: bool) -> bool {
+        let Self::Split { direction, first, second, .. } = self else { return false };
+        let in_first = first.find(target).is_some();
+        if !in_first && second.find(target).is_none() {
+            return false;
+        }
+        let child = if in_first { first } else { second };
+        if !child.is_leaf() && child.reorient_parent_split(target, want_direction, put_first) {
+            return true;
+        }
+        if direction == want_direction {
+            return false;
+        }
+        *direction = want_direction.to_owned();
+        if in_first != put_first {
+            std::mem::swap(first, second);
+        }
+        true
+    }
+
     /// Return a copy of this tree with ephemeral `artifact:` leaves removed so
     /// saved layouts remain clean across restarts and older clients.
     fn without_artifact_leaves(&self) -> Node {
@@ -1097,17 +1136,46 @@ impl PaneTree {
 
     /// Moves the active pane into its spatial neighbor's slot in `direction`
     /// (`left`, `right`, `up`, `down`), keeping focus on the moved pane.
+    /// When there is no neighbor in that direction and the pane's parent split
+    /// runs perpendicular (e.g. stacked horizontally when moving left/right,
+    /// or split vertically when moving up/down), flips that split's axis and
+    /// places the active pane on the requested side.
     pub fn move_active(&mut self, direction: &str) -> bool {
-        let Some(target) = self.neighbor_in_direction(&self.active_pane_id, direction) else {
-            return false;
-        };
         let active = self.active_pane_id.clone();
-        if !self.root.swap_leaves(&active, &target) {
-            return false;
+        if let Some(target) = self.neighbor_in_direction(&active, direction) {
+            if !self.root.swap_leaves(&active, &target) {
+                return false;
+            }
+            self.zoomed_pane_id.clear();
+            self.emit_tree();
+            return true;
         }
-        self.zoomed_pane_id.clear();
-        self.emit_tree();
-        true
+        let (want_axis, put_first) = match direction {
+            "left" => ("vertical", true),
+            "right" => ("vertical", false),
+            "up" => ("horizontal", true),
+            "down" => ("horizontal", false),
+            _ => return false,
+        };
+        if self.root.reorient_parent_split(&active, want_axis, put_first) {
+            self.zoomed_pane_id.clear();
+            self.emit_tree();
+            return true;
+        }
+        false
+    }
+
+    /// Flips the nearest split containing the active pane between horizontal
+    /// (top/bottom) and vertical (side-by-side).
+    pub fn toggle_split(&mut self) -> bool {
+        let active = self.active_pane_id.clone();
+        if self.root.toggle_nearest_split(&active) {
+            self.zoomed_pane_id.clear();
+            self.emit_tree();
+            true
+        } else {
+            false
+        }
     }
 
     /// prev/next cycle in layout order; left/right/up/down follow the

@@ -375,3 +375,29 @@ fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
     assert_eq!(panes.pane_count(), 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn move_active_and_toggle_split_flip_between_horizontal_and_vertical() {
+    let mut panes = PaneTree::new();
+    panes.set_active_session("top");
+    let first_id = panes.active_pane_id().to_owned();
+    panes.split_active("horizontal", "bottom");
+    let second_id = panes.active_pane_id().to_owned();
+
+    // Currently stacked top/bottom. Pressing "right" flips the horizontal split
+    // into a side-by-side vertical split with the active pane on the right.
+    assert!(panes.move_active("right"));
+    assert_eq!(panes.active_pane_id(), second_id);
+    let layout = panes.pane_layout();
+    let a = layout.iter().find(|p| p["id"] == first_id).unwrap();
+    let b = layout.iter().find(|p| p["id"] == second_id).unwrap();
+    assert!(b["x"].as_f64().unwrap() > a["x"].as_f64().unwrap(), "bottom pane moved to right side-by-side");
+    assert_eq!(a["y"], b["y"], "both panes now share top y");
+
+    // Flipping back with toggle_split restores a horizontal (top/bottom) split.
+    assert!(panes.toggle_split());
+    let layout = panes.pane_layout();
+    let a = layout.iter().find(|p| p["id"] == first_id).unwrap();
+    let b = layout.iter().find(|p| p["id"] == second_id).unwrap();
+    assert!(b["y"].as_f64().unwrap() > a["y"].as_f64().unwrap(), "toggle_split flipped back to top/bottom");
+}
