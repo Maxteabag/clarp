@@ -1335,9 +1335,10 @@ mod tests {
             } else {
                 let mut existing = actor.artifacts().any(&art_id).unwrap().clone();
                 existing.summary = format!("v{i}");
-                existing.payload = Some(json!({
-                    "content": format!("v{i} {}", incompressible_pad(1000 + i as u64, 384))
-                }));
+                existing.payload.insert(
+                    "content".into(),
+                    json!(format!("v{i} {}", incompressible_pad(1000 + i as u64, 384))),
+                );
                 existing.updated_at = now;
                 existing
             };
