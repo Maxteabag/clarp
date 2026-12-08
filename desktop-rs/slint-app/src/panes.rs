@@ -1784,6 +1784,7 @@ impl App {
             }
         }
         drop(panes);
+        crate::playback::refresh_overlays(self);
         crate::live_view::keep_ticking(running);
         if motion_changed {
             crate::motion::sync_now();

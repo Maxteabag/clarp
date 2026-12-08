@@ -629,7 +629,8 @@ pub struct Player {
 
 impl Player {
     /// Opens the Host media at `path`, paused on its first picture unless
-    /// `autoplay`. `deliver` runs on mpv's threads: it must hand updates to
+    /// `autoplay`. If `start_at` is `Some(seconds)` (> 0), playback starts at
+    /// that position. `deliver` runs on mpv's threads: it must hand updates to
     /// the UI thread itself.
     pub fn open(
         api: ApiClient,
@@ -637,6 +638,7 @@ impl Player {
         base_url: &str,
         path: &str,
         autoplay: bool,
+        start_at: Option<f64>,
         deliver: impl Fn(Update) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let lib = lib()?;
@@ -677,6 +679,9 @@ impl Player {
             ("pause", if autoplay { "no" } else { "yes" }),
         ] {
             set(name, value);
+        }
+        if let Some(secs) = start_at.filter(|s| s.is_finite() && *s > 0.0) {
+            set("start", &format!("{secs:.3}"));
         }
         // Checks: no sound device (CLARP_AUDIO_OUTPUT=null), or the sound
         // written to a file to measure.

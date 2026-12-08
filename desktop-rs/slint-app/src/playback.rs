@@ -10,8 +10,9 @@
 
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use clarp_core::video_checkpoint::VideoCheckpointStore;
 use slint::{ComponentHandle, SharedString};
 
 use crate::platform::{self, mpv};
@@ -52,12 +53,15 @@ const JUMP: f64 = 10.0;
 
 struct Playing {
     artifact: String,
+    session: String,
     kind: Kind,
     path: String,
     /// The length the artifact gave, in seconds.
     length: f64,
     video: Option<mpv::Player>,
     state: mpv::State,
+    /// Last position flushed to disk for this video (seconds).
+    last_persisted_pos: f64,
     /// Tells this item's late updates from a newer one's.
     generation: u64,
     /// Follows the app's audio while it plays an audio item (no libmpv).
@@ -69,6 +73,27 @@ struct Playing {
 thread_local! {
     static NOW: RefCell<Option<Playing>> = const { RefCell::new(None) };
     static GENERATION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static CHECKPOINTS: RefCell<Option<VideoCheckpointStore>> = const { RefCell::new(None) };
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+fn with_checkpoints<R>(act: impl FnOnce(&mut VideoCheckpointStore) -> R) -> R {
+    CHECKPOINTS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let store = slot.get_or_insert_with(|| match VideoCheckpointStore::default_path() {
+            Some(path) => VideoCheckpointStore::load_or_create(path),
+            None => VideoCheckpointStore::in_memory(),
+        });
+        act(store)
+    })
+}
+
+/// Persisted resume position (seconds) for a video key, if any.
+pub fn saved_position(key: &str) -> Option<f64> {
+    with_checkpoints(|store| store.resume_position(key))
 }
 
 /// Wires the bridge's buttons and keys (once, with the window).
@@ -80,6 +105,9 @@ pub fn install(window: &AppWindow) {
     bridge.on_toggle_mute(toggle_mute);
     bridge.on_set_volume(|volume| set_volume(f64::from(volume)));
     bridge.on_toggle_fullscreen(toggle_fullscreen);
+    bridge.on_silence_audio_queue(|| {
+        platform::audio::with(platform::audio::Audio::silence);
+    });
     bridge.on_surface_resized(|w, h| {
         NOW.with(|now| {
             if let Some(video) = now.borrow().as_ref().and_then(|p| p.video.as_ref()) {
@@ -140,7 +168,8 @@ pub fn open(app: &crate::App, request: Request) {
     bridge.set_frame(slint::Image::default());
     bridge.set_has_frame(false);
     bridge.set_playing(false);
-    bridge.set_position(0.0);
+    let resume_at = if request.kind == Kind::Video { saved_position(&request.key) } else { None };
+    bridge.set_position(resume_at.unwrap_or(0.0) as f32);
     let length = request.duration_ms.max(0) as f64 / 1000.0;
     bridge.set_duration(length as f32);
     bridge.set_message(SharedString::new());
@@ -151,11 +180,13 @@ pub fn open(app: &crate::App, request: Request) {
     let on_host = path.starts_with('/') && !path.starts_with("//");
     let mut playing = Playing {
         artifact: request.key.clone(),
+        session: request.session.clone(),
         kind: request.kind,
         path: path.clone(),
         length,
         video: None,
-        state: mpv::State { paused: true, volume: 100.0, ..mpv::State::default() },
+        state: mpv::State { paused: true, volume: 100.0, position: resume_at.unwrap_or(0.0), ..mpv::State::default() },
+        last_persisted_pos: resume_at.unwrap_or(0.0),
         generation,
         ticker: None,
         was_fullscreen: window.window().is_fullscreen(),
@@ -196,7 +227,7 @@ pub fn open(app: &crate::App, request: Request) {
                     quiet_other_sound();
                 }
                 bridge.set_preparing(true);
-                match mpv::Player::open(api, platform::runtime::handle(), &base_str, &path, request.autoplay, deliverer(generation)) {
+                match mpv::Player::open(api, platform::runtime::handle(), &base_str, &path, request.autoplay, resume_at, deliverer(generation)) {
                     Ok(player) => {
                         playing.video = Some(player);
                         bridge.set_has_volume(true);
@@ -215,6 +246,7 @@ pub fn open(app: &crate::App, request: Request) {
     }
     let rodio = playing.ticker.is_some();
     NOW.with(|now| *now.borrow_mut() = Some(playing));
+    refresh_overlays(app);
     if rodio {
         follow_audio();
     }
@@ -224,6 +256,19 @@ pub fn open(app: &crate::App, request: Request) {
 /// and a fullscreen it made is left.
 pub fn close() {
     let Some(playing) = NOW.with(|now| now.borrow_mut().take()) else { return };
+    if playing.kind == Kind::Video {
+        let duration = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
+        with_checkpoints(|store| {
+            let changed = if playing.state.ended {
+                store.clear(&playing.artifact)
+            } else {
+                store.record(&playing.artifact, playing.state.position, duration, now_ms())
+            };
+            if changed {
+                store.persist();
+            }
+        });
+    }
     if playing.ticker.is_some() {
         platform::audio::with(|audio| audio.stop_media(&playing.artifact));
     }
@@ -240,7 +285,9 @@ pub fn close() {
         bridge.set_playing(false);
         bridge.set_preparing(false);
         bridge.set_message(SharedString::new());
+        clear_overlay_bridge(&bridge);
     }
+    crate::motion::sync_now();
 }
 
 /// A key in the player. Escape is taken only to leave fullscreen; otherwise
@@ -306,10 +353,19 @@ pub fn toggle() {
 /// Moves to `seconds` from the start (the end for anything past it).
 pub fn seek_to(seconds: f64) {
     NOW.with(|now| {
-        let now = now.borrow();
-        let Some(playing) = now.as_ref() else { return };
+        let mut now = now.borrow_mut();
+        let Some(playing) = now.as_mut() else { return };
         let length = if playing.state.duration > 0.0 { playing.state.duration } else { playing.length };
         let to = if length > 0.0 { seconds.clamp(0.0, length) } else { seconds.max(0.0) };
+        if playing.kind == Kind::Video {
+            playing.state.position = to;
+            playing.last_persisted_pos = to;
+            with_checkpoints(|store| {
+                if store.record(&playing.artifact, to, length, now_ms()) {
+                    store.persist();
+                }
+            });
+        }
         match &playing.video {
             Some(video) => video.seek_to(to),
             None if playing.ticker.is_none() => {}
@@ -450,7 +506,29 @@ fn take_state(generation: u64, state: mpv::State) {
     let length = NOW.with(|now| {
         let mut now = now.borrow_mut();
         let playing = now.as_mut().filter(|p| p.generation == generation)?;
+        let was_paused = playing.state.paused;
         playing.state = state.clone();
+        let duration = if state.duration > 0.0 { state.duration } else { playing.length };
+        if playing.kind == Kind::Video && state.loaded {
+            if state.ended {
+                playing.last_persisted_pos = 0.0;
+                with_checkpoints(|store| {
+                    if store.clear(&playing.artifact) {
+                        store.persist();
+                    }
+                });
+            } else {
+                let paused_now = state.paused && !was_paused;
+                let moved = (state.position - playing.last_persisted_pos).abs() >= 3.0;
+                with_checkpoints(|store| {
+                    let changed = store.record(&playing.artifact, state.position, duration, now_ms());
+                    if changed && (paused_now || moved) {
+                        store.persist();
+                        playing.last_persisted_pos = state.position;
+                    }
+                });
+            }
+        }
         Some(playing.length)
     });
     let Some(length) = length else { return };
@@ -463,4 +541,177 @@ fn take_state(generation: u64, state: mpv::State) {
     bridge.set_volume(state.volume as f32);
     bridge.set_muted(state.muted);
     bridge.set_message(state.failed.unwrap_or_default().into());
+}
+
+fn clear_overlay_bridge(bridge: &PlaybackBridge<'_>) {
+    bridge.set_voice_recording(false);
+    bridge.set_voice_transcribing(0);
+    bridge.set_voice_label(SharedString::new());
+    bridge.set_audio_queue_count(0);
+    bridge.set_audio_queue_playing(false);
+    bridge.set_audio_queue_label(SharedString::new());
+    bridge.set_work_active(false);
+    bridge.set_work_label(SharedString::new());
+    bridge.set_work_progress(-1.0);
+}
+
+/// Computes determinate plan progress `(done, total)` from the active turn's latest plan item.
+fn plan_progress(engine: &clarp_engine::Engine, session: &str) -> Option<(usize, usize)> {
+    let view = engine.live_view(session).filter(|_| engine.live_active(session))?;
+    for item in view.items().into_iter().rev() {
+        let Some(steps) = item
+            .get("plan")
+            .and_then(|p| p.get("steps"))
+            .and_then(|s| s.as_array())
+        else {
+            continue;
+        };
+        if steps.is_empty() {
+            continue;
+        }
+        let done = steps
+            .iter()
+            .filter_map(|s| s.as_object())
+            .filter(|s| s.get("status").and_then(|v| v.as_str()) == Some("completed"))
+            .count();
+        return Some((done, steps.len()));
+    }
+    None
+}
+
+/// Updates the video player's live overlays (voice recording/transcription waves,
+/// audio queue waiting to play, and the agent's working progress bar).
+pub fn refresh_overlays(app: &crate::App) {
+    let session = NOW.with(|now| {
+        now.borrow()
+            .as_ref()
+            .filter(|p| p.kind == Kind::Video)
+            .map(|p| p.session.clone())
+    });
+    let Some(video_session) = session else { return };
+    let Some(window) = crate::window() else { return };
+    let bridge = window.global::<PlaybackBridge>();
+
+    // 1. Voice recording & transcription waves.
+    let (recording, transcribing, queue_count, audio_playing, audio_paused) = platform::audio::with(|audio| {
+        (
+            audio.recording(),
+            audio.transcriptions_in_flight(),
+            audio.queued_clips() as i32,
+            audio.playing(),
+            audio.paused(),
+        )
+    })
+    .unwrap_or((false, 0, 0, false, false));
+
+    let voice_label = if recording {
+        // i18n: video overlay, badge while voice dictation is recording
+        clarp_core::tr!("Listening…")
+    } else if transcribing == 1 {
+        // i18n: video overlay, badge while one voice recording is being transcribed
+        clarp_core::tr!("Transcribing…")
+    } else if transcribing > 1 {
+        // i18n: video overlay, badge while several voice recordings are being transcribed; {} is how many
+        clarp_core::tr!("{} transcribing…", transcribing)
+    } else {
+        String::new()
+    };
+
+    // 2. Audio queue (clips waiting to play / currently playing).
+    let audio_active = audio_playing || audio_paused;
+    let audio_queue_label = match (audio_playing, audio_paused, queue_count) {
+        (true, _, 0) => {
+            // i18n: video overlay, badge when an agent voice clip is playing
+            clarp_core::tr!("Voice playing")
+        }
+        (true, _, 1) => {
+            // i18n: video overlay, badge when an agent voice clip is playing and 1 clip waits
+            clarp_core::tr!("Voice playing · 1 waiting")
+        }
+        (true, _, n) => {
+            // i18n: video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
+            clarp_core::tr!("Voice playing · {} waiting", n)
+        }
+        (false, true, 0) => {
+            // i18n: video overlay, badge when an agent voice clip is paused
+            clarp_core::tr!("Voice paused")
+        }
+        (false, true, n) => {
+            // i18n: video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
+            clarp_core::tr!("Voice paused · {} waiting", n)
+        }
+        (false, false, 1) => {
+            // i18n: video overlay, badge when 1 agent voice clip is queued to play
+            clarp_core::tr!("1 audio clip waiting")
+        }
+        (false, false, n) if n > 1 => {
+            // i18n: video overlay, badge when several agent voice clips are queued to play; {} is how many
+            clarp_core::tr!("{} audio clips waiting", n)
+        }
+        _ => String::new(),
+    };
+
+    // 3. Agent's working progress bar.
+    let (work_active, work_label, work_progress) = {
+        let engine = app.engine.borrow();
+        let target = if !video_session.is_empty() {
+            video_session.as_str()
+        } else {
+            engine.selected_session()
+        };
+        if target.is_empty() {
+            (false, String::new(), -1.0f32)
+        } else {
+            let agent = engine.roster().find(target);
+            let busy = agent.is_some_and(|a| a.busy);
+            let (live_text, live_busy, _) = crate::live_view::status(&engine, target);
+            let active = busy || live_busy;
+            if !active {
+                (false, String::new(), -1.0f32)
+            } else {
+                let name = agent
+                    .map(|a| a.display_name.as_str())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or(target);
+                let plan = plan_progress(&engine, target);
+                let base_text = if !live_text.is_empty() {
+                    live_text
+                } else {
+                    // i18n: video overlay, fallback working status for an agent
+                    clarp_core::tr!("Working…")
+                };
+                let label = match plan {
+                    Some((done, total)) if total > 0 => {
+                        // i18n: video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
+                        clarp_core::tr!("{0}: {1} · {2}/{3}", name, base_text, done, total)
+                    }
+                    _ => format!("{name}: {base_text}"),
+                };
+                let progress = match plan {
+                    Some((done, total)) if total > 0 => (done as f32 / total as f32).clamp(0.0, 1.0),
+                    _ => -1.0,
+                };
+                (true, label, progress)
+            }
+        }
+    };
+
+    let prev_anim = bridge.get_voice_recording()
+        || bridge.get_voice_transcribing() > 0
+        || bridge.get_work_active();
+    let next_anim = recording || transcribing > 0 || work_active;
+
+    bridge.set_voice_recording(recording);
+    bridge.set_voice_transcribing(transcribing);
+    bridge.set_voice_label(voice_label.into());
+    bridge.set_audio_queue_count(queue_count);
+    bridge.set_audio_queue_playing(audio_active);
+    bridge.set_audio_queue_label(audio_queue_label.into());
+    bridge.set_work_active(work_active);
+    bridge.set_work_label(work_label.into());
+    bridge.set_work_progress(work_progress);
+
+    if prev_anim != next_anim {
+        crate::motion::sync_now();
+    }
 }

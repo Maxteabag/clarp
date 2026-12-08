@@ -1355,6 +1355,7 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
             Notice::Changed => {
                 app.voice_state();
                 artifacts_view::media_changed(&app);
+                playback::refresh_overlays(&app);
                 platform::publish_playback();
             }
         }
@@ -1372,6 +1373,7 @@ pub fn pump() {
     if !changes.is_empty() {
         let engine = started.elapsed();
         app.refresh(&changes);
+        playback::refresh_overlays(&app);
         perf::woke(
             started,
             format!(

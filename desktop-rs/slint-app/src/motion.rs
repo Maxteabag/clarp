@@ -275,7 +275,14 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
                 || window.global::<crate::DashboardsBridge>().get_detail_loading()
                 || window.global::<crate::DashboardsBridge>().get_action_running()))
         || overlay_has_spinner(&overlay)
-        || window.global::<crate::PlaybackBridge>().get_preparing();
+        || {
+            let pb = window.global::<crate::PlaybackBridge>();
+            pb.get_preparing()
+                || (pb.get_kind() == "video"
+                    && (pb.get_voice_recording()
+                        || pb.get_voice_transcribing() > 0
+                        || pb.get_work_active()))
+        };
     for view in app.panes.iter() {
         if !view.shown {
             continue;

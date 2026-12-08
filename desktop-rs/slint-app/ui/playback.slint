@@ -1,4 +1,4 @@
-import { Palette, Look, ChromeText } from "theme.slint";
+import { Palette, Look, ChromeText, Motion } from "theme.slint";
 import { IconButton, Busy } from "agent_controls.slint";
 
 // The in-app player's state and controls (src/playback.rs fills it). One
@@ -24,12 +24,24 @@ export global PlaybackBridge {
     in property <bool> fullscreen;
     // Why it can't play, when it can't.
     in property <string> message;
+    // Video overlays: voice recording/transcription waves, audio queue, and agent work progress.
+    in property <bool> voice-recording;
+    in property <int> voice-transcribing;
+    in property <string> voice-label;
+    in property <int> audio-queue-count;
+    in property <bool> audio-queue-playing;
+    in property <string> audio-queue-label;
+    in property <bool> work-active;
+    in property <string> work-label;
+    // 0.0..=1.0 when determinate step progress is known; negative for indeterminate.
+    in property <float> work-progress: -1;
     callback toggle();
     callback seek-to(float);
     callback seek-by(float);
     callback toggle-mute();
     callback set-volume(float);
     callback toggle-fullscreen();
+    callback silence-audio-queue();
     // The picture's surface in physical pixels.
     callback surface-resized(int, int);
     // A key in the player (text, shift); false leaves it to the viewer.
@@ -188,6 +200,135 @@ export component MediaPlayer inherits Rectangle {
                 mouse-cursor: pointer;
                 clicked => { root.focus-keys(); PlaybackBridge.toggle(); }
                 double-clicked => { if (root.video) { PlaybackBridge.toggle-fullscreen(); } }
+            }
+            if root.video && (PlaybackBridge.voice-recording || PlaybackBridge.voice-transcribing > 0 || PlaybackBridge.audio-queue-count > 0 || PlaybackBridge.audio-queue-playing || PlaybackBridge.work-active): VerticalLayout {
+                x: (parent.width - self.width) / 2;
+                y: 10px;
+                width: Math.max(0px, Math.min(parent.width - 20px, 460px));
+                spacing: 6px;
+                alignment: start;
+
+                if PlaybackBridge.voice-recording || PlaybackBridge.voice-transcribing > 0: voice-pill := Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: #0d0e14cc;
+                    border-width: 1px;
+                    border-color: PlaybackBridge.voice-recording ? Palette.danger.with-alpha(0.55) : Palette.accent.with-alpha(0.45);
+                    accessible-role: text;
+                    accessible-label: PlaybackBridge.voice-label;
+                    property <float> wave-phase: !root.reduced-motion ? Math.mod(Motion.spin / 900ms, 1.0) : 0.0;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 3px;
+                            alignment: center;
+                            for i in 7: Rectangle {
+                                width: 3px;
+                                height: root.reduced-motion
+                                    ? (Math.mod(i, 2) == 0 ? 12px : 7px)
+                                    : (5px + 13px * Math.abs(Math.sin((voice-pill.wave-phase * 360deg) + i * 48deg)));
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 1.5px;
+                                background: PlaybackBridge.voice-recording ? Palette.danger : Palette.accent;
+                            }
+                        }
+                        Text {
+                            text: PlaybackBridge.voice-label;
+                            color: #ffffff;
+                            font-size: 11 * Look.unit;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                if PlaybackBridge.audio-queue-count > 0 || PlaybackBridge.audio-queue-playing: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: #0d0e14cc;
+                    border-width: 1px;
+                    border-color: #ffffff28;
+                    accessible-role: text;
+                    accessible-label: PlaybackBridge.audio-queue-label;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 6px;
+                        spacing: 8px;
+                        alignment: stretch;
+                        Image {
+                            width: 13px;
+                            height: 13px;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/rail-sound.svg");
+                            colorize: Palette.accent;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: PlaybackBridge.audio-queue-label;
+                            color: #ffffff;
+                            font-size: 11 * Look.unit;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/rail-muted.svg");
+                            // i18n: video overlay, tooltip of the button that stops queued/playing voice clips
+                            tip: @tr("Silence voice queue");
+                            clicked => { PlaybackBridge.silence-audio-queue(); }
+                        }
+                    }
+                }
+
+                if PlaybackBridge.work-active: work-pill := Rectangle {
+                    height: 36px;
+                    border-radius: 6px;
+                    background: #0d0e14cc;
+                    border-width: 1px;
+                    border-color: #ffffff28;
+                    accessible-role: text;
+                    accessible-label: PlaybackBridge.work-label;
+                    property <float> bar-phase: !root.reduced-motion ? Math.mod(Motion.spin / 1400ms, 1.0) : 0.32;
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 5px;
+                        Text {
+                            text: PlaybackBridge.work-label;
+                            color: #ffffff;
+                            font-size: 11 * Look.unit;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: #ffffff28;
+                            clip: true;
+                            if PlaybackBridge.work-progress >= 0: Rectangle {
+                                x: 0;
+                                width: parent.width * Math.clamp(PlaybackBridge.work-progress, 0, 1);
+                                height: parent.height;
+                                border-radius: 2px;
+                                background: Palette.accent;
+                            }
+                            if PlaybackBridge.work-progress < 0: Rectangle {
+                                width: parent.width * 0.35;
+                                x: (parent.width - self.width) * (0.5 - 0.5 * Math.cos(work-pill.bar-phase * 360deg));
+                                height: parent.height;
+                                border-radius: 2px;
+                                background: Palette.accent;
+                            }
+                        }
+                    }
+                }
             }
         }
         Rectangle {

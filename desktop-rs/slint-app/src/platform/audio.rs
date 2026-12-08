@@ -200,6 +200,10 @@ impl Audio {
     pub fn paused(&self) -> bool {
         if self.remote_view() { self.remote.paused } else { self.player.output() == Output::Paused }
     }
+    /// Number of announced voice clips waiting in the audio queue.
+    pub fn queued_clips(&self) -> usize {
+        if self.remote_view() { 0 } else { self.player.queued() }
+    }
     /// Playing, paused, and whether there is a clip to control, as MPRIS
     /// shows them.
     pub fn playback_state(&self) -> super::mpris::Status {
