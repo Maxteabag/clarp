@@ -1750,9 +1750,7 @@ fn compaction_said(batch: &mut Batch<'_>, turn: TurnId, facts: &Facts) {
 fn signal_name(signal: i32) -> String {
     match signal {
         2 => "SIGINT".to_owned(),
-        6 => "SIGABRT".to_owned(),
         9 => "SIGKILL".to_owned(),
-        11 => "SIGSEGV".to_owned(),
         15 => "SIGTERM".to_owned(),
         other => format!("signal {other}"),
     }

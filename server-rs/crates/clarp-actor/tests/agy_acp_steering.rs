@@ -1154,13 +1154,22 @@ fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt
     world.says(
         1,
         &json!({
+            "type": "rate_limit_event",
+            "rate_limit_info": {
+                "status": "rejected",
+                "rateLimitType": "five_hour",
+                "resetsAt": 3_601
+            }
+        }),
+    );
+    world.says(
+        1,
+        &json!({
             "type": "result",
             "subtype": "success",
             "is_error": true,
-            "api_error_status": 429,
-            "api_error": "usage_limit_reached",
-            "result": "You've hit your 5-hour limit · resets 6:27pm (Europe/Oslo)",
-            "terminal_reason": "api_error"
+            "session_id": "ses_recover",
+            "result": "out for now"
         }),
     );
     world.exits(1, Some(1), None);

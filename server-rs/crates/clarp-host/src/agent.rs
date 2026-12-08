@@ -7758,6 +7758,7 @@ impl Worker {
                     (self.setup.record.backend == "claude").then(|| self.claude_lane());
                 let claude_run = (self.setup.record.backend == "claude")
                     .then(|| self.setup.profile.run_dir.clone());
+                let claude_agent_id = self.setup.record.agent_id.clone();
                 let binding = self.setup.record.binding();
                 std::thread::Builder::new()
                     .name(format!("turn-{}", turn.0))
@@ -7830,14 +7831,29 @@ impl Worker {
                         if let Some(pool) = pool {
                             pool.guard_turn(&mut order);
                         }
-                        // Every non-fork per-turn Claude launch holds its session lock exclusively
-                        // so two Claude processes can never write or fork the same session at once
-                        // (issue #1003).
+                        // Every non-fork per-turn Claude launch holds its per-agent session lock
+                        // exclusively so two turns of the same agent can never write or fork the
+                        // same session concurrently (issue #1003). When the chat lane is enabled,
+                        // it also holds the lane's shared session lock.
                         if let Some(run) = &claude_run
                             && let Some(session) =
                                 crate::lane::claude::session_name(&order).map(str::to_owned)
-                            && let Err(error) =
-                                crate::lane::claude::guard_turn(&mut order, run, &session)
+                            && let Err(error) = crate::lane::claude::guard_agent_session(
+                                &mut order,
+                                run,
+                                &claude_agent_id,
+                                &session,
+                            )
+                        {
+                            tell(&tx, turn, attempt, Told::Failed(error.to_string()));
+                            return;
+                        }
+                        if let Some((start, _, fit, _)) = &warm
+                            && let Err(error) = crate::lane::claude::guard_turn(
+                                &mut order,
+                                &start.run,
+                                &fit.session,
+                            )
                         {
                             tell(&tx, turn, attempt, Told::Failed(error.to_string()));
                             return;
