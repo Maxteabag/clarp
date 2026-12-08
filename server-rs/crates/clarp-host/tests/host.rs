@@ -53,6 +53,8 @@ mod bounded_close;
 mod call_opening;
 #[path = "host/cartesia_language.rs"]
 mod cartesia_language;
+#[path = "host/chat_snooze.rs"]
+mod chat_snooze;
 #[path = "host/chat_view.rs"]
 mod chat_view;
 #[path = "host/claude_chat_lane.rs"]
@@ -189,6 +191,8 @@ mod oracle_internal_primary;
 mod outside_signal;
 #[path = "host/owner_preempts.rs"]
 mod owner_preempts;
+#[path = "host/pair_conversations.rs"]
+mod pair_conversations;
 #[path = "host/pairing_identity.rs"]
 mod pairing_identity;
 #[path = "host/peer_snapshot.rs"]
@@ -25611,8 +25615,10 @@ struct StandInWorker {
 /// One session of a Host with the stand-in.
 struct Session {
     socket: tungstenite::WebSocket<TcpStream>,
-    /// What the Host asked for when it dialled: the path with its name and its key.
+    /// What the Host asked for when it dialled: `/connect?host=<id>`, without the key.
     dialled: String,
+    /// The `Authorization` header the Host sent when dialling, if any.
+    authorization: Option<String>,
     next: u32,
 }
 
@@ -25661,19 +25667,28 @@ impl StandInWorker {
     fn session_within(&self, seconds: u64) -> Option<Session> {
         let stream = self.connection_within(seconds)?;
         let dialled = Arc::new(Mutex::new(String::new()));
+        let authorization = Arc::new(Mutex::new(None::<String>));
         let asked = dialled.clone();
+        let auth = authorization.clone();
         // The shape of the answer is the crate's own.
         #[allow(clippy::result_large_err)]
         let noted = move |request: &tungstenite::handshake::server::Request,
                           response: tungstenite::handshake::server::Response| {
             *asked.lock().unwrap() = request.uri().to_string();
+            *auth.lock().unwrap() = request
+                .headers()
+                .get("authorization")
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string);
             Ok(response)
         };
         let socket = tungstenite::accept_hdr(stream, noted).ok()?;
         let dialled = dialled.lock().unwrap().clone();
+        let authorization = authorization.lock().unwrap().clone();
         Some(Session {
             socket,
             dialled,
+            authorization,
             next: 1,
         })
     }
@@ -25810,12 +25825,14 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
         &["--relay-config", settings.to_str().unwrap()],
         &[("CLARP_RELAY_DIAL", &worker.address)],
     );
-    // The Host dials by itself, under its name, with its key.
+    // The Host dials by itself, under its name, sending its key in the Authorization header.
     let mut session = worker.session();
     let key = "ab".repeat(32);
+    assert_eq!(session.dialled, "/connect?host=elitebook-test");
+    assert!(!session.dialled.contains(&key));
     assert_eq!(
-        session.dialled,
-        format!("/connect?host=elitebook-test&key={key}")
+        session.authorization.as_deref(),
+        Some(format!("Bearer {key}").as_str())
     );
     wait_for("the relay to be connected", || {
         host.get("/network/relay")["state"] == "connected"

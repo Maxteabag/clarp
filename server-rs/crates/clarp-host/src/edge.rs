@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 233;
+pub const HOST_CONTRACT: u64 = 234;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -615,6 +615,10 @@ pub const FEATURES: &[(&str, u64)] = &[
     // `POST /decisions/{id}/match`: what a spoken answer to a request means
     // (`contract/fixtures/decision-voice-match.json`).
     ("decision_voice_match", 228),
+    // `POST /agent-snooze` keeps a chat's `snoozed_until` epoch-ms deadline on the Host across
+    // every app, clears it on expiry or a new agent message, and broadcasts `agent-roster`
+    // `snooze-changed` (issue #871).
+    ("chat_snooze", 234),
     // A helper's chat holds the turns other agents give it as its conversation: in its `/log`
     // a turn another agent started has its prompt and its answers in `view=conversation`,
     // anchored as a user's turn's are, its audience still the agents'
@@ -1291,6 +1295,12 @@ fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms:
         } else {
             None
         };
+        if let Some(until) = row.snoozed_until {
+            ttl = ttl.min(until.saturating_sub(now_ms).max(0));
+            if ttl == 0 {
+                break;
+            }
+        }
         if let Some(availability) = row.availability.as_ref()
             && let Some(next_at) = row_next_transition_ms(availability, busy, last_alive, now_ms)
         {
@@ -1316,6 +1326,12 @@ fn snapshot_value_ttl_ms(agents: &[Value], directory: &Directory, now_ms: i64) -
         } else {
             None
         };
+        if let Some(until) = row.get("snoozed_until").and_then(Value::as_i64) {
+            ttl = ttl.min(until.saturating_sub(now_ms).max(0));
+            if ttl == 0 {
+                break;
+            }
+        }
         let Some(avail) = row.get("availability").and_then(Value::as_object) else {
             continue;
         };
@@ -3078,6 +3094,7 @@ pub fn router(app: App) -> Router {
         // A whole conversation arrives in one request.
         .route("/agents/import", post(import_agent))
         .route("/log", get(log))
+        .route("/agent-conversations", get(crate::pairs::list))
         .route("/search", get(crate::search::route))
         .route("/events", get(events))
         .route("/events/{stream_id}/live", post(change_live))
@@ -3208,7 +3225,7 @@ pub fn router(app: App) -> Router {
 }
 
 /// The controls of a chat, by their paths: what is asked of an agent a person speaks to.
-const CHAT_CONTROLS: [&str; 23] = [
+const CHAT_CONTROLS: [&str; 24] = [
     "/send",
     "/turn-retry",
     "/stop",
@@ -3223,6 +3240,7 @@ const CHAT_CONTROLS: [&str; 23] = [
     "/agent-heartbeat",
     "/agent-archive",
     "/agent-mute",
+    "/agent-snooze",
     "/agent-rename",
     "/agent-assign",
     "/agent-portraits",
@@ -4306,6 +4324,9 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     row["backend_quota"] = quota.of(view.backend, &member.record.model);
     // Whether it can answer now, and if not why and until when (feature `agent_availability`).
     row["availability"] = crate::availability::of_member(member, &view, at);
+    if let Some(until) = member.record.active_snoozed_until(at.now_ms) {
+        row["snoozed_until"] = json!(until);
+    }
     // A change of its backend that runs now (feature `agent_backend_transit`), else null.
     row["transit"] = crate::agent_transit::running_of(&member.record.agent_id);
     // The face it is shown with: the picture it has of its own; else, unless it has a
@@ -4620,6 +4641,7 @@ pub(crate) fn agent_row_typed(
         mcp_servers,
         heartbeat_enabled: keep_bool(record.heartbeat_enabled),
         muted: keep_bool(record.muted),
+        snoozed_until: record.active_snoozed_until(at.now_ms),
         quiet: keep_bool(record.is_quiet()),
         archived_at: record.archived_at_ms,
         archived_by: record.archived_by.clone(),
@@ -6775,6 +6797,24 @@ async fn log(
 
 /// The answer to `GET /log` with this query.
 async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiError> {
+    if let Some((low, high)) = crate::pairs::parse_pair_session(&query.session) {
+        let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
+        let after_revision = query.after_revision.filter(|revision| *revision > 0);
+        let include_tool_details = !query
+            .include_tool_details
+            .as_deref()
+            .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
+        return crate::pairs::log(
+            app,
+            &low,
+            &high,
+            limit,
+            after_revision,
+            query.before.as_deref(),
+            include_tool_details,
+        )
+        .await;
+    }
     let mode =
         clarp_kernel::hidden_coordination::Mode::parse(query.coordination.as_deref().unwrap_or(""))
             .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;

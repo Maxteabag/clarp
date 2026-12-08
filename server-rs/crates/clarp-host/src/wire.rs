@@ -1645,6 +1645,15 @@ pub fn roster_archived(record: &AgentRecord) -> Value {
     told
 }
 
+/// A chat's snooze deadline was set or cleared (`snooze-changed`, feature `chat_snooze`).
+pub fn roster_snoozed(record: &AgentRecord) -> Value {
+    let mut told = roster("snooze-changed", &record.session);
+    told["agent_id"] = json!(record.agent_id);
+    told["snoozed_until"] = json!(record.snoozed_until);
+    told["fields"] = json!({ "snoozed_until": record.snoozed_until });
+    told
+}
+
 /// The helper a job only mirrors, when it does. `clarp-sub-agent --clarp-agent` registers a
 /// job of kind `sub-agent` that names the helper's session: the helper itself is the
 /// sub-agent, and the job that watches it is not a second one. `helper_sessions` are the
@@ -2526,6 +2535,8 @@ pub(crate) struct WireAgentRow {
     pub heartbeat_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]

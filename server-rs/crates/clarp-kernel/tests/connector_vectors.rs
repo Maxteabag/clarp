@@ -231,11 +231,16 @@ fn settings_are_taken_and_refused_as_the_python_host_takes_and_refuses_them() {
                     assert_eq!(json!(shown), theirs["shown"]);
                 }
                 let dialled = mine.connect_url();
-                let after = format!("/connect?host={host_id}&key={key}");
+                let after = format!("/connect?host={host_id}");
                 assert!(
                     dialled.starts_with("wss://") && dialled.ends_with(&after),
                     "{url:?}"
                 );
+                assert!(
+                    !dialled.contains(key),
+                    "the relay key must travel in the Authorization header, never in the URL"
+                );
+                assert_eq!(mine.connect_authorization(), format!("Bearer {key}"));
             }
             (Err(mine), None) => {
                 refused += 1;
