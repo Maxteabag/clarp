@@ -80,7 +80,7 @@ const RESERVED: &[&str] = &["Ctrl+A", "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+Z", "C
 fn parent(state: &str) -> Option<&'static str> {
     Some(match state {
         "main" => "root",
-        "workspace" | "settings" | "settings-search" | "updates" | "teams" | "intentions" | "intentions-search" | "dashboards" => "main",
+        "workspace" | "settings" | "settings-search" | "updates" | "teams" | "intentions" | "intentions-search" | "dashboards" | "organization" => "main",
         "navigation" | "composer" | "search" => "workspace",
         "pane" | "sidebar" => "navigation",
         "modal" | "launch" | "blocked" | "hints" => "root",
@@ -462,6 +462,11 @@ fn state(name: &str) -> Vec<Binding> {
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
+        "organization" => vec![
+            b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
+            b("escape", &["Escape"], tr!("Chats"), true, Always, false),
+            b("help-keys", &["?"], tr!("Keys"), true, Always, false),
+        ],
         "launch" => vec![
             // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
             b("switcher", &["Ctrl+K"], tr!("Commands"), true, Always, false),
@@ -534,7 +539,7 @@ fn state(name: &str) -> Vec<Binding> {
     }
 }
 
-pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "teams", "intentions", "intentions-search", "dashboards", "launch", "modal", "profile", "transit", "blocked", "hints"];
+pub const STATES: &[&str] = &["root", "main", "workspace", "navigation", "pane", "sidebar", "composer", "search", "settings", "settings-search", "updates", "teams", "intentions", "intentions-search", "dashboards", "organization", "launch", "modal", "profile", "transit", "blocked", "hints"];
 
 /// What the guards test.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -606,6 +611,8 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     ("intentions-search", crate::catalogue::en::tr!("Intentions search")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): custom Host dashboards
     ("dashboards", crate::catalogue::en::tr!("Dashboards")),
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): self-hosted organization workspace
+    ("organization", crate::catalogue::en::tr!("Organization")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the hub that starts a new agent
     ("launch", crate::catalogue::en::tr!("New agent hub")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile

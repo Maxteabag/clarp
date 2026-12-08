@@ -178,6 +178,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 /// Ctrl+3 or the rail: shows the surface and loads the teams.
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("teams".into());
+    crate::org_view::clear_if_hidden(window);
     app.engine.borrow_mut().load_teams();
     show(app, window);
     crate::motion::sync(app, window);

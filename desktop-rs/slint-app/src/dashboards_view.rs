@@ -559,6 +559,7 @@ pub fn open(app: &App, window: &AppWindow) {
     crate::updates_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::intentions_view::clear_if_hidden(window);
+    crate::org_view::clear_if_hidden(window);
     app.engine.borrow_mut().load_dashboards();
     show(app, window);
     crate::motion::sync(app, window);

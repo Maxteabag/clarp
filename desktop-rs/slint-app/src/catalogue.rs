@@ -1207,6 +1207,15 @@ pub const ENTRIES: &[Entry] = &[
         &["dashboards", "custom dashboards", "metrics", "panels", "widgets"],
     ),
     e(
+        "organization",
+        // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens the Organization workspace.
+        en::tr!("Organization"),
+        "destination",
+        // i18n: Ctrl+K command palette, the line under the command “Organization” saying what it does
+        en::tr!("Opens self-hosted organization rooms, shared agents, artifacts, policies, MCP approvals, and audit log."),
+        &["organization", "org", "company", "rooms", "policies", "mcp", "audit"],
+    ),
+    e(
         "settings",
         // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens the settings page.
         en::tr!("Settings"),

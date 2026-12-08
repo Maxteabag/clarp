@@ -10,13 +10,14 @@ use serde_json::json;
 
 #[test]
 fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
-    assert_eq!(ClarpModule::ALL.len(), 19);
+    assert_eq!(ClarpModule::ALL.len(), 20);
     let expected = [
         (ClarpModule::Chats, "chats", "chats"),
         (ClarpModule::Settings, "settings", "settings"),
         (ClarpModule::Core, "core", "core"),
         (ClarpModule::Updates, "updates", "updates"),
         (ClarpModule::Notifications, "notifications", "notifications"),
+        (ClarpModule::Organization, "organization", "organization"),
         (ClarpModule::Voice, "voice", "voice"),
         (ClarpModule::Calls, "calls", "calls"),
         (ClarpModule::Oracle, "oracle", "oracle"),
@@ -42,6 +43,9 @@ fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
     assert_eq!(ClarpModule::parse("carmode"), Some(ClarpModule::CarMode));
     assert_eq!(ClarpModule::parse("meeting"), Some(ClarpModule::Meetings));
     assert_eq!(ClarpModule::parse("MEETINGS"), Some(ClarpModule::Meetings));
+    assert_eq!(ClarpModule::parse("org"), Some(ClarpModule::Organization));
+    assert_eq!(ClarpModule::parse("ORGANIZATION"), Some(ClarpModule::Organization));
+    assert_eq!(ClarpModule::Organization.label(), "Organization");
     assert_eq!(ClarpModule::parse("unknown"), None);
     assert_eq!(ClarpModule::parse("   "), None);
 }
@@ -49,7 +53,7 @@ fn canonical_module_ids_keys_and_aliases_cover_all_modules() {
 #[test]
 fn presets_match_standard_minimal_and_full_profiles() {
     assert_eq!(ModulePreset::baseline(), ModulePreset::Standard);
-    // Standard baseline: Chats + Settings + Core + Updates + Notifications.
+    // Standard baseline: Chats + Settings + Core + Updates + Notifications + Organization.
     for &module in ClarpModule::ALL {
         let in_standard = matches!(
             module,
@@ -58,6 +62,7 @@ fn presets_match_standard_minimal_and_full_profiles() {
                 | ClarpModule::Core
                 | ClarpModule::Updates
                 | ClarpModule::Notifications
+                | ClarpModule::Organization
         );
         assert_eq!(
             ModulePreset::Standard.includes(module),
@@ -71,9 +76,9 @@ fn presets_match_standard_minimal_and_full_profiles() {
         );
         assert!(ModulePreset::Full.includes(module), "full: {module:?}");
     }
-    assert_eq!(ModulePreset::Standard.modules().len(), 5);
+    assert_eq!(ModulePreset::Standard.modules().len(), 6);
     assert_eq!(ModulePreset::Minimal.modules().len(), 3);
-    assert_eq!(ModulePreset::Full.modules().len(), 19);
+    assert_eq!(ModulePreset::Full.modules().len(), 20);
 }
 
 #[test]
@@ -98,6 +103,7 @@ fn prefs_registry_exposes_modules_preset_and_round_trips() {
     assert_eq!(client_preset(&settings), ModulePreset::Standard);
     assert!(module_enabled(&settings, None, ClarpModule::Updates));
     assert!(module_enabled(&settings, None, ClarpModule::Notifications));
+    assert!(module_enabled(&settings, None, ClarpModule::Organization));
     assert!(!module_enabled(&settings, None, ClarpModule::Teams));
     assert!(!module_enabled(&settings, None, ClarpModule::Stories));
     assert!(!module_enabled(&settings, None, ClarpModule::Dashboards));
@@ -113,6 +119,7 @@ fn prefs_registry_exposes_modules_preset_and_round_trips() {
     assert!(module_enabled(&settings, None, ClarpModule::Core));
     assert!(!module_enabled(&settings, None, ClarpModule::Updates));
     assert!(!module_enabled(&settings, None, ClarpModule::Notifications));
+    assert!(!module_enabled(&settings, None, ClarpModule::Organization));
 
     assert!(prefs::set_text(&mut settings, "modulespreset", "bogus").is_err());
 

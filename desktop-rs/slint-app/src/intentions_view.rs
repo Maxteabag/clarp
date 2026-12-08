@@ -367,6 +367,7 @@ pub fn open(app: &App, window: &AppWindow) {
     crate::updates_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
+    crate::org_view::clear_if_hidden(window);
     {
         let mut engine = app.engine.borrow_mut();
         engine.set_intentions_watching(true);

@@ -226,6 +226,7 @@ pub fn sync_modules(app: &App, window: &AppWindow) {
     let teams = engine.module_enabled(ClarpModule::Teams);
     let intentions = engine.module_enabled(ClarpModule::Intentions);
     let dashboards = engine.module_enabled(ClarpModule::Dashboards);
+    let organization = engine.module_enabled(ClarpModule::Organization);
     let voice = engine.module_enabled(ClarpModule::Voice);
     drop(engine);
 
@@ -241,6 +242,9 @@ pub fn sync_modules(app: &App, window: &AppWindow) {
     if window.get_module_dashboards() != dashboards {
         window.set_module_dashboards(dashboards);
     }
+    if window.get_module_organization() != organization {
+        window.set_module_organization(organization);
+    }
     if window.get_module_voice() != voice {
         window.set_module_voice(voice);
     }
@@ -249,13 +253,15 @@ pub fn sync_modules(app: &App, window: &AppWindow) {
     let disabled = (surface == "updates" && !updates)
         || (surface == "teams" && !teams)
         || (surface == "intentions" && !intentions)
-        || (surface == "dashboards" && !dashboards);
+        || (surface == "dashboards" && !dashboards)
+        || (surface == "organization" && !organization);
     if disabled {
         window.set_surface("chats".into());
         crate::updates_view::clear_if_hidden(window);
         crate::teams_view::clear_if_hidden(window);
         crate::intentions_view::clear_if_hidden(window);
         crate::dashboards_view::clear_if_hidden(window);
+        crate::org_view::clear_if_hidden(window);
     }
 }
 

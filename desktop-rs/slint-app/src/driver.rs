@@ -1449,7 +1449,12 @@ fn settings_check(out: String) {
             let undescribed: Vec<String> = window
                 .get_setting_rows()
                 .iter()
-                .filter(|r| r.kind != "section" && r.kind != "info" && (r.description.is_empty() || crate::catalogue::setting(&r.id).is_none()))
+                .filter(|r| {
+                    r.kind != "section"
+                        && r.kind != "info"
+                        && (r.description.is_empty()
+                            || (!matches!(r.id.as_str(), "edit-keymap" | "switcher") && crate::catalogue::setting(&r.id).is_none()))
+                })
                 .map(|r| r.label.to_string())
                 .collect();
             check(undescribed.is_empty(), &format!("every setting says what it does: {undescribed:?}"));

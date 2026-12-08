@@ -60,6 +60,7 @@ mod vim_view;
 // ---- updates and teams
 mod dashboards_view;
 mod intentions_view;
+mod org_view;
 mod processes_view;
 mod teams_view;
 mod updates_view;
@@ -1641,6 +1642,7 @@ fn main() {
                     teams_view::clear_if_hidden(&window);
                     intentions_view::clear_if_hidden(&window);
                     dashboards_view::clear_if_hidden(&window);
+                    org_view::clear_if_hidden(&window);
                 }
             }
             app.engine.borrow_mut().select(&session);
@@ -2244,6 +2246,7 @@ fn main() {
     publications_view::wire(&window);
     intentions_view::wire(&window);
     dashboards_view::wire(&window);
+    org_view::wire(&window);
     chat_menu::wire(&window);
     triage::wire(&window);
     table_fit::wire(&window);

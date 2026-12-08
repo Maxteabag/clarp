@@ -26,8 +26,10 @@ export { BlockBridge, TableFit }
 import { Teams, TeamView, TeamMessageView, TeamMemberView, TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
+import { OrgView, OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem, OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem, OrgApprovalItem, OrgAuditRow } from "org.slint";
 export { IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView }
 export { DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
+export { OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem, OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem, OrgApprovalItem, OrgAuditRow }
 import { ProcessPopover, ProcessJob, ProcessHelper } from "processes.slint";
 // ---- launch dialogs
 import { NewSessionHub, StartAgentDialog, LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice } from "launch.slint";
@@ -210,6 +212,7 @@ export component AppWindow inherits Window {
     in property <bool> module-teams: true;
     in property <bool> module-intentions: true;
     in property <bool> module-dashboards: true;
+    in property <bool> module-organization: true;
     in property <bool> module-voice: true;
     in-out property <string> surface: "chats";
     out property <string> query: sidebar.query;
@@ -443,6 +446,7 @@ export component AppWindow inherits Window {
     public function focus-teams() { teams.take-focus(); }
     public function focus-intentions() { intentions-surface.take-focus(); }
     public function focus-dashboards() { dashboards-surface.take-focus(); }
+    public function focus-organization() { org-surface.take-focus(); }
     out property <bool> intentions-search-focused: intentions-surface.search-focused;
     public function open-team-create() { team-create.open(); }
     public function open-team-edit(name: string, colour: string) { team-edit.open(name, colour); }
@@ -603,6 +607,7 @@ export component AppWindow inherits Window {
                 show-intentions: root.module-intentions;
                 show-dashboards: root.module-dashboards;
                 show-teams: root.module-teams;
+                show-organization: root.module-organization;
                 show-voice: root.module-voice;
                 select-surface(surface) => { root.surface-chosen(surface); }
                 new-agent => { root.run-command("new"); }
@@ -666,7 +671,7 @@ export component AppWindow inherits Window {
                     // inside wrap rather than widening the layout past it.
                     min-width: 0px;
                     Workspace {
-                    visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards";
+                    visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
                     width: parent.width;
                     height: parent.height;
                     panes: root.panes;
@@ -745,7 +750,7 @@ export component AppWindow inherits Window {
                 }
                 // The only Host does not answer and nothing is cached: its
                 // page takes the chat area.
-                if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards": HostDownPage {
+                if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
                     width: parent.width;
                     height: parent.height;
                     panel: HostDownBridge.page;
@@ -784,6 +789,12 @@ export component AppWindow inherits Window {
                 }
                 dashboards-surface := Dashboards {
                     visible: root.surface == "dashboards";
+                    width: parent.width;
+                    height: parent.height;
+                    close => { root.surface-chosen("chats"); }
+                }
+                org-surface := OrgView {
+                    visible: root.surface == "organization";
                     width: parent.width;
                     height: parent.height;
                     close => { root.surface-chosen("chats"); }
