@@ -7432,18 +7432,19 @@ impl Worker {
         self.show(out.changed, &out.joined_reads);
         // A turn cut short by a restart or external kill without answering leaves one automated
         // note naming the turn's own message and every message read into it (issue #863).
-        if let Some(cut) = cut_short
-            && let Some(actor) = self.actor.as_mut()
-        {
+        if let Some(cut) = cut_short {
             let now = self.now_ms();
             let marks = clarp_actor::Marks {
                 coordination: cut.coordination,
                 ..clarp_actor::Marks::default()
             };
-            match actor.send_marked(&cut.note, Admission::Background, None, &marks, now) {
-                Ok(Ok((_, noted))) => self.after(noted),
-                Ok(Err(_)) => {}
-                Err(error) => eprintln!(
+            let result = self.actor.as_mut().map(|actor| {
+                actor.send_marked(&cut.note, Admission::Background, None, &marks, now)
+            });
+            match result {
+                Some(Ok(Ok((_, noted)))) => self.after(noted),
+                Some(Ok(Err(_))) | None => {}
+                Some(Err(error)) => eprintln!(
                     "clarp-host: agent {}: the note to take up a cut-short turn was not left: {error}",
                     self.setup.record.session
                 ),

@@ -1430,7 +1430,11 @@ mod tests {
             epoch: "e1".into(),
             hides_coordination: false,
         };
-        let log = Box::new(clarp_store_mem::MemLog::new());
+        use clarp_ports::log::LogEngine;
+        let engine = clarp_store_mem::MemEngine::new();
+        let log = engine
+            .open(&profile.dir, clarp_codec::standard_set("zstd").unwrap())
+            .unwrap();
         let backend = clarp_backend::by_id("codex").unwrap();
         let (mut actor, _) = Actor::open(profile, backend, log, 1_000).unwrap();
         let msg = clarp_kernel::conversation::Message {

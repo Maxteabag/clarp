@@ -1109,7 +1109,9 @@ fn a_turn_with_two_steered_messages_cut_by_restart_leaves_one_note_naming_all_th
         .send_marked(&cut.note, Admission::Background, None, &marks, world.tick())
         .unwrap();
     assert!(
-        duplicate.is_ok_and(|(sent, out)| !sent.queued && out.actions.is_empty())
+        duplicate
+            .as_ref()
+            .is_ok_and(|(sent, out)| !sent.queued && out.actions.is_empty())
             || duplicate.is_err(),
         "cut-short note must never run twice"
     );
