@@ -42,13 +42,13 @@ impl ksni::Tray for ClarpTray {
         "clarp-desktop".into()
     }
     fn title(&self) -> String {
-        "Clarp".into()
+        "Pod".into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         self.icons.clone()
     }
     fn tool_tip(&self) -> ksni::ToolTip {
-        ksni::ToolTip { title: "Clarp".into(), ..Default::default() }
+        ksni::ToolTip { title: "Pod".into(), ..Default::default() }
     }
     fn activate(&mut self, _x: i32, _y: i32) {
         (self.act)(Action::Show);
@@ -917,7 +917,7 @@ fn send(note: Note, closed: Option<u32>) {
                     NOTIFICATIONS_PATH,
                     Some(NOTIFICATIONS),
                     "Notify",
-                    &("Clarp", replaces, "clarp", note.title.as_str(), note.body.as_str(), actions, hints, 8_000i32),
+                    &("Pod", replaces, "clarp", note.title.as_str(), note.body.as_str(), actions, hints, 8_000i32),
                 )
                 .await?;
             reply.body().deserialize::<u32>()

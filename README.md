@@ -1,10 +1,10 @@
-# Clarp
+# Pod
 
 ## Why this exists
 
 A human body should not be a meat proxy between an idea and the world. We
 should not spend our lives doing repetitive manual work with our thumbs and
-our hands just to make a machine understand us. Clarp is an attempt to
+our hands just to make a machine understand us. Pod is an attempt to
 decouple our limbs from the part of human existence that actually matters:
 information, creativity, joy, excitement, emotion — the interface through
 which we express our intentions and reach for what we want.
@@ -21,12 +21,12 @@ should be exposed to as much novel information as possible and as little
 repetition as we can manage, so that our intentions are fulfilled with the
 least friction there is.
 
-Clarp is source-available under the [PolyForm Shield License
+Pod is source-available under the [PolyForm Shield License
 1.0.0](LICENSE.md). It may not be used to provide a competing agent-control
 product or service. Separate [commercial licensing](COMMERCIAL_LICENSE.md) is
 available for uses outside that grant.
 
-Clarp runs AI coding CLIs (Claude Code, Codex, Antigravity, OpenCode) as
+Pod runs AI coding CLIs (Claude Code, Codex, Antigravity, OpenCode) as
 agents on your own machine and lets you talk to them from a phone, a desktop
 app or a browser over your own network, by voice or text.
 
@@ -61,7 +61,7 @@ was removed from the repository; git history keeps it.
 On Linux (with systemd and glibc 2.34 or newer) or macOS (Apple Silicon and Intel, with launchd), as the user the Host is to run as:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash
+curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
 ```
 
 It downloads the newest published build of the Host (the `host-builds` pre-release, built from
