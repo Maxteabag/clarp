@@ -75,6 +75,13 @@ pub(crate) struct Lanes {
     /// earlier change answering late neither puts back an old value nor
     /// clears a later refusal.
     pub writes: u64,
+    /// A `GET /lane-settings` is currently in flight.
+    pub read_in_flight: bool,
+    /// Another read was requested while one was already in flight (for example
+    /// `lane-settings-updated` arrived before an earlier read finished): follow
+    /// up once the in-flight read completes so newer Host state is never
+    /// coalesced onto an older response.
+    pub read_again: bool,
 }
 
 /// One tool's switch: its key, the tool's name, and whether it is on.
@@ -290,9 +297,16 @@ impl Engine {
 
     /// Reads the settings again (the settings page opened).
     pub fn load_lane_settings(&mut self) {
-        if self.lanes.feature {
-            self.api.get(READ, "/lane-settings", &[]);
+        if !self.lanes.feature {
+            return;
         }
+        if self.lanes.read_in_flight {
+            self.lanes.read_again = true;
+            return;
+        }
+        self.lanes.read_in_flight = true;
+        self.lanes.read_again = false;
+        self.api.get(READ, "/lane-settings", &[]);
     }
 
     /// Changes one setting: shown at once, then the Host's answer replaces
@@ -354,11 +368,20 @@ impl Engine {
                 return true;
             }
             self.lanes.error.clear();
-        } else if tag != READ {
+            self.lanes.answer = Some(object.clone());
+            self.changes.push(Change::HostStatus);
+            return true;
+        }
+        if tag != READ {
             return false;
         }
+        self.lanes.read_in_flight = false;
+        let again = std::mem::take(&mut self.lanes.read_again);
         self.lanes.answer = Some(object.clone());
         self.changes.push(Change::HostStatus);
+        if again {
+            self.load_lane_settings();
+        }
         true
     }
 
@@ -370,16 +393,21 @@ impl Engine {
                 eprintln!("Engine: POST /lane-settings refused ({status}): {message}");
                 self.lanes.error = message.to_owned();
                 self.changes.push(Change::HostStatus);
-                self.api.get(READ, "/lane-settings", &[]);
+                self.load_lane_settings();
                 true
             }
             READ => {
+                self.lanes.read_in_flight = false;
+                let again = std::mem::take(&mut self.lanes.read_again);
                 eprintln!("Engine: GET /lane-settings failed ({status}): {message}");
                 // A change's refusal stays shown over the read after it.
                 if self.lanes.error.is_empty() {
                     // i18n: Settings > Processes, error: the Host's process settings could not be read; {} is the error
                     self.lanes.error = tr!("Could not read the kept processes: {}", message);
                     self.changes.push(Change::HostStatus);
+                }
+                if again {
+                    self.load_lane_settings();
                 }
                 true
             }

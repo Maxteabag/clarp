@@ -63,17 +63,26 @@ fn stored(engine: &Engine) -> Map<String, Value> {
 /// `session`'s snooze, if it holds: not yet due, and for a snooze until the
 /// next message, no new message since.
 pub fn snooze_of(engine: &Engine, row: &AgentRow) -> Option<Snooze> {
+    snooze_for_message(engine, &row.session, &row.last_message)
+}
+
+/// O(1) snooze lookup from raw session & last message without cloning `AgentRow`s.
+pub fn snooze_for_message(engine: &Engine, session: &str, last_message: &str) -> Option<Snooze> {
     let map = engine.settings().get(SETTING)?.as_object()?;
-    snooze_in(map, row, now_ms())
+    snooze_entry(map, session, last_message, now_ms())
 }
 
 fn snooze_in(map: &Map<String, Value>, row: &AgentRow, now: i64) -> Option<Snooze> {
-    let entry = map.get(&row.session)?.as_object()?;
+    snooze_entry(map, &row.session, &row.last_message, now)
+}
+
+fn snooze_entry(map: &Map<String, Value>, session: &str, last_message: &str, now: i64) -> Option<Snooze> {
+    let entry = map.get(session)?.as_object()?;
     let snooze = Snooze {
         until: entry.get("until").and_then(Value::as_i64).unwrap_or(0),
         message: entry.get("message").and_then(Value::as_str).unwrap_or_default().to_owned(),
     };
-    holds(&snooze, &row.last_message, now).then_some(snooze)
+    holds(&snooze, last_message, now).then_some(snooze)
 }
 
 /// All currently active snoozes for `rows` (`session -> label`), reading the
@@ -170,7 +179,7 @@ pub fn set(app: &App, session: &str, how: &str) {
     }
     {
         let mut engine = app.engine.borrow_mut();
-        let message = engine.roster().rows().iter().find(|r| r.session == session).map(|r| r.last_message.clone()).unwrap_or_default();
+        let message = engine.roster().find(session).map(|a| a.last_message.clone()).unwrap_or_default();
         let mut map = stored(&engine);
         if how == "wake" {
             map.remove(session);
@@ -184,7 +193,7 @@ pub fn set(app: &App, session: &str, how: &str) {
 
 /// Whether `session` is snoozed now.
 pub fn is_snoozed(engine: &Engine, session: &str) -> bool {
-    engine.roster().rows().iter().find(|r| r.session == session).is_some_and(|row| snooze_of(engine, row).is_some())
+    engine.roster().find(session).is_some_and(|agent| snooze_for_message(engine, &agent.session, &agent.last_message).is_some())
 }
 
 /// Once a second: a timed snooze that came due wakes its chat (the list
@@ -195,7 +204,7 @@ pub fn tick(app: &App) {
         let Some(map) = engine.settings().get(SETTING).and_then(Value::as_object).filter(|m| !m.is_empty()) else {
             return;
         };
-        let rows = engine.roster().rows();
+        let roster = engine.roster();
         let now = now_ms();
         map.iter()
             .filter(|(session, entry)| {
@@ -205,8 +214,8 @@ pub fn tick(app: &App) {
                 };
                 // A chat the roster no longer lists keeps its snooze until
                 // the roster has loaded (an empty roster is not "gone").
-                match rows.iter().find(|r| &r.session == *session) {
-                    Some(row) => !holds(&snooze, &row.last_message, now),
+                match roster.find(session) {
+                    Some(agent) => !holds(&snooze, &agent.last_message, now),
                     None => snooze.until > 0 && now >= snooze.until,
                 }
             })
@@ -250,7 +259,7 @@ pub fn counts_from(rows: &[AgentRow], pending: &HashSet<String>, snoozes: &HashM
 /// The counts the scope chips show: (working, needs you, snoozed), top
 /// chats only.
 pub fn counts(engine: &Engine) -> (i32, i32, i32) {
-    let rows = engine.roster().rows();
+    let rows = engine.roster().sidebar_rows();
     let pending = pending(engine);
     let snoozes = active_snoozes(engine, &rows);
     counts_from(&rows, &pending, &snoozes)

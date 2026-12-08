@@ -185,6 +185,10 @@ pub struct Roster {
     /// The stream dropped since that event: the next snapshot is the Host
     /// back up, and ends it.
     host_updating_down: bool,
+    /// When true, mutations set `changed` without materializing per-row `Op`
+    /// payloads (`AgentRow` clones) that callers like `clarp-engine` discard.
+    suppress_ops: bool,
+    changed: bool,
     ops: Vec<Op>,
 }
 
@@ -209,7 +213,24 @@ impl Roster {
     }
 
     pub fn take_ops(&mut self) -> Vec<Op> {
+        self.changed = false;
         std::mem::take(&mut self.ops)
+    }
+
+    /// Disables per-row `Op` payload allocation when the caller only needs
+    /// to know whether the roster changed (`take_changed`).
+    pub fn suppress_ops(&mut self) {
+        self.suppress_ops = true;
+        self.ops.clear();
+    }
+
+    /// Returns whether any roster mutation occurred since the last check and
+    /// clears pending change state.
+    pub fn take_changed(&mut self) -> bool {
+        let changed = std::mem::take(&mut self.changed);
+        let had_ops = !self.ops.is_empty();
+        self.ops.clear();
+        changed || had_ops
     }
 
     pub fn len(&self) -> usize {
@@ -226,7 +247,25 @@ impl Roster {
         self.agents.iter().map(|agent| self.present(agent)).collect()
     }
 
+    /// Sidebar-oriented rows that omit heavy `schedules` and `mcp_servers`
+    /// `serde_json::Value` clones unused by the chat list and triage counts.
+    pub fn sidebar_rows(&self) -> Vec<AgentRow> {
+        self.agents.iter().map(|agent| self.present_sidebar(agent)).collect()
+    }
+
+    /// Presents a single session's row in O(1) without cloning the whole roster.
+    pub fn present_session(&self, session: &str) -> Option<AgentRow> {
+        self.find(session).map(|agent| self.present(agent))
+    }
+
     pub fn present(&self, agent: &Agent) -> AgentRow {
+        let mut row = self.present_sidebar(agent);
+        row.schedules = agent.schedules.clone();
+        row.mcp_servers = agent.mcp_servers.clone();
+        row
+    }
+
+    pub fn present_sidebar(&self, agent: &Agent) -> AgentRow {
         let live = self.transport_available;
         let counts = self.job_counts(agent);
         AgentRow {
@@ -259,8 +298,8 @@ impl Roster {
             focused: agent.focused,
             muted: agent.muted,
             heartbeat_enabled: agent.heartbeat_enabled,
-            schedules: agent.schedules.clone(),
-            mcp_servers: agent.mcp_servers.clone(),
+            schedules: Vec::new(),
+            mcp_servers: Vec::new(),
             unread: agent.unread,
             parent_agent_id: agent.parent_agent_id.clone(),
             agent_role: agent.role.clone(),
@@ -282,18 +321,27 @@ impl Roster {
     }
 
     fn notify_row(&mut self, row: usize, roles: &[Role]) {
-        let item = self.present(&self.agents[row]);
-        self.ops.push(Op::Update { first: row, items: vec![item], roles: roles.to_vec() });
+        self.changed = true;
+        if !self.suppress_ops {
+            let item = self.present(&self.agents[row]);
+            self.ops.push(Op::Update { first: row, items: vec![item], roles: roles.to_vec() });
+        }
     }
 
     fn notify_all(&mut self, roles: &[Role]) {
         if !self.agents.is_empty() {
-            self.ops.push(Op::Update { first: 0, items: self.rows(), roles: roles.to_vec() });
+            self.changed = true;
+            if !self.suppress_ops {
+                self.ops.push(Op::Update { first: 0, items: self.rows(), roles: roles.to_vec() });
+            }
         }
     }
 
     fn move_row(&mut self, from: usize, to: usize) {
-        self.ops.push(Op::Move { from, to });
+        self.changed = true;
+        if !self.suppress_ops {
+            self.ops.push(Op::Move { from, to });
+        }
         let agent = self.agents.remove(from);
         self.agents.insert(to, agent);
         let lo = from.min(to);
@@ -306,7 +354,10 @@ impl Roster {
     }
 
     fn insert_row(&mut self, at: usize, agent: Agent) {
-        self.ops.push(Op::Insert { at, rows: vec![self.present(&agent)] });
+        self.changed = true;
+        if !self.suppress_ops {
+            self.ops.push(Op::Insert { at, rows: vec![self.present(&agent)] });
+        }
         if at < self.agents.len() {
             for slot in self.by_session.values_mut() {
                 if *slot >= at {
@@ -319,7 +370,10 @@ impl Roster {
     }
 
     fn remove_row(&mut self, at: usize) {
-        self.ops.push(Op::Remove { at, count: 1 });
+        self.changed = true;
+        if !self.suppress_ops {
+            self.ops.push(Op::Remove { at, count: 1 });
+        }
         let removed = self.agents.remove(at);
         self.by_session.remove(&removed.session);
         for slot in self.by_session.values_mut() {
@@ -366,7 +420,10 @@ impl Roster {
             self.notify_row(row, &ALL_ROLES);
         } else {
             self.insert_row(0, agent);
-            self.ops.push(Op::Signal(Signal::CountChanged));
+            self.changed = true;
+            if !self.suppress_ops {
+                self.ops.push(Op::Signal(Signal::CountChanged));
+            }
         }
         self.recount_helpers();
         true
@@ -448,7 +505,10 @@ impl Roster {
             }
         }
         if structure_changed {
-            self.ops.push(Op::Signal(Signal::CountChanged));
+            self.changed = true;
+            if !self.suppress_ops {
+                self.ops.push(Op::Signal(Signal::CountChanged));
+            }
         }
     }
 
@@ -965,5 +1025,45 @@ pub fn switcher_rank(name: &str, session: &str, needle: &str) -> u8 {
         4
     } else {
         5
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suppress_ops_tracks_changes_and_sidebar_rows_omits_heavy_json_vecs() {
+        let mut roster = Roster::new();
+        roster.suppress_ops();
+        let snapshot = json!({
+            "agents": [{
+                "agent_id": "a1",
+                "session": "rachel",
+                "persona": "Rachel",
+                "backend": "claude",
+                "latest_state": "idle",
+                "alive": true,
+                "last_activity": 1000,
+                "schedules": [{"title": "Nightly", "cron": "0 3 * * *"}],
+                "mcp_servers": [{"name": "github"}]
+            }]
+        });
+        roster.apply_snapshot(snapshot.as_object().unwrap());
+        assert!(roster.take_ops().is_empty(), "suppressed ops emit no AgentRow clones");
+        roster.mark_unread("rachel");
+        assert!(roster.take_changed(), "mutation still sets changed flag");
+        assert!(!roster.take_changed(), "take_changed resets flag");
+
+        let sidebar = roster.sidebar_rows();
+        assert_eq!(sidebar.len(), 1);
+        assert_eq!(sidebar[0].session, "rachel");
+        assert!(sidebar[0].unread);
+        assert!(sidebar[0].schedules.is_empty());
+        assert!(sidebar[0].mcp_servers.is_empty());
+
+        let full = roster.present_session("rachel").unwrap();
+        assert_eq!(full.schedules.len(), 1);
+        assert_eq!(full.mcp_servers.len(), 1);
     }
 }

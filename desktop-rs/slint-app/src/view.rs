@@ -729,15 +729,22 @@ fn open_url(url: &str, own_window: bool) {
     crate::platform::opener::open(url, own_window);
 }
 
+const ATTACHMENT_THUMB_CAP: usize = 32;
+type AttachmentThumbKey = (String, u128, u64);
+
+thread_local! {
+    static ATTACHMENT_THUMBS: std::cell::RefCell<crate::model_sync::LruCache<AttachmentThumbKey, slint::Image>> =
+        std::cell::RefCell::new(crate::model_sync::LruCache::new(ATTACHMENT_THUMB_CAP));
+}
+
+/// Drops cached composer attachment thumbnails when the window is hidden or occluded.
+pub(crate) fn trim_caches() {
+    ATTACHMENT_THUMBS.with(|cache| cache.borrow_mut().clear());
+}
+
 /// Loads and caches a composer image attachment thumbnail by `(path, mtime, size)`
 /// so repeated composer refreshes never re-decode the image from disk on the UI thread.
 fn cached_attachment_thumbnail(local: &str) -> slint::Image {
-    const CAP: usize = 32;
-    type ThumbKey = (String, u128, u64);
-    thread_local! {
-        static THUMBS: std::cell::RefCell<crate::model_sync::LruCache<ThumbKey, slint::Image>> =
-            std::cell::RefCell::new(crate::model_sync::LruCache::new(CAP));
-    }
     let path = std::path::Path::new(local);
     let stamp = std::fs::metadata(path).ok().map(|m| {
         let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
@@ -748,7 +755,7 @@ fn cached_attachment_thumbnail(local: &str) -> slint::Image {
         return slint::Image::default();
     };
     let key = (local.to_owned(), modified, len);
-    THUMBS.with(|cache| {
+    ATTACHMENT_THUMBS.with(|cache| {
         cache.borrow_mut().get_or_insert_with(key, || {
             slint::Image::load_from_path(path).unwrap_or_else(|_| {
                 eprintln!("clarp-slint: no thumbnail for {local}");

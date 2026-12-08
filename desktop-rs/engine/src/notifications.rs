@@ -432,7 +432,7 @@ impl Engine {
         for session in self.notifications.unread.keys() {
             self.roster.mark_unread(session);
         }
-        if !self.roster.take_ops().is_empty() {
+        if self.roster.take_changed() {
             self.changes.push(Change::Roster);
         }
     }
