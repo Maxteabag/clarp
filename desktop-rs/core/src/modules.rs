@@ -42,6 +42,7 @@ pub enum ClarpModule {
     // Standard baseline
     Updates,
     Notifications,
+    Organization,
 
     // Optional modules
     Voice,
@@ -68,6 +69,7 @@ impl ClarpModule {
         ClarpModule::Core,
         ClarpModule::Updates,
         ClarpModule::Notifications,
+        ClarpModule::Organization,
         ClarpModule::Voice,
         ClarpModule::Calls,
         ClarpModule::Oracle,
@@ -88,13 +90,14 @@ impl ClarpModule {
     pub const CORE: &'static [ClarpModule] =
         &[ClarpModule::Chats, ClarpModule::Settings, ClarpModule::Core];
 
-    /// Standard baseline modules: Chats + Settings + Core + Updates + Notifications.
+    /// Standard baseline modules: Chats + Settings + Core + Updates + Notifications + Organization.
     pub const STANDARD: &'static [ClarpModule] = &[
         ClarpModule::Chats,
         ClarpModule::Settings,
         ClarpModule::Core,
         ClarpModule::Updates,
         ClarpModule::Notifications,
+        ClarpModule::Organization,
     ];
 
     /// Minimal preset modules: core only.
@@ -118,6 +121,7 @@ impl ClarpModule {
             Self::Core => "core",
             Self::Updates => "updates",
             Self::Notifications => "notifications",
+            Self::Organization => "organization",
             Self::Voice => "voice",
             Self::Calls => "calls",
             Self::Oracle => "oracle",
@@ -132,6 +136,32 @@ impl ClarpModule {
             Self::CarMode => "carMode",
             Self::Watch => "watch",
             Self::Flic => "flic",
+        }
+    }
+
+    /// Human-readable display label for the module.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Chats => "Chats",
+            Self::Settings => "Settings",
+            Self::Core => "Core",
+            Self::Updates => "Updates",
+            Self::Notifications => "Notifications",
+            Self::Organization => "Organization",
+            Self::Voice => "Voice",
+            Self::Calls => "Calls",
+            Self::Oracle => "Oracle",
+            Self::Meetings => "Meetings",
+            Self::Teams => "Teams",
+            Self::Stories => "Stories",
+            Self::Dashboards => "Dashboards",
+            Self::Goals => "Goals",
+            Self::Intentions => "Intentions",
+            Self::Janitors => "Janitors",
+            Self::Podcasts => "Podcasts",
+            Self::CarMode => "Car Mode",
+            Self::Watch => "Watch",
+            Self::Flic => "Flic",
         }
     }
 
@@ -153,6 +183,7 @@ impl ClarpModule {
             Self::Core => &["core"],
             Self::Updates => &["updates"],
             Self::Notifications => &["notifications"],
+            Self::Organization => &["organization", "org"],
             Self::Voice => &["voice"],
             Self::Calls => &["calls"],
             Self::Oracle => &["oracle"],

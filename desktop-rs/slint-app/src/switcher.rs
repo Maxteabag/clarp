@@ -89,6 +89,7 @@ pub struct Toggles {
     pub teams: bool,
     pub intentions: bool,
     pub dashboards: bool,
+    pub organization: bool,
     pub voice: bool,
 }
 
@@ -101,6 +102,7 @@ impl Default for Toggles {
             teams: true,
             intentions: true,
             dashboards: true,
+            organization: true,
             voice: true,
         }
     }
@@ -172,6 +174,7 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("teams", "Ctrl+3"),
         ("intentions", ""),
         ("dashboards", ""),
+        ("organization", ""),
         ("settings", "Ctrl+,"),
         ("next-attention", "Ctrl+J"),
         ("next-agent", ""),
@@ -189,6 +192,7 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         "teams" => toggles.teams,
         "intentions" => toggles.intentions,
         "dashboards" => toggles.dashboards,
+        "organization" => toggles.organization,
         "talk" => toggles.voice,
         _ => true,
     });
@@ -574,10 +578,11 @@ mod tests {
             teams: false,
             intentions: false,
             dashboards: false,
+            organization: false,
             voice: false,
             ..Toggles::default()
         });
-        for hidden in ["updates", "next-attention", "teams", "intentions", "dashboards", "talk"] {
+        for hidden in ["updates", "next-attention", "teams", "intentions", "dashboards", "organization", "talk"] {
             assert!(minimal.iter().all(|c| c.target != hidden), "{hidden} should be omitted when disabled");
         }
         assert!(minimal.iter().any(|c| c.target == "chats"), "core chats stays listed");

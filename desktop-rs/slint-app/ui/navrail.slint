@@ -64,6 +64,7 @@ export component NavRail inherits Rectangle {
     in property <bool> show-intentions: true;
     in property <bool> show-dashboards: true;
     in property <bool> show-teams: true;
+    in property <bool> show-organization: true;
     in property <bool> show-voice: true;
     callback select-surface(string);
     callback new-agent();
@@ -135,6 +136,8 @@ export component NavRail inherits Rectangle {
         if root.show-dashboards: RailButton { icon: @image-url("icons/rail-dashboards.svg"); tip: @tr("Dashboards"); selected: root.surface == "dashboards"; clicked => { root.select-surface("dashboards"); } }
         // i18n: navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
         if root.show-teams: RailButton { icon: @image-url("icons/rail-teams.svg"); tip: @tr("Teams"); selected: root.surface == "teams"; clicked => { root.select-surface("teams"); } }
+        // i18n: navigation rail, tooltip of the button that shows the Organization workspace (rooms, shared agents, artifacts, policies, MCP, audit)
+        if root.show-organization: RailButton { icon: @image-url("icons/rail-org.svg"); tip: @tr("Organization"); selected: root.surface == "organization"; clicked => { root.select-surface("organization"); } }
     }
     VerticalLayout {
         y: parent.height - self.preferred-height;

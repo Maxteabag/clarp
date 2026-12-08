@@ -74,6 +74,7 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
         "intentions" if window.get_intentions_search_focused() => return "intentions-search",
         "intentions" => return "intentions",
         "dashboards" => return "dashboards",
+        "organization" => return "organization",
         "settings" if window.get_settings_search_focused() => return "settings-search",
         "settings" => return "settings",
         _ => {}
@@ -711,6 +712,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::teams_view::clear_if_hidden(window);
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);
+            crate::org_view::clear_if_hidden(window);
             crate::motion::sync(app, window);
             app.focus_composer();
         }
@@ -994,10 +996,17 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
             crate::dashboards_view::open(app, window);
         }
+        "organization" => {
+            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Organization) {
+                return false;
+            }
+            crate::org_view::open(app, window);
+        }
         "next-attention" => crate::updates_view::next_attention(app, window),
         "refresh" if window.get_surface() == "updates" => app.engine.borrow_mut().load_updates(),
         "refresh" if window.get_surface() == "intentions" => app.engine.borrow_mut().load_intentions(),
         "refresh" if window.get_surface() == "dashboards" => app.engine.borrow_mut().refresh_active_dashboard(),
+        "refresh" if window.get_surface() == "organization" => crate::org_view::refresh_active(window),
         "refresh" => app.engine.borrow_mut().refresh_session(&selected),
         "refresh-agents" => app.engine.borrow_mut().refresh_agents(),
         "tools" => {
@@ -1047,6 +1056,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             crate::teams_view::clear_if_hidden(window);
             crate::intentions_view::clear_if_hidden(window);
             crate::dashboards_view::clear_if_hidden(window);
+            crate::org_view::clear_if_hidden(window);
             crate::motion::sync(app, window);
             app.focus_composer();
         }
@@ -1094,6 +1104,7 @@ fn toggles(app: &App) -> switcher::Toggles {
         teams: engine.module_enabled(ClarpModule::Teams),
         intentions: engine.module_enabled(ClarpModule::Intentions),
         dashboards: engine.module_enabled(ClarpModule::Dashboards),
+        organization: engine.module_enabled(ClarpModule::Organization),
         voice: engine.module_enabled(ClarpModule::Voice),
     }
 }
@@ -1344,6 +1355,7 @@ fn surface_takes_keyboard(window: &AppWindow) -> bool {
         "teams" => window.invoke_focus_teams(),
         "intentions" => window.invoke_focus_intentions(),
         "dashboards" => window.invoke_focus_dashboards(),
+        "organization" => window.invoke_focus_organization(),
         "settings" => window.invoke_focus_settings(),
         _ => return false,
     }
@@ -1449,7 +1461,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             return;
         }
         switcher::Kind::Command => {
-            let leaves = ["quick-new-agent", "rename-agent", "new", "overview", "connection", "orchestrator", "updates", "teams", "settings"];
+            let leaves = ["quick-new-agent", "rename-agent", "new", "overview", "connection", "orchestrator", "updates", "teams", "organization", "settings"];
             if leaves.contains(&item.target.as_str()) {
                 restore = false;
             }

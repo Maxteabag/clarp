@@ -245,6 +245,7 @@ pub fn show(app: &App, window: &AppWindow) {
 /// Ctrl+2 or the rail: shows the surface, reloads it and keeps it fresh.
 pub fn open(app: &App, window: &AppWindow) {
     window.set_surface("updates".into());
+    crate::org_view::clear_if_hidden(window);
     app.engine.borrow_mut().load_updates();
     show(app, window);
     crate::motion::sync(app, window);
