@@ -424,13 +424,162 @@ component DecisionReceipt inherits Rectangle {
 // (a reserved line while an explanation comes, saying Explaining…, so
 // landing never moves the chat), and an output tail, diff, plan or members in monospace. J/K reach
 // it like a card; O (or a click) opens and folds it.
+// Interactive pre-flight controls rendered beneath a Plan card (both live
+// plan items and plan artifact cards): lets the user edit steps inline or
+// approve / request changes before execution. Height scales strictly with
+// `ChatText.scale` so reading-size and interface-size checks stay exact.
+component PlanPreflightControls inherits VerticalLayout {
+    in property <string> pane-id;
+    in property <string> plan-id;
+    in property <string> initial-steps;
+    in property <bool> measuring;
+    property <bool> editing: false;
+    property <bool> hydrated: false;
+    property <string> draft: "";
+    spacing: 5px * ChatText.scale;
+    if root.editing: Rectangle {
+        border-radius: 6px * ChatText.scale;
+        background: Palette.sunken;
+        border-width: 1px;
+        border-color: plan-input.has-focus ? Palette.accent : Palette.border;
+        height: Math.max(68px * ChatText.scale, plan-input.preferred-height + 12px * ChatText.scale);
+        plan-input := TextInput {
+            x: 8px * ChatText.scale;
+            y: 6px * ChatText.scale;
+            width: Math.max(80px, parent.width - 16px * ChatText.scale);
+            text <=> root.draft;
+            read-only: false;
+            single-line: false;
+            wrap: TextWrap.word-wrap;
+            font-family: Palette.body-family;
+            font-size: ChatText.detail;
+            color: Palette.text;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
+            accessible-id: root.measuring ? "" : "plan-editor:" + root.plan-id;
+            // i18n: editable pre-flight plan card text editor
+            accessible-label: @tr("Edit plan steps");
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px * ChatText.scale;
+        alignment: start;
+        height: 24px * ChatText.scale;
+        // Edit steps toggle
+        Rectangle {
+            height: 22px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            width: edit-lbl.preferred-width + 14px * ChatText.scale;
+            border-radius: 5px * ChatText.scale;
+            background: root.editing ? Palette.accent.with-alpha(0.18) : edit-touch.has-hover ? Palette.hover : Palette.control;
+            border-width: 1px;
+            border-color: root.editing ? Palette.accent.with-alpha(0.5) : Palette.border;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "plan-edit:" + root.plan-id;
+            // i18n: pre-flight plan card toggle button to edit steps inline
+            accessible-label: root.editing ? @tr("Done editing") : @tr("Edit steps");
+            accessible-action-default => {
+                if (!root.hydrated) {
+                    root.draft = root.initial-steps != "" ? root.initial-steps : BlockBridge.plan-steps-text(root.plan-id);
+                    root.hydrated = true;
+                }
+                root.editing = !root.editing;
+            }
+            edit-lbl := Text {
+                text: root.editing ? @tr("Done editing") : @tr("Edit steps");
+                color: root.editing ? Palette.accent : Palette.chrome-text;
+                font-size: ChatText.note;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            edit-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (!root.hydrated) {
+                        root.draft = root.initial-steps != "" ? root.initial-steps : BlockBridge.plan-steps-text(root.plan-id);
+                        root.hydrated = true;
+                    }
+                    root.editing = !root.editing;
+                }
+            }
+        }
+        // Approve & Run primary button
+        Rectangle {
+            height: 22px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            width: approve-lbl.preferred-width + 16px * ChatText.scale;
+            border-radius: 5px * ChatText.scale;
+            background: approve-touch.pressed ? Palette.accent.darker(0.15) : approve-touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "plan-approve:" + root.plan-id;
+            // i18n: pre-flight plan card primary button to approve and run
+            accessible-label: @tr("Approve & Run");
+            accessible-action-default => {
+                BlockBridge.plan-approve(root.pane-id, root.plan-id, root.draft);
+                root.editing = false;
+            }
+            approve-lbl := Text {
+                text: @tr("Approve & Run");
+                color: Palette.window;
+                font-size: ChatText.note;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            approve-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    BlockBridge.plan-approve(root.pane-id, root.plan-id, root.draft);
+                    root.editing = false;
+                }
+            }
+        }
+        // Request Changes button
+        Rectangle {
+            height: 22px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            width: revise-lbl.preferred-width + 14px * ChatText.scale;
+            border-radius: 5px * ChatText.scale;
+            background: revise-touch.has-hover ? Palette.hover : transparent;
+            border-width: 1px;
+            border-color: Palette.border;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "plan-revise:" + root.plan-id;
+            // i18n: pre-flight plan card secondary button to request changes
+            accessible-label: @tr("Request Changes");
+            accessible-action-default => {
+                BlockBridge.plan-request-changes(root.pane-id, root.plan-id, root.draft);
+                root.editing = false;
+            }
+            revise-lbl := Text {
+                text: @tr("Request Changes");
+                color: Palette.muted;
+                font-size: ChatText.note;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            revise-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    BlockBridge.plan-request-changes(root.pane-id, root.plan-id, root.draft);
+                    root.editing = false;
+                }
+            }
+        }
+    }
+}
+
 component LiveItem inherits Rectangle {
     in property <LiveRow> live;
+    in property <string> pane-id;
     in property <length> view-top;
     in property <length> view-bottom;
     in property <bool> measuring;
     property <bool> selected: root.live.expandable && ArtifactBridge.cursor == root.live.key;
     property <bool> running: root.live.status == "running" || root.live.status == "pending" || root.live.status == "stalled";
+    property <bool> is-accordion: root.live.kind == "fold" || root.live.kind == "thinking_group";
     // Only while it works, is drawn (not measured), the window shows and
     // motion is not reduced: nothing else asks for frames. A row scrolled
     // away is not drawn at all (the list keeps only those on screen).
@@ -440,10 +589,13 @@ component LiveItem inherits Rectangle {
         : root.live.status == "interrupted" || root.live.status == "stalled" ? Palette.warning
         : root.running ? Palette.accent : Palette.success;
     property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
-    border-radius: root.selected || self.boxed ? 3px : 0px;
-    border-width: root.selected ? 1px : 0px;
-    border-color: Palette.accent;
-    background: self.boxed ? Palette.raised : transparent;
+    property <bool> calm-accordion: root.is-accordion && !Look.keyboard-focus;
+    border-radius: root.calm-accordion ? 7px * ChatText.scale : root.selected || self.boxed ? 3px : 0px;
+    border-width: root.selected ? 1px : root.calm-accordion ? 1px : 0px;
+    border-color: root.selected ? Palette.accent : root.calm-accordion ? (root.running || root.live.expanded ? Palette.accent.with-alpha(0.26) : Palette.border) : Palette.accent;
+    background: root.calm-accordion
+        ? (root.running || root.live.expanded ? Palette.accent.with-alpha(0.055) : Palette.raised.with-alpha(0.55))
+        : self.boxed ? Palette.raised : transparent;
     accessible-role: list-item;
     accessible-label: root.live.title + (root.live.meta != "" ? " " + root.live.meta : "");
     // Reports where it is, as a card does, so J/K reach it.
@@ -457,22 +609,28 @@ component LiveItem inherits Rectangle {
         clicked => { ArtifactBridge.open(root.live.key); }
     }
     VerticalLayout {
-        padding-left: 4px * ChatText.scale;
-        padding-right: 4px * ChatText.scale;
-        padding-top: 2px * ChatText.scale;
-        padding-bottom: 2px * ChatText.scale;
+        padding-left: (root.calm-accordion ? 9px : 4px) * ChatText.scale;
+        padding-right: (root.calm-accordion ? 9px : 4px) * ChatText.scale;
+        padding-top: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
+        padding-bottom: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
         spacing: 2px * ChatText.scale;
         HorizontalLayout {
             spacing: 8px * ChatText.scale;
             height: 20px * ChatText.scale;
-            Rectangle {
+            if root.calm-accordion: Text {
+                text: "✦";
+                color: root.running ? Palette.accent : Palette.muted;
+                font-size: ChatText.detail;
+                vertical-alignment: center;
+            }
+            if !root.calm-accordion: Rectangle {
                 width: 7px * ChatText.scale;
                 height: 7px * ChatText.scale;
                 y: (parent.height - self.height) / 2;
-                border-radius: root.live.kind == "fold" ? 1px : self.width / 2;
+                border-radius: root.is-accordion ? 1px : self.width / 2;
                 background: root.running ? root.mark : transparent;
                 border-width: 1px;
-                border-color: root.live.kind == "fold" ? Palette.faint : root.mark;
+                border-color: root.is-accordion ? Palette.faint : root.mark;
             }
             // A working row's label takes its tone, and a glow travels
             // through its letters as through a working agent's name in the
@@ -481,10 +639,10 @@ component LiveItem inherits Rectangle {
                 text: root.live.title;
                 color: root.live.status == "stalled" ? Palette.warning
                     : root.live.shimmer == "accent" ? Palette.accent
-                    : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.live.kind == "fold" ? Palette.muted
+                    : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion ? Palette.muted
                     : Palette.chrome-text;
                 font-size: ChatText.label;
-                font-weight: root.live.kind == "fold" || root.live.kind == "reasoning" ? 400 : 600;
+                font-weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 font-italic: root.live.kind == "reasoning";
                 overflow: elide;
                 horizontal-stretch: 1;
@@ -502,7 +660,7 @@ component LiveItem inherits Rectangle {
                 property <int> count: root.live.letters.length;
                 property <color> low: root.live.shimmer == "muted" ? Palette.shimmer-muted-low : Palette.shimmer-accent-low;
                 property <color> high: root.live.shimmer == "muted" ? Palette.shimmer-muted-high : Palette.shimmer-accent-high;
-                property <int> weight: root.live.kind == "fold" || root.live.kind == "reasoning" ? 400 : 600;
+                property <int> weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 property <bool> italic: root.live.kind == "reasoning";
                 HorizontalLayout {
                     alignment: start;
@@ -572,11 +730,11 @@ component LiveItem inherits Rectangle {
                 overflow: elide;
             }
             if root.live.lines.length > 0: Rectangle {
-                background: root.live.kind == "plan" || root.live.kind == "reasoning" ? transparent : Palette.sunken;
+                background: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? transparent : Palette.sunken;
                 border-radius: 2px;
                 VerticalLayout {
-                    padding: root.live.kind == "plan" || root.live.kind == "reasoning" ? 0px : 6px * ChatText.scale;
-                    spacing: 0px;
+                    padding: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? 0px : 6px * ChatText.scale;
+                    spacing: root.live.kind == "thinking_group" ? 2px * ChatText.scale : 0px;
                     // Each line is as tall as it wraps at the width it is
                     // drawn at (laid out, it was measured at its one-line
                     // width: see Block's code and quote).
@@ -588,10 +746,10 @@ component LiveItem inherits Rectangle {
                             width: parent.width;
                             height: parent.height;
                             text: line;
-                            font-family: root.live.kind == "plan" || root.live.kind == "reasoning" ? Palette.body-family : Palette.code-family;
-                            font-size: root.live.kind == "plan" || root.live.kind == "reasoning" ? ChatText.label : ChatText.note;
-                            color: root.live.kind == "plan" || root.live.kind == "reasoning" ? Palette.muted : Palette.text;
-                            wrap: root.live.kind == "plan" || root.live.kind == "reasoning" ? word-wrap : no-wrap;
+                            font-family: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? Palette.body-family : Palette.code-family;
+                            font-size: root.live.kind == "plan" || root.live.kind == "reasoning" ? ChatText.label : root.live.kind == "thinking_group" ? ChatText.detail : ChatText.note;
+                            color: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? Palette.muted : Palette.text;
+                            wrap: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? word-wrap : no-wrap;
                             overflow: elide;
                         }
                     }
@@ -601,6 +759,12 @@ component LiveItem inherits Rectangle {
                 text: root.live.more;
                 color: Palette.faint;
                 font-size: ChatText.note;
+            }
+            if root.live.kind == "plan": PlanPreflightControls {
+                pane-id: root.pane-id;
+                plan-id: root.live.key;
+                initial-steps: root.live.text;
+                measuring: root.measuring;
             }
         }
     }
@@ -691,13 +855,32 @@ component PromptLine inherits Rectangle {
     }
 }
 
+// One compact citation chip rendered under a substantive assistant reply.
+export struct CitationChip {
+    label: string,
+    // "web" or "file"
+    kind: string,
+    target: string,
+}
+
 // A code block's and a table's actions: copy (the Rust side puts the text
-// on the clipboard) and open it in the side panel (artifact_panel.slint).
+// on the clipboard), open it in the side panel, open extracted sources,
+// or approve/revise a pre-flight plan card.
 export global BlockBridge {
     callback copy(string);
     callback open(MessageBlock);
     callback open-message(string, string);
     callback save-message-artifact(string, string);
+    // Bumped when extracted citations change for any pane.
+    in property <int> sources-rev;
+    pure callback message-sources-count(string, string, int) -> int;
+    pure callback message-sources-chips(string, string, int) -> [CitationChip];
+    callback open-message-sources(string, string);
+    callback open-citation(string, string);
+    // Pre-flight Plan card editing & execution hooks.
+    pure callback plan-steps-text(string) -> string;
+    callback plan-approve(string, string, string);
+    callback plan-request-changes(string, string, string);
 }
 
 // A wide table's columns (table_fit.rs): which show and how wide, with
@@ -1721,6 +1904,7 @@ component TranscriptRow inherits HorizontalLayout {
             }
             if root.message.author == "live": LiveItem {
                 live: root.message.live;
+                pane-id: root.pane-id;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
@@ -1754,19 +1938,38 @@ component TranscriptRow inherits HorizontalLayout {
                 color: Palette.warning;
                 font-size: ChatText.note;
             }
-            if root.message.activity-label != "": TouchArea {
-                height: 20px * ChatText.scale;
-                mouse-cursor: pointer;
-                clicked => { root.toggle-activity(root.message.id, root.message.group-id); }
-                Text {
-                    text: root.message.expanded
-                        // i18n: chat, clickable line under a message (verb): folds its tool calls away; {} is the summary of what they did
-                        ? @tr("Hide · {}", root.message.activity-label)
-                        // i18n: chat, clickable line under a message (verb): shows its tool calls; {} is the summary of what they did
-                        : @tr("Show · {}", root.message.activity-label);
-                    color: Palette.faint;
-                    font-size: ChatText.detail;
-                    x: 0;
+            if root.message.activity-label != "": Rectangle {
+                height: 24px * ChatText.scale;
+                border-radius: 6px * ChatText.scale;
+                background: act-touch.has-hover ? Palette.hover : (!Look.keyboard-focus ? Palette.raised.with-alpha(0.6) : transparent);
+                border-width: !Look.keyboard-focus ? 1px : 0px;
+                border-color: root.message.expanded ? Palette.accent.with-alpha(0.3) : Palette.border;
+                HorizontalLayout {
+                    padding-left: (!Look.keyboard-focus ? 8px : 0px) * ChatText.scale;
+                    padding-right: (!Look.keyboard-focus ? 8px : 0px) * ChatText.scale;
+                    spacing: 6px * ChatText.scale;
+                    if !Look.keyboard-focus: Text {
+                        text: "✦";
+                        color: root.message.expanded ? Palette.accent : Palette.faint;
+                        font-size: ChatText.detail;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.message.expanded
+                            // i18n: chat, collapsible thinking & work accordion toggle (open)
+                            ? @tr("Thought · {} ▾", root.message.activity-label)
+                            // i18n: chat, collapsible thinking & work accordion toggle (closed)
+                            : @tr("Thought · {} ▸", root.message.activity-label);
+                        color: root.message.expanded ? Palette.chrome-text : Palette.muted;
+                        font-size: ChatText.detail;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                act-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.toggle-activity(root.message.id, root.message.group-id); }
                 }
             }
             // A row's tool calls under its text: the order a settled turn
@@ -1777,16 +1980,85 @@ component TranscriptRow inherits HorizontalLayout {
                 for cell in root.message.cells: DisplayCellCard { cell: cell; }
                 for tool in root.message.tools: ToolCard { tool: tool; }
             }
-            for artifact in root.message.artifacts: HorizontalLayout {
+            // Quiet inline Sources (N) footer pill + compact citation chips below substantive assistant replies.
+            if root.message.author == "assistant" && !root.message.pending && BlockBridge.message-sources-count(root.pane-id, root.message.id, BlockBridge.sources-rev) > 0: HorizontalLayout {
+                spacing: 6px * ChatText.scale;
+                alignment: start;
+                height: 24px * ChatText.scale;
+                Rectangle {
+                    height: 22px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    width: src-pill-lbl.preferred-width + 16px * ChatText.scale;
+                    border-radius: 11px * ChatText.scale;
+                    background: src-pill-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.10);
+                    border-width: 1px;
+                    border-color: Palette.accent.with-alpha(0.32);
+                    accessible-role: button;
+                    accessible-id: root.measuring ? "" : "msg-sources:" + root.message.id;
+                    // i18n: quiet footer pill opening the right-panel Sources drawer
+                    accessible-label: @tr("Sources ({})", BlockBridge.message-sources-count(root.pane-id, root.message.id, BlockBridge.sources-rev));
+                    accessible-action-default => { BlockBridge.open-message-sources(root.pane-id, root.message.id); }
+                    src-pill-lbl := Text {
+                        text: @tr("Sources ({})", BlockBridge.message-sources-count(root.pane-id, root.message.id, BlockBridge.sources-rev));
+                        color: Palette.accent;
+                        font-size: ChatText.note;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    src-pill-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { BlockBridge.open-message-sources(root.pane-id, root.message.id); }
+                    }
+                }
+                for chip in BlockBridge.message-sources-chips(root.pane-id, root.message.id, BlockBridge.sources-rev): Rectangle {
+                    height: 22px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    width: Math.min(180px * ChatText.scale, chip-lbl.preferred-width + 14px * ChatText.scale);
+                    border-radius: 11px * ChatText.scale;
+                    background: chip-touch.has-hover ? Palette.hover : Palette.raised;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    accessible-role: button;
+                    accessible-label: chip.label;
+                    accessible-action-default => { BlockBridge.open-citation(chip.kind, chip.target); }
+                    chip-lbl := Text {
+                        x: 7px * ChatText.scale;
+                        width: Math.max(10px, parent.width - 14px * ChatText.scale);
+                        height: parent.height;
+                        text: chip.label;
+                        color: Palette.muted;
+                        font-family: chip.kind == "file" ? Palette.code-family : Palette.body-family;
+                        font-size: ChatText.note;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    chip-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { BlockBridge.open-citation(chip.kind, chip.target); }
+                    }
+                }
+            }
+            for artifact in root.message.artifacts: VerticalLayout {
                 // Measured at the width the card is drawn at.
                 preferred-width: Math.min(640px * Look.zoom, content-width);
-                alignment: start;
-                ArtifactCard {
-                    artifact: artifact;
-                    preferred-width: 640px * Look.zoom;
-                    max-width: 640px * Look.zoom;
-                    view-top: root.view-top;
-                    view-bottom: root.view-bottom;
+                spacing: 4px * ChatText.scale;
+                HorizontalLayout {
+                    preferred-width: Math.min(640px * Look.zoom, content-width);
+                    alignment: start;
+                    ArtifactCard {
+                        artifact: artifact;
+                        preferred-width: 640px * Look.zoom;
+                        max-width: 640px * Look.zoom;
+                        view-top: root.view-top;
+                        view-bottom: root.view-bottom;
+                        measuring: root.measuring;
+                    }
+                }
+                if artifact.kind == "plan" && artifact.action != "": PlanPreflightControls {
+                    pane-id: root.pane-id;
+                    plan-id: artifact.id;
+                    initial-steps: "";
                     measuring: root.measuring;
                 }
             }

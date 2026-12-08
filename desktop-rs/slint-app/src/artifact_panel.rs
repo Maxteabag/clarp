@@ -6,6 +6,7 @@
 //! to the agent while reading.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -15,8 +16,9 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
 use crate::{
-    App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, MessageImage, PanelArtifactItem,
-    PdfPageItem, PlaybackBridge, TableRow,
+    App, AppWindow, ArtifactPanelBridge, CitationChip, LinkHints, MessageBlock, MessageImage,
+    PanelArtifactItem, PanelDiffLine, PanelFileDiffItem, PanelSourceItem, PanelTerminalEntry,
+    PanelVersionItem, PdfPageItem, PlaybackBridge, TableRow,
 };
 
 const MAX_INLINE_PDF_PAGES: usize = 40;
@@ -69,7 +71,7 @@ pub fn zoom_reset(window: &AppWindow) {
 /// open artifact side panel (docked on the right or expanded fullscreen).
 pub fn pointer_in_panel(window: &AppWindow, phys_x: f64, phys_y: f64) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
-    if !bridge.get_open() || bridge.get_mode() == "list" {
+    if !bridge.get_open() || bridge.get_aux_tab() != "canvas" || bridge.get_mode() == "list" {
         return false;
     }
     if bridge.get_fullscreen() {
@@ -89,7 +91,7 @@ pub fn pointer_in_panel(window: &AppWindow, phys_x: f64, phys_y: f64) -> bool {
 /// open artifact panel rather than the chat transcript.
 pub fn should_handle_zoom(window: &AppWindow) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
-    if !bridge.get_open() || bridge.get_mode() == "list" {
+    if !bridge.get_open() || bridge.get_aux_tab() != "canvas" || bridge.get_mode() == "list" {
         return false;
     }
     if bridge.get_fullscreen() || window.get_artifact_panel_focused() {
@@ -104,6 +106,35 @@ struct MessageContext {
     session: String,
     message_id: String,
     markdown: String,
+}
+
+/// One extracted citation reference (web URL or local `file://` line range)
+/// collected from an assistant reply for inline chips and the Sources drawer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Citation {
+    pub kind: String,
+    pub label: String,
+    pub title: String,
+    pub snippet: String,
+    pub target: String,
+}
+
+/// One revision snapshot tracked inside the Living Canvas version history.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanvasRevision {
+    pub version: i32,
+    pub label: String,
+    pub summary: String,
+    pub stamp: String,
+    pub text: String,
+}
+
+/// One line in a unified diff comparing two Living Canvas revisions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffLine {
+    pub kind: &'static str,
+    pub line_no: String,
+    pub text: String,
 }
 
 #[derive(Clone)]
@@ -201,6 +232,17 @@ thread_local! {
         RefCell::new(crate::model_sync::LruCache::new(24));
     /// In-flight inline fetches for PDFs and image files (`purpose` is `"panel-pdf"` or `"panel-image"`).
     static PENDING_INLINE_FETCHES: RefCell<Vec<PendingInlineFetch>> = const { RefCell::new(Vec::new()) };
+    /// Living Canvas revision history keyed by canvas item id.
+    static CANVAS_REVISIONS: RefCell<HashMap<String, Vec<CanvasRevision>>> = RefCell::new(HashMap::new());
+    /// Active canvas revision key, clean version text, and current editable draft text.
+    static CURRENT_CANVAS_KEY: RefCell<String> = const { RefCell::new(String::new()) };
+    static CURRENT_CLEAN_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    static CURRENT_DRAFT_TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Extracted citations per `(pane_id, message_id)` for inline chips and the Sources drawer.
+    static MESSAGE_CITATIONS: RefCell<HashMap<(String, String), Vec<Citation>>> = RefCell::new(HashMap::new());
+    /// When the user clicks a reply's `Sources (N)` pill, pins that message's
+    /// sources in the drawer until the session changes or another source set opens.
+    static PINNED_SOURCES: RefCell<Option<(String, Vec<Citation>)>> = const { RefCell::new(None) };
 }
 
 pub fn is_open(window: &AppWindow) -> bool {
@@ -421,6 +463,91 @@ pub fn bind(window: &AppWindow) {
             zoom_reset(&window);
         }
     });
+    bridge.on_aux_tab_changed(|tab| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            if tab == "jobs" {
+                app.engine.borrow_mut().load_background_jobs();
+            }
+            sync_aux_tabs(&app, &window);
+            sync_webview(&app, &window);
+        }
+    });
+    bridge.on_toggle_edit(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            toggle_canvas_edit(&app, &window);
+        }
+    });
+    bridge.on_edit_changed(|text| {
+        if let Some(window) = crate::window() {
+            on_canvas_edit_changed(&window, text.as_str());
+        }
+    });
+    bridge.on_save_edit(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            save_canvas_edit(&app, &window);
+        }
+    });
+    bridge.on_revert_edit(|| {
+        if let Some(window) = crate::window() {
+            revert_canvas_edit(&window);
+        }
+    });
+    bridge.on_select_version(|idx| {
+        if let Some(window) = crate::window() {
+            select_canvas_version(&window, idx);
+        }
+    });
+    bridge.on_step_version(|delta| {
+        if let Some(window) = crate::window() {
+            step_canvas_version(&window, delta);
+        }
+    });
+    bridge.on_steer_canvas(|instruction, send_now| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            steer_canvas(&app, &window, instruction.as_str(), send_now);
+        }
+    });
+    bridge.on_export_action(|action| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            run_export_action(&app, &window, action.as_str());
+        }
+    });
+    bridge.on_open_file_diff(|artifact_id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            window.global::<ArtifactPanelBridge>().set_aux_tab("canvas".into());
+            open_artifact_item(&app, &window, artifact_id.as_str());
+        }
+    });
+    bridge.on_open_aux_job(|job_id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::processes_view::open_job(&app, &window, job_id.as_str(), false);
+        }
+    });
+    bridge.on_open_aux_helper(|session| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::processes_view::open_helper(&app, &window, session.as_str());
+        }
+    });
+    bridge.on_stop_aux_work(|kind, id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::processes_view::stop_direct(&app, kind.as_str(), id.as_str());
+            crate::pump_now(&app);
+            sync_aux_tabs(&app, &window);
+        }
+    });
+    bridge.on_open_interactive_terminal(|| {
+        if let Some(app) = crate::app() {
+            let session = app.active_session();
+            if !session.is_empty() {
+                app.engine.borrow_mut().open_agent_terminal(&session);
+            }
+        }
+    });
+    bridge.on_open_source(|kind, target| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            open_source_target(&app, &window, kind.as_str(), target.as_str());
+        }
+    });
 }
 
 fn schedule_bounds_settle() {
@@ -472,7 +599,8 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         return;
     }
 
-    let on_preview_tab = bridge.get_tab() != "source";
+    let on_preview_tab =
+        bridge.get_aux_tab() == "canvas" && bridge.get_tab() == "preview" && !bridge.get_editing();
     let overlay = app.overlay.borrow().clone();
     let covered = panel_webview::is_covered(
         &overlay,
@@ -661,6 +789,7 @@ pub fn sync_chat_artifacts_if_open(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactPanelBridge>();
     if bridge.get_open() {
         sync_chat_artifacts(app, window);
+        sync_aux_tabs(app, window);
         return;
     }
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
@@ -760,6 +889,21 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
 pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
     if !bridge.get_open() {
+        return false;
+    }
+    if bridge.get_editing() {
+        if chord == "Escape" {
+            bridge.set_editing(false);
+            sync_webview(app, window);
+            return true;
+        }
+        return false;
+    }
+    if bridge.get_aux_tab() != "canvas" {
+        if chord == "Escape" {
+            close(app, window);
+            return true;
+        }
         return false;
     }
     let mode = bridge.get_mode();
@@ -871,8 +1015,14 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     };
     let prior_index = window.global::<ArtifactPanelBridge>().get_current_index();
     let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_aux_tab("canvas".into());
     bridge.set_mode("list".into());
     bridge.set_tab("preview".into());
+    bridge.set_editing(false);
+    bridge.set_editable(false);
+    bridge.set_dirty(false);
+    bridge.set_edit_text(SharedString::new());
+    clear_canvas_versions(&bridge);
     bridge.set_kind("ARTIFACTS".into());
     // i18n: artifact side panel title when listing a chat's artifacts
     bridge.set_title(clarp_core::tr!("Artifacts").into());
@@ -888,6 +1038,7 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
     bridge.set_fullscreen(false);
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
+    sync_aux_tabs(app, window);
     let total = bridge.get_total_count();
     if total > 0 {
         let initial = if prior_index >= 0 { prior_index.clamp(0, total - 1) } else { 0 };
@@ -982,8 +1133,14 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
     let host_path = (url.starts_with('/') && !url.starts_with("//")).then_some(url.as_str());
 
     let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_aux_tab("canvas".into());
     bridge.set_mode("pdf".into());
     bridge.set_tab("preview".into());
+    bridge.set_editing(false);
+    bridge.set_editable(false);
+    bridge.set_dirty(false);
+    bridge.set_edit_text(SharedString::new());
+    clear_canvas_versions(&bridge);
     bridge.set_kind("PDF".into());
     bridge.set_title(file_name.clone().into());
     bridge.set_subtitle(subtitle.into());
@@ -1109,8 +1266,14 @@ fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
     let cache_key = format!("{artifact_id}\0{url}");
 
     let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_aux_tab("canvas".into());
     bridge.set_mode("image".into());
     bridge.set_tab("preview".into());
+    bridge.set_editing(false);
+    bridge.set_editable(false);
+    bridge.set_dirty(false);
+    bridge.set_edit_text(SharedString::new());
+    clear_canvas_versions(&bridge);
     bridge.set_kind("IMAGE".into());
     bridge.set_title(file_name.clone().into());
     bridge.set_subtitle(artifact_summary(&artifact).into());
@@ -1763,6 +1926,7 @@ pub fn show_report(
         "REPORT".into()
     };
     let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_aux_tab("canvas".into());
     bridge.set_mode("report".into());
     bridge.set_tab("preview".into());
     bridge.set_kind(badge.into());
@@ -1779,8 +1943,22 @@ pub fn show_report(
     if bridge.get_blocks() != blocks {
         bridge.set_blocks(blocks);
     }
+    let canvas_key = if !artifact_id.is_empty() {
+        format!("art:{artifact_id}")
+    } else if is_message {
+        CURRENT_MESSAGE.with(|m| {
+            m.borrow()
+                .as_ref()
+                .map(|c| format!("msg:{}", c.message_id))
+                .unwrap_or_else(|| format!("report:{title}"))
+        })
+    } else {
+        format!("report:{title}")
+    };
+    init_canvas_content(&bridge, &canvas_key, raw_source);
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
+    sync_aux_tabs(app, window);
     bridge.set_open(true);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
@@ -1804,6 +1982,7 @@ pub fn show_block(
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     let is_code = block.kind == "code";
     let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_aux_tab("canvas".into());
     bridge.set_wrap(true);
     bridge.set_browser(false);
     bridge.set_can_open_external(false);
@@ -1819,12 +1998,14 @@ pub fn show_block(
         bridge.set_mode("code".into());
         bridge.set_tab("source".into());
         bridge.set_kind(badge.into());
-        bridge.set_title(title.into());
+        bridge.set_title(title.clone().into());
         bridge.set_subtitle(SharedString::new());
         bridge.set_has_source(false);
         bridge.set_source_text(text.clone());
-        bridge.set_copy_text(text);
+        bridge.set_copy_text(text.clone());
         bridge.set_code_block(block);
+        let key = format!("code:{title}:{}", text.len());
+        init_canvas_content(&bridge, &key, text.as_str());
     } else {
         let source = block.source.clone();
         bridge.set_mode("table".into());
@@ -1835,12 +2016,15 @@ pub fn show_block(
         bridge.set_subtitle(SharedString::new());
         bridge.set_has_source(!source.is_empty());
         bridge.set_source_text(source.clone());
-        bridge.set_copy_text(source);
+        bridge.set_copy_text(source.clone());
         bridge.set_code_block(block);
         bridge.set_table_head(head);
         bridge.set_table_body(body);
+        let key = format!("table:{}", source.len());
+        init_canvas_content(&bridge, &key, source.as_str());
     }
     sync_chat_artifacts(app, window);
+    sync_aux_tabs(app, window);
     bridge.set_open(true);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
@@ -1928,17 +2112,33 @@ fn reset_closed_panel(window: &AppWindow) {
     if !bridge.get_copy_text().is_empty() {
         bridge.set_copy_text(SharedString::new());
     }
+    bridge.set_editing(false);
+    bridge.set_editable(false);
+    bridge.set_dirty(false);
+    bridge.set_edit_text(SharedString::new());
+    bridge.set_steer_instruction(SharedString::new());
+    bridge.set_cursor_offset(0);
+    clear_canvas_versions(&bridge);
     clear_pdf_bridge(&bridge);
     crate::model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
     crate::model_sync::clear_model_rc(&bridge.get_images(), |m| bridge.set_images(m));
     crate::model_sync::clear_model_rc(&bridge.get_table_body(), |m| bridge.set_table_body(m));
     crate::model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
+    crate::model_sync::clear_model_rc(&bridge.get_file_diffs(), |m| bridge.set_file_diffs(m));
+    crate::model_sync::clear_model_rc(&bridge.get_aux_jobs(), |m| bridge.set_aux_jobs(m));
+    crate::model_sync::clear_model_rc(&bridge.get_aux_helpers(), |m| bridge.set_aux_helpers(m));
+    crate::model_sync::clear_model_rc(&bridge.get_terminal_entries(), |m| bridge.set_terminal_entries(m));
+    crate::model_sync::clear_model_rc(&bridge.get_source_items(), |m| bridge.set_source_items(m));
     crate::model_sync::clear_model_rc(&window.get_report_blocks(), |m| window.set_report_blocks(m));
     crate::model_sync::clear_model_rc(&window.get_block_view_body(), |m| window.set_block_view_body(m));
     CURRENT_ID.with(|c| c.borrow_mut().clear());
     CURRENT_IS_HTML.with(|h| h.set(false));
     CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = None);
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
+    CURRENT_CANVAS_KEY.with(|k| k.borrow_mut().clear());
+    CURRENT_CLEAN_TEXT.with(|t| t.borrow_mut().clear());
+    CURRENT_DRAFT_TEXT.with(|t| t.borrow_mut().clear());
+    PINNED_SOURCES.with(|s| *s.borrow_mut() = None);
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     panel_webview::teardown();
 }
@@ -1956,6 +2156,1197 @@ pub fn close(app: &App, window: &AppWindow) {
 pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
     if closed == "report" || closed == crate::block_view::OVERLAY {
         reset_closed_panel(window);
+    }
+}
+
+// =============================================================================
+// Living Canvas: Inline Editing, Revision History, Unified Diff, Steering, Export
+// =============================================================================
+
+fn clear_canvas_versions(bridge: &ArtifactPanelBridge<'_>) {
+    crate::model_sync::clear_model_rc(&bridge.get_versions(), |m| bridge.set_versions(m));
+    crate::model_sync::clear_model_rc(&bridge.get_version_diff_lines(), |m| {
+        bridge.set_version_diff_lines(m)
+    });
+    if bridge.get_version_count() != 0 {
+        bridge.set_version_count(0);
+    }
+    if bridge.get_active_version_index() != 0 {
+        bridge.set_active_version_index(0);
+    }
+    if !bridge.get_version_label().is_empty() {
+        bridge.set_version_label(SharedString::new());
+    }
+    if !bridge.get_version_diff_stats().is_empty() {
+        bridge.set_version_diff_stats(SharedString::new());
+    }
+}
+
+fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: &str, text: &str) {
+    let editable = !text.is_empty();
+    bridge.set_editable(editable);
+    bridge.set_editing(false);
+    bridge.set_dirty(false);
+    bridge.set_edit_text(text.into());
+    bridge.set_cursor_offset(0);
+    CURRENT_CANVAS_KEY.with(|k| *k.borrow_mut() = canvas_key.to_owned());
+    CURRENT_CLEAN_TEXT.with(|t| *t.borrow_mut() = text.to_owned());
+    CURRENT_DRAFT_TEXT.with(|t| *t.borrow_mut() = text.to_owned());
+
+    if !editable {
+        clear_canvas_versions(bridge);
+        return;
+    }
+
+    let stamp = chrono::Local::now().format("%H:%M").to_string();
+    let active_idx = CANVAS_REVISIONS.with(|map| {
+        let mut map = map.borrow_mut();
+        // Bound map size so long sessions never accumulate unbounded snapshots.
+        if map.len() > 64 && !map.contains_key(canvas_key) {
+            if let Some(oldest) = map.keys().next().cloned() {
+                map.remove(&oldest);
+            }
+        }
+        let history = map.entry(canvas_key.to_owned()).or_default();
+        if history.is_empty() {
+            history.push(CanvasRevision {
+                version: 1,
+                label: "v1".into(),
+                summary: clarp_core::tr!("Original"),
+                stamp,
+                text: text.to_owned(),
+            });
+        } else if history.last().is_some_and(|last| last.text != text) {
+            let next_num = history.len() as i32 + 1;
+            history.push(CanvasRevision {
+                version: next_num,
+                label: format!("v{next_num}"),
+                summary: clarp_core::tr!("Updated"),
+                stamp,
+                text: text.to_owned(),
+            });
+        }
+        history.len().saturating_sub(1)
+    });
+
+    sync_version_bridge(bridge, canvas_key, active_idx, None);
+}
+
+fn sync_version_bridge(
+    bridge: &ArtifactPanelBridge<'_>,
+    canvas_key: &str,
+    active_idx: usize,
+    unsaved_draft: Option<&str>,
+) {
+    let history = CANVAS_REVISIONS.with(|m| m.borrow().get(canvas_key).cloned().unwrap_or_default());
+    if history.is_empty() {
+        clear_canvas_versions(bridge);
+        return;
+    }
+    let idx = active_idx.min(history.len() - 1);
+    let items: Vec<PanelVersionItem> = history
+        .iter()
+        .enumerate()
+        .map(|(i, rev)| PanelVersionItem {
+            index: i as i32,
+            label: rev.label.clone().into(),
+            summary: rev.summary.clone().into(),
+            stamp: rev.stamp.clone().into(),
+            active: i == idx,
+        })
+        .collect();
+    let count = history.len() as i32;
+    let label = if count > 1 {
+        format!("{} / {}", history[idx].label, count)
+    } else {
+        history[idx].label.clone()
+    };
+    crate::model_sync::sync_model_rc(&bridge.get_versions(), items, |m| bridge.set_versions(m));
+    bridge.set_version_count(count);
+    bridge.set_active_version_index(idx as i32);
+    bridge.set_version_label(label.into());
+
+    // Diff either unsaved edits against the active revision, or the active revision against its predecessor.
+    let (diff_lines, stats) = if let Some(draft) = unsaved_draft {
+        let base = &history[idx];
+        let (lines, add, del) = compute_unified_diff(&base.text, draft);
+        let stats = if add == 0 && del == 0 {
+            String::new()
+        } else {
+            format!("{} → Unsaved · +{add} −{del}", base.label)
+        };
+        (lines, stats)
+    } else if idx > 0 {
+        let prev = &history[idx - 1];
+        let cur = &history[idx];
+        let (lines, add, del) = compute_unified_diff(&prev.text, &cur.text);
+        let stats = if add == 0 && del == 0 {
+            format!("{} → {} · no changes", prev.label, cur.label)
+        } else {
+            format!("{} → {} · +{add} −{del}", prev.label, cur.label)
+        };
+        (lines, stats)
+    } else {
+        (Vec::new(), String::new())
+    };
+    let slint_lines: Vec<PanelDiffLine> = diff_lines
+        .into_iter()
+        .map(|l| PanelDiffLine {
+            kind: l.kind.into(),
+            line_no: l.line_no.into(),
+            text: l.text.into(),
+        })
+        .collect();
+    crate::model_sync::sync_model_rc(&bridge.get_version_diff_lines(), slint_lines, |m| {
+        bridge.set_version_diff_lines(m)
+    });
+    bridge.set_version_diff_stats(stats.into());
+}
+
+fn toggle_canvas_edit(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_editable() {
+        return;
+    }
+    let next = !bridge.get_editing();
+    bridge.set_editing(next);
+    if next {
+        bridge.set_tab("source".into());
+    }
+    sync_webview(app, window);
+}
+
+fn on_canvas_edit_changed(window: &AppWindow, text: &str) {
+    CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = text.to_owned());
+    let clean = CURRENT_CLEAN_TEXT.with(|c| c.borrow().clone());
+    let dirty = text != clean;
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if bridge.get_dirty() != dirty {
+        bridge.set_dirty(dirty);
+    }
+    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
+    if !key.is_empty() {
+        let idx = bridge.get_active_version_index().max(0) as usize;
+        sync_version_bridge(&bridge, &key, idx, dirty.then_some(text));
+    }
+}
+
+fn apply_canvas_text_to_view(bridge: &ArtifactPanelBridge<'_>, text: &str) {
+    bridge.set_source_text(text.into());
+    bridge.set_copy_text(text.into());
+    bridge.set_edit_text(text.into());
+    let mode = bridge.get_mode();
+    if mode == "report" {
+        let blocks: Vec<MessageBlock> = crate::view::coalesce_plain_prose(
+            clarp_engine::blocks::blocks(text)
+                .iter()
+                .map(|b| crate::view::message_block(b, false))
+                .collect(),
+        );
+        crate::model_sync::sync_model_rc(&bridge.get_blocks(), blocks, |m| bridge.set_blocks(m));
+    } else if mode == "code" {
+        let mut block = bridge.get_code_block();
+        block.text = text.into();
+        bridge.set_code_block(block);
+    }
+}
+
+fn save_canvas_edit(app: &App, window: &AppWindow) {
+    let draft = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
+    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
+    if key.is_empty() {
+        return;
+    }
+    let stamp = chrono::Local::now().format("%H:%M").to_string();
+    let (new_idx, new_label) = CANVAS_REVISIONS.with(|map| {
+        let mut map = map.borrow_mut();
+        let history = map.entry(key.clone()).or_default();
+        let next_num = history.len() as i32 + 1;
+        let label = format!("v{next_num}");
+        history.push(CanvasRevision {
+            version: next_num,
+            label: label.clone(),
+            summary: clarp_core::tr!("Edited"),
+            stamp,
+            text: draft.clone(),
+        });
+        (history.len() - 1, label)
+    });
+    CURRENT_CLEAN_TEXT.with(|c| *c.borrow_mut() = draft.clone());
+    CURRENT_MESSAGE.with(|m| {
+        if let Some(ctx) = m.borrow_mut().as_mut() {
+            ctx.markdown = draft.clone();
+        }
+    });
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_dirty(false);
+    apply_canvas_text_to_view(&bridge, &draft);
+    sync_version_bridge(&bridge, &key, new_idx, None);
+    show_save_toast(window, &clarp_core::tr!("Saved {}", new_label));
+    let _ = app;
+}
+
+fn revert_canvas_edit(window: &AppWindow) {
+    let clean = CURRENT_CLEAN_TEXT.with(|c| c.borrow().clone());
+    CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = clean.clone());
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_dirty(false);
+    bridge.set_edit_text(clean.into());
+    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
+    if !key.is_empty() {
+        let idx = bridge.get_active_version_index().max(0) as usize;
+        sync_version_bridge(&bridge, &key, idx, None);
+    }
+}
+
+fn select_canvas_version(window: &AppWindow, idx: i32) {
+    let key = CURRENT_CANVAS_KEY.with(|k| k.borrow().clone());
+    if key.is_empty() {
+        return;
+    }
+    let target = CANVAS_REVISIONS.with(|m| {
+        let map = m.borrow();
+        let history = map.get(&key)?;
+        let clamped = (idx.max(0) as usize).min(history.len().saturating_sub(1));
+        Some((clamped, history[clamped].text.clone()))
+    });
+    let Some((clamped, text)) = target else { return };
+    CURRENT_CLEAN_TEXT.with(|c| *c.borrow_mut() = text.clone());
+    CURRENT_DRAFT_TEXT.with(|d| *d.borrow_mut() = text.clone());
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_dirty(false);
+    apply_canvas_text_to_view(&bridge, &text);
+    sync_version_bridge(&bridge, &key, clamped, None);
+}
+
+fn step_canvas_version(window: &AppWindow, delta: i32) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let count = bridge.get_version_count();
+    if count <= 1 {
+        return;
+    }
+    let next = (bridge.get_active_version_index() + delta).clamp(0, count - 1);
+    select_canvas_version(window, next);
+}
+
+/// Extracts the non-empty paragraph or bounded line slice around `byte_offset`
+/// so highlight-to-rewrite steering quotes the exact passage the user is on.
+pub fn excerpt_around_offset(source: &str, byte_offset: usize) -> String {
+    if source.trim().is_empty() {
+        return String::new();
+    }
+    let mut safe = byte_offset.min(source.len());
+    while safe > 0 && !source.is_char_boundary(safe) {
+        safe -= 1;
+    }
+    // Locate paragraph boundaries (`\n\n`) around the caret.
+    let before = &source[..safe];
+    let after = &source[safe..];
+    let start = before.rfind("\n\n").map(|i| i + 2).unwrap_or(0);
+    let end = after.find("\n\n").map(|i| safe + i).unwrap_or(source.len());
+    let paragraph = source[start..end].trim();
+    let chosen = if paragraph.is_empty() {
+        source.trim()
+    } else {
+        paragraph
+    };
+    let lines: Vec<&str> = chosen.lines().take(12).collect();
+    let joined = lines.join("\n");
+    if joined.chars().count() > 420 {
+        let mut out: String = joined.chars().take(417).collect();
+        out.push_str("...");
+        out
+    } else {
+        joined
+    }
+}
+
+/// Formats a clean highlight-to-rewrite steering prompt anchoring the active
+/// canvas title and optional quoted excerpt with the user's instruction.
+pub fn format_steer_prompt(title: &str, excerpt: &str, instruction: &str) -> String {
+    let title = title.trim();
+    let excerpt = excerpt.trim();
+    let instruction = instruction.trim();
+    let mut parts = Vec::new();
+    if !title.is_empty() {
+        parts.push(format!("Regarding \"{title}\":"));
+    }
+    if !excerpt.is_empty() {
+        let quoted: Vec<String> = excerpt.lines().map(|l| format!("> {l}")).collect();
+        parts.push(quoted.join("\n"));
+    }
+    if !instruction.is_empty() {
+        parts.push(instruction.to_owned());
+    } else {
+        parts.push("Please revise this section in place: ".to_owned());
+    }
+    parts.join("\n\n")
+}
+
+fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str, send_now: bool) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let title = bridge.get_title().to_string();
+    let current_text = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
+    let offset = bridge.get_cursor_offset().max(0) as usize;
+    let excerpt = if offset > 0 || bridge.get_editing() || bridge.get_tab() == "source" {
+        excerpt_around_offset(&current_text, offset)
+    } else {
+        String::new()
+    };
+    let prompt = format_steer_prompt(&title, &excerpt, instruction);
+    bridge.set_steer_instruction(SharedString::new());
+
+    if send_now && !instruction.trim().is_empty() {
+        let session = app.active_session();
+        if !session.is_empty() {
+            app.engine.borrow_mut().send_to(&session, &prompt, true);
+            crate::pump_now(app);
+            show_save_toast(window, &clarp_core::tr!("Sent revision request"));
+            return;
+        }
+    }
+    let pane_id = app.active_id().to_string();
+    if !pane_id.is_empty() {
+        app.set_draft_at(&pane_id, &prompt, prompt.len());
+        app.focus_composer();
+        show_save_toast(window, &clarp_core::tr!("Added to composer"));
+    }
+}
+
+fn export_dir() -> PathBuf {
+    if let Some(home) = std::env::var_os("HOME") {
+        let dl = PathBuf::from(&home).join("Downloads");
+        if dl.is_dir() {
+            return dl;
+        }
+        return PathBuf::from(home);
+    }
+    std::env::temp_dir()
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let title = bridge.get_title().to_string();
+    let raw = {
+        let draft = CURRENT_DRAFT_TEXT.with(|d| d.borrow().clone());
+        if !draft.is_empty() {
+            draft
+        } else {
+            bridge.get_copy_text().to_string()
+        }
+    };
+    match action {
+        "copy" => {
+            if !raw.is_empty() {
+                if let Err(err) = crate::platform::clipboard::copy(&raw) {
+                    app.engine
+                        .borrow_mut()
+                        .report_error(&clarp_core::tr!("Could not copy: {}", err));
+                } else {
+                    show_save_toast(window, &clarp_core::tr!("Copied"));
+                }
+            }
+        }
+        "save-md" => {
+            if raw.is_empty() {
+                return;
+            }
+            let stem = sanitize_path_part(if title.is_empty() { "artifact" } else { &title });
+            let filename = if stem.ends_with(".md") {
+                stem
+            } else {
+                format!("{stem}.md")
+            };
+            let path = export_dir().join(&filename);
+            match std::fs::write(&path, raw.as_bytes()) {
+                Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
+                Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
+            }
+        }
+        "save-html" => {
+            if raw.is_empty() {
+                return;
+            }
+            let stem = sanitize_path_part(if title.is_empty() { "artifact" } else { &title });
+            let filename = if stem.ends_with(".html") {
+                stem
+            } else {
+                format!("{stem}.html")
+            };
+            let html_doc = if raw.trim_start().starts_with("<!")
+                || raw.trim_start().starts_with("<html")
+            {
+                raw
+            } else {
+                format!(
+                    "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title>\
+                     <style>body{{max-width:820px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;background:#131314;color:#e8eaed}}pre{{white-space:pre-wrap;font-family:ui-monospace,monospace;background:#1e1f20;padding:16px;border-radius:8px}}</style>\
+                     </head><body><h1>{}</h1><pre>{}</pre></body></html>\n",
+                    html_escape(&title),
+                    html_escape(&title),
+                    html_escape(&raw)
+                )
+            };
+            let path = export_dir().join(&filename);
+            match std::fs::write(&path, html_doc.as_bytes()) {
+                Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
+                Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
+            }
+        }
+        "browser" => window.invoke_report_open_browser(),
+        "external" => open_current_external(app),
+        "save-artifact" => save_current_message_as_artifact(app, window),
+        "audio-overview" => {
+            let label = if title.is_empty() { "this artifact" } else { &title };
+            let prompt = format!(
+                "Create a concise spoken Audio Overview summarizing \"{label}\". Highlight the key takeaways, decisions, and open questions in a clear conversational script, and generate an audio artifact if audio synthesis is available."
+            );
+            let session = app.active_session();
+            if !session.is_empty() {
+                app.engine.borrow_mut().send_to(&session, &prompt, true);
+                crate::pump_now(app);
+                show_save_toast(window, &clarp_core::tr!("Requested Audio Overview"));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Computes a clean unified line-level diff between `old` and `new`, returning
+/// `(diff_lines, added_count, removed_count)`.
+pub fn compute_unified_diff(old: &str, new: &str) -> (Vec<DiffLine>, usize, usize) {
+    if old == new {
+        return (Vec::new(), 0, 0);
+    }
+    let old_lines: Vec<&str> = old.lines().collect();
+    let new_lines: Vec<&str> = new.lines().collect();
+
+    // Fast path for very large texts: prefix/suffix trim + replacement block.
+    if old_lines.len().saturating_mul(new_lines.len()) > 250_000 {
+        let mut prefix = 0;
+        while prefix < old_lines.len()
+            && prefix < new_lines.len()
+            && old_lines[prefix] == new_lines[prefix]
+        {
+            prefix += 1;
+        }
+        let mut suffix = 0;
+        while suffix < (old_lines.len() - prefix)
+            && suffix < (new_lines.len() - prefix)
+            && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
+        {
+            suffix += 1;
+        }
+        let mut out = Vec::new();
+        let del_end = old_lines.len() - suffix;
+        let add_end = new_lines.len() - suffix;
+        let adds = add_end - prefix;
+        let dels = del_end - prefix;
+        out.push(DiffLine {
+            kind: "hunk",
+            line_no: String::new(),
+            text: format!("@@ -{},{} +{},{} @@", prefix + 1, dels, prefix + 1, adds),
+        });
+        for (i, line) in old_lines[prefix..del_end].iter().enumerate() {
+            out.push(DiffLine {
+                kind: "del",
+                line_no: format!("{}", prefix + i + 1),
+                text: format!("- {line}"),
+            });
+        }
+        for (i, line) in new_lines[prefix..add_end].iter().enumerate() {
+            out.push(DiffLine {
+                kind: "add",
+                line_no: format!("{}", prefix + i + 1),
+                text: format!("+ {line}"),
+            });
+        }
+        return (out, adds, dels);
+    }
+
+    let m = old_lines.len();
+    let n = new_lines.len();
+    let mut dp = vec![vec![0u32; n + 1]; m + 1];
+    for i in (0..m).rev() {
+        for j in (0..n).rev() {
+            dp[i][j] = if old_lines[i] == new_lines[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Op {
+        Ctx(usize, usize),
+        Del(usize),
+        Add(usize),
+    }
+
+    let mut ops = Vec::with_capacity(m + n);
+    let (mut i, mut j) = (0, 0);
+    while i < m && j < n {
+        if old_lines[i] == new_lines[j] {
+            ops.push(Op::Ctx(i, j));
+            i += 1;
+            j += 1;
+        } else if dp[i + 1][j] >= dp[i][j + 1] {
+            ops.push(Op::Del(i));
+            i += 1;
+        } else {
+            ops.push(Op::Add(j));
+            j += 1;
+        }
+    }
+    while i < m {
+        ops.push(Op::Del(i));
+        i += 1;
+    }
+    while j < n {
+        ops.push(Op::Add(j));
+        j += 1;
+    }
+
+    let changed: Vec<bool> = ops.iter().map(|op| !matches!(op, Op::Ctx(_, _))).collect();
+    let mut include = vec![false; ops.len()];
+    const CONTEXT: usize = 2;
+    for (idx, &is_chg) in changed.iter().enumerate() {
+        if is_chg {
+            let lo = idx.saturating_sub(CONTEXT);
+            let hi = (idx + CONTEXT + 1).min(ops.len());
+            for flag in &mut include[lo..hi] {
+                *flag = true;
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut adds = 0usize;
+    let mut dels = 0usize;
+    let mut in_hunk = false;
+    for (idx, op) in ops.iter().enumerate() {
+        if !include[idx] {
+            in_hunk = false;
+            continue;
+        }
+        if !in_hunk {
+            let (o_start, n_start) = match *op {
+                Op::Ctx(oi, ni) => (oi + 1, ni + 1),
+                Op::Del(oi) => (oi + 1, 1),
+                Op::Add(ni) => (1, ni + 1),
+            };
+            out.push(DiffLine {
+                kind: "hunk",
+                line_no: String::new(),
+                text: format!("@@ -{o_start} +{n_start} @@"),
+            });
+            in_hunk = true;
+        }
+        match *op {
+            Op::Ctx(_, ni) => out.push(DiffLine {
+                kind: "ctx",
+                line_no: format!("{}", ni + 1),
+                text: format!("  {}", new_lines[ni]),
+            }),
+            Op::Del(oi) => {
+                dels += 1;
+                out.push(DiffLine {
+                    kind: "del",
+                    line_no: format!("{}", oi + 1),
+                    text: format!("- {}", old_lines[oi]),
+                });
+            }
+            Op::Add(ni) => {
+                adds += 1;
+                out.push(DiffLine {
+                    kind: "add",
+                    line_no: format!("{}", ni + 1),
+                    text: format!("+ {}", new_lines[ni]),
+                });
+            }
+        }
+    }
+    (out, adds, dels)
+}
+
+// =============================================================================
+// Inline Citations & Right-Panel Sources Drawer
+// =============================================================================
+
+fn trim_url_punctuation(url: &str) -> &str {
+    url.trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '"' | '\''))
+}
+
+fn clean_snippet(line: &str) -> String {
+    let trimmed = line.trim().trim_start_matches(['-', '*', '>', '#', ' ']);
+    if trimmed.chars().count() > 130 {
+        let mut s: String = trimmed.chars().take(127).collect();
+        s.push_str("...");
+        s
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn citation_from_target(target: &str, explicit_title: &str, snippet: &str) -> Option<Citation> {
+    let target = trim_url_punctuation(target.trim());
+    if target.is_empty() {
+        return None;
+    }
+    if let Some(rest) = target.strip_prefix("file://") {
+        let (path_part, frag) = rest.split_once('#').unwrap_or((rest, ""));
+        let basename = path_part
+            .rsplit('/')
+            .find(|s| !s.is_empty())
+            .unwrap_or(path_part);
+        let label = if !frag.is_empty() && (frag.starts_with('L') || frag.starts_with('l')) {
+            format!("{basename}:{frag}")
+        } else {
+            basename.to_owned()
+        };
+        let title = if !explicit_title.trim().is_empty() {
+            explicit_title.trim().to_owned()
+        } else {
+            path_part.to_owned()
+        };
+        return Some(Citation {
+            kind: "file".into(),
+            label,
+            title,
+            snippet: clean_snippet(snippet),
+            target: target.to_owned(),
+        });
+    }
+    if target.starts_with("https://") || target.starts_with("http://") {
+        let parsed = url::Url::parse(target).ok()?;
+        let host = parsed.host_str().unwrap_or_default().trim_start_matches("www.");
+        if host.is_empty() {
+            return None;
+        }
+        let title = if !explicit_title.trim().is_empty() {
+            explicit_title.trim().to_owned()
+        } else {
+            let path = parsed.path().trim_matches('/');
+            if path.is_empty() {
+                host.to_owned()
+            } else {
+                format!("{host}/{path}")
+            }
+        };
+        return Some(Citation {
+            kind: "web".into(),
+            label: host.to_owned(),
+            title,
+            snippet: clean_snippet(snippet),
+            target: target.to_owned(),
+        });
+    }
+    None
+}
+
+/// Extracts structured web (`https://`, `http://`) and local file (`file://`
+/// with optional `#L12-L30` line range) citations from a Markdown reply,
+/// skipping fenced code blocks and deduplicating targets in order of appearance.
+pub fn extract_citations(markdown: &str) -> Vec<Citation> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut in_fence = false;
+
+    for raw_line in markdown.lines() {
+        let trimmed = raw_line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        // 1. Markdown links: [title](target)
+        let bytes = raw_line.as_bytes();
+        let mut cursor = 0usize;
+        let mut covered: Vec<(usize, usize)> = Vec::new();
+        while cursor < bytes.len() {
+            let Some(open_br) = raw_line[cursor..].find('[') else { break };
+            let open_br = cursor + open_br;
+            let Some(close_br) = raw_line[open_br + 1..].find("](") else {
+                cursor = open_br + 1;
+                continue;
+            };
+            let close_br = open_br + 1 + close_br;
+            let url_start = close_br + 2;
+            let Some(close_par) = raw_line[url_start..].find(')') else {
+                cursor = url_start;
+                continue;
+            };
+            let close_par = url_start + close_par;
+            let title = &raw_line[open_br + 1..close_br];
+            let target = &raw_line[url_start..close_par];
+            if let Some(cit) = citation_from_target(target, title, raw_line) {
+                covered.push((url_start, close_par));
+                if seen.insert(cit.target.clone()) {
+                    out.push(cit);
+                }
+            }
+            cursor = close_par + 1;
+        }
+        // 2. Bare https://, http://, or file:// URLs outside Markdown links.
+        for scheme in ["https://", "http://", "file://"] {
+            let mut pos = 0usize;
+            while let Some(rel) = raw_line[pos..].find(scheme) {
+                let start = pos + rel;
+                let in_md_link = covered.iter().any(|&(a, b)| start >= a && start <= b);
+                let end = raw_line[start..]
+                    .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '`' | ')' | ']'))
+                    .map(|e| start + e)
+                    .unwrap_or(raw_line.len());
+                if !in_md_link {
+                    let token = &raw_line[start..end];
+                    if let Some(cit) = citation_from_target(token, "", raw_line) {
+                        if seen.insert(cit.target.clone()) {
+                            out.push(cit);
+                        }
+                    }
+                }
+                pos = end.max(start + scheme.len());
+            }
+        }
+    }
+    out
+}
+
+/// Parses `file:///path/to/file.rs#L10-L25` into `(PathBuf, Option<(start, end)>)`.
+pub fn parse_file_url(target: &str) -> Option<(PathBuf, Option<(usize, usize)>)> {
+    let rest = target.strip_prefix("file://")?;
+    let (raw_path, frag) = rest.split_once('#').unwrap_or((rest, ""));
+    let decoded = raw_path.replace("%20", " ");
+    if decoded.is_empty() {
+        return None;
+    }
+    let range = if let Some(lines) = frag.strip_prefix('L').or_else(|| frag.strip_prefix('l')) {
+        if let Some((a, b)) = lines.split_once('-') {
+            let start = a.trim_start_matches(['L', 'l']).parse::<usize>().ok()?;
+            let end = b.trim_start_matches(['L', 'l']).parse::<usize>().ok().unwrap_or(start);
+            Some((start, end.max(start)))
+        } else {
+            lines.parse::<usize>().ok().map(|n| (n, n))
+        }
+    } else {
+        None
+    };
+    Some((PathBuf::from(decoded), range))
+}
+
+/// Stores freshly extracted citations for a pane's assistant messages and
+/// returns `true` when the citation map changed (so `BlockBridge.sources-rev` bumps).
+pub fn update_pane_citations(pane_id: &str, entries: Vec<(String, Vec<Citation>)>) -> bool {
+    MESSAGE_CITATIONS.with(|map| {
+        let mut map = map.borrow_mut();
+        let mut changed = false;
+        let next_ids: std::collections::HashSet<&str> = entries.iter().map(|(id, _)| id.as_str()).collect();
+        let before_len = map.len();
+        map.retain(|(p, id), _| p != pane_id || next_ids.contains(id.as_str()));
+        if map.len() != before_len {
+            changed = true;
+        }
+        for (msg_id, list) in entries {
+            let key = (pane_id.to_owned(), msg_id);
+            if map.get(&key) != Some(&list) {
+                map.insert(key, list);
+                changed = true;
+            }
+        }
+        changed
+    })
+}
+
+pub fn message_sources_count(pane_id: &str, message_id: &str) -> i32 {
+    MESSAGE_CITATIONS.with(|map| {
+        map.borrow()
+            .get(&(pane_id.to_owned(), message_id.to_owned()))
+            .map_or(0, |v| v.len() as i32)
+    })
+}
+
+pub fn message_sources_chips(pane_id: &str, message_id: &str) -> Vec<CitationChip> {
+    MESSAGE_CITATIONS.with(|map| {
+        map.borrow()
+            .get(&(pane_id.to_owned(), message_id.to_owned()))
+            .map(|list| {
+                list.iter()
+                    .take(3)
+                    .map(|c| CitationChip {
+                        label: c.label.clone().into(),
+                        kind: c.kind.clone().into(),
+                        target: c.target.clone().into(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Opens the right-hand Sources drawer focused on a specific assistant message's citations.
+pub fn open_message_sources(app: &App, window: &AppWindow, pane_id: &str, message_id: &str) {
+    let list = MESSAGE_CITATIONS.with(|map| {
+        map.borrow()
+            .get(&(pane_id.to_owned(), message_id.to_owned()))
+            .cloned()
+            .unwrap_or_default()
+    });
+    let title = clarp_core::tr!("Sources ({})", list.len());
+    PINNED_SOURCES.with(|p| *p.borrow_mut() = Some((title.clone(), list.clone())));
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_aux_tab("sources".into());
+    apply_sources_model(&bridge, &title, &list);
+    sync_chat_artifacts(app, window);
+    sync_aux_tabs(app, window);
+    bridge.set_open(true);
+    sync_webview(app, window);
+    window.invoke_focus_artifact_panel();
+}
+
+/// Opens a cited source target: local `file://` targets open directly in Living
+/// Canvas with line numbers; web URLs open in the system browser.
+pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &str) {
+    if kind == "file" || target.starts_with("file://") {
+        if let Some((path, range)) = parse_file_url(target) {
+            if let Ok(raw) = std::fs::read_to_string(&path) {
+                let capped = if raw.len() > 256 * 1024 {
+                    raw.chars().take(256 * 1024).collect::<String>()
+                } else {
+                    raw
+                };
+                let (shown_text, subtitle) = if let Some((start, end)) = range {
+                    let all_lines: Vec<&str> = capped.lines().collect();
+                    let lo = start.saturating_sub(1).min(all_lines.len());
+                    let hi = end.min(all_lines.len()).max(lo);
+                    let snippet = if lo < hi {
+                        all_lines[lo..hi]
+                            .iter()
+                            .enumerate()
+                            .map(|(i, l)| format!("{:>4} | {l}", lo + i + 1))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    } else {
+                        capped.clone()
+                    };
+                    let sub = if start == end {
+                        format!("{} · L{start}", path.display())
+                    } else {
+                        format!("{} · L{start}-L{end}", path.display())
+                    };
+                    (snippet, sub)
+                } else {
+                    (capped, path.display().to_string())
+                };
+                let lang = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("text")
+                    .to_owned();
+                let title = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("file")
+                    .to_owned();
+                let block = MessageBlock {
+                    kind: "code".into(),
+                    language: lang.into(),
+                    text: shown_text.into(),
+                    ..MessageBlock::default()
+                };
+                show_block(app, window, block, TableRow::default(), ModelRc::default());
+                let bridge = window.global::<ArtifactPanelBridge>();
+                bridge.set_title(title.into());
+                bridge.set_subtitle(subtitle.into());
+                return;
+            }
+        }
+    }
+    crate::open_link(target);
+}
+
+fn apply_sources_model(bridge: &ArtifactPanelBridge<'_>, title: &str, list: &[Citation]) {
+    let items: Vec<PanelSourceItem> = list
+        .iter()
+        .enumerate()
+        .map(|(i, c)| PanelSourceItem {
+            index: (i + 1) as i32,
+            kind: c.kind.clone().into(),
+            label: c.label.clone().into(),
+            title: c.title.clone().into(),
+            snippet: c.snippet.clone().into(),
+            target: c.target.clone().into(),
+        })
+        .collect();
+    let count = items.len() as i32;
+    crate::model_sync::sync_model_rc(&bridge.get_source_items(), items, |m| {
+        bridge.set_source_items(m)
+    });
+    if bridge.get_sources_count() != count {
+        bridge.set_sources_count(count);
+    }
+    if bridge.get_sources_title() != title {
+        bridge.set_sources_title(title.into());
+    }
+}
+
+// =============================================================================
+// Unified Tabbed Auxiliary Pane Sync (Diffs, Jobs, Terminal, Sources)
+// =============================================================================
+
+fn is_shell_tool(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "bash" | "shell" | "run_command" | "exec_command" | "terminal" | "execute_command"
+    ) || lower.contains("shell")
+        || lower.contains("command")
+}
+
+fn is_file_edit_tool(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "edit" | "write" | "edit_file" | "write_file" | "apply_patch" | "str_replace_editor" | "notebookedit"
+    ) || lower.contains("edit_file")
+        || lower.contains("write_file")
+        || lower.contains("patch")
+}
+
+fn tool_input_string(tool: &Value, keys: &[&str]) -> String {
+    let input = tool.get("input").or_else(|| tool.get("arguments")).unwrap_or(tool);
+    for key in keys {
+        if let Some(s) = input.get(*key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            return s.trim().to_owned();
+        }
+    }
+    String::new()
+}
+
+fn tool_output_string(tool: &Value) -> String {
+    for key in ["output", "result", "stdout", "detail", "content"] {
+        if let Some(s) = tool.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            let trimmed = s.trim();
+            if trimmed.chars().count() > 1600 {
+                let mut out: String = trimmed.chars().take(1597).collect();
+                out.push_str("...");
+                return out;
+            }
+            return trimmed.to_owned();
+        }
+    }
+    String::new()
+}
+
+/// Refreshes the auxiliary Diffs, Jobs, Terminal, and Sources tabs for the
+/// active session (called only while the side panel is open so closed panels
+/// incur zero work).
+pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let session = app.active_session();
+    let engine = app.engine.borrow();
+
+    // 1. Diffs tab: code_change artifacts + file-edit tool calls in the active conversation.
+    let mut diffs: Vec<PanelFileDiffItem> = Vec::new();
+    if !session.is_empty() {
+        for art in engine.artifacts_for_session(&session) {
+            if art.get("type").and_then(Value::as_str) != Some("code_change") {
+                continue;
+            }
+            let id = art.get("artifact_id").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let title = art
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Code change")
+                .to_owned();
+            let repo = art.get("repository").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let branch = art.get("branch").and_then(Value::as_str).unwrap_or_default();
+            let path = if !branch.is_empty() && !repo.is_empty() {
+                format!("{repo} · {branch}")
+            } else {
+                repo
+            };
+            let add_n = art.get("additions").and_then(Value::as_i64).unwrap_or(0);
+            let del_n = art.get("deletions").and_then(Value::as_i64).unwrap_or(0);
+            let files_n = art.get("files_changed").and_then(Value::as_i64).unwrap_or(0);
+            let preview = art
+                .get("diff")
+                .and_then(Value::as_str)
+                .map(|d| d.lines().take(10).collect::<Vec<_>>().join("\n"))
+                .unwrap_or_default();
+            diffs.push(PanelFileDiffItem {
+                id: id.clone().into(),
+                title: title.into(),
+                path: path.into(),
+                stats: if files_n > 0 { format!("{files_n} files") } else { String::new() }.into(),
+                additions: if add_n > 0 { format!("+{add_n}") } else { String::new() }.into(),
+                deletions: if del_n > 0 { format!("−{del_n}") } else { String::new() }.into(),
+                preview: preview.into(),
+                artifact_id: id.into(),
+            });
+        }
+
+        // Also surface file-edit tool calls from the conversation.
+        if let Some(conv) = engine.conversation(&session) {
+            for msg in conv.rows().iter().rev() {
+                for (ti, tool) in msg.tools.iter().enumerate() {
+                    let name = tool
+                        .get("name")
+                        .or_else(|| tool.get("tool"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if !is_file_edit_tool(name) {
+                        continue;
+                    }
+                    let path = tool_input_string(tool, &["Path", "file_path", "path", "target_file"]);
+                    let title = path
+                        .rsplit('/')
+                        .find(|s| !s.is_empty())
+                        .unwrap_or(name)
+                        .to_owned();
+                    let summary = tool
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned();
+                    let preview = tool_output_string(tool)
+                        .lines()
+                        .take(8)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    diffs.push(PanelFileDiffItem {
+                        id: format!("tool:{}:{ti}", msg.id).into(),
+                        title: title.into(),
+                        path: path.into(),
+                        stats: summary.into(),
+                        additions: SharedString::new(),
+                        deletions: SharedString::new(),
+                        preview: preview.into(),
+                        artifact_id: SharedString::new(),
+                    });
+                    if diffs.len() >= 40 {
+                        break;
+                    }
+                }
+                if diffs.len() >= 40 {
+                    break;
+                }
+            }
+        }
+    }
+    let diffs_count = diffs.len() as i32;
+    if bridge.get_diffs_count() != diffs_count {
+        bridge.set_diffs_count(diffs_count);
+    }
+    if bridge.get_aux_tab() == "diffs" {
+        crate::model_sync::sync_model_rc(&bridge.get_file_diffs(), diffs, |m| {
+            bridge.set_file_diffs(m)
+        });
+    }
+
+    // 2. Jobs tab: background jobs & subagents for this session.
+    let (jobs, helpers, jobs_total) = crate::processes_view::snapshot_for_session(&engine, &session);
+    let jobs_count = jobs_total as i32;
+    if bridge.get_jobs_count() != jobs_count {
+        bridge.set_jobs_count(jobs_count);
+    }
+    if bridge.get_aux_tab() == "jobs" {
+        crate::model_sync::sync_model_rc(&bridge.get_aux_jobs(), jobs, |m| bridge.set_aux_jobs(m));
+        crate::model_sync::sync_model_rc(&bridge.get_aux_helpers(), helpers, |m| {
+            bridge.set_aux_helpers(m)
+        });
+    }
+
+    // 3. Terminal tab: recent shell command executions & outputs.
+    let mut term: Vec<PanelTerminalEntry> = Vec::new();
+    if !session.is_empty() {
+        if let Some(conv) = engine.conversation(&session) {
+            for msg in conv.rows().iter().rev() {
+                for (ti, tool) in msg.tools.iter().enumerate().rev() {
+                    let name = tool
+                        .get("name")
+                        .or_else(|| tool.get("tool"))
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if !is_shell_tool(name) {
+                        continue;
+                    }
+                    let cmd = tool_input_string(tool, &["CommandLine", "command", "cmd", "script"]);
+                    let fallback = tool
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .unwrap_or(name)
+                        .to_owned();
+                    let command = if cmd.is_empty() { fallback } else { cmd };
+                    let status = tool
+                        .get("status")
+                        .and_then(Value::as_str)
+                        .unwrap_or("completed")
+                        .to_owned();
+                    let output = tool_output_string(tool);
+                    let stamp = chrono::DateTime::parse_from_rfc3339(&msg.timestamp)
+                        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                        .unwrap_or_default();
+                    term.push(PanelTerminalEntry {
+                        id: format!("{}:{ti}", msg.id).into(),
+                        command: command.into(),
+                        status: status.into(),
+                        output: output.into(),
+                        stamp: stamp.into(),
+                    });
+                    if term.len() >= 30 {
+                        break;
+                    }
+                }
+                if term.len() >= 30 {
+                    break;
+                }
+            }
+        }
+    }
+    let term_count = term.len() as i32;
+    if bridge.get_terminal_count() != term_count {
+        bridge.set_terminal_count(term_count);
+    }
+    if bridge.get_aux_tab() == "terminal" {
+        crate::model_sync::sync_model_rc(&bridge.get_terminal_entries(), term, |m| {
+            bridge.set_terminal_entries(m)
+        });
+    }
+
+    // 4. Sources tab: pinned message sources, or aggregated citations from the active chat.
+    let pinned = PINNED_SOURCES.with(|p| p.borrow().clone());
+    if let Some((title, list)) = pinned {
+        apply_sources_model(&bridge, &title, &list);
+    } else {
+        let mut agg = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        if !session.is_empty() {
+            if let Some(conv) = engine.conversation(&session) {
+                for msg in conv.rows().iter().rev().take(40) {
+                    if msg.role != "assistant" {
+                        continue;
+                    }
+                    for cit in extract_citations(&msg.text) {
+                        if seen.insert(cit.target.clone()) {
+                            agg.push(cit);
+                        }
+                    }
+                }
+            }
+        }
+        let title = clarp_core::tr!("Conversation sources ({})", agg.len());
+        apply_sources_model(&bridge, &title, &agg);
     }
 }
 
@@ -2060,5 +3451,68 @@ mod tests {
         assert_eq!(zoom_label(1.0), "100%");
         assert_eq!(zoom_label(1.2), "120%");
         assert_eq!(zoom_label(0.7), "70%");
+    }
+
+    #[test]
+    fn extracts_web_and_file_line_range_citations_skipping_code_fences() {
+        let md = "\
+See [Slint Docs](https://docs.rs/slint/latest/slint/) and bare https://www.example.org/guide.
+Also inspect [panes.rs](file:///var/tmp/repo/src/panes.rs#L120-L145) and file:///var/tmp/repo/README.md#L10.
+Duplicate link: https://docs.rs/slint/latest/slint/
+
+```rust
+// Ignored inside fenced code block: https://ignored.example.com/foo
+```
+";
+        let cits = extract_citations(md);
+        assert_eq!(cits.len(), 4, "expected 4 unique citations: {cits:?}");
+        assert_eq!(cits[0].kind, "web");
+        assert_eq!(cits[0].label, "docs.rs");
+        assert_eq!(cits[0].title, "Slint Docs");
+        assert_eq!(cits[1].kind, "web");
+        assert_eq!(cits[1].label, "example.org");
+        assert_eq!(cits[1].target, "https://www.example.org/guide");
+        assert_eq!(cits[2].kind, "file");
+        assert_eq!(cits[2].label, "panes.rs:L120-L145");
+        assert_eq!(cits[3].kind, "file");
+        assert_eq!(cits[3].label, "README.md:L10");
+
+        let parsed = parse_file_url("file:///var/tmp/my%20dir/panes.rs#L120-L145").expect("valid file url");
+        assert_eq!(parsed.0, PathBuf::from("/var/tmp/my dir/panes.rs"));
+        assert_eq!(parsed.1, Some((120, 145)));
+    }
+
+    #[test]
+    fn computes_unified_diff_between_canvas_revisions() {
+        let (same, add0, del0) = compute_unified_diff("a\nb\n", "a\nb\n");
+        assert!(same.is_empty());
+        assert_eq!((add0, del0), (0, 0));
+
+        let old = "line 1\nline 2\nline 3\nline 4\n";
+        let new = "line 1\nline 2 edited\nline 3\nline 4\nline 5\n";
+        let (lines, adds, dels) = compute_unified_diff(old, new);
+        assert_eq!(adds, 2);
+        assert_eq!(dels, 1);
+        assert!(lines.iter().any(|l| l.kind == "hunk"));
+        assert!(lines.iter().any(|l| l.kind == "del" && l.text.contains("line 2")));
+        assert!(lines.iter().any(|l| l.kind == "add" && l.text.contains("line 2 edited")));
+        assert!(lines.iter().any(|l| l.kind == "add" && l.text.contains("line 5")));
+    }
+
+    #[test]
+    fn formats_highlight_to_steer_prompt_and_extracts_excerpt() {
+        let doc = "First intro paragraph.\n\nSecond paragraph with café details\nspanning two lines.\n\nThird paragraph.";
+        let offset = doc.find("café").unwrap() + 2; // inside multi-byte UTF-8 char
+        let excerpt = excerpt_around_offset(doc, offset);
+        assert_eq!(excerpt, "Second paragraph with café details\nspanning two lines.");
+
+        let prompt = format_steer_prompt("Design Brief", &excerpt, "Tighten this section.");
+        assert!(prompt.contains("Regarding \"Design Brief\":"));
+        assert!(prompt.contains("> Second paragraph with café details\n> spanning two lines."));
+        assert!(prompt.ends_with("Tighten this section."));
+
+        let empty_instr = format_steer_prompt("Brief", "Key line", "");
+        assert!(empty_instr.contains("> Key line"));
+        assert!(empty_instr.contains("Please revise this section in place:"));
     }
 }
