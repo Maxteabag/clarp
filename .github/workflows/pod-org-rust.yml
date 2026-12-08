@@ -3,7 +3,7 @@ name: Pod Org Host (Rust)
 on:
   workflow_dispatch:
   push:
-    branches: ["bakeoff/org-rust"]
+    branches: ["main"]
     paths:
       - "org-rs/**"
       - "contract/org/**"
