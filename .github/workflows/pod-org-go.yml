@@ -1,0 +1,55 @@
+name: Pod Org Host (Go)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["bakeoff/org-go"]
+    paths:
+      - "org-go/**"
+      - "contract/org/**"
+      - ".github/workflows/pod-org-go.yml"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: org-go/go.sum
+
+      - name: Format & vet
+        working-directory: org-go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+
+      - name: Build release binary (timed)
+        working-directory: org-go
+        run: |
+          START=$(date +%s%3N)
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../dist/pod-org-host-go ./cmd/pod-org-host
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../dist/pod-bridge-mcp-go ./cmd/pod-bridge-mcp
+          END=$(date +%s%3N)
+          echo "BUILD_MS=$((END - START))" | tee ../dist/build-go.metrics
+          stat -c "BINARY_BYTES=%s" ../dist/pod-org-host-go | tee -a ../dist/build-go.metrics
+          ../dist/pod-org-host-go --version
+
+      - name: Run full test suite (timed)
+        working-directory: org-go
+        run: |
+          START=$(date +%s%3N)
+          go test -v -race -count=1 ./...
+          END=$(date +%s%3N)
+          echo "TEST_MS=$((END - START))" | tee -a ../dist/build-go.metrics
+
+      - name: Upload Go release binary & metrics
+        uses: actions/upload-artifact@v4
+        with:
+          name: pod-org-host-go-linux-amd64
+          path: |
+            dist/pod-org-host-go
+            dist/pod-bridge-mcp-go
+            dist/build-go.metrics
