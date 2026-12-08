@@ -6392,7 +6392,7 @@ impl Actor {
             if let Ok(message) = self.message_at(seq) {
                 let trimmed = message.text.trim();
                 if !trimmed.is_empty() {
-                    texts.push(clarp_kernel::python::first(trimmed, 600));
+                    texts.push(clarp_kernel::python::first(trimmed, 600).to_owned());
                 }
             }
         }
