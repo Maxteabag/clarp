@@ -107,6 +107,16 @@ pub fn is_open(app: &App) -> bool {
     *app.overlay.borrow() == OVERLAY
 }
 
+/// Drops decoded gallery thumbnails and full-size viewer images when the
+/// Publications overlay is not open and the window is hidden or occluded.
+pub(crate) fn trim_caches(app: &App) {
+    if is_open(app) {
+        return;
+    }
+    THUMB_PICTURES.with(|cache| cache.borrow_mut().retain(|_, p| matches!(p, Picture::Decoding)));
+    FULL_PICTURES.with(|cache| cache.borrow_mut().retain(|_, p| matches!(p, Picture::Decoding)));
+}
+
 pub fn session() -> String {
     PANEL.with(|p| p.borrow().session.clone())
 }

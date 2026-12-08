@@ -142,7 +142,7 @@ impl Engine {
         let mut change = self.mutate_roster(|r| r.patch_row(session, fields));
         if change == RowChange::NotHeld {
             change = self.archived.patch_row(session, fields);
-            if !self.archived.take_ops().is_empty() {
+            if self.archived.take_changed() {
                 self.changes.push(Change::Archive);
             }
         }
@@ -178,7 +178,7 @@ impl Engine {
         let mut change = self.mutate_roster(|r| r.replace_row(object));
         if change == RowChange::NotHeld {
             change = self.archived.replace_row(object);
-            if !self.archived.take_ops().is_empty() {
+            if self.archived.take_changed() {
                 self.changes.push(Change::Archive);
             }
         }

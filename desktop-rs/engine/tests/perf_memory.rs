@@ -33,6 +33,7 @@ struct MockHostState {
     sse_events: Vec<String>,
     slim_plans: bool,
     host_down: bool,
+    extra_agents: usize,
 }
 
 struct MockHost {
@@ -55,6 +56,7 @@ impl MockHost {
             sse_events: Vec::new(),
             slim_plans: false,
             host_down: false,
+            extra_agents: 0,
         }));
         let shared = state.clone();
         let addr = runtime.block_on(async move {
@@ -146,9 +148,9 @@ impl MockHost {
                             }
                         }
 
-                        let (slim_plans, host_down) = {
+                        let (slim_plans, host_down, extra_agents) = {
                             let st = shared.lock().unwrap();
-                            (st.slim_plans, st.host_down)
+                            (st.slim_plans, st.host_down, st.extra_agents)
                         };
                         let (status, etag_out, body) = match path {
                             "/server-info" if host_down => (503u16, None, String::new()),
@@ -185,6 +187,32 @@ impl MockHost {
                                 let tag = shared.lock().unwrap().snapshot_etag.clone();
                                 if inm.as_deref() == Some(tag.as_str()) {
                                     (304, Some(tag), String::new())
+                                } else if extra_agents > 0 {
+                                    let agents: Vec<serde_json::Value> = (0..extra_agents)
+                                        .map(|i| {
+                                            json!({
+                                                "agent_id": format!("ag-{i:02}"),
+                                                "session": format!("chat-{i:02}"),
+                                                "persona": format!("Agent {i:02}"),
+                                                "backend": "claude",
+                                                "state": "idle",
+                                                "conversation_id": format!("conv-chat-{i:02}"),
+                                                "head_revision": 1,
+                                                "last_activity": 1_790_001_000i64 - i as i64
+                                            })
+                                        })
+                                        .collect();
+                                    (
+                                        200,
+                                        Some(tag),
+                                        json!({
+                                            "agents": agents,
+                                            "archived_count": 0,
+                                            "personas": [],
+                                            "available_mcp_servers": []
+                                        })
+                                        .to_string(),
+                                    )
                                 } else if query.contains("include_archived=false") || query.contains("include_archived=0") {
                                     (
                                         200,
@@ -493,6 +521,42 @@ impl MockHost {
                                     .to_string(),
                                 )
                             }
+                            "/log" => {
+                                let session = query
+                                    .split('&')
+                                    .filter_map(|p| p.split_once('='))
+                                    .find(|(k, _)| *k == "session")
+                                    .map(|(_, v)| v)
+                                    .unwrap_or("rachel");
+                                let after_rev = query
+                                    .split('&')
+                                    .filter_map(|p| p.split_once('='))
+                                    .find(|(k, _)| *k == "after_revision")
+                                    .and_then(|(_, v)| v.parse::<i64>().ok());
+                                let turns = if after_rev.is_some_and(|r| r >= 1) {
+                                    json!([])
+                                } else {
+                                    json!([{
+                                        "id": format!("m-{session}-1"),
+                                        "role": "assistant",
+                                        "text": format!("Hello from {session}"),
+                                        "revision": 1,
+                                        "timestamp": "2026-12-08T00:00:00Z"
+                                    }])
+                                };
+                                (
+                                    200,
+                                    None,
+                                    json!({
+                                        "conversation_id": format!("conv-{session}"),
+                                        "turns": turns,
+                                        "latest_revision": 1,
+                                        "has_more": false,
+                                        "missing": false
+                                    })
+                                    .to_string(),
+                                )
+                            }
                             _ => (200, None, json!({"ok": true}).to_string()),
                         };
 
@@ -556,6 +620,10 @@ impl MockHost {
 
     fn set_host_down(&self, down: bool) {
         self.state.lock().unwrap().host_down = down;
+    }
+
+    fn set_extra_agents(&self, count: usize) {
+        self.state.lock().unwrap().extra_agents = count;
     }
 }
 
@@ -947,5 +1015,90 @@ fn offline_sse_backoff_caps_suppresses_list_polls_and_wakes_immediately() {
         wake_started.elapsed() < Duration::from_millis(900),
         "expected immediate wake reconnect (<900ms), took {:?}",
         wake_started.elapsed()
+    );
+}
+
+#[test]
+fn inactive_conversations_evict_lru_protecting_open_panes_and_rehydrate_seamlessly() {
+    let host = MockHost::start();
+    host.set_extra_agents(20);
+    let mut d = MiniDriver::new(&host.base);
+    d.engine.start();
+    d.until("live with 20 agents", |e| {
+        e.connected() && e.connection_state() == "live" && e.roster().agents().len() == 20
+    });
+
+    // Open chat-00 in the first pane, then split a second pane showing chat-01.
+    d.engine.select("chat-00");
+    d.until("chat-00 loaded", |e| {
+        e.conversation("chat-00").is_some_and(|c| c.len() == 1) && !e.log_pending("chat-00")
+    });
+    let pane_a = d.engine.panes().active_pane_id().to_owned();
+    d.engine.with_panes(|p| p.split_active("vertical", "chat-01"));
+    d.until("chat-01 loaded in split pane", |e| {
+        e.conversation("chat-01").is_some_and(|c| c.len() == 1) && !e.log_pending("chat-01")
+    });
+
+    // Return focus to pane A while chat-01 stays visible in pane B, then walk
+    // through chat-02 ..= chat-19 so 19 inactive chats accumulate over the cap.
+    d.engine.with_panes(|p| p.focus_pane(&pane_a));
+    d.until("chat-00 settled", |e| !e.log_pending("chat-00"));
+    for i in 2..20 {
+        let session = format!("chat-{i:02}");
+        d.engine.select(&session);
+        d.until("visited chat loaded", |e| {
+            e.conversation(&session).is_some_and(|c| c.len() == 1) && !e.log_pending(&session)
+        });
+    }
+
+    // Both shown pane sessions (chat-19 in pane A, chat-01 in pane B) stay in RAM,
+    // plus exactly MAX_INACTIVE_CONVERSATIONS (12) most recently visited inactive chats.
+    assert!(
+        d.engine.conversation("chat-01").is_some(),
+        "chat-01 shown in the second split pane must never be evicted"
+    );
+    assert!(
+        d.engine.conversation("chat-19").is_some(),
+        "selected chat-19 must stay loaded"
+    );
+    assert_eq!(
+        d.engine.loaded_conversation_count(),
+        2 + clarp_engine::MAX_INACTIVE_CONVERSATIONS,
+        "2 shown panes + MAX_INACTIVE_CONVERSATIONS inactive chats"
+    );
+    for evicted in ["chat-00", "chat-02", "chat-03", "chat-04", "chat-05", "chat-06"] {
+        assert!(
+            d.engine.conversation(evicted).is_none(),
+            "older inactive chat {evicted} should be evicted from RAM"
+        );
+    }
+    for i in 7..=18 {
+        let kept = format!("chat-{i:02}");
+        assert!(
+            d.engine.conversation(&kept).is_some(),
+            "recent inactive chat {kept} should remain in LRU cache"
+        );
+    }
+
+    // Revisiting an evicted chat seamlessly re-hydrates its rows from the Host.
+    d.engine.select("chat-02");
+    d.until("evicted chat re-hydrated", |e| {
+        e.conversation("chat-02")
+            .is_some_and(|c| c.rows().iter().any(|m| m.text == "Hello from chat-02"))
+    });
+    assert!(
+        d.engine.conversation("chat-01").is_some(),
+        "split pane chat-01 remains protected after re-hydration"
+    );
+
+    // Window hide / occlusion trim drops inactive conversations further while
+    // still protecting both open split panes.
+    d.engine.trim_memory();
+    assert!(d.engine.conversation("chat-01").is_some());
+    assert!(d.engine.conversation("chat-02").is_some());
+    assert!(
+        d.engine.loaded_conversation_count() <= 2 + 4,
+        "trim_memory should tighten inactive conversations to <= 4 (got {})",
+        d.engine.loaded_conversation_count()
     );
 }

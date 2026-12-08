@@ -201,7 +201,10 @@ pub fn start(headless: bool) {
 pub fn note_redraw() {
     UNCONFIRMED_TICKS.with(|u| u.set(0));
     if CADENCE.with(Cell::get) == Cadence::Occluded && !WAKE_QUEUED.with(|w| w.replace(true)) {
-        let _ = slint::invoke_from_event_loop(sync_now);
+        let _ = slint::invoke_from_event_loop(|| {
+            crate::note_window_active();
+            sync_now();
+        });
     }
 }
 
@@ -334,6 +337,9 @@ fn set_cadence(target: Cadence) {
             *slot.borrow_mut() = Some(timer);
         }
     });
+    if target == Cadence::Occluded {
+        crate::trim_memory_if_needed();
+    }
 }
 
 fn tick() {

@@ -52,6 +52,7 @@ impl Engine {
         self.reset_archive_state();
         self.rooms.clear();
         self.conversations.clear();
+        self.conversation_lru.clear();
         self.cache_saved_version.clear();
         if !self.selected.is_empty() {
             self.selected.clear();

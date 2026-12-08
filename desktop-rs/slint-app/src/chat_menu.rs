@@ -73,7 +73,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     menu.set_view_label(SharedString::from(view_label(&engine, session)));
     menu.set_activity_shown(!(offered && engine.chat_view_conversation(session)));
     // Snooze, kept on this device (triage.rs).
-    let snooze = engine.roster().rows().iter().find(|r| r.session == session).and_then(|row| crate::triage::snooze_of(&engine, row));
+    let snooze = engine.roster().find(session).and_then(|agent| crate::triage::snooze_for_message(&engine, &agent.session, &agent.last_message));
     let snooze_label = match snooze.as_ref() {
         // i18n: chat menu, Snooze row value: snoozed until a time or event; {} is "14:05" or "next message"
         Some(s) => tr!("Until {}", crate::triage::label(s)),
