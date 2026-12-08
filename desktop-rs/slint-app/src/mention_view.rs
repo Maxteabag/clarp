@@ -841,13 +841,13 @@ pub fn format_mode_prefix(text: &str, plan: bool, canvas: bool, research: bool) 
     }
     let mut tags = Vec::new();
     if plan {
-        tags.push("[Mode: Plan — outline a clear step-by-step plan before making edits]");
+        tags.push("[Mode: Plan: outline a clear step-by-step plan before making edits]");
     }
     if canvas {
-        tags.push("[Mode: Canvas — publish the deliverable as a structured side-panel artifact]");
+        tags.push("[Mode: Canvas: publish the deliverable as a structured side-panel artifact]");
     }
     if research {
-        tags.push("[Mode: Deep Research — investigate thoroughly across sources and cite findings]");
+        tags.push("[Mode: Deep Research: investigate thoroughly across sources and cite findings]");
     }
     format!("{}\n\n{text}", tags.join("\n"))
 }
@@ -889,7 +889,7 @@ pub fn evaluate_policy_badge(bundle: Option<&Value>, settings: &Settings, env_cl
             // i18n: quiet org policy badge in composer/header when confidential_local policy is active
             tr!("Confidential · Local"),
             // i18n: hover tooltip for the confidential_local org policy badge
-            tr!("Organization policy: Confidential Local — local STT required and external sharing restricted."),
+            tr!("Organization policy: Confidential Local. Requires local STT and restricts external sharing."),
         );
     }
     if require_local_stt && restrict_sharing {
