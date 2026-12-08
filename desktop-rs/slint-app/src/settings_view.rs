@@ -19,8 +19,8 @@ fn section(name: &str) -> SettingRow {
 fn info(label: &str, detail: &str) -> SettingRow {
     SettingRow { kind: "info".into(), id: String::new().into(), label: label.into(), detail: detail.into(), ..SettingRow::default() }
 }
-fn action(id: &str, label: &str, detail: &str) -> SettingRow {
-    SettingRow { kind: "action".into(), id: id.into(), label: label.into(), detail: detail.into(), ..SettingRow::default() }
+fn action(id: &str, label: &str, detail: &str, description: &str) -> SettingRow {
+    SettingRow { kind: "action".into(), id: id.into(), label: label.into(), detail: detail.into(), description: description.into(), ..SettingRow::default() }
 }
 
 /// A registered setting as a row: its label, description and value.
@@ -123,9 +123,20 @@ fn information(app: &App, section: &str) -> Vec<SettingRow> {
             let key = |action: &str| crate::keymap::shown("pane", action, &overrides).unwrap_or_default();
             vec![
                 // i18n: Settings > Keyboard, action row label (noun): opens the key-binding editor; the value is its shortcut
-                action("edit-keymap", &tr!("Key bindings"), &key("edit-keymap")),
+                action(
+                    "edit-keymap",
+                    &tr!("Key bindings"),
+                    &key("edit-keymap"),
+                    &crate::catalogue::find("edit-keymap").map_or_else(String::new, |e| e.description_text()),
+                ),
                 // i18n: Settings > Keyboard, action row label (noun): opens the command palette (Ctrl+K); the value is its shortcut
-                action("switcher", &tr!("Command palette"), &key("switcher")),
+                action(
+                    "switcher",
+                    &tr!("Command palette"),
+                    &key("switcher"),
+                    // i18n: Settings > Keyboard, description under the Command palette action row
+                    &tr!("Opens the command palette to search agents, settings and commands."),
+                ),
                 // i18n: Settings > Keyboard, information row label (noun): the key that opens Settings; the value is the key
                 info(&tr!("Settings"), &key("settings")),
                 info(

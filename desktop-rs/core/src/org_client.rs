@@ -666,6 +666,9 @@ impl OrgApiBuilder {
 
     fn endpoint_with_query(&self, path: &str, params: &[(&str, String)]) -> String {
         let base = self.endpoint(path);
+        if params.iter().all(|(_, v)| v.is_empty()) {
+            return base;
+        }
         let Ok(mut url) = Url::parse(&base) else {
             return base;
         };

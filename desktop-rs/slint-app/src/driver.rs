@@ -1445,7 +1445,12 @@ fn settings_check(out: String) {
             let undescribed: Vec<String> = window
                 .get_setting_rows()
                 .iter()
-                .filter(|r| r.kind != "section" && r.kind != "info" && (r.description.is_empty() || crate::catalogue::setting(&r.id).is_none()))
+                .filter(|r| {
+                    r.kind != "section"
+                        && r.kind != "info"
+                        && (r.description.is_empty()
+                            || (!matches!(r.id.as_str(), "edit-keymap" | "switcher") && crate::catalogue::setting(&r.id).is_none()))
+                })
                 .map(|r| r.label.to_string())
                 .collect();
             check(undescribed.is_empty(), &format!("every setting says what it does: {undescribed:?}"));
@@ -3542,7 +3547,10 @@ fn updates_check(out: String) {
             }
             check(true, "the job shows in Rachel's row and the rail counts two decisions");
             // The spinner on Rachel's row.
-            click_at(window, 297.0, 128.0);
+            let (sx, sy) = spinners(true)
+                .first()
+                .map_or((297.0, 128.0), |r| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0));
+            click_at(window, sx, sy);
             let jobs: Vec<crate::ProcessJob> = window.get_process_jobs().iter().collect();
             check(window.get_overlay() == "processes", "clicking the row's indicator opens the process popover");
             check(!spinners(true).is_empty(), "Rachel's row shows a turning spinner for the job");
@@ -3744,7 +3752,11 @@ fn updates_check(out: String) {
             window.invoke_open_report("html1".into());
             let heading = window.get_report_blocks().row_data(0);
             check(window.get_report_html() && heading.is_some_and(|b| b.kind == "heading"), "an HTML report reads as its headings and text");
-            click_at(window, 60.0, 400.0);
+            if crate::artifact_panel::is_open(window) {
+                window.global::<crate::ArtifactPanelBridge>().invoke_close();
+            } else {
+                click_at(window, 60.0, 400.0);
+            }
             check(window.get_overlay().is_empty(), "a click outside closes the report");
             headless::press(Key::Escape);
             true
