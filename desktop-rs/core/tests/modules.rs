@@ -154,6 +154,10 @@ fn server_info_parses_module_manifest_from_capabilities_and_contract() {
     assert!(!manifest.supports(ClarpModule::Dashboards));
     assert!(!manifest.supports(ClarpModule::Intentions));
     assert!(!manifest.supports(ClarpModule::Stories));
+    // Organization talks to a standalone pod-org-host, so a personal Host's
+    // module manifest never hides it when enabled locally.
+    assert!(modules::host_supports(Some(&manifest), ClarpModule::Organization));
+    assert!(modules::any_host_supports(&[&manifest], ClarpModule::Organization));
 
     let from_contract = json!({
         "capabilities": { "version": 1, "features": [] },

@@ -368,8 +368,12 @@ pub fn client_enabled_modules(settings: &Settings) -> HashSet<ClarpModule> {
 }
 
 /// Pure Host-side support check for an optional manifest.
+///
+/// `ClarpModule::Organization` connects to a standalone self-hosted
+/// `pod-org-host` control plane rather than a personal Host capability, so a
+/// personal Host's `/server-info` manifest never hides it (matching iOS).
 pub fn host_supports(host_modules: Option<&HostModuleManifest>, module: ClarpModule) -> bool {
-    if module.is_core() {
+    if module.is_core() || module == ClarpModule::Organization {
         return true;
     }
     host_modules.is_none_or(|manifest| manifest.supports(module))
@@ -378,7 +382,7 @@ pub fn host_supports(host_modules: Option<&HostModuleManifest>, module: ClarpMod
 /// Multi-Host support check: enabled when no Hosts are connected yet or at
 /// least one connected Host supports `module`.
 pub fn any_host_supports(hosts: &[&HostModuleManifest], module: ClarpModule) -> bool {
-    if module.is_core() || hosts.is_empty() {
+    if module.is_core() || module == ClarpModule::Organization || hosts.is_empty() {
         return true;
     }
     hosts.iter().any(|manifest| manifest.supports(module))
