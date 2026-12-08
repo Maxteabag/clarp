@@ -189,8 +189,12 @@ impl Node {
         if !in_first && second.find(target).is_none() {
             return false;
         }
-        let child = if in_first { first } else { second };
-        if !child.is_leaf() && child.reorient_parent_split(target, want_direction, put_first) {
+        let handled_below = if in_first {
+            !first.is_leaf() && first.reorient_parent_split(target, want_direction, put_first)
+        } else {
+            !second.is_leaf() && second.reorient_parent_split(target, want_direction, put_first)
+        };
+        if handled_below {
             return true;
         }
         if direction == want_direction {
