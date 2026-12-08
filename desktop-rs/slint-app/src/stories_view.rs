@@ -71,6 +71,15 @@ thread_local! {
     static STATE: RefCell<ViewerState> = RefCell::new(ViewerState::default());
 }
 
+/// Drops decoded Story images and animated GIF frames when the Stories viewer
+/// is closed and the window is hidden or occluded.
+pub(crate) fn trim_caches(app: &App) {
+    if *app.overlay.borrow() == OVERLAY {
+        return;
+    }
+    STATE.with(|s| s.borrow_mut().cache.clear());
+}
+
 fn media_cache_key(session: &str, path: &str) -> String {
     format!("{session}\0{path}")
 }

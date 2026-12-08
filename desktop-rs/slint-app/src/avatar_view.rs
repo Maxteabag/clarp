@@ -19,7 +19,8 @@ use crate::model_sync::LruCache;
 use crate::{App, AppWindow, AvatarArt};
 
 /// Maximum decoded portraits, avatar rings, and spinner frames kept in memory (LRU-evicted).
-const IMAGES_CAP: usize = 512;
+/// Sized above typical large-fleet counts (~600 agents) so full-roster refreshes never thrash.
+const IMAGES_CAP: usize = 768;
 const RINGS_CAP: usize = 64;
 const SPINNERS_CAP: usize = 192;
 
@@ -93,6 +94,17 @@ pub fn apply(app: &App, window: &AppWindow) {
     }
     art.on_ring(|size, stroke, _| ring(size, stroke));
     art.on_spinner(|size, step, _| spinner(size, step));
+}
+
+/// Releases fallback portrait, ring, and spinner caches when the window is
+/// hidden or occluded; they rebuild lazily on the next visible frame.
+pub(crate) fn trim_caches() {
+    STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        state.latest.clear();
+        state.rings.clear();
+        state.spinners.clear();
+    });
 }
 
 /// The interface or the monitor scale changed, or the explorer turned

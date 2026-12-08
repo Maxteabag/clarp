@@ -105,9 +105,12 @@ impl Engine {
         for session in sessions {
             if !self.conversations.contains_key(&session) {
                 self.open_log(&session);
+            } else {
+                self.touch_conversation(&session);
             }
             self.live_chat_opened(&session);
         }
+        self.evict_inactive_conversations(crate::MAX_INACTIVE_CONVERSATIONS);
     }
 
     fn start_pane_write(&mut self) {

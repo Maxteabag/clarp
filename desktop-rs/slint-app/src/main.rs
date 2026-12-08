@@ -102,6 +102,24 @@ static PUMP_SCHEDULED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+    /// True once caches have been trimmed for the current hide/occlusion period.
+    static TRIMMED_WHILE_HIDDEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Resets the hidden-trim guard when the window becomes visible or focused again.
+pub(crate) fn note_window_active() {
+    TRIMMED_WHILE_HIDDEN.with(|trimmed| trimmed.set(false));
+}
+
+/// Releases decoded image, avatar, artifact, and inactive conversation caches
+/// once per window hide/occlusion period and returns freed heap pages to the OS.
+pub(crate) fn trim_memory_if_needed() {
+    if TRIMMED_WHILE_HIDDEN.with(|trimmed| trimmed.replace(true)) {
+        return;
+    }
+    if let (Some(app), Some(window)) = (app(), window()) {
+        app.trim_memory(&window);
+    }
 }
 
 pub struct App {
@@ -271,7 +289,7 @@ impl App {
     fn chat_rows(&self, engine: &Engine, window: &AppWindow) -> Vec<ChatRow> {
         use clarp_core::sidebar::{FilterInput, TreeInput};
         let mut laps = perf::Laps::new();
-        let rows = engine.roster().rows();
+        let rows = engine.roster().sidebar_rows();
         laps.lap("roster rows");
         let trees: Vec<TreeInput> = rows.iter().map(TreeInput::from).collect();
         let filters: Vec<FilterInput> = rows
@@ -698,7 +716,7 @@ impl App {
                     let engine = self.engine.borrow();
                     let rows = engine
                         .archived()
-                        .rows()
+                        .sidebar_rows()
                         .iter()
                         .map(|row| ChatRow {
                             archived: true,
@@ -975,9 +993,28 @@ impl App {
             self.milestones_done.set(true);
         }
     }
+    /// Trims decoded media/avatar/artifact caches, inactive engine
+    /// conversations, and stashed panes, then calls `malloc_trim(0)` on Linux.
+    pub(crate) fn trim_memory(&self, window: &AppWindow) {
+        self.chat_stash.borrow_mut().clear();
+        if let Ok(mut engine) = self.engine.try_borrow_mut() {
+            engine.trim_memory();
+        }
+        avatar_view::trim_caches();
+        artifacts_view::trim_caches();
+        artifact_panel::trim_caches(window);
+        publications_view::trim_caches(self);
+        stories_view::trim_caches(self);
+        updates_view::trim_caches();
+        view::trim_caches();
+        artifacts_view::give_back_freed_memory();
+    }
 }
 
 fn name_letters(name: &str) -> ModelRc<SharedString> {
+    if name.is_empty() {
+        return ModelRc::default();
+    }
     let mut buf = [0u8; 4];
     let letters: Vec<SharedString> = name
         .chars()
@@ -987,12 +1024,25 @@ fn name_letters(name: &str) -> ModelRc<SharedString> {
 }
 
 /// Puts `rows` in `model`, changing only the rows that differ: replacing
-/// the whole list makes the view build every row again. A busy row keeps
-/// its shimmer letters while its name stays, avoiding VecModel allocations on
-/// unchanged refreshes.
+/// the whole list makes the view build every row again. Non-busy rows never
+/// allocate a `VecModel` for `letters` (staying `ModelRc::default()` and
+/// clearing cleanly on `busy -> idle`), while busy rows reuse their existing
+/// shimmer `letters` handle across refreshes and list reorders.
 fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
     let old_len = model.row_count();
     let new_len = rows.len();
+    let any_busy = rows.iter().any(|row| row.busy);
+    let mut reusable_letters: std::collections::HashMap<(SharedString, SharedString), ModelRc<SharedString>> =
+        std::collections::HashMap::new();
+    if any_busy {
+        for index in 0..old_len {
+            if let Some(old) = model.row_data(index)
+                && old.letters.row_count() > 0
+            {
+                reusable_letters.insert((old.session, old.name), old.letters);
+            }
+        }
+    }
     let shared = old_len.min(new_len);
     let mut iter = rows.into_iter();
     for (index, mut row) in iter.by_ref().take(shared).enumerate() {
@@ -1001,9 +1051,15 @@ fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
                 if old.session == row.session && old.name == row.name && old.letters.row_count() > 0
                 {
                     row.letters = old.letters.clone();
+                } else if let Some(existing) =
+                    reusable_letters.get(&(row.session.clone(), row.name.clone()))
+                {
+                    row.letters = existing.clone();
                 } else {
                     row.letters = name_letters(row.name.as_str());
                 }
+            } else {
+                row.letters = ModelRc::default();
             }
             if old != row {
                 model.set_row_data(index, row);
@@ -1015,7 +1071,13 @@ fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
     }
     for mut row in iter {
         if row.busy {
-            row.letters = name_letters(row.name.as_str());
+            if let Some(existing) = reusable_letters.get(&(row.session.clone(), row.name.clone())) {
+                row.letters = existing.clone();
+            } else {
+                row.letters = name_letters(row.name.as_str());
+            }
+        } else {
+            row.letters = ModelRc::default();
         }
         model.push(row);
     }
@@ -2183,4 +2245,77 @@ pub fn pump_now(app: &Rc<App>) {
     changes.extend(sessions.into_iter().map(Change::Conversation));
     app.refresh(&changes);
     perf::woke(started, format!("command: {}", change_names(&changes)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(session: &str, name: &str, busy: bool) -> ChatRow {
+        ChatRow {
+            session: session.into(),
+            name: name.into(),
+            busy,
+            ..ChatRow::default()
+        }
+    }
+
+    #[test]
+    fn non_busy_chat_rows_never_allocate_letters_and_busy_rows_reuse_and_clear() {
+        let model = VecModel::<ChatRow>::default();
+
+        // Idle rows must stay on `ModelRc::default()`, even if an input carried letters.
+        let mut stray_idle = row("idle-a", "Alice", false);
+        stray_idle.letters = name_letters("Alice");
+        sync_rows(
+            &model,
+            vec![
+                stray_idle,
+                row("idle-b", "Bob", false),
+                row("busy-c", "Cara", true),
+                row("busy-empty", "", true),
+            ],
+        );
+        assert_eq!(model.row_count(), 4);
+        assert_eq!(model.row_data(0).unwrap().letters, ModelRc::default());
+        assert_eq!(model.row_data(0).unwrap().letters.row_count(), 0);
+        assert_eq!(model.row_data(1).unwrap().letters, ModelRc::default());
+        assert_eq!(model.row_data(1).unwrap().letters.row_count(), 0);
+        let cara_letters = model.row_data(2).unwrap().letters;
+        let chars: Vec<String> = cara_letters.iter().map(|s| s.to_string()).collect();
+        assert_eq!(chars, vec!["C", "a", "r", "a"]);
+        assert_eq!(model.row_data(3).unwrap().letters, ModelRc::default());
+
+        // Reordering busy-c to index 0 preserves its exact `ModelRc` handle (zero reallocation).
+        sync_rows(
+            &model,
+            vec![
+                row("busy-c", "Cara", true),
+                row("idle-a", "Alice", false),
+                row("idle-b", "Bob", false),
+            ],
+        );
+        assert_eq!(model.row_count(), 3);
+        assert_eq!(
+            model.row_data(0).unwrap().letters,
+            cara_letters,
+            "reordered busy row reuses existing shimmer letters ModelRc"
+        );
+        assert_eq!(model.row_data(1).unwrap().letters, ModelRc::default());
+        assert_eq!(model.row_data(2).unwrap().letters, ModelRc::default());
+
+        // Transitioning busy -> idle clears letters cleanly back to `ModelRc::default()`.
+        sync_rows(
+            &model,
+            vec![
+                row("busy-c", "Cara", false),
+                row("idle-a", "Alice", false),
+                row("idle-b", "Bob", false),
+            ],
+        );
+        let cleared = model.row_data(0).unwrap();
+        assert!(!cleared.busy);
+        assert_eq!(cleared.letters, ModelRc::default());
+        assert_eq!(cleared.letters.row_count(), 0);
+    }
 }

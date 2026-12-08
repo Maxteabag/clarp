@@ -199,7 +199,7 @@ fn with_app(act: impl FnOnce(&Rc<App>, &AppWindow)) {
 
 /// A card's row in the roster.
 fn row(app: &App, session: &str) -> Option<clarp_core::roster::AgentRow> {
-    app.engine.borrow().roster().rows().into_iter().find(|r| r.session == session)
+    app.engine.borrow().roster().present_session(session)
 }
 
 /// A menu entry ran: the menu closes (QML's Menu does on a trigger).

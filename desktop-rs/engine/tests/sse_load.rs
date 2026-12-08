@@ -156,10 +156,14 @@ fn a_minute_of_continuous_events_reads_each_list_within_bounds() {
     let asked = epoch();
     d.engine.resolve_decision("dg1", "yes", 1);
     d.until("the approval answered", |e| !e.update_action_pending("decision", "dg1"));
-    let answered = epoch();
     let approval_sent = host.requests("POST", "/decisions/dg1/resolve").first().and_then(|r| r["at"].as_f64());
-    d.until("the approval's reload", |_| first_get_since(&host, "/artifacts", answered).is_some());
-    let approval_reload = first_get_since(&host, "/artifacts", answered).unwrap() - answered;
+    // Anchor to when the Host logged the resolve POST rather than post-pump wall
+    // time: `load_updates()` runs inside the same `pump()` that clears the
+    // pending action, so on fast loopback the reload GET can arrive before
+    // `d.until` returns.
+    let reload_since = approval_sent.unwrap_or(asked);
+    d.until("the approval's reload", |_| first_get_since(&host, "/artifacts", reload_since).is_some());
+    let approval_reload = (first_get_since(&host, "/artifacts", reload_since).unwrap() - reload_since).max(0.0);
     d.until("the approval shown", |e| {
         e.attention_items().iter().all(|a| a["id"] != "dg1")
             && e.update_artifacts().iter().any(|a| a["artifact_id"] == "seed-69" && a["decision"]["status"] == "accepted")

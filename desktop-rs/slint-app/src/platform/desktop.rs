@@ -99,6 +99,31 @@ thread_local! {
     /// Tracks winit's `WindowEvent::Focused` from startup before `start_now()`
     /// initializes `SERVICES` 1 s later, so initial focus is never dropped.
     static FOCUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// One-shot timer trimming decoded caches after the window stays unfocused
+    /// (covers Wayland workspace switches where `WindowEvent::Occluded` is not sent).
+    static UNFOCUSED_TRIM_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+}
+
+/// Delay after losing focus before trimming caches while idle on compositors
+/// that do not emit `WindowEvent::Occluded`.
+const UNFOCUSED_TRIM_DELAY: Duration = Duration::from_secs(30);
+
+fn cancel_unfocused_trim() {
+    UNFOCUSED_TRIM_TIMER.with(|slot| {
+        slot.borrow_mut().take();
+    });
+}
+
+fn schedule_unfocused_trim() {
+    UNFOCUSED_TRIM_TIMER.with(|slot| {
+        let timer = slint::Timer::default();
+        timer.start(slint::TimerMode::SingleShot, UNFOCUSED_TRIM_DELAY, || {
+            if !is_focused() {
+                crate::trim_memory_if_needed();
+            }
+        });
+        *slot.borrow_mut() = Some(timer);
+    });
 }
 
 /// Whether the desktop winit window currently has keyboard focus (always false headless).
@@ -272,6 +297,12 @@ fn watch_window() {
                     }
                 });
                 later(move || {
+                    if focused {
+                        cancel_unfocused_trim();
+                        crate::note_window_active();
+                    } else {
+                        schedule_unfocused_trim();
+                    }
                     crate::motion::on_focus_changed(focused);
                     presence_sync();
                 });
@@ -287,13 +318,20 @@ fn watch_window() {
                 }
             }
             // Covered or minimised (X11; on Wayland the compositor stops
-            // asking for frames instead): the chats stop animating.
+            // asking for frames instead): the chats stop animating and caches trim.
             WindowEvent::Occluded(occluded) => {
                 let shown = !*occluded;
                 later(move || {
                     if let Some(window) = crate::window() {
                         window.global::<crate::ChatLook>().set_window_shown(shown);
                         crate::motion::sync_now();
+                    }
+                    if shown {
+                        cancel_unfocused_trim();
+                        crate::note_window_active();
+                    } else {
+                        cancel_unfocused_trim();
+                        crate::trim_memory_if_needed();
                     }
                 });
             }

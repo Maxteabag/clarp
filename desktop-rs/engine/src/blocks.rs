@@ -50,11 +50,23 @@ impl<V: Clone> DirectCache<V> {
         self.slots[index] = Some((hash, input.to_owned(), value.clone()));
         value
     }
+    fn clear(&mut self) {
+        for slot in &mut self.slots {
+            *slot = None;
+        }
+    }
 }
 
 thread_local! {
     static BLOCKS_CACHE: RefCell<DirectCache<Vec<Block>>> = RefCell::new(DirectCache::new());
     static LINKIFY_CACHE: RefCell<DirectCache<String>> = RefCell::new(DirectCache::new());
+}
+
+/// Drops cached Markdown block trees and linkified strings on this thread so
+/// hidden/idle windows release heap memory back to the allocator.
+pub fn clear_caches() {
+    BLOCKS_CACHE.with(|cache| cache.borrow_mut().clear());
+    LINKIFY_CACHE.with(|cache| cache.borrow_mut().clear());
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

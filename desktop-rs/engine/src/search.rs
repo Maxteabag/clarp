@@ -138,6 +138,18 @@ fn messages(snapshot: &clarp_core::json::Object) -> Vec<protocol::Message> {
 }
 
 impl Engine {
+    /// Preserves already-loaded messages in the active local search index
+    /// before evicting an inactive conversation from memory.
+    pub(crate) fn search_before_evict(&mut self, session: &str) {
+        if self.search.dirty.remove(session)
+            && self.search.base_url == self.base_url
+            && let Some(conversation) = self.conversations.get(session)
+            && !conversation.is_empty()
+        {
+            self.search.index.update_chat(session, conversation.rows(), Source::Memory);
+        }
+    }
+
     /// The best `limit` messages holding every word of `query`, in any chat
     /// this client has loaded or cached that it still knows.
     pub fn search_messages(&mut self, query: &str, limit: usize) -> SearchResults {
