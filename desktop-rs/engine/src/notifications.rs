@@ -421,9 +421,16 @@ impl Engine {
         }
     }
 
-    pub(crate) fn forget_notification_reads(&mut self) {
+    pub(crate) fn forget_notification_reads(&mut self, extra_hosts: &[String]) {
         if let Some(cache) = self.notification_cache() {
-            cache.remove(&self.notifications.storage_host, "reads");
+            if !self.notifications.storage_host.is_empty() {
+                cache.remove(&self.notifications.storage_host, "reads");
+            }
+            for host in extra_hosts {
+                if !host.is_empty() && host != &self.notifications.storage_host {
+                    cache.remove(host, "reads");
+                }
+            }
         }
         self.notifications = Notifications::default();
     }
