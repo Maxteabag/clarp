@@ -1,0 +1,634 @@
+// Floating quick-summon overlay (invoked via `--quick-summon` or Alt/Opt+Space):
+// centered spotlight prompt pill with instant auto-focus, target agent selector,
+// active-window context chip, one-click active-window screenshot capture, and
+// background-send confirmation toast.
+import { Palette, Look } from "theme.slint";
+import { Field } from "fields.slint";
+
+export struct QuickSummonTarget {
+    session: string,
+    name: string,
+    detail: string,
+    is-new: bool,
+    busy: bool,
+}
+
+export global QuickSummonBridge {
+    in-out property <string> prompt;
+    in property <[QuickSummonTarget]> targets;
+    in-out property <int> target-index;
+    in property <string> target-name;
+    in property <bool> target-is-new;
+    in-out property <bool> picker-open;
+    // Active OS window label ("App · Title"), empty when unavailable.
+    in property <string> active-window-label;
+    in-out property <bool> include-window-context: true;
+    in property <bool> capturing-screenshot;
+    in property <bool> has-screenshot;
+    in property <string> screenshot-label;
+    // When false, sends immediately in the background with a confirmation toast;
+    // when true, switches to the target chat in the main window.
+    in-out property <bool> open-in-main: false;
+    in property <bool> can-send: true;
+    in property <string> status-note;
+    in property <string> toast;
+    // Incremented from Rust whenever the prompt input should reclaim focus.
+    in property <int> focus-seq;
+
+    callback submit(bool);
+    callback dismiss();
+    callback step-target(int);
+    callback choose-target(int);
+    callback toggle-window-context();
+    callback capture-screenshot();
+    callback remove-screenshot();
+    callback toggle-open-in-main();
+}
+
+export component QuickSummonOverlay inherits Rectangle {
+    background: #00000066;
+    accessible-role: groupbox;
+    accessible-id: "quick-summon";
+    // i18n: quick-summon floating spotlight overlay, accessibility label
+    accessible-label: @tr("Quick summon");
+
+    property <int> focus-seq: QuickSummonBridge.focus-seq;
+    property <int> claim-ticks: 10;
+
+    init => {
+        prompt-input.focus();
+        root.claim-ticks = 10;
+    }
+
+    changed focus-seq => {
+        prompt-input.focus();
+        root.claim-ticks = 8;
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.claim-ticks > 0;
+        triggered => {
+            if (!prompt-input.has-focus) {
+                prompt-input.focus();
+            }
+            root.claim-ticks -= 1;
+        }
+    }
+
+    // Clicking outside the pill dismisses it.
+    TouchArea {
+        clicked => { QuickSummonBridge.dismiss(); }
+    }
+
+    panel := Rectangle {
+        width: Math.min(680px, root.width - 32px);
+        height: Math.min(content.preferred-height, root.height - 64px);
+        x: (root.width - self.width) / 2;
+        y: Math.min(120px, Math.max(24px, root.height * 0.14));
+        border-radius: Look.keyboard-focus ? 4px : 18px;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: Look.keyboard-focus ? 0px : 32px;
+        drop-shadow-offset-y: Look.keyboard-focus ? 0px : 12px;
+        drop-shadow-color: #00000050;
+        clip: true;
+
+        // Absorb clicks inside the pill.
+        TouchArea { }
+
+        keys := FocusScope {
+            capture-key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    QuickSummonBridge.dismiss();
+                    return accept;
+                }
+                if (event.text == Key.Return) {
+                    QuickSummonBridge.submit(event.modifiers.control || event.modifiers.meta);
+                    return accept;
+                }
+                if (event.text == Key.Tab) {
+                    QuickSummonBridge.step-target(event.modifiers.shift ? -1 : 1);
+                    return accept;
+                }
+                if (event.text == Key.Backtab) {
+                    QuickSummonBridge.step-target(-1);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow && (QuickSummonBridge.picker-open || QuickSummonBridge.prompt == "")) {
+                    QuickSummonBridge.picker-open = true;
+                    QuickSummonBridge.step-target(1);
+                    return accept;
+                }
+                if (event.text == Key.UpArrow && QuickSummonBridge.picker-open) {
+                    QuickSummonBridge.step-target(-1);
+                    return accept;
+                }
+                reject
+            }
+
+            content := VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                // Top bar: target agent pill, Open-in-Pod toggle, close button.
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: stretch;
+
+                    // Target agent pill (click opens picker; Tab cycles).
+                    Rectangle {
+                        height: 28px;
+                        width: Math.min(target-pill-row.preferred-width + 20px, Math.max(120px, panel.width - 190px));
+                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        background: QuickSummonBridge.picker-open ? Palette.accent.with-alpha(0.18) : target-touch.has-hover ? Palette.hover : Palette.control;
+                        border-width: 1px;
+                        border-color: QuickSummonBridge.picker-open ? Palette.accent : Palette.rule;
+                        accessible-role: button;
+                        accessible-id: "quick-summon-target";
+                        accessible-label: QuickSummonBridge.target-name;
+                        accessible-action-default => {
+                            QuickSummonBridge.picker-open = !QuickSummonBridge.picker-open;
+                            prompt-input.focus();
+                        }
+
+                        target-pill-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: start;
+
+                            Image {
+                                source: QuickSummonBridge.target-is-new ? @image-url("icons/plus.svg") : @image-url("icons/agent.svg");
+                                width: 13px;
+                                height: 13px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: QuickSummonBridge.target-is-new ? Palette.accent : Palette.chrome-text;
+                            }
+
+                            Text {
+                                text: QuickSummonBridge.target-name;
+                                color: Palette.chrome-text;
+                                font-size: 12 * Look.unit;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+
+                            Image {
+                                source: QuickSummonBridge.picker-open ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+                                width: 11px;
+                                height: 11px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Palette.muted;
+                            }
+                        }
+
+                        target-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                QuickSummonBridge.picker-open = !QuickSummonBridge.picker-open;
+                                prompt-input.focus();
+                            }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; min-width: 4px; }
+
+                    // Toggle: keep in background with toast vs open chat in main window.
+                    Rectangle {
+                        height: 28px;
+                        width: open-main-row.preferred-width + 18px;
+                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        background: QuickSummonBridge.open-in-main ? Palette.accent.with-alpha(0.18) : open-main-touch.has-hover ? Palette.hover : transparent;
+                        border-width: 1px;
+                        border-color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.rule;
+                        accessible-role: checkbox;
+                        accessible-id: "quick-summon-open-main";
+                        accessible-checked: QuickSummonBridge.open-in-main;
+                        // i18n: quick-summon toggle chip: open the sent conversation in the main window
+                        accessible-label: @tr("Open in main window");
+                        accessible-action-default => {
+                            QuickSummonBridge.toggle-open-in-main();
+                            prompt-input.focus();
+                        }
+
+                        open-main-row := HorizontalLayout {
+                            padding-left: 9px;
+                            padding-right: 9px;
+                            spacing: 5px;
+                            alignment: center;
+
+                            Image {
+                                source: @image-url("icons/external-link.svg");
+                                width: 12px;
+                                height: 12px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
+                            }
+
+                            Text {
+                                // i18n: quick-summon toggle chip: open the chat in the main window after sending
+                                text: @tr("Open in Pod");
+                                color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
+                                font-size: 11.5 * Look.unit;
+                                font-weight: QuickSummonBridge.open-in-main ? 600 : 400;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        open-main-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                QuickSummonBridge.toggle-open-in-main();
+                                prompt-input.focus();
+                            }
+                        }
+                    }
+
+                    // Dismiss button.
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        background: close-touch.has-hover ? Palette.hover : transparent;
+                        accessible-role: button;
+                        accessible-id: "quick-summon-close";
+                        // i18n: quick-summon close button accessibility label
+                        accessible-label: @tr("Close");
+                        accessible-action-default => { QuickSummonBridge.dismiss(); }
+
+                        Image {
+                            source: @image-url("icons/close.svg");
+                            width: 13px;
+                            height: 13px;
+                            colorize: close-touch.has-hover ? Palette.text : Palette.muted;
+                        }
+
+                        close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { QuickSummonBridge.dismiss(); }
+                        }
+                    }
+                }
+
+                // Inline recent-agent picker when expanded.
+                if QuickSummonBridge.picker-open && QuickSummonBridge.targets.length > 0: Rectangle {
+                    height: Math.min(204px, picker-list.preferred-height + 8px);
+                    border-radius: Look.r-card;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    clip: true;
+
+                    Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: picker-list.preferred-height + 8px;
+
+                        picker-list := VerticalLayout {
+                            padding: 4px;
+                            spacing: 2px;
+
+                            for target[index] in QuickSummonBridge.targets: Rectangle {
+                                height: 34px;
+                                border-radius: Look.r-control;
+                                background: index == QuickSummonBridge.target-index ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "quick-summon-option:" + target.session;
+                                accessible-label: target.name;
+                                accessible-action-default => {
+                                    QuickSummonBridge.choose-target(index);
+                                    prompt-input.focus();
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    Image {
+                                        source: target.is-new ? @image-url("icons/plus.svg") : @image-url("icons/agent.svg");
+                                        width: 13px;
+                                        height: 13px;
+                                        y: (parent.height - self.height) / 2;
+                                        colorize: target.is-new ? Palette.accent : target.busy ? Palette.warning : Palette.success;
+                                    }
+
+                                    Text {
+                                        text: target.name;
+                                        color: Palette.text;
+                                        font-size: 12.5 * Look.unit;
+                                        font-weight: index == QuickSummonBridge.target-index ? 600 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    if target.detail != "": Text {
+                                        text: target.detail;
+                                        color: Palette.faint;
+                                        font-size: 11 * Look.unit;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                row-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        QuickSummonBridge.choose-target(index);
+                                        prompt-input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Primary spotlight prompt field + Send action button.
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: stretch;
+
+                    prompt-input := Field {
+                        height: 44px;
+                        min-height: 44px;
+                        preferred-height: 44px;
+                        horizontal-stretch: 1;
+                        font-size: 15 * Look.unit;
+                        text <=> QuickSummonBridge.prompt;
+                        // i18n: quick-summon prompt input placeholder
+                        placeholder-text: @tr("Ask an agent anything…");
+                        // i18n: quick-summon prompt input accessibility label
+                        accessible-label: @tr("Quick summon prompt");
+                        accepted => { QuickSummonBridge.submit(false); }
+                    }
+
+                    send-btn := Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: Look.keyboard-focus ? 4px : 12px;
+                        property <bool> ready: QuickSummonBridge.can-send && (QuickSummonBridge.prompt != "" || QuickSummonBridge.has-screenshot);
+                        background: self.ready ? Palette.accent : Palette.control;
+                        opacity: self.ready ? (send-touch.has-hover ? 0.92 : 1.0) : 0.55;
+                        accessible-role: button;
+                        accessible-id: "quick-summon-send";
+                        // i18n: quick-summon send button accessibility label
+                        accessible-label: @tr("Send");
+                        accessible-action-default => {
+                            if (self.ready) {
+                                QuickSummonBridge.submit(false);
+                            }
+                        }
+
+                        Image {
+                            source: @image-url("icons/send.svg");
+                            width: 17px;
+                            height: 17px;
+                            colorize: send-btn.ready ? Palette.accent-text : Palette.muted;
+                        }
+
+                        send-touch := TouchArea {
+                            enabled: send-btn.ready;
+                            mouse-cursor: send-btn.ready ? pointer : default;
+                            clicked => { QuickSummonBridge.submit(false); }
+                        }
+                    }
+                }
+
+                // Active window context & screenshot capture chip strip.
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    if QuickSummonBridge.active-window-label != "": Rectangle {
+                        height: 28px;
+                        width: Math.min(ctx-row.preferred-width + 8px, Math.max(120px, panel.width - 230px));
+                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        background: QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.14) : ctx-touch.has-hover ? Palette.hover : Palette.sunken;
+                        border-width: 1px;
+                        border-color: QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.55) : Palette.rule;
+                        accessible-role: checkbox;
+                        accessible-id: "quick-summon-context-chip";
+                        accessible-checked: QuickSummonBridge.include-window-context;
+                        // i18n: quick-summon active window context toggle chip accessibility label
+                        accessible-label: @tr("Include active window context");
+                        accessible-action-default => {
+                            QuickSummonBridge.toggle-window-context();
+                            prompt-input.focus();
+                        }
+
+                        ctx-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: start;
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    border-radius: 3.5px;
+                                    background: QuickSummonBridge.include-window-context ? Palette.accent : Palette.faint;
+                                }
+                            }
+
+                            Text {
+                                text: QuickSummonBridge.active-window-label;
+                                color: QuickSummonBridge.include-window-context ? Palette.chrome-text : Palette.muted;
+                                font-size: 11.5 * Look.unit;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+
+                        ctx-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                QuickSummonBridge.toggle-window-context();
+                                prompt-input.focus();
+                            }
+                        }
+                    }
+
+                    // 1-click active window screenshot capture / attached pill.
+                    if !QuickSummonBridge.has-screenshot: Rectangle {
+                        height: 28px;
+                        width: shot-row.preferred-width + 20px;
+                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        background: shot-touch.has-hover ? Palette.hover : Palette.control;
+                        border-width: 1px;
+                        border-color: Palette.rule;
+                        accessible-role: button;
+                        accessible-id: "quick-summon-capture";
+                        // i18n: quick-summon button to capture and attach a screenshot of the active window
+                        accessible-label: @tr("Attach active window screenshot");
+                        accessible-action-default => {
+                            if (!QuickSummonBridge.capturing-screenshot) {
+                                QuickSummonBridge.capture-screenshot();
+                            }
+                            prompt-input.focus();
+                        }
+
+                        shot-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            alignment: center;
+
+                            Image {
+                                source: @image-url("icons/attach.svg");
+                                width: 12px;
+                                height: 12px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Palette.muted;
+                            }
+
+                            Text {
+                                // i18n: quick-summon screenshot capture chip label (while capturing vs idle)
+                                text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…") : @tr("Attach window screenshot");
+                                color: QuickSummonBridge.capturing-screenshot ? Palette.accent : Palette.chrome-text;
+                                font-size: 11.5 * Look.unit;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        shot-touch := TouchArea {
+                            enabled: !QuickSummonBridge.capturing-screenshot;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                QuickSummonBridge.capture-screenshot();
+                                prompt-input.focus();
+                            }
+                        }
+                    }
+
+                    if QuickSummonBridge.has-screenshot: Rectangle {
+                        height: 28px;
+                        width: Math.min(attached-row.preferred-width + 18px, panel.width - 36px);
+                        border-radius: Look.keyboard-focus ? 3px : 14px;
+                        background: Palette.success.with-alpha(0.14);
+                        border-width: 1px;
+                        border-color: Palette.success.with-alpha(0.65);
+
+                        attached-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            alignment: start;
+
+                            Image {
+                                source: @image-url("icons/check.svg");
+                                width: 12px;
+                                height: 12px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Palette.success;
+                            }
+
+                            Text {
+                                text: QuickSummonBridge.screenshot-label;
+                                color: Palette.chrome-text;
+                                font-size: 11.5 * Look.unit;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+
+                            Rectangle {
+                                width: 20px;
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 10px;
+                                background: rm-shot-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "quick-summon-remove-screenshot";
+                                // i18n: quick-summon remove attached screenshot button accessibility label
+                                accessible-label: @tr("Remove screenshot");
+                                accessible-action-default => {
+                                    QuickSummonBridge.remove-screenshot();
+                                    prompt-input.focus();
+                                }
+
+                                Image {
+                                    source: @image-url("icons/close.svg");
+                                    width: 10px;
+                                    height: 10px;
+                                    colorize: Palette.muted;
+                                }
+
+                                rm-shot-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        QuickSummonBridge.remove-screenshot();
+                                        prompt-input.focus();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if QuickSummonBridge.status-note != "": Text {
+                    text: QuickSummonBridge.status-note;
+                    color: Palette.warning;
+                    font-size: 11.5 * Look.unit;
+                    wrap: word-wrap;
+                }
+
+                // Quiet footer key hints.
+                Text {
+                    // i18n: quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
+                    text: @tr("Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+export component QuickSummonToast inherits Rectangle {
+    height: 32px;
+    width: toast-row.preferred-width + 24px;
+    border-radius: Look.keyboard-focus ? 4px : 16px;
+    background: Palette.raised;
+    border-width: 1px;
+    border-color: Palette.success;
+    drop-shadow-blur: Look.keyboard-focus ? 0px : 10px;
+    drop-shadow-color: #00000044;
+    accessible-role: text;
+    accessible-id: "quick-summon-toast";
+    accessible-label: QuickSummonBridge.toast;
+
+    toast-row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+
+        Image {
+            source: @image-url("icons/check.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.success;
+        }
+
+        Text {
+            text: QuickSummonBridge.toast;
+            color: Palette.chrome-text;
+            font-size: 12 * Look.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}

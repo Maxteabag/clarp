@@ -36,6 +36,7 @@ mod platform;
 mod playback;
 mod preview_view;
 mod queue_strip;
+mod quick_summon;
 mod scroll_book;
 mod scroll_journal;
 mod settings_view;
@@ -943,6 +944,7 @@ impl App {
         if let Some(app) = app() {
             launch_view::refresh(&app, &window, changes);
             agent_dialogs_view::refresh(&app, &window, changes);
+            quick_summon::refresh(&app, &window, changes);
         }
         whole.lap("launch");
         // ---- profile and overview
@@ -1325,7 +1327,9 @@ fn main() {
         );
         std::process::exit(2);
     }
-    let options = launch::options(&launch_arguments(&args));
+    let launch_args = launch_arguments(&args);
+    let quick_summon_cli = quick_summon::parse_cli_args(&launch_args);
+    let options = launch::options(&launch_args);
     // Checks run alone; a desktop launch shares one process per desktop.
     #[cfg(any(debug_assertions, feature = "e2e"))]
     let test_instance = std::env::var_os("CLARP_TEST_INSTANCE").is_some();
@@ -1334,7 +1338,15 @@ fn main() {
     let socket = if headless && !test_instance {
         None
     } else {
-        launch::forward_or_socket(&launch_arguments(&args))
+        launch::forward_or_socket(&launch_args)
+    };
+    let initial_quick_summon_window = if quick_summon_cli.quick_summon && !headless {
+        quick_summon_cli
+            .active_window
+            .clone()
+            .or_else(quick_summon::capture_active_window)
+    } else {
+        None
     };
     #[cfg(feature = "e2e")]
     let scale = {
@@ -1827,6 +1839,9 @@ fn main() {
         }
     });
     window.on_shortcut(|text, control, alt, shift, meta, repeat| {
+        if quick_summon::intercept_shortcut(&text, control, alt, shift, meta, repeat) {
+            return true;
+        }
         commands::shortcut(&text, control, alt, shift, meta, repeat)
     });
     window.on_key_released(|text, control, alt, shift, meta| {
@@ -2163,6 +2178,7 @@ fn main() {
     // ---- launch dialogs
     launch_view::wire(&window);
     agent_dialogs_view::wire(&window);
+    quick_summon::wire(&window);
 
     // `--theme` is the reading theme from now on, like choosing it.
     if arg("--theme").is_some() && state.engine.borrow().reading_theme() != theme {
@@ -2204,7 +2220,9 @@ fn main() {
         .borrow()
         .settings()
         .boolean("launch/newAgentOnStartup", false);
-    if options.launch_on_startup(false, setting, headless) {
+    if quick_summon_cli.quick_summon {
+        quick_summon::open(&state, &window, initial_quick_summon_window, true);
+    } else if options.launch_on_startup(false, setting, headless) {
         launch::start(&state, &window, launch::Request::from_options(&options));
     }
     drop(state);

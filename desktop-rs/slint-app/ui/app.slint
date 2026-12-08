@@ -53,6 +53,8 @@ import { DisplayCell, CellLine } from "cells.slint";
 import { ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormConfirmDialog, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow } from "artifacts.slint";
 import { LinkHints, LinkBadge, LinkHintLayer } from "link_hints.slint";
 export { LinkHints, LinkBadge }
+import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge, QuickSummonTarget } from "quick_summon.slint";
+export { QuickSummonBridge, QuickSummonTarget }
 // ---- settings: the value editor and colour picker
 import { PrefEditorDialog, PrefConfirmDialog, PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
@@ -903,6 +905,10 @@ export component AppWindow inherits Window {
             y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
             shown: HostDownBridge.copied;
         }
+        if QuickSummonBridge.toast != "": QuickSummonToast {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
+        }
         if ArtifactPanelBridge.save-toast != "": Rectangle {
             x: (parent.width - self.width) / 2;
             y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
@@ -1215,6 +1221,10 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
             background: transparent;
+        }
+        if root.overlay == "quick-summon": QuickSummonOverlay {
+            width: parent.width;
+            height: parent.height;
         }
         switcher := Switcher {
             visible: root.switcher-open;

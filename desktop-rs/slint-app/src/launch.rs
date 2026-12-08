@@ -40,6 +40,7 @@ pub fn options(arguments: &[String]) -> LaunchOptions {
     };
     if options.help {
         print!("{}", clarp_core::launch::HELP);
+        println!("  --quick-summon           Open the floating quick-summon prompt overlay");
         std::process::exit(0);
     }
     if options.version {
@@ -54,7 +55,8 @@ pub fn options(arguments: &[String]) -> LaunchOptions {
 pub fn forward_or_socket(arguments: &[String]) -> Option<std::path::PathBuf> {
     let executable = std::env::current_exe().ok()?;
     let socket = clarp_core::instance::socket_path(arguments, &executable, |name| std::env::var(name).ok())?;
-    if clarp_core::instance::forward(&socket, arguments) {
+    let forwarded = crate::quick_summon::prepare_forward_args(arguments);
+    if clarp_core::instance::forward(&socket, &forwarded) {
         std::process::exit(0);
     }
     Some(socket)
@@ -75,6 +77,7 @@ pub fn listen(socket: &std::path::Path) {
 
 fn forwarded(arguments: Vec<String>) {
     use slint::ComponentHandle;
+    let quick_summon = crate::quick_summon::decode_single_instance_args(&arguments);
     let options = match clarp_core::launch::parse(&arguments) {
         Ok(options) => options,
         Err(message) => {
@@ -83,6 +86,17 @@ fn forwarded(arguments: Vec<String>) {
         }
     };
     let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return };
+    if let Some(crate::quick_summon::SingleInstanceCommand::QuickSummon { context }) = quick_summon {
+        // Capture active window before bringing this window to the front if the
+        // invoking process did not already attach one.
+        let active_window = context.or_else(crate::quick_summon::capture_active_window);
+        if let Err(error) = window.show() {
+            eprintln!("clarp-slint: cannot show the window: {error}");
+        }
+        focus_hyprland_window();
+        crate::quick_summon::open(&app, &window, active_window, true);
+        return;
+    }
     if let Err(error) = window.show() {
         eprintln!("clarp-slint: cannot show the window: {error}");
     }
