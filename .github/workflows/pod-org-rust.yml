@@ -1,0 +1,61 @@
+name: Pod Org Host (Rust)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["bakeoff/org-rust"]
+    paths:
+      - "org-rs/**"
+      - "contract/org/**"
+      - ".github/workflows/pod-org-rust.yml"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: org-rs
+
+      - name: Format & clippy
+        working-directory: org-rs
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Build release binary (timed)
+        working-directory: org-rs
+        run: |
+          mkdir -p ../dist
+          START=$(date +%s%3N)
+          cargo build --release --bin pod-org-host --bin pod-bridge-mcp
+          END=$(date +%s%3N)
+          cp target/release/pod-org-host ../dist/pod-org-host-rust
+          cp target/release/pod-bridge-mcp ../dist/pod-bridge-mcp-rust
+          strip ../dist/pod-org-host-rust ../dist/pod-bridge-mcp-rust || true
+          echo "BUILD_MS=$((END - START))" | tee ../dist/build-rust.metrics
+          stat -c "BINARY_BYTES=%s" ../dist/pod-org-host-rust | tee -a ../dist/build-rust.metrics
+          ../dist/pod-org-host-rust --version
+
+      - name: Run full test suite (timed)
+        working-directory: org-rs
+        run: |
+          START=$(date +%s%3N)
+          cargo test --workspace -- --nocapture
+          END=$(date +%s%3N)
+          echo "TEST_MS=$((END - START))" | tee -a ../dist/build-rust.metrics
+
+      - name: Upload Rust release binary & metrics
+        uses: actions/upload-artifact@v4
+        with:
+          name: pod-org-host-rust-linux-amd64
+          path: |
+            dist/pod-org-host-rust
+            dist/pod-bridge-mcp-rust
+            dist/build-rust.metrics
