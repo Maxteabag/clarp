@@ -46,6 +46,7 @@ impl Variants {
             .ok_or_else(|| engine_failure(Failure::UnknownModel, id))?;
         if let Some((loaded, engine)) = slot.as_ref()
             && loaded == id
+            && engine.ready()
         {
             return Ok((engine.clone(), slot));
         }
