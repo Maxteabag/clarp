@@ -1104,7 +1104,7 @@ export component Pane inherits Rectangle {
               property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
               x: Look.keyboard-focus ? 6px : 42px;
               y: (parent.height - self.height) / 2;
-              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(36px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
+              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(36px, parent.width - self.x - parent.actions-width));
               height: 38px;
               border-radius: self.lit ? 8px : 0px;
               background: self.lit ? Palette.hover : transparent;
@@ -1129,7 +1129,7 @@ export component Pane inherits Rectangle {
               // Fixed, so the name never moves when the line comes or goes.
               y: Look.keyboard-focus ? 3px : (root.header-info != "" ? 6px : (parent.height - self.height) / 2);
               height: Look.keyboard-focus ? 17px : 20px;
-              width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - parent.actions-width - (model-pill-box.visible ? Math.min(model-pill-text.preferred-width + 24px, 180px) : 0px)));
+              width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - parent.actions-width));
               text: root.pane.name;
               color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
               font-size: (Look.keyboard-focus ? 12 : 14) * Look.unit;
@@ -1143,36 +1143,10 @@ export component Pane inherits Rectangle {
               accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
               name-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
             }
-            model-pill-box := Rectangle {
-              visible: !Look.keyboard-focus && root.model-pill != "" && parent.width >= 440px;
-              x: header-name.x + header-name.width + 8px;
-              y: header-name.y + (header-name.height - self.height) / 2;
-              width: self.visible ? Math.min(model-pill-text.preferred-width + 16px, Math.max(0px, parent.width - self.x - parent.actions-width)) : 0px;
-              height: 20px;
-              border-radius: 10px;
-              background: model-pill-touch.has-hover ? Palette.hover : Palette.control;
-              border-width: 1px;
-              border-color: Palette.rule;
-              accessible-role: button;
-              accessible-id: "header-model:" + root.pane.id;
-              accessible-label: root.model-pill;
-              accessible-action-default => { ProfileBridge.open-for-pane(root.pane.id); }
-              model-pill-text := Text {
-                x: 8px;
-                width: Math.max(0px, parent.width - 16px);
-                height: parent.height;
-                text: root.model-pill;
-                color: Palette.muted;
-                font-size: 11 * Look.unit;
-                vertical-alignment: center;
-                overflow: elide;
-              }
-              model-pill-touch := TouchArea { mouse-cursor: pointer; clicked => { ProfileBridge.open-for-pane(root.pane.id); } }
-            }
             // Quiet Org Policy indicator chip in the chat header (only when a
             // restrictive org policy such as confidential_local is active).
             if !Look.keyboard-focus && MentionBridge.policy-label != "" && parent.width >= 560px: Rectangle {
-              x: (model-pill-box.visible ? model-pill-box.x + model-pill-box.width : header-name.x + header-name.width) + 6px;
+              x: header-name.x + header-name.width + 8px;
               y: header-name.y + (header-name.height - self.height) / 2;
               width: Math.min(hdr-pol-row.preferred-width, Math.max(0px, parent.width - self.x - parent.actions-width));
               height: 20px;

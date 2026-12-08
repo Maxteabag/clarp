@@ -1986,65 +1986,6 @@ component TranscriptRow inherits HorizontalLayout {
                 for cell in root.message.cells: DisplayCellCard { cell: cell; }
                 for tool in root.message.tools: ToolCard { tool: tool; }
             }
-            // Quiet inline Sources (N) footer pill + compact citation chips below substantive assistant replies.
-            if root.message.author == "assistant" && !root.message.pending && BlockBridge.message-sources-count(root.pane-id, root.message.id, BlockBridge.sources-rev) > 0: HorizontalLayout {
-                spacing: 6px * ChatText.scale;
-                alignment: start;
-                height: 24px * ChatText.scale;
-                Rectangle {
-                    height: 22px * ChatText.scale;
-                    y: (parent.height - self.height) / 2;
-                    width: src-pill-lbl.preferred-width + 16px * ChatText.scale;
-                    border-radius: 11px * ChatText.scale;
-                    background: src-pill-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.10);
-                    border-width: 1px;
-                    border-color: Palette.accent.with-alpha(0.32);
-                    accessible-role: button;
-                    accessible-id: root.measuring ? "" : "msg-sources:" + root.message.id;
-                    // i18n: quiet footer pill opening the right-panel Sources drawer
-                    accessible-label: @tr("Sources ({})", BlockBridge.message-sources-count(root.pane-id, root.message.id, BlockBridge.sources-rev));
-                    accessible-action-default => { BlockBridge.open-message-sources(root.pane-id, root.message.id); }
-                    src-pill-lbl := Text {
-                        text: @tr("Sources ({})", BlockBridge.message-sources-count(root.pane-id, root.message.id, BlockBridge.sources-rev));
-                        color: Palette.accent;
-                        font-size: ChatText.note;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    src-pill-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { BlockBridge.open-message-sources(root.pane-id, root.message.id); }
-                    }
-                }
-                for chip in BlockBridge.message-sources-chips(root.pane-id, root.message.id, BlockBridge.sources-rev): Rectangle {
-                    height: 22px * ChatText.scale;
-                    y: (parent.height - self.height) / 2;
-                    width: Math.min(180px * ChatText.scale, chip-lbl.preferred-width + 14px * ChatText.scale);
-                    border-radius: 11px * ChatText.scale;
-                    background: chip-touch.has-hover ? Palette.hover : Palette.raised;
-                    border-width: 1px;
-                    border-color: Palette.border;
-                    accessible-role: button;
-                    accessible-label: chip.label;
-                    accessible-action-default => { BlockBridge.open-citation(chip.kind, chip.target); }
-                    chip-lbl := Text {
-                        x: 7px * ChatText.scale;
-                        width: Math.max(10px, parent.width - 14px * ChatText.scale);
-                        height: parent.height;
-                        text: chip.label;
-                        color: Palette.muted;
-                        font-family: chip.kind == "file" ? Palette.code-family : Palette.body-family;
-                        font-size: ChatText.note;
-                        overflow: elide;
-                        vertical-alignment: center;
-                    }
-                    chip-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { BlockBridge.open-citation(chip.kind, chip.target); }
-                    }
-                }
-            }
             for artifact in root.message.artifacts: VerticalLayout {
                 // Measured at the width the card is drawn at.
                 preferred-width: Math.min(640px * Look.zoom, content-width);

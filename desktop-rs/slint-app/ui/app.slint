@@ -651,6 +651,7 @@ export component AppWindow inherits Window {
                 row-index(session, kind) => { return root.sidebar-row-index(session, kind); }
             }
             VerticalLayout {
+                horizontal-stretch: 1;
                 // No network on this device at all: said once, here.
                 if HostDownBridge.device-offline: DeviceOfflineBanner { }
                 if root.preview-enabled && (root.preview-update-label != "" || root.preview-pinned || root.preview-error != ""): PreviewBanner {

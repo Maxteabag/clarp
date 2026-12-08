@@ -347,7 +347,7 @@ export component ArtifactSidePanel inherits Rectangle {
     // the resize sash), so an embedded WebView never spawns mid-slide at a narrow width.
     property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
-    width: root.pane-mode ? root.workspace-width : root.target-width;
+    width: root.pane-mode ? root.workspace-width : (root.visible ? root.target-width : 0px);
     function emit-panel-bounds() {
         if (root.visible && root.width > 16px && root.height > 16px) {
             ArtifactPanelBridge.panel-bounds-changed(
@@ -641,7 +641,7 @@ export component ArtifactSidePanel inherits Rectangle {
         height: parent.height;
         spacing: 0px;
 
-        // ---- Top Auxiliary Workspace Tab Strip (Canvas · Diffs · Jobs · Terminal · Sources) ----
+        // ---- Top Auxiliary Workspace Tab Strip (Canvas · Diffs · Jobs · Terminal) ----
         Rectangle {
             vertical-stretch: 0;
             background: Palette.window;
@@ -650,82 +650,76 @@ export component ArtifactSidePanel inherits Rectangle {
                 padding-left: 10px;
                 padding-right: 8px;
                 spacing: 4px;
-                alignment: space-between;
-                HorizontalLayout {
-                    spacing: 3px;
-                    alignment: start;
-                    AuxTabPill {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: auxiliary side panel tab for active artifact / editable canvas
-                        label: @tr("Canvas");
-                        count: ArtifactPanelBridge.total-count;
-                        active: ArtifactPanelBridge.aux-tab == "canvas";
-                        key-id: "aux-tab-canvas";
-                        clicked => {
-                            root.export-menu-open = false;
-                            root.version-menu-open = false;
-                            ArtifactPanelBridge.aux-tab = "canvas";
-                            ArtifactPanelBridge.aux-tab-changed("canvas");
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    clip: true;
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        height: parent.height;
+                        spacing: 3px;
+                        alignment: start;
+                        AuxTabPill {
+                            y: (parent.height - self.height) / 2;
+                            // i18n: auxiliary side panel tab for active artifact / editable canvas
+                            label: @tr("Canvas");
+                            count: ArtifactPanelBridge.total-count;
+                            active: ArtifactPanelBridge.aux-tab == "canvas";
+                            key-id: "aux-tab-canvas";
+                            clicked => {
+                                root.export-menu-open = false;
+                                root.version-menu-open = false;
+                                ArtifactPanelBridge.aux-tab = "canvas";
+                                ArtifactPanelBridge.aux-tab-changed("canvas");
+                            }
                         }
-                    }
-                    AuxTabPill {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: auxiliary side panel tab for workspace file diffs
-                        label: @tr("Diffs");
-                        count: ArtifactPanelBridge.diffs-count;
-                        active: ArtifactPanelBridge.aux-tab == "diffs";
-                        key-id: "aux-tab-diffs";
-                        clicked => {
-                            root.export-menu-open = false;
-                            root.version-menu-open = false;
-                            ArtifactPanelBridge.aux-tab = "diffs";
-                            ArtifactPanelBridge.aux-tab-changed("diffs");
+                        AuxTabPill {
+                            y: (parent.height - self.height) / 2;
+                            // i18n: auxiliary side panel tab for workspace file diffs
+                            label: @tr("Diffs");
+                            count: ArtifactPanelBridge.diffs-count;
+                            active: ArtifactPanelBridge.aux-tab == "diffs";
+                            key-id: "aux-tab-diffs";
+                            clicked => {
+                                root.export-menu-open = false;
+                                root.version-menu-open = false;
+                                ArtifactPanelBridge.aux-tab = "diffs";
+                                ArtifactPanelBridge.aux-tab-changed("diffs");
+                            }
                         }
-                    }
-                    AuxTabPill {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: auxiliary side panel tab for running subagents and background jobs
-                        label: @tr("Jobs");
-                        count: ArtifactPanelBridge.jobs-count;
-                        active: ArtifactPanelBridge.aux-tab == "jobs";
-                        key-id: "aux-tab-jobs";
-                        clicked => {
-                            root.export-menu-open = false;
-                            root.version-menu-open = false;
-                            ArtifactPanelBridge.aux-tab = "jobs";
-                            ArtifactPanelBridge.aux-tab-changed("jobs");
+                        AuxTabPill {
+                            y: (parent.height - self.height) / 2;
+                            // i18n: auxiliary side panel tab for running subagents and background jobs
+                            label: @tr("Jobs");
+                            count: ArtifactPanelBridge.jobs-count;
+                            active: ArtifactPanelBridge.aux-tab == "jobs";
+                            key-id: "aux-tab-jobs";
+                            clicked => {
+                                root.export-menu-open = false;
+                                root.version-menu-open = false;
+                                ArtifactPanelBridge.aux-tab = "jobs";
+                                ArtifactPanelBridge.aux-tab-changed("jobs");
+                            }
                         }
-                    }
-                    AuxTabPill {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: auxiliary side panel tab for recent shell command outputs
-                        label: @tr("Terminal");
-                        count: ArtifactPanelBridge.terminal-count;
-                        active: ArtifactPanelBridge.aux-tab == "terminal";
-                        key-id: "aux-tab-terminal";
-                        clicked => {
-                            root.export-menu-open = false;
-                            root.version-menu-open = false;
-                            ArtifactPanelBridge.aux-tab = "terminal";
-                            ArtifactPanelBridge.aux-tab-changed("terminal");
-                        }
-                    }
-                    if ArtifactPanelBridge.sources-count > 0 || ArtifactPanelBridge.aux-tab == "sources": AuxTabPill {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: auxiliary side panel tab for cited web and file sources
-                        label: @tr("Sources");
-                        count: ArtifactPanelBridge.sources-count;
-                        active: ArtifactPanelBridge.aux-tab == "sources";
-                        key-id: "aux-tab-sources";
-                        clicked => {
-                            root.export-menu-open = false;
-                            root.version-menu-open = false;
-                            ArtifactPanelBridge.aux-tab = "sources";
-                            ArtifactPanelBridge.aux-tab-changed("sources");
+                        AuxTabPill {
+                            y: (parent.height - self.height) / 2;
+                            // i18n: auxiliary side panel tab for recent shell command outputs
+                            label: @tr("Terminal");
+                            count: ArtifactPanelBridge.terminal-count;
+                            active: ArtifactPanelBridge.aux-tab == "terminal";
+                            key-id: "aux-tab-terminal";
+                            clicked => {
+                                root.export-menu-open = false;
+                                root.version-menu-open = false;
+                                ArtifactPanelBridge.aux-tab = "terminal";
+                                ArtifactPanelBridge.aux-tab-changed("terminal");
+                            }
                         }
                     }
                 }
                 HorizontalLayout {
+                    horizontal-stretch: 0;
                     spacing: 2px;
                     alignment: end;
                     // Fullscreen toggle (always reachable across every auxiliary tab)
