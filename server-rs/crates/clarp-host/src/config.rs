@@ -225,6 +225,12 @@ pub struct Config {
     /// `CLARP_MODULES_*`, or `[modules]` in `config.toml`). Defaults to `Preset::Full` when
     /// omitted for backward compatibility.
     pub modules: crate::modules::ModulesConfig,
+    /// Optional `pod-org-host` control-plane URL (`--org` or `POD_ORG_URL`).
+    pub org_url: Option<String>,
+    /// Bearer token presented to `pod-org-host` (`POD_ORG_TOKEN`).
+    pub org_token: String,
+    /// Base64-encoded Ed25519 public key of `pod-org-host` (`POD_ORG_PUBLIC_KEY`).
+    pub org_public_key: String,
 }
 
 /// The products' own times, which a test may make shorter: the hold of the Oracle's second
@@ -564,6 +570,7 @@ impl Config {
         let mut relay_config = None;
         let mut relay_also = Vec::new();
         let mut transcription_engine = "local".to_string();
+        let mut org_url: Option<String> = None;
         while let Some(arg) = args.next() {
             let mut value = |what: &str| args.next().ok_or(format!("{arg} needs {what}"));
             match arg.as_str() {
@@ -699,6 +706,7 @@ impl Config {
                 "--relay-config" => relay_config = Some(PathBuf::from(value("a file")?)),
                 "--relay-also" => relay_also.push(PathBuf::from(value("a file")?)),
                 "--transcription-engine" => transcription_engine = value("a name")?,
+                "--org" => org_url = Some(value("an org server url")?),
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -936,6 +944,14 @@ impl Config {
             },
             intentions_auto_capture,
             modules,
+            org_url: org_url.or_else(|| {
+                std::env::var("POD_ORG_URL")
+                    .ok()
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+            }),
+            org_token: std::env::var("POD_ORG_TOKEN").unwrap_or_default(),
+            org_public_key: std::env::var("POD_ORG_PUBLIC_KEY").unwrap_or_default(),
         })
     }
 }

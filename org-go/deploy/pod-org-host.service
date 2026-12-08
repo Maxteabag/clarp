@@ -1,0 +1,33 @@
+[Unit]
+Description=Pod Org Host (self-hosted organization control plane)
+Documentation=https://github.com/Maxteabag/clarp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pod-org
+Group=pod-org
+StateDirectory=pod-org-host
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/pod-org-host
+ExecStart=/usr/local/bin/pod-org-host serve --data /var/lib/pod-org-host --listen 127.0.0.1:8443
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+
+[Install]
+WantedBy=multi-user.target
