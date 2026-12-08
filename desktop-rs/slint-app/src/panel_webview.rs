@@ -118,6 +118,28 @@ pub enum MountOutcome {
 
 pub const UNAVAILABLE_HINT: &str = "Embedded preview unavailable on this display backend: open in browser";
 
+/// Clamps user artifact zoom to a sane range (`0.5`..=`3.0`).
+pub fn clamp_zoom(zoom: f64) -> f64 {
+    if zoom.is_finite() {
+        zoom.clamp(0.5, 3.0)
+    } else {
+        1.0
+    }
+}
+
+/// Computes the effective WebView zoom factor, compensating for XWayland
+/// `force_zero_scaling` where GTK's integer scale (`gtk_scale = 1`) does not
+/// reflect Slint's fractional monitor/UI scale (`slint_scale`).
+pub fn effective_linux_zoom(user_zoom: f64, slint_scale: f64, gtk_scale: i32) -> f64 {
+    let base = clamp_zoom(user_zoom);
+    let ratio = if slint_scale.is_finite() && slint_scale > 0.0 {
+        slint_scale / f64::from(gtk_scale.max(1))
+    } else {
+        1.0
+    };
+    (base * ratio).clamp(0.25, 6.0)
+}
+
 #[cfg(feature = "embedded-webview")]
 mod imp {
     use super::*;
@@ -130,6 +152,7 @@ mod imp {
         webview: WebView,
         url: String,
         phys: PhysicalBounds,
+        zoom: f64,
         visible: bool,
         #[cfg(target_os = "linux")]
         gtk_pump: Option<slint::Timer>,
@@ -247,13 +270,16 @@ mod imp {
                 child.style_context().add_provider(&provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             }
         }
+        wk.add_events(
+            gtk::gdk::EventMask::SCROLL_MASK | gtk::gdk::EventMask::SMOOTH_SCROLL_MASK,
+        );
         wk.connect_key_press_event(|_, event| {
-            let mods = event.state().intersects(
-                gtk::gdk::ModifierType::CONTROL_MASK
-                    | gtk::gdk::ModifierType::MOD1_MASK
-                    | gtk::gdk::ModifierType::SUPER_MASK,
+            let state = event.state();
+            let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
+            let other_mods = state.intersects(
+                gtk::gdk::ModifierType::MOD1_MASK | gtk::gdk::ModifierType::SUPER_MASK,
             );
-            if !mods && event.keyval() == gtk::gdk::keys::constants::Escape {
+            if !ctrl && !other_mods && event.keyval() == gtk::gdk::keys::constants::Escape {
                 let _ = slint::invoke_from_event_loop(|| {
                     if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
                         if crate::artifact_panel::is_open(&window) {
@@ -263,8 +289,90 @@ mod imp {
                 });
                 return gtk::glib::Propagation::Stop;
             }
+            if ctrl && !other_mods {
+                let kv = event.keyval();
+                let ch = kv.to_unicode();
+                let action = if matches!(ch, Some('+') | Some('='))
+                    || kv == gtk::gdk::keys::constants::KP_Add
+                {
+                    Some(1)
+                } else if matches!(ch, Some('-') | Some('_'))
+                    || kv == gtk::gdk::keys::constants::KP_Subtract
+                {
+                    Some(-1)
+                } else if ch == Some('0') || kv == gtk::gdk::keys::constants::KP_0 {
+                    Some(0)
+                } else {
+                    None
+                };
+                if let Some(dir) = action {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(window) = crate::window() {
+                            match dir {
+                                1 => crate::artifact_panel::zoom_in(&window),
+                                -1 => crate::artifact_panel::zoom_out(&window),
+                                _ => crate::artifact_panel::zoom_reset(&window),
+                            }
+                        }
+                    });
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
             gtk::glib::Propagation::Proceed
         });
+        wk.connect_scroll_event(|_, event| {
+            if !event.state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let step = match event.direction() {
+                gtk::gdk::ScrollDirection::Up => Some(1),
+                gtk::gdk::ScrollDirection::Down => Some(-1),
+                gtk::gdk::ScrollDirection::Smooth => {
+                    let (_, dy) = event.delta();
+                    if dy < -0.01 {
+                        Some(1)
+                    } else if dy > 0.01 {
+                        Some(-1)
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some(delta) = step {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(window) = crate::window() {
+                        crate::artifact_panel::step_zoom(&window, delta);
+                    }
+                });
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    fn compute_zoom(window: &AppWindow, webview: &WebView, user_zoom: f64) -> f64 {
+        use gtk::prelude::WidgetExt;
+        use wry::WebViewExtUnix;
+        let slint_scale = f64::from(window.window().scale_factor());
+        let gtk_scale = webview.webview().scale_factor();
+        effective_linux_zoom(user_zoom, slint_scale, gtk_scale)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn compute_zoom(_window: &AppWindow, _webview: &WebView, user_zoom: f64) -> f64 {
+        clamp_zoom(user_zoom)
+    }
+
+    fn apply_zoom(window: &AppWindow, webview: &WebView, user_zoom: f64) -> f64 {
+        let target = compute_zoom(window, webview, user_zoom);
+        if let Err(error) = webview.zoom(target) {
+            eprintln!("clarp-slint: webview zoom failed: {error}");
+        }
+        #[cfg(target_os = "linux")]
+        flush_gtk();
+        target
     }
 
     /// Synchronizes the X11 child window, GTK toplevel, container box, and
@@ -344,12 +452,22 @@ mod imp {
         });
     }
 
+    pub fn set_zoom(window: &AppWindow, zoom: f64) {
+        LIVE.with(|l| {
+            if let Some(live) = l.borrow_mut().as_mut() {
+                let applied = apply_zoom(window, &live.webview, zoom);
+                live.zoom = applied;
+            }
+        });
+    }
+
     pub fn sync(
         window: &AppWindow,
         should_exist: bool,
         visible: bool,
         url: &str,
         bounds: PreviewBounds,
+        zoom: f64,
     ) -> MountOutcome {
         if !should_exist || url.is_empty() {
             teardown();
@@ -406,6 +524,10 @@ mod imp {
                     live.phys = phys;
                 }
             }
+            let desired_zoom = compute_zoom(window, &live.webview, zoom);
+            if (desired_zoom - live.zoom).abs() > 0.005 || became_visible {
+                live.zoom = apply_zoom(window, &live.webview, zoom);
+            }
             true
         });
         if updated {
@@ -441,6 +563,7 @@ mod imp {
                 #[cfg(target_os = "linux")]
                 configure_linux_surface(&webview);
                 let _ = apply_bounds(&webview, phys);
+                let applied_zoom = apply_zoom(window, &webview, zoom);
                 #[cfg(target_os = "linux")]
                 let gtk_pump = Some(start_gtk_pump());
                 LIVE.with(|l| {
@@ -448,6 +571,7 @@ mod imp {
                         webview,
                         url: url.to_owned(),
                         phys,
+                        zoom: applied_zoom,
                         visible: true,
                         #[cfg(target_os = "linux")]
                         gtk_pump,
@@ -480,12 +604,15 @@ mod imp {
 
     pub fn set_bounds(_window: &AppWindow, _bounds: PreviewBounds) {}
 
+    pub fn set_zoom(_window: &AppWindow, _zoom: f64) {}
+
     pub fn sync(
         _window: &AppWindow,
         should_exist: bool,
         visible: bool,
         url: &str,
         _bounds: PreviewBounds,
+        _zoom: f64,
     ) -> MountOutcome {
         if !should_exist || url.is_empty() {
             MountOutcome::TornDown
@@ -497,7 +624,7 @@ mod imp {
     }
 }
 
-pub use imp::{is_alive, set_bounds, sync, teardown};
+pub use imp::{is_alive, set_bounds, set_zoom, sync, teardown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side
 /// panel and must hide any native child WebView.
@@ -567,5 +694,16 @@ mod tests {
         assert!(is_covered("", false, "settings", false, false));
         assert!(is_covered("", false, "chats", true, false));
         assert!(is_covered("", false, "chats", false, true));
+    }
+
+    #[test]
+    fn zoom_clamping_and_linux_hidpi_ratio() {
+        assert_eq!(clamp_zoom(0.1), 0.5);
+        assert_eq!(clamp_zoom(5.0), 3.0);
+        assert_eq!(clamp_zoom(f64::NAN), 1.0);
+        assert!((effective_linux_zoom(1.0, 1.0, 1) - 1.0).abs() < 1e-6);
+        assert!((effective_linux_zoom(1.2, 1.0, 1) - 1.2).abs() < 1e-6);
+        assert!((effective_linux_zoom(1.0, 1.5, 1) - 1.5).abs() < 1e-6);
+        assert!((effective_linux_zoom(1.2, 1.5, 1) - 1.8).abs() < 1e-6);
     }
 }

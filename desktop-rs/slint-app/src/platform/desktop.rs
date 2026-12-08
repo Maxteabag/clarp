@@ -14,6 +14,7 @@
 //! (or `locked`) stands in for the login session logind would report.
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "linux")]
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -147,11 +148,144 @@ pub fn start() {
     runtime::after(Duration::from_secs(1), || later(start_now));
 }
 
+/// True on Linux when `main.rs` intentionally forced winit onto XWayland so
+/// `wry`'s X11 child WebView can embed. Under mixed-DPI Wayland compositors
+/// (e.g. Hyprland with `force_zero_scaling`), winit's X11 backend reads raw
+/// XRandR EDID DPI from the primary monitor instead of the compositor's real
+/// per-monitor scale, so we resolve the active monitor's scale via Hyprland IPC.
+static USING_XWAYLAND: AtomicBool = AtomicBool::new(false);
+
+#[cfg_attr(not(all(target_os = "linux", feature = "embedded-webview")), allow(dead_code))]
+pub fn mark_xwayland(active: bool) {
+    USING_XWAYLAND.store(active, Ordering::Relaxed);
+}
+
 thread_local! {
     /// The interface scale the reader chose (Ctrl+= / Ctrl+- / Ctrl+0).
     static UI_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
     /// The monitor's own scale, as the window system last said.
     static MONITOR_SCALE: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
+    /// Last physical pointer coordinates inside the window (for Ctrl+wheel & panel zoom routing).
+    static LAST_POINTER_POS: std::cell::Cell<(f64, f64)> = const { std::cell::Cell::new((-1.0, -1.0)) };
+    /// Whether Ctrl (or Cmd on macOS) is currently held according to winit.
+    static CTRL_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Last known physical cursor coordinates inside the desktop window.
+pub fn last_pointer_pos() -> (f64, f64) {
+    LAST_POINTER_POS.with(|p| p.get())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_force_zero_scaling(opt: &serde_json::Value) -> bool {
+    if let Some(b) = opt.get("bool").and_then(serde_json::Value::as_bool) {
+        return b;
+    }
+    if let Some(i) = opt.get("int").and_then(serde_json::Value::as_i64) {
+        return i != 0;
+    }
+    false
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn resolve_hyprland_xwayland_scale(
+    pid: u32,
+    force_zero_scaling: bool,
+    clients: &serde_json::Value,
+    monitors: &serde_json::Value,
+) -> Option<f32> {
+    let client = clients
+        .as_array()
+        .and_then(|arr| arr.iter().find(|c| c.get("pid").and_then(serde_json::Value::as_u64) == Some(u64::from(pid))));
+    if let Some(c) = client {
+        // Native Wayland windows already receive accurate wp_fractional_scale_v1
+        // events directly from winit; never override them.
+        if c.get("xwayland").and_then(serde_json::Value::as_bool) == Some(false) {
+            return None;
+        }
+    }
+    if !force_zero_scaling {
+        // Compositor scales non-zero-scaling XWayland surfaces itself; keep app at 1.0
+        // so content is never double-scaled.
+        return Some(1.0);
+    }
+    let mon_arr = monitors.as_array()?;
+    let target_mon_id = client.and_then(|c| c.get("monitor").and_then(serde_json::Value::as_i64));
+    let monitor = match target_mon_id {
+        Some(id) => mon_arr.iter().find(|m| m.get("id").and_then(serde_json::Value::as_i64) == Some(id)),
+        None => mon_arr.iter().find(|m| m.get("focused").and_then(serde_json::Value::as_bool) == Some(true)),
+    }
+    .or_else(|| mon_arr.first())?;
+    let scale = monitor.get("scale").and_then(serde_json::Value::as_f64)? as f32;
+    if scale.is_finite() && scale > 0.0 {
+        Some(scale)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn hyprland_ipc_json(sock_path: &std::path::Path, command: &str) -> Option<serde_json::Value> {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream;
+    let mut stream = UnixStream::connect(sock_path).ok()?;
+    let timeout = Some(Duration::from_millis(50));
+    let _ = stream.set_read_timeout(timeout);
+    let _ = stream.set_write_timeout(timeout);
+    stream.write_all(command.as_bytes()).ok()?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).ok()?;
+    serde_json::from_slice(&buf).ok()
+}
+
+#[cfg(target_os = "linux")]
+fn hyprland_xwayland_monitor_scale() -> Option<f32> {
+    let sig = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok().filter(|s| !s.is_empty())?;
+    let runtime_dir = std::env::var("XDG_RUNTIME_DIR").ok().filter(|s| !s.is_empty())?;
+    let sock = std::path::PathBuf::from(runtime_dir).join("hypr").join(sig).join(".socket.sock");
+    let opt = hyprland_ipc_json(&sock, "j/getoption xwayland:force_zero_scaling")?;
+    let force_zero = parse_force_zero_scaling(&opt);
+    let clients = hyprland_ipc_json(&sock, "j/clients")?;
+    let monitors = hyprland_ipc_json(&sock, "j/monitors")?;
+    resolve_hyprland_xwayland_scale(std::process::id(), force_zero, &clients, &monitors)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn hyprland_xwayland_monitor_scale() -> Option<f32> {
+    None
+}
+
+fn effective_monitor_scale(winit_scale: f32) -> f32 {
+    if USING_XWAYLAND.load(Ordering::Relaxed)
+        && let Some(compositor_scale) = hyprland_xwayland_monitor_scale()
+    {
+        return compositor_scale;
+    }
+    winit_scale
+}
+
+/// Re-checks the active monitor's scale under Hyprland XWayland and rescales
+/// the window only if the monitor scale actually changed (e.g. after moving
+/// between a 1.5x laptop panel and a 1.0x external ultrawide).
+pub fn sync_monitor_scale() {
+    if !USING_XWAYLAND.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(compositor_scale) = hyprland_xwayland_monitor_scale() else { return };
+    let current = MONITOR_SCALE.with(|s| s.get());
+    let desired_total = compositor_scale * UI_SCALE.with(|s| s.get());
+    let window_scale = crate::window().map(|w| {
+        use slint::ComponentHandle;
+        w.window().scale_factor()
+    });
+    if (compositor_scale - current).abs() > 0.005
+        || window_scale.is_some_and(|ws| (ws - desired_total).abs() > 0.005)
+    {
+        monitor_scale_changed(compositor_scale);
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::artifact_panel::sync_webview(&app, &window);
+        }
+    }
 }
 
 /// Scales the whole interface by `scale` on top of the monitor's factor.
@@ -164,7 +298,7 @@ fn apply_scale() {
     use slint::ComponentHandle;
     use slint::winit_030::WinitWindowAccessor;
     let Some(window) = crate::window() else { return };
-    if let Some(monitor) = window.window().with_winit_window(|w| w.scale_factor() as f32) {
+    if let Some(monitor) = window.window().with_winit_window(|w| effective_monitor_scale(w.scale_factor() as f32)) {
         MONITOR_SCALE.with(|s| s.set(monitor));
     }
     let scale = MONITOR_SCALE.with(|s| s.get()) * UI_SCALE.with(|s| s.get());
@@ -254,7 +388,7 @@ fn watch_window() {
         match event {
             // The monitor changed: keep the reader's scale on top of it.
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                let monitor = *scale_factor as f32;
+                let monitor = effective_monitor_scale(*scale_factor as f32);
                 if let Err(error) = slint::invoke_from_event_loop(move || {
                     monitor_scale_changed(monitor);
                     if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
@@ -264,8 +398,14 @@ fn watch_window() {
                     eprintln!("clarp-slint: dropped a scale change: {error}");
                 }
             }
+            WindowEvent::Moved(_) => {
+                if USING_XWAYLAND.load(Ordering::Relaxed) {
+                    later(sync_monitor_scale);
+                }
+            }
             WindowEvent::Resized(_) => {
                 later(|| {
+                    sync_monitor_scale();
                     if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
                         crate::artifact_panel::sync_webview(&app, &window);
                     }
@@ -308,6 +448,7 @@ fn watch_window() {
                 });
                 // After Slint has handed the focus back to what had it.
                 if focused {
+                    later(sync_monitor_scale);
                     later(regain_keyboard);
                     // A Host out of reach is asked again at once.
                     later(|| {
@@ -337,7 +478,9 @@ fn watch_window() {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 let state = modifiers.state();
-                super::keyboard::reported(super::keyboard::Modifiers::from_window_system(state.control_key(), state.alt_key(), state.shift_key(), state.super_key()));
+                let mods = super::keyboard::Modifiers::from_window_system(state.control_key(), state.alt_key(), state.shift_key(), state.super_key());
+                CTRL_HELD.with(|c| c.set(mods.shortcut_control()));
+                super::keyboard::reported(mods);
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 use slint::winit_030::winit::keyboard::{Key, NamedKey};
@@ -349,7 +492,34 @@ fn watch_window() {
                 }
                 note_input();
             }
-            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::Touch(_) => {
+            WindowEvent::CursorMoved { position, .. } => {
+                LAST_POINTER_POS.with(|p| p.set((position.x, position.y)));
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                use slint::winit_030::winit::event::MouseScrollDelta;
+                note_input();
+                if CTRL_HELD.with(|c| c.get()) {
+                    let dy = match delta {
+                        MouseScrollDelta::LineDelta(_, y) => f64::from(*y),
+                        MouseScrollDelta::PixelDelta(pos) => pos.y,
+                    };
+                    if dy.abs() > 0.01 {
+                        let (px, py) = LAST_POINTER_POS.with(|p| p.get());
+                        if let Some(window) = crate::window()
+                            && crate::artifact_panel::pointer_in_panel(&window, px, py)
+                        {
+                            let step = if dy > 0.0 { 1 } else { -1 };
+                            later(move || {
+                                if let Some(window) = crate::window() {
+                                    crate::artifact_panel::step_zoom(&window, step);
+                                }
+                            });
+                            return EventResult::PreventDefault;
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseInput { .. } | WindowEvent::Touch(_) => {
                 note_input();
             }
             _ => {}
@@ -1209,5 +1379,45 @@ async fn watch_login_session() {
                 None => tokio::time::sleep(LOGIN_SESSION_RESYNC).await,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn hyprland_xwayland_scale_uses_actual_monitor_scale_under_force_zero_scaling() {
+        let monitors = json!([
+            {"id": 0, "name": "eDP-1", "scale": 1.5, "focused": false},
+            {"id": 1, "name": "DP-1", "scale": 1.0, "focused": true}
+        ]);
+        let clients_on_dp1 = json!([
+            {"pid": 1001, "monitor": 1, "xwayland": true}
+        ]);
+        let clients_on_edp1 = json!([
+            {"pid": 1001, "monitor": 0, "xwayland": true}
+        ]);
+        let native_wayland = json!([
+            {"pid": 1001, "monitor": 1, "xwayland": false}
+        ]);
+
+        assert_eq!(resolve_hyprland_xwayland_scale(1001, true, &clients_on_dp1, &monitors), Some(1.0));
+        assert_eq!(resolve_hyprland_xwayland_scale(1001, true, &clients_on_edp1, &monitors), Some(1.5));
+        // When force_zero_scaling is off, Hyprland scales XWayland itself, so app stays 1.0.
+        assert_eq!(resolve_hyprland_xwayland_scale(1001, false, &clients_on_edp1, &monitors), Some(1.0));
+        // Native Wayland windows already get exact wp_fractional_scale_v1 from winit.
+        assert_eq!(resolve_hyprland_xwayland_scale(1001, true, &native_wayland, &monitors), None);
+        // Unmapped startup window falls back to the focused monitor's scale.
+        assert_eq!(resolve_hyprland_xwayland_scale(9999, true, &clients_on_edp1, &monitors), Some(1.0));
+    }
+
+    #[test]
+    fn hyprland_force_zero_scaling_parses_bool_and_int_formats() {
+        assert!(parse_force_zero_scaling(&json!({"bool": true, "set": true})));
+        assert!(!parse_force_zero_scaling(&json!({"bool": false, "set": true})));
+        assert!(parse_force_zero_scaling(&json!({"int": 1, "set": true})));
+        assert!(!parse_force_zero_scaling(&json!({"int": 0, "set": true})));
     }
 }

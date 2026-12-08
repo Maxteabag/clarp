@@ -21,6 +21,83 @@ use crate::{
 
 const MAX_INLINE_PDF_PAGES: usize = 40;
 const PDF_PAGE_MAX_SIDE: u32 = 2048;
+const ZOOM_MIN: f32 = 0.5;
+const ZOOM_MAX: f32 = 3.0;
+const ZOOM_STEP: f32 = 0.1;
+
+/// Rounds `zoom` onto the 10% step grid and clamps it into `0.5`..=`3.0`.
+pub fn normalize_zoom(zoom: f32) -> f32 {
+    if !zoom.is_finite() {
+        return 1.0;
+    }
+    ((zoom * 10.0).round() / 10.0).clamp(ZOOM_MIN, ZOOM_MAX)
+}
+
+pub fn zoom_label(zoom: f32) -> String {
+    format!("{}%", (normalize_zoom(zoom) * 100.0).round() as i32)
+}
+
+pub fn set_zoom(window: &AppWindow, zoom: f32) {
+    let next = normalize_zoom(zoom);
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if (bridge.get_zoom() - next).abs() > 0.001 {
+        bridge.set_zoom(next);
+    }
+    bridge.set_zoom_label(zoom_label(next).into());
+    panel_webview::set_zoom(window, f64::from(next));
+}
+
+pub fn step_zoom(window: &AppWindow, delta: i32) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    let current = if bridge.get_zoom() > 0.0 { bridge.get_zoom() } else { 1.0 };
+    set_zoom(window, current + (delta as f32) * ZOOM_STEP);
+}
+
+pub fn zoom_in(window: &AppWindow) {
+    step_zoom(window, 1);
+}
+
+pub fn zoom_out(window: &AppWindow) {
+    step_zoom(window, -1);
+}
+
+pub fn zoom_reset(window: &AppWindow) {
+    set_zoom(window, 1.0);
+}
+
+/// True when physical pointer coordinates `(phys_x, phys_y)` fall inside the
+/// open artifact side panel (docked on the right or expanded fullscreen).
+pub fn pointer_in_panel(window: &AppWindow, phys_x: f64, phys_y: f64) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() || bridge.get_mode() == "list" {
+        return false;
+    }
+    if bridge.get_fullscreen() {
+        return true;
+    }
+    if phys_x < 0.0 || phys_y < 0.0 {
+        return false;
+    }
+    let scale = f64::from(window.window().scale_factor()).max(0.1);
+    let win_w = f64::from(window.window().size().width) / scale;
+    let panel_w = f64::from(bridge.get_panel_width()).clamp(300.0, (win_w * 0.72).max(320.0));
+    let lx = phys_x / scale;
+    lx >= (win_w - panel_w).max(0.0)
+}
+
+/// True when global `Ctrl+=` / `Ctrl+-` / `Ctrl+0` shortcuts should zoom the
+/// open artifact panel rather than the chat transcript.
+pub fn should_handle_zoom(window: &AppWindow) -> bool {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    if !bridge.get_open() || bridge.get_mode() == "list" {
+        return false;
+    }
+    if bridge.get_fullscreen() || window.get_artifact_panel_focused() {
+        return true;
+    }
+    let (px, py) = crate::platform::desktop::last_pointer_pos();
+    pointer_in_panel(window, px, py)
+}
 
 #[derive(Clone, Default)]
 struct MessageContext {
@@ -329,6 +406,21 @@ pub fn bind(window: &AppWindow) {
             save_current_message_as_artifact(&app, &window);
         }
     });
+    bridge.on_zoom_in(|| {
+        if let Some(window) = crate::window() {
+            zoom_in(&window);
+        }
+    });
+    bridge.on_zoom_out(|| {
+        if let Some(window) = crate::window() {
+            zoom_out(&window);
+        }
+    });
+    bridge.on_zoom_reset(|| {
+        if let Some(window) = crate::window() {
+            zoom_reset(&window);
+        }
+    });
 }
 
 fn schedule_bounds_settle() {
@@ -397,7 +489,8 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
         String::new()
     };
     let bounds = PREVIEW_BOUNDS.with(|b| b.get());
-    let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds);
+    let zoom = f64::from(normalize_zoom(bridge.get_zoom()));
+    let outcome = panel_webview::sync(window, should_exist && (!url.is_empty() || !visible), visible, &url, bounds, zoom);
     let (next_active, next_hint) = match outcome {
         MountOutcome::Active => (true, ""),
         MountOutcome::Hidden | MountOutcome::TornDown => (false, ""),
@@ -1955,5 +2048,17 @@ mod tests {
         let widths: Vec<f32> = decoded.iter().map(|p| p.width).collect();
         assert_eq!(numbers, vec![2, 3, 4, 5, 6]);
         assert_eq!(widths, vec![4.0, 5.0, 6.0, 7.0, 8.0]);
+    }
+
+    #[test]
+    fn artifact_zoom_normalization_and_labels() {
+        assert_eq!(normalize_zoom(1.0), 1.0);
+        assert_eq!(normalize_zoom(0.1), ZOOM_MIN);
+        assert_eq!(normalize_zoom(9.0), ZOOM_MAX);
+        assert_eq!(normalize_zoom(f32::NAN), 1.0);
+        assert_eq!(normalize_zoom(1.1000001), 1.1);
+        assert_eq!(zoom_label(1.0), "100%");
+        assert_eq!(zoom_label(1.2), "120%");
+        assert_eq!(zoom_label(0.7), "70%");
     }
 }

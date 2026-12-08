@@ -341,10 +341,32 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> Option<bool> {
         });
     }
     match action {
-        // The chat's zoom (Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel).
-        "chat-zoom-in" => Some(step_setting(app, window, "chatzoom", 1)),
-        "chat-zoom-out" => Some(step_setting(app, window, "chatzoom", -1)),
-        "chat-zoom-reset" => Some(crate::catalogue::setting("chatzoom").is_some_and(|zoom| zoom.reset(app, window))),
+        // The chat's zoom (Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel); when an
+        // artifact viewer is focused/fullscreen/hovered, zoom the artifact.
+        "chat-zoom-in" => {
+            if crate::artifact_panel::should_handle_zoom(window) {
+                crate::artifact_panel::zoom_in(window);
+                Some(true)
+            } else {
+                Some(step_setting(app, window, "chatzoom", 1))
+            }
+        }
+        "chat-zoom-out" => {
+            if crate::artifact_panel::should_handle_zoom(window) {
+                crate::artifact_panel::zoom_out(window);
+                Some(true)
+            } else {
+                Some(step_setting(app, window, "chatzoom", -1))
+            }
+        }
+        "chat-zoom-reset" => {
+            if crate::artifact_panel::should_handle_zoom(window) {
+                crate::artifact_panel::zoom_reset(window);
+                Some(true)
+            } else {
+                Some(crate::catalogue::setting("chatzoom").is_some_and(|zoom| zoom.reset(app, window)))
+            }
+        }
         "pref-reset-all" => {
             reset_all(app, window);
             Some(true)

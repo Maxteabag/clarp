@@ -31,6 +31,9 @@ export global ArtifactPanelBridge {
     // "preview" or "source"
     in-out property <string> tab: "preview";
     in-out property <bool> wrap: true;
+    // Artifact zoom multiplier (0.5..=3.0, default 1.0 = 100%).
+    in-out property <float> zoom: 1.0;
+    in property <string> zoom-label: "100%";
 
     // Header metadata
     in property <string> kind;
@@ -87,12 +90,16 @@ export global ArtifactPanelBridge {
     callback bounds-changed(float, float, float, float);
     callback sync-webview();
     callback save-as-artifact();
+    callback zoom-in();
+    callback zoom-out();
+    callback zoom-reset();
 }
 
 // One cell of the panel's sticky-header table.
 component PanelTableCell inherits Rectangle {
     in property <styled-text> text;
     in property <bool> header;
+    in property <float> zoom: 1.0;
     callback link-clicked(string);
     border-width: 1px;
     border-color: Palette.rule;
@@ -102,7 +109,7 @@ component PanelTableCell inherits Rectangle {
         StyledText {
             text: root.text;
             default-color: root.header ? Palette.chrome-text : Palette.text;
-            default-font-size: ChatText.body * 0.95;
+            default-font-size: ChatText.body * 0.95 * root.zoom;
             default-font-family: Palette.body-family;
             link-color: Palette.link;
             link-clicked(url) => { root.link-clicked(url); }
@@ -245,6 +252,20 @@ export component ArtifactSidePanel inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
+            if (ArtifactPanelBridge.mode != "list" && event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+                if (event.text == "+" || event.text == "=") {
+                    ArtifactPanelBridge.zoom-in();
+                    return accept;
+                }
+                if (event.text == "-" || event.text == "_") {
+                    ArtifactPanelBridge.zoom-out();
+                    return accept;
+                }
+                if (event.text == "0") {
+                    ArtifactPanelBridge.zoom-reset();
+                    return accept;
+                }
+            }
             if (ArtifactPanelBridge.mode == "list") {
                 if (event.text == Key.UpArrow) {
                     if (ArtifactPanelBridge.items.length > 0) {
@@ -432,6 +453,69 @@ export component ArtifactSidePanel inherits Rectangle {
                             color: Palette.muted;
                             font-size: 11 * Look.unit;
                             overflow: elide;
+                        }
+                    }
+                    // Artifact zoom controls (- / 100% / +)
+                    if ArtifactPanelBridge.mode != "list": Rectangle {
+                        height: 24px;
+                        width: zoom-row.preferred-width;
+                        border-radius: 5px;
+                        background: Palette.sunken;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        zoom-row := HorizontalLayout {
+                            padding-left: 2px;
+                            padding-right: 2px;
+                            spacing: 1px;
+                            Rectangle {
+                                width: 22px;
+                                height: 20px;
+                                y: 2px;
+                                border-radius: 4px;
+                                background: zoom-out-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "artifact-panel-zoom-out";
+                                // i18n: artifact side panel, zoom out
+                                accessible-label: @tr("Zoom out");
+                                accessible-action-default => { ArtifactPanelBridge.zoom-out(); }
+                                Text { text: "−"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                zoom-out-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-out(); } }
+                            }
+                            Rectangle {
+                                height: 20px;
+                                y: 2px;
+                                width: zoom-pct.preferred-width + 8px;
+                                border-radius: 4px;
+                                background: zoom-reset-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "artifact-panel-zoom-reset";
+                                // i18n: artifact side panel, reset artifact zoom to 100%
+                                accessible-label: @tr("Reset zoom");
+                                accessible-action-default => { ArtifactPanelBridge.zoom-reset(); }
+                                zoom-pct := Text {
+                                    text: ArtifactPanelBridge.zoom-label;
+                                    color: ArtifactPanelBridge.zoom != 1.0 ? Palette.accent : Palette.muted;
+                                    font-size: 10.5 * Look.unit;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                zoom-reset-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-reset(); } }
+                            }
+                            Rectangle {
+                                width: 22px;
+                                height: 20px;
+                                y: 2px;
+                                border-radius: 4px;
+                                background: zoom-in-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "artifact-panel-zoom-in";
+                                // i18n: artifact side panel, zoom in
+                                accessible-label: @tr("Zoom in");
+                                accessible-action-default => { ArtifactPanelBridge.zoom-in(); }
+                                Text { text: "+"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                zoom-in-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-in(); } }
+                            }
                         }
                     }
                     // Wrap toggle (in Code or Source view)
@@ -725,7 +809,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 single-line: false;
                 wrap: ArtifactPanelBridge.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
                 font-family: Palette.code-family;
-                font-size: ChatText.body * 0.94;
+                font-size: ChatText.body * 0.94 * ArtifactPanelBridge.zoom;
                 color: Palette.text;
                 selection-background-color: Palette.selection;
                 selection-foreground-color: Palette.selected-text;
@@ -827,7 +911,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             padding-bottom: 6px;
                             Block {
                                 block: block;
-                                body-size: ChatText.body;
+                                body-size: ChatText.body * ArtifactPanelBridge.zoom;
                                 body-color: Palette.text;
                                 viewer: false;
                                 selectable: false;
@@ -842,7 +926,7 @@ export component ArtifactSidePanel inherits Rectangle {
         // 4. Table Preview (horizontally & vertically scrollable under sticky header)
         if root.active-body && ArtifactPanelBridge.mode == "table" && !root.show-source-view: table := Rectangle {
             vertical-stretch: 1;
-            property <length> char: ChatText.body * 0.62;
+            property <length> char: ChatText.body * 0.62 * ArtifactPanelBridge.zoom;
             property <length> pad: 18px;
             property <int> count: ArtifactPanelBridge.code-block.columns.length;
             property <length> natural: ArtifactPanelBridge.code-block.table-chars * self.char + self.count * self.pad;
@@ -867,6 +951,7 @@ export component ArtifactSidePanel inherits Rectangle {
                         width: table.column-width(column);
                         text: cell;
                         header: true;
+                        zoom: ArtifactPanelBridge.zoom;
                         link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
                     }
                 }
@@ -885,6 +970,7 @@ export component ArtifactSidePanel inherits Rectangle {
                         for cell[column] in row.cells: PanelTableCell {
                             width: table.column-width(column);
                             text: cell;
+                            zoom: ArtifactPanelBridge.zoom;
                             link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
                         }
                     }
@@ -892,7 +978,7 @@ export component ArtifactSidePanel inherits Rectangle {
             }
         }
 
-        // 5. Image Preview
+        // 5. Image Preview (zoomable inside ScrollView)
         if root.active-body && ArtifactPanelBridge.mode == "image" && !root.show-source-view: VerticalLayout {
             vertical-stretch: 1;
             padding: 16px;
@@ -902,11 +988,21 @@ export component ArtifactSidePanel inherits Rectangle {
                 background: Palette.window;
                 border-radius: 6px;
                 clip: true;
-                Image {
+                image-scroll := ScrollView {
                     width: parent.width;
                     height: parent.height;
-                    source: ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].image;
-                    image-fit: contain;
+                    property <length> draw-w: Math.max(64px, self.visible-width * ArtifactPanelBridge.zoom);
+                    property <length> draw-h: Math.max(64px, self.visible-height * ArtifactPanelBridge.zoom);
+                    content-width: Math.max(self.visible-width, self.draw-w);
+                    content-height: Math.max(self.visible-height, self.draw-h);
+                    Image {
+                        x: Math.max(0px, (image-scroll.content-width - image-scroll.draw-w) / 2);
+                        y: Math.max(0px, (image-scroll.content-height - image-scroll.draw-h) / 2);
+                        width: image-scroll.draw-w;
+                        height: image-scroll.draw-h;
+                        source: ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].image;
+                        image-fit: contain;
+                    }
                 }
             }
             if ArtifactPanelBridge.images.length > 0 && ArtifactPanelBridge.image-index >= 0 && ArtifactPanelBridge.image-index < ArtifactPanelBridge.images.length && ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].alt != "": Text {
@@ -989,16 +1085,18 @@ export component ArtifactSidePanel inherits Rectangle {
                 visible: ArtifactPanelBridge.pdf-pages.length > 0;
                 width: parent.width;
                 height: parent.height;
-                content-width: self.visible-width;
+                property <length> base-page-w: Math.min(Math.max(220px, self.visible-width - 32px), 1060px);
+                property <length> scaled-page-w: Math.max(160px, self.base-page-w * ArtifactPanelBridge.zoom);
+                content-width: Math.max(self.visible-width, self.scaled-page-w + 32px);
                 VerticalLayout {
-                    width: pdf-scroll.visible-width;
+                    width: pdf-scroll.content-width;
                     padding: 16px;
                     spacing: 16px;
                     alignment: start;
                     for page in root.active-body && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
                         spacing: 6px;
                         alignment: center;
-                        property <length> page-w: Math.min(Math.max(220px, pdf-scroll.visible-width - 32px), 1060px);
+                        property <length> page-w: pdf-scroll.scaled-page-w;
                         property <length> page-h: self.page-w * (Math.max(1.0, page.height) / Math.max(1.0, page.width));
                         HorizontalLayout {
                             alignment: center;

@@ -1384,6 +1384,7 @@ fn main() {
     };
     #[cfg(all(target_os = "linux", feature = "embedded-webview"))]
     if let Some(prev) = saved_wayland_display {
+        platform::desktop::mark_xwayland(true);
         // Restore WAYLAND_DISPLAY for clipboard / desktop integration; GTK
         // stays on X11 via GDK_BACKEND=x11.
         unsafe {
@@ -2182,9 +2183,14 @@ fn main() {
     preview_view::wire(&window);
     preview_view::show();
     platform::desktop::set_ui_scale(ui_scale);
-    // The window system's window exists once the loop runs: scale it then.
+    // The window system's window exists once the loop runs: scale it then, and
+    // re-check shortly after so Wayland compositors (Hyprland XWayland) have
+    // mapped the window onto its target monitor.
     slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
         platform::desktop::set_ui_scale(ui_scale)
+    });
+    slint::Timer::single_shot(std::time::Duration::from_millis(250), || {
+        platform::desktop::sync_monitor_scale();
     });
     platform::diagnostics::start(headless);
     motion::start(headless);
