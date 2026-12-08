@@ -293,17 +293,6 @@ impl App {
         let rows = engine.roster().sidebar_rows();
         laps.lap("roster rows");
         let trees: Vec<TreeInput> = rows.iter().map(TreeInput::from).collect();
-        let filters: Vec<FilterInput> = rows
-            .iter()
-            .map(|r| FilterInput {
-                session: r.session.clone(),
-                unread: r.unread,
-                name: r.name.clone(),
-                backend: r.backend.clone(),
-                last_message: r.preview(),
-                working_directory: r.working_directory.clone(),
-            })
-            .collect();
         let mut sidebar = self.sidebar.borrow_mut();
         sidebar.query = window.get_query().to_string();
         sidebar.unread_only = window.get_scope() == "unread";
@@ -317,21 +306,47 @@ impl App {
         let scope = window.get_scope().to_string();
         let pending = triage::pending(engine);
         let snoozes = triage::active_snoozes(engine, &rows);
-        let by_session: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
-            rows.iter().map(|r| (r.session.as_str(), r)).collect();
         let mut by_agent_id: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
             std::collections::HashMap::with_capacity(rows.len());
         for row in &rows {
             by_agent_id.entry(row.agent_id.as_str()).or_insert(row);
         }
-        let visible: Vec<&clarp_core::roster::AgentRow> = sidebar
-            .visible(&trees, &filters)
-            .into_iter()
-            .filter_map(|session| by_session.get(session).copied())
-            .filter(|row| {
-                triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session))
-            })
-            .collect();
+        let visible: Vec<&clarp_core::roster::AgentRow> = if sidebar.query.trim().is_empty() {
+            let mut positioned: Vec<(usize, usize, &clarp_core::roster::AgentRow)> = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| {
+                    !(tree_active && sidebar.tree.hidden.contains(&row.session))
+                        && !(sidebar.unread_only && !row.unread)
+                        && triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session))
+                })
+                .map(|(i, row)| (sidebar.position(&row.session, i), i, row))
+                .collect();
+            positioned.sort_by_key(|(pos, i, _)| (*pos, *i));
+            positioned.into_iter().map(|(_, _, row)| row).collect()
+        } else {
+            let filters: Vec<FilterInput> = rows
+                .iter()
+                .map(|r| FilterInput {
+                    session: r.session.clone(),
+                    unread: r.unread,
+                    name: r.name.clone(),
+                    backend: r.backend.clone(),
+                    last_message: r.preview(),
+                    working_directory: r.working_directory.clone(),
+                })
+                .collect();
+            let by_session: std::collections::HashMap<&str, &clarp_core::roster::AgentRow> =
+                rows.iter().map(|r| (r.session.as_str(), r)).collect();
+            sidebar
+                .visible(&trees, &filters)
+                .into_iter()
+                .filter_map(|session| by_session.get(session).copied())
+                .filter(|row| {
+                    triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session))
+                })
+                .collect()
+        };
         let (working, needs, snoozed) = triage::counts_from(&rows, &pending, &snoozes);
         if window.get_triage_working() != working {
             window.set_triage_working(working);
@@ -381,7 +396,7 @@ impl App {
             visible = now.into_iter().chain(later).collect();
         }
         let mut unfolded = self.unfolded.borrow().clone();
-        if let Some(open) = by_session.get(selected).copied() {
+        if let Some(open) = rows.iter().find(|r| r.session == selected) {
             unfolded.extend(ancestors(open));
         }
         let queue: Vec<String> = engine.attention_queue().into_iter().filter(|s| !snoozes.contains_key(s)).collect();
@@ -551,6 +566,27 @@ impl App {
         }
     }
 
+    fn portrait_for_session(&self, session: &str, logical: f32) -> slint::Image {
+        if let Some(pair) = session.strip_prefix("pair:") {
+            let sessions: Vec<String> = {
+                let engine = self.engine.borrow();
+                pair.split(':')
+                    .filter_map(|id| {
+                        engine
+                            .roster()
+                            .find_by_agent_id(id)
+                            .map(|a| a.session.clone())
+                    })
+                    .collect()
+            };
+            if let [first, second] = sessions.as_slice() {
+                return avatar_view::pair_portrait(self, first, second, logical);
+            }
+            return slint::Image::default();
+        }
+        avatar_view::portrait(self, session, logical)
+    }
+
     /// Portraits for the chat list: an agent's own, a pair room's two
     /// agents' in one (from `pair:<agent>:<agent>`), at the explorer's size.
     fn with_portraits(&self, window: &AppWindow, mut rows: Vec<ChatRow>) -> Vec<ChatRow> {
@@ -561,27 +597,34 @@ impl App {
             sizes.row
         };
         for row in &mut rows {
-            let session = row.session.as_str();
-            if let Some(pair) = session.strip_prefix("pair:") {
-                let sessions: Vec<String> = {
-                    let engine = self.engine.borrow();
-                    pair.split(':')
-                        .filter_map(|id| {
-                            engine
-                                .roster()
-                                .find_by_agent_id(id)
-                                .map(|a| a.session.clone())
-                        })
-                        .collect()
-                };
-                if let [first, second] = sessions.as_slice() {
-                    row.portrait = avatar_view::pair_portrait(self, first, second, logical);
-                }
-            } else {
-                row.portrait = avatar_view::portrait(self, session, logical);
-            }
+            row.portrait = self.portrait_for_session(row.session.as_str(), logical);
         }
         rows
+    }
+
+    /// In-place portrait update when only `Change::Avatars` fired: skips
+    /// rebuilding the roster tree and triage state when only images decoded.
+    fn refresh_portraits(&self, window: &AppWindow, model: &VecModel<ChatRow>) {
+        let count = model.row_count();
+        if count == 0 {
+            return;
+        }
+        let sizes = avatar_view::sizes(self);
+        let logical = if window.get_explorer_compact() {
+            sizes.compact
+        } else {
+            sizes.row
+        };
+        for index in 0..count {
+            let Some(mut row) = model.row_data(index) else {
+                continue;
+            };
+            let next = self.portrait_for_session(row.session.as_str(), logical);
+            if row.portrait != next {
+                row.portrait = next;
+                model.set_row_data(index, row);
+            }
+        }
     }
 
     /// `rows` in the order `model` shows them while the list is held (the
@@ -608,19 +651,40 @@ impl App {
         let mut whole = perf::Laps::new();
         let engine = self.engine.borrow();
         if changes.contains(&Change::Preferences) {
-            view::apply_app_theme(self, &window);
+            let theme = clarp_core::prefs::theme_of(engine.settings());
+            let chosen = crate::font_view::previewed().or_else(|| engine.font_override(&theme));
+            drop(engine);
+            view::apply_theme(&window, &theme, chosen.as_ref());
             look::apply(self, &window);
             scroll_journal::sync_dashcam_prop();
+            let engine = self.engine.borrow();
+            let selected = engine.selected_session().to_owned();
+            if changes.iter().any(|c| {
+                matches!(
+                    c,
+                    Change::Preferences | Change::Selection | Change::ServerInfo
+                )
+            }) {
+                queue_strip::fill_send_choices(&engine, &selected, &window);
+            }
+            drop(engine);
         } else if changes.contains(&Change::ServerInfo) {
+            drop(engine);
             look::sync_modules(self, &window);
+            mention_view::sync_policy_badge(self, &window);
+        } else {
+            drop(engine);
         }
+        let engine = self.engine.borrow();
         let selected = engine.selected_session().to_owned();
-        if changes.iter().any(|c| {
-            matches!(
-                c,
-                Change::Preferences | Change::Selection | Change::ServerInfo
-            )
-        }) {
+        if !changes.contains(&Change::Preferences)
+            && changes.iter().any(|c| {
+                matches!(
+                    c,
+                    Change::Preferences | Change::Selection | Change::ServerInfo
+                )
+            })
+        {
             queue_strip::fill_send_choices(&engine, &selected, &window);
         }
         if changes.contains(&Change::Selection) && !selected.is_empty() {
@@ -667,82 +731,99 @@ impl App {
         if chats_changed || rooms_changed || archived_changed {
             let started = std::time::Instant::now();
             let mut laps = perf::Laps::new();
-            if chats_changed {
-                let chats = self.chat_rows(&self.engine.borrow(), &window);
-                laps.lap("chat rows");
-                let chats = self.with_portraits(&window, chats);
-                laps.lap("portraits");
-                let next_width = compact_width(&window, &chats, avatar_view::sizes(self).compact);
-                if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
-                    window.set_explorer_compact_width(next_width);
+            if portraits_only {
+                if chats_changed {
+                    self.refresh_portraits(&window, &self.chats);
+                    laps.lap("portraits");
                 }
-                laps.lap("compact width");
-                let chats = self.frozen_order(&self.chats, chats);
-                let busy_indices: Vec<usize> = chats
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, chat)| chat.busy.then_some(i))
-                    .collect();
-                self.has_busy_chat.set(!busy_indices.is_empty());
-                self.has_running_process_chat
-                    .set(!busy_indices.is_empty() || chats.iter().any(|chat| chat.running_processes > 0));
-                *self.busy_chat_indices.borrow_mut() = busy_indices;
-                sync_rows(&self.chats, chats);
-                laps.lap("set");
-            }
-            if rooms_changed {
-                let (rooms, unread_rooms) = {
-                    let engine = self.engine.borrow();
-                    let rooms: Vec<ChatRow> = engine
-                        .rooms()
+                if rooms_changed {
+                    self.refresh_portraits(&window, &self.rooms);
+                }
+                if archived_changed {
+                    self.refresh_portraits(&window, &self.archived);
+                }
+            } else {
+                if chats_changed {
+                    let chats = self.chat_rows(&self.engine.borrow(), &window);
+                    laps.lap("chat rows");
+                    let chats = self.with_portraits(&window, chats);
+                    laps.lap("portraits");
+                    let next_width =
+                        compact_width(&window, &chats, avatar_view::sizes(self).compact);
+                    if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
+                        window.set_explorer_compact_width(next_width);
+                    }
+                    laps.lap("compact width");
+                    let chats = self.frozen_order(&self.chats, chats);
+                    let busy_indices: Vec<usize> = chats
                         .iter()
-                        .filter_map(|room| room.as_object())
-                        .map(|room| {
-                            let session = clarp_core::json::string(room, "conversation_id");
-                            let title = engine.chat_name(&session);
-                            ChatRow {
-                                initial: "↔".into(),
-                                name: title.into(),
-                                stamp: String::new().into(),
-                                preview: clarp_core::json::string(room, "preview").into(),
-                                unread: room
-                                    .get("unread")
-                                    .and_then(|v| v.as_bool())
-                                    .unwrap_or(false),
-                                selected: session == selected,
-                                session: session.into(),
-                                ..ChatRow::default()
-                            }
-                        })
+                        .enumerate()
+                        .filter_map(|(i, chat)| chat.busy.then_some(i))
                         .collect();
-                    (rooms, engine.unread_rooms() as i32)
-                };
-                if window.get_unread_rooms() != unread_rooms {
-                    window.set_unread_rooms(unread_rooms);
+                    self.has_busy_chat.set(!busy_indices.is_empty());
+                    self.has_running_process_chat.set(
+                        !busy_indices.is_empty()
+                            || chats.iter().any(|chat| chat.running_processes > 0),
+                    );
+                    *self.busy_chat_indices.borrow_mut() = busy_indices;
+                    sync_rows(&self.chats, chats);
+                    laps.lap("set");
                 }
-                let rooms = self.frozen_order(&self.rooms, self.with_portraits(&window, rooms));
-                sync_rows(&self.rooms, rooms);
-            }
-            if archived_changed {
-                let (archived, archived_count): (Vec<ChatRow>, i32) = {
-                    let engine = self.engine.borrow();
-                    let rows = engine
-                        .archived()
-                        .sidebar_rows()
-                        .iter()
-                        .map(|row| ChatRow {
-                            archived: true,
-                            ..chat_row(row, 0, &selected, 0)
-                        })
-                        .collect();
-                    (rows, engine.archived_count() as i32)
-                };
-                if window.get_archived_count() != archived_count {
-                    window.set_archived_count(archived_count);
+                if rooms_changed {
+                    let (rooms, unread_rooms) = {
+                        let engine = self.engine.borrow();
+                        let rooms: Vec<ChatRow> = engine
+                            .rooms()
+                            .iter()
+                            .filter_map(|room| room.as_object())
+                            .map(|room| {
+                                let session = clarp_core::json::string(room, "conversation_id");
+                                let title = engine.chat_name(&session);
+                                ChatRow {
+                                    initial: "↔".into(),
+                                    name: title.into(),
+                                    stamp: String::new().into(),
+                                    preview: clarp_core::json::string(room, "preview").into(),
+                                    unread: room
+                                        .get("unread")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false),
+                                    selected: session == selected,
+                                    session: session.into(),
+                                    ..ChatRow::default()
+                                }
+                            })
+                            .collect();
+                        (rooms, engine.unread_rooms() as i32)
+                    };
+                    if window.get_unread_rooms() != unread_rooms {
+                        window.set_unread_rooms(unread_rooms);
+                    }
+                    let rooms =
+                        self.frozen_order(&self.rooms, self.with_portraits(&window, rooms));
+                    sync_rows(&self.rooms, rooms);
                 }
-                let archived =
-                    self.frozen_order(&self.archived, self.with_portraits(&window, archived));
-                sync_rows(&self.archived, archived);
+                if archived_changed {
+                    let (archived, archived_count): (Vec<ChatRow>, i32) = {
+                        let engine = self.engine.borrow();
+                        let rows = engine
+                            .archived()
+                            .sidebar_rows()
+                            .iter()
+                            .map(|row| ChatRow {
+                                archived: true,
+                                ..chat_row(row, 0, &selected, 0)
+                            })
+                            .collect();
+                        (rows, engine.archived_count() as i32)
+                    };
+                    if window.get_archived_count() != archived_count {
+                        window.set_archived_count(archived_count);
+                    }
+                    let archived =
+                        self.frozen_order(&self.archived, self.with_portraits(&window, archived));
+                    sync_rows(&self.archived, archived);
+                }
             }
             laps.lap("rooms and archive");
             laps.done("list");
@@ -944,6 +1025,20 @@ impl App {
             launch_view::refresh(&app, &window, changes);
             agent_dialogs_view::refresh(&app, &window, changes);
             quick_summon::refresh(&app, &window, changes);
+        }
+        if changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Selection | Change::Roster | Change::Preferences | Change::Launch
+            )
+        }) {
+            mention_view::sync_model_pill(self, &window);
+        }
+        if changes
+            .iter()
+            .any(|c| matches!(c, Change::Preferences | Change::ServerInfo | Change::Connection))
+        {
+            mention_view::sync_policy_badge(self, &window);
         }
         whole.lap("launch");
         // ---- profile and overview
@@ -1408,21 +1503,16 @@ fn main() {
     }
     // The window's language, before anything draws text (Settings → Language).
     language::start(&settings);
+    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     let theme = std::env::args()
         .skip_while(|a| a != "--theme")
         .nth(1)
-        .unwrap_or_else(|| {
-            settings.string(
-                "appearance/readingTheme",
-                clarp_core::reading_theme::default_theme_id(),
-            )
-        });
+        .unwrap_or_else(|| clarp_core::prefs::theme_of(&settings));
     // The reader's own font for the theme (Settings → Font).
     let chosen = clarp_core::reading_theme::font_override(
         settings.get(clarp_core::reading_theme::FONT_OVERRIDES_KEY),
         &clarp_core::reading_theme::normalized_theme_id(&theme),
     );
-    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     window.global::<Look>().set_keyboard_focus(keyboard_focus);
     window
         .global::<Look>()
@@ -1430,7 +1520,7 @@ fn main() {
     apply_theme(&window, &theme, chosen.as_ref());
     view::load_fonts(theme.clone(), chosen);
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));
-    window.set_nav_rail_visible(settings.boolean("appearance/navRail", true));
+    window.set_nav_rail_visible(clarp_core::prefs::nav_rail_visible(&settings));
     window.set_explorer_compact(settings.boolean("explorer/compact", false));
     let shortcuts_visible = settings
         .get("appearance/shortcutsVisible")
@@ -1503,6 +1593,7 @@ fn main() {
     });
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     look::wire(&state, &window);
+    mention_view::sync_policy_badge(&state, &window);
     scroll_journal::sync_dashcam_prop();
 
     window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
@@ -1541,6 +1632,9 @@ fn main() {
     window.on_chat_chosen(|session| {
         if let Some(app) = app() {
             if let Some(window) = crate::window() {
+                if launch_view::is_instant_open() {
+                    launch_view::close_instant(&app, &window);
+                }
                 if window.get_surface() != "chats" {
                     window.set_surface("chats".into());
                     updates_view::clear_if_hidden(&window);
@@ -1581,10 +1675,12 @@ fn main() {
             .map(|w| w.global::<SendChoice>().get_once().to_string())
             .unwrap_or_default();
         let mode = clarp_core::send_while_working::Mode::from_wire(&once);
+        let dispatch_text = crate::window()
+            .map_or_else(|| text.to_string(), |w| mention_view::apply_mode_prefix(&w, &text));
         let sent = app
             .engine
             .borrow_mut()
-            .send_composer_with_mode(&session, &target, &text, queue, mode);
+            .send_composer_with_mode(&session, &target, &dispatch_text, queue, mode);
         let mut row = SharedString::new();
         if sent {
             app.replace_draft(&session, "", None);
@@ -1615,17 +1711,7 @@ fn main() {
         row
     });
     playback::install(&window);
-    {
-        let bridge = window.global::<MentionBridge>();
-        bridge.on_scan(|pane, text, cursor| {
-            with_window(|app, _| mention_view::scan(app, &pane, &text, cursor))
-        });
-        bridge
-            .on_select(|pane, index| with_window(|app, _| mention_view::moved(app, &pane, index)));
-        bridge
-            .on_accept(|pane, index| with_window(|app, _| mention_view::accept(app, &pane, index)));
-        bridge.on_dismiss(|pane| with_window(|app, _| mention_view::dismiss(app, &pane)));
-    }
+    mention_view::wire(&window);
     window.on_draft_edited(|pane, text| {
         // Typing: the composer growing with it resizes the chat as asked.
         scroll_journal::input(&pane);

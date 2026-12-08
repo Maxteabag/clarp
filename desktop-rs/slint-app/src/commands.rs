@@ -1370,12 +1370,18 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
     window.set_switcher_open(false);
     match item.kind {
         switcher::Kind::Agent => {
+            if crate::launch_view::is_instant_open() {
+                crate::launch_view::close_instant(app, window);
+            }
             app.engine.borrow_mut().select(&item.target);
             pump_now(app);
             restore = true;
         }
         // ---- launch dialogs: a contact row starts that contact.
         switcher::Kind::Contact => {
+            if crate::launch_view::is_instant_open() {
+                crate::launch_view::close_instant(app, window);
+            }
             window.set_surface("chats".into());
             app.engine.borrow_mut().quick_start_contact(&item.target, "", "", "");
             pump_now(app);
@@ -1456,6 +1462,9 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             }
             if !run(app, window, &item.target) {
                 eprintln!("clarp-slint: {} is not available yet", item.target);
+            }
+            if item.target == "new" && crate::launch_view::is_instant_open() {
+                restore = true;
             }
         }
     }

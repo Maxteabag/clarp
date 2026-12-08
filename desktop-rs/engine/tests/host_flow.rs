@@ -160,7 +160,7 @@ fn pair_rooms_load_unread_and_are_read_once_opened() {
 #[test]
 fn preferences_are_remembered() {
     let mut d = Driver::new("http://127.0.0.1:9");
-    assert_eq!(d.engine.reading_theme(), "terminal");
+    assert_eq!(d.engine.reading_theme(), "studio-dark");
     d.engine.set_reading_theme("paper");
     d.engine.set_muted(true);
     let changes = d.engine.pump();
@@ -168,7 +168,7 @@ fn preferences_are_remembered() {
     assert_eq!((d.engine.reading_theme().as_str(), d.engine.muted()), ("paper", true));
     assert_eq!(d.engine.settings().string("appearance/readingTheme", ""), "paper");
     d.engine.set_reading_theme("no-such-theme");
-    assert_eq!(d.engine.reading_theme(), "terminal", "an unknown theme falls back to the default");
+    assert_eq!(d.engine.reading_theme(), "studio-dark", "an unknown theme falls back to the default");
 }
 
 #[test]

@@ -1197,7 +1197,7 @@ fn switcher_check(out: String) {
             check(at.is_some(), &format!("\"hide\" finds the activity bar in the top three: {top:?}"));
             let row = window.get_switcher_rows().iter().find(|r| r.label == "Activity bar");
             check(row.as_ref().is_some_and(|r| r.detail.contains("far left")), "with its description under it");
-            check(row.as_ref().is_some_and(|r| r.value == "On"), &format!("and its value: {:?}", row.as_ref().map(|r| r.value.clone())));
+            check(row.as_ref().is_some_and(|r| r.value == "Off"), &format!("and its value: {:?}", row.as_ref().map(|r| r.value.clone())));
             shot(&out3, "switcher-02-hide");
             window.invoke_switcher_moved(at.unwrap_or(0) as i32);
             headless::press(Key::Return);
@@ -1205,11 +1205,11 @@ fn switcher_check(out: String) {
         })),
         // Ctrl+K again once the composer has the keyboard back: a key pressed
         // while the switcher is still handing it over has nowhere to go.
-        ("rail hidden", Box::new(|_, window, elapsed| {
-            if window.get_switcher_open() || window.get_nav_rail_visible() || !report().composer_focused || elapsed < Duration::from_millis(200) {
+        ("rail shown", Box::new(|_, window, elapsed| {
+            if window.get_switcher_open() || !window.get_nav_rail_visible() || !report().composer_focused || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(true, "Enter on it hides the activity bar");
+            check(true, "Enter on it shows the activity bar");
             headless::press_with(&[Key::Control], "k");
             true
         })),
@@ -1227,7 +1227,7 @@ fn switcher_check(out: String) {
             let top: Vec<String> = window.get_switcher_rows().iter().take(3).map(|r| r.label.to_string()).collect();
             check(top.iter().any(|l| l == "Activity bar"), &format!("the typo \"colapse\" still finds it: {top:?}"));
             let value = window.get_switcher_rows().iter().find(|r| r.label == "Activity bar").map(|r| r.value.to_string());
-            check(value.as_deref() == Some("Off"), &format!("now off: {value:?}"));
+            check(value.as_deref() == Some("On"), &format!("now on: {value:?}"));
             headless::press(Key::Escape);
             true
         })),
@@ -1514,18 +1514,18 @@ fn settings_check(out: String) {
             true
         })),
         ("rail toggled", Box::new(|_, window, _| {
-            if window.get_nav_rail_visible() {
+            if !window.get_nav_rail_visible() {
                 return false;
             }
-            check(row(window, "Activity bar").is_some_and(|r| !r.on), "Space hides the activity bar, the search kept");
+            check(row(window, "Activity bar").is_some_and(|r| r.on), "Space shows the activity bar, the search kept");
             headless::press(Key::Delete);
             true
         })),
         ("rail reset", Box::new(|_, window, _| {
-            if !window.get_nav_rail_visible() {
+            if window.get_nav_rail_visible() {
                 return false;
             }
-            check(row(window, "Activity bar").is_some_and(|r| r.on), "Delete puts its default back: the activity bar shows");
+            check(row(window, "Activity bar").is_some_and(|r| !r.on), "Delete puts its default back: the activity bar hides");
             window.invoke_focus_settings_search();
             true
         })),

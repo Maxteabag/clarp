@@ -70,7 +70,7 @@ fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() 
     assert_eq!(prefs::number_of(&again, "fontsize"), 18.0);
     assert_eq!(prefs::number_of(&again, "radius"), 0.0);
     assert_eq!(prefs::choice_of(&again, "timeformat"), "24h");
-    assert_eq!(again.get("appearance/fontOverrides"), Some(&json!({"terminal": {"size": 18.0}})), "the size is the theme's own, beside the font picker's family");
+    assert_eq!(again.get("appearance/fontOverrides"), Some(&json!({"studio-dark": {"size": 18.0}})), "the size is the theme's own, beside the font picker's family");
 
     let theme = prefs::theme_of(&again);
     prefs::reset(&mut again, prefs::find("fontsize").unwrap(), &theme);
@@ -180,7 +180,7 @@ fn invalid_values_in_the_file_are_reported_and_read_as_defaults() {
     assert_eq!(prefs::number_of(&settings, "radius"), 6.0);
     assert_eq!(prefs::number_of(&settings, "fontsize"), 15.0);
     assert!(!prefs::flag(&settings, "timestamps"));
-    assert_eq!(prefs::shown(&settings, prefs::find("color.text").unwrap()), "#e7e1dc");
+    assert_eq!(prefs::shown(&settings, prefs::find("color.text").unwrap()), "#eeece6");
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
 
@@ -433,4 +433,30 @@ fn scroll_on_send_defaults_to_false_and_round_trips() {
     prefs::set_text(&mut settings, "scrollonsend", "off").unwrap();
     assert!(!prefs::flag(&settings, "scrollonsend"));
     assert!(settings.get("conversation/scrollOnSend").is_none(), "setting back to default clears the stored override");
+}
+
+#[test]
+fn calm_standard_defaults_apply_in_standard_mode_and_keep_keyboard_focus_mono() {
+    let mut settings = Settings::in_memory();
+    assert_eq!(prefs::theme_of(&settings), "studio-dark");
+    assert!(!prefs::nav_rail_visible(&settings));
+    assert_eq!(prefs::number_of(&settings, "explorerwidth"), 260.0);
+    assert_eq!(prefs::choice_of(&settings, "tooldetail"), "brief");
+    assert_eq!(prefs::tool_detail_level(&settings), 1);
+
+    // Switching to Keyboard focus mode keeps its monospace terminal defaults cleanly.
+    prefs::set_text(&mut settings, "interactionmode", "keyboard").unwrap();
+    assert_eq!(prefs::theme_of(&settings), "terminal");
+    assert!(prefs::nav_rail_visible(&settings));
+    assert_eq!(prefs::choice_of(&settings, "tooldetail"), "raw");
+    assert_eq!(prefs::tool_detail_level(&settings), 0);
+
+    // Explicit user overrides are always respected in both modes.
+    prefs::set_text(&mut settings, "navrail", "off").unwrap();
+    assert!(!prefs::nav_rail_visible(&settings));
+    prefs::set_text(&mut settings, "interactionmode", "standard").unwrap();
+    prefs::set_text(&mut settings, "navrail", "on").unwrap();
+    assert!(prefs::nav_rail_visible(&settings));
+    prefs::set_text(&mut settings, "readingtheme", "terminal").unwrap();
+    assert_eq!(prefs::theme_of(&settings), "terminal");
 }

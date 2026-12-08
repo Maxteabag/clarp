@@ -231,6 +231,26 @@ export global LaunchHub {
     callback confirm();
     callback cancel();
     callback open-connection();
+
+    // Instant New Chat Canvas (Standard mode zero-modal new chat).
+    in-out property <bool> instant-open;
+    in property <string> instant-backend-label;
+    in property <string> instant-model-label;
+    in property <string> instant-directory;
+    in property <string> instant-directory-short;
+    in property <string> instant-persona;
+    in property <[string]> instant-personas;
+    in property <int> instant-persona-index;
+    in property <bool> instant-launching;
+    in property <string> instant-error;
+    callback open-instant();
+    callback close-instant();
+    callback open-advanced-launch();
+    callback instant-cycle-backend();
+    callback instant-pick-directory();
+    callback instant-choose-persona(int);
+    callback instant-starter(string);
+    callback instant-submit(string);
 }
 
 component ProviderMark inherits Rectangle {
