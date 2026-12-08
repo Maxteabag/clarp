@@ -199,7 +199,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     let theme_id = prefs::theme_of(settings);
     window.global::<Palette>().set_chrome_family(crate::view::chrome_family(&theme_id, keyboard_focus).into());
     window.set_minimal_ui(flag("minimalui"));
-    window.set_nav_rail_visible(flag("navrail"));
+    window.set_nav_rail_visible(prefs::nav_rail_visible(settings));
     window.set_explorer_compact(flag("compactexplorer"));
     // In Standard mode the bottom keybinding bar is hidden by default unless
     // explicitly turned on; in Keyboard focus mode it shows by default.
@@ -213,6 +213,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     clarp_core::time_format::set_clock_24h(choice("timeformat") == "24h");
     crate::view::set_prompts_folded(flag("foldprompts"));
     sync_modules(app, window);
+    crate::mention_view::sync_policy_badge(app, window);
 }
 
 /// Applies module visibility (local preset intersected with Host module
@@ -279,7 +280,13 @@ fn changed(app: &Rc<App>, window: &AppWindow, spec: &Spec) {
         crate::avatar_view::remake();
     }
     if spec.name == "readingtheme" || spec.name == "interactionmode" || spec.name == "vim" {
-        crate::view::apply_app_theme(app, window);
+        let (theme, chosen) = {
+            let engine = app.engine.borrow();
+            let theme = prefs::theme_of(engine.settings());
+            let chosen = crate::font_view::previewed().or_else(|| engine.font_override(&theme));
+            (theme, chosen)
+        };
+        crate::view::apply_theme(window, &theme, chosen.as_ref());
     }
     if spec.name == "interactionmode" || spec.name == "vim" {
         crate::vim_view::reset();
@@ -426,7 +433,15 @@ fn everything_changed(app: &Rc<App>, window: &AppWindow) {
     rescale(app);
     crate::avatar_view::apply(app, window);
     crate::avatar_view::remake();
-    crate::view::apply_app_theme(app, window);
+    {
+        let (theme, chosen) = {
+            let engine = app.engine.borrow();
+            let theme = prefs::theme_of(engine.settings());
+            let chosen = crate::font_view::previewed().or_else(|| engine.font_override(&theme));
+            (theme, chosen)
+        };
+        crate::view::apply_theme(window, &theme, chosen.as_ref());
+    }
     app.refresh(&[Change::Panes, Change::Preferences]);
     crate::pump_now(app);
     refresh_views(app, window);

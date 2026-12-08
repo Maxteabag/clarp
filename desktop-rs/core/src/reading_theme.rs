@@ -19,10 +19,17 @@ pub fn themes() -> &'static [Object] {
 }
 
 pub fn default_theme_id() -> &'static str {
-    "terminal"
+    "studio-dark"
 }
 
-/// The theme with `id`, or the terminal default.
+/// The default reading theme for the active interaction mode:
+/// Studio Dark (proportional sans-serif) in Standard mode,
+/// Terminal (JetBrains Mono) in Keyboard focus mode.
+pub fn default_theme_id_for_mode(keyboard_focus: bool) -> &'static str {
+    if keyboard_focus { "terminal" } else { default_theme_id() }
+}
+
+/// The theme with `id`, or the default theme.
 pub fn theme(id: &str) -> &'static Object {
     themes()
         .iter()

@@ -607,19 +607,40 @@ impl App {
         let mut whole = perf::Laps::new();
         let engine = self.engine.borrow();
         if changes.contains(&Change::Preferences) {
-            view::apply_app_theme(self, &window);
+            let theme = clarp_core::prefs::theme_of(engine.settings());
+            let chosen = crate::font_view::previewed().or_else(|| engine.font_override(&theme));
+            drop(engine);
+            view::apply_theme(&window, &theme, chosen.as_ref());
             look::apply(self, &window);
             scroll_journal::sync_dashcam_prop();
+            let engine = self.engine.borrow();
+            let selected = engine.selected_session().to_owned();
+            if changes.iter().any(|c| {
+                matches!(
+                    c,
+                    Change::Preferences | Change::Selection | Change::ServerInfo
+                )
+            }) {
+                queue_strip::fill_send_choices(&engine, &selected, &window);
+            }
+            drop(engine);
         } else if changes.contains(&Change::ServerInfo) {
+            drop(engine);
             look::sync_modules(self, &window);
+            mention_view::sync_policy_badge(self, &window);
+        } else {
+            drop(engine);
         }
+        let engine = self.engine.borrow();
         let selected = engine.selected_session().to_owned();
-        if changes.iter().any(|c| {
-            matches!(
-                c,
-                Change::Preferences | Change::Selection | Change::ServerInfo
-            )
-        }) {
+        if !changes.contains(&Change::Preferences)
+            && changes.iter().any(|c| {
+                matches!(
+                    c,
+                    Change::Preferences | Change::Selection | Change::ServerInfo
+                )
+            })
+        {
             queue_strip::fill_send_choices(&engine, &selected, &window);
         }
         if changes.contains(&Change::Selection) && !selected.is_empty() {
@@ -942,6 +963,20 @@ impl App {
         if let Some(app) = app() {
             launch_view::refresh(&app, &window, changes);
             agent_dialogs_view::refresh(&app, &window, changes);
+        }
+        if changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::Selection | Change::Roster | Change::Preferences | Change::Launch
+            )
+        }) {
+            mention_view::sync_model_pill(self, &window);
+        }
+        if changes
+            .iter()
+            .any(|c| matches!(c, Change::Preferences | Change::ServerInfo | Change::Connection))
+        {
+            mention_view::sync_policy_badge(self, &window);
         }
         whole.lap("launch");
         // ---- profile and overview
@@ -1396,21 +1431,16 @@ fn main() {
     }
     // The window's language, before anything draws text (Settings → Language).
     language::start(&settings);
+    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     let theme = std::env::args()
         .skip_while(|a| a != "--theme")
         .nth(1)
-        .unwrap_or_else(|| {
-            settings.string(
-                "appearance/readingTheme",
-                clarp_core::reading_theme::default_theme_id(),
-            )
-        });
+        .unwrap_or_else(|| clarp_core::prefs::theme_of(&settings));
     // The reader's own font for the theme (Settings → Font).
     let chosen = clarp_core::reading_theme::font_override(
         settings.get(clarp_core::reading_theme::FONT_OVERRIDES_KEY),
         &clarp_core::reading_theme::normalized_theme_id(&theme),
     );
-    let keyboard_focus = clarp_core::prefs::keyboard_focus(&settings);
     window.global::<Look>().set_keyboard_focus(keyboard_focus);
     window
         .global::<Look>()
@@ -1418,7 +1448,7 @@ fn main() {
     apply_theme(&window, &theme, chosen.as_ref());
     view::load_fonts(theme.clone(), chosen);
     window.set_minimal_ui(settings.boolean("appearance/minimalUi", false));
-    window.set_nav_rail_visible(settings.boolean("appearance/navRail", true));
+    window.set_nav_rail_visible(clarp_core::prefs::nav_rail_visible(&settings));
     window.set_explorer_compact(settings.boolean("explorer/compact", false));
     let shortcuts_visible = settings
         .get("appearance/shortcutsVisible")
@@ -1491,6 +1521,7 @@ fn main() {
     });
     APP.with(|a| *a.borrow_mut() = Some(state.clone()));
     look::wire(&state, &window);
+    mention_view::sync_policy_badge(&state, &window);
     scroll_journal::sync_dashcam_prop();
 
     window.on_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
@@ -1529,6 +1560,9 @@ fn main() {
     window.on_chat_chosen(|session| {
         if let Some(app) = app() {
             if let Some(window) = crate::window() {
+                if launch_view::is_instant_open() {
+                    launch_view::close_instant(&app, &window);
+                }
                 if window.get_surface() != "chats" {
                     window.set_surface("chats".into());
                     updates_view::clear_if_hidden(&window);
@@ -1569,10 +1603,12 @@ fn main() {
             .map(|w| w.global::<SendChoice>().get_once().to_string())
             .unwrap_or_default();
         let mode = clarp_core::send_while_working::Mode::from_wire(&once);
+        let dispatch_text = crate::window()
+            .map_or_else(|| text.to_string(), |w| mention_view::apply_mode_prefix(&w, &text));
         let sent = app
             .engine
             .borrow_mut()
-            .send_composer_with_mode(&session, &target, &text, queue, mode);
+            .send_composer_with_mode(&session, &target, &dispatch_text, queue, mode);
         let mut row = SharedString::new();
         if sent {
             app.replace_draft(&session, "", None);
@@ -1603,17 +1639,7 @@ fn main() {
         row
     });
     playback::install(&window);
-    {
-        let bridge = window.global::<MentionBridge>();
-        bridge.on_scan(|pane, text, cursor| {
-            with_window(|app, _| mention_view::scan(app, &pane, &text, cursor))
-        });
-        bridge
-            .on_select(|pane, index| with_window(|app, _| mention_view::moved(app, &pane, index)));
-        bridge
-            .on_accept(|pane, index| with_window(|app, _| mention_view::accept(app, &pane, index)));
-        bridge.on_dismiss(|pane| with_window(|app, _| mention_view::dismiss(app, &pane)));
-    }
+    mention_view::wire(&window);
     window.on_draft_edited(|pane, text| {
         // Typing: the composer growing with it resizes the chat as asked.
         scroll_journal::input(&pane);

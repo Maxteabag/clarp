@@ -373,7 +373,7 @@ pub static SPECS: &[Spec] = &[
         description: en::tr!("Width of the chat list on the left, when it shows names and previews"),
         aliases: &["sidebar width", "chat list width", "left panel width", "agents list width", "navigator width"],
         section: LAYOUT,
-        kind: number(320.0, 180.0, 720.0, 20.0, "px"),
+        kind: number(260.0, 180.0, 720.0, 20.0, "px"),
         scope: G,
     },
     Spec {
@@ -505,7 +505,7 @@ pub static SPECS: &[Spec] = &[
         description: en::tr!("The icon rail on the far left (Chats, Updates, Teams, Settings)"),
         aliases: &["navigation rail", "nav rail", "left bar", "icons", "rail", "activity bar", "hide", "show", "toggle"],
         section: LAYOUT,
-        kind: toggle(true),
+        kind: toggle(false),
         scope: G,
     },
     Spec {
@@ -614,7 +614,7 @@ pub static SPECS: &[Spec] = &[
         description: en::tr!("How tool rows are explained: raw commands, or plain English at several depths (uses AI)"),
         aliases: &["narration", "explanations", "plain english", "tool rows detail", "audience"],
         section: CHAT,
-        kind: Kind::Choice { default: "raw", options: DETAIL, indexed: true },
+        kind: Kind::Choice { default: "brief", options: DETAIL, indexed: true },
         scope: G,
     },
     Spec {
@@ -638,7 +638,7 @@ pub static SPECS: &[Spec] = &[
         description: en::tr!("The colours and font the chat is drawn in"),
         aliases: &["theme", "colour scheme", "color scheme", "dark mode", "light mode", "appearance", "skin"],
         section: COLOURS,
-        kind: Kind::Choice { default: "terminal", options: &[], indexed: false },
+        kind: Kind::Choice { default: "studio-dark", options: &[], indexed: false },
         scope: G,
     },
     // ---- colours: every role the window draws, per reading theme
@@ -1150,7 +1150,8 @@ pub fn section(name: &str) -> Vec<&'static Spec> {
 
 /// The reading theme the settings choose (normalized).
 pub fn theme_of(settings: &Settings) -> String {
-    reading_theme::normalized_theme_id(&settings.string(THEME_KEY, reading_theme::default_theme_id()))
+    let default = reading_theme::default_theme_id_for_mode(keyboard_focus(settings));
+    reading_theme::normalized_theme_id(&settings.string(THEME_KEY, default))
 }
 
 /// The theme's options as (id, label), for the reading theme's choice.
@@ -1319,9 +1320,21 @@ fn encode(spec: &Spec, value: &Value) -> Value {
     }
 }
 
+fn default_for(settings: &Settings, spec: &Spec, theme: &str) -> Value {
+    if spec.scope == Scope::Global {
+        match spec.name {
+            "readingtheme" => return Value::from(reading_theme::default_theme_id_for_mode(keyboard_focus(settings))),
+            "navrail" => return Value::Bool(keyboard_focus(settings)),
+            "tooldetail" => return Value::from(if keyboard_focus(settings) { "raw" } else { "brief" }),
+            _ => {}
+        }
+    }
+    default_value(spec, theme)
+}
+
 /// The setting's current value: the stored one when valid, else the default.
 pub fn current(settings: &Settings, spec: &Spec, theme: &str) -> Value {
-    stored(settings, spec, theme).and_then(|raw| decode(spec, &raw).ok()).unwrap_or_else(|| default_value(spec, theme))
+    stored(settings, spec, theme).and_then(|raw| decode(spec, &raw).ok()).unwrap_or_else(|| default_for(settings, spec, theme))
 }
 
 pub fn number_of(settings: &Settings, name: &str) -> f64 {
@@ -1343,7 +1356,27 @@ pub fn text_of(settings: &Settings, name: &str) -> String {
 /// Whether Keyboard focus mode (modal Esc/Insert navigation and inline key
 /// hints) is active. Stays synchronized with `keymap/vim`.
 pub fn keyboard_focus(settings: &Settings) -> bool {
-    choice_of(settings, "interactionmode") == "keyboard"
+    let mode = settings.get(INTERACTION_MODE_KEY).and_then(Value::as_str).map(str::to_ascii_lowercase);
+    match mode.as_deref() {
+        Some("keyboard") => true,
+        Some("standard") => false,
+        _ => settings.get(VIM_KEY).and_then(Value::as_bool).unwrap_or(false),
+    }
+}
+
+/// Whether the left Activity bar (NavRail) is shown: hidden by default in
+/// Standard mode for a single ~260px collapsible sidebar, shown by default in
+/// Keyboard focus mode, unless explicitly overridden.
+pub fn nav_rail_visible(settings: &Settings) -> bool {
+    settings.get("appearance/navRail").and_then(Value::as_bool).unwrap_or_else(|| keyboard_focus(settings))
+}
+
+/// The effective tool narration detail level (0 = raw, 1 = brief, ...):
+/// calm summarized ("brief", 1) by default in Standard mode, raw (0) in
+/// Keyboard focus mode, unless explicitly overridden.
+pub fn tool_detail_level(settings: &Settings) -> i32 {
+    let default = if keyboard_focus(settings) { 0 } else { 1 };
+    settings.get("experiments/toolDetailLevel").and_then(Value::as_i64).unwrap_or(default).clamp(0, 4) as i32
 }
 
 /// Whether the lazy embedded WebView inside the Artifacts side panel is
@@ -1368,7 +1401,7 @@ pub fn show_attention_numbers(settings: &Settings) -> bool {
 
 /// Whether the setting is at its default (nothing stored, or the default).
 pub fn is_default(settings: &Settings, spec: &Spec, theme: &str) -> bool {
-    current(settings, spec, theme) == default_value(spec, theme)
+    current(settings, spec, theme) == default_for(settings, spec, theme)
 }
 
 /// A number without a pointless ".0".
@@ -1467,7 +1500,7 @@ pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> R
     let raw = encode(spec, &value);
     match spec.scope {
         Scope::Global => {
-            if value == default_value(spec, theme) {
+            if value == default_for(settings, spec, theme) {
                 settings.remove(spec.key);
             } else {
                 settings.set(spec.key, raw);

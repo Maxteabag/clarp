@@ -95,6 +95,39 @@ component Chip inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// A compact single-row segmented filter pill for the sidebar triage bar.
+component ScopePill inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    in property <int> count;
+    property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;
+    callback clicked();
+    horizontal-stretch: 1;
+    min-width: 0px;
+    height: 24px;
+    border-radius: Look.keyboard-focus ? 3px : 7px;
+    background: root.on ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.words;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        alignment: center;
+        Text {
+            text: root.words;
+            color: root.on ? Palette.accent-text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+            font-size: 11 * Look.unit;
+            font-weight: root.on ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 component ListSwitch inherits Rectangle {
     in property <string> glyph;
@@ -694,49 +727,67 @@ export component Sidebar inherits Rectangle {
         }
         // Minimal UI keeps the list alone: scope, rooms and the archive stay
         // in Ctrl+K.
-        // Triage: Working, Needs you and Done split the fleet by where each
-        // chat stands; Snoozed lists the chats put off (triage.rs). Chips
-        // that do not fit the explorer's width wrap onto the next line, so
-        // none is ever cut (#910 VQ-19).
-        if !root.minimal: scopes := Rectangle {
+        // Compact single-row triage filter pill selector (All / Working /
+        // Needs you / Snoozed) keeps vertical height calm at 28px.
+        if !root.minimal: VerticalLayout {
             vertical-stretch: 0;
-            property <length> gap: 4px;
-            property <length> line: 26px;
-            property <length> room: self.width - 20px;
-            // Each chip follows the one before it, or starts a new line.
-            property <length> x1: c0.x + c0.width + self.gap;
-            property <bool> w1: self.x1 + c1.width > self.room;
-            property <length> x2: (self.w1 ? 0px : self.x1) + c1.width + self.gap;
-            property <bool> w2: self.x2 + c2.width > self.room;
-            property <length> x3: (self.w2 ? 0px : self.x2) + c2.width + self.gap;
-            property <bool> w3: self.x3 + c3.width > self.room;
-            property <length> x4: (self.w3 ? 0px : self.x3) + c3.width + self.gap;
-            property <bool> w4: self.x4 + c4.width > self.room;
-            property <length> x5: (self.w4 ? 0px : self.x4) + c4.width + self.gap;
-            property <bool> w5: self.x5 + c5.width > self.room;
-            property <int> l1: self.w1 ? 1 : 0;
-            property <int> l2: self.l1 + (self.w2 ? 1 : 0);
-            property <int> l3: self.l2 + (self.w3 ? 1 : 0);
-            property <int> l4: self.l3 + (self.w4 ? 1 : 0);
-            property <int> l5: self.l4 + (self.w5 ? 1 : 0);
-            height: (self.l5 + 1) * self.line - 2px;
-            accessible-role: AccessibleRole.list;
-            accessible-id: "explorer-scopes";
-            Rectangle {
-                x: 10px;
-                width: scopes.room;
-                // i18n: chat list, filter chip above the chats: shows every chat
-                c0 := Chip { x: 0px; y: 0px; label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
-                // i18n: chat list, filter chip above the chats: shows the chats waiting for the user's answer or attention (a number of them may follow)
-                c1 := Chip { x: scopes.w1 ? 0px : scopes.x1; y: scopes.l1 * scopes.line; label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
-                // i18n: chat list, filter chip above the chats: shows the chats whose agent is busy right now (adjective/state, not a verb; a number may follow)
-                c2 := Chip { x: scopes.w2 ? 0px : scopes.x2; y: scopes.l2 * scopes.line; label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
-                // i18n: chat list, filter chip above the chats: shows the chats whose agent has finished its work (state "finished", not a button that confirms)
-                c3 := Chip { x: scopes.w3 ? 0px : scopes.x3; y: scopes.l3 * scopes.line; label: @tr("triage filter" => "Done"); on: root.scope == "done"; accessible-id: "scope-done"; clicked => { root.choose-scope("done"); } }
-                // i18n: chat list, filter chip above the chats: shows the chats with messages the user has not read yet (adjective)
-                c4 := Chip { x: scopes.w4 ? 0px : scopes.x4; y: scopes.l4 * scopes.line; label: @tr("Unread"); on: root.scope == "unread"; accessible-id: "scope-unread"; clicked => { root.choose-scope("unread"); } }
-                // i18n: chat list, filter chip above the chats: shows the chats the user put off until later (adjective/state; a number may follow)
-                c5 := Chip { x: scopes.w5 ? 0px : scopes.x5; y: scopes.l5 * scopes.line; label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
+            padding-left: Look.keyboard-focus ? 10px : 4px;
+            padding-right: Look.keyboard-focus ? 10px : 4px;
+            spacing: 4px;
+            scopes := Rectangle {
+                height: 28px;
+                border-radius: Look.keyboard-focus ? 4px : 9px;
+                background: Palette.sunken;
+                border-width: 1px;
+                border-color: Palette.rule;
+                accessible-role: AccessibleRole.list;
+                accessible-id: "explorer-scopes";
+                HorizontalLayout {
+                    padding: 2px;
+                    spacing: 2px;
+                    // i18n: chat list, filter pill above the chats: shows every chat
+                    ScopePill { label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
+                    // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
+                    ScopePill { label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
+                    // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
+                    ScopePill { label: root.width < 248px ? @tr("Needs") : @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
+                    ScopePill { label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
+                }
+            }
+            if root.scope == "unread" || root.scope == "done": HorizontalLayout {
+                alignment: start;
+                spacing: 6px;
+                Rectangle {
+                    height: 22px;
+                    width: extra-scope-row.preferred-width;
+                    border-radius: 11px;
+                    background: Palette.accent.with-alpha(0.16);
+                    border-width: 1px;
+                    border-color: Palette.accent.with-alpha(0.4);
+                    accessible-role: button;
+                    accessible-id: root.scope == "unread" ? "scope-unread" : "scope-done";
+                    accessible-label: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
+                    extra-scope-row := HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Text {
+                            text: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
+                            color: Palette.chrome-text;
+                            font-size: 11 * Look.unit;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "×";
+                            color: Palette.muted;
+                            font-size: 12 * Look.unit;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.choose-scope("all"); } }
+                }
             }
         }
         // Each label is its own row, not one row's text swapped: the swap
@@ -1008,8 +1059,9 @@ export component Sidebar inherits Rectangle {
             }
         }
     }
-    // Level with the panes' frames (their pane pads 2px).
-    PaneFrame {
+    // Level with the panes' frames (their pane pads 2px); Standard mode uses
+    // borderless surface elevation (Palette.raised vs Palette.window).
+    if Look.keyboard-focus: PaneFrame {
         x: 4px;
         y: 2px;
         width: parent.width - 8px;

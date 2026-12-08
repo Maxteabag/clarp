@@ -70,16 +70,18 @@ fn body_size_and_measure_stay_in_reading_range() {
 }
 
 #[test]
-fn ids_are_unique_and_unknown_falls_back_to_terminal() {
+fn ids_are_unique_and_unknown_falls_back_to_default() {
     let mut ids = HashSet::new();
     for t in themes() {
         assert!(ids.insert(s(t, "id")));
         assert!(!t["fontFamilies"].as_array().unwrap().is_empty());
     }
-    assert_eq!(normalized_theme_id("nope"), "terminal");
-    assert_eq!(normalized_theme_id(""), "terminal");
+    assert_eq!(normalized_theme_id("nope"), "studio-dark");
+    assert_eq!(normalized_theme_id(""), "studio-dark");
     assert_eq!(normalized_theme_id("paper"), "paper");
-    assert_eq!(default_theme_id(), "terminal");
+    assert_eq!(default_theme_id(), "studio-dark");
+    assert_eq!(default_theme_id_for_mode(false), "studio-dark");
+    assert_eq!(default_theme_id_for_mode(true), "terminal");
 }
 
 #[test]
@@ -103,7 +105,7 @@ fn font_falls_back_to_the_next_installed_family() {
     assert_eq!(styled["fontFamily"], "Literata");
     assert_eq!(styled["background"], paper["background"]);
     assert_eq!(styled["fontPixelSize"], 17);
-    assert_eq!(style("x", |_| true)["id"], "terminal");
+    assert_eq!(style("x", |_| true)["id"], "studio-dark");
 }
 
 #[test]

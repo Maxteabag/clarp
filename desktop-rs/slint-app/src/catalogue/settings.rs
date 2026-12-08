@@ -485,7 +485,7 @@ fn set_font_size(app: &App, size: Option<f64>) {
 
 fn appearance() -> Vec<Setting> {
     vec![
-        Setting::stored_toggle(
+        Setting::toggle(
             e(
                 "nav-rail",
                 // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates, Teams and Settings.
@@ -496,10 +496,18 @@ fn appearance() -> Vec<Setting> {
                 shown!["navigation rail", "nav rail", "rail", "left bar", "left side", "icons", "icon bar", "activity rail", "sidebar icons", "destinations"],
             ),
             "APPEARANCE",
-            "appearance/navRail",
-            true,
+            |app| clarp_core::prefs::nav_rail_visible(app.engine.borrow().settings()),
+            |app, window, on| {
+                let is_default = on == clarp_core::prefs::keyboard_focus(app.engine.borrow().settings());
+                if is_default {
+                    app.engine.borrow_mut().settings_mut().remove("appearance/navRail");
+                } else {
+                    store(app, "appearance/navRail", on);
+                }
+                window.set_nav_rail_visible(on);
+            },
         )
-        .then(|app, window| window.set_nav_rail_visible(flag(app, "appearance/navRail", true))),
+        .default("off"),
         Setting::toggle(
             keyed(e(
                 "explorer",
