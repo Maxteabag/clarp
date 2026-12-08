@@ -655,7 +655,7 @@ impl Prompts<'_> {
             }
         }
         if stopped {
-            let outcome = if matches!(how, Ended::Timeout) {
+            let outcome = if matches!(how, Ended::Silent) {
                 Outcome::ForcedStop
             } else {
                 Outcome::Stopped
