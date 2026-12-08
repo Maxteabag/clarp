@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -10,9 +10,9 @@ use clarp_shim::lane::{LOGIN_CHANGED, Status, owner_lock};
 use serde_json::{Value, json};
 
 use super::{
-    Endpoint, Free, LoginChanged, Memory, Mode, Place, Room, Settings, Tool, held, lanes_in,
-    make_room, make_way_within, mark_owners_turn, mark_owners_view, once_more, replied, shed,
-    start_once_more,
+    Endpoint, Free, LEAVING_LOOK, LoginChanged, MAX_STATE, Memory, Mode, Place, ROOM_RETIRE_WAIT,
+    Room, Settings, Tool, held, lanes_in, make_room, make_way_within, mark_owners_turn,
+    mark_owners_view, once_more, replied, said_it_goes, shed, start_once_more,
 };
 
 fn of(text: &str) -> Settings {
@@ -174,9 +174,19 @@ fn a_lane_is_named_by_its_agent_and_tool_in_the_run_folder() {
     );
 }
 
+/// How long a quiet lane says nothing when asked to leave before it hangs up.
+const QUIET_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// A lane process as the Host sees it: it answers `inspect` with `status`, holds its owner lock
 /// until it is retired, and refuses `retire` while it holds a claim. Every op it was asked is
-/// kept, in order.
+/// kept, in order. With `"refuses": true` in `status` it says it is idle and refuses `retire`
+/// all the same (a turn claimed it after it was looked at); with `"quiet": true` it takes
+/// `retire`, says nothing for [`QUIET_FOR`] and hangs up, its socket staying where it is; with
+/// `"stalls": true` it takes `retire` and keeps the connection open without answering. Asked to
+/// leave while idle, it goes as a lane's process does: by default its socket goes before it says
+/// so (Codex, Claude Code); with `"answers_after_ms"` it keeps its socket while its tool ends for
+/// that long, lets go, says it goes, and only then removes its socket; with `"lingers_ms"` it says
+/// it goes at once, its tool ending for that long before it lets go and its socket goes.
 struct FakeLane {
     endpoint: Endpoint,
     asked: Arc<Mutex<Vec<String>>>,
@@ -200,6 +210,7 @@ impl FakeLane {
         let socket = endpoint.socket().to_owned();
         std::thread::spawn(move || {
             let mut owner = Some(owner);
+            let mut held_streams = Vec::new();
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
                 let mut line = String::new();
@@ -207,7 +218,38 @@ impl FakeLane {
                 let request: Value = serde_json::from_str(&line).unwrap();
                 let op = request["op"].as_str().unwrap().to_owned();
                 seen.lock().unwrap().push(op.clone());
-                let busy = !status["claim"].is_null();
+                if op == "retire" && status["stalls"] == json!(true) {
+                    held_streams.push(stream);
+                    continue;
+                }
+                if op == "retire" && status["quiet"] == json!(true) {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(QUIET_FOR);
+                        drop(stream);
+                    });
+                    continue;
+                }
+                let busy = !status["claim"].is_null() || status["refuses"] == json!(true);
+                let goes = |stream: &mut std::os::unix::net::UnixStream| {
+                    let mut frame = json!({"ok": true, "state": status}).to_string();
+                    frame.push('\n');
+                    stream.write_all(frame.as_bytes()).unwrap();
+                };
+                let ending = |ms: &Value| std::time::Duration::from_millis(ms.as_u64().unwrap());
+                if op == "retire" && !busy && !status["answers_after_ms"].is_null() {
+                    std::thread::sleep(ending(&status["answers_after_ms"]));
+                    let_go(&mut owner);
+                    goes(&mut stream);
+                    let _ = std::fs::remove_file(&socket);
+                    return;
+                }
+                if op == "retire" && !busy && !status["lingers_ms"].is_null() {
+                    goes(&mut stream);
+                    std::thread::sleep(ending(&status["lingers_ms"]));
+                    let_go(&mut owner);
+                    let _ = std::fs::remove_file(&socket);
+                    return;
+                }
                 let reply = match op.as_str() {
                     "retire" if busy => {
                         json!({"ok": false, "error": "the Codex lane still owns live work"})
@@ -218,7 +260,7 @@ impl FakeLane {
                     }
                     "retire" => {
                         // Gone before it says so, as a lane's process is.
-                        owner.take();
+                        let_go(&mut owner);
                         let _ = std::fs::remove_file(&socket);
                         json!({"ok": true, "state": status})
                     }
@@ -240,6 +282,15 @@ impl FakeLane {
     }
 }
 
+/// Lets go of a fake lane's owner lock as its process's exit does: unlocked on the open file
+/// itself, so a copy of its descriptor that a child another test is starting holds until it
+/// execs keeps no lock alive.
+fn let_go(owner: &mut Option<File>) {
+    if let Some(owner) = owner.take() {
+        owner.unlock().unwrap();
+    }
+}
+
 fn status(thread: &str, options: &str, idle_ms: u64, busy: bool) -> Value {
     let claim = busy.then(|| json!({"turn": 1, "attempt": 1, "spool": "/s", "socket": "/t"}));
     json!({
@@ -253,6 +304,23 @@ fn status(thread: &str, options: &str, idle_ms: u64, busy: bool) -> Value {
         // A driver's own fields are not the layer's.
         "known_goal": false,
     })
+}
+
+/// What a start was given. A place given is given back at once, as it is when a launch fails:
+/// the tests that only read the answer start no lane in it.
+#[derive(Debug, PartialEq, Eq)]
+enum Was {
+    Kept,
+    Free,
+    Full,
+}
+
+fn was(place: Place) -> Was {
+    match place {
+        Place::Kept => Was::Kept,
+        Place::Free(_) => Was::Free,
+        Place::Full => Was::Full,
+    }
 }
 
 fn run_dir(name: &str) -> PathBuf {
@@ -271,7 +339,7 @@ fn room_is_made_by_the_longest_idle_lane_and_a_busy_one_counts() {
     std::fs::write(run.join("d-turn.token"), "not a lane").unwrap();
     let own = Endpoint::of(Tool::Codex, &run, "new");
     // Three live lanes and the new one, for a count of three: the longest idle leaves.
-    make_room(&run, &own, counted(3), false);
+    let _ = make_room(&run, &own, counted(3), false);
     assert_eq!(longer.asked(), ["inspect", "retire"]);
     assert_eq!(shorter.asked(), ["inspect"]);
     assert_eq!(busy.asked(), ["inspect"]);
@@ -287,14 +355,14 @@ fn a_running_lane_is_kept_for_its_thread_and_options_and_otherwise_makes_way() {
     let place = same
         .endpoint
         .place(&run, Some("t"), "d", |_| false, ROOMY, false);
-    assert_eq!(place.unwrap(), Place::Kept);
+    assert_eq!(was(place.unwrap()), Was::Kept);
     assert_eq!(same.asked(), ["inspect"]);
 
     // What the driver says the tool kept from an earlier turn starts it again.
     let place = same
         .endpoint
         .place(&run, Some("t"), "d", |_| true, ROOMY, false);
-    assert_eq!(place.unwrap(), Place::Free);
+    assert_eq!(was(place.unwrap()), Was::Free);
     // Asked what it does before it is asked to leave.
     assert_eq!(same.asked(), ["inspect", "inspect", "inspect", "retire"]);
 
@@ -302,7 +370,7 @@ fn a_running_lane_is_kept_for_its_thread_and_options_and_otherwise_makes_way() {
     let place = other
         .endpoint
         .place(&run, Some("t"), "new", |_| false, ROOMY, false);
-    assert_eq!(place.unwrap(), Place::Free);
+    assert_eq!(was(place.unwrap()), Was::Free);
     assert_eq!(other.asked(), ["inspect", "inspect", "retire"]);
     assert!(other.endpoint.released().unwrap());
 
@@ -311,7 +379,7 @@ fn a_running_lane_is_kept_for_its_thread_and_options_and_otherwise_makes_way() {
     let place = busy
         .endpoint
         .place(&run, Some("t"), "new", |_| false, ROOMY, false);
-    assert_eq!(place.unwrap(), Place::Kept);
+    assert_eq!(was(place.unwrap()), Was::Kept);
     let refused = busy
         .endpoint
         .place(&run, Some("u"), "new", |_| false, ROOMY, false);
@@ -388,7 +456,7 @@ fn the_budget_counts_what_each_lane_weighed_and_the_new_one_at_its_typical_size(
     let own = Endpoint::of(Tool::Codex, &run, "new");
     // 3 x 100 weighed and 270 for the new lane: over 500, so the longest idle leaves and 470
     // fits; the busy one counts and stays.
-    make_room(&run, &own, in_bytes(500 * MIB), false);
+    let _ = make_room(&run, &own, in_bytes(500 * MIB), false);
     assert_eq!(longer.asked(), ["inspect", "retire"]);
     assert_eq!(shorter.asked(), ["inspect"]);
     assert_eq!(busy.asked(), ["inspect"]);
@@ -411,7 +479,7 @@ fn lanes_that_could_not_weigh_themselves_count_at_their_estimate_and_stay_bounde
     let own = Endpoint::of(Tool::Codex, &run, "new");
     // The default budget: each counts at 270 MiB, the new one too, so eight fit, and the three
     // idle the longest (a0, a1, a2) leave.
-    make_room(&run, &own, in_bytes(Settings::of(None).budget), false);
+    let _ = make_room(&run, &own, in_bytes(Settings::of(None).budget), false);
     let left: Vec<usize> = lanes
         .iter()
         .enumerate()
@@ -436,12 +504,12 @@ fn the_default_budget_keeps_eight_codex_lanes_and_a_ninth_sends_the_longest_idle
         .map(|n| FakeLane::start(&run, &format!("a{n}"), weighed(100 - n)))
         .collect();
     let eighth = Endpoint::of(Tool::Codex, &run, "eighth");
-    make_room(&run, &eighth, budget, false);
+    let _ = make_room(&run, &eighth, budget, false);
     assert!(seven.iter().all(|lane| lane.asked() == ["inspect"]));
     // With eight running, a ninth sends the one idle the longest away, and only it.
     let running = FakeLane::start(&run, "eighth", weighed(1));
     let ninth = Endpoint::of(Tool::Codex, &run, "ninth");
-    make_room(&run, &ninth, budget, false);
+    let _ = make_room(&run, &ninth, budget, false);
     assert_eq!(seven[0].asked(), ["inspect", "inspect", "retire"]);
     assert!(
         seven[1..]
@@ -466,7 +534,7 @@ fn a_lane_starts_only_within_both_limits_and_the_tighter_one_decides() {
         })
         .collect();
     let own = Endpoint::of(Tool::Codex, &run, "new");
-    make_room(&run, &own, Settings::of(None).room_with(None), false);
+    let _ = make_room(&run, &own, Settings::of(None).room_with(None), false);
     let left = |lanes: &[FakeLane]| -> Vec<usize> {
         lanes
             .iter()
@@ -487,7 +555,7 @@ fn a_lane_starts_only_within_both_limits_and_the_tighter_one_decides() {
         })
         .collect();
     let own2 = Endpoint::of(Tool::Codex, &run2, "new");
-    make_room(
+    let _ = make_room(
         &run2,
         &own2,
         Room {
@@ -517,7 +585,7 @@ fn under_the_defaults_heavy_lanes_stop_by_their_bytes_before_the_count() {
         })
         .collect();
     let own = Endpoint::of(Tool::Codex, &run, "new");
-    make_room(&run, &own, Settings::of(None).room_with(None), false);
+    let _ = make_room(&run, &own, Settings::of(None).room_with(None), false);
     let left: Vec<usize> = lanes
         .iter()
         .enumerate()
@@ -683,7 +751,7 @@ fn an_idle_lane_that_never_lets_go_is_ended_with_its_tool_within_the_bound() {
     let waited = started.elapsed();
     // Asked what it does, asked to leave, waited for the bound, then ended with its tool: its
     // lock is free and a new lane may start, with no turn held on the lane's exit.
-    assert_eq!(place.unwrap(), Place::Free);
+    assert_eq!(was(place.unwrap()), Was::Free);
     assert_eq!(stuck.asked(), ["inspect", "inspect", "retire"]);
     assert!(waited >= bound, "{waited:?}");
     assert!(waited < std::time::Duration::from_secs(5), "{waited:?}");
@@ -709,7 +777,7 @@ fn an_idle_lane_that_never_lets_go_is_ended_with_its_tool_within_the_bound() {
         elsewhere
             .endpoint
             .place_within(&run, (Some("t"), "new"), |_| false, ROOMY, false, bound);
-    assert_eq!(place.unwrap(), Place::Free);
+    assert_eq!(was(place.unwrap()), Was::Free);
     let exit = elsewhere
         .ended
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -855,7 +923,7 @@ fn with_every_place_busy_a_chat_lane_is_not_started_and_a_goals_lane_is() {
     let place = chat
         .place(&run, Some("t"), "d", |_| false, defaults, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
+    assert_eq!(was(place), Was::Full);
     assert!(busy.iter().all(|lane| lane.asked() == ["inspect"]));
     // Nor is a Muse lane, whose start is always optional (issue 762): the busy lanes are only
     // looked at again.
@@ -863,7 +931,7 @@ fn with_every_place_busy_a_chat_lane_is_not_started_and_a_goals_lane_is() {
     let place = muse
         .place(&run, Some("t"), "d", |_| false, defaults, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
+    assert_eq!(was(place), Was::Full);
     assert!(
         busy.iter()
             .all(|lane| lane.asked() == ["inspect", "inspect"])
@@ -873,7 +941,7 @@ fn with_every_place_busy_a_chat_lane_is_not_started_and_a_goals_lane_is() {
     let place = goal
         .place(&run, Some("t"), "d", |_| false, defaults, true)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     std::fs::remove_dir_all(&run).unwrap();
 
     // Once one of the eight is idle, the next start takes its place: the idle one leaves.
@@ -890,41 +958,130 @@ fn with_every_place_busy_a_chat_lane_is_not_started_and_a_goals_lane_is() {
     let place = next
         .place(&run, Some("t"), "d", |_| false, defaults, false)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     assert_eq!(lanes[7].asked(), ["inspect", "retire"]);
     assert!(lanes[..7].iter().all(|lane| lane.asked() == ["inspect"]));
     std::fs::remove_dir_all(&run).unwrap();
 }
 
 #[test]
-fn a_start_that_cannot_be_made_room_for_sends_nothing_away_unless_it_is_needed() {
-    // Nine lanes, one past the count of eight because a goal's lane started anyway: eight busy
-    // and one idle. The idle one leaving would still leave nine of eight, so a chat lane does
-    // not start, and it ends nothing.
+fn over_the_limits_a_chat_lane_takes_the_place_of_the_longest_idle_one_alone() {
+    // Eleven lanes, three past the count of eight (the owner lowered it, or goals' lanes started
+    // anyway): eight busy and three idle. No idle lane leaving brings them within the count, and
+    // a chat lane still starts: in the place of the one idle longest, and only that one, so the
+    // turn runs on a lane rather than a process of its own as big and started cold (issue 908).
     let run = run_dir("over");
     let mut lanes: Vec<FakeLane> = (0..8u64)
         .map(|n| FakeLane::start(&run, &format!("b{n}"), status("t", "d", 0, true)))
         .collect();
-    lanes.push(FakeLane::start(
-        &run,
-        "idle",
-        status("t", "d", 60_000, false),
-    ));
+    for (n, idle_ms) in [(0, 60_000), (1, 90_000), (2, 30_000)] {
+        lanes.push(FakeLane::start(
+            &run,
+            &format!("idle{n}"),
+            status("t", "d", idle_ms, false),
+        ));
+    }
     let room = Settings::of(None).room_with(None);
     let chat = Endpoint::of(Tool::Codex, &run, "chat");
     let place = chat
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
-    assert!(retired(&lanes).is_empty());
-    // A goal's lane starts whatever the answer: it sends the idle one away, toward the limits.
+    assert_eq!(was(place), Was::Free);
+    assert_eq!(retired(&lanes), [9], "the longest idle, alone");
+    // A goal's lane starts whatever the answer: it sends every idle one away, toward the limits.
     let goal = Endpoint::of(Tool::Codex, &run, "goal");
     let place = goal
         .place(&run, Some("t"), "d", |_| false, room, true)
         .unwrap();
-    assert_eq!(place, Place::Free);
-    assert_eq!(retired(&lanes), [8]);
+    assert_eq!(was(place), Was::Free);
+    assert_eq!(retired(&lanes), [8, 9, 10]);
+    // Only busy lanes are left: a chat lane does not start, and none of them is asked to leave.
+    let late = Endpoint::of(Tool::Codex, &run, "late");
+    let place = late
+        .place(&run, Some("t"), "d", |_| false, room, false)
+        .unwrap();
+    assert_eq!(was(place), Was::Full);
+    assert!(
+        lanes[..8]
+            .iter()
+            .all(|lane| !lane.asked().contains(&"retire".to_owned()))
+    );
     std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn a_lane_takes_the_place_of_as_many_idle_ones_as_pay_for_it() {
+    // Over the count of one, a busy lane and idle Codex lanes that weighed 110 MiB: no count of
+    // them leaving brings the lanes within it. Each idle Codex lane pays at least the 270 a new
+    // Codex lane counts at, so a Codex lane takes the place of one, and an OpenCode lane, which
+    // counts at 590, of three (two pay 540, short of it).
+    let run = run_dir("pays");
+    let busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let mut idle: Vec<FakeLane> = (0..3u64)
+        .map(|at| {
+            let mut said = status("t", "d", 100_000 - at, false);
+            said["memory_bytes"] = json!(110 * MIB);
+            FakeLane::start(&run, &format!("i{at}"), said)
+        })
+        .collect();
+    let codex = Endpoint::of(Tool::Codex, &run, "codex");
+    assert!(make_room(&run, &codex, counted(1), false).is_some());
+    assert_eq!(retired(&idle), [0]);
+    let opencode = Endpoint::of(Tool::OpenCode, &run, "opencode");
+    // Two idle lanes are left, 540 MiB of what new lanes count at: short of 590.
+    assert!(make_room(&run, &opencode, counted(1), false).is_none());
+    assert_eq!(
+        retired(&idle),
+        [0],
+        "a start that will not happen ends no lane"
+    );
+    // A third idle lane: the three pay for it, and all three leave.
+    let mut said = status("t", "d", 50_000, false);
+    said["memory_bytes"] = json!(110 * MIB);
+    idle.push(FakeLane::start(&run, "i3", said));
+    assert!(make_room(&run, &opencode, counted(1), false).is_some());
+    assert_eq!(retired(&idle), [0, 1, 2, 3]);
+    assert!(busy.asked().iter().all(|op| op == "inspect"));
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn where_the_limits_can_be_met_as_many_leave_as_meet_them_and_a_refusal_starts_nothing() {
+    // Two busy lanes and three idle ones, for a count of four: with the new lane six, so two
+    // idle lanes must leave, the fewest that meet the count (issue 908).
+    let run = run_dir("fits-two");
+    let (idle, _busy) = idle_and_busy(&run, 3);
+    let own = Endpoint::of(Tool::Codex, &run, "new");
+    assert!(make_room(&run, &own, counted(4), false).is_some());
+    assert_eq!(
+        retired(&idle),
+        [0, 1],
+        "two leave, the fewest that meet the count"
+    );
+    std::fs::remove_dir_all(&run).unwrap();
+
+    // The second of the two refuses (a turn claimed it after it was looked at). Within the limits
+    // only: the lane does not start.
+    let run = run_dir("fits-refused");
+    let mut said = status("t", "d", 100_000, false);
+    said["memory_bytes"] = json!(110 * MIB);
+    let first = FakeLane::start(&run, "i0", said.clone());
+    said["idle_ms"] = json!(90_000);
+    said["refuses"] = json!(true);
+    let claimed = FakeLane::start(&run, "i1", said);
+    let busy: Vec<FakeLane> = (0..2u64)
+        .map(|at| FakeLane::start(&run, &format!("w{at}"), status("t", "d", 0, true)))
+        .collect();
+    assert!(make_room(&run, &own_of(&run), counted(3), false).is_none());
+    assert_eq!(first.asked().last().unwrap(), "retire");
+    assert_eq!(claimed.asked().last().unwrap(), "retire");
+    assert!(claimed.endpoint.socket().exists(), "the claimed lane stays");
+    assert!(busy.iter().all(|lane| lane.asked() == ["inspect"]));
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+fn own_of(run: &Path) -> Endpoint {
+    Endpoint::of(Tool::Codex, run, "new")
 }
 
 /// Eight lanes in a run folder: `busy` running turns, the rest idle (the lower the index, the
@@ -945,6 +1102,7 @@ fn eight(run: &Path, busy: usize, his: &[usize]) -> Vec<FakeLane> {
         .collect()
 }
 
+/// Which of `lanes`, by their place, were asked to leave.
 fn retired(lanes: &[FakeLane]) -> Vec<usize> {
     lanes
         .iter()
@@ -952,6 +1110,16 @@ fn retired(lanes: &[FakeLane]) -> Vec<usize> {
         .filter(|(_, lane)| lane.asked().contains(&"retire".to_owned()))
         .map(|(n, _)| n)
         .collect()
+}
+
+/// The instance of a lane a look reaches.
+fn seen(lane: &FakeLane) -> super::gate::Instance {
+    lane.endpoint.inspect_seen().unwrap().1.unwrap()
+}
+
+/// Where a start the test plays itself, whose own lane does not matter, would start its lane.
+fn nowhere() -> (&'static Path, u64) {
+    (Path::new("/nonexistent/lane"), 0)
 }
 
 #[test]
@@ -965,7 +1133,7 @@ fn a_lane_of_the_agents_own_never_takes_an_owners_place() {
     let place = helper
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
+    assert_eq!(was(place), Was::Full);
     assert!(retired(&lanes).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
 }
@@ -982,7 +1150,7 @@ fn the_owners_turn_sends_an_idle_helper_lane_away_before_an_idle_lane_of_his() {
     let place = his
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     assert_eq!(retired(&lanes), [7]);
     std::fs::remove_dir_all(&run).unwrap();
 
@@ -995,7 +1163,7 @@ fn the_owners_turn_sends_an_idle_helper_lane_away_before_an_idle_lane_of_his() {
     let place = his
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     assert_eq!(retired(&lanes), [7]);
     std::fs::remove_dir_all(&run).unwrap();
 
@@ -1007,7 +1175,7 @@ fn the_owners_turn_sends_an_idle_helper_lane_away_before_an_idle_lane_of_his() {
     let place = his
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     assert_eq!(retired(&lanes), [7]);
     std::fs::remove_dir_all(&run).unwrap();
 }
@@ -1126,7 +1294,7 @@ fn in_auto_idle_lanes_leave_until_what_is_free_after_the_new_one_stays_above_the
     let (idle, busy) = idle_and_busy(&run, 5);
     let own = Endpoint::of(Tool::Codex, &run, "new");
     let room = Settings::of(None).room_with(Some(machine(2_200)));
-    assert!(make_room(&run, &own, room, false));
+    assert!(make_room(&run, &own, room, false).is_some());
     assert_eq!(retired(&idle), [0, 1]);
     assert!(retired(&busy).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
@@ -1136,7 +1304,7 @@ fn in_auto_idle_lanes_leave_until_what_is_free_after_the_new_one_stays_above_the
     let (idle, busy) = idle_and_busy(&run, 2);
     let own = Endpoint::of(Tool::Codex, &run, "new");
     let room = of("lane_ceiling = 3\n").room_with(Some(machine(9_000)));
-    assert!(make_room(&run, &own, room, false));
+    assert!(make_room(&run, &own, room, false).is_some());
     assert_eq!(retired(&idle), [0, 1]);
     assert!(retired(&busy).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
@@ -1147,28 +1315,36 @@ fn in_auto_idle_lanes_leave_until_what_is_free_after_the_new_one_stays_above_the
     let (idle, busy) = idle_and_busy(&run, 6);
     let own = Endpoint::of(Tool::Codex, &run, "new");
     let room = Settings::of(None).room_with(Some(machine(9_000)));
-    assert!(make_room(&run, &own, room, false));
+    assert!(make_room(&run, &own, room, false).is_some());
     assert_eq!(retired(&idle), [0, 1]);
     assert!(retired(&busy).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
 
-    // When even every idle lane leaving would not be enough, a chat lane sends none away and
-    // does not start; a goal's lane sends them away and starts.
+    // When even every idle lane leaving would not bring the machine above the reserve (other
+    // programs took its memory), a chat lane takes the place of the one idle longest, which pays
+    // for it, and starts; a goal's lane sends the rest away and starts (issue 908).
     let run = run_dir("auto-short");
-    let (idle, _busy) = idle_and_busy(&run, 2);
+    let (idle, busy) = idle_and_busy(&run, 2);
     let room = Settings::of(None).room_with(Some(machine(1_500)));
     let chat = Endpoint::of(Tool::Codex, &run, "chat");
     let place = chat
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
-    assert!(retired(&idle).is_empty());
+    assert_eq!(was(place), Was::Free);
+    assert_eq!(retired(&idle), [0]);
     let goal = Endpoint::of(Tool::Codex, &run, "goal");
     let place = goal
         .place(&run, Some("t"), "d", |_| false, room, true)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     assert_eq!(retired(&idle), [0, 1]);
+    // No idle lane is left: the next chat lane does not start, and the busy ones stay.
+    let next = Endpoint::of(Tool::Codex, &run, "next");
+    let place = next
+        .place(&run, Some("t"), "d", |_| false, room, false)
+        .unwrap();
+    assert_eq!(was(place), Was::Full);
+    assert!(retired(&busy).is_empty());
     std::fs::remove_dir_all(&run).unwrap();
 }
 
@@ -1189,14 +1365,14 @@ fn auto_enforces_ceiling_most_and_memory_budget_hard() {
     let place = own
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
+    assert_eq!(was(place), Was::Full);
     assert!(retired(&busy).is_empty());
     // Configured codex_lane_most and lane_memory_mb bind in auto mode too.
     let capped =
         of("codex_lane_most = 12\nlane_memory_mb = 3000\n").room_with(Some(machine(6_000)));
     assert_eq!(capped.most, 12);
     assert_eq!(capped.budget, 3_000 * MIB);
-    assert!(!make_room(&run, &own, capped, false));
+    assert!(make_room(&run, &own, capped, false).is_none());
     std::fs::remove_dir_all(&run).unwrap();
 
     // Configured lane_memory_mb rejects a start once busy lanes consume the budget, even when
@@ -1212,7 +1388,7 @@ fn auto_enforces_ceiling_most_and_memory_budget_hard() {
     let own_mem = Endpoint::of(Tool::Codex, &run_mem, "new");
     let room_mem =
         of("codex_lane_most = 12\nlane_memory_mb = 3000\n").room_with(Some(machine(9_000)));
-    assert!(!make_room(&run_mem, &own_mem, room_mem, false));
+    assert!(make_room(&run_mem, &own_mem, room_mem, false).is_none());
     assert!(retired(&heavy).is_empty());
     std::fs::remove_dir_all(&run_mem).unwrap();
 }
@@ -1263,13 +1439,13 @@ fn lanes_started_moments_ago_count_at_their_typical_size_until_they_have_grown()
     let place = chat
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
+    assert_eq!(was(place), Was::Full);
     // A minute on, they have weighed what they hold: the same free memory lets the lane start.
     let _old: Vec<FakeLane> = young.into_iter().map(aged).collect();
     let place = chat
         .place(&run, Some("t"), "d", |_| false, room, false)
         .unwrap();
-    assert_eq!(place, Place::Free);
+    assert_eq!(was(place), Was::Free);
     // A lane that has not weighed itself at all counts at its typical size however old it is.
     let run2 = run_dir("unweighed-young");
     let _unweighed = aged(FakeLane::start(&run2, "u", status("t", "d", 0, true)));
@@ -1278,7 +1454,7 @@ fn lanes_started_moments_ago_count_at_their_typical_size_until_they_have_grown()
     let place = chat2
         .place(&run2, Some("t"), "d", |_| false, tight, false)
         .unwrap();
-    assert_eq!(place, Place::Full);
+    assert_eq!(was(place), Was::Full);
     std::fs::remove_dir_all(&run).unwrap();
     std::fs::remove_dir_all(&run2).unwrap();
 }
@@ -1420,7 +1596,7 @@ fn a_start_waits_for_a_lane_on_its_way_out_to_let_go() {
         std::time::Duration::from_secs(5),
     );
     late.join().unwrap();
-    assert_eq!(place.unwrap(), Place::Free);
+    assert_eq!(was(place.unwrap()), Was::Free);
     assert!(began.elapsed() >= std::time::Duration::from_millis(300));
     // Held past the bound by a process no lane is (this test's own): not ended, and refused.
     let held = File::create(owner_lock(lane.socket())).unwrap();
@@ -1488,7 +1664,7 @@ fn a_turn_does_not_wait_ten_seconds_for_an_owner_that_holds_its_lock() {
         false,
         super::LEAVE_WAIT,
     );
-    assert_eq!(next.unwrap(), Place::Free);
+    assert_eq!(was(next.unwrap()), Was::Free);
     std::fs::remove_dir_all(&run).unwrap();
 }
 
@@ -1554,8 +1730,8 @@ fn a_start_that_meets_a_lane_starting_keeps_it_once_its_socket_answers() {
     binder.join().unwrap();
     let fake = started.recv().unwrap();
     assert_eq!(
-        place.unwrap(),
-        Place::Kept,
+        was(place.unwrap()),
+        Was::Kept,
         "the lane that started is the one used"
     );
     assert!(
@@ -1731,8 +1907,8 @@ fn a_starts_retirement_of_a_lane_started_otherwise_follows_whose_conversation_it
     );
     let waited = began.elapsed();
     assert_eq!(
-        place.unwrap(),
-        Place::Free,
+        was(place.unwrap()),
+        Was::Free,
         "never beside it: it was ended first"
     );
     assert!(
@@ -1806,11 +1982,371 @@ fn a_lane_hung_while_leaving_is_ended_in_the_background_and_one_that_answers_nev
         false,
         super::LEAVE_WAIT,
     );
-    assert_eq!(next.unwrap(), Place::Free, "a fresh lane may start");
+    assert_eq!(was(next.unwrap()), Was::Free, "a fresh lane may start");
     // A lane whose socket answers (one that was starting, or never left) is never ended.
     let answers = FakeLane::start(&run, "b", status("t", "d", 50, false));
     assert!(!answers.endpoint.end_if_hung_at(std::time::Instant::now()));
     assert!(!answers.endpoint.released().unwrap(), "it was not ended");
     assert_eq!(answers.asked(), ["inspect"]);
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn a_lane_another_start_has_chosen_to_leave_is_not_asked_again() {
+    // Over a count of one, another start has chosen the lane idle longest and not asked it yet:
+    // this start takes the place of the next one, never the same (one ask to leave per lane).
+    let run = run_dir("chosen-once");
+    let (idle, _busy) = idle_and_busy(&run, 2);
+    let socket = idle[0].endpoint.socket().to_owned();
+    let looked = seen(&idle[0]);
+    let mut other = super::gate::of(&run).look(None);
+    other.choose(&[], |_| ((), vec![(socket.clone(), looked)]));
+    let own = Endpoint::of(Tool::Codex, &run, "new");
+    assert!(make_room(&run, &own, counted(1), false).is_some());
+    assert_eq!(retired(&idle), [1]);
+    let _ = other.settle(
+        &[],
+        &[(socket, looked, false)],
+        |_, _| false,
+        nowhere(),
+        false,
+    );
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn a_lane_that_left_for_one_start_is_no_place_for_another() {
+    // Over a count of one, another start chose the lane idle longest and asked it, and it said
+    // it goes; its tool is still on its way out, so it still answers as idle. It stays marked
+    // until its socket is gone: this start takes the place of the next one.
+    let run = run_dir("left-once");
+    let mut said = status("t", "d", 100_000, false);
+    said["hangs"] = json!(true);
+    let leaving = FakeLane::start(&run, "i0", said);
+    let next = FakeLane::start(&run, "i1", status("t", "d", 90_000, false));
+    let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let socket = leaving.endpoint.socket().to_owned();
+    let looked = seen(&leaving);
+    let mut other = super::gate::of(&run).look(None);
+    other.choose(&[], |_| ((), vec![(socket.clone(), looked)]));
+    leaving
+        .endpoint
+        .ask::<Status>(&clarp_shim::lane::Lifecycle::Retire)
+        .unwrap();
+    let _ = other.settle(
+        &[],
+        &[(socket, looked, true)],
+        |_, _| false,
+        nowhere(),
+        false,
+    );
+    assert!(make_room(&run, &own_of(&run), counted(1), false).is_some());
+    assert_eq!(next.asked().last().unwrap(), "retire");
+    let asked = leaving.asked().iter().filter(|op| *op == "retire").count();
+    assert_eq!(asked, 1, "asked to leave once, by the start it left for");
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn a_lane_that_says_nothing_when_asked_to_leave_is_no_place() {
+    let run = run_dir("quiet");
+    let mut said = status("t", "d", 100_000, false);
+    said["quiet"] = json!(true);
+    let quiet = FakeLane::start(&run, "i0", said);
+    let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    assert!(make_room(&run, &own_of(&run), counted(1), false).is_none());
+    assert_eq!(quiet.asked().last().unwrap(), "retire");
+    assert!(quiet.endpoint.socket().exists());
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn a_hung_idle_lane_bounds_optional_room_retirement_instead_of_stalling_thirty_seconds() {
+    // Issue 908: an idle lane that takes `retire` and never answers (keeps its connection open
+    // and its socket in place) must not stall an optional start for RPC_TIMEOUT (30 s). It is
+    // cut off at ROOM_RETIRE_WAIT (~2 s) so the turn falls back to a process of its own promptly.
+    let run = run_dir("stalled-retire");
+    let mut said = status("t", "d", 100_000, false);
+    said["stalls"] = json!(true);
+    let stalled = FakeLane::start(&run, "i0", said);
+    let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let began = std::time::Instant::now();
+    assert!(make_room(&run, &own_of(&run), counted(1), false).is_none());
+    let waited = began.elapsed();
+    assert_eq!(stalled.asked().last().unwrap(), "retire");
+    assert!(
+        waited >= ROOM_RETIRE_WAIT && waited < ROOM_RETIRE_WAIT + std::time::Duration::from_secs(3),
+        "optional start must bound hung retire at ROOM_RETIRE_WAIT, waited {waited:?}"
+    );
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn in_a_mixed_rollout_lanes_from_before_and_since_both_leave_and_silence_or_refusal_does_not() {
+    const ENDING: std::time::Duration = std::time::Duration::from_millis(800);
+    let ending = json!(800);
+    let lane = |run: &Path, agent: &str, idle_ms: u64, key: &str| {
+        let mut said = status("t", "d", idle_ms, false);
+        said[key] = if key.ends_with("_ms") {
+            ending.clone()
+        } else {
+            json!(true)
+        };
+        FakeLane::start(run, agent, said)
+    };
+    let run = run_dir("mixed");
+    let lanes = [
+        lane(&run, "before", 100_000, "answers_after_ms"),
+        lane(&run, "since", 90_000, "lingers_ms"),
+    ];
+    let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let began = std::time::Instant::now();
+    assert!(make_room(&run, &own_of(&run), counted(2), false).is_some());
+    assert!(began.elapsed() >= ENDING, "the late answer was waited for");
+    assert_eq!(retired(&lanes), [0, 1]);
+    std::fs::remove_dir_all(&run).unwrap();
+
+    let run = run_dir("mixed-early");
+    let since = lane(&run, "since", 90_000, "lingers_ms");
+    let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let began = std::time::Instant::now();
+    assert!(make_room(&run, &own_of(&run), counted(2), false).is_some());
+    assert!(began.elapsed() < ENDING, "{:?}", began.elapsed());
+    assert!(since.endpoint.socket().exists());
+    std::fs::remove_dir_all(&run).unwrap();
+
+    for (case, run) in [
+        ("refuses", run_dir("mixed-refuses")),
+        ("quiet", run_dir("mixed-quiet")),
+    ] {
+        let lanes = [
+            lane(&run, "before", 100_000, "answers_after_ms"),
+            lane(&run, case, 90_000, case),
+        ];
+        let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+        assert!(
+            make_room(&run, &own_of(&run), counted(2), false).is_none(),
+            "{case}"
+        );
+        assert_eq!(retired(&lanes), [0, 1], "{case}");
+        assert!(lanes[0].endpoint.released().unwrap(), "{case}: it left");
+        assert!(lanes[1].endpoint.socket().exists(), "{case}");
+        std::fs::remove_dir_all(&run).unwrap();
+    }
+}
+
+/// What an idle lane asked to leave says when it goes: one line, its line end last.
+fn it_goes() -> Vec<u8> {
+    let mut frame = json!({"ok": true, "state": status("t", "d", 100_000, false)})
+        .to_string()
+        .into_bytes();
+    frame.push(b'\n');
+    frame
+}
+
+#[test]
+fn a_lane_that_keeps_sending_part_of_its_answer_is_cut_off_at_the_bound_counted_from_the_ask() {
+    let (mut host, mut lane) = UnixStream::pair().unwrap();
+    let answer = it_goes();
+    let parts = std::thread::spawn(move || {
+        for part in answer.chunks(answer.len() / 3) {
+            lane.write_all(part).unwrap();
+            std::thread::sleep(LEAVING_LOOK * 2);
+        }
+        lane
+    });
+    let far = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    assert!(said_it_goes(&mut host, Tool::Codex, far, || false));
+    drop(parts.join().unwrap());
+
+    const BOUND: std::time::Duration = std::time::Duration::from_millis(300);
+    let (mut host, mut lane) = UnixStream::pair().unwrap();
+    let mut part = it_goes();
+    part.pop();
+    let trickle = std::thread::spawn(move || {
+        for byte in part.iter().cycle() {
+            if lane.write_all(&[*byte]).is_err() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+    let began = std::time::Instant::now();
+    assert!(!said_it_goes(&mut host, Tool::Codex, began + BOUND, || {
+        false
+    }));
+    let took = began.elapsed();
+    assert!(took >= BOUND, "{took:?}");
+    assert!(took < BOUND + std::time::Duration::from_secs(2), "{took:?}");
+    drop(host);
+    trickle.join().unwrap();
+}
+
+#[test]
+fn an_answer_longer_than_any_can_be_is_none_and_is_read_no_further() {
+    let answer = it_goes();
+    let most = usize::try_from(MAX_STATE).unwrap();
+    let padded = |blank: usize| {
+        let mut frame = vec![b' '; blank];
+        frame.extend_from_slice(&answer);
+        frame
+    };
+    let sent = |frame: Vec<u8>| {
+        let (mut host, mut lane) = UnixStream::pair().unwrap();
+        let writer = std::thread::spawn(move || {
+            let _ = lane.write_all(&frame);
+            lane
+        });
+        let began = std::time::Instant::now();
+        let far = began + std::time::Duration::from_secs(20);
+        let went = said_it_goes(&mut host, Tool::Codex, far, || false);
+        let took = began.elapsed();
+        drop(host);
+        drop(writer.join().unwrap());
+        (went, took)
+    };
+    assert!(sent(padded(most - answer.len())).0, "the longest answer");
+    let (went, took) = sent(padded(most - answer.len() + 1));
+    assert!(!went);
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+}
+
+#[test]
+fn part_of_an_answer_its_lane_hung_up_after_is_none_whether_or_not_a_look_ran_out_first() {
+    let mut part = it_goes();
+    part.pop();
+    for late in [false, true] {
+        for goes in [false, true] {
+            let (mut host, mut lane) = UnixStream::pair().unwrap();
+            let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let socket = gone.clone();
+            let part = part.clone();
+            let writer = std::thread::spawn(move || {
+                lane.write_all(&part).unwrap();
+                if late {
+                    std::thread::sleep(LEAVING_LOOK * 3);
+                }
+                socket.store(goes, std::sync::atomic::Ordering::SeqCst);
+            });
+            let far = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let left = || gone.load(std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(
+                said_it_goes(&mut host, Tool::Codex, far, left),
+                goes,
+                "late {late}, socket gone {goes}"
+            );
+            writer.join().unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_helpers_start_leaves_the_one_place_to_an_owners_start_still_choosing_and_waits_for_none() {
+    let run = run_dir("owner-ahead");
+    let lanes = eight(&run, 7, &[]);
+    let his_start = super::gate::of(&run).look(Some(CODEX_LANE));
+    let helper = Endpoint::of(Tool::Codex, &run, "helper");
+    assert!(
+        make_room(&run, &helper, counted(10), false).is_some(),
+        "room for both"
+    );
+    assert!(retired(&lanes).is_empty());
+    assert!(
+        make_room(&run, &helper, counted(8), false).is_none(),
+        "one place: his"
+    );
+    assert!(retired(&lanes).is_empty());
+    drop(his_start);
+    mark_owners_turn(&run, "his");
+    let his = Endpoint::of(Tool::Codex, &run, "his");
+    assert!(make_room(&run, &his, counted(8), false).is_some());
+    assert_eq!(retired(&lanes), [7]);
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn an_owners_start_that_looked_before_a_helper_made_room_still_finds_the_room_left_for_it() {
+    let run = run_dir("stale-look");
+    let busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let idle = [
+        FakeLane::start(&run, "i0", status("t", "d", 100_000, false)),
+        FakeLane::start(&run, "i1", status("t", "d", 90_000, false)),
+    ];
+    mark_owners_turn(&run, "his");
+    let his = Endpoint::of(Tool::Codex, &run, "his");
+    let his_start = super::Start::look(&run, &his, counted(3));
+    let helper = Endpoint::of(Tool::Codex, &run, "helper");
+    let helpers = make_room(&run, &helper, counted(3), false);
+    assert!(helpers.is_some(), "room for both");
+    assert_eq!(retired(&idle), [0, 1]);
+    let his_place = his_start.finish(false);
+    assert!(his_place.is_some(), "the room left for his start is his");
+    let late = Endpoint::of(Tool::Codex, &run, "late");
+    assert!(make_room(&run, &late, counted(3), false).is_none());
+    assert!(busy.asked().iter().all(|op| op == "inspect"));
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn a_lane_let_start_counts_until_it_listens_and_gives_its_place_back_when_its_launch_fails() {
+    let run = run_dir("let-start");
+    mark_owners_turn(&run, "his");
+    let his = Endpoint::of(Tool::Codex, &run, "his");
+    let helper = Endpoint::of(Tool::Codex, &run, "helper");
+    let admitted = make_room(&run, &his, counted(1), false).expect("his place");
+    assert!(make_room(&run, &helper, counted(1), false).is_none());
+    drop(admitted);
+    assert!(make_room(&run, &helper, counted(1), false).is_some());
+
+    let place = his
+        .place(&run, Some("t"), "d", |_| false, counted(1), false)
+        .unwrap();
+    let Place::Free(admitted) = place else {
+        panic!("his place");
+    };
+    let early = super::Start::look(&run, &helper, counted(1));
+    let lane = FakeLane::start(&run, "his", status("t", "d", 0, true));
+    admitted.visible();
+    assert!(
+        early.finish(false).is_none(),
+        "it looked before his lane listened"
+    );
+    assert!(make_room(&run, &helper, counted(1), false).is_none());
+    assert_eq!(lane.asked(), ["inspect"], "a busy lane is only looked at");
+    std::fs::remove_dir_all(&run).unwrap();
+}
+
+#[test]
+fn only_the_lane_looked_at_is_asked_to_leave_and_no_answer_about_it_touches_its_successor() {
+    let run = run_dir("instance");
+    let old = FakeLane::start(&run, "a", status("t", "d", 100_000, false));
+    std::fs::hard_link(old.endpoint.socket(), run.join("a-old.keep")).unwrap();
+    let looked = seen(&old);
+    old.endpoint
+        .ask::<Status>(&clarp_shim::lane::Lifecycle::Retire)
+        .unwrap();
+    let new = FakeLane::start(&run, "a", status("t", "d", 100_000, false));
+    assert!(!new.endpoint.asked_to_leave(looked, ROOM_RETIRE_WAIT));
+    assert!(new.asked().is_empty(), "{:?}", new.asked());
+    let gate = super::gate::of(&run);
+    let mut other = gate.look(None);
+    let now = seen(&new);
+    let socket = new.endpoint.socket().to_owned();
+    other.choose(&[], |_| ((), vec![(socket.clone(), now)]));
+    for left in [false, true] {
+        let old_start = gate.look(None);
+        let _ = old_start.settle(
+            &[],
+            &[(socket.clone(), looked, left)],
+            |_, _| false,
+            nowhere(),
+            false,
+        );
+    }
+    let _busy = FakeLane::start(&run, "w", status("t", "d", 0, true));
+    let third = Endpoint::of(Tool::Codex, &run, "third");
+    assert!(make_room(&run, &third, counted(1), false).is_none());
+    assert!(!new.asked().contains(&"retire".to_owned()));
+    let _ = other.settle(&[], &[(socket, now, false)], |_, _| false, nowhere(), false);
     std::fs::remove_dir_all(&run).unwrap();
 }

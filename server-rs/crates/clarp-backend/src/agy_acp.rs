@@ -58,8 +58,9 @@ pub use shared::here as native_store;
 /// numbering of what it says starts again each turn ([`AcpInterpreter::shown`]).
 const SHOWN: &str = "aa";
 /// How long the driver has, after a Stop, to cancel the prompt and end agy before the shim
-/// ends the whole group: the cancel wait and agy's two chances to leave, with room.
-const STOP_GRACE_MS: u64 = 20_000;
+/// ends the whole group: the 5 s cancel wait and agy's bounded exit (2 s + 1 s), with room,
+/// well inside the 15 s bar (issue #889).
+const STOP_GRACE_MS: u64 = 10_000;
 
 pub struct AgyAcp {
     program: String,

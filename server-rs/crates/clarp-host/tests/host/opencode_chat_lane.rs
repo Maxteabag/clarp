@@ -45,8 +45,10 @@ use super::*;
 /// steer `afterstop-<x>` is stored and not read at a step, and an answer to it is stored and told
 /// only as the session is aborted (an answer to later words, told after a Stop). Each step's word is noted as it begins.
 /// While the file `locked-turn-once` exists, the first
-/// server a turn of its own starts ends before it listens, its database locked. What it was asked
-/// is noted in files beside it.
+/// server a turn of its own starts ends before it listens, its database locked, and while
+/// `locked-once` exists the first server a lane starts does. A session keeps the folder it was
+/// made in (the one asked for, or the one the file `session-folder` names). Its events go only to
+/// listeners for that folder. Requests are noted in files beside the server.
 const SERVE: &str = r#"#!/usr/bin/env python3
 import base64, json, os, queue, random, re, string, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,15 +63,20 @@ if "--version" in sys.argv:
 assert sys.argv[1:] == ["serve", "--hostname", "127.0.0.1", "--port", "0"], sys.argv
 # While the file locked-turn-once exists, the first server a turn of its own starts (its driver is
 # `opencode-turn`) ends at once, as OpenCode does when another server holds its database, and the
-# file goes.
+# file goes. The file locked-once does the same for the first server a lane starts
+# (`opencode-lane`).
 turn_locked = root / "locked-turn-once"
-if turn_locked.exists():
+lane_locked = root / "locked-once"
+if turn_locked.exists() or lane_locked.exists():
     try:
         parent = Path(f"/proc/{os.getppid()}/cmdline").read_bytes().split(b"\0")
     except OSError:
         parent = []
-    if b"opencode-turn" in parent:
-        turn_locked.unlink()
+    locked = (turn_locked if turn_locked.exists() and b"opencode-turn" in parent
+              else lane_locked if lane_locked.exists() and b"opencode-lane" in parent
+              else None)
+    if locked is not None:
+        locked.unlink()
         note("locked", str(os.getpid()))
         sys.stderr.write("\x1b[91mError: \x1b[0mUnexpected error\n\ndatabase is locked\n")
         sys.exit(1)
@@ -103,10 +110,29 @@ def ascending():
 def sessions():
     return sessions_file.read_text().split() if sessions_file.exists() else []
 
+def folder_of(sid):
+    """The folder a session was made in, as OpenCode keeps it."""
+    folders = root / "session-folders"
+    for line in (folders.read_text().splitlines() if folders.exists() else []):
+        held, _, folder = line.partition(" ")
+        if held == sid:
+            return folder
+    return None
+
+def asked_folder(handler):
+    from urllib.parse import parse_qs, urlparse
+    return parse_qs(urlparse(handler.path).query).get("directory", [""])[0]
+
 def emit(event):
+    """To every stream, as OpenCode tells it: a session's events only to the streams of the folder
+    it was made in."""
+    props = event.get("properties", {})
+    sid = props.get("sessionID") or props.get("part", {}).get("sessionID") or props.get("info", {}).get("sessionID")
+    folder = folder_of(sid) if sid else None
     with lock:
-        for q in listeners:
-            q.put(event)
+        for heard, q in listeners:
+            if folder is None or os.path.realpath(heard) == os.path.realpath(folder):
+                q.put(event)
 
 def part(sid, mid, **fields):
     return {"type": "message.part.updated", "properties": {"part": {"sessionID": sid, "messageID": mid, **fields}}}
@@ -356,7 +382,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/event":
             q = queue.Queue()
             with lock:
-                listeners.append(q)
+                listeners.append((asked_folder(self), q))
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Transfer-Encoding", "chunked")
@@ -374,7 +400,7 @@ class H(BaseHTTPRequestHandler):
         if path.startswith("/session/"):
             sid = path.split("/")[2]
             if sid in sessions():
-                return self._json(200, {"id": sid})
+                return self._json(200, {"id": sid, "directory": folder_of(sid) or ""})
             return self._json(404, {"name": "NotFoundError"})
         self._json(404, {})
     def do_POST(self):
@@ -387,7 +413,13 @@ class H(BaseHTTPRequestHandler):
             sid = f"ses_{pid}"
             with sessions_file.open("a") as f:
                 f.write(sid + "\n")
-            return self._json(200, {"id": sid})
+            # The folder it is made in: the one asked for, unless the file session-folder names
+            # another (as `opencode run` took the Host's folder, issue 915).
+            other = root / "session-folder"
+            folder = other.read_text().strip() if other.exists() else asked_folder(self)
+            with (root / "session-folders").open("a") as f:
+                f.write(f"{sid} {folder}\n")
+            return self._json(200, {"id": sid, "directory": folder})
         if path == "/permission/per_slow/reply":
             time.sleep(6.5)
             return self._json(200, True)
@@ -2334,4 +2366,58 @@ fn a_provider_out_of_free_usage_ends_the_turn_as_a_usage_limit_on_a_cold_lane_to
     }
     assert_eq!(world.lines("refused"), ["refused-cold", "refused-lane"]);
     asked(&host, "refused", "ask-after");
+}
+
+/// Issue 908. Two OpenCode servers that open its database at the same moment (the lane's, started
+/// beside the agent's first turn, and that turn's own) can find it locked, and one ends before it
+/// says where it listens. The lane's is started once more, and the turns after run on the lane.
+#[test]
+fn a_lane_whose_server_ends_before_it_listens_is_started_once_more() {
+    let world = world("opencode-start-again", "");
+    let _lanes = Lanes(world.place.root.clone());
+    std::fs::create_dir_all(world.place.root.join("work")).unwrap();
+    std::fs::write(world.place.root.join("locked-once"), "").unwrap();
+    let host = world.host();
+    let socket = world.agent(&host, "again", "opencode");
+    asked(&host, "again", "ask-one");
+    lane_ready(&socket);
+    assert!(
+        !world.place.root.join("locked-once").exists(),
+        "the lane's first server ended before it listened"
+    );
+    let lane_pid = lane_state(&socket).unwrap()["pid"].to_string();
+    asked(&host, "again", "ask-two");
+    assert_eq!(
+        world.servers().last().unwrap(),
+        &lane_pid,
+        "the turn after ran on the lane"
+    );
+}
+
+/// Issue 921. A session made in another folder than the agent's (an `opencode run` that took the
+/// Host's folder made such sessions, issue 915) runs, and tells its events, only in that folder.
+/// The turn on the agent's own server and the lane's turns follow it there, so every turn ends
+/// and is answered instead of thinking for ever.
+#[test]
+fn a_session_made_in_another_folder_is_followed_there_and_its_turns_end() {
+    let world = world("opencode-session-folder", "");
+    let _lanes = Lanes(world.place.root.clone());
+    std::fs::create_dir_all(world.place.root.join("work")).unwrap();
+    let elsewhere = world.place.root.join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(
+        world.place.root.join("session-folder"),
+        elsewhere.to_string_lossy().as_bytes(),
+    )
+    .unwrap();
+    let host = world.host();
+    let socket = world.agent(&host, "moved", "opencode");
+    asked(&host, "moved", "ask-one");
+    lane_ready(&socket);
+    asked(&host, "moved", "ask-two");
+    asked(&host, "moved", "ask-three");
+    let lane_pid = lane_state(&socket).unwrap()["pid"].to_string();
+    let servers = world.servers();
+    assert_eq!(servers[1..], [lane_pid.clone(), lane_pid], "{servers:?}");
+    assert_eq!(answers(&host, "moved", "said-ask-three"), 1);
 }

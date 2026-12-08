@@ -135,7 +135,7 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
             Err(error) => return Err(error),
         }
         let (send, input) = mpsc::sync_channel(256);
-        let _listener = Socket::control(path, send.clone(), Input::control)?;
+        let listener = Socket::control(path, send.clone(), Input::control)?;
         let login = Login::read(&mut options, |value| account(value).map(str::to_owned))?;
         // The credentials are a second login file, read the same way with no lock of its own.
         let credentials = Login::read(
@@ -219,7 +219,8 @@ fn run(path: &Path, mut options: Value) -> io::Result<()> {
         let served = lane.serve();
         // No longer answered from here on: the socket goes first, so a Host that asks finds a
         // lane on its way out (nobody listens), never a busy one that is slow to answer.
-        let _ = fs::remove_file(path);
+        // Dropped under the owner lock so it can never remove a replacement's socket (issue #790).
+        drop(listener);
         let retired = lane.leave();
         let state = lane.inspect();
         // The locks witness Claude Code's real lifetime: it has been reaped before either is

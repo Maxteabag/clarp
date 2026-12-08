@@ -99,7 +99,18 @@ fn emit(value: &Value) -> Result<()> {
 }
 
 fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
-    let sid = client.open_session(request["session"].as_str().unwrap_or_default())?;
+    let (sid, folder) = client.open_session(request["session"].as_str().unwrap_or_default())?;
+    // A session made in another folder is run, and heard from, only there (issue 921).
+    let client = match client.for_session(&folder) {
+        Some(moved) => {
+            eprintln!(
+                "clarp-shim: OpenCode: session {sid} runs in {folder}, not in {}; the turn follows it there",
+                client.directory()
+            );
+            moved
+        }
+        None => client,
+    };
     emit(&json!({"type":"session", "sessionID":sid}))?;
     let session = format!("/session/{}", component(&sid));
     let stream = client.subscribe()?;

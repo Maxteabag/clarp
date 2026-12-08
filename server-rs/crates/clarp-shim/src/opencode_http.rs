@@ -199,7 +199,10 @@ impl Client {
         Ok(receive)
     }
 
-    pub(crate) fn open_session(&self, old: &str) -> Result<String> {
+    /// Opens the agent's session, `old`, or a new one where it is empty: its id, and the folder
+    /// OpenCode runs it in (empty where OpenCode did not say).
+    pub(crate) fn open_session(&self, old: &str) -> Result<(String, String)> {
+        let folder = |session: &Value| session["directory"].as_str().unwrap_or("").to_owned();
         if old.is_empty() {
             let rules: Vec<_> = ["question", "plan_enter", "plan_exit"]
                 .iter()
@@ -209,7 +212,7 @@ impl Client {
             return result["id"]
                 .as_str()
                 .filter(|id| clarp_tool_args::native_session_name(id))
-                .map(str::to_owned)
+                .map(|id| (id.to_owned(), folder(&result)))
                 .ok_or_else(|| "OpenCode did not create a session".into());
         }
         if !clarp_tool_args::native_session_name(old) {
@@ -221,8 +224,34 @@ impl Client {
         if result["id"].as_str() != Some(old) {
             return Err(format!("OpenCode session {old} not found").into());
         }
-        Ok(old.to_string())
+        Ok((old.to_string(), folder(&result)))
     }
+
+    /// The client of the same server for the folder a session runs in, where that is another
+    /// folder than this client's (issue 921). OpenCode runs a session's prompts in the folder it
+    /// was made in and tells their events, and lists its status, only there: a session made in
+    /// another folder (by an `opencode run` that took the Host's folder, issue 915) is heard from
+    /// only through a client of its own folder. `None` for the same folder, or none said.
+    pub(crate) fn for_session(&self, folder: &str) -> Option<Self> {
+        if folder.is_empty() || same_folder(folder, &self.directory) {
+            return None;
+        }
+        Some(Self {
+            directory: folder.to_owned(),
+            ..self.clone()
+        })
+    }
+
+    /// The folder this client names.
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
+    }
+}
+
+/// Whether two folders are one, as OpenCode resolves them (by their real path where they exist).
+fn same_folder(a: &str, b: &str) -> bool {
+    let real = |p: &str| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p));
+    a == b || real(a) == real(b)
 }
 
 // ResponseLazy decodes HTTP chunking incrementally. Its Read implementation waits

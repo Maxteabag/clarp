@@ -23,6 +23,7 @@
 
 pub(crate) mod claude;
 pub(crate) mod codex;
+mod gate;
 mod holder;
 pub(crate) mod muse;
 pub(crate) mod opencode;
@@ -458,6 +459,16 @@ pub(crate) const LEAVE_WAIT: Duration = Duration::from_secs(15);
 /// once, and the lane starts for the next turn (issue 860). Retirements, and any wait no turn
 /// stands behind, keep [`LEAVE_WAIT`].
 pub(crate) const TURN_LEAVE_WAIT: Duration = Duration::from_secs(3);
+/// How often a lane asked to leave for another's room is looked at for its socket going, while
+/// its answer is waited for.
+const LEAVING_LOOK: Duration = Duration::from_millis(20);
+/// How long an optional lane start waits for an idle lane to acknowledge retirement or drop its
+/// socket before giving up on that idle lane and falling back cold (issue #908: bounded well
+/// below `RPC_TIMEOUT` so a hung idle lane never delays first output by 30 s, while still
+/// allowing mixed-rollout lanes that answer after reaping their tool within ~1–2 s).
+const ROOM_RETIRE_WAIT: Duration = Duration::from_secs(2);
+/// How long a room scan waits for a lane to answer `Inspect` before skipping it.
+const ROOM_INSPECT_WAIT: Duration = Duration::from_secs(2);
 /// How long a lane ended by its process id is given to have let go of its owner lock.
 const ENDED_WAIT: Duration = Duration::from_secs(2);
 /// How often a bounded wait looks at the owner lock again.
@@ -526,6 +537,37 @@ pub(crate) fn guard_exec(
     thread: &str,
     shim: &Path,
 ) -> io::Result<()> {
+    guard_exec_with(order, locks, thread, shim, &["--shared", "--nonblock"])
+}
+
+/// Like [`guard_exec`], taking a per-agent conversation lock exclusively (`--exclusive`) with a
+/// bounded wait (`--timeout <wait_secs>`), so two per-turn processes of the same agent cannot
+/// write or fork the same session concurrently while still allowing a killed turn's short-lived
+/// descendant to release its inherited lock descriptor (issue #1003).
+pub(crate) fn guard_exec_exclusive_wait(
+    order: &mut clarp_actor::ShimOrder,
+    locks: &Path,
+    thread: &str,
+    shim: &Path,
+    wait_secs: u64,
+) -> io::Result<()> {
+    let wait = wait_secs.to_string();
+    guard_exec_with(
+        order,
+        locks,
+        thread,
+        shim,
+        &["--exclusive", "--timeout", &wait],
+    )
+}
+
+fn guard_exec_with(
+    order: &mut clarp_actor::ShimOrder,
+    locks: &Path,
+    thread: &str,
+    shim: &Path,
+    flags: &[&str],
+) -> io::Result<()> {
     std::fs::create_dir_all(locks)?;
     let lock = clarp_shim::lane::thread_lock(locks, thread);
     if order.program == "clarp-shim" {
@@ -533,13 +575,10 @@ pub(crate) fn guard_exec(
     }
     let program = std::mem::replace(&mut order.program, "flock".into());
     let args = std::mem::take(&mut order.args);
-    order.args = vec![
-        "--shared".into(),
-        "--nonblock".into(),
-        "--no-fork".into(),
-        lock.to_string_lossy().into_owned(),
-        program,
-    ];
+    order.args = flags.iter().map(|flag| (*flag).to_owned()).collect();
+    order.args.push("--no-fork".into());
+    order.args.push(lock.to_string_lossy().into_owned());
+    order.args.push(program);
     order.args.extend(args);
     Ok(())
 }
@@ -550,12 +589,15 @@ pub(crate) fn turn_file(run: &Path, agent_id: &str) -> PathBuf {
 }
 
 /// Whether a lane that runs is used as it is or must make way for a new one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum Place {
     /// The lane that runs is the one wanted, or still runs work for the same thread: use it.
     Kept,
-    /// No lane runs now, room has been made, and a new one may start.
-    Free,
+    /// No lane runs now, room has been made, and a new one may start. Its place is counted for
+    /// every other start from here: the start keeps the admission while it launches the lane,
+    /// says [`gate::Admission::visible`] once the lane is ready, and drops it where the launch
+    /// fails or is given up, which gives the place back.
+    Free(gate::Admission),
     /// No place is free within both limits, and the lane is not one a turn needs: it does not
     /// start, and the turn runs in a process of its own (issue 786).
     Full,
@@ -737,9 +779,16 @@ impl Endpoint {
             )));
         }
         std::fs::create_dir_all(run)?;
-        if make_room(run, self, room, needed) || needed {
-            Ok(Place::Free)
+        // A needed lane is let start whatever room was made, and counts.
+        if let Some(admission) = make_room(run, self, room, needed) {
+            Ok(Place::Free(admission))
         } else {
+            // Said, so a turn that ran cold for want of a place is known in the Host's log.
+            eprintln!(
+                "clarp-host: no place for the {} lane of {}: no idle lane that may leave for it made room; its turn runs in a process of its own",
+                self.tool.name(),
+                self.agent().unwrap_or("an agent"),
+            );
             Ok(Place::Full)
         }
     }
@@ -774,6 +823,17 @@ impl Endpoint {
 
     pub(crate) fn inspect(&self) -> io::Result<Status> {
         self.ask(&Lifecycle::Inspect)
+    }
+
+    /// What the lane answers what it is, and which instance of it answered ([`gate::Instance`]):
+    /// `None` where its socket file changed while the connection was made. Bounded by
+    /// [`ROOM_INSPECT_WAIT`] so a hung lane never stalls a start's room scan for 30 s.
+    fn inspect_seen(&self) -> io::Result<(Status, Option<gate::Instance>)> {
+        let before = gate::identity(&self.socket);
+        let stream = self.connect(&Lifecycle::Inspect, ROOM_INSPECT_WAIT)?;
+        let seen = gate::Instance::reached(&self.socket, before, &stream);
+        let state = replied(&mut BufReader::new(stream), self.tool)?;
+        Ok((state, seen))
     }
 
     /// One request, and the state the lane answers with, read as `T`.
@@ -1164,9 +1224,36 @@ impl Endpoint {
         }
     }
 
+    /// Asks an idle lane to leave so another may start in its place, waiting at most `bound` for
+    /// it to say it goes or remove its socket (issue #908). Only the instance `seen` is asked.
+    fn asked_to_leave(&self, seen: gate::Instance, bound: Duration) -> bool {
+        if !seen.is_at(&self.socket) {
+            return false;
+        }
+        let Ok(stream) = UnixStream::connect(&self.socket) else {
+            return false;
+        };
+        if !seen.is_reached_by(&self.socket, &stream) {
+            return false;
+        }
+        let Ok(mut stream) = Self::send(stream, &Lifecycle::Retire, LEAVING_LOOK) else {
+            return false;
+        };
+        let until = Instant::now() + bound;
+        said_it_goes(&mut stream, self.tool, until, || !seen.is_at(&self.socket))
+    }
+
     /// One request sent, its answer to be read within `wait`.
     fn connect(&self, request: &impl Serialize, wait: Duration) -> io::Result<UnixStream> {
-        let mut stream = UnixStream::connect(&self.socket)?;
+        Self::send(UnixStream::connect(&self.socket)?, request, wait)
+    }
+
+    /// One request sent on a connection made, its answer to be read within `wait`.
+    fn send(
+        mut stream: UnixStream,
+        request: &impl Serialize,
+        wait: Duration,
+    ) -> io::Result<UnixStream> {
         stream.set_read_timeout(Some(wait.max(Duration::from_millis(1))))?;
         stream.set_write_timeout(Some(RPC_TIMEOUT))?;
         serde_json::to_writer(&mut stream, request).map_err(io::Error::other)?;
@@ -1252,80 +1339,266 @@ pub(crate) fn once_more<T>(
 /// The owner's agents come first (his rule of 25 Nov 2026). The idle lanes of agents he is not
 /// talking with leave first, longest idle first, then idle lanes of his, longest idle first. A
 /// lane for an agent of his may send any idle lane away; a lane of the agents' own may send
-/// away only idle lanes of the agents' own, so it never takes an owner's place.
+/// away only idle lanes of the agents' own, so it never takes a lane the owner's next turn is
+/// about to use. A start of his is counted at the [`gate`] before it looks at the lanes: a start
+/// of the agents' own that chooses while his is still looking leaves room for his, so where one
+/// place can be made it is his. Nobody waits for another's start.
 ///
 /// What may leave is reckoned first. A lane that is not `needed` sends nothing away unless what
-/// may leave is enough for both limits: a start that will not happen ends no lane. A `needed`
-/// lane starts whatever the answer, so it sends away what it may, toward the limits.
-fn make_room(run: &Path, own: &Endpoint, room: Room, needed: bool) -> bool {
-    let for_owner = own.agent().is_some_and(|agent| owners(run, agent));
-    let new = own.tool.typical_bytes();
-    let (mut live, mut held, growing, idle) = idle_in_order(run, &own.socket, for_owner);
-    // What lanes started moments ago will still take is not free, whatever the machine says now.
-    let room = Room {
-        free: room.free.map(|free| Free {
-            available: free.available.saturating_sub(growing),
-            ..free
-        }),
-        ..room
-    };
-    live += 1;
-    held = held.saturating_add(new);
-    let start = held;
-    let fits = |live: usize, held: u64| room.fits(live, held, new, start - held);
-    // What the lanes would be once those that may leave had, in order, until the limits hold.
-    let (mut would_live, mut would_hold) = (live, held);
-    for (_, _, memory, _) in &idle {
-        if fits(would_live, would_hold) {
-            break;
+/// may leave makes room for it, within the limits or in the place of idle lanes: a start that
+/// will not happen ends no lane. A `needed` lane starts whatever the answer, so it sends away
+/// what it may, toward the limits. Only a lane that left counts as a place: one that refused,
+/// said nothing, or had gone before it was asked does not, nor one some start merely chose, and
+/// a plan within the limits is checked against the limits again once they were asked, never
+/// taken as paid.
+///
+/// What a start looked at may be stale by the time it chooses or settles: other starts may have
+/// sent lanes it counted away, and been let start lanes it does not see yet. Both are reconciled
+/// at the [`gate`] from what it keeps of every start, so two starts never take one place and no
+/// lane that left is counted again. The place a start is given counts for every other start
+/// until its lane listens or its launch fails ([`gate::Admission`]). `None` when no place could
+/// be made; a `needed` lane is always given one.
+fn make_room(run: &Path, own: &Endpoint, room: Room, needed: bool) -> Option<gate::Admission> {
+    Start::look(run, own, room).finish(needed)
+}
+
+/// A start's look at the lanes, made once it was counted at the gate.
+struct Start<'a> {
+    own: &'a Endpoint,
+    room: Room,
+    look: gate::Look,
+    looked: Looked,
+    /// What the new lane counts at.
+    new: u64,
+}
+
+impl<'a> Start<'a> {
+    /// Counts the start at the gate (his start ahead of the agents' own from now), then looks
+    /// at every lane of `run`.
+    fn look(run: &Path, own: &'a Endpoint, room: Room) -> Self {
+        let for_owner = own.agent().is_some_and(|agent| owners(run, agent));
+        let new = own.tool.typical_bytes();
+        let look = gate::of(run).look(for_owner.then_some(new));
+        let looked = idle_in_order(run, &own.socket, for_owner);
+        // What lanes started moments ago will still take is not free, whatever the machine says
+        // now.
+        let room = Room {
+            free: room.free.map(|free| Free {
+                available: free.available.saturating_sub(looked.growing),
+                ..free
+            }),
+            ..room
+        };
+        Self {
+            own,
+            room,
+            look,
+            looked,
+            new,
         }
-        would_live -= 1;
-        would_hold = would_hold.saturating_sub(*memory);
     }
-    if !fits(would_live, would_hold) && !needed {
-        return false;
-    }
-    let mut retired = vec![false; idle.len()];
-    for (idx, (_, _, memory, lane)) in idle.iter().enumerate() {
-        if fits(live, held) {
-            break;
+
+    /// Chooses, asks, and settles: the admission of the new lane, or `None`.
+    fn finish(self, needed: bool) -> Option<gate::Admission> {
+        let Self {
+            own,
+            room,
+            mut look,
+            looked,
+            new,
+        } = self;
+        // The new lane counted among what was looked at.
+        let live = looked.lanes.len() + 1;
+        let start = looked.held.saturating_add(new);
+        // The limits with `live` lanes holding `held`, and the lanes still to come beside them.
+        let fits = |live: usize, held: u64, coming: gate::Coming| {
+            room.fits(
+                live + coming.count,
+                held.saturating_add(coming.bytes),
+                new.saturating_add(coming.bytes),
+                start.saturating_sub(held),
+            )
+        };
+        let Looked { lanes, idle, .. } = looked;
+        let planned = look.choose(&lanes, |seen| {
+            // Lanes counted that have left since, for any start, no longer count.
+            let live = live - seen.since.left;
+            let held = start.saturating_sub(seen.since.freed);
+            let coming = seen.coming();
+            // A lane another start chose, or that has gone since it was looked at, is no place.
+            let mut idle: Vec<Leaving> = idle
+                .into_iter()
+                .filter(|leaving| seen.free(&leaving.lane.socket, leaving.seen))
+                .collect();
+            let wanted = new.saturating_add(seen.ahead.bytes);
+            let within = |live: usize, held: u64| fits(live, held, coming);
+            let Some(plan) = to_leave(&idle, live, held, wanted, &within, needed) else {
+                return (None, Vec::new());
+            };
+            let chosen: Vec<Leaving> = idle.drain(..plan.leaving()).collect();
+            let rest_codex: Vec<(Endpoint, gate::Instance)> = idle
+                .into_iter()
+                .filter(|leaving| leaving.lane.tool == Tool::Codex)
+                .map(|leaving| (leaving.lane, leaving.seen))
+                .collect();
+            let marks = chosen
+                .iter()
+                .map(|leaving| (leaving.lane.socket.clone(), leaving.seen))
+                .collect();
+            (Some((plan, chosen, rest_codex)), marks)
+        });
+        let ownership = (own.socket.as_path(), new);
+        let Some((plan, chosen, rest_codex)) = planned else {
+            return look.settle(&lanes, &[], |_, _| false, ownership, needed);
+        };
+        // Only a lane that left counts as a place: one that said it goes, or whose socket went
+        // after it was asked. One that refused (a turn claimed it), said nothing, or had gone
+        // before the ask, counts as it was. Optional starts bound each ask to ROOM_RETIRE_WAIT
+        // so a hung idle lane never delays cold fallback by RPC_TIMEOUT (issue #908).
+        let retire_wait = if needed {
+            RPC_TIMEOUT
+        } else {
+            ROOM_RETIRE_WAIT
+        };
+        let (mut left, mut paid) = (0usize, 0u64);
+        let mut asked = Vec::with_capacity(chosen.len());
+        for leaving in &chosen {
+            let went = leaving.lane.asked_to_leave(leaving.seen, retire_wait);
+            if went {
+                left += 1;
+                paid = paid.saturating_add(pays(&leaving.lane, leaving.memory));
+            }
+            asked.push((leaving.lane.socket.clone(), leaving.seen, went));
         }
-        if lane.ask::<Status>(&Lifecycle::Retire).is_ok() {
-            retired[idx] = true;
-            live -= 1;
-            held = held.saturating_sub(*memory);
+        let admitted = look.settle(
+            &lanes,
+            &asked,
+            |since, ahead| match plan {
+                // Within the limits only, as they are now: the lanes that left, its own among
+                // them, and the lanes other starts were let start meanwhile. A plan that needed
+                // more of them to leave never turns into one that pays.
+                Plan::Fits(_) | Plan::Toward(_) => fits(
+                    live - since.left,
+                    start.saturating_sub(since.freed),
+                    ahead.and(since.starting),
+                ),
+                Plan::Paid(_) => left > 0 && paid >= new.saturating_add(ahead.bytes),
+            },
+            ownership,
+            needed,
+        );
+        if matches!(plan, Plan::Paid(_)) && admitted.is_some() {
+            eprintln!(
+                "clarp-host: over the lanes' limits, {left} idle lane(s) left to make room for the {} lane of {}",
+                own.tool.name(),
+                own.agent().unwrap_or("an agent"),
+            );
         }
-    }
-    let ok = fits(live, held);
-    // In auto mode, also trim excess idle Codex lanes beyond `max_idle_codex` (longest idle
-    // first, helper lanes before owner lanes) so idle app-servers don't accumulate in RAM/swap.
-    if (ok || needed)
-        && let Some(cap) = room.max_idle_codex
-    {
-        let remaining_codex: Vec<&Endpoint> = idle
-            .iter()
-            .enumerate()
-            .filter(|(idx, (_, _, _, lane))| !retired[*idx] && lane.tool == Tool::Codex)
-            .map(|(_, (_, _, _, lane))| lane)
-            .collect();
-        if remaining_codex.len() > cap {
-            let mut surplus = remaining_codex.len() - cap;
-            for lane in remaining_codex {
+        // In auto mode, also trim excess idle Codex lanes beyond `max_idle_codex` (longest idle
+        // first, helper lanes before owner lanes) so idle app-servers don't accumulate in RAM/swap.
+        if admitted.is_some()
+            && let Some(cap) = room.max_idle_codex
+            && rest_codex.len() > cap
+        {
+            let mut surplus = rest_codex.len() - cap;
+            for (lane, seen) in rest_codex {
                 if surplus == 0 {
                     break;
                 }
-                if lane.ask::<Status>(&Lifecycle::Retire).is_ok() {
+                if lane.asked_to_leave(seen, ROOM_RETIRE_WAIT) {
                     surplus -= 1;
                 }
             }
         }
+        admitted
     }
-    ok
 }
 
-/// An idle lane that may be asked to leave: whether it is the owner's, how long it has been
-/// idle, what it weighed, and where it listens.
-type Leaving = (bool, u64, u64, Endpoint);
+/// How idle lanes make room for a new one ([`to_leave`]): how many of them, in order, leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plan {
+    /// The fewest after which every limit holds.
+    Fits(usize),
+    /// No count of them brings the lanes within the limits: the fewest that pay for the new lane
+    /// ([`pays`]), whose place it takes.
+    Paid(usize),
+    /// A `needed` lane where no count fits: every one, toward the limits.
+    Toward(usize),
+}
+
+impl Plan {
+    fn leaving(self) -> usize {
+        match self {
+            Self::Fits(count) | Self::Paid(count) | Self::Toward(count) => count,
+        }
+    }
+}
+
+/// How many of `idle`, in order, leave for a new lane of `new` bytes, with `live` lanes holding
+/// `held` bytes, the new one counted. Every count is tried for the limits (`fits`) first, and
+/// the fewest that fits is taken: fewer leave for nothing. Only where none fits, not even all of
+/// them, does the new lane take the place of the fewest that pay for it, and a `needed` lane
+/// (which starts anyway) sends them all away instead. `None`: the lane does not start.
+fn to_leave(
+    idle: &[Leaving],
+    live: usize,
+    held: u64,
+    new: u64,
+    fits: &impl Fn(usize, u64) -> bool,
+    needed: bool,
+) -> Option<Plan> {
+    let (mut would_live, mut would_hold) = (live, held);
+    let (mut paid, mut pays_at) = (0u64, None);
+    for (count, leaving) in idle.iter().enumerate() {
+        if fits(would_live, would_hold) {
+            return Some(Plan::Fits(count));
+        }
+        would_live -= 1;
+        would_hold = would_hold.saturating_sub(leaving.memory);
+        paid = paid.saturating_add(pays(&leaving.lane, leaving.memory));
+        if pays_at.is_none() && paid >= new {
+            pays_at = Some(count + 1);
+        }
+    }
+    let all = idle.len();
+    if fits(would_live, would_hold) {
+        Some(Plan::Fits(all))
+    } else if needed {
+        Some(Plan::Toward(all))
+    } else {
+        pays_at.map(Plan::Paid)
+    }
+}
+
+/// What an idle lane that leaves pays toward a new one: what it weighed, and never less than a
+/// new lane of its own tool counts at, so a lane makes room for one like it.
+fn pays(lane: &Endpoint, weighed: u64) -> u64 {
+    weighed.max(lane.tool.typical_bytes())
+}
+
+/// An idle lane that may be asked to leave.
+struct Leaving {
+    /// It is the owner's.
+    his: bool,
+    idle_ms: u64,
+    /// What it weighed.
+    memory: u64,
+    lane: Endpoint,
+    /// The instance of it that was looked at, and is the only one asked.
+    seen: gate::Instance,
+}
+
+/// The lanes of a run folder as one start looked at them.
+struct Looked {
+    /// Every lane that answered, as counted.
+    lanes: Vec<gate::Counted>,
+    /// What they weigh together.
+    held: u64,
+    /// What those started moments ago may still grow by.
+    growing: u64,
+    /// The idle ones that may leave, in the order they leave.
+    idle: Vec<Leaving>,
+}
 
 /// How long after its start a lane is still taken to grow: Codex loads the conversation on its
 /// first turn, which a weighing before it does not show.
@@ -1349,26 +1622,47 @@ fn still_to_grow(lane: &Endpoint, state: &Status) -> u64 {
     }
 }
 
-/// The lanes of the run folder but `skip`: how many answer and what they weigh together, and of
+/// The lanes of the run folder but `skip`: each that answers, what they weigh together, and of
 /// them the idle ones that may leave, in the order they leave (the owner's rule of 25 Nov 2026):
 /// the agents' own first, then his, each longest idle first. His are among them only `for_owner`.
-fn idle_in_order(run: &Path, skip: &Path, for_owner: bool) -> (usize, u64, u64, Vec<Leaving>) {
-    let mut idle = Vec::new();
-    let (mut live, mut held, mut growing) = (0usize, 0u64, 0u64);
-    for (lane, state) in answering(run, skip) {
+/// One whose socket file changed while it was asked counts, and is not asked to leave: which lane
+/// answered is not known.
+fn idle_in_order(run: &Path, skip: &Path, for_owner: bool) -> Looked {
+    let mut looked = Looked {
+        lanes: Vec::new(),
+        held: 0,
+        growing: 0,
+        idle: Vec::new(),
+    };
+    for (lane, state, seen) in answering(run, skip) {
         let memory = weight(&lane, &state);
-        live += 1;
-        held = held.saturating_add(memory);
-        growing = growing.saturating_add(still_to_grow(&lane, &state));
-        if state.claim.is_none() && state.available {
+        looked.lanes.push(gate::Counted {
+            socket: lane.socket.clone(),
+            seen,
+            bytes: memory,
+        });
+        looked.held = looked.held.saturating_add(memory);
+        looked.growing = looked.growing.saturating_add(still_to_grow(&lane, &state));
+        if let Some(seen) = seen
+            && state.claim.is_none()
+            && state.available
+        {
             let his = lane.agent().is_some_and(|agent| owners(run, agent));
             if for_owner || !his {
-                idle.push((his, state.idle_ms, memory, lane));
+                looked.idle.push(Leaving {
+                    his,
+                    idle_ms: state.idle_ms,
+                    memory,
+                    lane,
+                    seen,
+                });
             }
         }
     }
-    idle.sort_by_key(|(his, idle_ms, _, _)| (*his, std::cmp::Reverse(*idle_ms)));
-    (live, held, growing, idle)
+    looked
+        .idle
+        .sort_by_key(|leaving| (leaving.his, std::cmp::Reverse(leaving.idle_ms)));
+    looked
 }
 
 /// In auto, sheds idle lanes whenever free memory is below the reserve, total live lanes or
@@ -1381,10 +1675,13 @@ pub(crate) fn shed(run: &Path, settings: &Settings, memory: Option<Memory>) -> u
     };
     let room = settings.room_with(Some(memory));
     let reserve = settings.reserve_of(memory);
-    let (mut live, mut held, _, idle) = idle_in_order(run, Path::new(""), true);
+    let looked = idle_in_order(run, Path::new(""), true);
+    let mut live = looked.lanes.len();
+    let mut held = looked.held;
+    let idle = looked.idle;
     let mut idle_codex = idle
         .iter()
-        .filter(|(_, _, _, lane)| lane.tool == Tool::Codex)
+        .filter(|leaving| leaving.lane.tool == Tool::Codex)
         .count();
     let max_idle_codex = room.max_idle_codex.unwrap_or(usize::MAX);
     let needs_shed = |live: usize, held: u64, freed: u64, idle_codex: usize| {
@@ -1397,7 +1694,7 @@ pub(crate) fn shed(run: &Path, settings: &Settings, memory: Option<Memory>) -> u
         return 0;
     }
     let (mut freed, mut left) = (0u64, 0usize);
-    for (_, _, weighed, lane) in idle {
+    for leaving in idle {
         if !needs_shed(live, held, freed, idle_codex) {
             break;
         }
@@ -1405,14 +1702,14 @@ pub(crate) fn shed(run: &Path, settings: &Settings, memory: Option<Memory>) -> u
         let only_codex_cap = memory.available.saturating_add(freed) >= reserve
             && live <= room.most
             && held <= room.budget;
-        if only_codex_cap && lane.tool != Tool::Codex {
+        if only_codex_cap && leaving.lane.tool != Tool::Codex {
             continue;
         }
-        if lane.ask::<Status>(&Lifecycle::Retire).is_ok() {
-            freed = freed.saturating_add(weighed);
+        if leaving.lane.asked_to_leave(leaving.seen, ROOM_RETIRE_WAIT) {
+            freed = freed.saturating_add(leaving.memory);
             live = live.saturating_sub(1);
-            held = held.saturating_sub(weighed);
-            if lane.tool == Tool::Codex {
+            held = held.saturating_sub(leaving.memory);
+            if leaving.lane.tool == Tool::Codex {
                 idle_codex = idle_codex.saturating_sub(1);
             }
             left += 1;
@@ -1468,17 +1765,17 @@ pub(crate) fn watch_pressure(run: &Path) {
     }
 }
 
-/// Every lane in the run folder but `skip` that answers what it is, with its answer. A socket
-/// nothing answers on (a lane that has left) is passed over.
-fn answering(run: &Path, skip: &Path) -> Vec<(Endpoint, Status)> {
+/// Every lane in the run folder but `skip` that answers what it is, with its answer and the
+/// instance that answered. A socket nothing answers on (a lane that has left) is passed over.
+fn answering(run: &Path, skip: &Path) -> Vec<(Endpoint, Status, Option<gate::Instance>)> {
     lanes_in(run)
         .into_iter()
         .filter(|lane| lane.socket != skip)
         // Asked, not locked: taking another lane's owner lock, even for a moment, could make
         // a lane of that agent that starts in that moment fail (review of 23 Nov 2026).
         .filter_map(|lane| {
-            let state = lane.inspect().ok()?;
-            Some((lane, state))
+            let (state, seen) = lane.inspect_seen().ok()?;
+            Some((lane, state, seen))
         })
         .collect()
 }
@@ -1601,6 +1898,59 @@ fn line(input: &mut impl BufRead, tool: Tool) -> io::Result<Vec<u8>> {
         ));
     }
     Ok(line)
+}
+
+/// Whether a lane asked to leave on `stream` left for that ask, decided by `until` at the latest:
+/// it said it goes, in one whole line of at most [`MAX_STATE`] bytes that came before `until`, or
+/// it was seen to have `left` (its socket gone) since it was asked. Each read waits at most
+/// [`LEAVING_LOOK`], and never past `until`, which is not moved by what arrives: a lane that keeps
+/// sending part of a line is cut off at `until` as one that says nothing is, and one that sends
+/// more than an answer can be is cut off as soon as it has, with no more than that kept. Part of
+/// a line is no answer, whether the connection ends right after it or later; a refusal is none
+/// either.
+fn said_it_goes(
+    stream: &mut UnixStream,
+    tool: Tool,
+    until: Instant,
+    left: impl Fn() -> bool,
+) -> bool {
+    let most = usize::try_from(MAX_STATE).unwrap_or(usize::MAX);
+    // Bytes, kept across the reads: an answer may arrive in parts.
+    let mut said = Vec::new();
+    let mut part = [0; 8 * 1024];
+    loop {
+        let rest = until.saturating_duration_since(Instant::now());
+        let room = most.saturating_sub(said.len()).min(part.len());
+        if rest.is_zero()
+            || room == 0
+            || stream
+                .set_read_timeout(Some(rest.min(LEAVING_LOOK)))
+                .is_err()
+        {
+            return left();
+        }
+        match stream.read(&mut part[..room]) {
+            Ok(0) => return left(),
+            Ok(read) => {
+                let from = said.len();
+                said.extend_from_slice(&part[..read]);
+                if Instant::now() >= until {
+                    return left();
+                }
+                if let Some(end) = said[from..].iter().position(|byte| *byte == b'\n') {
+                    return replied::<Status>(&mut &said[..=from + end], tool).is_ok();
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            // On its way out: its socket is gone, and its answer may wait for its exit.
+            Err(error) if unanswered(&error) => {
+                if left() {
+                    return true;
+                }
+            }
+            Err(_) => return left(),
+        }
+    }
 }
 
 /// A socket nobody listens on any more, or a connection closed without an answer: what a lane

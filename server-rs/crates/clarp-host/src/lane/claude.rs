@@ -174,11 +174,37 @@ fn threads(run: &Path) -> PathBuf {
     run.join("claude-threads")
 }
 
-/// A turn of a process of its own takes its conversation's lock shared, and is refused while
-/// a lane holds it: one writer per conversation.
-/// The layer's lock ([`super::guard_exec`]); a Claude turn's program is never the shim itself.
+/// The conversation session id a non-fork Claude turn operates on (`--resume` or `--session-id`).
+/// Returns `None` for conversation forks, which copy the session under a new id.
+pub(crate) fn session_name(order: &ShimOrder) -> Option<&str> {
+    if order
+        .env
+        .iter()
+        .any(|(name, _)| name == clarp_actor::fork::FORK_ENV)
+        || order.args.iter().any(|arg| arg == "--fork-session")
+    {
+        return None;
+    }
+    flag(&order.args, "--resume").or_else(|| flag(&order.args, "--session-id"))
+}
+
+/// A turn of a process of its own takes its conversation's lock exclusively, so neither a lane
+/// nor another per-turn Claude process can write or fork the same session concurrently (issue #1003).
 pub(crate) fn guard_turn(order: &mut ShimOrder, run: &Path, session: &str) -> io::Result<()> {
     super::guard_exec(order, &threads(run), session, Path::new("clarp-shim"))
+}
+
+/// Guards a per-turn Claude launch with a per-agent exclusive session lock (`--exclusive
+/// --timeout 1 --no-fork`), so two turns of the same agent can never write or fork the same
+/// Claude session concurrently even when the Claude chat lane is off (issue #1003).
+pub(crate) fn guard_agent_session(
+    order: &mut ShimOrder,
+    run: &Path,
+    agent_id: &str,
+    session: &str,
+) -> io::Result<()> {
+    let key = format!("{agent_id}-{session}");
+    super::guard_exec_exclusive_wait(order, &threads(run), &key, Path::new("clarp-shim"), 1)
 }
 
 impl Lane {
@@ -238,9 +264,9 @@ impl Lane {
         )?;
         // Kept: the lane wanted is there. Full: every place runs work, so none is started and
         // the agent's turns run in processes of their own until a place is free (issue 786).
-        if matches!(place, Place::Kept | Place::Full) {
+        let Place::Free(admission) = place else {
             return Ok(None);
-        }
+        };
         let mut lane_order = order.clone();
         lane_order.stdin_file = self.endpoint.socket().with_extension("stdin");
         let owned: Vec<PathBuf> = crate::mcp::configure(&mut lane_order, mcp.0, mcp.1.as_deref())
@@ -266,9 +292,14 @@ impl Lane {
         let file = run.join(format!("claude-lane-{}.json", crate::ids::hex(8)));
         let started = self.spawn(launcher, run, &lane_order, &options, &file);
         let _ = std::fs::remove_file(file);
-        if started.is_err() {
-            for owned in &owned {
-                let _ = std::fs::remove_file(owned);
+        match &started {
+            // Ready: it listens, and every later look sees it.
+            Ok(_) => admission.visible(),
+            // The admission is dropped with the attempt, which gives its place back.
+            Err(_) => {
+                for owned in &owned {
+                    let _ = std::fs::remove_file(owned);
+                }
             }
         }
         started.map(Some)
@@ -470,14 +501,34 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_of_its_own_process_takes_its_conversations_lock_shared() {
+    fn a_turn_of_its_own_process_takes_both_its_lane_lock_and_per_agent_exclusive_session_lock() {
         let run = std::env::temp_dir().join(format!("claude-lane-guard-{}", std::process::id()));
         let mut turn = order(&ARGS);
+        assert_eq!(super::session_name(&turn), Some("s-1"));
         guard_turn(&mut turn, &run, "s-1").unwrap();
         assert_eq!(turn.program, "flock");
         assert_eq!(&turn.args[..3], ["--shared", "--nonblock", "--no-fork"]);
         assert!(turn.args[3].starts_with(run.join("claude-threads").to_str().unwrap()));
         assert_eq!(turn.args[4], "claude");
+
+        let mut turn2 = order(&ARGS);
+        super::guard_agent_session(&mut turn2, &run, "agent-1", "s-1").unwrap();
+        assert_eq!(turn2.program, "flock");
+        assert_eq!(
+            &turn2.args[..4],
+            ["--exclusive", "--timeout", "1", "--no-fork"]
+        );
+        assert!(turn2.args[4].starts_with(run.join("claude-threads").to_str().unwrap()));
+        assert_eq!(turn2.args[5], "claude");
+
+        // Conversation forks do not lock the parent session.
+        let mut forked = order(&["-p", "--resume", "s-1", "--fork-session"]);
+        assert_eq!(super::session_name(&forked), None);
+        forked.args.pop();
+        forked
+            .env
+            .push((clarp_actor::fork::FORK_ENV.into(), "1".into()));
+        assert_eq!(super::session_name(&forked), None);
         std::fs::remove_dir_all(&run).unwrap();
     }
 }

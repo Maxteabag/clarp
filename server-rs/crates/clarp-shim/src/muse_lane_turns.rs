@@ -132,7 +132,10 @@ impl Lane {
                     }
                 }
                 Some(Input::Stop(attempt, grace_ms, mut stream)) => {
-                    let reply = match self.stop(attempt, Duration::from_millis(grace_ms)) {
+                    let grace = Some(Duration::from_millis(grace_ms))
+                        .filter(|grace| !grace.is_zero())
+                        .unwrap_or(STOP_GRACE);
+                    let reply = match self.stop(attempt, grace) {
                         Ok(()) => Reply::ok(None),
                         Err(error) => Reply::failed(error.to_string()),
                     };
