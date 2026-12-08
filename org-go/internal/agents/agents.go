@@ -114,6 +114,11 @@ func New(store *db.Store, auditLog *audit.Logger) *Service {
 	}
 }
 
+// Register mounts shared org agent transfer, list, and turn routes onto mux (implements server.RouteRegistrar).
+func Register(mux *http.ServeMux, authSvc *auth.Service, store *db.Store, auditLog *audit.Logger) {
+	New(store, auditLog).RegisterRoutes(mux, authSvc.RequireAuth)
+}
+
 // RegisterRoutes mounts the shared org agent transfer, list, and multi-user turn routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("POST /v1/agents/transfer", requireAuth(s.handleTransfer))

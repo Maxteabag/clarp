@@ -43,6 +43,11 @@ func New(store *db.Store, auditLog *audit.Logger) *Service {
 	}
 }
 
+// Register mounts Open Room Protocol v1 and peer card routes onto mux (implements server.RouteRegistrar).
+func Register(mux *http.ServeMux, authSvc *auth.Service, store *db.Store, auditLog *audit.Logger) {
+	New(store, auditLog).RegisterRoutes(mux, authSvc.RequireAuth)
+}
+
 // RegisterRoutes mounts the Open Room Protocol v1 endpoints and public peer card endpoint.
 func (s *Service) RegisterRoutes(mux *http.ServeMux, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("POST /v1/rooms", requireAuth(s.handleCreateRoom))
