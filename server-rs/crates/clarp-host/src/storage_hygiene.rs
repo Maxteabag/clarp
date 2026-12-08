@@ -564,7 +564,7 @@ fn log_disk_bytes(agent_dir: &Path) -> u64 {
 
 fn compact_dormant_log_at(
     agent_dir: &Path,
-    codecs: &clarp_codec::CodecSet,
+    codecs: &clarp_ports::codec::CodecSet,
     expected_last_seq: clarp_ports::log::Seq,
 ) -> Result<clarp_store_sqlite::CompactLogReport, clarp_ports::log::LogError> {
     use clarp_ports::log::{LogEngine as _, LogError};
@@ -612,7 +612,7 @@ fn compact_dormant_log_at(
 pub fn compact_dormant_logs(
     agents_dir: &Path,
     targets: &DormantLogTargets,
-    codecs: &clarp_codec::CodecSet,
+    codecs: &clarp_ports::codec::CodecSet,
     now: SystemTime,
 ) -> DormantLogSweepStats {
     compact_dormant_logs_with_limits(
@@ -629,7 +629,7 @@ pub fn compact_dormant_logs(
 fn compact_dormant_logs_with_limits(
     agents_dir: &Path,
     targets: &DormantLogTargets,
-    codecs: &clarp_codec::CodecSet,
+    codecs: &clarp_ports::codec::CodecSet,
     now: SystemTime,
     min_bytes: u64,
     max_per_sweep: usize,
