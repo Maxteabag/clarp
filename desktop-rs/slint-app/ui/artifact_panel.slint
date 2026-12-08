@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText, ChromeText } from "theme.slint";
 import { Block, MessageBlock, TableRow, MessageImage, BlockIcon, CopyIcon } from "transcript.slint";
+import { ProcessJob, ProcessHelper } from "processes.slint";
 
 // One artifact entry in the chat's Artifacts list and switcher.
 export struct PanelArtifactItem {
@@ -20,15 +21,66 @@ export struct PdfPageItem {
     height: float,
 }
 
-// State and callbacks for the right-hand slide-in Artifacts side panel.
+// One revision snapshot in the Living Canvas version stepper (v1, v2, v3...).
+export struct PanelVersionItem {
+    index: int,
+    label: string,
+    summary: string,
+    stamp: string,
+    active: bool,
+}
+
+// One line in a unified inline diff view (version diff or file diff).
+export struct PanelDiffLine {
+    // "add", "del", "ctx", "hunk"
+    kind: string,
+    line-no: string,
+    text: string,
+}
+
+// One workspace file diff entry in the auxiliary Diffs tab.
+export struct PanelFileDiffItem {
+    id: string,
+    title: string,
+    path: string,
+    stats: string,
+    additions: string,
+    deletions: string,
+    preview: string,
+    artifact-id: string,
+}
+
+// One shell command execution and output entry in the auxiliary Terminal tab.
+export struct PanelTerminalEntry {
+    id: string,
+    command: string,
+    status: string,
+    output: string,
+    stamp: string,
+}
+
+// One extracted citation / source reference in the auxiliary Sources drawer.
+export struct PanelSourceItem {
+    index: int,
+    // "web" or "file"
+    kind: string,
+    label: string,
+    title: string,
+    snippet: string,
+    target: string,
+}
+
+// State and callbacks for the right-hand slide-in Auxiliary / Canvas side panel.
 export global ArtifactPanelBridge {
     in-out property <bool> open;
     in-out property <bool> fullscreen;
     // Preferred docked width (px), dragged by the user via the left sash.
     in-out property <length> panel-width: 480px;
-    // "list", "report", "code", "table", "image", "pdf"
+    // Active top-level auxiliary tab: "canvas", "diffs", "jobs", "terminal", "sources"
+    in-out property <string> aux-tab: "canvas";
+    // Canvas content mode: "list", "report", "code", "table", "image", "pdf"
     in-out property <string> mode: "list";
-    // "preview" or "source"
+    // Canvas sub-tab: "preview", "source", or "diff"
     in-out property <string> tab: "preview";
     in-out property <bool> wrap: true;
     // Artifact zoom multiplier (0.5..=3.0, default 1.0 = 100%).
@@ -51,8 +103,34 @@ export global ArtifactPanelBridge {
     // Quick "Save as artifact" button (shown when inspecting a chat message).
     in property <bool> can-save-artifact;
     in-out property <bool> saved-artifact;
-    // Transient confirmation toast shown after saving an answer as an artifact.
+    // Transient confirmation toast shown after saving / exporting.
     in property <string> save-toast;
+
+    // Living Canvas editing, version history, and steering state.
+    in-out property <bool> editing;
+    in property <bool> editable;
+    in property <bool> dirty;
+    in-out property <string> edit-text;
+    in-out property <int> cursor-offset;
+    in-out property <string> steer-instruction;
+    in property <[PanelVersionItem]> versions;
+    in property <int> version-count: 0;
+    in property <int> active-version-index: 0;
+    in property <string> version-label;
+    in property <[PanelDiffLine]> version-diff-lines;
+    in property <string> version-diff-stats;
+
+    // Auxiliary tab counts & payloads
+    in property <int> diffs-count: 0;
+    in property <int> jobs-count: 0;
+    in property <int> terminal-count: 0;
+    in property <int> sources-count: 0;
+    in property <string> sources-title;
+    in property <[PanelFileDiffItem]> file-diffs;
+    in property <[ProcessJob]> aux-jobs;
+    in property <[ProcessHelper]> aux-helpers;
+    in property <[PanelTerminalEntry]> terminal-entries;
+    in property <[PanelSourceItem]> source-items;
 
     // Chat artifacts list & switcher (1-based index when >= 0)
     in property <[PanelArtifactItem]> items;
@@ -86,6 +164,7 @@ export global ArtifactPanelBridge {
     callback link-clicked(string);
     callback image-moved(int);
     callback tab-changed(string);
+    callback aux-tab-changed(string);
     callback fullscreen-changed(bool);
     callback bounds-changed(float, float, float, float);
     callback sync-webview();
@@ -93,6 +172,21 @@ export global ArtifactPanelBridge {
     callback zoom-in();
     callback zoom-out();
     callback zoom-reset();
+    // Living Canvas & Auxiliary actions
+    callback toggle-edit();
+    callback edit-changed(string);
+    callback save-edit();
+    callback revert-edit();
+    callback select-version(int);
+    callback step-version(int);
+    callback steer-canvas(string, bool);
+    callback export-action(string);
+    callback open-file-diff(string);
+    callback open-aux-job(string);
+    callback open-aux-helper(string);
+    callback stop-aux-work(string, string);
+    callback open-interactive-terminal();
+    callback open-source(string, string);
 }
 
 // One cell of the panel's sticky-header table.
@@ -117,13 +211,13 @@ component PanelTableCell inherits Rectangle {
     }
 }
 
-// Small segmented tab button (Preview / Source).
+// Small segmented tab button (Preview / Source / Diff).
 component TabPill inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     callback clicked();
     height: 22px;
-    width: pill-text.preferred-width + 16px;
+    width: pill-text.preferred-width + 14px;
     border-radius: 4px;
     background: root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: button;
@@ -143,9 +237,94 @@ component TabPill inherits Rectangle {
     }
 }
 
-// Right-hand slide-in Artifacts side panel. Docks beside the live chat
-// workspace with a smooth width animation and draggable left resize sash,
-// or expands to fullscreen when toggled.
+// Top-level auxiliary workspace tab pill with optional live count badge.
+component AuxTabPill inherits Rectangle {
+    in property <string> label;
+    in property <int> count: 0;
+    in property <bool> active;
+    in property <string> key-id;
+    callback clicked();
+    height: 24px;
+    width: inner.preferred-width;
+    border-radius: 6px;
+    background: root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
+    border-width: root.active ? 1px : 0px;
+    border-color: Palette.accent.with-alpha(0.4);
+    accessible-role: button;
+    accessible-id: root.key-id;
+    accessible-label: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
+    accessible-action-default => { root.clicked(); }
+    inner := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            color: root.active ? Palette.accent : Palette.muted;
+            font-size: 11 * Look.unit;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+        if root.count > 0: Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 15px;
+            width: Math.max(15px, cnt.preferred-width + 8px);
+            border-radius: 7.5px;
+            background: root.active ? Palette.accent.with-alpha(0.26) : Palette.control;
+            cnt := Text {
+                text: root.count;
+                color: root.active ? Palette.accent : Palette.muted;
+                font-size: 9.5 * Look.unit;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Compact pill button used in Canvas steering, version, and export strips.
+component CanvasActionPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> active;
+    in property <string> key-id;
+    callback clicked();
+    height: 24px;
+    width: lbl.preferred-width + 16px;
+    border-radius: 6px;
+    background: root.primary
+        ? (touch.pressed ? Palette.accent.darker(0.15) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
+        : root.active
+            ? Palette.accent.with-alpha(0.18)
+            : (touch.has-hover ? Palette.hover : Palette.control);
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.active ? Palette.accent.with-alpha(0.5) : Palette.border;
+    accessible-role: button;
+    accessible-id: root.key-id;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    lbl := Text {
+        text: root.label;
+        color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+        font-size: 11 * Look.unit;
+        font-weight: root.primary || root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Right-hand slide-in Auxiliary & Living Canvas side panel. Docks beside the
+// live chat workspace with a smooth width animation and draggable left resize
+// sash, or expands to fullscreen when toggled.
 export component ArtifactSidePanel inherits Rectangle {
     in property <length> workspace-width: 1100px;
     in property <bool> docked: true;
@@ -153,6 +332,8 @@ export component ArtifactSidePanel inherits Rectangle {
     property <length> min-panel: 300px;
     property <length> max-panel: Math.max(320px, root.workspace-width * 0.72);
     property <bool> resizing;
+    property <bool> export-menu-open: false;
+    property <bool> version-menu-open: false;
     property <length> target-width: ArtifactPanelBridge.open
         ? (root.docked ? Math.clamp(ArtifactPanelBridge.panel-width, root.min-panel, root.max-panel) : root.workspace-width)
         : 0px;
@@ -190,10 +371,9 @@ export component ArtifactSidePanel inherits Rectangle {
     property <int> selected-list-index: ArtifactPanelBridge.selected-index;
     changed selected-list-index => { root.reveal-selected(); }
     function reveal-selected() {
-        if (ArtifactPanelBridge.mode != "list" || ArtifactPanelBridge.items.length <= 0 || root.selected-list-index < 0) {
+        if (ArtifactPanelBridge.aux-tab != "canvas" || ArtifactPanelBridge.mode != "list" || ArtifactPanelBridge.items.length <= 0 || root.selected-list-index < 0) {
             return;
         }
-        // Approximate row pitch so arrow navigation keeps the highlighted item in view.
         if (root.selected-list-index * 72px < -list-view.content-y) {
             list-view.content-y = Math.min(0px, -(root.selected-list-index * 72px));
         } else if ((root.selected-list-index + 1) * 72px > -list-view.content-y + list-view.visible-height) {
@@ -213,9 +393,16 @@ export component ArtifactSidePanel inherits Rectangle {
     // Active body content is instantiated only on the visible panel instance
     // (docked or fullscreen, never both at once, and never while closed).
     property <bool> active-body: root.visible && root.width > 16px;
+    property <bool> on-canvas: ArtifactPanelBridge.aux-tab == "canvas";
     property <[PanelArtifactItem]> empty-items;
     property <[MessageBlock]> empty-blocks;
     property <[PdfPageItem]> empty-pdf-pages;
+    property <[PanelDiffLine]> empty-diff-lines;
+    property <[PanelFileDiffItem]> empty-file-diffs;
+    property <[ProcessJob]> empty-jobs;
+    property <[ProcessHelper]> empty-helpers;
+    property <[PanelTerminalEntry]> empty-terminal;
+    property <[PanelSourceItem]> empty-sources;
 
     property <int> pin-ticks;
     property <bool> pin-end;
@@ -241,9 +428,17 @@ export component ArtifactSidePanel inherits Rectangle {
         );
     }
 
-    property <bool> show-source-view: ArtifactPanelBridge.mode == "code"
-        || (ArtifactPanelBridge.has-source && ArtifactPanelBridge.tab == "source");
-    property <bool> show-tabs: ArtifactPanelBridge.has-source && (ArtifactPanelBridge.mode == "report" || ArtifactPanelBridge.mode == "table");
+    property <bool> show-diff-view: root.on-canvas
+        && ArtifactPanelBridge.mode != "list"
+        && ArtifactPanelBridge.tab == "diff"
+        && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
+    property <bool> show-source-view: root.on-canvas
+        && !root.show-diff-view
+        && (ArtifactPanelBridge.editing
+            || ArtifactPanelBridge.mode == "code"
+            || (ArtifactPanelBridge.has-source && ArtifactPanelBridge.tab == "source"));
+    property <bool> show-tabs: ArtifactPanelBridge.mode != "list"
+        && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
     property <bool> show-switcher: ArtifactPanelBridge.total-count > 1 && ArtifactPanelBridge.current-index >= 0;
     property <length> body-width: root.docked ? Math.max(0px, root.width - 4px) : Math.min(root.width, 1320px);
     property <length> body-x: root.docked ? 4px : (root.width - root.body-width) / 2;
@@ -253,7 +448,7 @@ export component ArtifactSidePanel inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
-            if (ArtifactPanelBridge.mode != "list" && event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+            if (root.on-canvas && ArtifactPanelBridge.mode != "list" && event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
                 if (event.text == "+" || event.text == "=") {
                     ArtifactPanelBridge.zoom-in();
                     return accept;
@@ -266,6 +461,9 @@ export component ArtifactSidePanel inherits Rectangle {
                     ArtifactPanelBridge.zoom-reset();
                     return accept;
                 }
+            }
+            if (!root.on-canvas || ArtifactPanelBridge.editing) {
+                return reject;
             }
             if (ArtifactPanelBridge.mode == "list") {
                 if (event.text == Key.UpArrow) {
@@ -295,7 +493,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     return accept;
                 }
             }
-            if (ArtifactPanelBridge.mode == "report" && !root.show-source-view) {
+            if (ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view) {
                 if (event.text == Key.UpArrow) { root.scroll-report(-40px); return accept; }
                 if (event.text == Key.DownArrow) { root.scroll-report(40px); return accept; }
                 if (event.text == Key.PageUp) { root.scroll-report(-report-body.visible-height * 0.9); return accept; }
@@ -303,7 +501,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 if (event.text == Key.Home) { root.pin(false); return accept; }
                 if (event.text == Key.End) { root.pin(true); return accept; }
             }
-            if (ArtifactPanelBridge.mode == "pdf" && !root.show-source-view) {
+            if (ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view) {
                 if (event.text == Key.UpArrow) { root.scroll-pdf(-60px); return accept; }
                 if (event.text == Key.DownArrow) { root.scroll-pdf(60px); return accept; }
                 if (event.text == Key.PageUp) { root.scroll-pdf(-pdf-scroll.visible-height * 0.9); return accept; }
@@ -393,26 +591,149 @@ export component ArtifactSidePanel inherits Rectangle {
         height: parent.height;
         spacing: 0px;
 
-        // ---- Header ----
+        // ---- Top Auxiliary Workspace Tab Strip (Canvas · Diffs · Jobs · Terminal · Sources) ----
         Rectangle {
+            vertical-stretch: 0;
+            background: Palette.window;
+            height: 36px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 8px;
+                spacing: 4px;
+                alignment: space-between;
+                HorizontalLayout {
+                    spacing: 3px;
+                    alignment: start;
+                    AuxTabPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: auxiliary side panel tab for active artifact / editable canvas
+                        label: @tr("Canvas");
+                        count: ArtifactPanelBridge.total-count;
+                        active: ArtifactPanelBridge.aux-tab == "canvas";
+                        key-id: "aux-tab-canvas";
+                        clicked => {
+                            root.export-menu-open = false;
+                            root.version-menu-open = false;
+                            ArtifactPanelBridge.aux-tab = "canvas";
+                            ArtifactPanelBridge.aux-tab-changed("canvas");
+                        }
+                    }
+                    AuxTabPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: auxiliary side panel tab for workspace file diffs
+                        label: @tr("Diffs");
+                        count: ArtifactPanelBridge.diffs-count;
+                        active: ArtifactPanelBridge.aux-tab == "diffs";
+                        key-id: "aux-tab-diffs";
+                        clicked => {
+                            root.export-menu-open = false;
+                            root.version-menu-open = false;
+                            ArtifactPanelBridge.aux-tab = "diffs";
+                            ArtifactPanelBridge.aux-tab-changed("diffs");
+                        }
+                    }
+                    AuxTabPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: auxiliary side panel tab for running subagents and background jobs
+                        label: @tr("Jobs");
+                        count: ArtifactPanelBridge.jobs-count;
+                        active: ArtifactPanelBridge.aux-tab == "jobs";
+                        key-id: "aux-tab-jobs";
+                        clicked => {
+                            root.export-menu-open = false;
+                            root.version-menu-open = false;
+                            ArtifactPanelBridge.aux-tab = "jobs";
+                            ArtifactPanelBridge.aux-tab-changed("jobs");
+                        }
+                    }
+                    AuxTabPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: auxiliary side panel tab for recent shell command outputs
+                        label: @tr("Terminal");
+                        count: ArtifactPanelBridge.terminal-count;
+                        active: ArtifactPanelBridge.aux-tab == "terminal";
+                        key-id: "aux-tab-terminal";
+                        clicked => {
+                            root.export-menu-open = false;
+                            root.version-menu-open = false;
+                            ArtifactPanelBridge.aux-tab = "terminal";
+                            ArtifactPanelBridge.aux-tab-changed("terminal");
+                        }
+                    }
+                    if ArtifactPanelBridge.sources-count > 0 || ArtifactPanelBridge.aux-tab == "sources": AuxTabPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: auxiliary side panel tab for cited web and file sources
+                        label: @tr("Sources");
+                        count: ArtifactPanelBridge.sources-count;
+                        active: ArtifactPanelBridge.aux-tab == "sources";
+                        key-id: "aux-tab-sources";
+                        clicked => {
+                            root.export-menu-open = false;
+                            root.version-menu-open = false;
+                            ArtifactPanelBridge.aux-tab = "sources";
+                            ArtifactPanelBridge.aux-tab-changed("sources");
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 2px;
+                    alignment: end;
+                    // Fullscreen toggle (always reachable across every auxiliary tab)
+                    BlockIcon {
+                        y: (parent.height - self.height) / 2;
+                        accessible-id: "artifact-panel-fullscreen";
+                        size: 15px;
+                        icon: ArtifactPanelBridge.fullscreen ? @image-url("icons/fullscreen-exit.svg") : @image-url("icons/fullscreen.svg");
+                        label: ArtifactPanelBridge.fullscreen
+                            // i18n: artifact side panel, exit fullscreen back to side panel
+                            ? @tr("Dock to side")
+                            // i18n: artifact side panel, expand panel to fullscreen
+                            : @tr("Fullscreen");
+                        on: ArtifactPanelBridge.fullscreen;
+                        clicked => {
+                            ArtifactPanelBridge.fullscreen = !ArtifactPanelBridge.fullscreen;
+                            ArtifactPanelBridge.fullscreen-changed(ArtifactPanelBridge.fullscreen);
+                        }
+                    }
+                    // Close button (always reachable across every auxiliary tab)
+                    BlockIcon {
+                        y: (parent.height - self.height) / 2;
+                        accessible-id: "block-view-close";
+                        size: 15px;
+                        icon: @image-url("icons/close.svg");
+                        // i18n: artifact side panel, close panel
+                        label: @tr("Close");
+                        clicked => {
+                            root.export-menu-open = false;
+                            root.version-menu-open = false;
+                            ArtifactPanelBridge.close();
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.border; }
+
+        // ---- Canvas Sub-Header (visible on Canvas tab) ----
+        if root.on-canvas: Rectangle {
             vertical-stretch: 0;
             background: Palette.raised;
             height: header-col.preferred-height;
             header-col := VerticalLayout {
-                padding-left: 14px;
+                padding-left: 12px;
                 padding-right: 10px;
-                padding-top: 10px;
+                padding-top: 8px;
                 padding-bottom: 8px;
                 spacing: 6px;
-                // Row 1: Kind badge + Title/Subtitle + Action buttons
+                // Row 1: Back + Kind badge + Title/Subtitle + Zoom + Wrap + Copy + Export ▾
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: 6px;
                     alignment: stretch;
                     if ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.total-count > 0: Rectangle {
                         y: (parent.height - self.height) / 2;
-                        height: 26px;
+                        height: 24px;
                         width: back-row.preferred-width;
-                        border-radius: 7px;
+                        border-radius: 6px;
                         background: back-touch.has-hover ? Palette.hover : Palette.control;
                         border-width: 1px;
                         border-color: Palette.border;
@@ -422,20 +743,20 @@ export component ArtifactSidePanel inherits Rectangle {
                         accessible-label: @tr("All artifacts");
                         accessible-action-default => { ArtifactPanelBridge.show-list(); }
                         back-row := HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 10px;
+                            padding-left: 7px;
+                            padding-right: 8px;
                             spacing: 4px;
-                            Text { text: "←"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                            Text { text: "←"; color: Palette.chrome-text; font-size: 12 * Look.unit; font-weight: 600; vertical-alignment: center; }
                             // i18n: artifact side panel, short back-to-list label
-                            Text { text: @tr("All"); color: Palette.chrome-text; font-size: 11.5 * Look.unit; font-weight: 500; vertical-alignment: center; }
+                            Text { text: @tr("All"); color: Palette.chrome-text; font-size: 11 * Look.unit; font-weight: 500; vertical-alignment: center; }
                         }
                         back-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.show-list(); } }
                     }
                     if ArtifactPanelBridge.kind != "": VerticalLayout {
                         alignment: center;
                         Rectangle {
-                            height: 20px;
-                            width: badge-text.preferred-width + 12px;
+                            height: 19px;
+                            width: badge-text.preferred-width + 10px;
                             border-radius: 4px;
                             background: Palette.accent.with-alpha(0.16);
                             border-width: 1px;
@@ -443,9 +764,9 @@ export component ArtifactSidePanel inherits Rectangle {
                             badge-text := Text {
                                 text: ArtifactPanelBridge.kind;
                                 color: Palette.accent;
-                                font-size: 10 * Look.unit;
+                                font-size: 9.5 * Look.unit;
                                 font-weight: 700;
-                                letter-spacing: 0.6px;
+                                letter-spacing: 0.5px;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
@@ -460,19 +781,20 @@ export component ArtifactSidePanel inherits Rectangle {
                             // i18n: artifact side panel, default title
                             text: ArtifactPanelBridge.title == "" ? @tr("Artifacts") : ArtifactPanelBridge.title;
                             color: Palette.chrome-text;
-                            font-size: 14 * Look.unit;
+                            font-size: 13.5 * Look.unit;
                             font-weight: 600;
                             overflow: elide;
                         }
                         if ArtifactPanelBridge.subtitle != "": Text {
                             text: ArtifactPanelBridge.subtitle;
                             color: Palette.muted;
-                            font-size: 11 * Look.unit;
+                            font-size: 10.5 * Look.unit;
                             overflow: elide;
                         }
                     }
-                    // Artifact zoom controls (- / 100% / +)
+                    // Artifact zoom controls (- / 100% / +) preserved intact
                     if ArtifactPanelBridge.mode != "list": Rectangle {
+                        y: (parent.height - self.height) / 2;
                         height: 24px;
                         width: zoom-row.preferred-width;
                         border-radius: 5px;
@@ -537,7 +859,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     // Wrap toggle (in Code or Source view)
                     if root.show-source-view: BlockIcon {
                         accessible-id: "block-view-wrap";
-                        size: 16px;
+                        size: 15px;
                         icon: @image-url("icons/wrap.svg");
                         // i18n: artifact side panel, toggle line wrapping
                         label: @tr("Wrap lines");
@@ -546,10 +868,10 @@ export component ArtifactSidePanel inherits Rectangle {
                         accessible-checked: ArtifactPanelBridge.wrap;
                         clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
                     }
-                    // Copy button (with 1.5s checkmark feedback)
+                    // Quick Copy button (with 1.5s checkmark feedback)
                     if ArtifactPanelBridge.copy-text != "": CopyIcon {
                         key: "block-view-copy";
-                        size: 16px;
+                        size: 15px;
                         text: ArtifactPanelBridge.copy-text;
                         label: ArtifactPanelBridge.mode == "code"
                             // i18n: artifact side panel, copy code
@@ -560,150 +882,363 @@ export component ArtifactSidePanel inherits Rectangle {
                                 // i18n: artifact side panel, copy artifact content
                                 : @tr("Copy");
                     }
-                    // Save chat message as a persistent artifact
-                    if ArtifactPanelBridge.can-save-artifact: BlockIcon {
-                        accessible-id: "artifact-panel-save";
-                        size: 16px;
-                        icon: ArtifactPanelBridge.saved-artifact ? @image-url("icons/check.svg") : @image-url("icons/artifacts.svg");
-                        // i18n: artifact side panel, save current assistant message as an artifact
-                        label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
-                        on: ArtifactPanelBridge.saved-artifact;
-                        clicked => { ArtifactPanelBridge.save-as-artifact(); }
-                    }
-                    // Open in browser (for HTML reports/forms)
-                    if ArtifactPanelBridge.browser: BlockIcon {
-                        accessible-id: "artifact-panel-browser";
-                        size: 16px;
-                        icon: @image-url("icons/external-link.svg");
-                        // i18n: artifact side panel, open in web browser
-                        label: @tr("Open in browser");
-                        clicked => { ArtifactPanelBridge.open-browser(); }
-                    }
-                    // Open in external app (explicit user action for PDF/files)
-                    if ArtifactPanelBridge.can-open-external: BlockIcon {
-                        accessible-id: "artifact-panel-external";
-                        size: 16px;
-                        icon: @image-url("icons/external-link.svg");
-                        // i18n: artifact side panel, open file in system application
-                        label: @tr("Open in external app");
-                        clicked => { ArtifactPanelBridge.open-external(); }
-                    }
-                    // Fullscreen toggle
-                    BlockIcon {
-                        accessible-id: "artifact-panel-fullscreen";
-                        size: 16px;
-                        icon: ArtifactPanelBridge.fullscreen ? @image-url("icons/fullscreen-exit.svg") : @image-url("icons/fullscreen.svg");
-                        label: ArtifactPanelBridge.fullscreen
-                            // i18n: artifact side panel, exit fullscreen back to side panel
-                            ? @tr("Dock to side")
-                            // i18n: artifact side panel, expand panel to fullscreen
-                            : @tr("Fullscreen");
-                        on: ArtifactPanelBridge.fullscreen;
+                    // Unified Export ▾ header dropdown button
+                    if ArtifactPanelBridge.mode != "list": CanvasActionPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: artifact side panel, unified export dropdown trigger
+                        label: root.export-menu-open ? @tr("Export ▴") : @tr("Export ▾");
+                        active: root.export-menu-open;
+                        key-id: "artifact-panel-export";
                         clicked => {
-                            ArtifactPanelBridge.fullscreen = !ArtifactPanelBridge.fullscreen;
-                            ArtifactPanelBridge.fullscreen-changed(ArtifactPanelBridge.fullscreen);
+                            root.version-menu-open = false;
+                            root.export-menu-open = !root.export-menu-open;
                         }
-                    }
-                    // Close button
-                    BlockIcon {
-                        accessible-id: "block-view-close";
-                        size: 16px;
-                        icon: @image-url("icons/close.svg");
-                        // i18n: artifact side panel, close panel
-                        label: @tr("Close");
-                        clicked => { ArtifactPanelBridge.close(); }
                     }
                 }
-                // Row 2: Segmented Preview/Source tabs + Artifact Switcher (< 2 / 5 >)
-                if root.show-tabs || root.show-switcher: HorizontalLayout {
-                    spacing: 8px;
-                    alignment: space-between;
-                    if root.show-tabs: Rectangle {
-                        height: 26px;
-                        width: tabs-row.preferred-width;
-                        border-radius: 6px;
-                        background: Palette.sunken;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        tabs-row := HorizontalLayout {
-                            padding: 2px;
-                            spacing: 2px;
-                            TabPill {
-                                // i18n: artifact side panel, rendered preview tab
-                                label: @tr("Preview");
-                                active: ArtifactPanelBridge.tab != "source";
+
+                // Collapsible Export dropdown strip (inside header layout so embedded WebView adjusts cleanly)
+                if root.export-menu-open && ArtifactPanelBridge.mode != "list": Rectangle {
+                    border-radius: 6px;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    height: export-col.preferred-height;
+                    export-col := VerticalLayout {
+                        padding: 6px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            if ArtifactPanelBridge.copy-text != "": CanvasActionPill {
+                                // i18n: export menu item: copy raw content
+                                label: @tr("Copy");
+                                key-id: "export-copy";
                                 clicked => {
-                                    ArtifactPanelBridge.tab = "preview";
-                                    ArtifactPanelBridge.tab-changed("preview");
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("copy");
                                 }
                             }
-                            TabPill {
-                                // i18n: artifact side panel, raw source tab
-                                label: @tr("Source");
-                                active: ArtifactPanelBridge.tab == "source";
+                            if ArtifactPanelBridge.copy-text != "": CanvasActionPill {
+                                // i18n: export menu item: save as Markdown file
+                                label: @tr("Save .md");
+                                key-id: "export-md";
                                 clicked => {
-                                    ArtifactPanelBridge.tab = "source";
-                                    ArtifactPanelBridge.tab-changed("source");
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("save-md");
+                                }
+                            }
+                            if ArtifactPanelBridge.copy-text != "": CanvasActionPill {
+                                // i18n: export menu item: save as standalone HTML file
+                                label: @tr("Save .html");
+                                key-id: "export-html";
+                                clicked => {
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("save-html");
+                                }
+                            }
+                            if ArtifactPanelBridge.browser: CanvasActionPill {
+                                // i18n: export menu item: open in web browser
+                                label: @tr("Open in browser");
+                                key-id: "artifact-panel-browser";
+                                clicked => {
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("browser");
+                                }
+                            }
+                            if ArtifactPanelBridge.can-open-external: CanvasActionPill {
+                                // i18n: export menu item: open in system external app
+                                label: @tr("External app");
+                                key-id: "artifact-panel-external";
+                                clicked => {
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("external");
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            if ArtifactPanelBridge.can-save-artifact: CanvasActionPill {
+                                label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
+                                active: ArtifactPanelBridge.saved-artifact;
+                                key-id: "artifact-panel-save";
+                                clicked => {
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("save-artifact");
+                                }
+                            }
+                            CanvasActionPill {
+                                // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
+                                label: @tr("✦ Create Audio Overview");
+                                active: true;
+                                key-id: "export-audio-overview";
+                                clicked => {
+                                    root.export-menu-open = false;
+                                    ArtifactPanelBridge.export-action("audio-overview");
                                 }
                             }
                         }
                     }
-                    if !root.show-tabs: Rectangle { horizontal-stretch: 1; }
-                    if root.show-switcher: Rectangle {
-                        height: 28px;
-                        width: switcher-row.preferred-width;
-                        border-radius: 7px;
-                        background: Palette.control;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        switcher-row := HorizontalLayout {
-                            padding-left: 2px;
-                            padding-right: 2px;
+                }
+
+                // Row 2: Preview | Source | Diff + Edit/Save/Revert + Version stepper (v1/v2) + Artifact Switcher
+                if root.show-tabs || root.show-switcher || ArtifactPanelBridge.editable || ArtifactPanelBridge.version-count > 0: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        if root.show-tabs: Rectangle {
+                            height: 26px;
+                            width: tabs-row.preferred-width;
+                            border-radius: 6px;
+                            background: Palette.sunken;
+                            border-width: 1px;
+                            border-color: Palette.border;
+                            tabs-row := HorizontalLayout {
+                                padding: 2px;
+                                spacing: 2px;
+                                if ArtifactPanelBridge.mode != "code": TabPill {
+                                    // i18n: artifact side panel, rendered preview tab
+                                    label: @tr("Preview");
+                                    active: ArtifactPanelBridge.tab == "preview" && !ArtifactPanelBridge.editing;
+                                    clicked => {
+                                        ArtifactPanelBridge.editing = false;
+                                        ArtifactPanelBridge.tab = "preview";
+                                        ArtifactPanelBridge.tab-changed("preview");
+                                    }
+                                }
+                                TabPill {
+                                    // i18n: artifact side panel, raw source tab
+                                    label: ArtifactPanelBridge.mode == "code" ? @tr("Code") : @tr("Source");
+                                    active: root.show-source-view;
+                                    clicked => {
+                                        ArtifactPanelBridge.tab = "source";
+                                        ArtifactPanelBridge.tab-changed("source");
+                                    }
+                                }
+                                TabPill {
+                                    // i18n: artifact side panel, version diff tab
+                                    label: @tr("Diff");
+                                    active: ArtifactPanelBridge.tab == "diff";
+                                    clicked => {
+                                        ArtifactPanelBridge.editing = false;
+                                        ArtifactPanelBridge.tab = "diff";
+                                        ArtifactPanelBridge.tab-changed("diff");
+                                    }
+                                }
+                            }
+                        }
+                        if ArtifactPanelBridge.editable: CanvasActionPill {
+                            y: (parent.height - self.height) / 2;
+                            // i18n: living canvas edit toggle button
+                            label: ArtifactPanelBridge.editing ? @tr("Editing") : @tr("Edit");
+                            active: ArtifactPanelBridge.editing;
+                            key-id: "artifact-panel-edit-toggle";
+                            clicked => {
+                                ArtifactPanelBridge.toggle-edit();
+                            }
+                        }
+                        if ArtifactPanelBridge.dirty: HorizontalLayout {
                             spacing: 4px;
                             Rectangle {
-                                width: 26px;
-                                height: 24px;
-                                y: 2px;
-                                border-radius: 5px;
-                                background: prev-touch.has-hover ? Palette.hover : transparent;
-                                accessible-role: button;
-                                accessible-id: "artifact-panel-prev";
-                                // i18n: artifact side panel, previous artifact
-                                accessible-label: @tr("Previous artifact");
-                                Text { text: "‹"; color: Palette.chrome-text; font-size: 15 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                                prev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(-1); } }
+                                y: (parent.height - self.height) / 2;
+                                width: 7px;
+                                height: 7px;
+                                border-radius: 3.5px;
+                                background: Palette.warning;
                             }
-                            Text {
-                                // i18n: artifact side panel, pager label showing active artifact index and total count
-                                text: @tr("Artifact {} / {}", ArtifactPanelBridge.current-index + 1, ArtifactPanelBridge.total-count);
-                                color: Palette.muted;
-                                font-size: 11.5 * Look.unit;
-                                vertical-alignment: center;
+                            CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: living canvas save edits button
+                                label: @tr("Save");
+                                primary: true;
+                                key-id: "artifact-panel-save-edit";
+                                clicked => { ArtifactPanelBridge.save-edit(); }
                             }
-                            Rectangle {
-                                width: 26px;
-                                height: 24px;
-                                y: 2px;
-                                border-radius: 5px;
-                                background: next-touch.has-hover ? Palette.hover : transparent;
-                                accessible-role: button;
-                                accessible-id: "artifact-panel-next";
-                                // i18n: artifact side panel, next artifact
-                                accessible-label: @tr("Next artifact");
-                                Text { text: "›"; color: Palette.chrome-text; font-size: 15 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                                next-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(1); } }
+                            CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: living canvas revert unsaved edits button
+                                label: @tr("Revert");
+                                key-id: "artifact-panel-revert-edit";
+                                clicked => { ArtifactPanelBridge.revert-edit(); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+                        // Version stepper (v1 / v2 / v3 ▾)
+                        if ArtifactPanelBridge.version-count > 0: Rectangle {
+                            height: 26px;
+                            width: ver-row.preferred-width;
+                            border-radius: 6px;
+                            background: Palette.control;
+                            border-width: 1px;
+                            border-color: root.version-menu-open ? Palette.accent : Palette.border;
+                            ver-row := HorizontalLayout {
+                                padding-left: 2px;
+                                padding-right: 2px;
+                                spacing: 2px;
+                                if ArtifactPanelBridge.version-count > 1: Rectangle {
+                                    width: 20px;
+                                    height: 22px;
+                                    y: 2px;
+                                    border-radius: 4px;
+                                    background: vprev-touch.has-hover ? Palette.hover : transparent;
+                                    Text { text: "‹"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    vprev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(-1); } }
+                                }
+                                Rectangle {
+                                    height: 22px;
+                                    y: 2px;
+                                    width: ver-lbl.preferred-width + 10px;
+                                    border-radius: 4px;
+                                    background: vpick-touch.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    accessible-id: "artifact-panel-version-pill";
+                                    accessible-label: ArtifactPanelBridge.version-label;
+                                    accessible-action-default => {
+                                        root.export-menu-open = false;
+                                        root.version-menu-open = !root.version-menu-open;
+                                    }
+                                    ver-lbl := Text {
+                                        text: ArtifactPanelBridge.version-label + (root.version-menu-open ? " ▴" : " ▾");
+                                        color: Palette.chrome-text;
+                                        font-size: 10.5 * Look.unit;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    vpick-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.export-menu-open = false;
+                                            root.version-menu-open = !root.version-menu-open;
+                                        }
+                                    }
+                                }
+                                if ArtifactPanelBridge.version-count > 1: Rectangle {
+                                    width: 20px;
+                                    height: 22px;
+                                    y: 2px;
+                                    border-radius: 4px;
+                                    background: vnext-touch.has-hover ? Palette.hover : transparent;
+                                    Text { text: "›"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    vnext-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-version(1); } }
+                                }
+                            }
+                        }
+                        if root.show-switcher: Rectangle {
+                            height: 26px;
+                            width: switcher-row.preferred-width;
+                            border-radius: 6px;
+                            background: Palette.control;
+                            border-width: 1px;
+                            border-color: Palette.border;
+                            switcher-row := HorizontalLayout {
+                                padding-left: 2px;
+                                padding-right: 2px;
+                                spacing: 2px;
+                                Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    y: 2px;
+                                    border-radius: 4px;
+                                    background: prev-touch.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    accessible-id: "artifact-panel-prev";
+                                    // i18n: artifact side panel, previous artifact
+                                    accessible-label: @tr("Previous artifact");
+                                    Text { text: "‹"; color: Palette.chrome-text; font-size: 14 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    prev-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(-1); } }
+                                }
+                                Text {
+                                    // i18n: artifact side panel, pager label showing active artifact index and total count
+                                    text: @tr("{} / {}", ArtifactPanelBridge.current-index + 1, ArtifactPanelBridge.total-count);
+                                    color: Palette.muted;
+                                    font-size: 11 * Look.unit;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 22px;
+                                    height: 22px;
+                                    y: 2px;
+                                    border-radius: 4px;
+                                    background: next-touch.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    accessible-id: "artifact-panel-next";
+                                    // i18n: artifact side panel, next artifact
+                                    accessible-label: @tr("Next artifact");
+                                    Text { text: "›"; color: Palette.chrome-text; font-size: 14 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    next-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.step-item(1); } }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Collapsible Version History picker strip
+                if root.version-menu-open && ArtifactPanelBridge.versions.length > 0: Rectangle {
+                    border-radius: 6px;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    height: ver-list-col.preferred-height;
+                    ver-list-col := VerticalLayout {
+                        padding: 6px;
+                        spacing: 4px;
+                        for ver in ArtifactPanelBridge.versions: Rectangle {
+                            height: 26px;
+                            border-radius: 4px;
+                            background: ver.active ? Palette.accent.with-alpha(0.16) : vrow-touch.has-hover ? Palette.hover : transparent;
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+                                Text {
+                                    text: ver.label;
+                                    color: ver.active ? Palette.accent : Palette.chrome-text;
+                                    font-size: 11 * Look.unit;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: ver.summary;
+                                    color: Palette.muted;
+                                    font-size: 11 * Look.unit;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if ver.stamp != "": Text {
+                                    text: ver.stamp;
+                                    color: Palette.faint;
+                                    font-size: 10 * Look.unit;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            vrow-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.version-menu-open = false;
+                                    ArtifactPanelBridge.select-version(ver.index);
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        Rectangle { height: 1px; background: Palette.border; }
+        if root.on-canvas: Rectangle { height: 1px; background: Palette.border; }
 
-        // ---- Body ----
-        // 1. Chat Artifacts List view
+        // =====================================================================
+        // TAB 1: CANVAS BODY
+        // =====================================================================
+
+        // 1a. Chat Artifacts List view
         list-container := Rectangle {
-            visible: ArtifactPanelBridge.mode == "list";
+            visible: root.on-canvas && ArtifactPanelBridge.mode == "list";
             vertical-stretch: self.visible ? 1 : 0;
             min-height: 0px;
             max-height: self.visible ? 100000px : 0px;
@@ -732,7 +1267,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 visible: ArtifactPanelBridge.items.length > 0;
                 width: parent.width;
                 height: parent.height;
-                for item[index] in root.active-body && ArtifactPanelBridge.mode == "list" ? ArtifactPanelBridge.items : root.empty-items: VerticalLayout {
+                for item[index] in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "list" ? ArtifactPanelBridge.items : root.empty-items: VerticalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-top: 6px;
@@ -810,8 +1345,8 @@ export component ArtifactSidePanel inherits Rectangle {
             }
         }
 
-        // 2. Source / Code view (directly selectable read-only monospace TextInput)
-        if root.active-body && ArtifactPanelBridge.mode != "list" && root.show-source-view: source-scroll := ScrollView {
+        // 1b. Source / Code / Inline Editor view
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && root.show-source-view: source-scroll := ScrollView {
             vertical-stretch: 1;
             content-width: ArtifactPanelBridge.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + 24px);
             content-height: Math.max(self.visible-height, code-input.preferred-height + 24px);
@@ -820,8 +1355,8 @@ export component ArtifactSidePanel inherits Rectangle {
                 y: 12px;
                 width: ArtifactPanelBridge.wrap ? Math.max(100px, source-scroll.visible-width - 24px) : Math.max(source-scroll.visible-width - 24px, self.preferred-width);
                 accessible-id: "block-view-code";
-                text: ArtifactPanelBridge.mode == "code" ? ArtifactPanelBridge.code-block.text : ArtifactPanelBridge.source-text;
-                read-only: true;
+                text <=> ArtifactPanelBridge.edit-text;
+                read-only: !ArtifactPanelBridge.editing;
                 single-line: false;
                 wrap: ArtifactPanelBridge.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
                 font-family: Palette.code-family;
@@ -829,12 +1364,100 @@ export component ArtifactSidePanel inherits Rectangle {
                 color: Palette.text;
                 selection-background-color: Palette.selection;
                 selection-foreground-color: Palette.selected-text;
+                edited => {
+                    ArtifactPanelBridge.edit-changed(self.text);
+                }
+                cursor-position-changed(_cpos) => {
+                    ArtifactPanelBridge.cursor-offset = self.cursor-position-byte-offset;
+                }
             }
         }
 
-        // 3. Report / Document / Markdown / Plan / Research / Message Preview
+        // 1c. Version Unified Diff View
+        if root.active-body && root.show-diff-view: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            Rectangle {
+                vertical-stretch: 0;
+                height: 28px;
+                background: Palette.raised;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: ArtifactPanelBridge.version-diff-stats == ""
+                            // i18n: version diff banner when there are no differences
+                            ? @tr("No differences from previous revision")
+                            : ArtifactPanelBridge.version-diff-stats;
+                        color: Palette.muted;
+                        font-size: 11 * Look.unit;
+                        font-family: Palette.code-family;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Palette.border; }
+            if ArtifactPanelBridge.version-diff-lines.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 24px;
+                Text {
+                    // i18n: empty state of version diff view
+                    text: @tr("Edit and save or receive a new revision to compare changes here.");
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if ArtifactPanelBridge.version-diff-lines.length > 0: ListView {
+                vertical-stretch: 1;
+                for line in root.active-body && root.show-diff-view ? ArtifactPanelBridge.version-diff-lines : root.empty-diff-lines: Rectangle {
+                    height: Math.max(20px, diff-line-text.preferred-height + 4px);
+                    background: line.kind == "add"
+                        ? Palette.success.with-alpha(0.14)
+                        : line.kind == "del"
+                            ? Palette.danger.with-alpha(0.14)
+                            : line.kind == "hunk"
+                                ? Palette.accent.with-alpha(0.10)
+                                : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+                        Text {
+                            width: 44px;
+                            text: line.line-no;
+                            color: Palette.faint;
+                            font-family: Palette.code-family;
+                            font-size: ChatText.note * ArtifactPanelBridge.zoom;
+                            horizontal-alignment: right;
+                            vertical-alignment: top;
+                        }
+                        diff-line-text := Text {
+                            horizontal-stretch: 1;
+                            text: line.text;
+                            color: line.kind == "add"
+                                ? Palette.success
+                                : line.kind == "del"
+                                    ? Palette.danger
+                                    : line.kind == "hunk"
+                                        ? Palette.accent
+                                        : Palette.text;
+                            font-family: Palette.code-family;
+                            font-size: ChatText.body * 0.88 * ArtifactPanelBridge.zoom;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1d. Report / Document / Markdown / Plan / Research / Message Preview
         report-container := Rectangle {
-            visible: ArtifactPanelBridge.mode == "report" && !root.show-source-view;
+            visible: root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view;
             vertical-stretch: self.visible ? 1 : 0;
             min-height: 0px;
             max-height: self.visible ? 100000px : 0px;
@@ -920,7 +1543,7 @@ export component ArtifactSidePanel inherits Rectangle {
                         visible: report-container.visible && !ArtifactPanelBridge.webview-active;
                         width: parent.width;
                         height: parent.height;
-                        for block in root.active-body && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
+                        for block in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "report" && !root.show-source-view && !root.show-diff-view && !ArtifactPanelBridge.webview-active ? ArtifactPanelBridge.blocks : root.empty-blocks: VerticalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
                             padding-top: 6px;
@@ -939,8 +1562,8 @@ export component ArtifactSidePanel inherits Rectangle {
             }
         }
 
-        // 4. Table Preview (horizontally & vertically scrollable under sticky header)
-        if root.active-body && ArtifactPanelBridge.mode == "table" && !root.show-source-view: table := Rectangle {
+        // 1e. Table Preview (horizontally & vertically scrollable under sticky header)
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "table" && !root.show-source-view && !root.show-diff-view: table := Rectangle {
             vertical-stretch: 1;
             property <length> char: ChatText.body * 0.62 * ArtifactPanelBridge.zoom;
             property <length> pad: 18px;
@@ -994,8 +1617,8 @@ export component ArtifactSidePanel inherits Rectangle {
             }
         }
 
-        // 5. Image Preview (zoomable inside ScrollView)
-        if root.active-body && ArtifactPanelBridge.mode == "image" && !root.show-source-view: VerticalLayout {
+        // 1f. Image Preview (zoomable inside ScrollView)
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "image" && !root.show-source-view && !root.show-diff-view: VerticalLayout {
             vertical-stretch: 1;
             padding: 16px;
             spacing: 10px;
@@ -1030,9 +1653,9 @@ export component ArtifactSidePanel inherits Rectangle {
             }
         }
 
-        // 6. Inline PDF Preview (rasterized pages rendered natively in Slint)
+        // 1g. Inline PDF Preview (rasterized pages rendered natively in Slint)
         pdf-container := Rectangle {
-            visible: ArtifactPanelBridge.mode == "pdf" && !root.show-source-view;
+            visible: root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view;
             vertical-stretch: self.visible ? 1 : 0;
             min-height: 0px;
             max-height: self.visible ? 100000px : 0px;
@@ -1109,7 +1732,7 @@ export component ArtifactSidePanel inherits Rectangle {
                     padding: 16px;
                     spacing: 16px;
                     alignment: start;
-                    for page in root.active-body && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
+                    for page in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
                         spacing: 6px;
                         alignment: center;
                         property <length> page-w: pdf-scroll.scaled-page-w;
@@ -1171,6 +1794,645 @@ export component ArtifactSidePanel inherits Rectangle {
                             ext-more-touch := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { ArtifactPanelBridge.open-external(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1h. Living Canvas Highlight-to-Rewrite Steering Bar (bottom of Canvas)
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.editable: Rectangle {
+            vertical-stretch: 0;
+            background: Palette.raised;
+            height: steer-col.preferred-height;
+            Rectangle { y: 0; height: 1px; width: parent.width; background: Palette.border; }
+            steer-col := VerticalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 5px;
+                    alignment: start;
+                    CanvasActionPill {
+                        // i18n: living canvas highlight-to-rewrite button inserting quoted selection into chat
+                        label: @tr("✦ Revise selection");
+                        active: true;
+                        key-id: "canvas-revise-selection";
+                        clicked => {
+                            ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, false);
+                        }
+                    }
+                    CanvasActionPill {
+                        // i18n: living canvas quick rewrite preset
+                        label: @tr("Shorter");
+                        key-id: "canvas-steer-shorter";
+                        clicked => {
+                            ArtifactPanelBridge.steer-canvas("Make this more concise without losing key points.", false);
+                        }
+                    }
+                    CanvasActionPill {
+                        // i18n: living canvas quick rewrite preset
+                        label: @tr("Clearer");
+                        key-id: "canvas-steer-clearer";
+                        clicked => {
+                            ArtifactPanelBridge.steer-canvas("Rewrite for clarity and directness.", false);
+                        }
+                    }
+                    CanvasActionPill {
+                        // i18n: living canvas quick rewrite preset
+                        label: @tr("Fix issues");
+                        key-id: "canvas-steer-fix";
+                        clicked => {
+                            ArtifactPanelBridge.steer-canvas("Check for bugs, gaps, or inaccuracies and revise in place.", false);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: Palette.sunken;
+                        border-width: 1px;
+                        border-color: steer-input.has-focus ? Palette.accent : Palette.border;
+                        clip: true;
+                        steer-input := TextInput {
+                            x: 8px;
+                            y: 0px;
+                            width: Math.max(40px, parent.width - 16px);
+                            height: parent.height;
+                            vertical-alignment: center;
+                            single-line: true;
+                            text <=> ArtifactPanelBridge.steer-instruction;
+                            font-size: 11.5 * Look.unit;
+                            color: Palette.text;
+                            selection-background-color: Palette.selection;
+                            selection-foreground-color: Palette.selected-text;
+                            accessible-id: "canvas-steer-input";
+                            // i18n: living canvas steering input accessibility label
+                            accessible-label: @tr("Ask agent to revise selection");
+                            accepted => {
+                                ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, true);
+                            }
+                        }
+                        if ArtifactPanelBridge.steer-instruction == "": Text {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            // i18n: living canvas steering input placeholder
+                            text: @tr("Ask agent to revise selection or artifact…");
+                            color: Palette.faint;
+                            font-size: 11.5 * Look.unit;
+                            overflow: elide;
+                        }
+                    }
+                    CanvasActionPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: living canvas steering send button
+                        label: @tr("Send");
+                        primary: true;
+                        key-id: "canvas-steer-send";
+                        clicked => {
+                            ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, true);
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 2: WORKSPACE DIFFS
+        // =====================================================================
+        if root.active-body && ArtifactPanelBridge.aux-tab == "diffs": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            if ArtifactPanelBridge.file-diffs.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 24px;
+                spacing: 8px;
+                Text {
+                    // i18n: auxiliary diffs tab empty state
+                    text: @tr("No code changes in this conversation yet");
+                    color: Palette.muted;
+                    font-size: 13 * Look.unit;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    // i18n: auxiliary diffs tab empty hint
+                    text: @tr("File edits and code change artifacts appear here as the agent works.");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if ArtifactPanelBridge.file-diffs.length > 0: ListView {
+                vertical-stretch: 1;
+                for item in root.active-body && ArtifactPanelBridge.aux-tab == "diffs" ? ArtifactPanelBridge.file-diffs : root.empty-file-diffs: VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 2px;
+                    Rectangle {
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: Palette.raised;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    spacing: 2px;
+                                    Text {
+                                        text: item.title;
+                                        color: Palette.chrome-text;
+                                        font-size: 12.5 * Look.unit;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    if item.path != "": Text {
+                                        text: item.path;
+                                        color: Palette.muted;
+                                        font-family: Palette.code-family;
+                                        font-size: 10.5 * Look.unit;
+                                        overflow: elide;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    if item.additions != "": Text {
+                                        text: item.additions;
+                                        color: Palette.success;
+                                        font-family: Palette.code-family;
+                                        font-size: 11 * Look.unit;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    if item.deletions != "": Text {
+                                        text: item.deletions;
+                                        color: Palette.danger;
+                                        font-family: Palette.code-family;
+                                        font-size: 11 * Look.unit;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    if item.artifact-id != "": CanvasActionPill {
+                                        y: (parent.height - self.height) / 2;
+                                        // i18n: diffs tab open-in-canvas action
+                                        label: @tr("Open");
+                                        clicked => { ArtifactPanelBridge.open-file-diff(item.artifact-id); }
+                                    }
+                                }
+                            }
+                            if item.stats != "": Text {
+                                text: item.stats;
+                                color: Palette.faint;
+                                font-size: 10.5 * Look.unit;
+                                overflow: elide;
+                            }
+                            if item.preview != "": Rectangle {
+                                border-radius: 4px;
+                                background: Palette.sunken;
+                                border-width: 1px;
+                                border-color: Palette.border;
+                                height: diff-prev.preferred-height + 12px;
+                                diff-prev := Text {
+                                    x: 8px;
+                                    y: 6px;
+                                    width: parent.width - 16px;
+                                    text: item.preview;
+                                    color: Palette.text;
+                                    font-family: Palette.code-family;
+                                    font-size: 10.5 * Look.unit;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 3: BACKGROUND JOBS & SUBAGENTS
+        // =====================================================================
+        if root.active-body && ArtifactPanelBridge.aux-tab == "jobs": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            if ArtifactPanelBridge.aux-jobs.length == 0 && ArtifactPanelBridge.aux-helpers.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 24px;
+                spacing: 8px;
+                Text {
+                    // i18n: auxiliary jobs tab empty state
+                    text: @tr("No active jobs or subagents");
+                    color: Palette.muted;
+                    font-size: 13 * Look.unit;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    // i18n: auxiliary jobs tab empty hint
+                    text: @tr("Background tasks, watchers, and helper agents for this session show live progress here.");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if ArtifactPanelBridge.aux-jobs.length > 0 || ArtifactPanelBridge.aux-helpers.length > 0: jobs-scroll := ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    width: jobs-scroll.visible-width;
+                    padding: 12px;
+                    spacing: 8px;
+                    alignment: start;
+                    if ArtifactPanelBridge.aux-jobs.length > 0: Text {
+                        // i18n: auxiliary jobs tab section heading
+                        text: @tr("BACKGROUND JOBS");
+                        color: Palette.faint;
+                        font-size: 10 * Look.unit;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                    }
+                    for job in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-jobs : root.empty-jobs: Rectangle {
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: Palette.raised;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    spacing: 2px;
+                                    Text {
+                                        text: job.title;
+                                        color: Palette.chrome-text;
+                                        font-size: 12.5 * Look.unit;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    if job.detail != "": Text {
+                                        text: job.detail;
+                                        color: Palette.muted;
+                                        font-size: 11 * Look.unit;
+                                        overflow: elide;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    CanvasActionPill {
+                                        y: (parent.height - self.height) / 2;
+                                        // i18n: jobs tab open output button
+                                        label: @tr("Output");
+                                        clicked => { ArtifactPanelBridge.open-aux-job(job.id); }
+                                    }
+                                    if job.can-stop: CanvasActionPill {
+                                        y: (parent.height - self.height) / 2;
+                                        // i18n: jobs tab stop job button
+                                        label: @tr("Stop");
+                                        clicked => { ArtifactPanelBridge.stop-aux-work("job", job.id); }
+                                    }
+                                }
+                            }
+                            if job.elapsed != "" || job.heartbeat != "" || job.outcome != "": HorizontalLayout {
+                                spacing: 8px;
+                                if job.elapsed != "": Text {
+                                    text: job.elapsed;
+                                    color: Palette.accent;
+                                    font-family: Palette.code-family;
+                                    font-size: 10.5 * Look.unit;
+                                }
+                                if job.heartbeat != "": Text {
+                                    text: "♥ " + job.heartbeat;
+                                    color: Palette.faint;
+                                    font-size: 10.5 * Look.unit;
+                                }
+                                if job.outcome != "": Text {
+                                    text: job.outcome;
+                                    color: Palette.muted;
+                                    font-size: 10.5 * Look.unit;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                    if ArtifactPanelBridge.aux-helpers.length > 0: Text {
+                        // i18n: auxiliary jobs tab subagents section heading
+                        text: @tr("SUBAGENTS");
+                        color: Palette.faint;
+                        font-size: 10 * Look.unit;
+                        font-weight: 700;
+                        letter-spacing: 0.6px;
+                    }
+                    for helper in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-helpers : root.empty-helpers: Rectangle {
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: Palette.raised;
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                spacing: 2px;
+                                Text {
+                                    text: helper.name;
+                                    color: Palette.chrome-text;
+                                    font-size: 12.5 * Look.unit;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+                                if helper.detail != "": Text {
+                                    text: helper.detail;
+                                    color: Palette.muted;
+                                    font-size: 11 * Look.unit;
+                                    overflow: elide;
+                                }
+                            }
+                            CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: subagents row open chat button
+                                label: @tr("Open");
+                                clicked => { ArtifactPanelBridge.open-aux-helper(helper.session); }
+                            }
+                            CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: subagents row stop button
+                                label: @tr("Stop");
+                                clicked => { ArtifactPanelBridge.stop-aux-work("helper", helper.session); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 4: DOCKED TERMINAL OUTPUT
+        // =====================================================================
+        if root.active-body && ArtifactPanelBridge.aux-tab == "terminal": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            Rectangle {
+                vertical-stretch: 0;
+                height: 36px;
+                background: Palette.raised;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    alignment: space-between;
+                    Text {
+                        // i18n: terminal tab sub-header title
+                        text: @tr("Recent shell commands & output");
+                        color: Palette.muted;
+                        font-size: 11.5 * Look.unit;
+                        vertical-alignment: center;
+                    }
+                    CanvasActionPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: terminal tab launch interactive agent terminal button
+                        label: @tr(">_ Interactive terminal");
+                        key-id: "aux-open-terminal";
+                        clicked => { ArtifactPanelBridge.open-interactive-terminal(); }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Palette.border; }
+            if ArtifactPanelBridge.terminal-entries.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 24px;
+                spacing: 8px;
+                Text {
+                    // i18n: auxiliary terminal tab empty state
+                    text: @tr("No shell commands recorded in this chat yet");
+                    color: Palette.muted;
+                    font-size: 13 * Look.unit;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    // i18n: auxiliary terminal tab empty hint
+                    text: @tr("Commands run by the agent and their output stream appear here.");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if ArtifactPanelBridge.terminal-entries.length > 0: ListView {
+                vertical-stretch: 1;
+                for entry in root.active-body && ArtifactPanelBridge.aux-tab == "terminal" ? ArtifactPanelBridge.terminal-entries : root.empty-terminal: VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 6px;
+                    padding-bottom: 2px;
+                    Rectangle {
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        background: Palette.window;
+                        VerticalLayout {
+                            padding: 9px;
+                            spacing: 5px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 7px;
+                                    height: 7px;
+                                    border-radius: 3.5px;
+                                    background: entry.status == "error" || entry.status == "failed"
+                                        ? Palette.danger
+                                        : entry.status == "running"
+                                            ? Palette.warning
+                                            : Palette.success;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: "$ " + entry.command;
+                                    color: Palette.chrome-text;
+                                    font-family: Palette.code-family;
+                                    font-size: 11.5 * Look.unit;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                }
+                                if entry.stamp != "": Text {
+                                    text: entry.stamp;
+                                    color: Palette.faint;
+                                    font-size: 10 * Look.unit;
+                                    vertical-alignment: center;
+                                }
+                                CopyIcon {
+                                    size: 13px;
+                                    text: entry.output != "" ? entry.output : entry.command;
+                                    label: @tr("Copy output");
+                                }
+                            }
+                            if entry.output != "": Text {
+                                text: entry.output;
+                                color: Palette.muted;
+                                font-family: Palette.code-family;
+                                font-size: 10.5 * Look.unit;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 5: SOURCES DRAWER
+        // =====================================================================
+        if root.active-body && ArtifactPanelBridge.aux-tab == "sources": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+            Rectangle {
+                vertical-stretch: 0;
+                height: 36px;
+                background: Palette.raised;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: ArtifactPanelBridge.sources-title == ""
+                            // i18n: sources drawer default header title
+                            ? @tr("Cited Sources")
+                            : ArtifactPanelBridge.sources-title;
+                        color: Palette.chrome-text;
+                        font-size: 12 * Look.unit;
+                        font-weight: 600;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Palette.border; }
+            if ArtifactPanelBridge.source-items.length == 0: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 24px;
+                spacing: 8px;
+                Text {
+                    // i18n: sources drawer empty state
+                    text: @tr("No sources cited yet");
+                    color: Palette.muted;
+                    font-size: 13 * Look.unit;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    // i18n: sources drawer empty hint
+                    text: @tr("Links and file references from assistant replies open here.");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if ArtifactPanelBridge.source-items.length > 0: ListView {
+                vertical-stretch: 1;
+                for src in root.active-body && ArtifactPanelBridge.aux-tab == "sources" ? ArtifactPanelBridge.source-items : root.empty-sources: VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 2px;
+                    Rectangle {
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: src-touch.has-hover ? Palette.accent : Palette.border;
+                        background: src-touch.has-hover ? Palette.hover : Palette.raised;
+                        accessible-role: button;
+                        accessible-id: "panel-source:" + src.index;
+                        accessible-label: src.title != "" ? src.title : src.label;
+                        accessible-action-default => { ArtifactPanelBridge.open-source(src.kind, src.target); }
+                        src-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { ArtifactPanelBridge.open-source(src.kind, src.target); }
+                        }
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px;
+                                    height: 18px;
+                                    border-radius: 9px;
+                                    background: Palette.accent.with-alpha(0.18);
+                                    Text {
+                                        text: src.index;
+                                        color: Palette.accent;
+                                        font-size: 10 * Look.unit;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    height: 18px;
+                                    width: skind.preferred-width + 10px;
+                                    border-radius: 3px;
+                                    background: src.kind == "file" ? Palette.success.with-alpha(0.14) : Palette.control;
+                                    skind := Text {
+                                        text: src.kind == "file" ? "FILE" : "WEB";
+                                        color: src.kind == "file" ? Palette.success : Palette.muted;
+                                        font-size: 9.5 * Look.unit;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: src.label;
+                                    color: Palette.accent;
+                                    font-family: src.kind == "file" ? Palette.code-family : Palette.body-family;
+                                    font-size: 11.5 * Look.unit;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: src.kind == "file" ? @tr("Canvas →") : @tr("Open ↗");
+                                    color: Palette.muted;
+                                    font-size: 10.5 * Look.unit;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if src.title != "" && src.title != src.label: Text {
+                                text: src.title;
+                                color: Palette.chrome-text;
+                                font-size: 12 * Look.unit;
+                                font-weight: 500;
+                                overflow: elide;
+                            }
+                            if src.snippet != "": Text {
+                                text: src.snippet;
+                                color: Palette.muted;
+                                font-size: 11 * Look.unit;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                max-height: 36px;
                             }
                         }
                     }

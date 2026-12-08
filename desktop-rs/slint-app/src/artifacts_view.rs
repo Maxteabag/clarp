@@ -1587,6 +1587,32 @@ fn https_sources(artifact: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Formats a `plan` artifact's items as editable Markdown checklist lines
+/// so the inline pre-flight plan card can load and revise them cleanly.
+pub fn plan_steps_markdown(app: &App, artifact_id: &str) -> String {
+    let Some(artifact) = artifact(app, artifact_id) else {
+        return String::new();
+    };
+    let Some(plan) = artifact.get("plan").filter(|p| p.is_object()) else {
+        return String::new();
+    };
+    let mut lines = Vec::new();
+    for (depth, item) in plan_items(plan) {
+        let indent = "  ".repeat(depth);
+        let mark = match text(&item, "status").as_str() {
+            "completed" => "x",
+            "in_progress" => "~",
+            "blocked" | "failed" => "!",
+            _ => " ",
+        };
+        let title = text(&item, "title");
+        if !title.is_empty() {
+            lines.push(format!("{indent}- [{mark}] {title}"));
+        }
+    }
+    lines.join("\n")
+}
+
 /// The most goal history entries the plan viewer lists.
 const HISTORY_SHOWN: usize = 50;
 
@@ -1907,7 +1933,7 @@ pub const COORDINATION_PREFIX: &str = "live:coordination:";
 /// A live item row or another agent's prompt: O (or a click) opens and
 /// folds it.
 fn toggles(id: &str) -> bool {
-    id.starts_with("live:") || id.starts_with(clarp_core::agent_prompt::PREFIX)
+    id.starts_with("live:") || id.starts_with("think-group:") || id.starts_with(clarp_core::agent_prompt::PREFIX)
 }
 
 /// O on a live item row or a prompt (or a click): opens or folds it, kept

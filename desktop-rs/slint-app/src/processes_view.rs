@@ -759,6 +759,99 @@ fn confirm_stop(app: &App, _window: &AppWindow) {
     }
 }
 
+/// Returns a live snapshot `(jobs, helpers, running_total)` for `session`
+/// (or all Host jobs when `session` is empty) so the docked auxiliary side
+/// panel can show background work alongside chat without opening the popover.
+pub fn snapshot_for_session(
+    engine: &clarp_engine::Engine,
+    session: &str,
+) -> (Vec<ProcessJob>, Vec<ProcessHelper>, usize) {
+    let now = chrono::Utc::now().timestamp_millis();
+    if session.is_empty() {
+        let jobs: Vec<ProcessJob> = engine
+            .background_jobs()
+            .iter()
+            .filter_map(Value::as_object)
+            .map(|j| job_row(engine, j, now, true))
+            .collect();
+        let running = engine
+            .background_jobs()
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|j| active(&text(j, "status")))
+            .count();
+        return (jobs, Vec::new(), running);
+    }
+    let processes = engine.agent_processes(session).unwrap_or_default();
+    let mut jobs: Vec<ProcessJob> = json::array(&processes, "jobs")
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|row| {
+            let id = text(row, "jobId");
+            let job = listed_job(engine, &id).unwrap_or_else(|| row.clone());
+            let mut view = job_row(engine, &job, now, false);
+            let elapsed = text(row, "elapsed");
+            if !elapsed.is_empty() {
+                view.elapsed = elapsed.into();
+            }
+            let heartbeat = text(row, "heartbeat");
+            if !heartbeat.is_empty() {
+                view.heartbeat = heartbeat.into();
+            }
+            view
+        })
+        .collect();
+    if jobs.is_empty() {
+        // Also surface any listed background jobs belonging to this session
+        // even before the roster summary populates them.
+        jobs = engine
+            .background_jobs()
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|j| text(j, "session") == session)
+            .map(|j| job_row(engine, j, now, false))
+            .collect();
+    }
+    let helpers: Vec<ProcessHelper> = json::array(&processes, "helpers")
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|helper| {
+            let status = text(helper, "statusText");
+            ProcessHelper {
+                session: text(helper, "session").into(),
+                name: text(helper, "name").into(),
+                detail: if status.is_empty() {
+                    tr!("helper").into()
+                } else {
+                    format!("{} · {status}", tr!("helper")).into()
+                },
+            }
+        })
+        .collect();
+    let reported_total = json::integer(&processes, "total").max(0) as usize;
+    let total = reported_total.max(jobs.len() + helpers.len());
+    (jobs, helpers, total)
+}
+
+/// Stops a running background job or helper agent directly from the auxiliary
+/// panel's Jobs tab.
+pub fn stop_direct(app: &App, kind: &str, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    if kind == "helper" {
+        app.engine.borrow_mut().stop_session(id);
+    } else {
+        let generation = {
+            let engine = app.engine.borrow();
+            listed_job(&engine, id)
+                .map(|j| json::integer(&j, "generation"))
+                .filter(|g| *g > 0)
+        };
+        app.engine.borrow_mut().cancel_background_job_run(id, generation);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{LINES, log_unavailable, tail, timing};
