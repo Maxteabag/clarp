@@ -670,7 +670,7 @@ pub fn refresh_overlays(app: &crate::App) {
                 (false, String::new(), -1.0f32)
             } else {
                 let name = agent
-                    .map(|a| a.name.as_str())
+                    .map(|a| a.persona.as_str())
                     .filter(|n| !n.is_empty())
                     .unwrap_or(target);
                 let plan = plan_progress(&engine, target);
