@@ -15,7 +15,11 @@ fn a_peer_repair_is_committed_only_after_the_expected_host_answers() {
     settings.set(clarp_core::all_hosts::SETTING, true);
     let mut d = Driver::with_settings(&primary.base, settings);
     d.engine.start();
-    d.until("both Hosts", |e| e.connection_state() == "live" && e.roster().find("@fake-host-2/nova").is_some());
+    d.until("both Hosts", |e| {
+        e.connection_state() == "live"
+            && e.roster().agents().iter().any(|a| !a.session.starts_with('@'))
+            && e.roster().find("@fake-host-2/nova").is_some()
+    });
     d.engine.select("@fake-host-2/nova");
     d.engine.switch_to_host_content(&primary.base);
     let selected = d.engine.selected_session().to_owned();
