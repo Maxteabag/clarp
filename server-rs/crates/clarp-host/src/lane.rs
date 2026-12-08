@@ -537,26 +537,36 @@ pub(crate) fn guard_exec(
     thread: &str,
     shim: &Path,
 ) -> io::Result<()> {
-    guard_exec_mode(order, locks, thread, shim, "--shared")
+    guard_exec_with(order, locks, thread, shim, &["--shared", "--nonblock"])
 }
 
-/// Like [`guard_exec`], taking the conversation's lock exclusively (`--exclusive`), so neither a
-/// lane nor another per-turn process can write the same conversation concurrently (issue #1003).
-pub(crate) fn guard_exec_exclusive(
+/// Like [`guard_exec`], taking a per-agent conversation lock exclusively (`--exclusive`) with a
+/// bounded wait (`--timeout <wait_secs>`), so two per-turn processes of the same agent cannot
+/// write or fork the same session concurrently while still allowing a killed turn's short-lived
+/// descendant to release its inherited lock descriptor (issue #1003).
+pub(crate) fn guard_exec_exclusive_wait(
     order: &mut clarp_actor::ShimOrder,
     locks: &Path,
     thread: &str,
     shim: &Path,
+    wait_secs: u64,
 ) -> io::Result<()> {
-    guard_exec_mode(order, locks, thread, shim, "--exclusive")
+    let wait = wait_secs.to_string();
+    guard_exec_with(
+        order,
+        locks,
+        thread,
+        shim,
+        &["--exclusive", "--timeout", &wait],
+    )
 }
 
-fn guard_exec_mode(
+fn guard_exec_with(
     order: &mut clarp_actor::ShimOrder,
     locks: &Path,
     thread: &str,
     shim: &Path,
-    mode: &str,
+    flags: &[&str],
 ) -> io::Result<()> {
     std::fs::create_dir_all(locks)?;
     let lock = clarp_shim::lane::thread_lock(locks, thread);
@@ -565,13 +575,10 @@ fn guard_exec_mode(
     }
     let program = std::mem::replace(&mut order.program, "flock".into());
     let args = std::mem::take(&mut order.args);
-    order.args = vec![
-        mode.into(),
-        "--nonblock".into(),
-        "--no-fork".into(),
-        lock.to_string_lossy().into_owned(),
-        program,
-    ];
+    order.args = flags.iter().map(|flag| (*flag).to_owned()).collect();
+    order.args.push("--no-fork".into());
+    order.args.push(lock.to_string_lossy().into_owned());
+    order.args.push(program);
     order.args.extend(args);
     Ok(())
 }
