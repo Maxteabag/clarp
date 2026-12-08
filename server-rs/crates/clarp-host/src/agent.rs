@@ -1235,7 +1235,7 @@ impl AgentHandle {
     /// dormant agent and never races a waking worker thread.
     pub(crate) fn compact_if_dormant<T>(
         &self,
-        compact: impl FnOnce(&std::path::Path, &clarp_codec::CodecSet) -> T,
+        compact: impl FnOnce(&std::path::Path, &clarp_ports::codec::CodecSet) -> T,
     ) -> Option<T> {
         let Ok(_maintenance) = self.log_maintenance.try_lock() else {
             return None;
