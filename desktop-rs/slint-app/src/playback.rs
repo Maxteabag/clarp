@@ -377,7 +377,7 @@ pub fn toggle_fullscreen() {
 /// A video about to sound: speech and a chat's audio clip stop.
 fn quiet_other_sound() {
     platform::audio::with(|audio| {
-        audio.silence();
+        audio.quiet();
         if let Some(artifact) = audio.media().map(|m| m.artifact.clone()) {
             audio.stop_media(&artifact);
         }

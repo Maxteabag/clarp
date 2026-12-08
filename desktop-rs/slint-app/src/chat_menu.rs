@@ -81,17 +81,8 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
         None => tr!("snooze" => "Off"),
     };
     menu.set_snooze_label(snooze_label.into());
-    let mut snooze_choices: Vec<(&str, String)> = Vec::new();
-    if snooze.is_some() {
-        // i18n: chat menu, Snooze choice: end the snooze now (imperative)
-        snooze_choices.push(("wake", tr!("Wake now")));
-    }
-    // i18n: chat menu, Snooze choice: quiet until the agent writes again
-    snooze_choices.push(("message", tr!("Until its next message")));
-    // i18n: chat menu, Snooze choice: quiet for one hour
-    snooze_choices.push(("hour", tr!("For an hour")));
-    // i18n: chat menu, Snooze choice: quiet until 08:00 tomorrow (keep the time as written)
-    snooze_choices.push(("morning", tr!("Until tomorrow 08:00")));
+    let presets = crate::triage::presets(snooze.is_some());
+    let snooze_choices: Vec<(&str, String)> = presets.iter().map(|(v, l)| (v.as_str(), l.clone())).collect();
     menu.set_snooze_choices(choices(snooze_choices, ""));
 }
 

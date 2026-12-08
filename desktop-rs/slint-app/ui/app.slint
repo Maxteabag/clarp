@@ -1,6 +1,6 @@
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, ChatLook, Motion, Look, VimBridge, SendFlight, ChromeText } from "theme.slint";
-import { Sidebar, ChatRow } from "sidebar.slint";
+import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
 import { NavRail } from "navrail.slint";
 import { Attachment, MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption } from "composer.slint";
 export { MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption }
@@ -21,8 +21,8 @@ export { StoryViewerBridge, StorySegmentBar, StoryBubble }
 import { BlockView } from "block_view.slint";
 import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem } from "artifact_panel.slint";
 export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
-import { BlockBridge } from "transcript.slint";
-export { BlockBridge }
+import { BlockBridge, TableFit } from "transcript.slint";
+export { BlockBridge, TableFit }
 import { Teams, TeamView, TeamMessageView, TeamMemberView, TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
@@ -58,7 +58,7 @@ import { PrefEditorDialog, PrefConfirmDialog, PrefEditor, Swatch } from "prefs.s
 export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, OverviewBridge, OverviewCard, OverviewSchedule, OverviewArchived, OverviewContact, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
 
-export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, FindBridge }
+export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, FindBridge, RowMenu, RowChoice }
 export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow , PreviewWindow, PreviewVersion}
 // ---- updates and teams
 export { AttentionView, JobView, ArtifactView, TeamView, TeamMessageView, TeamMemberView, ProcessJob, ProcessHelper }
