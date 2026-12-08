@@ -19,6 +19,41 @@ pub struct CatalogModel {
     pub source: Option<InstallSource>,
 }
 
+/// Files required for an installed faster-whisper model directory.
+pub const FASTER_WHISPER_FILES: &[&str] = &["config.json", "model.bin", "tokenizer.json"];
+
+/// Files required for a downloaded Cohere Transcribe 2 ONNX snapshot directory.
+pub const COHERE_TRANSCRIBE_FILES: &[&str] = &[
+    "config.json",
+    "tokenizer.json",
+    "frontend.f32",
+    "encoder/model.onnx",
+    "encoder/model.onnx.data.bsgz",
+    "cache_init/model.onnx",
+    "cache_init/model.onnx.data.bsgz",
+    "decoder/model.onnx",
+    "decoder/model.onnx.data.bsgz",
+];
+
+/// Files required for an already-unpacked Cohere Transcribe 2 ONNX bundle directory.
+pub const COHERE_TRANSCRIBE_UNPACKED_FILES: &[&str] = &[
+    "manifest.json",
+    "tokenizer.json",
+    "frontend.f32",
+    "encoder/model.onnx",
+    "encoder/model.onnx.data",
+    "cache_init/model.onnx",
+    "cache_init/model.onnx.data",
+    "decoder/model.onnx",
+    "decoder/model.onnx.data",
+];
+
+/// The 14 languages supported natively by Cohere Transcribe 2 models.
+/// Norwegian (`no`/`nb`/`nn`) is not supported; unsupported languages fall back to `"auto"`.
+pub const COHERE_LANGUAGES: &[&str] = &[
+    "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh",
+];
+
 pub const CATALOG: &[CatalogModel] = &[
     CatalogModel {
         model: "base.en",
@@ -86,6 +121,32 @@ pub const CATALOG: &[CatalogModel] = &[
         }),
     },
     CatalogModel {
+        model: "2.0-nano",
+        provider: "cohere-transcribe",
+        name: "Cohere Transcribe 2 Nano",
+        weight: "light",
+        bytes: 285_000_000,
+        language: "multilingual",
+        platform: "linux",
+        source: Some(InstallSource {
+            repository: "whisperian/cohere-transcribe-2.0-nano-onnx",
+            revision: "c7f339cf16b1cfe5f48b406012d8a66b02046836",
+        }),
+    },
+    CatalogModel {
+        model: "2.0",
+        provider: "cohere-transcribe",
+        name: "Cohere Transcribe 2",
+        weight: "very-heavy",
+        bytes: 2_300_000_000,
+        language: "multilingual",
+        platform: "linux",
+        source: Some(InstallSource {
+            repository: "whisperian/cohere-transcribe-2.0-onnx",
+            revision: "b6d7dae0122f8afea7984b49207af81787e23a73",
+        }),
+    },
+    CatalogModel {
         model: "base.en",
         provider: "whisper.cpp",
         name: "whisper.cpp Base English",
@@ -124,12 +185,24 @@ impl CatalogModel {
         self.name
     }
 
+    pub fn provider(&self) -> &'static str {
+        self.provider
+    }
+
     pub fn id(&self) -> String {
         format!("{}:{}", self.provider, self.model)
     }
 
     pub fn languages(&self) -> &[&'static str] {
         std::slice::from_ref(&self.language)
+    }
+
+    /// Relative files that must be present before publishing an installed snapshot.
+    pub fn required_files(&self) -> &'static [&'static str] {
+        match self.provider {
+            "cohere-transcribe" => COHERE_TRANSCRIBE_FILES,
+            _ => FASTER_WHISPER_FILES,
+        }
     }
 
     pub fn installed_record(&self) -> Value {
@@ -205,10 +278,43 @@ pub fn removal_index(records: &[Value], id: &str) -> Option<usize> {
         .position(|record| record["id"].as_str() == Some(id))
 }
 
-/// A Linux faster-whisper record requires all three files at its recorded path.
+/// Local Linux providers that run inside the Host's speech worker.
+pub fn is_local_provider(provider: &str) -> bool {
+    matches!(provider, "faster-whisper" | "cohere-transcribe")
+}
+
+/// Whether `id` names a local provider model (`<provider>:<model>`).
+pub fn is_local_model(id: &str) -> bool {
+    id.split_once(':')
+        .is_some_and(|(provider, model)| !model.is_empty() && is_local_provider(provider))
+}
+
+/// Map a requested language tag to one of Cohere Transcribe 2's 14 supported codes.
+/// Returns `None` for empty strings, multi-language sets, `"auto"`, or unsupported codes
+/// such as Norwegian (`no`/`nb`/`nn`), so callers fall back to automatic language detection.
+pub fn cohere_language(language: &str) -> Option<&'static str> {
+    let trimmed = language.trim();
+    if trimmed.is_empty() || trimmed.contains(',') {
+        return None;
+    }
+    let primary = trimmed.split(['-', '_']).next()?.to_ascii_lowercase();
+    COHERE_LANGUAGES
+        .iter()
+        .copied()
+        .find(|code| *code == primary.as_str())
+}
+
+/// A Linux local transcription record requires its provider's files at its recorded path.
 pub fn installed(record: &Value, file_exists: impl Fn(&str) -> bool) -> bool {
-    record["provider"] == "faster-whisper"
-        && ["config.json", "model.bin", "tokenizer.json"]
-            .into_iter()
-            .all(file_exists)
+    match record["provider"].as_str() {
+        Some("faster-whisper") => FASTER_WHISPER_FILES.iter().copied().all(file_exists),
+        Some("cohere-transcribe") => {
+            COHERE_TRANSCRIBE_FILES.iter().copied().all(&file_exists)
+                || COHERE_TRANSCRIBE_UNPACKED_FILES
+                    .iter()
+                    .copied()
+                    .all(&file_exists)
+        }
+        _ => false,
+    }
 }

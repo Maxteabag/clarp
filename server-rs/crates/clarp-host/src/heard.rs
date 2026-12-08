@@ -445,7 +445,7 @@ impl Ears {
         has_fallback: bool,
     ) -> Result<Heard, AttemptError> {
         let variant =
-            model.starts_with("faster-whisper:") && self.own_id().as_deref() != Some(model);
+            heard::inventory::is_local_model(model) && self.own_id().as_deref() != Some(model);
         let (chosen, selection) = if variant && let Some((default, _)) = &self.own {
             let (engine, guard) = self
                 .variants
@@ -466,13 +466,17 @@ impl Ears {
                 languages::handed(language, provider).map_err(|_| AttemptError::LanguageSet)?
             }
             None => {
-                let own = if variant {
-                    model.strip_prefix("faster-whisper:")
+                if model.starts_with("cohere-transcribe:") {
+                    heard::inventory::cohere_language(language).map(str::to_string)
                 } else {
-                    self.own.as_ref().map(|(_, model)| model.as_str())
-                };
-                let knows = own.and_then(languages::own_language);
-                knows.map(str::to_string)
+                    let own = if variant {
+                        model.strip_prefix("faster-whisper:")
+                    } else {
+                        self.own.as_ref().map(|(_, model)| model.as_str())
+                    };
+                    let knows = own.and_then(languages::own_language);
+                    knows.map(str::to_string)
+                }
             }
         };
         let inference = if chosen.provider.is_none() {
