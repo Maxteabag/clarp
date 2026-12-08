@@ -220,6 +220,10 @@ fn still_opening(app: &App) -> usize {
 
 async fn serve(config: Config) -> Result<(), String> {
     let mut steps = Steps::new();
+    // Raise soft RLIMIT_NOFILE to the hard limit before opening fleet/agent SQLite stores
+    // so container deployments with Docker's default 1,024 soft limit do not exhaust FDs (#914).
+    let nofile = clarp_host::process::raise_nofile_limit();
+    eprintln!("{}", clarp_host::process::format_nofile_startup(nofile));
     // The socket its unit holds across a restart, taken before the Host starts any process, so
     // that none inherits it (issue 935).
     let inherited = ingress::inherited(config.listen)?;
@@ -587,6 +591,7 @@ async fn serve(config: Config) -> Result<(), String> {
         snapshot_cache: Arc::default(),
         library_cache: Arc::default(),
         log_cache: Arc::default(),
+        tool_calls: Arc::default(),
         ears: {
             // The engines that listen. The Host's own loads its model from now on; answers
             // nobody will ask for again are forgotten on the side.
@@ -734,6 +739,10 @@ async fn serve(config: Config) -> Result<(), String> {
                 // Every agent the start admitted, its own janitors included, is open: every row
                 // is its own from now on, and what asks about them is answered.
                 app.start.reach(clarp_host::start::Stage::Agents);
+                let directory = app.fleet.directory();
+                clarp_host::process::warn_nofile_pressure_once(
+                    directory.members.len() + directory.janitors.len(),
+                );
             });
         }
         let speech_modules_enabled = app.config.modules.is_enabled(Module::Voice)
