@@ -433,7 +433,7 @@ mod tests {
         token: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
-        let mut builder = Request::builder()
+        let builder = Request::builder()
             .method(method)
             .uri(uri)
             .header("Authorization", format!("Bearer {token}"));

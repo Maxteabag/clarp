@@ -112,29 +112,23 @@ struct EventsQuery {
 #[derive(Debug, Clone)]
 struct RoomRow {
     id: String,
-    name: String,
-    kind: String,
     group_slug: Option<String>,
     max_hops: i64,
     stopped: bool,
-    created_at: i64,
 }
 
 fn load_room(conn: &Connection, room_id: &str) -> Result<Option<RoomRow>, ApiError> {
     let row = conn
         .query_row(
-            "SELECT id, name, kind, group_slug, max_hops, stopped, created_at
+            "SELECT id, group_slug, max_hops, stopped
              FROM rooms WHERE id = ?1",
             params![room_id],
             |r| {
                 Ok(RoomRow {
                     id: r.get(0)?,
-                    name: r.get(1)?,
-                    kind: r.get(2)?,
-                    group_slug: r.get(3)?,
-                    max_hops: r.get(4)?,
-                    stopped: r.get::<_, i64>(5)? != 0,
-                    created_at: r.get(6)?,
+                    group_slug: r.get(1)?,
+                    max_hops: r.get(2)?,
+                    stopped: r.get::<_, i64>(3)? != 0,
                 })
             },
         )
