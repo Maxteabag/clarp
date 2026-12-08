@@ -16,12 +16,18 @@
 //!   `client-events.sqlite`, `search.db`): runs bounded off-boot and daily non-blocking
 //!   `PRAGMA wal_checkpoint(TRUNCATE)`, incremental vacuum, and `PRAGMA shrink_memory` through
 //!   each store's existing writer so WAL files and SQLite pager caches never stay bloated.
+//! - Dormant legacy agent `log.db` files (`data/agents/*/log.db`): runs a bounded, largest-first
+//!   compaction pass strictly skipping active/running agents (never racing a live actor or waking
+//!   any dormant actor), reclaiming superseded keyed rows, consolidated goal delta chains,
+//!   legacy `auto_vacuum = NONE` freelists, and leftover WAL files without changing `user_version`
+//!   or `MAX(seq)`.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
+use crate::agent::AgentHandle;
 use crate::edge::App;
 use crate::fleet::Directory;
 
@@ -49,6 +55,64 @@ const SUB_AGENT_NO_EXIT_SESSION_GRACE: Duration = Duration::from_secs(60 * 60);
 const SUB_AGENT_RAW_WORKER_GRACE: Duration = Duration::from_secs(24 * 60 * 60);
 
 const SUB_AGENT_SUFFIXES: [&str; 5] = [".prompt.md", ".session", ".title", ".log", ".exit"];
+
+/// Minimum combined on-disk size (`log.db` + `log.db-wal`) before a dormant legacy agent log is
+/// prioritized for background compaction (4 MiB).
+pub const DORMANT_LOG_MIN_BYTES: u64 = 4 * 1024 * 1024;
+/// Maximum number of dormant `log.db` files compacted in one off-boot or daily hygiene pass.
+pub const DORMANT_LOG_MAX_PER_SWEEP: usize = 25;
+/// Soft wall-clock budget per hygiene pass for dormant `log.db` compaction.
+pub const DORMANT_LOG_TIME_BUDGET: Duration = Duration::from_secs(30);
+/// Leftover `-wal` threshold on a dormant `log.db` that triggers truncation even below 4 MiB.
+const DORMANT_LOG_BLOATED_WAL_BYTES: u64 = 256 * 1024;
+
+/// Summary of dormant legacy `log.db` compaction work performed during one hygiene sweep.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DormantLogSweepStats {
+    pub compacted: usize,
+    pub bytes_reclaimed: u64,
+    pub superseded_removed: usize,
+    pub consolidated_removed: usize,
+    pub migrated_auto_vacuum: usize,
+    pub reclaimed_pages: u32,
+}
+
+impl DormantLogSweepStats {
+    fn is_empty(self) -> bool {
+        self.compacted == 0
+    }
+}
+
+/// Snapshot of running vs dormant agents gathered from the Host's in-memory fleet directory
+/// before running a blocking dormant `log.db` compaction sweep.
+#[derive(Default)]
+pub struct DormantLogTargets {
+    /// Agent IDs currently running, opening, or holding live/queued work — strictly skipped.
+    pub active_agent_ids: HashSet<String>,
+    /// Handles for known agents so compaction acquires each handle's maintenance barrier and
+    /// re-verifies dormancy immediately before writing, without waking any dormant agent.
+    pub handles: HashMap<String, AgentHandle>,
+}
+
+impl DormantLogTargets {
+    pub fn from_directory(directory: &Directory) -> Self {
+        let mut targets = Self::default();
+        for member in directory.members.iter().chain(&directory.janitors) {
+            let id = member.record.agent_id.clone();
+            let view = member.agent.view();
+            let active = !member.agent.is_dormant()
+                || view.broken.as_deref() == Some(crate::agent::OPENING)
+                || view.status.live.is_some()
+                || !view.status.waiting.is_empty()
+                || view.status.queue_depth > 0;
+            if active {
+                targets.active_agent_ids.insert(id.clone());
+            }
+            targets.handles.insert(id, member.agent.clone());
+        }
+        targets
+    }
+}
 
 /// Counts of files and bytes reclaimed during a hygiene pass.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -148,29 +212,57 @@ pub fn run(app: &App) {
         loop {
             let data_dir = app.config.data_dir.clone();
             let ears = app.ears.clone();
-            let active = ActiveSubAgents::from_directory(&app.fleet.directory());
+            let codecs = (app.config.engine == "sqlite")
+                .then(|| clarp_codec::standard_set(&app.config.codec))
+                .flatten();
+            let directory = app.fleet.directory();
+            let active = ActiveSubAgents::from_directory(&directory);
+            let dormant_targets = DormantLogTargets::from_directory(&directory);
+            drop(directory);
             let swept = tokio::task::spawn_blocking(move || {
                 let now = SystemTime::now();
                 let heard = prune_heard(&data_dir.join("heard"), now);
                 let sub_agents = prune_sub_agents(&data_dir.join("sub-agents"), &active, now);
                 let uploads = prune_upload_staging(&data_dir.join("uploads"), now);
+                let dormant_logs =
+                    codecs
+                        .as_ref()
+                        .map_or_else(DormantLogSweepStats::default, |codecs| {
+                            compact_dormant_logs(
+                                &data_dir.join("agents"),
+                                &dormant_targets,
+                                codecs,
+                                now,
+                            )
+                        });
                 ears.forget_old();
-                (heard, sub_agents, uploads)
+                (heard, sub_agents, uploads, dormant_logs)
             })
             .await;
             let _db_report = maintain_shared_databases(&app).await;
-            if let Ok((heard, sub_agents, uploads)) = swept
-                && (!heard.is_empty() || !sub_agents.is_empty() || !uploads.is_empty())
-            {
-                eprintln!(
-                    "clarp-host: storage hygiene pruned heard={} ({}B) sub-agents={} ({}B) upload-staging={} ({}B)",
-                    heard.files,
-                    heard.bytes,
-                    sub_agents.files,
-                    sub_agents.bytes,
-                    uploads.files,
-                    uploads.bytes
-                );
+            if let Ok((heard, sub_agents, uploads, dormant_logs)) = swept {
+                if !heard.is_empty() || !sub_agents.is_empty() || !uploads.is_empty() {
+                    eprintln!(
+                        "clarp-host: storage hygiene pruned heard={} ({}B) sub-agents={} ({}B) upload-staging={} ({}B)",
+                        heard.files,
+                        heard.bytes,
+                        sub_agents.files,
+                        sub_agents.bytes,
+                        uploads.files,
+                        uploads.bytes
+                    );
+                }
+                if !dormant_logs.is_empty() {
+                    eprintln!(
+                        "clarp-host: storage hygiene compacted dormant-logs={} reclaimed={}B superseded={} consolidated={} migrated_auto_vacuum={} pages={}",
+                        dormant_logs.compacted,
+                        dormant_logs.bytes_reclaimed,
+                        dormant_logs.superseded_removed,
+                        dormant_logs.consolidated_removed,
+                        dormant_logs.migrated_auto_vacuum,
+                        dormant_logs.reclaimed_pages
+                    );
+                }
             }
             tokio::time::sleep(SWEEP_EVERY).await;
         }
@@ -453,6 +545,197 @@ pub fn prune_upload_staging(root: &Path, now: SystemTime) -> PruneStats {
             if age > TEMP_STALE_AGE && fs::remove_file(&path).is_ok() {
                 stats.record_removed(meta.len());
             }
+        }
+    }
+    stats
+}
+
+fn log_disk_bytes(agent_dir: &Path) -> u64 {
+    let db = fs::symlink_metadata(agent_dir.join("log.db"))
+        .ok()
+        .filter(|meta| meta.is_file())
+        .map_or(0, |meta| meta.len());
+    let wal = fs::symlink_metadata(agent_dir.join("log.db-wal"))
+        .ok()
+        .filter(|meta| meta.is_file())
+        .map_or(0, |meta| meta.len());
+    db.saturating_add(wal)
+}
+
+fn compact_dormant_log_at(
+    agent_dir: &Path,
+    codecs: &clarp_codec::CodecSet,
+    expected_last_seq: clarp_ports::log::Seq,
+) -> Result<clarp_store_sqlite::CompactLogReport, clarp_ports::log::LogError> {
+    use clarp_ports::log::{LogEngine as _, LogError};
+
+    let mut goal_snapshot: Option<clarp_kernel::goals::GoalBookSnapshot> = None;
+    clarp_store_sqlite::compact_log(
+        agent_dir,
+        codecs,
+        clarp_store_sqlite::CompactLogSpec {
+            expected_last_seq,
+            superseded_kinds: clarp_actor::log_compaction::SUPERSEDED_KEYED_KINDS,
+            consolidated_kind: Some(clarp_actor::log_compaction::CONSOLIDATED_GOAL_KIND),
+        },
+        |key, touches_max| {
+            if goal_snapshot.is_none() {
+                let log =
+                    clarp_store_sqlite::SqliteEngine.read_committed(agent_dir, codecs.clone())?;
+                if log.last_seq()? != expected_last_seq {
+                    return Err(LogError::Storage(
+                        "dormant log advanced during goal replay".into(),
+                    ));
+                }
+                let snapshot = clarp_actor::log_compaction::replay_goal_snapshot(&*log)
+                    .map_err(|e| LogError::Storage(e.to_string()))?;
+                drop(log);
+                goal_snapshot = Some(snapshot);
+            }
+            let Some(goals) = goal_snapshot.as_ref() else {
+                return Ok(None);
+            };
+            clarp_actor::log_compaction::build_goal_compaction_bodies(goals, key, touches_max)
+                .map(|opt| {
+                    opt.map(|bodies| clarp_store_sqlite::ConsolidatedKeyPayload {
+                        consolidated_body: bodies.consolidated,
+                        noop_tail_body: bodies.noop_tail,
+                    })
+                })
+                .map_err(|e| LogError::Storage(e.to_string()))
+        },
+    )
+}
+
+/// Runs a bounded, largest-first compaction sweep over dormant legacy `data/agents/*/log.db`
+/// files, strictly skipping active/running agents and never waking dormant actors.
+pub fn compact_dormant_logs(
+    agents_dir: &Path,
+    targets: &DormantLogTargets,
+    codecs: &clarp_codec::CodecSet,
+    now: SystemTime,
+) -> DormantLogSweepStats {
+    compact_dormant_logs_with_limits(
+        agents_dir,
+        targets,
+        codecs,
+        now,
+        DORMANT_LOG_MIN_BYTES,
+        DORMANT_LOG_MAX_PER_SWEEP,
+        DORMANT_LOG_TIME_BUDGET,
+    )
+}
+
+fn compact_dormant_logs_with_limits(
+    agents_dir: &Path,
+    targets: &DormantLogTargets,
+    codecs: &clarp_codec::CodecSet,
+    now: SystemTime,
+    min_bytes: u64,
+    max_per_sweep: usize,
+    time_budget: Duration,
+) -> DormantLogSweepStats {
+    let mut stats = DormantLogSweepStats::default();
+    if max_per_sweep == 0 {
+        return stats;
+    }
+    let Ok(entries) = fs::read_dir(agents_dir) else {
+        return stats;
+    };
+
+    let mut candidates: Vec<(u64, String, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Ok(dir_meta) = fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if !dir_meta.is_dir() {
+            continue;
+        }
+        let Some(agent_id) = dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if targets.active_agent_ids.contains(agent_id) {
+            continue;
+        }
+        let db_path = dir.join("log.db");
+        let Ok(db_meta) = fs::symlink_metadata(&db_path) else {
+            continue;
+        };
+        if !db_meta.is_file() {
+            continue;
+        }
+        let wal_meta = fs::symlink_metadata(dir.join("log.db-wal"))
+            .ok()
+            .filter(|meta| meta.is_file());
+        let db_bytes = db_meta.len();
+        let wal_bytes = wal_meta.as_ref().map_or(0, fs::Metadata::len);
+        let total_bytes = db_bytes.saturating_add(wal_bytes);
+        if total_bytes < min_bytes && wal_bytes <= DORMANT_LOG_BLOATED_WAL_BYTES {
+            continue;
+        }
+        if !targets.handles.contains_key(agent_id) {
+            let newest_mtime = [
+                db_meta.modified().ok(),
+                wal_meta.and_then(|meta| meta.modified().ok()),
+            ]
+            .into_iter()
+            .flatten()
+            .max();
+            if newest_mtime.is_none_or(|modified| {
+                now.duration_since(modified).unwrap_or_default() < ACTIVE_GRACE
+            }) {
+                continue;
+            }
+        }
+        candidates.push((total_bytes, agent_id.to_owned(), dir));
+    }
+
+    candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+    let started = Instant::now();
+    for (_, agent_id, dir) in candidates {
+        if stats.compacted >= max_per_sweep || started.elapsed() >= time_budget {
+            break;
+        }
+        let Ok(Some(probe)) = clarp_store_sqlite::probe_log_compaction(
+            &dir,
+            clarp_actor::log_compaction::SUPERSEDED_KEYED_KINDS,
+            Some(clarp_actor::log_compaction::CONSOLIDATED_GOAL_KIND),
+        ) else {
+            continue;
+        };
+        if !probe.needs_work(DORMANT_LOG_BLOATED_WAL_BYTES) {
+            continue;
+        }
+        let before_bytes = log_disk_bytes(&dir);
+        let report = if let Some(handle) = targets.handles.get(&agent_id) {
+            match handle.compact_if_dormant(|agent_dir, agent_codecs| {
+                compact_dormant_log_at(agent_dir, agent_codecs, probe.last_seq)
+            }) {
+                Some(Ok(report)) => report,
+                None | Some(Err(_)) => continue,
+            }
+        } else {
+            match compact_dormant_log_at(&dir, codecs, probe.last_seq) {
+                Ok(report) => report,
+                Err(_) => continue,
+            }
+        };
+        let after_bytes = log_disk_bytes(&dir);
+        let reclaimed = before_bytes.saturating_sub(after_bytes);
+        if report.superseded_removed > 0
+            || report.consolidated_removed > 0
+            || report.migrated_auto_vacuum
+            || report.reclaimed_pages > 0
+            || reclaimed > 0
+        {
+            stats.compacted += 1;
+            stats.bytes_reclaimed = stats.bytes_reclaimed.saturating_add(reclaimed);
+            stats.superseded_removed += report.superseded_removed;
+            stats.consolidated_removed += report.consolidated_removed;
+            stats.migrated_auto_vacuum += usize::from(report.migrated_auto_vacuum);
+            stats.reclaimed_pages = stats.reclaimed_pages.saturating_add(report.reclaimed_pages);
         }
     }
     stats
@@ -797,5 +1080,596 @@ mod tests {
                 path.display()
             );
         }
+    }
+
+    struct SeededLegacyLog {
+        last_seq: clarp_ports::log::Seq,
+        goals: clarp_kernel::goals::GoalBook,
+        artifacts: clarp_kernel::artifacts::ArtifactBook,
+        plan1_id: String,
+        doc_v1: serde_json::Value,
+        doc_latest: serde_json::Value,
+        ledger: Vec<clarp_kernel::goals::ledger::Event>,
+        next_event: i64,
+        bytes_before: u64,
+    }
+
+    fn incompressible_pad(seed: u64, words: usize) -> String {
+        let mut state = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut out = String::with_capacity(words * 16);
+        for _ in 0..words {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            use std::fmt::Write as _;
+            let _ = write!(out, "{state:016x}");
+        }
+        out
+    }
+
+    fn seed_legacy_bloated_log(
+        root: &Path,
+        agent_id: &str,
+        checkpoints: i64,
+        artifact_revs: i64,
+        modified: SystemTime,
+    ) -> SeededLegacyLog {
+        use clarp_actor::{Actor, Kept, Profile};
+        use clarp_backend::scripted::Scripted;
+        use clarp_kernel::artifacts::{Artifact, Ctx as ArtifactCtx, Maker, New as NewArt};
+        use clarp_kernel::goals::{Owner, World};
+        use clarp_ports::log::LogEngine as _;
+        use serde_json::json;
+        use std::sync::Arc;
+
+        let agent_dir = root.join("agents").join(agent_id);
+        fs::create_dir_all(&agent_dir).unwrap();
+        let db_path = agent_dir.join("log.db");
+        {
+            // Pre-create a legacy auto_vacuum = NONE (0) v2 schema so SqliteEngine::open keeps
+            // auto_vacuum = 0 (reproducing pre-Wave-5 EliteBook legacy log.db files).
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "PRAGMA auto_vacuum=NONE;
+                 PRAGMA journal_mode=WAL;
+                 CREATE TABLE item (
+                     seq   INTEGER PRIMARY KEY,
+                     turn  INTEGER,
+                     kind  INTEGER NOT NULL,
+                     ts    INTEGER NOT NULL,
+                     key   TEXT,
+                     codec INTEGER NOT NULL,
+                     body  BLOB    NOT NULL
+                 );
+                 CREATE INDEX item_kind_seq ON item(kind, seq);
+                 CREATE INDEX item_key_seq  ON item(key, seq) WHERE key IS NOT NULL;
+                 CREATE INDEX item_rows_seq ON item(seq) WHERE kind BETWEEN 100 AND 105;
+                 CREATE INDEX item_conv_seq ON item(seq) WHERE kind BETWEEN 100 AND 199;
+                 PRAGMA user_version=2;",
+            )
+            .unwrap();
+        }
+
+        let codecs = clarp_codec::standard_set("zstd").unwrap();
+        let engine = clarp_store_sqlite::SqliteEngine::new();
+        let backend = Arc::new(Scripted::echo());
+        let profile = Profile {
+            agent_id: agent_id.to_owned(),
+            session: format!("sess-{agent_id}"),
+            conversation_id: format!("conv-{agent_id}"),
+            dir: agent_dir.clone(),
+            run_dir: root.join("run"),
+            cwd: root.join("work"),
+            model: None,
+            effort: None,
+            told: None,
+            tool_env: vec![("CLARP_HOST_ADDR".into(), "127.0.0.1:1".into())],
+            stop_grace_ms: 3_000,
+            keep_spools: false,
+            accounts: clarp_kernel::recovery::Accounts::None,
+            epoch: "epoch-hygiene".into(),
+            hides_coordination: true,
+        };
+        let log = engine.open(&agent_dir, codecs).unwrap();
+        let (mut actor, _) = Actor::open(profile, backend, log, 1_000).unwrap();
+
+        let owner = Owner {
+            agent_id,
+            session: &format!("sess-{agent_id}"),
+        };
+        let mut seq_hex = 0u64;
+        let mut next_hex = |bytes: usize| {
+            seq_hex += 1;
+            format!("{seq_hex:0width$x}", width = bytes * 2)
+        };
+        let mut now = 2_000_i64;
+        let goal_change = {
+            let mut world = World {
+                now_ms: now,
+                native_session: "native-1",
+                queue_revision: 0,
+                token_hex: &mut next_hex,
+                has_job: &|_, _| false,
+            };
+            actor
+                .goals()
+                .create(
+                    owner,
+                    "primary",
+                    "Legacy Dormant Goal",
+                    &json!([{"title": "Step One"}, {"title": "Step Two"}]),
+                    Some(&json!({
+                        "outcome": "Compact dormant legacy logs safely",
+                        "limits": "Zero data loss",
+                        "criteria": ["Replay parity preserved"],
+                        "enroll": true
+                    })),
+                    &mut world,
+                )
+                .unwrap()
+        };
+        let plan1_id = goal_change.plan.plan_id.clone();
+        actor
+            .keep(
+                &Kept {
+                    goal: Some(&goal_change),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+
+        for doc_rev in 0..2_i64 {
+            now += 100;
+            let rev = actor.goals().plan(&plan1_id).unwrap().revision;
+            let doc_change = {
+                let mut world = World {
+                    now_ms: now,
+                    native_session: "native-1",
+                    queue_revision: 0,
+                    token_hex: &mut next_hex,
+                    has_job: &|_, _| false,
+                };
+                actor
+                    .goals()
+                    .act(
+                        &plan1_id,
+                        rev,
+                        "document",
+                        &json!({
+                            "name": "notes",
+                            "format": "markdown",
+                            "content": format!("Doc rev {doc_rev}: {}", "body ".repeat(300)),
+                            "reason": format!("rev {doc_rev}"),
+                            "document_revision": doc_rev
+                        }),
+                        &mut world,
+                    )
+                    .unwrap()
+            };
+            actor
+                .keep(
+                    &Kept {
+                        goal: Some(&doc_change),
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .unwrap();
+        }
+
+        for i in 0..checkpoints {
+            now += 100;
+            let rev = actor.goals().plan(&plan1_id).unwrap().revision;
+            let ckpt = {
+                let mut world = World {
+                    now_ms: now,
+                    native_session: "native-1",
+                    queue_revision: 0,
+                    token_hex: &mut next_hex,
+                    has_job: &|_, _| false,
+                };
+                actor
+                    .goals()
+                    .act(
+                        &plan1_id,
+                        rev,
+                        "checkpoint",
+                        &json!({
+                            "progress": format!(
+                                "Checkpoint {i}: {}",
+                                incompressible_pad(i as u64 + 1, 64)
+                            ),
+                            "next_work": format!("Next after {i}"),
+                        }),
+                        &mut world,
+                    )
+                    .unwrap()
+            };
+            actor
+                .keep(
+                    &Kept {
+                        goal: Some(&ckpt),
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .unwrap();
+        }
+
+        let maker = Maker {
+            agent_id,
+            session: &format!("sess-{agent_id}"),
+            persona: "Legacy",
+        };
+        let mut art_id = String::new();
+        for i in 0..artifact_revs {
+            now += 10;
+            let media = actor.media().clone();
+            let mut tok = |bytes: usize| next_hex(bytes);
+            let mut ctx = ArtifactCtx {
+                now_ms: now,
+                token_hex: &mut tok,
+                taken: &|_| false,
+                published: &media,
+                elsewhere: &|_| false,
+                page: &|_| None,
+            };
+            let made: Artifact = if i == 0 {
+                let made = actor
+                    .artifacts()
+                    .create(
+                        maker,
+                        &NewArt {
+                            kind: "document".into(),
+                            title: "Report".into(),
+                            summary: "v0".into(),
+                            status: "ready".into(),
+                            payload: Some(json!({
+                                "content": format!("v0 {}", incompressible_pad(999, 128))
+                            })),
+                            ..Default::default()
+                        },
+                        &mut ctx,
+                    )
+                    .unwrap();
+                art_id = made.artifact.artifact_id.clone();
+                made.artifact
+            } else {
+                let mut existing = actor.artifacts().any(&art_id).unwrap().clone();
+                existing.summary = format!("v{i} {}", incompressible_pad(1000 + i as u64, 64));
+                existing.updated_at = now;
+                existing
+            };
+            actor
+                .keep(
+                    &Kept {
+                        artifacts: &[made],
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .unwrap();
+        }
+
+        // Second plan ending at MAX(seq) so the noop_tail path is exercised too.
+        let plan2 = {
+            let mut world = World {
+                now_ms: now + 50,
+                native_session: "native-1",
+                queue_revision: 0,
+                token_hex: &mut next_hex,
+                has_job: &|_, _| false,
+            };
+            actor
+                .goals()
+                .create(
+                    owner,
+                    "tail-plan",
+                    "Tail Plan",
+                    &json!([{"title": "Tail Step"}]),
+                    None,
+                    &mut world,
+                )
+                .unwrap()
+        };
+        let plan2_id = plan2.plan.plan_id.clone();
+        now += 50;
+        actor
+            .keep(
+                &Kept {
+                    goal: Some(&plan2),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        let step_id = actor.goals().plan(&plan2_id).unwrap().items[0]
+            .item_id
+            .clone();
+        for status in ["in_progress", "pending", "in_progress"] {
+            now += 50;
+            let step_change = actor
+                .goals()
+                .step(&step_id, None, status, None, now)
+                .unwrap();
+            actor
+                .keep(
+                    &Kept {
+                        goal: Some(&step_change),
+                        ..Default::default()
+                    },
+                    now,
+                )
+                .unwrap();
+        }
+
+        let last_seq = actor.last_seq();
+        let goals = actor.goals().clone();
+        let artifacts = actor.artifacts().clone();
+        let doc_v1 = goals.read(&plan1_id, "notes", Some(1)).unwrap();
+        let doc_latest = goals.read(&plan1_id, "notes", None).unwrap();
+        let ledger = actor.goal_events(&plan1_id, 0, 500).unwrap();
+        let next_event = actor.next_goal_event_id().unwrap();
+        drop(actor);
+
+        for name in ["log.db", "log.db-wal"] {
+            let path = agent_dir.join(name);
+            if path.is_file() {
+                File::options()
+                    .write(true)
+                    .open(&path)
+                    .unwrap()
+                    .set_modified(modified)
+                    .unwrap();
+            }
+        }
+        let bytes_before = log_disk_bytes(&agent_dir);
+        SeededLegacyLog {
+            last_seq,
+            goals,
+            artifacts,
+            plan1_id,
+            doc_v1,
+            doc_latest,
+            ledger,
+            next_event,
+            bytes_before,
+        }
+    }
+
+    #[test]
+    fn dormant_legacy_log_hygiene_shrinks_dormant_skips_active_and_preserves_replay() {
+        use clarp_actor::{Actor, Profile};
+        use clarp_backend::scripted::Scripted;
+        use clarp_kernel::artifacts::{ArtifactBook, ArtifactRecord};
+        use clarp_kernel::goals::{GoalBook, GoalRecord};
+        use clarp_kernel::journal::kind;
+        use clarp_ports::log::{Kinds, LogEngine as _};
+        use std::sync::Arc;
+
+        let dir = TempDir::new("dormant-legacy-logs");
+        let root = dir.path();
+        let agents_dir = root.join("agents");
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(3_600);
+
+        // 1. Dormant legacy bloated agent (auto_vacuum=0, >200 checkpoints so history_offset > 0).
+        let dormant = seed_legacy_bloated_log(root, "dormant-a1", 215, 45, old);
+        // 2. Active/running agent with identical bloat — MUST be strictly skipped.
+        let active = seed_legacy_bloated_log(root, "active-a2", 215, 45, old);
+        // 3. Recently touched untracked directory (within ACTIVE_GRACE) — MUST be skipped.
+        let fresh =
+            seed_legacy_bloated_log(root, "fresh-a3", 60, 20, now - Duration::from_secs(30));
+
+        for id in ["dormant-a1", "active-a2", "fresh-a3"] {
+            let conn = rusqlite::Connection::open(agents_dir.join(id).join("log.db")).unwrap();
+            let av: i64 = conn
+                .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(av, 0, "{id} must start as legacy auto_vacuum=0");
+        }
+
+        let mut targets = DormantLogTargets::default();
+        targets.active_agent_ids.insert("active-a2".into());
+        let codecs = clarp_codec::standard_set("zstd").unwrap();
+
+        let stats = compact_dormant_logs_with_limits(
+            &agents_dir,
+            &targets,
+            &codecs,
+            now,
+            64 * 1024,
+            10,
+            Duration::from_secs(30),
+        );
+        assert_eq!(stats.compacted, 1, "only dormant-a1 should be compacted");
+        assert_eq!(stats.migrated_auto_vacuum, 1);
+        assert!(stats.superseded_removed > 400);
+        assert!(stats.consolidated_removed > 215);
+        assert!(stats.bytes_reclaimed > 0);
+
+        // Verify dormant-a1 shrank dramatically, migrated auto_vacuum=2, kept user_version=2,
+        // truncated WAL, and preserved MAX(seq) strictly.
+        let dormant_dir = agents_dir.join("dormant-a1");
+        let dormant_after = log_disk_bytes(&dormant_dir);
+        assert!(
+            dormant_after * 2 < dormant.bytes_before,
+            "expected >50% disk shrink for dormant-a1: before={} after={dormant_after}",
+            dormant.bytes_before
+        );
+        assert_eq!(
+            fs::metadata(dormant_dir.join("log.db-wal")).map_or(0, |m| m.len()),
+            0
+        );
+        {
+            let conn = rusqlite::Connection::open(dormant_dir.join("log.db")).unwrap();
+            let av: i64 = conn
+                .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+                .unwrap();
+            let uv: i64 = conn
+                .query_row("PRAGMA user_version", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(av, 2);
+            assert_eq!(uv, 2, "hygiene compaction must never bump user_version");
+        }
+
+        // Verify active-a2 and fresh-a3 were completely untouched.
+        for (id, expected_bytes) in [
+            ("active-a2", active.bytes_before),
+            ("fresh-a3", fresh.bytes_before),
+        ] {
+            let agent_dir = agents_dir.join(id);
+            let conn = rusqlite::Connection::open(agent_dir.join("log.db")).unwrap();
+            let av: i64 = conn
+                .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(av, 0, "{id} must remain untouched");
+            assert_eq!(log_disk_bytes(&agent_dir), expected_bytes);
+        }
+
+        // Verify exact reverse (Actor::open) and forward (GoalBook/ArtifactBook) replay parity.
+        let engine = clarp_store_sqlite::SqliteEngine::new();
+        let log = engine.open(&dormant_dir, codecs.clone()).unwrap();
+        assert_eq!(
+            log.last_seq().unwrap(),
+            dormant.last_seq,
+            "MAX(seq) must remain identical after dormant compaction"
+        );
+        let profile = Profile {
+            agent_id: "dormant-a1".into(),
+            session: "sess-dormant-a1".into(),
+            conversation_id: "conv-dormant-a1".into(),
+            dir: dormant_dir.clone(),
+            run_dir: root.join("run"),
+            cwd: root.join("work"),
+            model: None,
+            effort: None,
+            told: None,
+            tool_env: vec![("CLARP_HOST_ADDR".into(), "127.0.0.1:1".into())],
+            stop_grace_ms: 3_000,
+            keep_spools: false,
+            accounts: clarp_kernel::recovery::Accounts::None,
+            epoch: "epoch-hygiene".into(),
+            hides_coordination: true,
+        };
+        let (reopened, _) = Actor::open(profile, Arc::new(Scripted::echo()), log, 90_000).unwrap();
+        assert_eq!(reopened.goals(), &dormant.goals);
+        assert_eq!(reopened.artifacts(), &dormant.artifacts);
+        assert_eq!(
+            reopened
+                .goals()
+                .read(&dormant.plan1_id, "notes", Some(1))
+                .unwrap(),
+            dormant.doc_v1
+        );
+        assert_eq!(
+            reopened
+                .goals()
+                .read(&dormant.plan1_id, "notes", None)
+                .unwrap(),
+            dormant.doc_latest
+        );
+        assert_eq!(
+            reopened.goal_events(&dormant.plan1_id, 0, 500).unwrap(),
+            dormant.ledger
+        );
+        assert_eq!(reopened.next_goal_event_id().unwrap(), dormant.next_event);
+        drop(reopened);
+
+        let disk = engine.open(&dormant_dir, codecs.clone()).unwrap();
+        let mut forward_goals = GoalBook::new();
+        for item in disk.read_after(0, Kinds::only(kind::GOAL), 1_000).unwrap() {
+            let record: GoalRecord = serde_json::from_slice(&item.body).unwrap();
+            forward_goals.apply(&record);
+        }
+        assert_eq!(forward_goals, dormant.goals);
+        let mut forward_artifacts = ArtifactBook::new();
+        for item in disk
+            .read_after(0, Kinds::only(kind::ARTIFACT), 1_000)
+            .unwrap()
+        {
+            let record: ArtifactRecord = serde_json::from_slice(&item.body).unwrap();
+            forward_artifacts.apply(&record);
+        }
+        assert_eq!(forward_artifacts, dormant.artifacts);
+        drop(disk);
+
+        // Second hygiene pass is an immediate idempotent no-op.
+        let second = compact_dormant_logs_with_limits(
+            &agents_dir,
+            &targets,
+            &codecs,
+            now,
+            64 * 1024,
+            10,
+            Duration::from_secs(30),
+        );
+        assert_eq!(second.compacted, 0);
+    }
+
+    #[test]
+    fn dormant_legacy_log_hygiene_prioritizes_largest_and_respects_sweep_cap() {
+        let dir = TempDir::new("dormant-priority");
+        let root = dir.path();
+        let agents_dir = root.join("agents");
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(3_600);
+
+        let small = seed_legacy_bloated_log(root, "small-a", 30, 15, old);
+        let medium = seed_legacy_bloated_log(root, "medium-b", 90, 30, old);
+        let large = seed_legacy_bloated_log(root, "large-c", 180, 45, old);
+        assert!(large.bytes_before > medium.bytes_before);
+        assert!(medium.bytes_before > small.bytes_before);
+
+        let targets = DormantLogTargets::default();
+        let codecs = clarp_codec::standard_set("zstd").unwrap();
+        let auto_vacuum_of = |id: &str| -> i64 {
+            let conn = rusqlite::Connection::open(agents_dir.join(id).join("log.db")).unwrap();
+            conn.query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+                .unwrap()
+        };
+
+        // Sweep 1 (cap = 1): compacts ONLY the largest DB (`large-c`).
+        let first = compact_dormant_logs_with_limits(
+            &agents_dir,
+            &targets,
+            &codecs,
+            now,
+            32 * 1024,
+            1,
+            Duration::from_secs(30),
+        );
+        assert_eq!(first.compacted, 1);
+        assert_eq!(auto_vacuum_of("large-c"), 2);
+        assert_eq!(auto_vacuum_of("medium-b"), 0);
+        assert_eq!(auto_vacuum_of("small-a"), 0);
+
+        // Sweep 2 (cap = 1): compacts ONLY the next largest DB (`medium-b`).
+        let second = compact_dormant_logs_with_limits(
+            &agents_dir,
+            &targets,
+            &codecs,
+            now,
+            32 * 1024,
+            1,
+            Duration::from_secs(30),
+        );
+        assert_eq!(second.compacted, 1);
+        assert_eq!(auto_vacuum_of("medium-b"), 2);
+        assert_eq!(auto_vacuum_of("small-a"), 0);
+
+        // Sweep 3 (cap = 1): compacts the remaining DB (`small-a`).
+        let third = compact_dormant_logs_with_limits(
+            &agents_dir,
+            &targets,
+            &codecs,
+            now,
+            32 * 1024,
+            1,
+            Duration::from_secs(30),
+        );
+        assert_eq!(third.compacted, 1);
+        assert_eq!(auto_vacuum_of("small-a"), 2);
     }
 }

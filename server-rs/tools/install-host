@@ -1376,6 +1376,8 @@ Environment="CLARP_CACHE_DIR=$share/cache"
 Environment="CLAUDE_PWA_LOG_DIR=$share/logs"
 Environment="CLAUDE_PWA_DB=$share/data/no-python-state.sqlite"
 Environment="MALLOC_ARENA_MAX=$arenas"
+Environment="MALLOC_TRIM_THRESHOLD_=131072"
+Environment="MALLOC_MMAP_THRESHOLD_=131072"
 # The Hosts this one is paired with are read only from the file --peers names, and the owner's
 # settings only from the folder --config names: a Host started without them has no peers, the
 # default of every setting, and no account reset command (issues 741 and 780).

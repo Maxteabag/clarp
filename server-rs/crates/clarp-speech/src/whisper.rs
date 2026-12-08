@@ -32,6 +32,9 @@ use serde_json::{Value, json};
 
 use crate::listen::{Asked, Clip, Deaf, Heard, Listener, Segment, suffix};
 
+/// How long an idle worker stays loaded by default before exiting to free its model memory.
+pub const DEFAULT_IDLE_AFTER: Duration = Duration::from_secs(600);
+
 /// How a worker is started and what it loads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worker {
@@ -58,6 +61,9 @@ pub struct Worker {
     pub load_within: Duration,
     /// How long one clip may take to hear.
     pub hear_within: Duration,
+    /// How long an idle worker stays loaded before exiting to free its model memory.
+    /// `None` disables automatic idle unloading.
+    pub idle_after: Option<Duration>,
 }
 
 /// The threads a model is given on a machine with this many cores: half of them, four at
@@ -82,6 +88,7 @@ impl Worker {
             scratch: std::env::temp_dir(),
             load_within: Duration::from_secs(600),
             hear_within: Duration::from_secs(900),
+            idle_after: Some(DEFAULT_IDLE_AFTER),
         }
     }
 }
@@ -135,6 +142,7 @@ impl Drop for Running {
     fn drop(&mut self) {
         // Asked nicely first: it may be in the middle of nothing, and ends at once.
         let _ = writeln!(self.stdin, "{}", json!({ "op": "quit" }));
+        let _ = self.stdin.flush();
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -162,15 +170,111 @@ enum State {
     Broken { why: String, at: Instant },
 }
 
+struct Shared {
+    state: State,
+    deadline: Option<Instant>,
+    reaper_running: bool,
+    shutdown: bool,
+}
+
 pub struct Whisper {
     worker: Worker,
-    state: Arc<Mutex<State>>,
+    shared: Arc<Mutex<Shared>>,
     available: Arc<Condvar>,
+    reaper_wake: Arc<Condvar>,
     clips: AtomicU64,
 }
 
-fn locked(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(PoisonError::into_inner)
+fn locked(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn spawn_reaper(
+    shared: Arc<Mutex<Shared>>,
+    available: Arc<Condvar>,
+    reaper_wake: Arc<Condvar>,
+) -> bool {
+    std::thread::Builder::new()
+        .name("whisper-idle-reaper".into())
+        .spawn(move || {
+            let mut guard = locked(&shared);
+            loop {
+                if guard.shutdown {
+                    guard.reaper_running = false;
+                    return;
+                }
+                match (&guard.state, guard.deadline) {
+                    (State::Up(_), Some(deadline)) => {
+                        let now = Instant::now();
+                        if now >= deadline {
+                            let old = std::mem::replace(&mut guard.state, State::Down);
+                            guard.deadline = None;
+                            guard.reaper_running = false;
+                            drop(guard);
+                            drop(old);
+                            available.notify_all();
+                            return;
+                        }
+                        let wait = deadline.saturating_duration_since(now);
+                        let (next, _) = reaper_wake
+                            .wait_timeout(guard, wait)
+                            .unwrap_or_else(PoisonError::into_inner);
+                        guard = next;
+                    }
+                    (State::Hearing, _) => {
+                        guard = reaper_wake
+                            .wait(guard)
+                            .unwrap_or_else(PoisonError::into_inner);
+                    }
+                    _ => {
+                        guard.reaper_running = false;
+                        return;
+                    }
+                }
+            }
+        })
+        .is_ok()
+}
+
+fn park_up_shared(
+    shared: &Arc<Mutex<Shared>>,
+    available: &Arc<Condvar>,
+    reaper_wake: &Arc<Condvar>,
+    idle_after: Option<Duration>,
+    running: Running,
+    notify_all: bool,
+) {
+    let mut guard = locked(shared);
+    if guard.shutdown {
+        guard.state = State::Down;
+        guard.deadline = None;
+        drop(guard);
+        drop(running);
+        available.notify_all();
+        reaper_wake.notify_all();
+        return;
+    }
+    guard.state = State::Up(running);
+    if let Some(timeout) = idle_after {
+        guard.deadline = Some(Instant::now() + timeout);
+        if guard.reaper_running {
+            reaper_wake.notify_one();
+        } else if spawn_reaper(
+            Arc::clone(shared),
+            Arc::clone(available),
+            Arc::clone(reaper_wake),
+        ) {
+            guard.reaper_running = true;
+        }
+    } else {
+        guard.deadline = None;
+    }
+    drop(guard);
+    if notify_all {
+        available.notify_all();
+    } else {
+        available.notify_one();
+    }
 }
 
 /// Starts a worker and has it load its model.
@@ -260,10 +364,36 @@ impl Whisper {
     pub fn new(worker: Worker) -> Self {
         Self {
             worker,
-            state: Arc::new(Mutex::new(State::Down)),
+            shared: Arc::new(Mutex::new(Shared {
+                state: State::Down,
+                deadline: None,
+                reaper_running: false,
+                shutdown: false,
+            })),
             available: Arc::new(Condvar::new()),
+            reaper_wake: Arc::new(Condvar::new()),
             clips: AtomicU64::new(0),
         }
+    }
+
+    fn park_up(&self, running: Running, notify_all: bool) {
+        park_up_shared(
+            &self.shared,
+            &self.available,
+            &self.reaper_wake,
+            self.worker.idle_after,
+            running,
+            notify_all,
+        );
+    }
+
+    fn mark_down(&self) {
+        let mut guard = locked(&self.shared);
+        guard.state = State::Down;
+        guard.deadline = None;
+        drop(guard);
+        self.available.notify_all();
+        self.reaper_wake.notify_all();
     }
 
     /// Load an installed alternative on the calling thread. The caller serializes
@@ -298,80 +428,128 @@ impl Whisper {
             }
         })?;
         let loaded = Self::new(worker);
-        *locked(&loaded.state) = State::Up(child);
+        loaded.park_up(child, true);
         Ok(loaded)
     }
 
     /// Starts the worker now, so that its model is loaded when the first clip comes.
     pub fn warm(&self) {
-        let mut state = locked(&self.state);
-        if matches!(*state, State::Down) {
-            self.start(&mut state);
+        let mut guard = locked(&self.shared);
+        if matches!(guard.state, State::Down) {
+            self.start(&mut guard);
         }
     }
 
     /// Has a worker loaded on a thread of its own. The state says `Loading` until it is.
-    fn start(&self, state: &mut State) {
-        *state = State::Loading;
-        let (worker, shared, available) = (
+    fn start(&self, guard: &mut Shared) {
+        guard.state = State::Loading;
+        guard.deadline = None;
+        let (worker, shared, available, reaper_wake) = (
             self.worker.clone(),
-            Arc::clone(&self.state),
+            Arc::clone(&self.shared),
             Arc::clone(&self.available),
+            Arc::clone(&self.reaper_wake),
         );
-        std::thread::spawn(move || {
-            let loaded = load(&worker);
-            let mut state = locked(&shared);
-            *state = match loaded {
-                Ok(running) => State::Up(running),
-                Err(why) => State::Broken {
-                    why: why.to_string(),
-                    at: Instant::now(),
-                },
-            };
-            drop(state);
-            available.notify_all();
+        let idle_after = self.worker.idle_after;
+        std::thread::spawn(move || match load(&worker) {
+            Ok(running) => {
+                park_up_shared(&shared, &available, &reaper_wake, idle_after, running, true);
+            }
+            Err(why) => {
+                let mut guard = locked(&shared);
+                guard.state = if guard.shutdown {
+                    State::Down
+                } else {
+                    State::Broken {
+                        why: why.to_string(),
+                        at: Instant::now(),
+                    }
+                };
+                guard.deadline = None;
+                drop(guard);
+                available.notify_all();
+                reaper_wake.notify_all();
+            }
         });
     }
 
-    /// The worker, for one clip. It is waited for when it hears another, as long as `wait`.
+    /// The worker, for one clip. It is waited for when it hears another or loads on demand,
+    /// as long as `wait`.
     fn take(&self, wait: Duration) -> Result<Running, Deaf> {
         let until = Instant::now() + wait;
-        let mut state = locked(&self.state);
+        let mut guard = locked(&self.shared);
         loop {
-            match std::mem::replace(&mut *state, State::Hearing) {
-                State::Up(running) => return Ok(running),
+            match std::mem::replace(&mut guard.state, State::Hearing) {
+                State::Up(running) => {
+                    guard.deadline = None;
+                    return Ok(running);
+                }
                 State::Hearing => {
                     let left = until.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         return Err(Deaf::Busy);
                     }
-                    let (guard, result) = self
+                    let (next, result) = self
                         .available
-                        .wait_timeout(state, left)
+                        .wait_timeout(guard, left)
                         .unwrap_or_else(PoisonError::into_inner);
-                    state = guard;
-                    if result.timed_out() && matches!(*state, State::Hearing) {
+                    guard = next;
+                    if result.timed_out() && matches!(guard.state, State::Hearing) {
                         return Err(Deaf::Busy);
                     }
                 }
                 State::Loading => {
-                    *state = State::Loading;
-                    return Err(Deaf::Loading);
+                    guard.state = State::Loading;
+                    let left = until.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(Deaf::Loading);
+                    }
+                    let (next, result) = self
+                        .available
+                        .wait_timeout(guard, left)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    guard = next;
+                    if result.timed_out() && matches!(guard.state, State::Loading) {
+                        return Err(Deaf::Loading);
+                    }
                 }
                 State::Down => {
-                    self.start(&mut state);
-                    return Err(Deaf::Loading);
+                    self.start(&mut guard);
+                    let left = until.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(Deaf::Loading);
+                    }
+                    let (next, result) = self
+                        .available
+                        .wait_timeout(guard, left)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    guard = next;
+                    if result.timed_out() && matches!(guard.state, State::Loading) {
+                        return Err(Deaf::Loading);
+                    }
                 }
                 State::Broken { why, at } => {
                     if at.elapsed() >= TRIED_AGAIN_AFTER {
-                        self.start(&mut state);
-                        return Err(Deaf::Loading);
+                        self.start(&mut guard);
+                        let left = until.saturating_duration_since(Instant::now());
+                        if left.is_zero() {
+                            return Err(Deaf::Loading);
+                        }
+                        let (next, result) = self
+                            .available
+                            .wait_timeout(guard, left)
+                            .unwrap_or_else(PoisonError::into_inner);
+                        guard = next;
+                        if result.timed_out() && matches!(guard.state, State::Loading) {
+                            return Err(Deaf::Loading);
+                        }
+                    } else {
+                        guard.state = State::Broken {
+                            why: why.clone(),
+                            at,
+                        };
+                        return Err(Deaf::Failed(why));
                     }
-                    *state = State::Broken {
-                        why: why.clone(),
-                        at,
-                    };
-                    return Err(Deaf::Failed(why));
                 }
             }
         }
@@ -411,18 +589,18 @@ impl Whisper {
     /// Only an already-loaded, idle worker may probe; probing never starts a model.
     pub fn probe(&self, clip: Clip<'_>) -> Option<f64> {
         let mut running = {
-            let mut state = locked(&self.state);
-            if !matches!(*state, State::Up(_)) {
+            let mut guard = locked(&self.shared);
+            if !matches!(guard.state, State::Up(_)) {
                 return None;
             }
-            match std::mem::replace(&mut *state, State::Hearing) {
+            guard.deadline = None;
+            match std::mem::replace(&mut guard.state, State::Hearing) {
                 State::Up(r) => r,
                 _ => unreachable!(),
             }
         };
         let Ok(path) = self.written(clip) else {
-            *locked(&self.state) = State::Up(running);
-            self.available.notify_one();
+            self.park_up(running, false);
             return None;
         };
         let id = format!("p{}", self.clips.load(Ordering::Relaxed));
@@ -433,13 +611,11 @@ impl Whisper {
             .and_then(|()| running.reply(&id, Duration::from_secs(6)));
         if matches!(answer, Err(Unheard::Gone(_))) {
             drop(running);
-            *locked(&self.state) = State::Down;
-            self.available.notify_all();
+            self.mark_down();
             let _ = std::fs::remove_file(path);
             return None;
         }
-        *locked(&self.state) = State::Up(running);
-        self.available.notify_one();
+        self.park_up(running, false);
         let _ = std::fs::remove_file(path);
         answer
             .ok()
@@ -500,8 +676,7 @@ impl Listener for Whisper {
         let path = match self.written(clip) {
             Ok(path) => path,
             Err(error) => {
-                *locked(&self.state) = State::Up(running);
-                self.available.notify_one();
+                self.park_up(running, false);
                 return Err(Deaf::Failed(format!(
                     "the clip could not be written for the transcription worker: {error}"
                 )));
@@ -510,23 +685,20 @@ impl Listener for Whisper {
         let answered = self.ask(&mut running, &path, asked, &mut observed.handed);
         let result = match answered {
             Ok(segments) => {
-                *locked(&self.state) = State::Up(running);
-                self.available.notify_one();
+                self.park_up(running, false);
                 Ok(Heard {
                     segments,
                     seconds: started.elapsed().as_secs_f64(),
                 })
             }
             Err(Unheard::Said(why)) => {
-                *locked(&self.state) = State::Up(running);
-                self.available.notify_one();
+                self.park_up(running, false);
                 Err(Deaf::Failed(why))
             }
             Err(Unheard::Gone(why)) => {
                 // Gone or stuck: it is ended, and the next clip starts another.
                 drop(running);
-                *locked(&self.state) = State::Down;
-                self.available.notify_all();
+                self.mark_down();
                 Err(Deaf::Failed(why.to_string()))
             }
         };
@@ -535,15 +707,22 @@ impl Listener for Whisper {
     }
 
     fn ready(&self) -> bool {
-        matches!(*locked(&self.state), State::Up(_) | State::Hearing)
+        matches!(locked(&self.shared).state, State::Up(_) | State::Hearing)
     }
 }
 
 impl Drop for Whisper {
     fn drop(&mut self) {
         // The worker goes with the engine. One that is still loading ends when it has.
-        *locked(&self.state) = State::Down;
+        let old = {
+            let mut guard = locked(&self.shared);
+            guard.shutdown = true;
+            guard.deadline = None;
+            std::mem::replace(&mut guard.state, State::Down)
+        };
+        drop(old);
         self.available.notify_all();
+        self.reaper_wake.notify_all();
     }
 }
 
@@ -752,7 +931,7 @@ done
             std::thread::spawn(move || whisper.hear(clip(), asked("slow", 0)))
         };
         until("the slow clip to be taken", || {
-            matches!(*locked(&whisper.state), State::Hearing)
+            matches!(locked(&whisper.shared).state, State::Hearing)
         });
         // Who does not wait is told it is busy; who waits long enough is heard after.
         assert_eq!(whisper.hear(clip(), asked("", 0)), Err(Deaf::Busy));
@@ -792,7 +971,7 @@ done
         let whisper = Whisper::new(place.worker("broken"));
         whisper.warm();
         until("the load to fail", || {
-            matches!(*locked(&whisper.state), State::Broken { .. })
+            matches!(locked(&whisper.shared).state, State::Broken { .. })
         });
         assert_eq!(
             whisper.hear(clip(), asked("", 0)),
@@ -806,7 +985,7 @@ done
         let whisper = Whisper::new(nowhere);
         whisper.warm();
         until("the start to fail", || {
-            matches!(*locked(&whisper.state), State::Broken { .. })
+            matches!(locked(&whisper.shared).state, State::Broken { .. })
         });
         let Err(Deaf::Failed(why)) = whisper.hear(clip(), asked("", 0)) else {
             panic!("a worker that is not there hears nothing");
@@ -815,5 +994,107 @@ done
             why.starts_with("the transcription worker could not be started"),
             "{why}"
         );
+    }
+
+    fn fake_python_worker(place: &Place, idle_after: Option<Duration>) -> Worker {
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/whisper-worker.py");
+        Worker {
+            args: vec![script.to_string()],
+            env: vec![("CLARP_WHISPER_FAKE".into(), "1".into())],
+            scratch: place.dir.join("clips"),
+            load_within: Duration::from_secs(30),
+            hear_within: Duration::from_secs(30),
+            idle_after,
+            ..Worker::new("python3", "small.en")
+        }
+    }
+
+    #[test]
+    fn worker_defaults_to_ten_minute_idle_timeout() {
+        let worker = Worker::new("python3", "small.en");
+        assert_eq!(worker.idle_after, Some(Duration::from_secs(600)));
+    }
+
+    #[test]
+    fn lazy_start_idle_unload_and_transparent_respawn_with_fake_worker() {
+        let place = Place::new();
+        let whisper = Whisper::new(fake_python_worker(&place, Some(Duration::from_millis(80))));
+
+        // Starts completely down with no worker process spawned.
+        assert!(!whisper.ready());
+        assert!(matches!(locked(&whisper.shared).state, State::Down));
+
+        // First transcription lazily spawns the worker, waits for readiness, and succeeds.
+        let first = whisper.hear(clip(), asked("", 10_000)).unwrap();
+        assert_eq!(first.segments[0].text, " fake transcript.");
+        assert!(whisper.ready());
+        let first_pid = match &locked(&whisper.shared).state {
+            State::Up(running) => running.child.id(),
+            _ => panic!("expected worker to be Up right after transcription"),
+        };
+
+        // Once idle_after elapses with no clips, the reaper cleanly unloads to State::Down.
+        until("idle worker to unload", || {
+            let guard = locked(&whisper.shared);
+            matches!(guard.state, State::Down) && !guard.reaper_running
+        });
+        assert!(!whisper.ready());
+        #[cfg(target_os = "linux")]
+        assert!(
+            !Path::new(&format!("/proc/{first_pid}")).exists(),
+            "idle-reaped worker pid {first_pid} must be exited and reaped"
+        );
+
+        // Next transcription transparently respawns a fresh worker and succeeds.
+        let second = whisper.hear(clip(), asked("", 10_000)).unwrap();
+        assert_eq!(second.segments[0].text, " fake transcript.");
+        assert!(whisper.ready());
+        let second_pid = match &locked(&whisper.shared).state {
+            State::Up(running) => running.child.id(),
+            _ => panic!("expected respawned worker to be Up"),
+        };
+        assert_ne!(first_pid, second_pid);
+
+        // Unloads cleanly a second time after going idle again.
+        until("respawned worker to unload after idle", || {
+            let guard = locked(&whisper.shared);
+            matches!(guard.state, State::Down) && !guard.reaper_running
+        });
+        assert!(!whisper.ready());
+    }
+
+    #[test]
+    fn activity_resets_idle_deadline_and_none_pins_worker() {
+        let place = Place::new();
+        // Activity before idle_after keeps the same worker alive without respawning.
+        let active = Whisper::new(fake_python_worker(&place, Some(Duration::from_millis(350))));
+        assert!(active.hear(clip(), asked("", 10_000)).is_ok());
+        let pid = match &locked(&active.shared).state {
+            State::Up(running) => running.child.id(),
+            _ => panic!("expected worker Up"),
+        };
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(150));
+            assert!(active.hear(clip(), asked("", 10_000)).is_ok());
+            let current_pid = match &locked(&active.shared).state {
+                State::Up(running) => running.child.id(),
+                _ => panic!("expected worker Up during active use"),
+            };
+            assert_eq!(current_pid, pid, "activity must reset the idle deadline");
+        }
+        until("active worker to unload once silent", || {
+            matches!(locked(&active.shared).state, State::Down)
+        });
+
+        // `idle_after: None` pins the worker with no idle reaper spawned.
+        let pinned = Whisper::new(fake_python_worker(&place, None));
+        assert!(pinned.hear(clip(), asked("", 10_000)).is_ok());
+        std::thread::sleep(Duration::from_millis(120));
+        {
+            let guard = locked(&pinned.shared);
+            assert!(matches!(guard.state, State::Up(_)));
+            assert!(!guard.reaper_running);
+        }
+        assert!(pinned.ready());
     }
 }

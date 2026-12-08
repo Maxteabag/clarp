@@ -12,8 +12,9 @@
 //!   reverse replay (`GoalReplay`) and forward replay (`GoalBook::apply`) reconstruct the exact
 //!   same [`GoalBook`].
 
-use clarp_kernel::goals::{GoalBookSnapshot, GoalRecord, Grown};
+use clarp_kernel::goals::{GoalBookSnapshot, GoalRecord, GoalReplay, Grown};
 use clarp_kernel::journal::kind;
+use clarp_ports::log::{AgentLog, Kinds, Seq};
 
 use crate::ActorError;
 
@@ -32,6 +33,40 @@ pub struct GoalCompactionBodies {
     /// Minimal no-op delta [`GoalRecord`] written onto `MAX(seq)` when the plan's newest row is
     /// the log's overall tail, preserving `last_seq()` without double-applying state.
     pub noop_tail: Option<Vec<u8>>,
+}
+
+/// Replays only `kind::GOAL` items from a committed read-only log into a [`GoalBookSnapshot`]
+/// using the same reverse [`GoalReplay`] as [`crate::Actor::open`], without waking an actor or
+/// loading any other book.
+pub fn replay_goal_snapshot(log: &dyn AgentLog) -> Result<GoalBookSnapshot, ActorError> {
+    const WINDOW: usize = 512;
+    let mut goal_replay = GoalReplay::new();
+    let mut goal_before = Seq::MAX;
+    loop {
+        let page = log.read_before(goal_before, Kinds::only(kind::GOAL), WINDOW)?;
+        let Some(oldest) = page.first() else {
+            break;
+        };
+        let done = page.len() < WINDOW;
+        goal_before = oldest.seq;
+        for item in page.into_iter().rev() {
+            let hint = item.key.as_deref().and_then(|k| k.strip_prefix("g-"));
+            goal_replay
+                .feed_newest_first(item.seq, hint, &item.body)
+                .map_err(|error| {
+                    ActorError::Corrupt(format!(
+                        "log item {} is not the record its kind {} says: {error}",
+                        item.seq,
+                        kind::GOAL
+                    ))
+                })?;
+        }
+        if done {
+            break;
+        }
+    }
+    let (goals, _) = goal_replay.finish();
+    Ok(goals.to_snapshot())
 }
 
 /// Builds consolidated `kind::GOAL` JSON payload(s) for `key` (`"g-<plan_id>"`) from an in-memory
