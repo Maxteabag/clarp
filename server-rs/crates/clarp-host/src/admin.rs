@@ -1323,6 +1323,7 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         };
     }
     let tell_user = name == "clarp-admin" && argv.first().is_some_and(|arg| arg == "tell-user");
+    let write_tool = is_write_tool(&name, &argv);
     // Read the capability in the invoking tool's process. The server never
     // opens an arbitrary path supplied by an HTTP tool caller.
     let mut credential = String::new();
@@ -1410,9 +1411,14 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         // Each attempt carries the same id, including when the Host wrote the note but
         // the connection closed before the tool received the answer.
         asked["note_id"] = json!(format!("tell-{}", ids::hex(8)));
+    } else if write_tool {
+        // Every write invocation carries one stable id so retries on a slow or lost reply
+        // are deduplicated on the Host rather than executed twice (issue 884).
+        asked["call_id"] = json!(format!("call-{}", ids::hex(12)));
     }
-    let mut retries = if tell_user { 6 } else { 0 };
-    let mut delay = Duration::from_secs(1);
+    let mut retries = if tell_user || write_tool { 6 } else { 0 };
+    let mut delay = retry_initial_delay();
+    let max_delay = retry_max_delay(delay);
     // Since when the Host has not answered a wait for a card's answer.
     let began = std::time::Instant::now();
     let mut unanswered_since: Option<std::time::Instant> = None;
@@ -1433,7 +1439,7 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         if retryable && retries > 0 {
             retries -= 1;
             std::thread::sleep(delay);
-            delay = (delay * 2).min(Duration::from_secs(16));
+            delay = (delay * 2).min(max_delay);
             continue;
         }
         if !retryable {
@@ -1449,8 +1455,11 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             continue;
         }
         let answer = match result {
-            Ok((200, answer)) if tell_user && answer.is_null() => {
-                return unavailable(format!("{name}: the Host at {address} sent no tool answer"));
+            Ok((200, answer)) if (tell_user || write_tool) && answer.is_null() => {
+                let hint = unanswered_write_hint(&name, &argv);
+                return unavailable(format!(
+                    "{name}: the Host at {address} sent no tool answer{hint}"
+                ));
             }
             Ok((200, answer)) => answer,
             Ok((status, answer)) => {
@@ -1460,8 +1469,13 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
                 ));
             }
             Err(why) => {
+                let hint = if tell_user || write_tool {
+                    unanswered_write_hint(&name, &argv)
+                } else {
+                    String::new()
+                };
                 return unavailable(format!(
-                    "{name}: the Host at {address} does not answer: {why}"
+                    "{name}: the Host at {address} does not answer: {why}{hint}"
                 ));
             }
         };
@@ -1483,6 +1497,142 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             stdout: answer["stdout"].as_str().unwrap_or("").to_string(),
             stderr: answer["stderr"].as_str().unwrap_or("").to_string(),
         };
+    }
+}
+
+/// Initial retry delay for idempotent write tools (1 s in production; overridable in debug
+/// tests so timeout/retry tests complete quickly).
+fn retry_initial_delay() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("CLARP_TEST_TOOL_RETRY_DELAY_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(1)
+}
+
+fn retry_max_delay(initial: Duration) -> Duration {
+    if initial < Duration::from_secs(1) {
+        initial.saturating_mul(4)
+    } else {
+        Duration::from_secs(16)
+    }
+}
+
+/// Whether a `/tools/run` invocation mutates Host state and should carry a `call_id` + retries
+/// (issue 884). Read-only queries and help invocations return `false`.
+fn is_write_tool(name: &str, argv: &[String]) -> bool {
+    if argv.is_empty()
+        || argv
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+        || argv.first().is_some_and(|arg| arg == "help")
+    {
+        return false;
+    }
+    let first = argv.first().map(String::as_str).unwrap_or("");
+    let second = argv.get(1).map(String::as_str).unwrap_or("");
+    match name {
+        "clarp-admin" => match first {
+            "sessions" | "search" | "paths" | "doctor" | "client-log" | "location" | "update"
+            | "rollback" => false,
+            "peers" => second != "list",
+            "backup" => second != "verify",
+            "calendar" => matches!(second, "create" | "add" | "update" | "delete" | "cancel"),
+            "experience" => !matches!(second, "" | "status" | "tail" | "list" | "show"),
+            "bookkeeping" => second != "observe",
+            "agent" => !matches!(second, "" | "list" | "show" | "status" | "info" | "get"),
+            _ => true,
+        },
+        "clarp-agent-bg" => !matches!(
+            second,
+            "" | "job-active" | "job-cancelled" | "list" | "status"
+        ),
+        "clarp-goal" | "clarp-agent-tasks" => {
+            if first == "bookkeeping" {
+                second != "observe"
+            } else {
+                !matches!(
+                    first,
+                    "list"
+                        | "show"
+                        | "status"
+                        | "get"
+                        | "ledger"
+                        | "receipts"
+                        | "documents"
+                        | "doc"
+                        | "read"
+                )
+            }
+        }
+        "clarp-agent-artifacts" => !matches!(first, "list" | "get" | "show" | "revisions" | "wait"),
+        "clarp-story" => !matches!(first, "list" | "get" | "show"),
+        _ => false,
+    }
+}
+
+fn flag_value<'a>(argv: &'a [String], flag: &str) -> Option<&'a str> {
+    let prefix = format!("{flag}=");
+    for (idx, arg) in argv.iter().enumerate() {
+        if arg == flag {
+            return argv
+                .get(idx + 1)
+                .map(String::as_str)
+                .filter(|v| !v.is_empty());
+        }
+        if let Some(val) = arg.strip_prefix(&prefix)
+            && !val.is_empty()
+        {
+            return Some(val);
+        }
+    }
+    None
+}
+
+fn snippet_for_search(text: &str) -> String {
+    let collapsed: String = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('"', "");
+    let mut out = String::new();
+    for ch in collapsed.chars().take(40) {
+        out.push(ch);
+    }
+    if out.is_empty() {
+        "<words>".to_string()
+    } else {
+        out
+    }
+}
+
+/// Guidance appended when a write tool still gets no answer after retries (issue 884):
+/// tells the caller the write may yet land and how to read it back before sending again.
+fn unanswered_write_hint(name: &str, argv: &[String]) -> String {
+    let target = flag_value(argv, "--to")
+        .or_else(|| flag_value(argv, "--session"))
+        .or_else(|| {
+            (name == "clarp-admin" && argv.first().is_some_and(|arg| arg == "tell-user"))
+                .then(|| flag_value(argv, "--from"))
+                .flatten()
+        });
+    let words = flag_value(argv, "--text")
+        .or_else(|| flag_value(argv, "--message"))
+        .map(snippet_for_search);
+    match target {
+        Some(session) => {
+            let snippet = words.as_deref().unwrap_or("<words>");
+            format!(
+                "; the write may yet land — read it back with `clarp-admin search \"{snippet}\" \
+                 --session {session}` before sending again"
+            )
+        }
+        None => "; the write may yet land — read it back (for example with \
+                 `clarp-admin search \"<words>\" --session <target>`) before sending again"
+            .to_string(),
     }
 }
 
@@ -2417,6 +2567,69 @@ mod tests {
             nobody
                 .unwrap_err()
                 .contains("no Host answers at 127.0.0.1:1")
+        );
+    }
+
+    #[test]
+    fn write_tool_classification_and_unanswered_readback_hint() {
+        let s = |xs: &[&str]| xs.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        assert!(is_write_tool(
+            "clarp-admin",
+            &s(&["prompt", "--to", "ada", "--text", "hi"])
+        ));
+        assert!(is_write_tool(
+            "clarp-admin",
+            &s(&["tell-user", "--from", "oak", "--text", "done"])
+        ));
+        assert!(is_write_tool(
+            "clarp-admin",
+            &s(&["backup", "create", "/tmp/b"])
+        ));
+        assert!(is_write_tool(
+            "clarp-agent-bg",
+            &s(&["ada", "job-finish", "j1"])
+        ));
+        assert!(is_write_tool(
+            "clarp-goal",
+            &s(&["checkpoint", "p1", "progress"])
+        ));
+        assert!(!is_write_tool("clarp-admin", &s(&["sessions"])));
+        assert!(!is_write_tool("clarp-admin", &s(&["search", "foo"])));
+        assert!(!is_write_tool("clarp-admin", &s(&["doctor"])));
+        assert!(!is_write_tool(
+            "clarp-admin",
+            &s(&["backup", "verify", "/tmp/b"])
+        ));
+        assert!(!is_write_tool(
+            "clarp-agent-bg",
+            &s(&["ada", "job-active", "j1"])
+        ));
+        assert!(!is_write_tool("clarp-admin", &s(&["prompt", "--help"])));
+
+        let prompt_hint = unanswered_write_hint(
+            "clarp-admin",
+            &s(&["prompt", "--to", "ada", "--text", "deploy finished\nnow"]),
+        );
+        assert!(prompt_hint.contains("may yet land"), "{prompt_hint}");
+        assert!(
+            prompt_hint.contains("clarp-admin search \"deploy finished now\" --session ada"),
+            "{prompt_hint}"
+        );
+
+        let tell_hint = unanswered_write_hint(
+            "clarp-admin",
+            &s(&["tell-user", "--from", "oak", "--text", "Blue."]),
+        );
+        assert!(
+            tell_hint.contains("clarp-admin search \"Blue.\" --session oak"),
+            "{tell_hint}"
+        );
+
+        let generic_hint = unanswered_write_hint("clarp-admin", &s(&["agent", "create"]));
+        assert!(generic_hint.contains("may yet land"), "{generic_hint}");
+        assert!(
+            generic_hint.contains("clarp-admin search"),
+            "{generic_hint}"
         );
     }
 }

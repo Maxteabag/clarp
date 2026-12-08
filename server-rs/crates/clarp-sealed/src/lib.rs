@@ -215,6 +215,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_TEST_SKILLS_HELD_WHILE", "switch"),
     ("CLARP_TEST_SKILLS_SAVE_HELD_WHILE", "switch"),
     ("CLARP_TEST_START_FAILS_WHEN", "switch"),
+    ("CLARP_TEST_TOOL_RETRY_DELAY_MS", "switch"),
     ("OPENCODE_PERMISSION", "switch"),
     ("LC_ALL", "switch"),
     ("TERM", "switch"),

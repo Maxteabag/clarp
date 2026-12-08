@@ -779,6 +779,50 @@ async fn keep_reconciling(app: App, mut held: tokio::sync::OwnedMutexGuard<()>, 
     }
 }
 
+/// Summary returned by an explicit `clarp-admin skills repair-links` run (issue 911).
+pub(crate) struct RepairSummary {
+    pub managed: bool,
+    pub linked: usize,
+    pub unlinked: usize,
+    pub releases: usize,
+    pub failed: Vec<String>,
+}
+
+/// Runs one managed-skills reconciliation pass under `app.skill_links` (issue 911).
+pub(crate) async fn repair_links(app: &App) -> Result<RepairSummary, String> {
+    let held = app.skill_links.clone().lock_owned().await;
+    let config = app.config.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let Some(shelf) = Shelf::of(&config) else {
+            return Ok(RepairSummary {
+                managed: false,
+                linked: 0,
+                unlinked: 0,
+                releases: 0,
+                failed: Vec::new(),
+            });
+        };
+        let path = config.data_dir.join("install.json");
+        let seed = config.skills_chosen_before.as_deref();
+        let mut steps = Steps::none();
+        match shelf.reconcile(&path, seed, &mut steps) {
+            Ok(done) => Ok(RepairSummary {
+                managed: true,
+                linked: done.linked,
+                unlinked: done.unlinked,
+                releases: done.releases,
+                failed: done.failed,
+            }),
+            Err(NotReconciled::Manifest) => Err(rules::UNAVAILABLE.to_string()),
+            Err(NotReconciled::Disk(error)) => Err(error.to_string()),
+        }
+    })
+    .await
+    .map_err(|panic| panic.to_string())?;
+    drop(held);
+    result
+}
+
 impl Shelf {
     /// One reconciliation of the tools' links with the release's on-list, under the lock.
     ///

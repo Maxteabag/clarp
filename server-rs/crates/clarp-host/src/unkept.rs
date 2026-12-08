@@ -528,6 +528,7 @@ pub(crate) mod at_the_port {
                 snapshot_cache: Arc::default(),
                 library_cache: Arc::default(),
                 log_cache: Arc::default(),
+                tool_calls: Arc::default(),
             }
         }
     }
