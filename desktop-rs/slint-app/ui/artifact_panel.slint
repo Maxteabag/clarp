@@ -273,12 +273,12 @@ component AuxTabPill inherits Rectangle {
             height: 15px;
             width: Math.max(15px, cnt.preferred-width + 8px);
             border-radius: 7.5px;
-            background: root.active ? Palette.accent.with-alpha(0.26) : Palette.control;
+            background: Palette.control;
             cnt := Text {
                 text: root.count;
-                color: root.active ? Palette.accent : Palette.muted;
+                color: Palette.muted;
                 font-size: 9.5 * Look.unit;
-                font-weight: 700;
+                font-weight: 600;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }

@@ -249,10 +249,7 @@ export component Pane inherits Rectangle {
     property <string> clean-status: (!Look.keyboard-focus && (root.pane.status == "model not reported" || root.pane.status.starts-with("/var/tmp/") || root.pane.status.starts-with("/tmp/"))) ? "" : root.pane.status;
     // The header's quiet line: what is set, joined by dots, none trailing.
     property <string> header-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
-        root.pane.availability != "" ? root.pane.availability : root.join-info(root.clean-status, root.pane.busy
-            // i18n: chat header, quiet line under the agent's name, shown while the agent works on a turn (lower case, joined to other details by dots)
-            ? @tr("working")
-            : ""));
+        root.pane.availability != "" ? root.pane.availability : root.clean-status);
     // An agent's chat has a header inside its frame: its avatar, its name
     // and under the name the quiet line (`header-info`), where why it
     // cannot answer now shows (#918; Peter, 26 Nov 2026). A pair room and
@@ -262,7 +259,7 @@ export component Pane inherits Rectangle {
     property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
-    property <length> header-height: (root.agent-header ? (Look.keyboard-focus ? 38px : 48px) : 0px) + root.down-height;
+    property <length> header-height: (root.agent-header ? (Look.keyboard-focus ? 34px : 36px) : 0px) + root.down-height;
     // The Host-down panel under the header (and its gap).
     property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
     pure function join-info(a: string, b: string) -> string {
@@ -1104,9 +1101,9 @@ export component Pane inherits Rectangle {
               property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
               x: Look.keyboard-focus ? 6px : 42px;
               y: (parent.height - self.height) / 2;
-              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 48px, Math.max(36px, parent.width - self.x - parent.actions-width));
-              height: 38px;
-              border-radius: self.lit ? 8px : 0px;
+              width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 40px, Math.max(32px, parent.width - self.x - parent.actions-width));
+              height: 28px;
+              border-radius: self.lit ? 6px : 0px;
               background: self.lit ? Palette.hover : transparent;
               profile-area := TouchArea {
                 enabled: !Look.keyboard-focus;
@@ -1117,7 +1114,7 @@ export component Pane inherits Rectangle {
             header-avatar := AgentAvatar {
               x: Look.keyboard-focus ? 8px : 46px;
               y: (parent.height - self.height) / 2;
-              size: Look.keyboard-focus ? 28px : 32px;
+              size: Look.keyboard-focus ? 22px : 24px;
               portrait: root.pane.portrait;
               name: root.pane.name;
               initial: root.pane.initial;
@@ -1125,14 +1122,14 @@ export component Pane inherits Rectangle {
               initial-color: Palette.chrome-text;
             }
             header-name := Text {
-              x: header-avatar.x + header-avatar.width + 10px;
-              // Fixed, so the name never moves when the line comes or goes.
-              y: Look.keyboard-focus ? 3px : (root.header-info != "" ? 6px : (parent.height - self.height) / 2);
-              height: Look.keyboard-focus ? 17px : 20px;
+              x: header-avatar.x + header-avatar.width + 8px;
+              // Centered cleanly when single-line; compact top when a host/availability note shows.
+              y: root.header-info != "" ? 2px : (parent.height - self.height) / 2;
+              height: Look.keyboard-focus ? 16px : 18px;
               width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - parent.actions-width));
               text: root.pane.name;
               color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
-              font-size: (Look.keyboard-focus ? 12 : 14) * Look.unit;
+              font-size: (Look.keyboard-focus ? 12 : 13) * Look.unit;
               font-weight: 700;
               vertical-alignment: center;
               overflow: elide;
@@ -1190,12 +1187,12 @@ export component Pane inherits Rectangle {
             }
             if root.header-info != "": Text {
               x: header-name.x;
-              y: Look.keyboard-focus ? 20px : 26px;
-              height: 15px;
+              y: 19px;
+              height: 14px;
               width: Math.max(0px, parent.width - self.x - parent.actions-width);
               text: root.header-info;
               color: root.pane.availability != "" ? Palette.warning : Palette.muted;
-              font-size: 11 * Look.unit;
+              font-size: 10.5 * Look.unit;
               vertical-alignment: center;
               overflow: elide;
               accessible-role: text;
@@ -1209,11 +1206,11 @@ export component Pane inherits Rectangle {
               x: Math.max(header-avatar.x + header-avatar.width + 8px, parent.width - parent.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px));
               y: (parent.height - self.height) / 2;
               width: header-art-row.preferred-width;
-              height: 26px;
+              height: 24px;
               border-radius: self.lit ? Look.r-chip : 0px;
               border-width: self.lit ? 1px : 0px;
-              border-color: self.active-bg ? Palette.accent : art-touch.has-hover ? Palette.border : transparent;
-              background: self.active-bg ? Palette.accent.with-alpha(0.14) : art-touch.has-hover ? Palette.hover : transparent;
+              border-color: self.lit ? Palette.border : transparent;
+              background: self.active-bg ? Palette.control : art-touch.has-hover ? Palette.hover : transparent;
               accessible-role: button;
               accessible-id: "pane-artifacts:" + root.pane.id;
               // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel
@@ -1228,14 +1225,14 @@ export component Pane inherits Rectangle {
                   source: @image-url("icons/artifacts.svg");
                   width: 13px;
                   height: 13px;
-                  colorize: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.chrome-text : Palette.muted;
+                  colorize: header-artifacts.lit ? Palette.chrome-text : Palette.muted;
                 }
                 if !header-artifacts.compact: Text {
                   // i18n: chat header, label of the Artifacts side-panel button
                   text: @tr("Artifacts");
-                  color: ArtifactPanelBridge.open && root.pane.active ? Palette.accent : art-touch.has-hover ? Palette.chrome-text : Palette.muted;
+                  color: header-artifacts.lit ? Palette.chrome-text : Palette.muted;
                   font-size: 11 * Look.unit;
-                  font-weight: 600;
+                  font-weight: 500;
                   vertical-alignment: center;
                 }
                 if root.pane.artifact-count > 0: Rectangle {
@@ -1243,12 +1240,14 @@ export component Pane inherits Rectangle {
                   height: 16px;
                   width: Math.max(16px, art-badge.preferred-width + 8px);
                   border-radius: 8px;
-                  background: Palette.accent;
+                  background: Palette.control;
+                  border-width: 1px;
+                  border-color: Palette.rule;
                   art-badge := Text {
                     text: root.pane.artifact-count;
-                    color: Palette.accent-text;
+                    color: Palette.muted;
                     font-size: 10 * Look.unit;
-                    font-weight: 700;
+                    font-weight: 600;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                   }
@@ -1261,8 +1260,8 @@ export component Pane inherits Rectangle {
             }
             if !Look.keyboard-focus: HorizontalLayout {
               x: parent.width - self.preferred-width - 10px;
-              y: (parent.height - 32px) / 2;
-              height: 32px;
+              y: (parent.height - 28px) / 2;
+              height: 28px;
               spacing: 4px;
               if agent-header-bar.show-terminal-icon: TipButton {
                 tip-below: true;
