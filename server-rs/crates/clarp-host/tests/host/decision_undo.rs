@@ -65,18 +65,24 @@ fn a_held_answer_is_taken_back_until_the_agent_has_it() {
     let shown = &host.get(&format!("/artifacts/{artifact_id}"))["artifact"];
     assert_eq!(shown["decision"]["undoable"], true, "{shown}");
 
-    // The tools' token never takes the user's answer back.
-    let tools = clarp_host::tool_token("undo-owner");
+    // A limited device never takes the user's answer back; local agent tools retain audited
+    // undo capability on local decisions.
+    let (limited_token, _) = pair(&host, "Limited Phone", "limited");
     let body = json!({ "expected_revision": revision }).to_string();
-    let got = fetch(
+    let refused = fetch(
         &host,
-        &tools,
+        &limited_token,
         "POST",
         &format!("/decisions/{id}/undo"),
         &[("Content-Type", "application/json")],
         body.as_bytes(),
     );
-    assert_eq!(got.status, 403, "{}", String::from_utf8_lossy(&got.body));
+    assert_eq!(
+        refused.status,
+        403,
+        "{}",
+        String::from_utf8_lossy(&refused.body)
+    );
 
     let (status, back) = undo(&id, revision);
     assert_eq!(status, 200, "{back}");

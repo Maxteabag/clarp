@@ -4856,7 +4856,7 @@ mod tests {
             reader: crate::bound_privacy::Reader::Unknown,
             limited: false,
         };
-        let entries = vec![ScopedArtifactsEntry {
+        let entries = [ScopedArtifactsEntry {
             caller: agent_a.clone(),
             key: key.clone(),
             directory: Arc::downgrade(&dir),

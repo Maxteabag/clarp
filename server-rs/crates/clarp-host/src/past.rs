@@ -347,7 +347,8 @@ pub(crate) async fn begins(
         let forks = fork.is_some();
         // An agent made with an Antigravity profile of its own takes its session up from that profile.
         if let Some(home) = said("agy_home") {
-            let base = clarp_backend::own_provider::AgyOwnProvider::store_for_home(Path::new(&home));
+            let base =
+                clarp_backend::own_provider::AgyOwnProvider::store_for_home(Path::new(&home));
             let read = move |named: &str| read_of_agy_in(&base, named);
             return begins_where_it_ran(app, asked, resume, forks, "Antigravity", read).await;
         }

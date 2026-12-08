@@ -102,10 +102,7 @@ mod tests {
         let empty = section("[conversation_forks]\nagents = [\"\"]\n");
         assert!(!names(Some(&empty), "", ""));
         let wrong = section("[conversation_forks]\nagents = \"agent-1\"\n");
-        assert!(
-            !names(Some(&wrong), "a-1", "agent-1"),
-            "a list or nothing"
-        );
+        assert!(!names(Some(&wrong), "a-1", "agent-1"), "a list or nothing");
     }
 
     #[test]

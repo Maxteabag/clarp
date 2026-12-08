@@ -27,7 +27,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::process::Command;
 
 use crate::edge::{ApiError, App};
 
@@ -141,7 +140,9 @@ fn parse_manifest_json(bytes: &[u8]) -> DashboardManifest {
     // Allow shorthand native spec files where `sections` or `blocks` sit at top level.
     if manifest.spec.is_none()
         && let Some(obj) = val.as_object()
-        && (obj.contains_key("sections") || obj.contains_key("blocks") || obj.contains_key("header"))
+        && (obj.contains_key("sections")
+            || obj.contains_key("blocks")
+            || obj.contains_key("header"))
     {
         manifest.spec = Some(val);
         if manifest.kind.is_none() {
@@ -326,7 +327,7 @@ async fn run_shell(
     cwd: &Path,
     envs: &[(&str, String)],
 ) -> Result<(String, String, bool), String> {
-    let mut cmd = Command::new("sh");
+    let mut cmd = crate::child::asynchronous("sh");
     cmd.arg("-lc").arg(command).current_dir(cwd);
     for (k, v) in envs {
         cmd.env(k, v);
@@ -440,19 +441,11 @@ async fn get_dashboard(
             let file_path = match &found.source {
                 DashboardSource::HtmlFile(p) => p.clone(),
                 DashboardSource::Directory(dir) => {
-                    let rel = found
-                        .manifest
-                        .html_file
-                        .as_deref()
-                        .unwrap_or("index.html");
+                    let rel = found.manifest.html_file.as_deref().unwrap_or("index.html");
                     dir.join(rel)
                 }
                 DashboardSource::JsonFile(p) => {
-                    let rel = found
-                        .manifest
-                        .html_file
-                        .as_deref()
-                        .unwrap_or("index.html");
+                    let rel = found.manifest.html_file.as_deref().unwrap_or("index.html");
                     p.parent().unwrap_or(&root).join(rel)
                 }
             };
@@ -526,8 +519,12 @@ async fn put_dashboard(
 
     let root = dashboards_root(&app);
     let dir = root.join(&id);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("mkdir failed: {e}")))?;
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("mkdir failed: {e}"),
+        )
+    })?;
 
     let kind = req
         .kind
@@ -748,11 +745,7 @@ async fn get_asset(
         ));
     }
     let rel = Path::new(rel_path.trim_start_matches('/'));
-    if rel.as_os_str().is_empty()
-        || rel
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
-    {
+    if rel.as_os_str().is_empty() || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid asset path"));
     }
     let dir = dashboards_root(&app).join(&id);
@@ -789,7 +782,9 @@ pub fn routes() -> Router<App> {
         .route("/dashboards", get(list_dashboards))
         .route(
             "/dashboards/{id}",
-            get(get_dashboard).put(put_dashboard).delete(delete_dashboard),
+            get(get_dashboard)
+                .put(put_dashboard)
+                .delete(delete_dashboard),
         )
         .route("/dashboards/{id}/action", post(run_action))
         .route("/dashboards/{id}/assets/{*path}", get(get_asset))

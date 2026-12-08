@@ -347,12 +347,9 @@ pub fn follow(socket: &Path, tell: &dyn Fn(Told)) {
                 // immediately instead of sleeping through the stride after shim exit.
                 let deadline = std::time::Instant::now() + STRIDE;
                 let mut saw_more = false;
-                loop {
-                    let Some(remaining) =
-                        deadline.checked_duration_since(std::time::Instant::now())
-                    else {
-                        break;
-                    };
+                while let Some(remaining) =
+                    deadline.checked_duration_since(std::time::Instant::now())
+                {
                     if remaining.is_zero() {
                         break;
                     }

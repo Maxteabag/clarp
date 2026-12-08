@@ -577,7 +577,10 @@ mod tests {
         );
         let has = |k: &str, v: &str| env.set.iter().any(|(ek, ev)| *ek == k && ev == v);
         assert!(has("AGY_ADC_AUTH", "true"));
-        assert!(has("GOOGLE_APPLICATION_CREDENTIALS", "/profiles/eu/adc.json"));
+        assert!(has(
+            "GOOGLE_APPLICATION_CREDENTIALS",
+            "/profiles/eu/adc.json"
+        ));
         assert!(has("GOOGLE_CLOUD_QUOTA_PROJECT", "proj-eu"));
         assert!(has("GOOGLE_CLOUD_PROJECT", "proj-eu"));
         assert!(has("GOOGLE_CLOUD_LOCATION", "eu"));

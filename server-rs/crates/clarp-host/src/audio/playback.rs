@@ -36,9 +36,11 @@ struct Receipt {
 /// of recoverable audio do not take the writer lock.
 /// Indexed by `agent_id -> (clip_id -> (raw_kv_key, Receipt))` so hot-path lookups
 /// avoid per-line `format!("{agent}/{clip}")` heap allocations.
+type ReceiptsByClip = HashMap<u64, (String, Receipt)>;
+
 pub(crate) struct Receipts {
     writer: Arc<Mutex<Box<dyn KeyValue>>>,
-    kept: RwLock<HashMap<String, HashMap<u64, (String, Receipt)>>>,
+    kept: RwLock<HashMap<String, ReceiptsByClip>>,
 }
 
 fn refused(error: impl std::fmt::Display) -> Unavailable {

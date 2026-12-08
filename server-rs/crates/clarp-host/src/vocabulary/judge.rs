@@ -219,7 +219,13 @@ pub(crate) async fn post(
     state: Value,
     timeout: u64,
 ) -> Result<Value, bool> {
-    post_headers(url, vec![("Authorization".into(), format!("Bearer {key}"))], state, timeout).await
+    post_headers(
+        url,
+        vec![("Authorization".into(), format!("Bearer {key}"))],
+        state,
+        timeout,
+    )
+    .await
 }
 
 async fn post_headers(
@@ -253,10 +259,7 @@ async fn post_headers(
 fn strip_code_fences(raw: &str) -> &str {
     let trimmed = raw.trim();
     if let Some(rest) = trimmed.strip_prefix("```") {
-        let after_lang = rest
-            .split_once('\n')
-            .map(|(_, body)| body)
-            .unwrap_or(rest);
+        let after_lang = rest.split_once('\n').map(|(_, body)| body).unwrap_or(rest);
         if let Some(inner) = after_lang.strip_suffix("```") {
             return inner.trim();
         }
@@ -370,7 +373,9 @@ async fn call_chat_json(
                 .and_then(|p| p["text"].as_str())
                 .ok_or(false)?;
             let parsed = parse_json_text(content).ok_or(false)?;
-            let input_tokens = raw["usageMetadata"]["promptTokenCount"].as_i64().unwrap_or(0);
+            let input_tokens = raw["usageMetadata"]["promptTokenCount"]
+                .as_i64()
+                .unwrap_or(0);
             let output_tokens = raw["usageMetadata"]["candidatesTokenCount"]
                 .as_i64()
                 .unwrap_or(0);
@@ -605,17 +610,13 @@ pub async fn set(State(app): State<App>, body: Bytes) -> Result<Json<Value>, Api
         changes.push(("judgments.timeout_ms".into(), n.to_string()));
     }
     if let Some(v) = data.get("provider") {
-        let raw = v
-            .as_str()
-            .ok_or_else(|| bad("provider must be a string"))?;
+        let raw = v.as_str().ok_or_else(|| bad("provider must be a string"))?;
         let canonical = normalize_provider(raw)
             .ok_or_else(|| bad(&format!("unknown judgment provider: {}", raw.trim())))?;
         changes.push(("judgments.provider".into(), canonical.into()));
     }
     if let Some(v) = data.get("model") {
-        let raw = v
-            .as_str()
-            .ok_or_else(|| bad("model must be a string"))?;
+        let raw = v.as_str().ok_or_else(|| bad("model must be a string"))?;
         let trimmed = raw.trim();
         if trimmed.len() > MAX_MODEL_LEN {
             return Err(bad("model name is too long"));
@@ -699,7 +700,10 @@ mod tests {
     #[tokio::test]
     async fn openai_chat_json_dispatch_parses_junk_and_tokens() {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        );
         let peer = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(&mut stream);
@@ -761,7 +765,10 @@ mod tests {
     #[tokio::test]
     async fn openai_chat_json_surfaces_billing_and_transport_errors_for_fallback() {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let url = format!("http://{}/v1/chat/completions", listener.local_addr().unwrap());
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        );
         let _peer = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(&mut stream);

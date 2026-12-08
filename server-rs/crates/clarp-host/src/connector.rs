@@ -53,6 +53,17 @@ type Sink = futures_util::stream::SplitSink<Socket, Message>;
 /// How long the relay's socket is given to take a frame. A socket that takes nothing for so
 /// long is lost, whatever it says.
 const TAKEN_WITHIN: Duration = Duration::from_secs(rules::PONG_WITHIN_S);
+/// OS-level TCP keepalive settings applied to every outbound relay socket so intermediate NAT
+/// gateways keep state alive and half-open connections fail promptly even when idle.
+const TCP_KEEPALIVE_IDLE: Duration = Duration::from_secs(20);
+const TCP_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(10);
+const TCP_KEEPALIVE_COUNT: u32 = 3;
+/// A connected session shorter than this counts as a rapid flap; repeated consecutive flaps
+/// escalate backoff instead of spinning on 300 ms reconnects.
+const FLAP_AGE_S: f64 = 5.0;
+/// Maximum positive jitter fraction added to reconnect delays (15%) to desynchronize primary
+/// and `--relay-also` connectors after outages.
+const REDIAL_JITTER_MAX: f64 = 0.15;
 /// How many frames may wait for the socket: a stream that answers faster than the relay
 /// takes waits here.
 const WAITING_MOST: usize = 64;
@@ -392,6 +403,58 @@ pub(crate) fn trust_of_the_web() -> Option<tokio_tungstenite::Connector> {
     Some(tokio_tungstenite::Connector::Rustls(Arc::new(config)))
 }
 
+/// Enables OS-level TCP keepalive probes on the relay's underlying TCP stream.
+fn enable_tcp_keepalive(stream: &tokio::net::TcpStream) {
+    let _ = rustix::net::sockopt::set_socket_keepalive(stream, true);
+    let _ = rustix::net::sockopt::set_tcp_keepidle(stream, TCP_KEEPALIVE_IDLE);
+    let _ = rustix::net::sockopt::set_tcp_keepintvl(stream, TCP_KEEPALIVE_INTERVAL);
+    let _ = rustix::net::sockopt::set_tcp_keepcnt(stream, TCP_KEEPALIVE_COUNT);
+}
+
+fn configure_socket_keepalive(socket: &Socket) {
+    match socket.get_ref() {
+        tokio_tungstenite::MaybeTlsStream::Plain(tcp) => enable_tcp_keepalive(tcp),
+        tokio_tungstenite::MaybeTlsStream::Rustls(tls) => enable_tcp_keepalive(tls.get_ref().0),
+        _ => {}
+    }
+}
+
+/// Computes the actual reconnect delay from the rule's base wait, damping consecutive rapid
+/// flaps and adding bounded positive jitter (`0..=REDIAL_JITTER_MAX`) so multiple connectors
+/// do not redial in lockstep.
+fn redial_delay(
+    base_s: f64,
+    session_age_s: Option<f64>,
+    consecutive_flaps: u32,
+    jitter_unit: f64,
+) -> Duration {
+    let damped = if session_age_s.is_some_and(|age| age < FLAP_AGE_S)
+        && consecutive_flaps >= 2
+        && base_s < rules::REDIAL_MIN_S
+    {
+        let shift = consecutive_flaps.saturating_sub(2).min(5);
+        (rules::REDIAL_MIN_S * f64::from(1u32 << shift)).min(rules::REDIAL_MAX_S)
+    } else {
+        base_s
+    };
+    let factor = 1.0 + jitter_unit.clamp(0.0, 1.0) * REDIAL_JITTER_MAX;
+    Duration::from_secs_f64((damped * factor).max(0.0))
+}
+
+/// Lightweight per-connector jitter sample in `[0.0, 1.0)` mixing wall-clock nanoseconds with
+/// connector identity so concurrent `--relay-also` loops diverge without blocking.
+fn jitter_unit(host_id: &str, attempt: u64) -> f64 {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325 ^ u64::from(nanos) ^ attempt.wrapping_mul(0x9e37);
+    for byte in host_id.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    f64::from(u16::try_from(hash & 0xffff).unwrap_or(0)) / 65536.0
+}
+
 /// Starts the connector, where the Host uses a relay: it dials, serves what comes down the
 /// socket by the Host's own router, and dials again by itself whenever the socket is lost.
 pub fn run(app: &App, router: Router) {
@@ -431,7 +494,10 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
         let mut waited: Option<f64> = None;
         let mut without_since = Instant::now();
         let mut session = 0u64;
+        let mut attempt = 0u64;
+        let mut consecutive_flaps = 0u32;
         loop {
+            attempt = attempt.wrapping_add(1);
             connector.is("connecting");
             let limits = WebSocketConfig::default()
                 .max_message_size(Some(rules::MESSAGE_MOST))
@@ -445,6 +511,7 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
             let within = Duration::from_secs(rules::DIAL_WITHIN_S);
             let (lost, up, torn) = match tokio::time::timeout(within, dial).await {
                 Ok(Ok((socket, _))) => {
+                    configure_socket_keepalive(&socket);
                     session += 1;
                     let up_since = Instant::now();
                     connector.is("connected");
@@ -464,10 +531,24 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
             }
             without_since = Instant::now();
             connector.lost(&lost, up, torn);
+            let session_age_s = up.map(|(_, age)| age);
+            match session_age_s {
+                Some(age) if age < FLAP_AGE_S => {
+                    consecutive_flaps = consecutive_flaps.saturating_add(1);
+                }
+                Some(_) => consecutive_flaps = 0,
+                None => {}
+            }
             let wait = rules::redial_after(waited, up.is_some(), lost.received());
             waited = Some(wait);
+            let delay = redial_delay(
+                wait,
+                session_age_s,
+                consecutive_flaps,
+                jitter_unit(&settings.host_id, attempt),
+            );
             connector.is("reconnecting");
-            tokio::time::sleep(Duration::from_secs_f64(wait)).await;
+            tokio::time::sleep(delay).await;
         }
     });
 }
@@ -496,27 +577,59 @@ struct Serving {
     heard: Option<Hearer>,
 }
 
-/// Hands the relay a message. `false`: the socket did not take it, and is lost.
-async fn put(sink: &mut Sink, message: Message) -> bool {
-    let taken = tokio::time::timeout(TAKEN_WITHIN, sink.send(message)).await;
+/// Hands the relay a message within `within`. `false`: the socket did not take it, and is lost.
+async fn put_within(sink: &mut Sink, message: Message, within: Duration) -> bool {
+    let taken = tokio::time::timeout(within, sink.send(message)).await;
     matches!(taken, Ok(Ok(())))
 }
 
-async fn tell(sink: &mut Sink, frame: Vec<u8>) -> bool {
-    put(sink, Message::Binary(frame.into())).await
+async fn flush_within(sink: &mut Sink, within: Duration) -> bool {
+    let flushed = tokio::time::timeout(within, sink.flush()).await;
+    matches!(flushed, Ok(Ok(())))
+}
+
+/// Sends both a protocol-level WebSocket Ping (answered by edge proxies) and the relay's `"ping"`
+/// text heartbeat (auto-answered with `"pong"` by the relay endpoint without waking idle state)
+/// in a single flushed write burst under one deadline.
+async fn send_keepalive(sink: &mut Sink, within: Duration) -> bool {
+    let work = async {
+        sink.feed(Message::Ping(Vec::new().into())).await?;
+        sink.send(Message::Text("ping".into())).await
+    };
+    matches!(tokio::time::timeout(within, work).await, Ok(Ok(())))
+}
+
+async fn tell_within(sink: &mut Sink, frame: Vec<u8>, within: Duration) -> bool {
+    put_within(sink, Message::Binary(frame.into()), within).await
 }
 
 /// One session with the relay, from the socket's first frame to its last. Answers why it
 /// ended, and how many requests and WebSockets ended with it.
 async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, usize)) {
+    serve_with_keepalive(
+        router,
+        socket,
+        local,
+        Duration::from_secs(rules::PING_EVERY_S),
+        TAKEN_WITHIN,
+    )
+    .await
+}
+
+async fn serve_with_keepalive(
+    router: &Router,
+    socket: Socket,
+    local: &str,
+    ping_every: Duration,
+    pong_within: Duration,
+) -> (Lost, (usize, usize)) {
     let (mut sink, mut source) = socket.split();
     let (say, mut saying) = mpsc::channel::<Said>(WAITING_MOST);
     let mut table = Table::new(Limits::default());
     let mut serving: HashMap<u32, Serving> = HashMap::new();
     let mut serial = 0u64;
     let mut received: Option<(u16, String)> = None;
-    let every = Duration::from_secs(rules::PING_EVERY_S);
-    let mut pings = tokio::time::interval_at(Instant::now() + every, every);
+    let mut pings = tokio::time::interval_at(Instant::now() + ping_every, ping_every);
     pings.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut pong_by: Option<Instant> = None;
     let lost = loop {
@@ -535,6 +648,20 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                         pong_by = None;
                         continue;
                     }
+                    Some(Ok(Message::Text(text))) if text.as_str() == "pong" => {
+                        // The relay's auto-response to our `"ping"` heartbeat confirms end-to-end
+                        // liveness beyond the edge proxy.
+                        pong_by = None;
+                        continue;
+                    }
+                    Some(Ok(Message::Ping(_))) => {
+                        // Flush the Pong that the WebSocket reader queued internally right away
+                        // instead of waiting for our next outbound frame or ping tick.
+                        if !flush_within(&mut sink, pong_within).await {
+                            break Lost::closed(received.take(), None);
+                        }
+                        continue;
+                    }
                     Some(Ok(Message::Close(close))) => {
                         // The socket says why it goes; it is gone with the next reading.
                         received = Some(match close {
@@ -546,7 +673,7 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                         });
                         continue;
                     }
-                    // The relay's word that it is there, and what nobody reads.
+                    // Other control or non-binary frames we do not interpret.
                     Some(Ok(_)) => continue,
                     Some(Err(_)) | None => break Lost::closed(received.take(), None),
                 };
@@ -554,7 +681,7 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                     Ok(step) => step,
                     Err(violation) => {
                         // What is no frame of the protocol ends the session.
-                        let _ = put(&mut sink, Message::Close(None)).await;
+                        let _ = put_within(&mut sink, Message::Close(None), pong_within).await;
                         break Lost::of_kind(violation.class);
                     }
                 };
@@ -573,7 +700,7 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                                 if let Some(stream) = serving.remove(&sid) {
                                     stream.work.abort();
                                 }
-                                tell(&mut sink, table.heard_too_much(sid)).await
+                                tell_within(&mut sink, table.heard_too_much(sid), pong_within).await
                             }
                             // Said to a route that is done: its close is on its way.
                             _ => true,
@@ -637,11 +764,11 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                             stream.work.abort();
                         }
                         match last {
-                            Some(frame) => tell(&mut sink, frame).await,
+                            Some(frame) => tell_within(&mut sink, frame, pong_within).await,
                             None => true,
                         }
                     }
-                    Step::Tell(frame) => tell(&mut sink, frame).await,
+                    Step::Tell(frame) => tell_within(&mut sink, frame, pong_within).await,
                 };
                 if !told {
                     break Lost::closed(received.take(), None);
@@ -651,7 +778,7 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                 Said::Frame { sid, serial, frame } => {
                     // What a stream said before it was given up is not said after.
                     let served = serving.get(&sid).is_some_and(|stream| stream.serial == serial);
-                    if served && !tell(&mut sink, frame).await {
+                    if served && !tell_within(&mut sink, frame, pong_within).await {
                         break Lost::closed(received.take(), None);
                     }
                 }
@@ -663,14 +790,12 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                 }
             },
             _ = pings.tick() => {
-                // The relay is asked whether it is there in the protocol's way, which its
-                // edge answers, and in the relay's own, which keeps its end awake.
-                let asked = put(&mut sink, Message::Ping(Vec::new().into())).await
-                    && put(&mut sink, Message::Text("ping".into())).await;
-                if !asked {
+                // Ask the relay whether it is alive at both the WebSocket control-frame layer
+                // and the relay endpoint's `"ping"`/`"pong"` auto-response layer.
+                if !send_keepalive(&mut sink, pong_within).await {
                     break Lost::closed(received.take(), None);
                 }
-                pong_by = pong_by.or(Some(Instant::now() + TAKEN_WITHIN));
+                pong_by = pong_by.or(Some(Instant::now() + pong_within));
             }
             () = pong_is_late => {
                 let why = (1011, "keepalive ping timeout".to_string());
@@ -678,7 +803,7 @@ async fn serve(router: &Router, socket: Socket, local: &str) -> (Lost, (usize, u
                     code: CloseCode::from(why.0),
                     reason: why.1.as_str().into(),
                 };
-                let _ = put(&mut sink, Message::Close(Some(close))).await;
+                let _ = put_within(&mut sink, Message::Close(Some(close)), pong_within).await;
                 break Lost::closed(received.take(), Some(why));
             }
         }
@@ -1140,5 +1265,175 @@ mod tests {
             Value::Object(Lost::of_kind("TimeoutError").detail()),
             json!({ "error_type": "TimeoutError" })
         );
+    }
+
+    #[tokio::test]
+    async fn tcp_keepalive_is_enabled_on_relay_socket() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accept = tokio::spawn(async move { listener.accept().await.unwrap() });
+        let client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (_server, _) = accept.await.unwrap();
+
+        enable_tcp_keepalive(&client);
+
+        assert!(rustix::net::sockopt::socket_keepalive(&client).unwrap());
+        assert_eq!(
+            rustix::net::sockopt::tcp_keepidle(&client).unwrap(),
+            TCP_KEEPALIVE_IDLE
+        );
+        assert_eq!(
+            rustix::net::sockopt::tcp_keepintvl(&client).unwrap(),
+            TCP_KEEPALIVE_INTERVAL
+        );
+        assert_eq!(
+            rustix::net::sockopt::tcp_keepcnt(&client).unwrap(),
+            TCP_KEEPALIVE_COUNT
+        );
+    }
+
+    #[tokio::test]
+    async fn serve_keepalive_handles_text_pong_and_flushes_server_ping() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            // Receive first keepalive burst: protocol Ping + text "ping".
+            // Answer only with text "pong" (no protocol Pong) to verify DO auto-response
+            // satisfies the keepalive deadline.
+            let mut saw_ping = false;
+            let mut saw_text_ping = false;
+            for _ in 0..4 {
+                let msg = tokio::time::timeout(Duration::from_secs(2), ws.next())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap();
+                match msg {
+                    Message::Ping(_) => saw_ping = true,
+                    Message::Text(t) if t.as_str() == "ping" => {
+                        saw_text_ping = true;
+                        ws.send(Message::Text("pong".into())).await.unwrap();
+                    }
+                    _ => {}
+                }
+                if saw_ping && saw_text_ping {
+                    break;
+                }
+            }
+            assert!(saw_ping && saw_text_ping);
+            // Send a server-initiated Ping and verify the connector flushes Pong promptly.
+            ws.send(Message::Ping(b"probe".to_vec().into()))
+                .await
+                .unwrap();
+            let mut saw_client_pong = false;
+            for _ in 0..6 {
+                let msg = tokio::time::timeout(Duration::from_secs(2), ws.next())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap();
+                match msg {
+                    Message::Pong(payload) if payload.as_ref() == b"probe" => {
+                        saw_client_pong = true;
+                        break;
+                    }
+                    Message::Text(t) if t.as_str() == "ping" => {
+                        ws.send(Message::Text("pong".into())).await.unwrap();
+                    }
+                    _ => {}
+                }
+            }
+            assert!(saw_client_pong, "connector must flush Pong for server Ping");
+            // Wait past pong_within while answering text "pong" to confirm session stayed alive.
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            ws.close(Some(CloseFrame {
+                code: CloseCode::Normal,
+                reason: "done".into(),
+            }))
+            .await
+            .unwrap();
+        });
+
+        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}"))
+            .await
+            .unwrap();
+        let (lost, torn) = serve_with_keepalive(
+            &Router::new(),
+            socket,
+            "127.0.0.1:7690",
+            Duration::from_millis(40),
+            Duration::from_millis(180),
+        )
+        .await;
+        server.await.unwrap();
+        assert_eq!(lost.kind, "ConnectionClosedOK");
+        assert_eq!(lost.received(), Some((1000, "done")));
+        assert_eq!(torn, (0, 0));
+    }
+
+    #[tokio::test]
+    async fn serve_keepalive_detects_silent_dead_peer_and_closes_1011() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            // Use accept_async with manual read loop that never responds to pings:
+            // note tokio-tungstenite auto-queues Pong only when the stream is read/written, so
+            // parking the accepted TCP socket without reading simulates a blackholed NAT/peer.
+            let _ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        });
+
+        let (socket, _) = tokio_tungstenite::connect_async(format!("ws://{addr}"))
+            .await
+            .unwrap();
+        let started = Instant::now();
+        let (lost, torn) = serve_with_keepalive(
+            &Router::new(),
+            socket,
+            "127.0.0.1:7690",
+            Duration::from_millis(30),
+            Duration::from_millis(90),
+        )
+        .await;
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "dead peer must be detected promptly, took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(lost.kind, "ConnectionClosedError");
+        assert_eq!(
+            lost.sent,
+            Some((1011, "keepalive ping timeout".to_string()))
+        );
+        assert_eq!(torn, (0, 0));
+        server.abort();
+    }
+
+    #[test]
+    fn redial_delay_adds_bounded_jitter_and_damps_consecutive_flaps() {
+        // First single short drop still uses fast reconnect with bounded jitter (0..15%).
+        let fast_lo = redial_delay(rules::REDIAL_FAST_S, Some(1.0), 1, 0.0);
+        let fast_hi = redial_delay(rules::REDIAL_FAST_S, Some(1.0), 1, 1.0);
+        assert!((fast_lo.as_secs_f64() - 0.3).abs() < 1e-6);
+        assert!((fast_hi.as_secs_f64() - 0.3 * 1.15).abs() < 1e-6);
+
+        // Consecutive rapid flaps escalate exponentially up to REDIAL_MAX_S.
+        let flap2 = redial_delay(rules::REDIAL_FAST_S, Some(1.0), 2, 0.0);
+        let flap3 = redial_delay(rules::REDIAL_FAST_S, Some(1.0), 3, 0.0);
+        let flap9 = redial_delay(rules::REDIAL_FAST_S, Some(1.0), 9, 0.0);
+        assert!((flap2.as_secs_f64() - 1.0).abs() < 1e-6);
+        assert!((flap3.as_secs_f64() - 2.0).abs() < 1e-6);
+        assert!((flap9.as_secs_f64() - rules::REDIAL_MAX_S).abs() < 1e-6);
+
+        // Healthy session (>= FLAP_AGE_S) resets flap damping back to fast reconnect.
+        let healthy = redial_delay(rules::REDIAL_FAST_S, Some(30.0), 0, 0.0);
+        assert!((healthy.as_secs_f64() - 0.3).abs() < 1e-6);
+
+        // Replaced close preserves 5s wait with <=15% jitter (stays in 5.0..5.75s).
+        let replaced = redial_delay(rules::REDIAL_REPLACED_S, Some(1.0), 4, 1.0);
+        assert!((replaced.as_secs_f64() - 5.75).abs() < 1e-6);
     }
 }

@@ -359,6 +359,7 @@ async fn run_agy_usage(
         .env("HOME", home)
         .current_dir(work_dir)
         .stdin(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .ok()?;
     let group = Group(proc.id()? as i32);
@@ -410,8 +411,12 @@ async fn agy() -> Option<Reading> {
     let (mut status, mut bytes, err_bytes) =
         run_agy_usage(&["usage", "--json"], &home, &work_dir).await?;
     if !status.success() && unknown_subcommand(&err_bytes) {
-        (status, bytes, _) =
-            run_agy_usage(&["--output-format", "json", "-p", "/usage"], &home, &work_dir).await?;
+        (status, bytes, _) = run_agy_usage(
+            &["--output-format", "json", "-p", "/usage"],
+            &home,
+            &work_dir,
+        )
+        .await?;
     }
     if !status.success() || bytes.len() as u64 > LIMIT {
         return None;

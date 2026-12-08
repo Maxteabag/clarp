@@ -2739,7 +2739,7 @@ impl Unopened {
         {
             FastBoot::Parked => None,
             FastBoot::Spawn(stay, pending_ask) => {
-                stay.spawn_worker(rx, None, pending_ask);
+                stay.spawn_worker(rx, None, pending_ask.map(|ask| *ask));
                 None
             }
             FastBoot::Miss(worker) => Some(Self {
@@ -3774,7 +3774,7 @@ fn count_requests_for(record: &AgentRecord, hub: &Hub, books: &Books, now: i64) 
 enum FastBoot {
     Parked,
     Miss(Box<Worker>),
-    Spawn(Box<Worker>, Option<Ask>),
+    Spawn(Box<Worker>, Option<Box<Ask>>),
 }
 
 impl Worker {
@@ -3832,7 +3832,7 @@ impl Worker {
             Ok(ask) => {
                 drop(slot);
                 drop(close_state);
-                return FastBoot::Spawn(Box::new(self), Some(ask));
+                return FastBoot::Spawn(Box::new(self), Some(Box::new(ask)));
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 drop(slot);
@@ -3889,7 +3889,8 @@ impl Worker {
             let keep_books = self.keep_dormant_books();
             match self.try_retire_to_dormant(&rx, false, keep_books) {
                 Ok(()) => return,
-                Err((stay, pending_ask)) => {
+                Err(boxed) => {
+                    let (stay, pending_ask) = *boxed;
                     stay.spawn_worker(rx, None, pending_ask);
                     return;
                 }
@@ -4140,14 +4141,16 @@ impl Worker {
                 let keep_books = self.keep_dormant_books();
                 match self.try_retire_to_dormant(rx, true, keep_books) {
                     Ok(()) => return,
-                    Err((stay, Some(pending))) => {
-                        self = stay;
-                        Ok(pending)
-                    }
-                    Err((stay, None)) => {
-                        self = stay;
-                        mailbox.next(rx, due, Instant::now())
-                    }
+                    Err(boxed) => match *boxed {
+                        (stay, Some(pending)) => {
+                            self = stay;
+                            Ok(pending)
+                        }
+                        (stay, None) => {
+                            self = stay;
+                            mailbox.next(rx, due, Instant::now())
+                        }
+                    },
                 }
             } else {
                 queued.map_or_else(|| mailbox.next(rx, due, Instant::now()), Ok)
@@ -4310,7 +4313,7 @@ impl Worker {
         rx: &mpsc::Receiver<Ask>,
         prune_cursors: bool,
         keep_books: bool,
-    ) -> Result<(), (Self, Option<Ask>)> {
+    ) -> Result<(), Box<(Self, Option<Ask>)>> {
         // Prune obsolete historical spool & provider-job cursors before taking the retirement
         // locks (no disk I/O under locks) so `log.db` stays compact and `last_seq()` remains
         // unchanged. Skipped on boot-time parking so startup remains read-only for idle agents.
@@ -4404,7 +4407,7 @@ impl Worker {
             if let Some(snapshot) = compacted_snapshot {
                 self.restore_actor_from_compaction(snapshot);
             }
-            return Err((self, None));
+            return Err(Box::new((self, None)));
         }
         let mut slot = slot_arc.lock().unwrap_or_else(PoisonError::into_inner);
         match rx.try_recv() {
@@ -4414,7 +4417,7 @@ impl Worker {
                 if let Some(snapshot) = compacted_snapshot {
                     self.restore_actor_from_compaction(snapshot);
                 }
-                return Err((self, Some(ask)));
+                return Err(Box::new((self, Some(ask))));
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 drop(slot);
@@ -4429,7 +4432,7 @@ impl Worker {
             if let Some(snapshot) = compacted_snapshot {
                 self.restore_actor_from_compaction(snapshot);
             }
-            return Err((self, None));
+            return Err(Box::new((self, None)));
         }
         if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
             pool.disowned(&self.setup.record.agent_id);

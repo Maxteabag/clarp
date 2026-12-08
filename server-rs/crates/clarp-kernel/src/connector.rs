@@ -49,8 +49,10 @@ pub const MESSAGE_MOST: usize = 1024 * 1024;
 pub const REQUEST_WHOLE_WITHIN_S: u64 = 60;
 pub const DIAL_WITHIN_S: u64 = 20;
 /// The connector asks the relay whether it is there this often, and gives it this long.
-pub const PING_EVERY_S: u64 = 25;
-pub const PONG_WITHIN_S: u64 = 20;
+/// Kept at 15 s so home/carrier NATs and edge proxies never reap an idle tunnel before a
+/// heartbeat passes, and dead half-open peers are detected within 30 s.
+pub const PING_EVERY_S: u64 = 15;
+pub const PONG_WITHIN_S: u64 = 15;
 
 /// The headers that belong to one hop and are never handed on.
 pub const HOP: [&str; 10] = [

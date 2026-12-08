@@ -1363,7 +1363,9 @@ async fn acting_as(
     match found {
         Ok(Some(member)) => Ok(Some(member)),
         Ok(None) => {
-            eprintln!("clarp-host: clarp-admin {command}: unattributed invocation (no verified turn)");
+            eprintln!(
+                "clarp-host: clarp-admin {command}: unattributed invocation (no verified turn)"
+            );
             Ok(None)
         }
         Err(why) => Err(ToolAnswer::said(

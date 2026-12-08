@@ -856,7 +856,10 @@ fn is_video_story_payload(payload: &Map<String, Value>) -> bool {
 fn has_video_extension(raw: &str) -> bool {
     let trimmed = raw.trim();
     let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
-    let without_query = without_fragment.split('?').next().unwrap_or(without_fragment);
+    let without_query = without_fragment
+        .split('?')
+        .next()
+        .unwrap_or(without_fragment);
     let last = without_query.rsplit('/').next().unwrap_or(without_query);
     let Some((_, ext)) = last.rsplit_once('.') else {
         return false;
@@ -1554,7 +1557,10 @@ mod story_duration_tests {
         let mut ok_payload = Map::new();
         ok_payload.insert("url".to_string(), json!("/media/clip-ok"));
         ok_payload.insert("mime_type".to_string(), json!("video/mp4"));
-        ok_payload.insert("duration_ms".to_string(), json!(MAX_STORY_VIDEO_DURATION_MS));
+        ok_payload.insert(
+            "duration_ms".to_string(),
+            json!(MAX_STORY_VIDEO_DURATION_MS),
+        );
         assert!(require_payload("story", &ok_payload, &published).is_ok());
 
         let mut over_payload = Map::new();

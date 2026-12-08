@@ -2521,7 +2521,7 @@ fn derive_title_from_prompt(text: &str) -> String {
         .find(|line| !line.is_empty())
         .unwrap_or(effective);
     let cleaned = first_line
-        .trim_start_matches(|c: char| matches!(c, '#' | '-' | '*' | '>' | ' '))
+        .trim_start_matches(['#', '-', '*', '>', ' '])
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
@@ -2779,17 +2779,16 @@ fn extract_evidence_from_text(text: &str, prompts: &[String]) -> Vec<IntentionEv
                     target: format!("https://github.com/{}/pull/{}", parts[0], parts[1]),
                 });
             }
-        } else if clean.starts_with("wt-")
+        } else if (clean.starts_with("wt-")
             || clean.starts_with("feat/")
-            || clean.starts_with("fix/")
+            || clean.starts_with("fix/"))
+            && seen.insert(("branch".to_string(), clean.to_string()))
         {
-            if seen.insert(("branch".to_string(), clean.to_string())) {
-                out.push(IntentionEvidence {
-                    kind: "branch".to_string(),
-                    label: clean.to_string(),
-                    target: clean.to_string(),
-                });
-            }
+            out.push(IntentionEvidence {
+                kind: "branch".to_string(),
+                label: clean.to_string(),
+                target: clean.to_string(),
+            });
         }
     }
 
@@ -6235,7 +6234,7 @@ mod tests {
             is_human_user: true,
             last_agent_message_was_question: false,
         };
-        capture_batch_at(dir.path(), &[actionable.clone()]);
+        capture_batch_at(dir.path(), std::slice::from_ref(&actionable));
         assert!(
             items_path.exists(),
             "actionable batch should write items.json"
