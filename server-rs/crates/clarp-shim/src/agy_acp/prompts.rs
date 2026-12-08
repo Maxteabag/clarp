@@ -655,7 +655,12 @@ impl Prompts<'_> {
             }
         }
         if stopped {
-            self.outcome.get_or_insert(Outcome::Stopped);
+            let outcome = if matches!(how, Ended::Timeout) {
+                Outcome::ForcedStop
+            } else {
+                Outcome::Stopped
+            };
+            self.outcome.get_or_insert(outcome);
         }
         Ok(())
     }

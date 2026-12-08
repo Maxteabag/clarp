@@ -51,8 +51,11 @@ type Result<T> = std::result::Result<T, Error>;
 const SETUP_WAIT: Duration = Duration::from_secs(5 * 60);
 /// How long what agy left behind is given to leave after TERM, before it is killed.
 const REAP_GRACE: Duration = Duration::from_millis(500);
-/// How long agy is given to leave on its own once its input is closed, and again after TERM.
-const LEAVE_WAIT: Duration = Duration::from_secs(5);
+/// How long agy is given to leave on its own once its input is closed (issue #889: bounded so
+/// total Stop confirmation stays well inside 15 s).
+const LEAVE_WAIT: Duration = Duration::from_secs(2);
+/// How long agy is given to leave after SIGTERM before SIGKILL.
+const TERM_WAIT: Duration = Duration::from_secs(1);
 /// The certificate bundles of the distributions, for an agy whose own Python looks elsewhere.
 const CA_BUNDLES: [&str; 3] = [
     "/etc/ssl/certs/ca-certificates.crt",
@@ -353,6 +356,10 @@ enum Outcome {
     /// before its answer says them again.
     Failed(String),
     Stopped,
+    /// Antigravity ignored `session/cancel` past the Stop grace and had to be force-ended
+    /// (issue #889): the driver exits by SIGKILL so the Host records the same forced-stop
+    /// receipt as every other backend.
+    ForcedStop,
 }
 
 impl Turn {
@@ -399,7 +406,7 @@ impl Agent {
         }
         let pid = Pid::from_raw(self.child.id() as i32);
         let _ = kill(pid, Signal::SIGTERM);
-        if self.leaves_within(LEAVE_WAIT) {
+        if self.leaves_within(TERM_WAIT) {
             return;
         }
         let _ = self.child.kill();
@@ -1201,7 +1208,11 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
     let outcome = run_turn(&mut turn, &order, &cwd.display().to_string());
     // A turn that failed before any answer was settled says so in a settled line naming its
     // own message: the Host reads its end from it, and the shim closes the input on it.
-    if !matches!(outcome, Ok(Outcome::Answered | Outcome::Stopped)) && !turn.record.settled {
+    if !matches!(
+        outcome,
+        Ok(Outcome::Answered | Outcome::Stopped | Outcome::ForcedStop)
+    ) && !turn.record.settled
+    {
         let own: Vec<String> = Some(order.uuid.trim().to_string())
             .filter(|uuid| !uuid.is_empty())
             .into_iter()
@@ -1222,6 +1233,14 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
         Outcome::Stopped => {
             // A stopped turn ends by signal, as the shim's own stop would end a tool.
             let _ = kill(Pid::this(), Signal::SIGTERM);
+            loop {
+                std::thread::park();
+            }
+        }
+        Outcome::ForcedStop => {
+            // Ignored the Stop past grace: end by SIGKILL so the shim records the same forced
+            // exit as every other backend (issue #889).
+            let _ = kill(Pid::this(), Signal::SIGKILL);
             loop {
                 std::thread::park();
             }

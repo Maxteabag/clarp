@@ -8353,3 +8353,157 @@ fn dormant_read_only_log_matches_live_actor_tail_after_before_and_delivery() {
     assert_eq!(dormant_turns, actor_turns);
     assert_eq!(got_delivery, expected_delivery);
 }
+
+#[test]
+fn forced_stop_and_external_kill_use_the_same_words_across_every_backend() {
+    for backend_id in ["claude", "codex", "opencode", "muse", "agy-acp"] {
+        // 1. A Stop that the tool did not answer in time and had to be force-ended (SIGKILL).
+        let mut world = World::new(&format!("forced-stop-{backend_id}"));
+        world.backend = clarp_backend::by_id(backend_id).unwrap();
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        let (_, out) = actor
+            .stop(clarp_kernel::control::USER, world.tick())
+            .unwrap();
+        world.carry_out(&mut actor, out);
+        world.exits(1, None, Some(9));
+        world.hint(&mut actor);
+        let end = actor
+            .tail_of(20, Which::chat(true))
+            .unwrap()
+            .entries
+            .into_iter()
+            .find_map(|row| row.turn)
+            .expect("forced stop turn end");
+        assert_eq!(end.status, "interrupted", "{backend_id}");
+        assert_eq!(
+            end.reason.as_deref(),
+            Some("Stopped (it did not answer, so it was ended)."),
+            "{backend_id}: forced stop reason must match across every backend"
+        );
+
+        // 2. A Stop that the tool answered cleanly (SIGTERM) keeps the plain "Stopped." reason.
+        let mut world = World::new(&format!("clean-stop-{backend_id}"));
+        world.backend = clarp_backend::by_id(backend_id).unwrap();
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        let (_, out) = actor
+            .stop(clarp_kernel::control::USER, world.tick())
+            .unwrap();
+        world.carry_out(&mut actor, out);
+        world.exits(1, None, Some(15));
+        world.hint(&mut actor);
+        let end = actor
+            .tail_of(20, Which::chat(true))
+            .unwrap()
+            .entries
+            .into_iter()
+            .find_map(|row| row.turn)
+            .expect("clean stop turn end");
+        assert_eq!(end.status, "interrupted", "{backend_id}");
+        assert_eq!(end.reason.as_deref(), Some("Stopped."), "{backend_id}");
+
+        // 3. A process killed directly from outside without a Stop says so identically everywhere.
+        let mut world = World::new(&format!("external-kill-{backend_id}"));
+        world.backend = clarp_backend::by_id(backend_id).unwrap();
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        world.exits(1, None, Some(9));
+        world.hint(&mut actor);
+        let rows = actor.tail_of(20, Which::chat(true)).unwrap().entries;
+        let end = rows
+            .iter()
+            .find_map(|row| row.turn.clone())
+            .expect("external kill turn end");
+        assert_eq!(end.status, "interrupted", "{backend_id}");
+        assert_eq!(
+            end.reason.as_deref(),
+            Some("The turn's process was ended from outside (SIGKILL)."),
+            "{backend_id}: external kill reason must match across every backend"
+        );
+        let notice = rows
+            .iter()
+            .find(|row| row.entry.id() == "n-1-turn-interrupted")
+            .expect("external kill notice row");
+        assert!(
+            matches!(
+                &notice.entry,
+                Entry::Notice(note) if note.text == "The turn's process was ended from outside (SIGKILL)."
+            ),
+            "{backend_id}: {notice:?}"
+        );
+    }
+}
+
+#[test]
+fn cut_short_turn_respects_stop_waiting_user_and_automated_turn_exclusions() {
+    // User Stop: no cut-short note.
+    let mut world = World::new("cut-short-stop");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "work on task", Admission::Queue);
+    let (_, out) = actor
+        .stop(clarp_kernel::control::USER, world.tick())
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+    assert!(out.cut_short.is_none(), "user Stop must leave no note");
+
+    // Newer waiting user message: no cut-short note.
+    let mut world = World::new("cut-short-waiting-user");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "first task", Admission::Queue);
+    world.send(&mut actor, "u-2", "newer task", Admission::Queue);
+    let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+    assert!(
+        out.cut_short.is_none(),
+        "a newer waiting user message suppresses the cut-short note"
+    );
+
+    // Compaction / janitor / made-way turns: no cut-short note.
+    for trigger_name in [
+        clarp_kernel::turn::COMPACTION,
+        "janitor",
+        clarp_kernel::turn::MADE_WAY,
+    ] {
+        let mut world = World::new(&format!("cut-short-skip-{trigger_name}"));
+        let mut actor = world.open();
+        let message = Message {
+            id: "u-auto".into(),
+            text: "automated".into(),
+            origin: Origin::Trigger {
+                name: trigger_name.to_owned(),
+            },
+            ..Message::default()
+        };
+        let (_, out) = actor
+            .send(&message, Admission::Background, world.tick())
+            .unwrap();
+        world.carry_out(&mut actor, out);
+        let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+        assert!(
+            out.cut_short.is_none(),
+            "{trigger_name} turn must leave no cut-short note"
+        );
+    }
+
+    // Unexpected disappearance of a user turn with nothing newer waiting: emits ONE note with
+    // deterministic id and MADE_WAY origin.
+    let mut world = World::new("cut-short-emits-note");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "ship the report", Admission::Queue);
+    let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+    let cut = out.cut_short.expect("cut-short note emitted");
+    assert_eq!(cut.note.id, "u-cut-short-1");
+    assert_eq!(cut.note.trace_id.as_deref(), Some("cut-short-1"));
+    assert_eq!(
+        cut.note.origin,
+        Origin::Trigger {
+            name: clarp_kernel::turn::MADE_WAY.to_owned()
+        }
+    );
+    assert!(
+        cut.note.text.contains("ship the report"),
+        "note quotes original message: {}",
+        cut.note.text
+    );
+}

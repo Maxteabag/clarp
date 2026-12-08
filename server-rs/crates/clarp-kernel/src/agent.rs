@@ -542,6 +542,10 @@ pub struct Agent {
     next_turn: u64,
     mailbox: VecDeque<Queued>,
     joins: BTreeMap<TurnId, FollowUp>,
+    /// Message sequences of follow-ups read into an earlier attempt of the live turn that was
+    /// parked (e.g. for account recovery or retry), kept until the turn settles so the next
+    /// attempt's recovery prompt quotes them too (issue #1003).
+    carried_joins: Vec<u64>,
     /// The user's messages each turn took into its own prompt with the message it began for,
     /// in the order they were read, until that turn ends. Unlike the joins, they outlast an
     /// attempt: every attempt of the turn is given all of them again.
@@ -672,6 +676,7 @@ impl Default for Agent {
             next_turn: 1,
             mailbox: VecDeque::new(),
             joins: BTreeMap::new(),
+            carried_joins: Vec::new(),
             gathered: BTreeMap::new(),
             live: None,
             stopping: None,
@@ -731,6 +736,11 @@ impl Agent {
 
     pub fn joins(&self) -> &BTreeMap<TurnId, FollowUp> {
         &self.joins
+    }
+
+    /// Message sequences of follow-ups read into earlier parked attempts of the live turn.
+    pub fn carried_joins(&self) -> &[u64] {
+        &self.carried_joins
     }
 
     /// The user's messages this turn took into its own prompt, in order: none for a turn that
@@ -1949,6 +1959,7 @@ impl Agent {
                 self.stopping_since_ms = None;
                 self.selected_takeover = None;
                 self.joins.clear();
+                self.carried_joins.clear();
                 self.mailbox.push_front(held);
                 self.waited.insert(*turn);
                 self.queue_revision += 1;
@@ -2389,6 +2400,7 @@ impl Agent {
                         _ => {}
                     }
                     self.joins.clear();
+                    self.carried_joins.clear();
                     let gathered = self.gathered.remove(&turn).unwrap_or_default();
                     if !self.live_worked && gives_back(&ended.outcome) {
                         self.give_back(gathered);
@@ -2439,6 +2451,16 @@ impl Agent {
                         {
                             self.handoff_launch_failures =
                                 self.handoff_launch_failures.saturating_add(1);
+                        }
+                        for follow in self.joins.values() {
+                            if matches!(
+                                follow.stage,
+                                crate::steering::Stage::Read { .. }
+                                    | crate::steering::Stage::Settled
+                            ) && !self.carried_joins.contains(&follow.message_seq)
+                            {
+                                self.carried_joins.push(follow.message_seq);
+                            }
                         }
                         self.joins.clear();
                     }
