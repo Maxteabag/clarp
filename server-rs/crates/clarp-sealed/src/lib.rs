@@ -158,6 +158,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_SCRIBE_ENDPOINT", "endpoint"),
     ("CLARP_USAGE_LOOPBACK", "endpoint"),
     ("CODEX_CHATGPT_BASE_URL", "endpoint"),
+    ("POD_ORG_URL", "endpoint"),
     ("HTTP_PROXY", "endpoint"),
     ("HTTPS_PROXY", "endpoint"),
     ("ALL_PROXY", "endpoint"),

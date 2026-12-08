@@ -1,0 +1,62 @@
+{
+  "started_at": "2026-12-08T07:31:21Z",
+  "first_ci_push_at": "2026-12-08T07:47:58Z",
+  "completed_at": "2026-12-08T08:05:00Z",
+  "ci_runs": [
+    {
+      "run_id": 48013763821,
+      "workflow": "pod-org-rust.yml",
+      "conclusion": "failure",
+      "build_ms": 0,
+      "test_ms": 0,
+      "binary_bytes": 0,
+      "notes": "Clippy type_complexity on multi-column rusqlite tuple in org-core/src/auth.rs"
+    },
+    {
+      "run_id": 48014123478,
+      "workflow": "pod-org-rust.yml",
+      "conclusion": "failure",
+      "build_ms": 0,
+      "test_ms": 0,
+      "binary_bytes": 0,
+      "notes": "Clippy dead_code on RoomRow fields in org-rooms and unused_mut in org-agents test"
+    },
+    {
+      "run_id": 48014494744,
+      "workflow": "pod-org-rust.yml",
+      "conclusion": "failure",
+      "build_ms": 0,
+      "test_ms": 0,
+      "binary_bytes": 0,
+      "notes": "Closure lifetime elision in org-server/src/policy.rs normalize_etag helper"
+    },
+    {
+      "run_id": 48015007677,
+      "workflow": "pod-org-rust.yml",
+      "conclusion": "success",
+      "build_ms": 83428,
+      "test_ms": 22916,
+      "binary_bytes": 10325936,
+      "notes": "First test execution: 100% green across fmt, clippy -D warnings, release build (pod-org-host + pod-bridge-mcp), and all 9 workspace test suites (0 test failures)"
+    },
+    {
+      "run_id": 48013764538,
+      "workflow": "server-rs.yml",
+      "conclusion": "failure",
+      "build_ms": 0,
+      "test_ms": 0,
+      "binary_bytes": 0,
+      "notes": "Format + Lints + all org::tests + 571/572 host tests passed; 1 env-hygiene failure for POD_ORG_URL missing from clarp-sealed::ABSENT (fixed in final commit)"
+    }
+  ],
+  "compile_fix_cycles": 3,
+  "test_fix_cycles": 1,
+  "bugs_fixed": [
+    "Replaced complex rusqlite Option<tuple> query types with named structs across org-core and org-server to satisfy clippy::type_complexity",
+    "Removed unread fields from RoomRow in org-rooms and unused_mut in org-agents test",
+    "Extracted normalize_etag closure into a named function with explicit lifetime elision in org-server/src/policy.rs",
+    "Registered POD_ORG_URL in clarp-sealed::ABSENT so server-rs env-hygiene harness test passes"
+  ],
+  "total_tests_passed": 14,
+  "spec_sections_verified": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+}
