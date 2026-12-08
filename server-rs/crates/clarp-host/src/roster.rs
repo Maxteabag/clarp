@@ -183,7 +183,7 @@ async fn snooze(State(app): State<App>, body: Bytes) -> Answered {
             ));
         }
     };
-    let record = amend(&app, &session, Amend::Snooze(until)).await?;
+    let record = amend(&app, session, Amend::Snooze(until)).await?;
     Ok(Json(json!({
         "ok": true,
         "session": record.session,
