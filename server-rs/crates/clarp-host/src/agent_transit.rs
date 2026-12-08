@@ -170,6 +170,17 @@ pub(crate) fn carry(
     change: &Change,
     now_ms: i64,
 ) -> Result<(Result<Changed, Refused>, Outputs), ActorError> {
+    carry_with(actor, record, change, now_ms, None, transit::validate)
+}
+
+fn carry_with(
+    actor: &mut Actor,
+    record: &AgentRecord,
+    change: &Change,
+    now_ms: i64,
+    tool_home_override: Option<std::path::PathBuf>,
+    validate: impl FnOnce(&str, &transit::Written) -> Result<(), transit::Failed>,
+) -> Result<(Result<Changed, Refused>, Outputs), ActorError> {
     if let Some((live, waiting)) = actor.busy_for_change() {
         return Ok((Err(Refused::Busy { live, waiting }), Outputs::default()));
     }
@@ -197,7 +208,9 @@ pub(crate) fn carry(
         Some(writer) if !kept.is_empty() => {
             let place = Place {
                 // An OpenCode agent's session goes into its own OpenCode database.
-                tool_home: if crate::lane::Tool::of(&change.backend)
+                tool_home: if let Some(dir) = tool_home_override {
+                    dir
+                } else if crate::lane::Tool::of(&change.backend)
                     == Some(crate::lane::Tool::OpenCode)
                 {
                     clarp_backend::opencode_store::home(&actor.profile().dir)
@@ -211,7 +224,17 @@ pub(crate) fn carry(
                 program: clarp_backend::program(&change.backend).map(std::path::PathBuf::from),
             };
             match writer.write(&carried, &place) {
-                Ok(written) => Some(written),
+                Ok(written) => {
+                    if let Err(failed) = validate(&change.backend, &written) {
+                        written.undo();
+                        let refused = Refused::Failed {
+                            stage: failed.stage(),
+                            why: failed.why().to_string(),
+                        };
+                        return Ok((Err(refused), Outputs::default()));
+                    }
+                    Some(written)
+                }
                 Err(failed) => {
                     let refused = Refused::Failed {
                         stage: failed.stage(),
@@ -1374,5 +1397,158 @@ mod tests {
         }
         assert!(book.states.contains_key("t-1"));
         assert!(book.states.len() <= KEPT + 1);
+    }
+
+    #[test]
+    fn failed_destination_validation_undoes_written_session_and_keeps_source_usable() {
+        // Issue #938: if validation of the prepared Claude destination fails, the Host removes
+        // the written destination, keeps the source backend/session/conversation intact, and
+        // allows subsequent messages to continue on the source backend.
+        let root = std::env::temp_dir().join(format!(
+            "clarp-transit-validate-938-{}-{}",
+            std::process::id(),
+            crate::ids::hex(8)
+        ));
+        let agent_dir = root.join("agent");
+        let run_dir = root.join("run");
+        std::fs::create_dir_all(&agent_dir).unwrap();
+        std::fs::create_dir_all(&run_dir).unwrap();
+        let profile = clarp_actor::Profile {
+            agent_id: "a-938".into(),
+            session: "codex-src".into(),
+            conversation_id: "conv-938".into(),
+            dir: agent_dir,
+            run_dir,
+            cwd: root.clone(),
+            model: Some("gpt-5".into()),
+            effort: None,
+            told: None,
+            tool_env: Vec::new(),
+            stop_grace_ms: 3_000,
+            keep_spools: false,
+            accounts: clarp_kernel::recovery::Accounts::None,
+            epoch: "e1".into(),
+            hides_coordination: false,
+        };
+        use clarp_ports::log::LogEngine;
+        let engine = clarp_store_mem::MemEngine::new();
+        let log = engine
+            .open(&profile.dir, clarp_codec::standard_set("zstd").unwrap())
+            .unwrap();
+        let backend = clarp_backend::by_id("codex").unwrap();
+        let (mut actor, _) = Actor::open(profile, backend, log, 1_000).unwrap();
+        let msg = clarp_kernel::conversation::Message {
+            id: "u-1".into(),
+            text: "check status".into(),
+            origin: clarp_kernel::turn::Origin::User,
+            ..clarp_kernel::conversation::Message::default()
+        };
+        let (sent, out) = actor
+            .send(&msg, clarp_kernel::turn::Admission::Queue, 1_010)
+            .unwrap();
+        assert!(!sent.queued);
+        let spool = match &out.actions[0] {
+            clarp_actor::Action::Launch(order) => order.spool.clone(),
+            other => panic!("expected launch, got {other:?}"),
+        };
+        if let Some(parent) = spool.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let mut writer = clarp_spool::SpoolWriter::create(&spool).unwrap();
+        for entry in [
+            clarp_spool::Entry::Shim(clarp_spool::ShimEvent::Session {
+                id: "codex-thread-938".into(),
+            }),
+            clarp_spool::Entry::Out(
+                json!({"type": "thread.started", "thread_id": "codex-thread-938"}).to_string(),
+            ),
+            clarp_spool::Entry::Out(
+                json!({"type": "item.completed", "item": {"id": "i1", "type": "agent_message", "text": "all green"}})
+                    .to_string(),
+            ),
+            clarp_spool::Entry::Out(json!({"type": "turn.completed"}).to_string()),
+            clarp_spool::Entry::Shim(clarp_spool::ShimEvent::Exited {
+                code: Some(0),
+                signal: None,
+            }),
+        ] {
+            writer
+                .append(&clarp_spool::Record { t: 1_020, entry })
+                .unwrap();
+        }
+        writer.sync().unwrap();
+        let _ = actor.spool_changed(1_030).unwrap();
+        assert_eq!(
+            actor.status().backend_session.as_deref(),
+            Some("codex-thread-938")
+        );
+
+        let record = AgentRecord {
+            agent_id: "a-938".into(),
+            session: "codex-src".into(),
+            persona: "Codex Src".into(),
+            backend: "codex".into(),
+            cwd: root.to_string_lossy().into_owned(),
+            ..AgentRecord::default()
+        };
+        let change = Change {
+            from: "codex".into(),
+            backend: "claude".into(),
+            model: "claude-sonnet-4-6".into(),
+            effort: "medium".into(),
+            preserve_selection: false,
+            tool_version: Some("2.1.321".into()),
+            shown_as: ("Claude".into(), "Sonnet".into()),
+            shown_from: "Codex".into(),
+            budget: transit::budget("claude", "claude-sonnet-4-6"),
+            summary: None,
+            same_store: false,
+            progress: Progress(Arc::new(|_| {})),
+        };
+        let mut prepared_files = Vec::new();
+        let (result, out) = carry_with(
+            &mut actor,
+            &record,
+            &change,
+            1_100,
+            Some(root.join("claude-home")),
+            |_, written| {
+                prepared_files.extend(written.files().iter().cloned());
+                Err(transit::Failed::Translate(
+                    "invalid tool_result block".into(),
+                ))
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            result,
+            Err(Refused::Failed { stage: "translate", ref why }) if why.contains("invalid tool_result")
+        ));
+        assert!(out.actions.is_empty());
+        assert!(!prepared_files.is_empty());
+        for path in &prepared_files {
+            assert!(!path.exists(), "failed validation must undo {path:?}");
+        }
+        // Source backend session and conversation remain intact and usable.
+        assert_eq!(actor.backend_id(), "codex");
+        assert_eq!(
+            actor.status().backend_session.as_deref(),
+            Some("codex-thread-938")
+        );
+        let follow = clarp_kernel::conversation::Message {
+            id: "u-2".into(),
+            text: "continue on codex".into(),
+            origin: clarp_kernel::turn::Origin::User,
+            ..clarp_kernel::conversation::Message::default()
+        };
+        let (sent_after, out_after) = actor
+            .send(&follow, clarp_kernel::turn::Admission::Queue, 1_200)
+            .unwrap();
+        assert!(!sent_after.queued);
+        assert!(matches!(
+            out_after.actions.as_slice(),
+            [clarp_actor::Action::Launch(_)]
+        ));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

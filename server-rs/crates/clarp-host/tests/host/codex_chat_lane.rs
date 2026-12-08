@@ -859,6 +859,18 @@ fn a_stop_codex_does_not_answer_ends_codex_and_its_long_command_and_a_new_lane_a
         host.state("deafened") == "interrupted"
     });
     assert_eq!(answers(&host, "deafened", "said-hold-cmddeaf"), 0);
+    // Issue #889: a forced Stop says so uniformly on every backend.
+    let reasons: Vec<String> = host
+        .turns("deafened")
+        .into_iter()
+        .filter_map(|row| row["turn"]["reason"].as_str().map(str::to_owned))
+        .collect();
+    assert!(
+        reasons
+            .iter()
+            .any(|reason| reason == "Stopped (it did not answer, so it was ended)."),
+        "expected forced-stop reason in {reasons:?}"
+    );
 
     // The next turn gets a new lane on the same thread.
     std::fs::remove_file(place.root.join("deaf")).unwrap();

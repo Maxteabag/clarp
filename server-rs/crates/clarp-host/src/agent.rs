@@ -7339,6 +7339,7 @@ impl Worker {
 
     /// Does what the actor decided, and tells the clients what changed.
     fn after(&mut self, mut out: Outputs) {
+        let cut_short = out.cut_short.take();
         // What the agent passed through while its tool's output was read is told before the
         // state at the end.
         self.passed = std::mem::take(&mut out.passed);
@@ -7429,6 +7430,26 @@ impl Worker {
         }
         self.tell_deliveries();
         self.show(out.changed, &out.joined_reads);
+        // A turn cut short by a restart or external kill without answering leaves one automated
+        // note naming the turn's own message and every message read into it (issue #863).
+        if let Some(cut) = cut_short {
+            let now = self.now_ms();
+            let marks = clarp_actor::Marks {
+                coordination: cut.coordination,
+                ..clarp_actor::Marks::default()
+            };
+            let result = self.actor.as_mut().map(|actor| {
+                actor.send_marked(&cut.note, Admission::Background, None, &marks, now)
+            });
+            match result {
+                Some(Ok(Ok((_, noted)))) => self.after(noted),
+                Some(Ok(Err(_))) | None => {}
+                Some(Err(error)) => eprintln!(
+                    "clarp-host: agent {}: the note to take up a cut-short turn was not left: {error}",
+                    self.setup.record.session
+                ),
+            }
+        }
     }
 
     /// A user send's delivery moved (fenced by the user's Stop, or handed over): the apps are
@@ -7735,6 +7756,9 @@ impl Worker {
                 // A Claude lane left from when the switch was on leaves before this turn too.
                 let claude_kept =
                     (self.setup.record.backend == "claude").then(|| self.claude_lane());
+                let claude_run = (self.setup.record.backend == "claude")
+                    .then(|| self.setup.profile.run_dir.clone());
+                let claude_agent_id = self.setup.record.agent_id.clone();
                 let binding = self.setup.record.binding();
                 std::thread::Builder::new()
                     .name(format!("turn-{}", turn.0))
@@ -7763,7 +7787,25 @@ impl Worker {
                         let claude_held = claude_kept.as_ref().map(|kept| kept.hold());
                         let claude_guard = claude_held.as_deref().map(crate::lane::claude::held);
                         if let Some(kept) = &claude_kept {
-                            let _ = kept.endpoint().retire_for_a_turn();
+                            match kept.endpoint().retire_for_a_turn() {
+                                Ok(true) => {}
+                                Ok(false) => {
+                                    tell(
+                                        &tx,
+                                        turn,
+                                        attempt,
+                                        Told::Failed(
+                                            "the Claude lane has not released the conversation yet"
+                                                .into(),
+                                        ),
+                                    );
+                                    return;
+                                }
+                                Err(error) => {
+                                    tell(&tx, turn, attempt, Told::Failed(error.to_string()));
+                                    return;
+                                }
+                            }
                         }
                         // A Muse lane that holds the session lets go first, within its bound; the
                         // lane for the next turn starts beside this one, which does not wait for it.
@@ -7788,6 +7830,23 @@ impl Worker {
                             });
                         if let Some(pool) = pool {
                             pool.guard_turn(&mut order);
+                        }
+                        // Every non-fork per-turn Claude launch holds its per-agent session lock
+                        // exclusively so two turns of the same agent can never write or fork the
+                        // same session concurrently (issue #1003). When the chat lane is enabled,
+                        // it also holds the lane's shared session lock.
+                        if let Some(run) = &claude_run
+                            && let Some(session) =
+                                crate::lane::claude::session_name(&order).map(str::to_owned)
+                            && let Err(error) = crate::lane::claude::guard_agent_session(
+                                &mut order,
+                                run,
+                                &claude_agent_id,
+                                &session,
+                            )
+                        {
+                            tell(&tx, turn, attempt, Told::Failed(error.to_string()));
+                            return;
                         }
                         if let Some((start, _, fit, _)) = &warm
                             && let Err(error) = crate::lane::claude::guard_turn(

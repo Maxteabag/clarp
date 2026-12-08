@@ -1030,3 +1030,174 @@ fn after_a_stop_only_a_confirmed_lane_reading_keeps_words_from_running_again() {
         world.took
     );
 }
+
+/// Issue 863. A turn with two steered messages read into it whose process vanishes mid-turn
+/// (container restart) emits ONE automated cut-short note naming the turn's own message and both
+/// read follow-ups. Delivering that note runs once and deduplicates on a second delivery.
+#[test]
+fn a_turn_with_two_steered_messages_cut_by_restart_leaves_one_note_naming_all_three() {
+    let mut world = World::new("cut-short-steered");
+    world.backend = clarp_backend::by_id("opencode").unwrap();
+    let mut actor = world.open();
+    let now = world.tick();
+    let first = Message {
+        id: "u-1".into(),
+        text: "original task".into(),
+        origin: Origin::User,
+        trace_id: Some("trace-1".into()),
+        ..Message::default()
+    };
+    let (_, out) = actor.send(&first, Admission::Queue, now).unwrap();
+    world.carry_out(&mut actor, out);
+    world.says(1, &json!({"type": "session", "sessionID": "ses_cut"}));
+    world.says(1, &json!({"type": "steer.open"}));
+    world.hint(&mut actor);
+
+    let follow1 = world.send_while_running(&mut actor, "2", "first steered follow-up");
+    let follow2 = world.send_while_running(&mut actor, "3", "second steered follow-up");
+    let id = |trace: &str| takeover::prompt_uuid(trace).unwrap();
+    world.says(
+        1,
+        &json!({"type": "steer.read", "id": id("trace-2"), "confirmed": true}),
+    );
+    world.says(
+        1,
+        &json!({"type": "steer.read", "id": id("trace-3"), "confirmed": true}),
+    );
+    world.hint(&mut actor);
+    assert_eq!(world.joined.len(), 2);
+    assert_eq!(world.joined[0].turn, follow1);
+    assert_eq!(world.joined[1].turn, follow2);
+
+    // Host restarts and discovers the turn's shim is gone without an answer.
+    drop(actor);
+    let mut actor = world.open();
+    let out = actor.shim_gone(TurnId(1), 1, world.tick()).unwrap();
+    let cut = out.cut_short.expect("cut-short note emitted on restart");
+    assert_eq!(cut.note.id, "u-cut-short-1");
+    assert_eq!(cut.note.trace_id.as_deref(), Some("cut-short-1"));
+    assert_eq!(
+        cut.note.origin,
+        Origin::Trigger {
+            name: clarp_kernel::turn::MADE_WAY.to_owned(),
+        }
+    );
+    assert!(cut.note.text.contains("original task"), "{}", cut.note.text);
+    assert!(
+        cut.note.text.contains("first steered follow-up"),
+        "{}",
+        cut.note.text
+    );
+    assert!(
+        cut.note.text.contains("second steered follow-up"),
+        "{}",
+        cut.note.text
+    );
+
+    // Delivering the note runs exactly one recovery turn; delivering it again is a no-op.
+    let marks = clarp_actor::Marks {
+        coordination: cut.coordination,
+        ..clarp_actor::Marks::default()
+    };
+    let (_, noted) = actor
+        .send_marked(&cut.note, Admission::Background, None, &marks, world.tick())
+        .unwrap()
+        .unwrap();
+    world.carry_out(&mut actor, noted);
+    assert_eq!(world.took.len(), 2, "exactly one note turn started");
+    let duplicate = actor
+        .send_marked(&cut.note, Admission::Background, None, &marks, world.tick())
+        .unwrap();
+    assert!(
+        duplicate
+            .as_ref()
+            .is_ok_and(|(sent, out)| !sent.queued && out.actions.is_empty())
+            || duplicate.is_err(),
+        "cut-short note must never run twice"
+    );
+    assert_eq!(world.took.len(), 2);
+}
+
+/// Issue 1003. A steered message read into a Claude turn before a 5-hour usage limit parks the
+/// turn must survive the park (and actor reopen/replay) and appear in the recovery prompt of
+/// attempt 2 so it is never lost.
+#[test]
+fn a_steered_message_read_before_usage_limit_is_preserved_in_the_recovery_prompt() {
+    let mut world = World::new("steer-carried-recovery");
+    world.backend = clarp_backend::by_id("claude").unwrap();
+    world.profile.accounts = clarp_kernel::recovery::Accounts::Follow;
+    let mut actor = world.open();
+    let now = world.tick();
+    let first = Message {
+        id: "u-1".into(),
+        text: "original claude task".into(),
+        origin: Origin::User,
+        trace_id: Some("trace-1".into()),
+        ..Message::default()
+    };
+    let (_, out) = actor.send(&first, Admission::Queue, now).unwrap();
+    world.carry_out(&mut actor, out);
+    world.says(
+        1,
+        &json!({"type": "system", "subtype": "init", "session_id": "ses_recover"}),
+    );
+    world.hint(&mut actor);
+
+    let follow = world.send_while_running(&mut actor, "2", "steered before five hour limit");
+    let uuid = takeover::prompt_uuid("trace-2").unwrap();
+    world.says(1, &echo(&uuid));
+    world.hint(&mut actor);
+    assert_eq!(world.joined.len(), 1);
+    assert_eq!(world.joined[0].turn, follow);
+
+    // The attempt hits the 5-hour usage limit and parks waiting for recovery.
+    world.says(
+        1,
+        &json!({
+            "type": "rate_limit_event",
+            "rate_limit_info": {
+                "status": "rejected",
+                "rateLimitType": "five_hour",
+                "resetsAt": 3_601
+            }
+        }),
+    );
+    world.says(
+        1,
+        &json!({
+            "type": "result",
+            "subtype": "success",
+            "is_error": true,
+            "session_id": "ses_recover",
+            "result": "out for now"
+        }),
+    );
+    world.exits(1, Some(1), None);
+    world.hint(&mut actor);
+    let retry_at = actor
+        .retry_at()
+        .expect("turn parked waiting for account recovery");
+
+    // Reopen the actor from disk to prove carried_joins survives replay without schema changes.
+    drop(actor);
+    let mut actor = world.open();
+    assert_eq!(actor.retry_at(), Some(retry_at));
+
+    // When the account recovers, attempt 2 launches with BOTH the original and steered messages.
+    let out = actor.retry_due(retry_at).unwrap();
+    assert!(
+        matches!(&out.actions[..], [Action::Launch(order)] if order.turn == TurnId(1) && order.attempt == 2),
+        "{:?}",
+        out.actions
+    );
+    world.carry_out(&mut actor, out);
+    let prompt = std::fs::read_to_string(&world.orders[&1].stdin_file).unwrap();
+    assert!(
+        prompt.contains("original claude task"),
+        "recovery prompt missing original message: {prompt}"
+    );
+    assert!(
+        prompt.contains("steered before five hour limit"),
+        "recovery prompt missing steered message: {prompt}"
+    );
+}

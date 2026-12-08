@@ -634,6 +634,18 @@ pub trait Writer: Send + Sync {
     fn backend(&self) -> &'static str;
     /// Writes `said` as a session of the tool and registers it where the tool looks for it.
     fn write(&self, said: &[Said], place: &Place) -> Result<Written, Failed>;
+    /// Validates a prepared session before the Host activates it (issue #938).
+    fn validate(&self, _written: &Written) -> Result<(), Failed> {
+        Ok(())
+    }
+}
+
+/// Validates a prepared destination session for `backend` before activating it.
+pub fn validate(backend: &str, written: &Written) -> Result<(), Failed> {
+    match writer(backend) {
+        Some(writer) => writer.validate(written),
+        None => Ok(()),
+    }
 }
 
 /// The writer of a tool, for a tool a conversation can be written into natively.
@@ -797,7 +809,145 @@ fn spoken(said: &[Said]) -> impl Iterator<Item = &Said> {
 /// `<config>/projects/<project of the cwd>/<session>.jsonl`, and resumes it by that name.
 pub struct ClaudeWriter;
 
+/// Error description substituted when a failed tool call has empty output: Claude's Messages API
+/// rejects a `tool_result` with `is_error: true` and empty `content` with HTTP 400 (issue #938).
+const EMPTY_FAILED_TOOL_RESULT: &str = "[The tool call failed with no output.]";
+
 impl ClaudeWriter {
+    /// Validates a prepared Claude `.jsonl` session before the Host switches an agent onto it
+    /// (issue #938). Catches malformed lines, empty assistant content, unmatched `tool_use_id`s,
+    /// and failed `tool_result` blocks with empty content that Claude's API rejects with HTTP 400.
+    pub fn validate_file(path: &Path) -> Result<(), Failed> {
+        let raw = std::fs::read_to_string(path).map_err(|why| {
+            Failed::Translate(format!(
+                "could not read prepared Claude session {}: {why}",
+                path.display()
+            ))
+        })?;
+        let mut seen_tool_uses = std::collections::HashSet::new();
+        let mut messages = 0usize;
+        for (idx, line) in raw.lines().enumerate() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let row: Value = serde_json::from_str(line).map_err(|why| {
+                Failed::Translate(format!(
+                    "prepared Claude session line {} is not valid JSON: {why}",
+                    idx + 1
+                ))
+            })?;
+            let Some(obj) = row.as_object() else {
+                return Err(Failed::Translate(format!(
+                    "prepared Claude session line {} is not a JSON object",
+                    idx + 1
+                )));
+            };
+            match obj.get("type").and_then(Value::as_str) {
+                Some("assistant") => {
+                    messages += 1;
+                    let Some(blocks) = row["message"]["content"].as_array() else {
+                        return Err(Failed::Translate(format!(
+                            "prepared Claude session line {}: assistant message content is not an array",
+                            idx + 1
+                        )));
+                    };
+                    if blocks.is_empty() {
+                        return Err(Failed::Translate(format!(
+                            "prepared Claude session line {}: assistant message has empty content",
+                            idx + 1
+                        )));
+                    }
+                    for block in blocks {
+                        match block["type"].as_str() {
+                            Some("text") => {
+                                if block["text"].as_str().is_none_or(|t| t.trim().is_empty()) {
+                                    return Err(Failed::Translate(format!(
+                                        "prepared Claude session line {}: assistant text block is empty",
+                                        idx + 1
+                                    )));
+                                }
+                            }
+                            Some("tool_use") => {
+                                let Some(id) =
+                                    block["id"].as_str().filter(|id| !id.trim().is_empty())
+                                else {
+                                    return Err(Failed::Translate(format!(
+                                        "prepared Claude session line {}: tool_use block has empty id",
+                                        idx + 1
+                                    )));
+                                };
+                                if block["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
+                                    return Err(Failed::Translate(format!(
+                                        "prepared Claude session line {}: tool_use block has empty name",
+                                        idx + 1
+                                    )));
+                                }
+                                if !block["input"].is_object() {
+                                    return Err(Failed::Translate(format!(
+                                        "prepared Claude session line {}: tool_use block input is not an object",
+                                        idx + 1
+                                    )));
+                                }
+                                seen_tool_uses.insert(id.to_owned());
+                            }
+                            other => {
+                                return Err(Failed::Translate(format!(
+                                    "prepared Claude session line {}: unexpected assistant block type {other:?}",
+                                    idx + 1
+                                )));
+                            }
+                        }
+                    }
+                }
+                Some("user") => {
+                    messages += 1;
+                    if let Some(blocks) = row["message"]["content"].as_array() {
+                        for block in blocks {
+                            if block["type"].as_str() != Some("tool_result") {
+                                continue;
+                            }
+                            let Some(id) = block["tool_use_id"]
+                                .as_str()
+                                .filter(|id| !id.trim().is_empty())
+                            else {
+                                return Err(Failed::Translate(format!(
+                                    "prepared Claude session line {}: tool_result has empty tool_use_id",
+                                    idx + 1
+                                )));
+                            };
+                            if !seen_tool_uses.contains(id) {
+                                return Err(Failed::Translate(format!(
+                                    "prepared Claude session line {}: tool_result references unknown tool_use_id {id}",
+                                    idx + 1
+                                )));
+                            }
+                            if block["is_error"].as_bool() == Some(true) {
+                                let valid_content = match &block["content"] {
+                                    Value::String(text) => !text.trim().is_empty(),
+                                    Value::Array(items) => !items.is_empty(),
+                                    _ => false,
+                                };
+                                if !valid_content {
+                                    return Err(Failed::Translate(format!(
+                                        "prepared Claude session line {}: failed tool_result ({id}) has empty content",
+                                        idx + 1
+                                    )));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if messages == 0 {
+            return Err(Failed::Translate(
+                "prepared Claude session has no conversation messages".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
     /// The rows of a session `session` that holds `said`, in the shape Claude Code 2.1 writes.
     pub fn rows(said: &[Said], place: &Place, session: &str) -> Result<Vec<Value>, Failed> {
         let version = place.tool_version.clone().unwrap_or_default();
@@ -891,10 +1041,17 @@ impl ClaudeWriter {
                     .iter()
                     .zip(&ids)
                     .map(|(used, call)| {
+                        let is_error = used.failed || used.output.is_none();
+                        let raw = used.result();
+                        let content = if is_error && raw.trim().is_empty() {
+                            EMPTY_FAILED_TOOL_RESULT.to_string()
+                        } else {
+                            raw
+                        };
                         json!({
                             "type": "tool_result", "tool_use_id": call,
-                            "content": used.result(),
-                            "is_error": used.failed || used.output.is_none(),
+                            "content": content,
+                            "is_error": is_error,
                         })
                     })
                     .collect();
@@ -929,6 +1086,18 @@ impl Writer for ClaudeWriter {
             dirs: Vec::new(),
             rows: Vec::new(),
         })
+    }
+
+    fn validate(&self, written: &Written) -> Result<(), Failed> {
+        if written.files.is_empty() {
+            return Err(Failed::Translate(
+                "prepared Claude session has no session file".to_owned(),
+            ));
+        }
+        for file in &written.files {
+            Self::validate_file(file)?;
+        }
+        Ok(())
     }
 }
 
@@ -1992,6 +2161,72 @@ mod tests {
             export["messages"][1]["parts"][1]["callID"],
             carried.as_str()
         );
+    }
+
+    #[test]
+    fn claude_writer_fills_empty_failed_tool_results_and_validates_prepared_sessions() {
+        // Issue #938: a Codex history with a failed tool call whose output is empty or
+        // whitespace-only must carry a non-empty error description while preserving call ID and
+        // is_error, and must pass destination validation.
+        let mut said = said();
+        let mut empty_err = used("call_codex_err_1", Some(""));
+        empty_err.failed = true;
+        let mut blank_err = used("call_codex_err_2", Some("   \n\t "));
+        blank_err.failed = true;
+        said[1].tools = vec![empty_err, blank_err];
+
+        let home = std::env::temp_dir().join(format!(
+            "clarp-transit-938-{}-{}",
+            std::process::id(),
+            uuid4().unwrap()
+        ));
+        let written = ClaudeWriter.write(&said, &place(&home)).unwrap();
+        assert!(ClaudeWriter.validate(&written).is_ok());
+
+        let rows = ClaudeWriter::rows(&said, &place(&home), "s").unwrap();
+        let results: Vec<&Value> = rows
+            .iter()
+            .filter_map(|row| row["message"]["content"].as_array())
+            .flatten()
+            .filter(|block| block["type"] == "tool_result")
+            .collect();
+        assert_eq!(results.len(), 2);
+        for (block, expected_id) in results.iter().zip(["call_codex_err_1", "call_codex_err_2"]) {
+            assert_eq!(block["tool_use_id"], expected_id);
+            assert_eq!(block["is_error"], true);
+            assert!(
+                !block["content"].as_str().unwrap().trim().is_empty(),
+                "empty failed tool_result must receive a non-empty error description: {block}"
+            );
+        }
+
+        // Validation rejects a prepared Claude session containing an empty failed tool_result.
+        let bad = home.join("bad.jsonl");
+        let bad_rows = [
+            json!({
+                "type": "assistant",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "call_bad", "name": "Bash", "input": {}}]
+                }
+            }),
+            json!({
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "call_bad", "content": "", "is_error": true}]
+                }
+            }),
+        ];
+        std::fs::write(&bad, lines(&bad_rows)).unwrap();
+        let err = ClaudeWriter::validate_file(&bad).unwrap_err();
+        assert!(
+            err.why().contains("empty content"),
+            "unexpected validation error: {err}"
+        );
+
+        written.undo();
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
