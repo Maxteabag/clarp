@@ -214,7 +214,7 @@ pub fn open_row_menu(app: &App, window: &crate::AppWindow, session: &str) {
     }
     let engine = app.engine.borrow();
     let Some(agent) = engine.roster().find(session) else { return };
-    let name = agent.name.clone();
+    let name = clarp_core::protocol::display_name(agent).to_owned();
     let snooze = snooze_for_message(&engine, &agent.session, &agent.last_message);
     let title = match &snooze {
         // i18n: chat row right-click menu header when already snoozed; {0} is the agent's name, {1} is when the snooze ends
