@@ -505,6 +505,7 @@ use Names::{Artifact, Clip, Media, Nobody, Plan, Query, Segment};
 /// Every route a `GET` reaches, by the path it is declared with, and what it answers.
 pub const CLASSES: &[(&str, Class)] = &[
     ("/", NoWords),
+    ("/agent-conversations", Words(Query)),
     ("/agent-file", OwnerOnly(Query)),
     ("/agent-files", OwnerOnly(Query)),
     ("/agent-goal", Words(Query)),
@@ -784,10 +785,20 @@ fn owner_only() -> Response {
 /// before any other.
 async fn named(app: &App, uri: &axum::http::Uri, names: Names, withheld: &Withheld) -> About {
     let query = uri.query().unwrap_or("");
-    let mut asked: Vec<String> = url::form_urlencoded::parse(query.as_bytes())
-        .filter(|(key, _)| names != Nobody && (key == "session" || key == "agent_id"))
-        .map(|(_, value)| value.trim().to_string())
-        .collect();
+    let mut asked: Vec<String> = Vec::new();
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        if names != Nobody && (key == "session" || key == "agent_id") {
+            let trimmed = value.trim();
+            if key == "session"
+                && let Some((a, b)) = crate::pairs::parse_pair_session(trimmed)
+            {
+                asked.push(a);
+                asked.push(b);
+            } else {
+                asked.push(trimmed.to_string());
+            }
+        }
+    }
     let segments: Vec<String> = uri
         .path()
         .trim_start_matches('/')

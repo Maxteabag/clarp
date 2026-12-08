@@ -173,6 +173,10 @@ pub struct AgentRecord {
     /// The user muted it: what it says is marked unread and pages nobody.
     #[serde(default, skip_serializing_if = "is_false")]
     pub muted: bool,
+    /// Epoch ms until which the owner snoozed this chat across every app (feature `chat_snooze`).
+    /// Cleared automatically when the time passes or a new message of the agent arrives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snoozed_until: Option<i64>,
     /// It is woken from time to time to look at what it has standing (the heartbeat).
     #[serde(default, skip_serializing_if = "is_false")]
     pub heartbeat_enabled: bool,
@@ -374,6 +378,11 @@ impl AgentRecord {
         self.role = role;
     }
 
+    /// Active snooze deadline if it has not yet passed at `now_ms`.
+    pub fn active_snoozed_until(&self, now_ms: i64) -> Option<i64> {
+        self.snoozed_until.filter(|until| *until > now_ms)
+    }
+
     /// Whether either half of a Codex own-provider binding is set.
     pub fn codex_bound(&self) -> bool {
         !self.codex_home.is_empty() || !self.codex_provider.is_empty()
@@ -491,6 +500,8 @@ fn is_zero(value: &i64) -> bool {
 pub enum Amend {
     /// Whether what it says pages the user.
     Mute(bool),
+    /// Snooze this chat across every app until an epoch-ms deadline, or clear it (`None`).
+    Snooze(Option<i64>),
     /// Whether it is woken by the heartbeat.
     Heartbeat(bool),
     /// Its name as a person reads it, as [`roster::display_name`] keeps one. Its session
@@ -5005,6 +5016,7 @@ impl Fleet {
         let edits_mcp = matches!(change, Amend::McpServers(_));
         match change {
             Amend::Mute(muted) => record.muted = muted,
+            Amend::Snooze(until) => record.snoozed_until = until,
             Amend::Heartbeat(on) => record.heartbeat_enabled = on,
             Amend::Rename(name) => {
                 if let Some(owner) = self.owner_of_name(&name, &record.agent_id) {
@@ -5185,6 +5197,8 @@ impl Fleet {
         let renamed = record.persona != before.persona && !assigned;
         let roster_kind = if record.muted != before.muted {
             Some("mute-changed")
+        } else if record.snoozed_until != before.snoozed_until {
+            Some("snooze-changed")
         } else if record.archived_at_ms.is_some() != before.archived_at_ms.is_some()
             || record.archived_by != before.archived_by
         {
@@ -5220,6 +5234,10 @@ impl Fleet {
             self.works
                 .hub
                 .publish(wire::roster_archived(&record), self.now_ms());
+        } else if roster_kind == Some("snooze-changed") {
+            self.works
+                .hub
+                .publish(wire::roster_snoozed(&record), self.now_ms());
         } else if let Some(kind) = roster_kind {
             self.tell_roster(kind, &record.session);
         }
