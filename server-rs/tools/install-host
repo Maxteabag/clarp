@@ -488,6 +488,9 @@ rollback() {
         install -m 755 "$kept/bin/$name" "$share/bin/.$name.new"
         mv -f "$share/bin/.$name.new" "$share/bin/$name"
     done
+    rm -f "$share/bin/.pod-host.new"
+    ln -s clarp-host "$share/bin/.pod-host.new"
+    mv -f "$share/bin/.pod-host.new" "$share/bin/pod-host"
     cp "$kept/$host_unit" "$units/.$host_unit.new"
     mv -f "$units/.$host_unit.new" "$units/$host_unit"
     # The socket that release kept its port with, where it had one; start_host takes away one it had not.
@@ -960,6 +963,7 @@ mkdir -p "$releases/$version/.bin.new"
 for kept_file in clarp-host clarp-shim SHA256SUMS COMMIT; do
     if [ -f "$from/$kept_file" ]; then cp_reflink -p "$from/$kept_file" "$releases/$version/.bin.new/"; fi
 done
+ln -s clarp-host "$releases/$version/.bin.new/pod-host"
 rm -rf "$releases/$version/bin"
 mv "$releases/$version/.bin.new" "$releases/$version/bin"
 # Put in place under another name and moved: a Host that is running keeps the file it has open.
@@ -967,6 +971,9 @@ for binary in clarp-host clarp-shim; do
     install -m 755 "$from/$binary" "$share/bin/.$binary.new"
     mv -f "$share/bin/.$binary.new" "$share/bin/$binary"
 done
+rm -f "$share/bin/.pod-host.new"
+ln -s clarp-host "$share/bin/.pod-host.new"
+mv -f "$share/bin/.pod-host.new" "$share/bin/pod-host"
 # An agent's own tools: each is the Host's binary under the tool's name, a pipe to the Host the
 # agent runs on. There is one for every tool the Host answers and for every tool of the Python
 # Host on this machine, so that the name is never looked for further along the path. What the
@@ -1095,6 +1102,13 @@ fi
 chmod 755 "$share/tools/.clarp-media-publish.new"
 mv -f "$share/tools/.clarp-media-publish.new" "$share/tools/clarp-media-publish"
 tools=$((tools + 1))
+# Sibling pod-* aliases pointing to their clarp-* counterparts in $share/tools/.
+# Never install a bare `pod` binary (collides with CocoaPods on macOS).
+for alias_suffix in admin goal agent-bg agent-tasks agent-artifacts story sub-agent media-publish; do
+    rm -f "$share/tools/.pod-$alias_suffix.new"
+    ln -s "clarp-$alias_suffix" "$share/tools/.pod-$alias_suffix.new"
+    mv -f "$share/tools/.pod-$alias_suffix.new" "$share/tools/pod-$alias_suffix"
+done
 # The battle test's own program (docs/battle-test.md), so that a run of a week does not depend
 # on the checkout it was installed from.
 install -m 755 "$here/tools/soak" "$share/libexec/.soak.new"
@@ -1496,11 +1510,12 @@ PYTHON
     done
 fi
 
-# Install ~/.local/bin/clarp-admin on fresh installs (and keep Clarp-managed wrappers updated)
-# so `clarp-admin pair create` works right out of the box without clobbering any unrelated binary.
+# Install ~/.local/bin/clarp-admin and ~/.local/bin/pod-admin on fresh installs (and keep
+# Clarp-managed wrappers updated) so `clarp-admin pair create` and `pod-admin pair create`
+# work right out of the box without clobbering any unrelated binary.
 if [ "$is_macos" = 1 ] || ! python_runs; then
     mkdir -p "$HOME/.local/bin"
-    python3 - "$HOME/.local/bin" "$share/tools/clarp-admin" "$own_config" <<'PYTHON'
+    python3 - "$HOME/.local/bin" "$share/tools" "$own_config" <<'PYTHON'
 from pathlib import Path
 import os
 import shlex
@@ -1508,48 +1523,61 @@ import sys
 import tempfile
 
 bin_dir = Path(sys.argv[1])
-target = Path(sys.argv[2])
+tools_dir = Path(sys.argv[2])
 config = shlex.quote(sys.argv[3])
-path = bin_dir / "clarp-admin"
-if not target.is_file() or not os.access(target, os.X_OK):
-    raise SystemExit(0)
 
-should_write = False
-if not path.exists() and not path.is_symlink():
-    should_write = True
-elif path.is_symlink():
-    try:
-        if path.resolve() == target.resolve():
-            should_write = True
-    except OSError:
-        pass
-elif path.is_file():
-    try:
-        with path.open("rb") as old:
-            old.readline()
-            second = old.readline().rstrip(b"\n")
-            if second in (b"# managed-by-clarp", b"# Written by install-host: user CLI wrapper for clarp-admin."):
+for name in ("clarp-admin", "pod-admin"):
+    target = tools_dir / name
+    path = bin_dir / name
+    if not target.is_file() or not os.access(target, os.X_OK):
+        continue
+
+    should_write = False
+    if not path.exists() and not path.is_symlink():
+        should_write = True
+    elif path.is_symlink():
+        try:
+            if path.resolve() == target.resolve():
                 should_write = True
-    except OSError:
-        pass
+        except OSError:
+            pass
+    elif path.is_file():
+        try:
+            with path.open("rb") as old:
+                old.readline()
+                second = old.readline().rstrip(b"\n")
+                if second in (
+                    b"# managed-by-clarp",
+                    b"# Written by install-host: user CLI wrapper for clarp-admin.",
+                ):
+                    should_write = True
+        except OSError:
+            pass
 
-if not should_write:
-    print(
-        f"install-host: leaving existing non-Clarp {path} untouched; run {target} directly if needed",
-        file=sys.stderr,
-    )
-    raise SystemExit(0)
+    if not should_write:
+        print(
+            f"install-host: leaving existing non-Clarp {path} untouched; run {target} directly if needed",
+            file=sys.stderr,
+        )
+        continue
 
-wrong_host = shlex.quote("clarp-admin: this turn belongs to another Clarp Host")
-with tempfile.NamedTemporaryFile(mode="w", dir=bin_dir, prefix=".clarp-admin.", delete=False) as temporary:
-    temporary.write(f"""#!/bin/sh
+    wrong_host = shlex.quote(f"{name}: this turn belongs to another Clarp Host")
+    handover_fallback = ""
+    if name == "pod-admin":
+        handover_fallback = (
+            '                if [ ! -f "$tool" ] || [ ! -x "$tool" ]; then\n'
+            '                    tool="$CLARP_SHARE_DIR/tools/clarp-admin"\n'
+            '                fi\n'
+        )
+    with tempfile.NamedTemporaryFile(mode="w", dir=bin_dir, prefix=f".{name}.", delete=False) as temporary:
+        temporary.write(f"""#!/bin/sh
 # managed-by-clarp
 if [ -n "${{CLARP_HOST_ADDR:-}}" ]; then
     if [ "${{CLARP_WRAPPER_HANDOVER+x}}" != x ]; then
         case "${{CLARP_SHARE_DIR:-}}" in
             /*)
-                tool="$CLARP_SHARE_DIR/tools/clarp-admin"
-                if [ -f "$tool" ] && [ -x "$tool" ]; then
+                tool="$CLARP_SHARE_DIR/tools/{name}"
+{handover_fallback}                if [ -f "$tool" ] && [ -x "$tool" ]; then
                     if {{ [ "$tool" -ef "$0" ]; [ "$?" -eq 1 ]; }} 2>/dev/null; then
                         export CLARP_WRAPPER_HANDOVER=1
                         exec "$tool" "$@"
@@ -1564,12 +1592,12 @@ fi
 export CLAUDE_PWA_CONFIG={config}
 exec {shlex.quote(str(target))} "$@"
 """)
-replacement = Path(temporary.name)
-try:
-    replacement.chmod(0o755)
-    replacement.replace(path)
-finally:
-    replacement.unlink(missing_ok=True)
+    replacement = Path(temporary.name)
+    try:
+        replacement.chmod(0o755)
+        replacement.replace(path)
+    finally:
+        replacement.unlink(missing_ok=True)
 PYTHON
 fi
 

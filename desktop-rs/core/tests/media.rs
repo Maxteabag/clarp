@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use clarp_core::media::{
-    PORTRAIT_SOURCE_MAX, avatar_url, device_side, is_sized_portrait, mime, pair_portrait, portrait_cache_path, resolve_media_markdown, ring_mask,
-    round_portrait, sized_portrait_path, spinner_mask, square_portrait,
+    PORTRAIT_SOURCE_MAX, avatar_url, device_side, is_sized_portrait, media_asset_id, mime, pair_portrait, portrait_cache_path, resolve_media_markdown,
+    ring_mask, round_portrait, sized_portrait_path, spinner_mask, square_portrait,
 };
 
 #[test]
@@ -16,8 +16,19 @@ fn portraits_come_from_the_agent_or_the_bundled_set() {
 #[test]
 fn media_links_resolve_to_cached_files() {
     let sources = HashMap::from([("a1".to_string(), "file:///cache/a1".to_string())]);
-    let markdown = "![x](clarp-media://asset/a1) and ![y](clarp-media://asset/zz)";
-    assert_eq!(resolve_media_markdown(markdown, &sources), "![x](file:///cache/a1) and ![y](clarp-media://asset/zz)");
+    let clarp_md = "![x](clarp-media://asset/a1) and ![y](clarp-media://asset/zz)";
+    let pod_md = "![x](pod-media://asset/a1) and ![y](pod-media://asset/zz)";
+    assert_eq!(resolve_media_markdown(clarp_md, &sources), "![x](file:///cache/a1) and ![y](clarp-media://asset/zz)");
+    assert_eq!(resolve_media_markdown(pod_md, &sources), "![x](file:///cache/a1) and ![y](pod-media://asset/zz)");
+    assert_eq!(
+        resolve_media_markdown("![a](clarp-media://asset/a1) ![b](pod-media://asset/a1)", &sources),
+        "![a](file:///cache/a1) ![b](file:///cache/a1)"
+    );
+    assert_eq!(media_asset_id("clarp-media://asset/img-chart_1"), Some("img-chart_1"));
+    assert_eq!(media_asset_id("pod-media://asset/img-chart_1"), Some("img-chart_1"));
+    assert_eq!(media_asset_id("pod-media://asset/"), None);
+    assert_eq!(media_asset_id("pod-media://asset/../etc"), None);
+    assert_eq!(media_asset_id("other-media://asset/a1"), None);
 }
 
 fn png(image: &image::RgbaImage) -> Vec<u8> {

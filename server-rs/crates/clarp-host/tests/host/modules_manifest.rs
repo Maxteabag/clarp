@@ -254,3 +254,132 @@ fn install_host_defaults_malloc_arena_max_to_two_in_systemd_unit() {
         );
     }
 }
+
+#[test]
+fn install_host_wires_pod_aliases_alongside_clarp_and_never_installs_bare_pod() {
+    let tool = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/install-host");
+    let place = Place::new("pod-layer2-aliases");
+    let from = place.root.join("from");
+    std::fs::create_dir_all(&from).unwrap();
+    program(
+        &from.join("clarp-host"),
+        "#!/bin/sh\n[ \"$1\" = tool-token ] && [ -n \"$CLARP_HOST_TOKEN\" ] && echo \"tools-token\"\nexit 0\n",
+    );
+    program(&from.join("clarp-shim"), "#!/bin/sh\n");
+    std::fs::write(from.join("COMMIT"), "abcdef1234567890\n").unwrap();
+    let sums = place
+        .command("sha256sum")
+        .args(["clarp-host", "clarp-shim"])
+        .current_dir(&from)
+        .output()
+        .unwrap();
+    std::fs::write(from.join("SHA256SUMS"), sums.stdout).unwrap();
+
+    let home = place.root.join("home");
+    let bin = place.root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    program(
+        &bin.join("systemctl"),
+        "#!/bin/sh\ncase \"$2\" in show) exit 0 ;; *) exit 3 ;; esac\n",
+    );
+    let path = format!("{}:{}", bin.display(), sealed::PATH);
+    let run_install = || {
+        let done = place
+            .command("bash")
+            .arg(&tool)
+            .args(["--from", from.to_str().unwrap(), "--files-only"])
+            .env("HOME", &home)
+            .env("PATH", &path)
+            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("XDG_DATA_HOME", home.join(".local/share"))
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    };
+    run_install();
+
+    let share = home.join(".local/share/clarp-host");
+    let config = home.join(".config/clarp-host");
+    assert!(config.join("config.toml").is_file());
+    assert!(share.join("bin/clarp-host").is_file());
+    assert_eq!(
+        std::fs::read_link(share.join("bin/pod-host")).unwrap(),
+        std::path::PathBuf::from("clarp-host")
+    );
+    assert_eq!(
+        std::fs::read_link(share.join("releases/abcdef123456/bin/pod-host")).unwrap(),
+        std::path::PathBuf::from("clarp-host")
+    );
+
+    for suffix in [
+        "admin",
+        "goal",
+        "agent-bg",
+        "agent-tasks",
+        "agent-artifacts",
+        "story",
+        "sub-agent",
+        "media-publish",
+    ] {
+        let legacy = format!("clarp-{suffix}");
+        let alias = format!("pod-{suffix}");
+        assert!(
+            share.join("tools").join(&legacy).is_file(),
+            "missing legacy tool {legacy}"
+        );
+        assert_eq!(
+            std::fs::read_link(share.join("tools").join(&alias)).unwrap(),
+            std::path::PathBuf::from(&legacy),
+            "expected {alias} -> {legacy}"
+        );
+    }
+
+    let local_bin = home.join(".local/bin");
+    let clarp_admin = local_bin.join("clarp-admin");
+    let pod_admin = local_bin.join("pod-admin");
+    let clarp_wrapper = std::fs::read_to_string(&clarp_admin).unwrap();
+    let pod_wrapper = std::fs::read_to_string(&pod_admin).unwrap();
+    assert!(
+        clarp_wrapper.contains("# managed-by-clarp"),
+        "{clarp_wrapper}"
+    );
+    assert!(
+        clarp_wrapper.contains("clarp-host/tools/clarp-admin"),
+        "{clarp_wrapper}"
+    );
+    assert!(pod_wrapper.contains("# managed-by-clarp"), "{pod_wrapper}");
+    assert!(
+        pod_wrapper.contains("clarp-host/tools/pod-admin"),
+        "{pod_wrapper}"
+    );
+
+    // Never install a bare `pod` binary (collides with CocoaPods on macOS).
+    for forbidden in [
+        local_bin.join("pod"),
+        share.join("bin/pod"),
+        share.join("tools/pod"),
+    ] {
+        assert!(
+            !forbidden.exists() && forbidden.symlink_metadata().is_err(),
+            "bare pod binary must never be installed at {}",
+            forbidden.display()
+        );
+    }
+
+    // Do not clobber an unrelated non-Clarp binary at ~/.local/bin/pod-admin.
+    std::fs::write(&pod_admin, "#!/bin/sh\necho custom-user-pod-admin\n").unwrap();
+    run_install();
+    assert_eq!(
+        std::fs::read_to_string(&pod_admin).unwrap(),
+        "#!/bin/sh\necho custom-user-pod-admin\n"
+    );
+    assert!(
+        std::fs::read_to_string(&clarp_admin)
+            .unwrap()
+            .contains("# managed-by-clarp")
+    );
+}

@@ -196,3 +196,56 @@ pub fn percent_encode_segment(text: &str) -> String {
         })
         .collect()
 }
+
+/// A parsed Host pairing link (`clarp://pair?name=...&url=...&code=...` or
+/// `pod://pair?name=...&url=...&code=...`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairingLink {
+    pub url: String,
+    pub code: String,
+    pub name: String,
+}
+
+/// Whether `raw` uses either the `clarp://` or `pod://` deep-link scheme.
+pub fn is_pairing_link_scheme(raw: &str) -> bool {
+    raw.trim()
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("clarp") || scheme.eq_ignore_ascii_case("pod"))
+}
+
+/// Parses a `clarp://pair?...` or `pod://pair?...` pairing link into its
+/// target Host URL, one-time pairing code, and optional Host name.
+pub fn parse_pairing_link(raw: &str) -> Option<PairingLink> {
+    let parsed = Url::parse(raw.trim()).ok()?;
+    if !matches!(parsed.scheme(), "clarp" | "pod") {
+        return None;
+    }
+    if !parsed.host_str().is_some_and(|host| host.eq_ignore_ascii_case("pair")) {
+        return None;
+    }
+    if !matches!(parsed.path(), "" | "/") {
+        return None;
+    }
+    let mut host_url = String::new();
+    let mut code = String::new();
+    let mut name = String::new();
+    for (key, value) in parsed.query_pairs() {
+        match key.as_ref() {
+            "url" => host_url = value.trim().to_owned(),
+            "code" => code = value.trim().to_owned(),
+            "name" => name = value.trim().to_owned(),
+            _ => {}
+        }
+    }
+    if code.is_empty() {
+        return None;
+    }
+    let valid_url = Url::parse(&host_url).ok().filter(|u| {
+        matches!(u.scheme(), "http" | "https")
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.host_str().is_some_and(|h| !h.is_empty())
+    })?;
+    let normalized = valid_url.as_str().trim_end_matches('/').to_owned();
+    Some(PairingLink { url: normalized, code, name })
+}
