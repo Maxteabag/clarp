@@ -236,15 +236,7 @@ fn sync_rooms_model(window: &AppWindow) {
     if let Some(room) = selected {
         bridge.set_selected_room_id(room.room_id.clone().into());
         bridge.set_selected_room_name(room.name.clone().into());
-        let meta = format!(
-            "ID: {} · {} · max hops {}",
-            room.room_id,
-            room.group_slug
-                .as_deref()
-                .map(|g| format!("group:{g}"))
-                .unwrap_or_else(|| room.kind.clone()),
-            room.max_hops
-        );
+        let meta = room.group_slug.clone().unwrap_or_default();
         bridge.set_selected_room_meta(meta.into());
         bridge.set_selected_room_stopped(room.stopped);
     } else {
