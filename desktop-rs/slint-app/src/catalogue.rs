@@ -1153,15 +1153,6 @@ pub const ENTRIES: &[Entry] = &[
         &["processes", "jobs", "background jobs", "tasks", "running", "helpers", "kill", "stop job", "output", "logs", "show processes"],
     ),
     e(
-        "overview",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows every agent and what it is doing.
-        en::tr!("Agent overview"),
-        "view",
-        // i18n: Ctrl+K command palette, the line under the command “Agent overview” saying what it does
-        en::tr!("Shows every agent and what it is doing."),
-        &["dashboard", "summary", "all agents", "status", "fleet"],
-    ),
-    e(
         "agent-profile",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend.
         en::tr!("Agent profile"),

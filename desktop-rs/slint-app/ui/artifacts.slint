@@ -1346,6 +1346,7 @@ export component ArtifactCard inherits Rectangle {
         triggered => { ArtifactBridge.card-shown(root.artifact.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
+    max-width: 1320px;
     background: touch.has-hover && root.artifact.action != "" ? root.tint.with-alpha(0.1) : root.tint.with-alpha(0.065);
     border-width: root.artifact.selected ? 2px : 1px;
     border-color: root.artifact.selected ? Palette.accent : root.tint.with-alpha(0.3);

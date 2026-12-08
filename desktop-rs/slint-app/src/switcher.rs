@@ -164,7 +164,6 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("chat-view", "C"),
         ("refresh", "F5"),
         ("refresh-agents", "Shift+F5"),
-        ("overview", "Ctrl+Shift+O"),
         ("agent-profile", "Ctrl+I"),
         ("agent-processes", "Ctrl+Shift+P"),
         ("chats", "Ctrl+1"),

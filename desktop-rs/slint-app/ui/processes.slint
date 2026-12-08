@@ -223,7 +223,7 @@ export component ProcessPopover inherits Rectangle {
     keys := FocusScope { }
     TouchArea { clicked => { root.dismissed(); } }
     card := Rectangle {
-        width: root.mode == "output" ? Math.min(640px, root.width - 32px) : 420px;
+        width: root.mode == "output" ? Math.min(640px, root.width - 32px) : Math.min(420px, root.width - 32px);
         height: body.preferred-height;
         x: root.centered ? (root.width - self.width) / 2 : Math.max(8px, Math.min(root.anchor-x - self.width, root.width - self.width - 8px));
         y: root.centered ? Math.max(8px, (root.height - self.height) / 3) : Math.max(8px, Math.min(root.anchor-y + 4px, root.height - self.height - 8px));

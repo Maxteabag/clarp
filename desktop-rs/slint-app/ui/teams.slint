@@ -57,8 +57,29 @@ export component Teams inherits Rectangle {
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
+    property <length> max-content-width: 1320px;
+    property <length> content-width: Math.min(root.width, root.max-content-width);
+    property <length> content-x: (root.width - root.content-width) / 2;
     keys := FocusScope { }
+    if root.width > root.max-content-width: Rectangle {
+        x: root.content-x - 1px;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Palette.rule;
+    }
+    if root.width > root.max-content-width: Rectangle {
+        x: root.content-x + root.content-width;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Palette.rule;
+    }
     VerticalLayout {
+        width: root.content-width;
+        height: parent.height;
+        x: root.content-x;
+        y: 0;
         HorizontalLayout {
             height: 54px;
             padding-left: 16px;

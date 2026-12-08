@@ -624,9 +624,8 @@ pub fn start_check(name: &str, out: String) {
         // ---- launch dialogs
         "launch" => launch_checks::launch_check(out),
         "agent-dialogs" => launch_checks::agent_dialogs_check(out),
-        // ---- profile and overview
+        // ---- profile and agent overlays
         "profile" => profile_checks::profile_check(out),
-        "overview" => profile_checks::overview_check(out),
         "extras" => profile_checks::extras_check(out),
         "backend-row" => profile_checks::backend_row_check(out),
         "profile-keys" => profile_checks::profile_keys_check(out),

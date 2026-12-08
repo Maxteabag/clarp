@@ -66,7 +66,7 @@ After `Space` a panel lists the next keys.
 | `Space t` | New tab |
 | `Space r` / `Space a` | Recent agents / next attention |
 | `Space /` | Search the messages of every chat (Ctrl+Shift+F; Ctrl+F searches the open chat) |
-| `Space u` / `Space T` / `Space o` | Updates / Teams / Overview |
+| `Space u` / `Space T` | Updates / Teams |
 | `Space p` / `Space R` / `Space d` | Agent profile / rename / change directory |
 | `Space m` / `Space x` / `Space l` | Mute / stop the agent / open a link |
 | `Space j` | The agent's jobs and helpers: `j`/`k` move, `Enter` shows a job's output, `x` stops (`y` confirms), `Esc` closes |
@@ -91,7 +91,7 @@ After `Space` a panel lists the next keys.
 | `:set novim` / `vim` / `vim!` | Vim mode off, on, toggle |
 | `:set name=value`, `name+=2`, `noname`, `name!` | Any preference by name (`fontsize=16`, `notimestamps`, `timeformat=24h`); Tab completes the names |
 | `:noh` | Forget the search |
-| `:settings`, `:keymap` (`:help`), `:new`, `:recent`, `:updates`, `:teams`, `:overview`, `:jobs` (`:processes`) | Open them |
+| `:settings`, `:keymap` (`:help`), `:new`, `:recent`, `:updates`, `:teams`, `:jobs` (`:processes`) | Open them |
 
 ## Tabs and the explorer with Ctrl
 

@@ -1,7 +1,6 @@
-//! The agent profile (AgentProfilePanel.qml), and the
-//! layering of this group's dialogs: the profile and the overview open the
-//! voice and orchestrator dialogs over themselves, and closing one returns
-//! to the dialog below it.
+//! The agent profile, and the layering of this group's dialogs: the
+//! profile opens the voice and orchestrator dialogs over itself, and
+//! closing one returns to the dialog below it.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,7 +19,7 @@ use clarp_core::tr;
 // i18n-screen: profile
 
 /// The overlays this group owns.
-const OWNED: &[&str] = &["profile", "overview", "voices", "orchestrator"];
+const OWNED: &[&str] = &["profile", "voices", "orchestrator"];
 
 #[derive(Default)]
 struct State {
@@ -604,11 +603,9 @@ pub fn owns(app: &App) -> bool {
     OWNED.contains(&app.overlay.borrow().as_str())
 }
 
-/// Escape closes the innermost thing: a confirmation or the overview's menu
-/// first, then the dialog.
+/// Escape closes the innermost thing: a confirmation first, then the dialog.
 pub fn escape(app: &App, window: &AppWindow) {
     let bridge = window.global::<ProfileBridge>();
-    let overview = window.global::<crate::OverviewBridge>();
     let overlay = app.overlay.borrow().clone();
     if overlay == "profile" && !bridge.get_transit_step().is_empty() {
         let session = session();
@@ -616,9 +613,6 @@ pub fn escape(app: &App, window: &AppWindow) {
         fill(app, window, &session);
     } else if overlay == "profile" && !bridge.get_confirm().is_empty() {
         bridge.set_confirm("".into());
-    } else if overlay == "overview" && !overview.get_menu().is_empty() {
-        overview.set_menu("".into());
-        overview.set_confirm_release("".into());
     } else {
         close(app, window);
     }
@@ -730,7 +724,6 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     look.set_live_status_line(live_status_line(app));
     look.set_send_animation(send_animation(app));
     window.global::<crate::SendFlight>().set_status_grace(crate::view::SEND_STATUS_GRACE.as_millis() as i64);
-    crate::overview_view::refresh(app, window, changes, reduced);
     crate::voice_view::refresh(app, window, changes, reduced);
     crate::orchestrator_view::refresh(app, window, changes, reduced);
     let session = session();

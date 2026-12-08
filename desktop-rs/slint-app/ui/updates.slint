@@ -254,6 +254,10 @@ export component Updates inherits Rectangle {
         }
     }
     VerticalLayout {
+        width: Math.min(parent.width, 1280px);
+        height: parent.height;
+        x: (parent.width - self.width) / 2;
+        y: 0;
         padding-left: 28px;
         padding-right: 28px;
         padding-top: 20px;

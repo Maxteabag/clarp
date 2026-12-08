@@ -1,7 +1,7 @@
 //! Clarp Stories viewer and media loader over `clarp_core::stories` and `Engine`.
 //!
 //! Handles opening the multi-segment Story viewer overlay from a ringed avatar
-//! (sidebar, overview) or Updates Stories strip, auto-advancing segments with a
+//! (sidebar) or Updates Stories strip, auto-advancing segments with a
 //! smooth progress bar, Left/Right/Space/Esc keyboard navigation, asynchronous
 //! authenticated media decoding (images, animated GIFs, video posters), opening
 //! video clips in the desktop's player, quick replies, and automatic mark-seen.

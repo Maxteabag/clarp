@@ -500,11 +500,6 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         return used;
     }
     let Some(action) = keymap::action_for(state, &chord, &overrides(&app), facts(&app, &window)) else { return false };
-    // ---- profile and overview: in the composer Ctrl+Shift+O attaches a
-    // file (Composer.qml's own shortcut), elsewhere it opens the overview.
-    if action == "overview" && state == "composer" {
-        return false;
-    }
     // The digit is the answer: 1 is the card's first.
     if action == "artifact-choose" {
         let Some(id) = crate::artifacts_view::selected(&app) else { return false };
@@ -643,7 +638,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
             refresh_switcher(app, window);
         }
-        // ---- profile and overview
+        // ---- profile and agent overlays
         // The chat's "⋯" menu: Esc steps out of a submenu, then closes it.
         "escape" if !window.global::<crate::ChatMenu>().get_open().is_empty() => {
             let menu = window.global::<crate::ChatMenu>();
@@ -660,7 +655,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         "profile-down" | "profile-up" | "profile-next-card" | "profile-previous-card" | "profile-enter" | "profile-left" | "profile-right" => {
             crate::profile_view::key(window, action, None);
         }
-        "overview" => crate::overview_view::open(app, window),
         // The selected agent's background work, or every job on Updates.
         "agent-processes" => crate::processes_view::toggle(app, window),
         "orchestrator" => crate::orchestrator_view::open(app, window),
@@ -1449,7 +1443,7 @@ pub fn switcher_chosen(app: &Rc<App>, window: &AppWindow, index: i32) {
             return;
         }
         switcher::Kind::Command => {
-            let leaves = ["quick-new-agent", "rename-agent", "new", "overview", "connection", "orchestrator", "updates", "teams", "settings"];
+            let leaves = ["quick-new-agent", "rename-agent", "new", "connection", "orchestrator", "updates", "teams", "settings"];
             if leaves.contains(&item.target.as_str()) {
                 restore = false;
             }

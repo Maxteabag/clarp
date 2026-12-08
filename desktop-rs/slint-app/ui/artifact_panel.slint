@@ -246,6 +246,8 @@ export component ArtifactSidePanel inherits Rectangle {
         || (ArtifactPanelBridge.has-source && ArtifactPanelBridge.tab == "source");
     property <bool> show-tabs: ArtifactPanelBridge.has-source && (ArtifactPanelBridge.mode == "report" || ArtifactPanelBridge.mode == "table");
     property <bool> show-switcher: ArtifactPanelBridge.total-count > 1 && ArtifactPanelBridge.current-index >= 0;
+    property <length> body-width: root.docked ? Math.max(0px, root.width - 4px) : Math.min(root.width, 1320px);
+    property <length> body-x: root.docked ? 4px : (root.width - root.body-width) / 2;
 
     // Keyboard handler for scrolling and shortcuts while the panel has focus.
     keys := FocusScope {
@@ -369,11 +371,26 @@ export component ArtifactSidePanel inherits Rectangle {
     }
 
     // Panel body layout (visible while open or animating closed with width > 16px).
+    // When expanded to fullscreen (!docked), center inside a max-width 1320px canvas.
+    if !root.docked && root.width > 1320px: Rectangle {
+        x: root.body-x - 1px;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: Palette.rule;
+    }
+    if !root.docked && root.width > 1320px: Rectangle {
+        x: root.body-x + root.body-width;
+        y: 0;
+        width: 1px;
+        height: parent.height;
+        background: Palette.rule;
+    }
     VerticalLayout {
         visible: root.width > 16px;
-        x: root.docked ? 4px : 0px;
+        x: root.body-x;
         y: 0;
-        width: Math.max(0px, parent.width - (root.docked ? 4px : 0px));
+        width: root.body-width;
         height: parent.height;
         spacing: 0px;
 
