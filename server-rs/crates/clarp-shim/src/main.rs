@@ -46,6 +46,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use clarp_shim::process_stat::Process;
 use clarp_shim::{
     EXIT_NOT_STARTED, EXIT_TURN_TAKEN, HOLD_MOST_MS, Held, Reply, Request, SOCKET_ENV, take_lines,
 };
@@ -638,6 +639,7 @@ fn state_and_group(stat: &Path) -> Option<(char, i32)> {
 struct Control {
     before_stop: Option<BeforeStop>,
     pid: u32,
+    stop_root: Option<Process>,
     leader_exited: AtomicBool,
     stage: Mutex<StopStage>,
     changed: Condvar,
@@ -762,16 +764,17 @@ impl Control {
         }
     }
 
-    /// Signals the tool's whole process group: the tool leads it, so this reaches what it started.
-    fn signal(pid: u32, to_spool: &Sender<ToSpool>, signal: Signal) {
+    fn note_stopping(&self, signal: Signal) {
         let stopping = ShimEvent::Stopping {
             signal: signal.as_str().to_string(),
         };
-        let _ = to_spool.send(ToSpool::Entry(Entry::Shim(stopping)));
-        let _ = killpg(
-            Pid::from_raw(i32::try_from(pid).unwrap_or(i32::MAX)),
-            signal,
-        );
+        let _ = self.to_spool.send(ToSpool::Entry(Entry::Shim(stopping)));
+    }
+
+    /// Signals the tool's whole process group.
+    fn signal_group(&self, signal: Signal) {
+        self.note_stopping(signal);
+        let _ = killpg(self.group(), signal);
     }
 
     /// A signal from outside the Host reached the shim: said in the spool before anything is
@@ -801,17 +804,17 @@ impl Control {
                 log(&hold_line(Some(&timing), "ended while held"));
                 self.hold_changed.notify_all();
                 drop(hold);
-                let kill = Signal::SIGKILL;
-                Self::signal(self.pid, &self.to_spool, kill);
+                self.signal_group(Signal::SIGKILL);
                 *stage = StopStage::Signalled;
                 self.changed.notify_all();
                 return;
             }
         }
         let group = self.group().as_raw();
-        let mut tree = track_descendants
-            .then(|| stop_tree::StopTree::new(&self.proc, group))
-            .flatten();
+        let mut tree = self
+            .stop_root
+            .filter(|_| track_descendants)
+            .map(stop_tree::StopTree::new);
         if let Some(early) = &self.before_stop
             && !self.leader_exited.load(Ordering::SeqCst)
         {
@@ -821,10 +824,7 @@ impl Control {
             }
             // Recorded like the signals after it: when the tool was asked to stop is read from
             // the spool, and an interrupt the tool is slow to act on shows as such.
-            let stopping = ShimEvent::Stopping {
-                signal: early.signal.as_str().to_string(),
-            };
-            let _ = self.to_spool.send(ToSpool::Entry(Entry::Shim(stopping)));
+            self.note_stopping(early.signal);
             let pid = Pid::from_raw(self.pid as i32);
             let _ = kill(pid, early.signal);
             (stage, _) = self
@@ -839,30 +839,39 @@ impl Control {
             let _ = tree.remaining(&self.proc);
         }
         let term_at = Instant::now();
-        Self::signal(self.pid, &self.to_spool, Signal::SIGTERM);
+        self.signal_group(Signal::SIGTERM);
         drop(stage);
         let grace = Duration::from_millis(grace_ms);
+        let mut group_pending = true;
         loop {
             let remaining = tree.as_mut().and_then(|tree| tree.remaining(&self.proc));
-            let alive = match &remaining {
-                Some((group_alive, descendants)) => *group_alive || !descendants.is_empty(),
-                None => group_lives(&self.proc, group),
-            };
-            if !alive {
+            // Once the group is gone, waiting on detached processes must not extend
+            // the window for sending a signal to its numeric group ID.
+            group_pending = group_pending
+                && match &remaining {
+                    Some((group_alive, _)) => *group_alive,
+                    None => group_lives(&self.proc, group),
+                };
+            let descendants = remaining
+                .map(|(_, descendants)| descendants)
+                .unwrap_or_default();
+            if !group_pending && descendants.is_empty() {
                 break;
             }
             let left = grace.saturating_sub(term_at.elapsed());
             if left.is_zero() {
-                Self::signal(self.pid, &self.to_spool, Signal::SIGKILL);
-                if let Some((_, descendants)) = remaining {
-                    // A proven descendant can change groups after the last scan.
-                    for process in descendants {
-                        if let Err(error) = stop_tree::kill_exact(&self.proc, process) {
-                            log(&format!(
-                                "clarp-shim: cannot end descendant {}: {error}",
-                                process.pid
-                            ));
-                        }
+                if group_pending {
+                    self.signal_group(Signal::SIGKILL);
+                } else {
+                    self.note_stopping(Signal::SIGKILL);
+                }
+                // A proven descendant can change groups after the last scan.
+                for process in descendants {
+                    if let Err(error) = stop_tree::kill_exact(&self.proc, process) {
+                        log(&format!(
+                            "clarp-shim: cannot end descendant {}: {error}",
+                            process.pid
+                        ));
                     }
                 }
                 break;
@@ -1399,6 +1408,13 @@ fn run(args: Args) -> Result<u8, String> {
         }
     };
     let pid = child.id();
+    let proc = PathBuf::from("/proc");
+    // Capture the original child before any wait can reap it.
+    let stop_root = if cfg!(target_os = "linux") {
+        Process::read(&proc, pid as i32).filter(|root| root.parent == Pid::this().as_raw())
+    } else {
+        None
+    };
 
     // The tool was started with the signals as they were. From here this thread, and every
     // thread it starts, leaves them to the one thread that waits for them: a shim that is told
@@ -1477,6 +1493,7 @@ fn run(args: Args) -> Result<u8, String> {
             .before_stop
             .map(|(signal, wait)| BeforeStop { signal, wait }),
         pid,
+        stop_root,
         leader_exited: AtomicBool::new(false),
         stage: Mutex::default(),
         changed: Condvar::new(),
@@ -1485,7 +1502,7 @@ fn run(args: Args) -> Result<u8, String> {
         printed,
         errors,
         served: served(&args.program, &args.program_args),
-        proc: PathBuf::from("/proc"),
+        proc,
         hold: Mutex::default(),
         hold_changed: Condvar::new(),
         listener: listener
@@ -1766,6 +1783,7 @@ mod tests {
         let control = Arc::new(Control {
             before_stop: None,
             pid: sleeper.id(),
+            stop_root: None,
             leader_exited: AtomicBool::new(false),
             stage: Mutex::default(),
             changed: Condvar::new(),

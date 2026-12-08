@@ -5,22 +5,18 @@ use std::path::Path;
 use clarp_shim::process_stat::Process;
 
 pub(super) struct StopTree {
-    leader: i32,
+    leader: Process,
     // Keep identities after reparenting. Only a verified descendant can become a root
     // for discovering more descendants.
     owned: HashMap<i32, u64>,
 }
 
 impl StopTree {
-    pub(super) fn new(proc: &Path, leader: i32) -> Option<Self> {
-        if !cfg!(target_os = "linux") {
-            return None;
-        }
-        let root = Process::read(proc, leader)?;
-        Some(Self {
-            leader,
+    pub(super) fn new(root: Process) -> Self {
+        Self {
+            leader: root,
             owned: HashMap::from([(root.pid, root.start)]),
-        })
+        }
     }
 
     pub(super) fn remaining(&mut self, proc: &Path) -> Option<(bool, Vec<Process>)> {
@@ -35,6 +31,7 @@ impl StopTree {
             }
             for &child in &processes {
                 if child.parent == parent.pid
+                    && child.pid != self.leader.pid
                     && child.start >= parent.start
                     && self.owned.insert(child.pid, child.start) != Some(child.start)
                 {
@@ -42,10 +39,18 @@ impl StopTree {
                 }
             }
         }
-        let group_alive = processes.iter().any(|p| p.alive && p.group == self.leader);
+        let leader_reused = processes
+            .iter()
+            .any(|p| p.pid == self.leader.pid && p.start != self.leader.start);
+        let group_alive = !leader_reused
+            && processes
+                .iter()
+                .any(|p| p.alive && p.group == self.leader.pid);
         let descendants = processes
             .into_iter()
-            .filter(|p| p.alive && p.pid != self.leader && self.owned.get(&p.pid) == Some(&p.start))
+            .filter(|p| {
+                p.alive && p.pid != self.leader.pid && self.owned.get(&p.pid) == Some(&p.start)
+            })
             .collect();
         Some((group_alive, descendants))
     }
@@ -76,4 +81,50 @@ pub(super) fn kill_exact(proc: &Path, process: Process) -> io::Result<()> {
 #[cfg(not(target_os = "linux"))]
 pub(super) fn kill_exact(_: &Path, _: Process) -> io::Result<()> {
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reused_leader_is_rejected_and_proven_descendants_still_anchor_discovery() {
+        let proc = std::env::temp_dir().join(format!("clarp-stop-tree-{}", std::process::id()));
+        let write_stat = |pid: i32, parent: i32, group: i32, start: u64| {
+            let dir = proc.join(pid.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            let unused = "0 ".repeat(16);
+            std::fs::write(
+                dir.join("stat"),
+                format!("{pid} (test process) S {parent} {group} {unused}{start}\n"),
+            )
+            .unwrap();
+        };
+
+        write_stat(41, 40, 41, 100);
+        let launch_root = Process::read(&proc, 41).unwrap();
+        let mut active_stop = StopTree::new(launch_root);
+        write_stat(42, 41, 42, 101);
+        let (original_group, proven) = active_stop.remaining(&proc).unwrap();
+
+        // A later Stop cannot use the replacement as its root. A Stop already
+        // in progress can still follow the reparented, proven descendant.
+        write_stat(41, 1, 41, 200);
+        write_stat(44, 41, 41, 201);
+        write_stat(42, 1, 42, 101);
+        write_stat(43, 42, 42, 202);
+        let (reused_group, unproven) = StopTree::new(launch_root).remaining(&proc).unwrap();
+        let (group_after_reuse, remaining) = active_stop.remaining(&proc).unwrap();
+        std::fs::remove_dir_all(&proc).unwrap();
+
+        assert!(original_group);
+        assert_eq!(proven.iter().map(|p| p.pid).collect::<Vec<_>>(), [42]);
+        assert!(!reused_group);
+        assert!(unproven.is_empty());
+        assert!(!group_after_reuse);
+        let mut pids: Vec<_> = remaining.iter().map(|p| p.pid).collect();
+        pids.sort_unstable();
+        assert_eq!(pids, [42, 43]);
+    }
 }
