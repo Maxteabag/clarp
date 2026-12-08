@@ -248,6 +248,14 @@ fn state(name: &str) -> Vec<Binding> {
             b("move-up", &["Ctrl+Alt+Up"], tr!("Upper pane"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane below
             b("move-down", &["Ctrl+Alt+Down"], tr!("Lower pane"), false, Always, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane left in the split layout
+            b("move-pane-left", &["Ctrl+Alt+Shift+Left"], tr!("Move pane left"), false, Always, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane right in the split layout
+            b("move-pane-right", &["Ctrl+Alt+Shift+Right"], tr!("Move pane right"), false, Always, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane up in the split layout
+            b("move-pane-up", &["Ctrl+Alt+Shift+Up"], tr!("Move pane up"), false, Always, false),
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane down in the split layout
+            b("move-pane-down", &["Ctrl+Alt+Shift+Down"], tr!("Move pane down"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
             b("split-right", &["Ctrl+Alt+V"], tr!("Split right"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
@@ -333,6 +341,14 @@ fn state(name: &str) -> Vec<Binding> {
             b("move-up", &["Alt+Up", "Ctrl+Alt+Up"], tr!("Upper pane"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard to the pane below
             b("move-down", &["Alt+Down", "Ctrl+Alt+Down"], tr!("Lower pane"), false, Always, false),
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane left in the split layout
+            b("move-pane-left", &["Alt+Shift+Left", "Ctrl+Alt+Shift+Left"], tr!("Move pane left"), false, Always, false),
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane right in the split layout
+            b("move-pane-right", &["Alt+Shift+Right", "Ctrl+Alt+Shift+Right"], tr!("Move pane right"), false, Always, false),
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane up in the split layout
+            b("move-pane-up", &["Alt+Shift+Up", "Ctrl+Alt+Shift+Up"], tr!("Move pane up"), false, Always, false),
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the active pane down in the split layout
+            b("move-pane-down", &["Alt+Shift+Down", "Ctrl+Alt+Shift+Down"], tr!("Move pane down"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane to the right.
             b("split-right", &["Alt+V", "Ctrl+Alt+V", "Ctrl+Shift+V"], tr!("Split right"), false, Always, false),
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.

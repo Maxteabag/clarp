@@ -217,6 +217,10 @@ thread_local! {
     /// The window system's last word, while no modifier key went by since
     /// (its report on that key is still to come).
     static REPORTED: Cell<Option<Modifiers>> = const { Cell::new(None) };
+    /// When a modifier key was last seen without a follow-up `ModifiersChanged`
+    /// report yet; expires quickly so a dropped XWayland report never disables
+    /// stale-modifier recovery permanently.
+    static MODIFIER_SEEN_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
 }
 
 /// The window system said which modifiers are held.
@@ -224,12 +228,35 @@ pub fn reported(modifiers: Modifiers) {
     if tracing() {
         eprintln!("key-trace: window system modifiers {modifiers:?}");
     }
+    MODIFIER_SEEN_AT.with(|t| t.set(None));
     REPORTED.with(|r| r.set(Some(modifiers)));
 }
 
 /// A modifier key went down or up; the window system reports on it next.
 pub fn modifier_key_seen() {
+    MODIFIER_SEEN_AT.with(|t| t.set(Some(std::time::Instant::now())));
     REPORTED.with(|r| r.set(None));
+}
+
+/// Releases all modifier keys inside Slint and resets our modifier tracker.
+/// Called when the window loses focus (e.g. Hyprland `Super+workspace` or
+/// `Alt+Tab`) so a release eaten by the compositor never leaves Slint stuck
+/// thinking Ctrl/Alt/Meta/Shift is held when focus returns.
+pub fn release_all_modifiers(window: &slint::Window) {
+    MODIFIER_SEEN_AT.with(|t| t.set(None));
+    REPORTED.with(|r| r.set(Some(Modifiers::default())));
+    for key in [
+        Key::Control,
+        Key::ControlR,
+        Key::Alt,
+        Key::AltGr,
+        Key::Shift,
+        Key::ShiftR,
+        Key::Meta,
+        Key::MetaR,
+    ] {
+        window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
 }
 
 /// A key Slint read with `read` held: when the window system says some of
@@ -240,7 +267,23 @@ pub fn correct(text: &str, read: Modifiers) -> bool {
         modifier_key_seen();
         return false;
     }
-    let Some(reported) = REPORTED.with(Cell::get) else { return false };
+    let reported = match REPORTED.with(Cell::get) {
+        Some(mods) => mods,
+        None => {
+            // If a modifier key arrived more than 250ms ago with no follow-up
+            // `ModifiersChanged` (e.g. XWayland swallowed the release across a
+            // compositor workspace switch), fall back to empty modifiers so
+            // stale Ctrl/Alt/Meta cannot lock out the keyboard forever.
+            let expired = MODIFIER_SEEN_AT
+                .with(Cell::get)
+                .is_some_and(|at| at.elapsed() > std::time::Duration::from_millis(250));
+            if expired {
+                Modifiers::default()
+            } else {
+                return false;
+            }
+        }
+    };
     let stale = stale_against(read, reported);
     if !stale.any() {
         return false;

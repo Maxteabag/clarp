@@ -391,16 +391,14 @@ export component AppWindow inherits Window {
     in property <[TableRow]> block-view-body;
     property <[TableRow]> empty-table-rows;
     out property <bool> artifact-panel-focused: ArtifactPanelBridge.open
-        && (ArtifactPanelBridge.fullscreen ? artifact-panel-full.panel-focused : artifact-panel.panel-focused);
+        && (ArtifactPanelBridge.focused
+            || (ArtifactPanelBridge.fullscreen ? artifact-panel-full.panel-focused : artifact-panel.panel-focused));
     public function focus-artifact-panel() {
+        ArtifactPanelBridge.focus-request += 1;
         if (ArtifactPanelBridge.fullscreen) {
             artifact-panel-full.focus-body();
-        } else if (artifact-panel.width > 0px) {
+        } else if (artifact-panel.visible && artifact-panel.width > 0px) {
             artifact-panel.focus-body();
-        } else {
-            // While the side panel is still at 0px on its first animated frame,
-            // keep keyboard focus on the window root so Escape works immediately.
-            keys.focus();
         }
     }
     public function focus-block-view() {
@@ -853,11 +851,15 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            // Docked right-hand slide-in Artifacts side panel (next to Workspace,
-            // leaving the chat live and interactive while reading artifacts).
+            // Docked fallback Artifacts side panel when Workspace is hidden
+            // (e.g. inspecting a report from Updates or Organization). On the
+            // Chats surface, artifacts live inside their own first-class Pane
+            // in Workspace so they can be moved, resized, and focused like panes.
             artifact-panel := ArtifactSidePanel {
                 docked: true;
-                visible: !ArtifactPanelBridge.fullscreen;
+                visible: !ArtifactPanelBridge.fullscreen
+                    && ArtifactPanelBridge.open
+                    && root.surface != "chats";
                 workspace-width: Math.max(400px, root.width - (root.nav-rail-visible ? 56px : 0px) - sidebar.width);
             }
         }

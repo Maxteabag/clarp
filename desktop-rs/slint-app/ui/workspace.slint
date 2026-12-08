@@ -9,7 +9,7 @@ import { AgentAvatar } from "avatar.slint";
 import { KeyHint } from "artifacts.slint";
 import { FindBridge, FindBar } from "find_bar.slint";
 import { HostDownCard, HostDownPanel, HostDownBridge } from "host_down.slint";
-import { ArtifactPanelBridge } from "artifact_panel.slint";
+import { ArtifactPanelBridge, ArtifactSidePanel } from "artifact_panel.slint";
 
 // Typing in one pane shows in the others on the same chat: the text goes
 // here (bumping `set`) for each pane on `session` but `except`, so a key
@@ -222,6 +222,8 @@ export struct PaneView {
     scroll-kind: string,
     // Number of artifacts in this chat (shown as a badge on the header's Artifacts button).
     artifact-count: int,
+    // True when this pane hosts the first-class Artifact / Living Canvas view.
+    is-artifact: bool,
 }
 
 export struct SplitView {
@@ -295,14 +297,20 @@ export component Pane inherits Rectangle {
     // The transcript and composer tell the window where the keyboard is and
     // whether the reader follows, for shortcuts and checks.
     callback reported(bool, bool, length, bool, bool, int);
-    background: Look.keyboard-focus ? (root.pane.active ? Palette.control : Palette.raised) : transparent;
-    border-width: 0px;
-    border-radius: Look.keyboard-focus ? 3px : 0px;
+    // Whether multiple panes are shown side-by-side so crisp pane borders show.
+    in property <bool> multi-pane: false;
+    background: Look.keyboard-focus
+        ? (root.pane.active ? Palette.control : Palette.raised)
+        : (root.pane.is-artifact ? Palette.sunken : (root.multi-pane ? Palette.window : transparent));
+    border-width: root.multi-pane ? (root.pane.active ? 1.5px : 1px) : 0px;
+    border-color: root.pane.active
+        ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
+        : Palette.border;
+    border-radius: Look.keyboard-focus ? 3px : (root.multi-pane ? 6px : 0px);
     clip: true;
-    // Dim an inactive pane with a translucent window-coloured scrim instead of
-    // component-level opacity so the software renderer never allocates a
-    // full-pane offscreen layer.
-    property <float> dim-alpha: root.pane.active ? 0.0 : 0.24;
+    // Dim an inactive chat pane subtly with a translucent scrim (skip on
+    // artifact panes so embedded HTML/PDF content stays crisp).
+    property <float> dim-alpha: (root.pane.active || root.pane.is-artifact) ? 0.0 : 0.14;
     animate dim-alpha { duration: ChatLook.reduced-motion ? 0ms : 120ms; }
 
     function report() {
@@ -612,6 +620,7 @@ export component Pane inherits Rectangle {
         clicked => { composer.focus(); }
     }
     VerticalLayout {
+        visible: !root.pane.is-artifact;
         padding: 2px;
         // [c] Chat and [i] Insert: the pane's two keyboard regions, framed
         // as sqlit frames its panes.
@@ -1756,6 +1765,17 @@ export component Pane inherits Rectangle {
             vertical-alignment: top;
         }
     }
+    if root.pane.is-artifact: ArtifactSidePanel {
+        pane-mode: true;
+        docked: false;
+        x: 1px;
+        y: 1px;
+        width: Math.max(0px, parent.width - 2px);
+        height: Math.max(0px, parent.height - 2px);
+        workspace-width: Math.max(0px, parent.width - 2px);
+        visible: root.pane.shown && !ArtifactPanelBridge.fullscreen && ArtifactPanelBridge.open;
+        pane-activated => { root.activate(); }
+    }
     if root.dim-alpha > 0.001: Rectangle {
         x: 0;
         y: 0;
@@ -1783,7 +1803,25 @@ component Handle inherits Rectangle {
     y: root.split.vertical ? root.sy : root.sy + root.sh * root.live-ratio - root.gap / 2;
     width: root.split.vertical ? root.gap : root.sw;
     height: root.split.vertical ? root.sh : root.gap;
-    background: drag.pressed ? Palette.muted : drag.has-hover ? Palette.faint : transparent;
+    background: drag.pressed ? Palette.accent.with-alpha(0.22) : drag.has-hover ? Palette.accent.with-alpha(0.12) : transparent;
+    // Always-visible crisp split boundary line between panes; widens and
+    // highlights in accent color while hovered or dragged.
+    Rectangle {
+        x: root.split.vertical ? (parent.width - self.width) / 2 : 0px;
+        y: root.split.vertical ? 0px : (parent.height - self.height) / 2;
+        width: root.split.vertical ? (drag.pressed || drag.has-hover ? 2px : 1px) : parent.width;
+        height: root.split.vertical ? parent.height : (drag.pressed || drag.has-hover ? 2px : 1px);
+        background: drag.pressed || drag.has-hover ? Palette.accent : Palette.border;
+    }
+    // Subtle center drag grip pill on hover/drag.
+    if drag.has-hover || drag.pressed: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.split.vertical ? 3px : 28px;
+        height: root.split.vertical ? 28px : 3px;
+        border-radius: 2px;
+        background: Palette.accent;
+    }
     drag := TouchArea {
         mouse-cursor: root.split.vertical ? col-resize : row-resize;
         moved => {
@@ -1840,7 +1878,7 @@ export component Workspace inherits Rectangle {
     callback open-terminal(string);
     callback talk(string);
     callback toggle-sidebar();
-    property <length> gap: Look.pane-gap;
+    property <length> gap: Math.max(6px, Look.pane-gap);
     // In Standard mode, hide the top workspace tab strip while there is only
     // a single workspace; show it automatically once a second workspace exists,
     // or always in Keyboard focus mode.
@@ -1919,6 +1957,7 @@ export component Workspace inherits Rectangle {
     }
     for pane in root.panes: Pane {
         visible: pane.shown;
+        multi-pane: root.splits.length > 0;
         x: Math.round(pane.x * root.width / 1px) * 1px + root.gap / 2;
         y: root.top + Math.round(pane.y * root.area-height / 1px) * 1px + root.gap / 2;
         width: Math.max(1px, Math.round(pane.width * root.width / 1px) * 1px - root.gap);

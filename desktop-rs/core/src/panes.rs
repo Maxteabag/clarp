@@ -17,6 +17,17 @@ const MAXIMUM_DEPTH: usize = 8;
 const MAXIMUM_PANES: usize = 16;
 const MAXIMUM_WORKSPACES: usize = 8;
 
+/// Session prefix marking a first-class Artifact / Living Canvas pane inside
+/// the workspace split tree. Artifact panes participate in spatial focus,
+/// movement/swapping, split drag-resizing, zooming, and closing just like chat
+/// panes, while keeping the workspace's active chat selection untouched.
+pub const ARTIFACT_PANE_PREFIX: &str = "artifact:";
+pub const ARTIFACT_PANE_SESSION: &str = "artifact:panel";
+
+pub fn is_artifact_session(session: &str) -> bool {
+    session.starts_with(ARTIFACT_PANE_PREFIX)
+}
+
 fn clamped_ratio(ratio: f64) -> f64 {
     ratio.clamp(0.15, 0.85)
 }
@@ -118,6 +129,61 @@ impl Node {
                 }
             }
         }
+    }
+
+    /// Swap two leaves' positions in the split tree while keeping each leaf's
+    /// `id` and `session` intact (moving one pane into the other's slot).
+    fn swap_leaves(&mut self, first_id: &str, second_id: &str) -> bool {
+        if first_id.is_empty() || second_id.is_empty() || first_id == second_id {
+            return false;
+        }
+        let Some(Node::Leaf { session: first_session, .. }) = self.find_leaf(first_id).cloned() else {
+            return false;
+        };
+        let Some(Node::Leaf { session: second_session, .. }) = self.find_leaf(second_id).cloned() else {
+            return false;
+        };
+        fn replace(node: &mut Node, a_id: &str, a_sess: &str, b_id: &str, b_sess: &str) {
+            match node {
+                Node::Leaf { id, session } => {
+                    if id == a_id {
+                        *id = b_id.to_owned();
+                        *session = b_sess.to_owned();
+                    } else if id == b_id {
+                        *id = a_id.to_owned();
+                        *session = a_sess.to_owned();
+                    }
+                }
+                Node::Split { first, second, .. } => {
+                    replace(first, a_id, a_sess, b_id, b_sess);
+                    replace(second, a_id, a_sess, b_id, b_sess);
+                }
+            }
+        }
+        replace(self, first_id, &first_session, second_id, &second_session);
+        true
+    }
+
+    /// Return a copy of this tree with ephemeral `artifact:` leaves removed so
+    /// saved layouts remain clean across restarts and older clients.
+    fn without_artifact_leaves(&self) -> Node {
+        let mut copy = self.clone();
+        let artifact_ids: Vec<String> = copy
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| match leaf {
+                Node::Leaf { id, session } if is_artifact_session(session) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        for id in artifact_ids {
+            if copy.leaves().len() > 1 {
+                copy.close(&id);
+            } else if let Some(Node::Leaf { session, .. }) = copy.find_mut(&id) {
+                session.clear();
+            }
+        }
+        copy
     }
 
     /// Remove leaf `target`; its sibling takes the parent's place.
@@ -495,10 +561,28 @@ impl PaneTree {
         self.persist_workspaces(false);
     }
 
+    fn save_state_persisted(&self) -> Object {
+        let clean = self.root.without_artifact_leaves();
+        let active = if clean.find_leaf(&self.active_pane_id).is_some() {
+            self.active_pane_id.clone()
+        } else {
+            clean.leaves().first().map(|l| l.id().to_owned()).unwrap_or_default()
+        };
+        let zoom = if !self.zoomed_pane_id.is_empty() && clean.find_leaf(&self.zoomed_pane_id).is_some() {
+            self.zoomed_pane_id.clone()
+        } else {
+            String::new()
+        };
+        json!({"root": clean.serialize(), "activePaneId": active, "zoomedPaneId": zoom})
+            .as_object()
+            .cloned()
+            .unwrap_or_default()
+    }
+
     fn encoded_collection(&self) -> String {
         let mut states: Map<String, Value> =
             self.workspace_states.iter().map(|(k, v)| (k.clone(), Value::Object(v.clone()))).collect();
-        states.insert(self.active_workspace.clone(), Value::Object(self.save_state()));
+        states.insert(self.active_workspace.clone(), Value::Object(self.save_state_persisted()));
         let names: Map<String, Value> =
             self.workspace_names.iter().map(|(k, v)| (k.clone(), Value::from(v.as_str()))).collect();
         json!({"version": 1, "active": self.active_workspace, "names": names, "states": states}).to_string()
@@ -850,26 +934,108 @@ impl PaneTree {
         self.emit_active();
     }
 
-    /// prev/next cycle in layout order; left/right/up/down follow the
-    /// rendered rectangles and stop at an outer edge instead of wrapping.
-    pub fn navigate(&mut self, direction: &str) {
+    /// Returns the ID of the first artifact pane in the active workspace, if any.
+    pub fn find_artifact_pane(&self) -> Option<String> {
+        self.root.leaves().into_iter().find_map(|leaf| match leaf {
+            Node::Leaf { id, session } if is_artifact_session(session) => Some(id.clone()),
+            _ => None,
+        })
+    }
+
+    /// True when the active pane is an artifact pane.
+    pub fn active_is_artifact(&self) -> bool {
+        is_artifact_session(&self.active_session())
+    }
+
+    /// Opens (or focuses an existing) Artifact pane directly to the right of
+    /// `beside_pane_id` (falling back to the active non-artifact pane).
+    pub fn open_artifact_pane(&mut self, beside_pane_id: &str) -> String {
+        if let Some(existing) = self.find_artifact_pane() {
+            let zoom_changed = !self.zoomed_pane_id.is_empty() && self.zoomed_pane_id != existing;
+            if zoom_changed {
+                self.zoomed_pane_id.clear();
+            }
+            let active_changed = self.active_pane_id != existing;
+            self.active_pane_id = existing.clone();
+            if zoom_changed {
+                self.emit_tree();
+            }
+            if active_changed {
+                self.emit_active();
+            }
+            return existing;
+        }
+        if self.pane_count() >= MAXIMUM_PANES {
+            return self.active_pane_id.clone();
+        }
+        let anchor = if !beside_pane_id.is_empty()
+            && self.root.find_leaf(beside_pane_id).is_some_and(|n| match n {
+                Node::Leaf { session, .. } => !is_artifact_session(session),
+                _ => false,
+            })
+        {
+            beside_pane_id.to_owned()
+        } else if !self.active_is_artifact() && self.root.find_leaf(&self.active_pane_id).is_some() {
+            self.active_pane_id.clone()
+        } else {
+            self.root
+                .leaves()
+                .first()
+                .map(|l| l.id().to_owned())
+                .unwrap_or_else(|| self.active_pane_id.clone())
+        };
+        let pane = self.next_id("pane");
+        let split_id = self.next_id("split");
+        if self.root.split(&anchor, "vertical", Node::leaf(pane.clone(), ARTIFACT_PANE_SESSION.to_owned()), split_id) {
+            self.active_pane_id = pane.clone();
+            self.zoomed_pane_id.clear();
+            self.emit_tree();
+            self.emit_active();
+            return pane;
+        }
+        self.active_pane_id.clone()
+    }
+
+    /// Closes all artifact panes in the active workspace, returning true if
+    /// any were closed.
+    pub fn close_artifact_panes(&mut self) -> bool {
+        let ids: Vec<String> = self
+            .root
+            .leaves()
+            .into_iter()
+            .filter_map(|leaf| match leaf {
+                Node::Leaf { id, session } if is_artifact_session(session) => Some(id.clone()),
+                _ => None,
+            })
+            .collect();
+        if ids.is_empty() {
+            return false;
+        }
+        for id in ids {
+            if self.pane_count() > 1 {
+                self.close_pane(&id);
+            } else if let Some(Node::Leaf { session, .. }) = self.root.find_mut(&id) {
+                session.clear();
+                self.emit_tree();
+                self.emit_active();
+            }
+        }
+        true
+    }
+
+    /// Spatial neighbor of `pane_id` in `direction` (`left`, `right`, `up`, `down`).
+    fn neighbor_in_direction(&self, pane_id: &str, direction: &str) -> Option<String> {
         let panes = self.root.panes();
         if panes.len() <= 1 {
-            return;
-        }
-        let number = |pane: &Object, key: &str| pane.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-        let Some(index) = panes.iter().position(|p| text(p.get("id")) == self.active_pane_id) else { return };
-        if direction == "prev" || direction == "next" {
-            let len = panes.len();
-            let next = if direction == "prev" { (index + len - 1) % len } else { (index + 1) % len };
-            self.move_focus(text(panes[next].get("id")));
-            return;
+            return None;
         }
         let horizontal = direction == "left" || direction == "right";
         let vertical = direction == "up" || direction == "down";
         if !horizontal && !vertical {
-            return;
+            return None;
         }
+        let number = |pane: &Object, key: &str| pane.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+        let index = panes.iter().position(|p| text(p.get("id")) == pane_id)?;
         let negative = direction == "left" || direction == "up";
         let current = &panes[index];
         let (cx, cy, cw, ch) = (number(current, "x"), number(current, "y"), number(current, "width"), number(current, "height"));
@@ -886,7 +1052,7 @@ impl PaneTree {
         let mut best: Option<([f64; 5], String)> = None;
         for candidate in &panes {
             let candidate_id = text(candidate.get("id"));
-            if candidate_id == self.active_pane_id {
+            if candidate_id == pane_id {
                 continue;
             }
             let (x, y, w, h) = (number(candidate, "x"), number(candidate, "y"), number(candidate, "width"), number(candidate, "height"));
@@ -926,7 +1092,39 @@ impl PaneTree {
                 best = Some((score, candidate_id));
             }
         }
-        if let Some((_, target)) = best {
+        best.map(|(_, target)| target)
+    }
+
+    /// Moves the active pane into its spatial neighbor's slot in `direction`
+    /// (`left`, `right`, `up`, `down`), keeping focus on the moved pane.
+    pub fn move_active(&mut self, direction: &str) -> bool {
+        let Some(target) = self.neighbor_in_direction(&self.active_pane_id, direction) else {
+            return false;
+        };
+        let active = self.active_pane_id.clone();
+        if !self.root.swap_leaves(&active, &target) {
+            return false;
+        }
+        self.zoomed_pane_id.clear();
+        self.emit_tree();
+        true
+    }
+
+    /// prev/next cycle in layout order; left/right/up/down follow the
+    /// rendered rectangles and stop at an outer edge instead of wrapping.
+    pub fn navigate(&mut self, direction: &str) {
+        let panes = self.root.panes();
+        if panes.len() <= 1 {
+            return;
+        }
+        if direction == "prev" || direction == "next" {
+            let Some(index) = panes.iter().position(|p| text(p.get("id")) == self.active_pane_id) else { return };
+            let len = panes.len();
+            let next = if direction == "prev" { (index + len - 1) % len } else { (index + 1) % len };
+            self.move_focus(text(panes[next].get("id")));
+            return;
+        }
+        if let Some(target) = self.neighbor_in_direction(&self.active_pane_id, direction) {
             self.move_focus(target);
         }
     }

@@ -894,6 +894,7 @@ impl App {
         view.marked = if pane.marked.0 == pane.session { pane.marked.1.clone() } else { String::new() }.into();
         view.reveal_request = pane.reveal_request;
         view.reveal_index = pane.reveal_index;
+        view.is_artifact = clarp_core::panes::is_artifact_session(&pane.session);
         view.draft_cursor = pane.draft_cursor;
         crate::mention_view::apply(self, pane, &mut view);
         view.scroll_kind = pane.scroll_kind.into();
@@ -1977,6 +1978,10 @@ impl App {
         let mut panes = std::mem::take(&mut *self.pane_state.borrow_mut());
         for pane in &mut panes {
             let session = pane.session.clone();
+            if clarp_core::panes::is_artifact_session(&session) {
+                pane.view = self.pane_view(pane);
+                continue;
+            }
             let presentation = self.presentation_key(&session);
             let fresh = rebound.contains(&pane.id);
             // A preference re-presents a transcript only when one its rows
@@ -2032,8 +2037,9 @@ impl App {
         crate::live_view::keep_ticking(running);
         let views: Vec<PaneView> = panes.iter().map(|p| p.view.clone()).collect();
         *self.pane_state.borrow_mut() = panes;
-        // Panes that stay keep their elements (and the keyboard): drop the
-        // closed ones, insert new ones where the layout puts them.
+        // Remove closed panes, update kept panes in place by id (so moving or
+        // swapping panes keeps their Slint elements, scroll, and focus intact),
+        // and append newly opened panes.
         let mut index = 0;
         while index < self.panes.row_count() {
             let id = self.panes.row_data(index).map(|v| v.id.clone()).unwrap_or_default();
@@ -2043,21 +2049,22 @@ impl App {
                 self.panes.remove(index);
             }
         }
-        for (index, view) in views.into_iter().enumerate() {
-            match self.panes.row_data(index) {
-                Some(current) if current.id == view.id => {
-                    if current != view {
-                        self.panes.set_row_data(index, view);
-                    }
+        for view in views {
+            if let Some(pos) = (0..self.panes.row_count())
+                .find(|&i| self.panes.row_data(i).is_some_and(|c| c.id == view.id))
+            {
+                if self.panes.row_data(pos).as_ref() != Some(&view) {
+                    self.panes.set_row_data(pos, view);
                 }
-                _ => {
-                    // Kept panes' order never changes, so the new pane goes here.
-                    self.panes.insert(index, view);
-                }
+            } else {
+                self.panes.push(view);
             }
         }
         if let Some(window) = crate::window() && crate::artifact_panel::is_open(&window) {
             crate::artifact_panel::sync_aux_tabs(self, &window);
+            if layout_changed {
+                crate::artifact_panel::sync_webview(self, &window);
+            }
         }
     }
 

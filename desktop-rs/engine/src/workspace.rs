@@ -79,6 +79,10 @@ impl Engine {
                 Signal::ActivePaneChanged => {
                     self.changes.push(Change::Panes);
                     let session = self.panes.tree.active_session();
+                    // Focusing an artifact pane keeps the active chat selection intact.
+                    if clarp_core::panes::is_artifact_session(&session) {
+                        continue;
+                    }
                     if !session.is_empty() && session != self.selected {
                         self.select(&session);
                     } else if session.is_empty() && !self.selected.is_empty() {
@@ -98,7 +102,7 @@ impl Engine {
             .tree
             .visible_sessions()
             .into_iter()
-            .filter(|session| !session.is_empty())
+            .filter(|session| !session.is_empty() && !clarp_core::panes::is_artifact_session(session))
             .map(str::to_owned)
             .collect();
         self.live_shown(&sessions);

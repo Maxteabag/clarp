@@ -309,3 +309,69 @@ fn dismissing_a_layout_conflict_accepts_the_newer_layout_and_saves_normally_afte
     assert_eq!(saved_session(&store.read_collection()), "gamma");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn move_active_swaps_pane_across_neighbors_and_keeps_focus_on_moved_pane() {
+    let mut panes = PaneTree::new();
+    panes.set_active_session("alpha");
+    let left_id = panes.active_pane_id().to_owned();
+    panes.split_active("vertical", "beta");
+    let right_id = panes.active_pane_id().to_owned();
+
+    // Move right pane ("beta") left into alpha's slot.
+    assert!(panes.move_active("left"));
+    assert_eq!(panes.active_pane_id(), right_id, "focus follows the moved pane");
+    let layout = panes.pane_layout();
+    let beta = layout.iter().find(|p| p["id"] == right_id).unwrap();
+    let alpha = layout.iter().find(|p| p["id"] == left_id).unwrap();
+    assert!(beta["x"].as_f64().unwrap() < alpha["x"].as_f64().unwrap(), "beta is now on the left");
+
+    // Moving left again at outer edge is a clean no-op.
+    assert!(!panes.move_active("left"));
+
+    // Move it back right.
+    assert!(panes.move_active("right"));
+    let layout = panes.pane_layout();
+    let beta = layout.iter().find(|p| p["id"] == right_id).unwrap();
+    let alpha = layout.iter().find(|p| p["id"] == left_id).unwrap();
+    assert!(beta["x"].as_f64().unwrap() > alpha["x"].as_f64().unwrap(), "beta moved back right");
+}
+
+#[test]
+fn artifact_pane_opens_to_right_of_opener_moves_and_closes_cleanly() {
+    let (store, dir) = temp_store();
+    let mut panes = PaneTree::persisted(&store, false);
+    panes.set_active_session("chat-a");
+    let pane_a = panes.active_pane_id().to_owned();
+    panes.split_active("vertical", "chat-b");
+    let pane_b = panes.active_pane_id().to_owned();
+
+    // Focus pane_a (left) and open an artifact from it: should split directly to pane_a's right.
+    panes.focus_pane(&pane_a);
+    let art_id = panes.open_artifact_pane(&pane_a);
+    assert!(panes.active_is_artifact());
+    assert_eq!(panes.active_pane_id(), art_id);
+    let layout = panes.pane_layout();
+    let a_rect = layout.iter().find(|p| p["id"] == pane_a).unwrap();
+    let art_rect = layout.iter().find(|p| p["id"] == art_id).unwrap();
+    let b_rect = layout.iter().find(|p| p["id"] == pane_b).unwrap();
+    assert!(art_rect["x"].as_f64().unwrap() > a_rect["x"].as_f64().unwrap(), "artifact opens to right of opener");
+    assert!(art_rect["x"].as_f64().unwrap() < b_rect["x"].as_f64().unwrap(), "artifact stays beside opener, left of chat-b");
+
+    // Artifact pane is movable just like any other pane!
+    assert!(panes.move_active("right"));
+    let layout = panes.pane_layout();
+    let art_rect = layout.iter().find(|p| p["id"] == art_id).unwrap();
+    let b_rect = layout.iter().find(|p| p["id"] == pane_b).unwrap();
+    assert!(art_rect["x"].as_f64().unwrap() > b_rect["x"].as_f64().unwrap(), "artifact moved right of chat-b");
+
+    // Ephemeral artifact panes are stripped from persisted workspaces.json.
+    panes.flush_writes(&store);
+    assert!(!store.read_collection().contains("artifact:"), "persisted layout omits ephemeral artifact panes");
+
+    // Closing artifact panes removes it cleanly.
+    assert!(panes.close_artifact_panes());
+    assert!(panes.find_artifact_pane().is_none());
+    assert_eq!(panes.pane_count(), 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

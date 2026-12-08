@@ -65,6 +65,11 @@ pub fn context(app: &App, window: &AppWindow) -> &'static str {
             if window.get_sidebar_focused() {
                 return "sidebar";
             }
+            // When the artifact view is mounted as a first-class workspace pane,
+            // it participates in normal pane navigation & movement shortcuts.
+            if window.get_surface() == "chats" && app.engine.borrow().panes().find_artifact_pane().is_some() {
+                return "pane";
+            }
         }
         return "modal";
     }
@@ -166,17 +171,42 @@ thread_local! {
     static LAST_REGION: std::cell::Cell<&'static str> = const { std::cell::Cell::new("composer") };
 }
 
+/// True when the currently focused Slint item is alive and visible along its
+/// entire parent chain (catches focus trapped inside hidden surfaces/panes).
+fn has_live_visible_focus(window: &AppWindow) -> bool {
+    use i_slint_core::item_tree::ParentItemTraversalMode;
+    let inner = i_slint_core::window::WindowInner::from_pub(window.window());
+    let Some(mut item) = inner.focus_item.borrow().upgrade() else {
+        return false;
+    };
+    loop {
+        if !item.is_visible() {
+            return false;
+        }
+        match item.parent_item(ParentItemTraversalMode::StopAtPopups) {
+            Some(parent) => item = parent,
+            None => return true,
+        }
+    }
+}
+
 /// The window is in front again (or a key arrived) and nothing in it has
 /// the keyboard: the region that last had it gets it back.
 pub fn regain_keyboard(app: &App, window: &AppWindow) {
-    // A dialog keeps its own.
-    if !app.overlay.borrow().is_empty() {
+    // A blocking modal dialog keeps its own focus; non-blocking docked/pane
+    // artifact views still recover focus if it was dropped across window switches.
+    let overlay = app.overlay.borrow().clone();
+    let blocking_overlay = !overlay.is_empty()
+        && !(matches!(overlay.as_str(), "report" | crate::block_view::OVERLAY)
+            && crate::artifact_panel::is_open(window)
+            && !crate::artifact_panel::is_fullscreen(window));
+    if blocking_overlay {
         return;
     }
-    // What has the keyboard must be shown: a key for something hidden (the
-    // chats' composer behind Updates) goes nowhere, not even to the
-    // window's own keys (Ctrl+F did nothing in Updates, #846).
-    if i_slint_core::window::WindowInner::from_pub(window.window()).focus_item.borrow().upgrade().is_some_and(|item| item.is_visible()) {
+    // What has the keyboard must be shown along its full parent chain: a key
+    // for something hidden (the chats' composer behind Updates, or an inactive
+    // workspace pane) goes nowhere, not even to the window's own keys (#846).
+    if has_live_visible_focus(window) {
         return;
     }
     if app.switcher.borrow().open {
@@ -186,6 +216,11 @@ pub fn regain_keyboard(app: &App, window: &AppWindow) {
     }
     if surface_takes_keyboard(window) {
         eprintln!("clarp-slint: keyboard: nothing shown had the keyboard; giving it back to {}", window.get_surface());
+        return;
+    }
+    if app.engine.borrow().panes().active_is_artifact() && crate::artifact_panel::is_open(window) {
+        eprintln!("clarp-slint: keyboard: nothing shown had the keyboard; giving it back to the artifact pane");
+        window.invoke_focus_artifact_panel();
         return;
     }
     let region = LAST_REGION.with(std::cell::Cell::get);
@@ -889,8 +924,15 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             layout_changed = true;
         }
         "close-pane" => {
-            let active = app.engine.borrow().panes().active_pane_id().to_owned();
-            app.engine.borrow_mut().with_panes(|p| p.close_pane(&active));
+            let (active, is_artifact) = {
+                let engine = app.engine.borrow();
+                (engine.panes().active_pane_id().to_owned(), engine.panes().active_is_artifact())
+            };
+            if is_artifact {
+                crate::artifact_panel::close(app, window);
+            } else {
+                app.engine.borrow_mut().with_panes(|p| p.close_pane(&active));
+            }
             layout_changed = true;
         }
         "zoom" => {
@@ -923,6 +965,12 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
             app.engine.borrow_mut().with_panes(|p| p.close_workspace(&active));
             layout_changed = true;
+        }
+        _ if action.starts_with("move-pane-") => {
+            let direction = action.trim_start_matches("move-pane-").to_owned();
+            if app.engine.borrow_mut().with_panes(|p| p.move_active(&direction)) {
+                layout_changed = true;
+            }
         }
         _ if action.starts_with("move-") => {
             let direction = action.trim_start_matches("move-").to_owned();
@@ -1066,7 +1114,13 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     pump_now(app);
     if layout_changed {
         app.refresh(&[Change::Panes]);
-        if vim_on(app) && !typing { app.focus_transcript() } else { app.focus_composer() }
+        if app.engine.borrow().panes().active_is_artifact() {
+            window.invoke_focus_artifact_panel();
+        } else if vim_on(app) && !typing {
+            app.focus_transcript();
+        } else {
+            app.focus_composer();
+        }
     }
     true
 }

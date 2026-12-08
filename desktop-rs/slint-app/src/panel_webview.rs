@@ -423,15 +423,35 @@ mod imp {
         LIVE.with(|l| l.borrow().is_some())
     }
 
+    /// Restores X11/native keyboard focus to the parent winit host window so
+    /// an embedded child WebView (GTK/WebKitGTK on Linux X11/XWayland) never
+    /// leaves the main Slint window unresponsive to keystrokes after clicking
+    /// back into Slint or hiding/closing the WebView.
+    pub fn reclaim_host_focus(window: &AppWindow) {
+        #[cfg(target_os = "linux")]
+        {
+            flush_gtk();
+        }
+        window.window().with_winit_window(|w| {
+            w.focus_window();
+        });
+    }
+
     pub fn teardown() {
-        LIVE.with(|l| {
+        let was_alive = LIVE.with(|l| {
             if let Some(live) = l.borrow_mut().take() {
                 let _ = live.webview.set_visible(false);
                 drop(live);
                 #[cfg(target_os = "linux")]
                 flush_gtk();
+                true
+            } else {
+                false
             }
         });
+        if was_alive && let Some(window) = crate::window() {
+            reclaim_host_focus(&window);
+        }
     }
 
     pub fn set_bounds(window: &AppWindow, bounds: PreviewBounds) {
@@ -479,7 +499,7 @@ mod imp {
         // Hide without spawning when on Source tab, covered by an overlay,
         // or before the panel has measurable geometry.
         if !visible || !phys.is_usable() {
-            LIVE.with(|l| {
+            let became_hidden = LIVE.with(|l| {
                 if let Some(live) = l.borrow_mut().as_mut() {
                     if live.visible {
                         let _ = live.webview.set_visible(false);
@@ -489,9 +509,14 @@ mod imp {
                             flush_gtk();
                             live.gtk_pump = None;
                         }
+                        return true;
                     }
                 }
+                false
             });
+            if became_hidden {
+                reclaim_host_focus(window);
+            }
             return MountOutcome::Hidden;
         }
 
@@ -600,6 +625,8 @@ mod imp {
         false
     }
 
+    pub fn reclaim_host_focus(_window: &AppWindow) {}
+
     pub fn teardown() {}
 
     pub fn set_bounds(_window: &AppWindow, _bounds: PreviewBounds) {}
@@ -624,7 +651,7 @@ mod imp {
     }
 }
 
-pub use imp::{is_alive, set_bounds, set_zoom, sync, teardown};
+pub use imp::{is_alive, reclaim_host_focus, set_bounds, set_zoom, sync, teardown};
 
 /// Pure decision helper for whether an overlay/surface is covering the side
 /// panel and must hide any native child WebView.

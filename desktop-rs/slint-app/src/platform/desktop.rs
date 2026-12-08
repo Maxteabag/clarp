@@ -431,12 +431,21 @@ fn watch_window() {
             WindowEvent::Focused(focused) => {
                 let focused = *focused;
                 FOCUSED.with(|f| f.set(focused));
+                if !focused {
+                    CTRL_HELD.with(|c| c.set(false));
+                }
                 SERVICES.with(|slot| {
                     if let Some(services) = slot.borrow_mut().as_mut() {
                         services.focused = focused;
                     }
                 });
                 later(move || {
+                    if !focused {
+                        if let Some(window) = crate::window() {
+                            window.global::<crate::Look>().set_ctrl_held(false);
+                            super::keyboard::release_all_modifiers(window.window());
+                        }
+                    }
                     if focused {
                         cancel_unfocused_trim();
                         crate::note_window_active();
@@ -519,7 +528,20 @@ fn watch_window() {
                     }
                 }
             }
-            WindowEvent::MouseInput { .. } | WindowEvent::Touch(_) => {
+            WindowEvent::MouseInput { state, .. } => {
+                note_input();
+                // On Linux X11/XWayland, clicking back onto Slint after clicking
+                // inside an embedded GTK WebView child window does not always
+                // move X11 keyboard focus back to the parent winit window.
+                if state.is_pressed() && crate::panel_webview::is_alive() {
+                    later(|| {
+                        if let Some(window) = crate::window() {
+                            crate::panel_webview::reclaim_host_focus(&window);
+                        }
+                    });
+                }
+            }
+            WindowEvent::Touch(_) => {
                 note_input();
             }
             _ => {}

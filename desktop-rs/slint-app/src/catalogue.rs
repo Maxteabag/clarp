@@ -775,6 +775,42 @@ pub const ENTRIES: &[Entry] = &[
         &["horizontal split", "stack", "pane", "rows", "divide"],
     ),
     e(
+        "move-pane-left",
+        // i18n: Ctrl+K command palette, a command's name. Moves the active pane left in the split layout.
+        en::tr!("Move pane left"),
+        "layout",
+        // i18n: Ctrl+K command palette, the line under the command “Move pane left” saying what it does
+        en::tr!("Swaps the active pane with the pane to its left."),
+        &["swap pane left", "reorder pane", "pane left", "move artifact"],
+    ),
+    e(
+        "move-pane-right",
+        // i18n: Ctrl+K command palette, a command's name. Moves the active pane right in the split layout.
+        en::tr!("Move pane right"),
+        "layout",
+        // i18n: Ctrl+K command palette, the line under the command “Move pane right” saying what it does
+        en::tr!("Swaps the active pane with the pane to its right."),
+        &["swap pane right", "reorder pane", "pane right", "move artifact"],
+    ),
+    e(
+        "move-pane-up",
+        // i18n: Ctrl+K command palette, a command's name. Moves the active pane up in the split layout.
+        en::tr!("Move pane up"),
+        "layout",
+        // i18n: Ctrl+K command palette, the line under the command “Move pane up” saying what it does
+        en::tr!("Swaps the active pane with the pane above it."),
+        &["swap pane up", "reorder pane", "pane up", "move artifact"],
+    ),
+    e(
+        "move-pane-down",
+        // i18n: Ctrl+K command palette, a command's name. Moves the active pane down in the split layout.
+        en::tr!("Move pane down"),
+        "layout",
+        // i18n: Ctrl+K command palette, the line under the command “Move pane down” saying what it does
+        en::tr!("Swaps the active pane with the pane below it."),
+        &["swap pane down", "reorder pane", "pane down", "move artifact"],
+    ),
+    e(
         "close-pane",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Closes the active pane.
         en::tr!("Close pane"),

@@ -68,7 +68,8 @@ pub fn zoom_reset(window: &AppWindow) {
 }
 
 /// True when physical pointer coordinates `(phys_x, phys_y)` fall inside the
-/// open artifact side panel (docked on the right or expanded fullscreen).
+/// open artifact pane/panel (wherever it is placed in the workspace split tree
+/// or when expanded fullscreen).
 pub fn pointer_in_panel(window: &AppWindow, phys_x: f64, phys_y: f64) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
     if !bridge.get_open() || bridge.get_aux_tab() != "canvas" || bridge.get_mode() == "list" {
@@ -81,9 +82,17 @@ pub fn pointer_in_panel(window: &AppWindow, phys_x: f64, phys_y: f64) -> bool {
         return false;
     }
     let scale = f64::from(window.window().scale_factor()).max(0.1);
+    let lx = phys_x / scale;
+    let ly = phys_y / scale;
+    let rect = PANEL_BOUNDS.with(|b| b.get());
+    if rect.is_usable() {
+        return lx >= rect.x
+            && lx <= rect.x + rect.width
+            && ly >= rect.y
+            && ly <= rect.y + rect.height;
+    }
     let win_w = f64::from(window.window().size().width) / scale;
     let panel_w = f64::from(bridge.get_panel_width()).clamp(300.0, (win_w * 0.72).max(320.0));
-    let lx = phys_x / scale;
     lx >= (win_w - panel_w).max(0.0)
 }
 
@@ -212,6 +221,9 @@ thread_local! {
     static CURRENT_MESSAGE: RefCell<Option<MessageContext>> = const { RefCell::new(None) };
     /// Last reported logical preview body bounds from `ArtifactSidePanel`.
     static PREVIEW_BOUNDS: Cell<PreviewBounds> = const { Cell::new(PreviewBounds { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) };
+    /// Last reported logical outer bounds of `ArtifactSidePanel` (for accurate
+    /// Ctrl+wheel zoom routing wherever the artifact pane is moved).
+    static PANEL_BOUNDS: Cell<PreviewBounds> = const { Cell::new(PreviewBounds { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }) };
     /// One-shot timer to re-sync bounds after the 180 ms slide animation settles.
     static SETTLE_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     /// Auto-dismiss timer for the "Saved as artifact" toast.
@@ -437,6 +449,16 @@ pub fn bind(window: &AppWindow) {
                 sync_webview(&app, &window);
             }
         }
+    });
+    bridge.on_panel_bounds_changed(|x, y, width, height| {
+        PANEL_BOUNDS.with(|b| {
+            b.set(PreviewBounds {
+                x: f64::from(x),
+                y: f64::from(y),
+                width: f64::from(width),
+                height: f64::from(height),
+            });
+        });
     });
     bridge.on_sync_webview(|| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
@@ -1054,9 +1076,34 @@ fn show_list(app: &App, window: &AppWindow, session: &str) {
         let initial = if prior_index >= 0 { prior_index.clamp(0, total - 1) } else { 0 };
         bridge.set_selected_index(initial);
     }
-    bridge.set_open(true);
+    mark_panel_open(app, window);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
+}
+
+/// Marks the artifact panel open and ensures a first-class Artifact pane exists
+/// in the workspace split tree (by default split directly to the right of the
+/// pane from which the artifact was opened).
+fn mark_panel_open(app: &App, window: &AppWindow) {
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_open(true);
+    if window.get_surface() == "chats" {
+        let (opener, had) = {
+            let engine = app.engine.borrow();
+            let active = engine.panes().active_pane_id().to_owned();
+            let opener = if engine.panes().active_is_artifact() { String::new() } else { active };
+            (opener, engine.panes().find_artifact_pane().is_some())
+        };
+        app.engine.borrow_mut().with_panes(|p| {
+            p.open_artifact_pane(&opener);
+        });
+        if !had {
+            let changes = app.engine.borrow_mut().pump();
+            if !changes.is_empty() {
+                app.refresh_panes(window, &changes);
+            }
+        }
+    }
 }
 
 fn find_artifact(app: &App, id: &str) -> Option<Value> {
@@ -1218,7 +1265,7 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
     }
 
     sync_chat_artifacts(app, window);
-    bridge.set_open(true);
+    mark_panel_open(app, window);
     sync_webview(app, window);
     window.invoke_focus_report();
 }
@@ -1333,7 +1380,7 @@ fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) {
     }
 
     sync_chat_artifacts(app, window);
-    bridge.set_open(true);
+    mark_panel_open(app, window);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
 }
@@ -1969,7 +2016,7 @@ pub fn show_report(
     clear_pdf_bridge(&bridge);
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
-    bridge.set_open(true);
+    mark_panel_open(app, window);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
     if html {
@@ -2035,7 +2082,7 @@ pub fn show_block(
     }
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
-    bridge.set_open(true);
+    mark_panel_open(app, window);
     window.invoke_focus_artifact_panel();
     sync_webview(app, window);
 }
@@ -2150,15 +2197,27 @@ fn reset_closed_panel(window: &AppWindow) {
     CURRENT_DRAFT_TEXT.with(|t| t.borrow_mut().clear());
     PINNED_SOURCES.with(|s| *s.borrow_mut() = None);
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_focused(false);
+    PANEL_BOUNDS.with(|b| b.set(PreviewBounds::default()));
     panel_webview::teardown();
 }
 
-/// Closes the side panel and clears `"report"` / `"block"` overlay if active.
+/// Closes the side panel (and its workspace Artifact pane) and clears `"report"` / `"block"` overlay if active.
 pub fn close(app: &App, window: &AppWindow) {
     reset_closed_panel(window);
+    let closed_pane = app.engine.borrow_mut().with_panes(|p| p.close_artifact_panes());
+    if closed_pane {
+        let changes = app.engine.borrow_mut().pump();
+        if !changes.is_empty() {
+            app.refresh_panes(window, &changes);
+        }
+    }
     let overlay = app.overlay.borrow().clone();
     if overlay == "report" || overlay == crate::block_view::OVERLAY {
         crate::commands::close_overlay(app, window);
+    } else if closed_pane && window.get_surface() == "chats" {
+        app.focus_composer();
     }
 }
 
@@ -2166,6 +2225,15 @@ pub fn close(app: &App, window: &AppWindow) {
 pub fn on_overlay_closed(window: &AppWindow, closed: &str) {
     if closed == "report" || closed == crate::block_view::OVERLAY {
         reset_closed_panel(window);
+        if let Some(app) = crate::app() {
+            let closed_pane = app.engine.borrow_mut().with_panes(|p| p.close_artifact_panes());
+            if closed_pane {
+                let changes = app.engine.borrow_mut().pump();
+                if !changes.is_empty() {
+                    app.refresh_panes(window, &changes);
+                }
+            }
+        }
     }
 }
 
@@ -3018,7 +3086,7 @@ pub fn open_message_sources(app: &App, window: &AppWindow, pane_id: &str, messag
     apply_sources_model(&bridge, &title, &list);
     sync_chat_artifacts(app, window);
     sync_aux_tabs(app, window);
-    bridge.set_open(true);
+    mark_panel_open(app, window);
     sync_webview(app, window);
     window.invoke_focus_artifact_panel();
 }

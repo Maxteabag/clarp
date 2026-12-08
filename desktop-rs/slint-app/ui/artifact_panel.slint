@@ -167,7 +167,10 @@ export global ArtifactPanelBridge {
     callback aux-tab-changed(string);
     callback fullscreen-changed(bool);
     callback bounds-changed(float, float, float, float);
+    callback panel-bounds-changed(float, float, float, float);
     callback sync-webview();
+    in-out property <int> focus-request;
+    in-out property <bool> focused;
     callback save-as-artifact();
     callback zoom-in();
     callback zoom-out();
@@ -328,6 +331,9 @@ component CanvasActionPill inherits Rectangle {
 export component ArtifactSidePanel inherits Rectangle {
     in property <length> workspace-width: 1100px;
     in property <bool> docked: true;
+    // True when mounted as a first-class Pane entity inside Workspace.
+    in property <bool> pane-mode: false;
+    callback pane-activated();
 
     property <length> min-panel: 300px;
     property <length> max-panel: Math.max(320px, root.workspace-width * 0.72);
@@ -337,25 +343,53 @@ export component ArtifactSidePanel inherits Rectangle {
     property <length> target-width: ArtifactPanelBridge.open
         ? (root.docked ? Math.clamp(ArtifactPanelBridge.panel-width, root.min-panel, root.max-panel) : root.workspace-width)
         : 0px;
-    // True once the slide-open animation has settled (or when fullscreen / dragging
+    // True once the slide-open animation has settled (or when fullscreen / pane-mode / dragging
     // the resize sash), so an embedded WebView never spawns mid-slide at a narrow width.
-    property <bool> panel-settled: !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
+    property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
-    width: root.target-width;
+    width: root.pane-mode ? root.workspace-width : root.target-width;
+    function emit-panel-bounds() {
+        if (root.visible && root.width > 16px && root.height > 16px) {
+            ArtifactPanelBridge.panel-bounds-changed(
+                root.absolute-position.x / 1px,
+                root.absolute-position.y / 1px,
+                root.width / 1px,
+                root.height / 1px,
+            );
+        }
+    }
+    changed x => {
+        root.emit-panel-bounds();
+        report-container.emit-bounds();
+    }
+    changed y => {
+        root.emit-panel-bounds();
+        report-container.emit-bounds();
+    }
     changed width => {
+        root.emit-panel-bounds();
+        report-container.emit-bounds();
+    }
+    changed height => {
+        root.emit-panel-bounds();
         report-container.emit-bounds();
     }
     changed visible => {
         if (self.visible) {
+            root.emit-panel-bounds();
             report-container.emit-bounds();
         }
     }
     changed panel-settled => {
         if (self.panel-settled) {
-            if (ArtifactPanelBridge.open && !root.panel-focused) {
-                keys.focus();
-            }
+            root.emit-panel-bounds();
             report-container.emit-bounds();
+        }
+    }
+    property <int> focus-req: ArtifactPanelBridge.focus-request;
+    changed focus-req => {
+        if (root.visible && root.width > 16px && ArtifactPanelBridge.open) {
+            keys.focus();
         }
     }
     clip: true;
@@ -363,6 +397,14 @@ export component ArtifactSidePanel inherits Rectangle {
 
     out property <length> report-offset: report-body.content-y;
     out property <bool> panel-focused: keys.has-focus;
+    changed panel-focused => {
+        if (root.visible) {
+            ArtifactPanelBridge.focused = root.panel-focused;
+            if (root.panel-focused && root.pane-mode) {
+                root.pane-activated();
+            }
+        }
+    }
 
     public function focus-body() {
         keys.focus();
@@ -440,8 +482,16 @@ export component ArtifactSidePanel inherits Rectangle {
     property <bool> show-tabs: ArtifactPanelBridge.mode != "list"
         && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
     property <bool> show-switcher: ArtifactPanelBridge.total-count > 1 && ArtifactPanelBridge.current-index >= 0;
-    property <length> body-width: root.docked ? Math.max(0px, root.width - 4px) : Math.min(root.width, 1320px);
-    property <length> body-x: root.docked ? 4px : (root.width - root.body-width) / 2;
+    property <length> body-width: root.pane-mode ? root.width : (root.docked ? Math.max(0px, root.width - 4px) : Math.min(root.width, 1320px));
+    property <length> body-x: root.pane-mode ? 0px : (root.docked ? 4px : (root.width - root.body-width) / 2);
+
+    // Click anywhere on the artifact pane background to activate it in Workspace.
+    if root.pane-mode: TouchArea {
+        clicked => {
+            root.pane-activated();
+            keys.focus();
+        }
+    }
 
     // Keyboard handler for scrolling and shortcuts while the panel has focus.
     keys := FocusScope {
@@ -533,8 +583,8 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
 
-    // Left border / draggable resize sash (only when docked and open).
-    if root.docked && ArtifactPanelBridge.open: Rectangle {
+    // Left border / draggable resize sash (only when docked outside Workspace).
+    if root.docked && !root.pane-mode && ArtifactPanelBridge.open: Rectangle {
         x: 0;
         y: 0;
         width: 4px;
@@ -568,15 +618,15 @@ export component ArtifactSidePanel inherits Rectangle {
     }
 
     // Panel body layout (visible while open or animating closed with width > 16px).
-    // When expanded to fullscreen (!docked), center inside a max-width 1320px canvas.
-    if !root.docked && root.width > 1320px: Rectangle {
+    // When expanded to fullscreen (!docked && !pane-mode), center inside a max-width 1320px canvas.
+    if !root.docked && !root.pane-mode && root.width > 1320px: Rectangle {
         x: root.body-x - 1px;
         y: 0;
         width: 1px;
         height: parent.height;
         background: Palette.rule;
     }
-    if !root.docked && root.width > 1320px: Rectangle {
+    if !root.docked && !root.pane-mode && root.width > 1320px: Rectangle {
         x: root.body-x + root.body-width;
         y: 0;
         width: 1px;
