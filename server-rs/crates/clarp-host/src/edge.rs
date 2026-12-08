@@ -3223,7 +3223,7 @@ pub fn router(app: App) -> Router {
 }
 
 /// The controls of a chat, by their paths: what is asked of an agent a person speaks to.
-const CHAT_CONTROLS: [&str; 23] = [
+const CHAT_CONTROLS: [&str; 24] = [
     "/send",
     "/turn-retry",
     "/stop",
