@@ -671,7 +671,7 @@ impl Player {
             ("ytdl", "no"),
             ("keep-open", "yes"),
             ("idle", "yes"),
-            ("audio-client-name", "Clarp"),
+            ("audio-client-name", "Pod"),
             // An audio file's cover is shown by the app, not drawn as video.
             ("audio-display", "no"),
             ("pause", if autoplay { "no" } else { "yes" }),

@@ -24,8 +24,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>clarp-slint</string>
     <key>CFBundleIdentifier</key><string>com.maxteabag.Clarp</string>
-    <key>CFBundleName</key><string>Clarp</string>
-    <key>CFBundleDisplayName</key><string>Clarp</string>
+    <key>CFBundleName</key><string>Pod</string>
+    <key>CFBundleDisplayName</key><string>Pod</string>
     <key>CFBundleIconFile</key><string>Clarp</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -35,7 +35,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Clarp records your voice when you dictate a message.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Pod records your voice when you dictate a message.</string>
 </dict>
 </plist>
 PLIST

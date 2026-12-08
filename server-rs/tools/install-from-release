@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Installs a Clarp Host (the Host in Rust) for the user who runs this, on Linux, from the newest
+# Installs a Pod Host (the Host in Rust) for the user who runs this, on Linux, from the newest
 # published build: no repository, no compiler.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash
+#   curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash
 #   curl -fsSL .../install-from-release | bash -s -- --name "Studio" --listen 127.0.0.1:7690
 #
 # It downloads the assets of the rolling pre-release "host-builds" (.github/workflows/host-release.yml)
@@ -19,13 +19,13 @@
 # never uses sudo: what it cannot do as its user, it says, and stops.
 #
 # CLARP_RELEASE names another release to install from (default: host-builds), CLARP_RELEASE_REPO
-# another repository (default: Maxteabag/clarp).
+# another repository (default: Maxteabag/pod).
 
 # Everything is in one function, called on the last line: piped into bash, the whole script is
 # read before any of it runs, so nothing it starts can read the rest of it as its input.
 main() {
     set -euo pipefail
-    local repo="${CLARP_RELEASE_REPO:-Maxteabag/clarp}"
+    local repo="${CLARP_RELEASE_REPO:-Maxteabag/pod}"
     local release="${CLARP_RELEASE:-host-builds}"
     local base="https://github.com/$repo/releases/download/$release"
     say() { printf 'install-from-release: %s\n' "$*" >&2; }

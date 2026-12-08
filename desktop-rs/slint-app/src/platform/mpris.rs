@@ -67,7 +67,7 @@ impl Root {
     }
     #[zbus(property)]
     fn identity(&self) -> &str {
-        "Clarp"
+        "Pod"
     }
     #[zbus(property)]
     fn desktop_entry(&self) -> &str {
@@ -136,7 +136,7 @@ impl Player {
             ("mpris:trackid", ObjectPath::from_static_str_unchecked("/org/mpris/MediaPlayer2/Track/Voice").into()),
             // i18n: the system media controls' title while Clarp reads a reply aloud
             ("xesam:title", clarp_core::tr!("Clarp voice reply").into()),
-            ("xesam:artist", vec!["Clarp"].into()),
+            ("xesam:artist", vec!["Pod"].into()),
         ];
         for (key, value) in entries {
             match OwnedValue::try_from(value) {
