@@ -397,6 +397,14 @@ fn slugify(name: &str) -> String {
     }
 }
 
+struct OidcStateRow {
+    redirect_uri: String,
+    code_challenge: String,
+    device_name: String,
+    expires_at: i64,
+    used: i64,
+}
+
 async fn oidc_callback(
     State(state): State<AppState>,
     Json(req): Json<OidcCallbackRequest>,
@@ -406,16 +414,31 @@ async fn oidc_callback(
         .ok_or_else(|| ApiError::bad_request("oidc_not_enabled", "OIDC is not enabled"))?;
 
     let (redirect_uri, code_challenge, device_name) = state.db.with_conn(|conn| {
-        let row: Option<(String, String, String, i64, i64)> = conn
+        let row: Option<OidcStateRow> = conn
             .query_row(
                 "SELECT redirect_uri, code_challenge, device_name, expires_at, used
                  FROM oidc_states WHERE state = ?1",
                 params![req.state],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok(OidcStateRow {
+                        redirect_uri: r.get(0)?,
+                        code_challenge: r.get(1)?,
+                        device_name: r.get(2)?,
+                        expires_at: r.get(3)?,
+                        used: r.get(4)?,
+                    })
+                },
             )
             .optional()?;
 
-        let Some((redirect_uri, code_challenge, device_name, expires_at, used)) = row else {
+        let Some(OidcStateRow {
+            redirect_uri,
+            code_challenge,
+            device_name,
+            expires_at,
+            used,
+        }) = row
+        else {
             return Err(ApiError::unauthorized(
                 "invalid_state",
                 "unknown OIDC state",

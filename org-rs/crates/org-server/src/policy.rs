@@ -506,6 +506,18 @@ fn etag_matches(if_none_match: &str, etag: &str) -> bool {
         .any(|part| part.trim() == "*" || normalize(part) == target)
 }
 
+struct BundleData {
+    revision: u64,
+    effective_classification: String,
+    require_local_stt: bool,
+    org_rules: Vec<org_core::PolicyRule>,
+    group_rules: Vec<GroupPolicyRule>,
+    denied_tools: Vec<String>,
+    denied_domains: Vec<String>,
+    skills: Vec<SkillSummary>,
+    mcp_servers: Vec<McpServerPublic>,
+}
+
 async fn get_bundle(
     State(state): State<AppState>,
     principal: Principal,
@@ -518,7 +530,7 @@ async fn get_bundle(
         ));
     }
 
-    let (
+    let BundleData {
         revision,
         effective_classification,
         require_local_stt,
@@ -528,7 +540,7 @@ async fn get_bundle(
         denied_domains,
         skills,
         mcp_servers,
-    ) = state.db.with_conn(|conn| {
+    } = state.db.with_conn(|conn| {
         let revision = current_policy_revision_conn(conn)?;
         let org_policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -621,17 +633,17 @@ async fn get_bundle(
             }
         }
 
-        Ok((
+        Ok(BundleData {
             revision,
-            effective_class,
+            effective_classification: effective_class,
             require_local_stt,
-            org_policy.rules,
+            org_rules: org_policy.rules,
             group_rules,
-            denied_tools.into_iter().collect::<Vec<_>>(),
-            denied_domains.into_iter().collect::<Vec<_>>(),
+            denied_tools: denied_tools.into_iter().collect(),
+            denied_domains: denied_domains.into_iter().collect(),
             skills,
             mcp_servers,
-        ))
+        })
     })?;
 
     // Compute deterministic ETag over the stable bundle content (excluding issued_at).

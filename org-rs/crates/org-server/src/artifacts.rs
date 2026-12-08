@@ -239,48 +239,50 @@ async fn list_artifacts(
     Ok(Json(json!({"artifacts": artifacts})))
 }
 
+struct ArtifactRow {
+    id: String,
+    title: String,
+    summary: String,
+    content_type: String,
+    content: String,
+    sha256: String,
+    scope: String,
+    owner_user_id: String,
+    source_room_id: Option<String>,
+    source_agent: Option<String>,
+    created_at: i64,
+}
+
 async fn get_artifact(
     State(state): State<AppState>,
     principal: Principal,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
     let artifact = state.db.with_conn(|conn| {
-        let row: Option<(
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            i64,
-        )> = conn
+        let row: Option<ArtifactRow> = conn
             .query_row(
                 "SELECT id, title, summary, content_type, content, sha256, scope, owner_user_id, source_room_id, source_agent, created_at
                  FROM artifacts WHERE id = ?1",
                 params![id],
                 |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                        r.get(7)?,
-                        r.get(8)?,
-                        r.get(9)?,
-                        r.get(10)?,
-                    ))
+                    Ok(ArtifactRow {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        summary: r.get(2)?,
+                        content_type: r.get(3)?,
+                        content: r.get(4)?,
+                        sha256: r.get(5)?,
+                        scope: r.get(6)?,
+                        owner_user_id: r.get(7)?,
+                        source_room_id: r.get(8)?,
+                        source_agent: r.get(9)?,
+                        created_at: r.get(10)?,
+                    })
                 },
             )
             .optional()?;
 
-        let Some((
+        let Some(ArtifactRow {
             id,
             title,
             summary,
@@ -292,7 +294,7 @@ async fn get_artifact(
             source_room_id,
             source_agent,
             created_at,
-        )) = row
+        }) = row
         else {
             return Err(ApiError::not_found(
                 "artifact_not_found",

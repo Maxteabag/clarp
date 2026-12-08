@@ -225,42 +225,53 @@ struct JoinRequest {
     device_public_key: Option<String>,
 }
 
+struct InviteRow {
+    id: String,
+    email: String,
+    display_name: String,
+    role: String,
+    groups_json: String,
+    room_ids_json: String,
+    expires_at: i64,
+    used: i64,
+}
+
 async fn join_with_invite(
     State(state): State<AppState>,
     Json(req): Json<JoinRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let code_hash = sha256_hex(req.code.trim().as_bytes());
     let result = state.db.with_conn(|conn| {
-        let row: Option<(String, String, String, String, String, String, i64, i64)> = conn
+        let row: Option<InviteRow> = conn
             .query_row(
                 "SELECT id, email, display_name, role, groups_json, room_ids_json, expires_at, used
                  FROM invites WHERE code_hash = ?1",
                 params![code_hash],
                 |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                        r.get(6)?,
-                        r.get(7)?,
-                    ))
+                    Ok(InviteRow {
+                        id: r.get(0)?,
+                        email: r.get(1)?,
+                        display_name: r.get(2)?,
+                        role: r.get(3)?,
+                        groups_json: r.get(4)?,
+                        room_ids_json: r.get(5)?,
+                        expires_at: r.get(6)?,
+                        used: r.get(7)?,
+                    })
                 },
             )
             .optional()?;
 
-        let Some((
-            invite_id,
+        let Some(InviteRow {
+            id: invite_id,
             email,
             display_name,
-            role_str,
+            role: role_str,
             groups_json,
             room_ids_json,
             expires_at,
             used,
-        )) = row
+        }) = row
         else {
             return Err(ApiError::unauthorized("invalid_invite", "invite not found"));
         };
@@ -408,22 +419,45 @@ struct RefreshRequest {
     refresh_token: String,
 }
 
+struct RefreshRow {
+    user_id: Option<String>,
+    device_id: Option<String>,
+    revoked: i64,
+    used: i64,
+    expires_at: i64,
+}
+
 async fn refresh_token(
     State(state): State<AppState>,
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let token_hash = sha256_hex(req.refresh_token.trim().as_bytes());
     let result = state.db.with_conn(|conn| {
-        let row: Option<(Option<String>, Option<String>, i64, i64, i64)> = conn
+        let row: Option<RefreshRow> = conn
             .query_row(
                 "SELECT user_id, device_id, revoked, used, expires_at
                  FROM tokens WHERE token_hash = ?1 AND kind = 'refresh'",
                 params![token_hash],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok(RefreshRow {
+                        user_id: r.get(0)?,
+                        device_id: r.get(1)?,
+                        revoked: r.get(2)?,
+                        used: r.get(3)?,
+                        expires_at: r.get(4)?,
+                    })
+                },
             )
             .optional()?;
 
-        let Some((user_id, device_id, revoked, used, expires_at)) = row else {
+        let Some(RefreshRow {
+            user_id,
+            device_id,
+            revoked,
+            used,
+            expires_at,
+        }) = row
+        else {
             return Err(ApiError::unauthorized(
                 "invalid_refresh_token",
                 "refresh token not found",
@@ -708,6 +742,14 @@ struct DevicePollRequest {
     device_code: String,
 }
 
+struct DevicePollRow {
+    status: String,
+    approved_by: Option<String>,
+    host_id: Option<String>,
+    host_token: Option<String>,
+    expires_at: i64,
+}
+
 async fn device_poll(
     State(state): State<AppState>,
     Json(req): Json<DevicePollRequest>,
@@ -716,16 +758,31 @@ async fn device_poll(
     let org_public_key = state.signing_key.public_key_b64();
 
     state.db.with_conn(|conn| {
-        let row: Option<(String, Option<String>, Option<String>, Option<String>, i64)> = conn
+        let row: Option<DevicePollRow> = conn
             .query_row(
                 "SELECT status, approved_by_user_id, host_id, host_token, expires_at
                  FROM device_auth_sessions WHERE device_code = ?1",
                 params![req.device_code.trim()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok(DevicePollRow {
+                        status: r.get(0)?,
+                        approved_by: r.get(1)?,
+                        host_id: r.get(2)?,
+                        host_token: r.get(3)?,
+                        expires_at: r.get(4)?,
+                    })
+                },
             )
             .optional()?;
 
-        let Some((status, approved_by, host_id, host_token, expires_at)) = row else {
+        let Some(DevicePollRow {
+            status,
+            approved_by,
+            host_id,
+            host_token,
+            expires_at,
+        }) = row
+        else {
             return Err(ApiError::not_found(
                 "device_code_not_found",
                 "device code not found",

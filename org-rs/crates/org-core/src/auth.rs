@@ -116,35 +116,45 @@ pub fn load_user_groups(
     Ok((groups, admin_groups))
 }
 
+struct TokenRow {
+    kind: String,
+    user_id: Option<String>,
+    device_id: Option<String>,
+    host_id: Option<String>,
+    revoked: i64,
+    expires_at: i64,
+}
+
 pub fn authenticate_token(conn: &Connection, raw_token: &str) -> Result<Principal, ApiError> {
     let token_hash = sha256_hex(raw_token.as_bytes());
     let now = now_ms();
-    let token_row: Option<(
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        i64,
-        i64,
-    )> = conn
+    let token_row: Option<TokenRow> = conn
         .query_row(
             "SELECT kind, user_id, device_id, host_id, revoked, expires_at
              FROM tokens WHERE token_hash = ?1",
             params![token_hash],
             |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
+                Ok(TokenRow {
+                    kind: row.get(0)?,
+                    user_id: row.get(1)?,
+                    device_id: row.get(2)?,
+                    host_id: row.get(3)?,
+                    revoked: row.get(4)?,
+                    expires_at: row.get(5)?,
+                })
             },
         )
         .optional()?;
 
-    let Some((kind, user_id, device_id, host_id, revoked, expires_at)) = token_row else {
+    let Some(TokenRow {
+        kind,
+        user_id,
+        device_id,
+        host_id,
+        revoked,
+        expires_at,
+    }) = token_row
+    else {
         return Err(ApiError::unauthorized("invalid_token", "invalid token"));
     };
 
