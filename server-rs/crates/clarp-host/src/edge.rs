@@ -775,6 +775,8 @@ pub struct App {
     pub library_cache: Arc<crate::library::LibraryCache>,
     /// Pre-serialized `/log` response cache for settled chats on owner/device reads.
     pub log_cache: Arc<LogCache>,
+    /// Idempotency ledger for retried `/tools/run` write invocations (issue 884).
+    pub tool_calls: Arc<crate::tools::CallLedger>,
 }
 
 const LOG_CACHE_MAX: usize = 32;
@@ -6261,7 +6263,13 @@ async fn create_agent(
         Err(refused) => return refused.into_response(),
     };
     match make_agent_as(&app, asked, owner).await {
-        Ok(made) => Json(made).into_response(),
+        Ok(made) => {
+            let directory = app.fleet.directory();
+            crate::process::warn_nofile_pressure_once(
+                directory.members.len() + directory.janitors.len(),
+            );
+            Json(made).into_response()
+        }
         Err((status, why)) => (status, Json(why)).into_response(),
     }
 }
@@ -8100,7 +8108,23 @@ async fn run_tool(
             eprintln!("{line}");
         }
     }
-    Json(tools::run(&app, &call, owner_token).await)
+    let caller_scope = match &principal {
+        Principal::Administrator => "admin",
+        Principal::Device { device_id, .. } => device_id.as_str(),
+        Principal::Tools => "tools",
+    };
+    let turn_scope = call
+        .env
+        .get(crate::turn_identity::TURN_ENV)
+        .map_or("", String::as_str);
+    let scope = format!("{caller_scope}:{owner_token}:{}:{turn_scope}", call.tool);
+    Json(
+        app.tool_calls
+            .run_idempotent(&scope, call.call_id.as_deref(), || {
+                tools::run(&app, &call, owner_token)
+            })
+            .await,
+    )
 }
 
 /// Every job the Host knows that is worth showing, with the agent it belongs to.

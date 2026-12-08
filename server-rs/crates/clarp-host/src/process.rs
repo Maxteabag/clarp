@@ -6,6 +6,129 @@
 //! Python Host names it (`server/lib/background_job_process.py`), so that a job registered
 //! under one Host's tool means the same to the other.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Result of inspecting and raising the process's open-file descriptor limit (`RLIMIT_NOFILE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpenFileLimits {
+    pub before_soft: Option<u64>,
+    pub soft: Option<u64>,
+    pub hard: Option<u64>,
+    pub raised: bool,
+}
+
+/// Raises the process's soft `RLIMIT_NOFILE` up to its hard limit so containers with a default
+/// 1,024 soft limit do not run out of file descriptors as the agent count grows (issue 914).
+pub fn raise_nofile_limit() -> OpenFileLimits {
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+
+    let before = getrlimit(Resource::Nofile);
+    if before.current != before.maximum {
+        let target = Rlimit {
+            current: before.maximum,
+            maximum: before.maximum,
+        };
+        if setrlimit(Resource::Nofile, target).is_err() {
+            // Some kernels (notably macOS when `maximum` is `RLIM_INFINITY`) refuse raising
+            // the soft limit directly to infinity; try practical high ceilings within `maximum`.
+            for candidate in [65_536u64, 10_240u64] {
+                let above_current = before.current.is_some_and(|cur| cur < candidate);
+                let within_max = before.maximum.is_none_or(|max| max >= candidate);
+                if above_current
+                    && within_max
+                    && setrlimit(
+                        Resource::Nofile,
+                        Rlimit {
+                            current: Some(candidate),
+                            maximum: before.maximum,
+                        },
+                    )
+                    .is_ok()
+                {
+                    break;
+                }
+            }
+        }
+    }
+    let after = getrlimit(Resource::Nofile);
+    OpenFileLimits {
+        before_soft: before.current,
+        soft: after.current,
+        hard: after.maximum,
+        raised: after.current != before.current,
+    }
+}
+
+fn format_rlimit(value: Option<u64>) -> String {
+    match value {
+        Some(n) => n.to_string(),
+        None => "unlimited".to_string(),
+    }
+}
+
+/// Formats the startup log line for `RLIMIT_NOFILE`, showing both soft and hard limits.
+pub fn format_nofile_startup(limits: OpenFileLimits) -> String {
+    let soft = format_rlimit(limits.soft);
+    let hard = format_rlimit(limits.hard);
+    if limits.raised {
+        let before = format_rlimit(limits.before_soft);
+        format!(
+            "clarp-host: open-file limit (RLIMIT_NOFILE) raised: soft={soft} hard={hard} (was soft={before})"
+        )
+    } else {
+        format!("clarp-host: open-file limit (RLIMIT_NOFILE): soft={soft} hard={hard}")
+    }
+}
+
+/// Current soft `RLIMIT_NOFILE` of this process (`None` if unlimited).
+pub fn nofile_soft_limit() -> Option<u64> {
+    rustix::process::getrlimit(rustix::process::Resource::Nofile).current
+}
+
+/// Number of file descriptors currently held open by this process.
+pub fn open_fd_count() -> Option<u64> {
+    for dir in ["/proc/self/fd", "/dev/fd"] {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            let count = entries.filter_map(Result::ok).count() as u64;
+            // Subtract the directory reader descriptor opened by `read_dir`.
+            return Some(count.saturating_sub(1));
+        }
+    }
+    None
+}
+
+/// Formats the one-time warning when open file descriptors reach 80% of the soft limit.
+pub fn nofile_pressure_warning(open_fds: u64, soft_limit: u64, agents: usize) -> Option<String> {
+    if soft_limit == 0 || open_fds.saturating_mul(100) < soft_limit.saturating_mul(80) {
+        return None;
+    }
+    let pct = open_fds.saturating_mul(100) / soft_limit;
+    Some(format!(
+        "clarp-host: open file descriptors passed 80% of RLIMIT_NOFILE: {open_fds}/{soft_limit} \
+         ({pct}%) while holding {agents} agents; raise the container/service open-file limit \
+         (e.g. LimitNOFILE=65536 or --ulimit nofile=65536:65536)"
+    ))
+}
+
+static NOFILE_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// Logs once when open file descriptors pass 80% of the process's soft `RLIMIT_NOFILE`.
+pub fn warn_nofile_pressure_once(agents: usize) {
+    if NOFILE_WARNED.load(Ordering::Relaxed) {
+        return;
+    }
+    let (Some(open_fds), Some(soft_limit)) = (open_fd_count(), nofile_soft_limit()) else {
+        return;
+    };
+    if let Some(warning) = nofile_pressure_warning(open_fds, soft_limit, agents)
+        && NOFILE_WARNED
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+            .is_ok()
+    {
+        eprintln!("{warning}");
+    }
+}
+
 /// The start token of a process: empty when there is none with this pid.
 pub fn start_token(pid: u32) -> String {
     if pid == 0 {
@@ -163,5 +286,41 @@ mod tests {
         assert!(!is_alive(pid, &token));
         child.wait().unwrap();
         assert!(!is_alive(pid, &token));
+    }
+
+    #[test]
+    fn nofile_pressure_warning_triggers_at_eighty_percent_and_names_counts() {
+        assert_eq!(nofile_pressure_warning(0, 0, 10), None);
+        assert_eq!(nofile_pressure_warning(819, 1024, 270), None);
+        let warn = nofile_pressure_warning(820, 1024, 274).expect("warning at 80%");
+        assert!(warn.contains("820/1024"), "{warn}");
+        assert!(warn.contains("274 agents"), "{warn}");
+        assert!(warn.contains("80%"), "{warn}");
+        let exact = nofile_pressure_warning(800, 1000, 260).expect("warning at exact 80%");
+        assert!(exact.contains("800/1000"), "{exact}");
+        assert!(exact.contains("260 agents"), "{exact}");
+    }
+
+    #[test]
+    fn raise_nofile_limit_and_startup_line_report_both_bounds() {
+        let limits = raise_nofile_limit();
+        if let (Some(soft), Some(hard)) = (limits.soft, limits.hard) {
+            assert!(soft <= hard, "soft={soft} hard={hard}");
+        }
+        let line = format_nofile_startup(limits);
+        assert!(line.contains("soft="), "{line}");
+        assert!(line.contains("hard="), "{line}");
+        let fds = open_fd_count().expect("open fd count on unix");
+        assert!(fds > 0, "process should hold open fds");
+        let raised_line = format_nofile_startup(OpenFileLimits {
+            before_soft: Some(1024),
+            soft: Some(65536),
+            hard: Some(65536),
+            raised: true,
+        });
+        assert!(raised_line.contains("raised"), "{raised_line}");
+        assert!(raised_line.contains("soft=65536"), "{raised_line}");
+        assert!(raised_line.contains("hard=65536"), "{raised_line}");
+        assert!(raised_line.contains("was soft=1024"), "{raised_line}");
     }
 }
