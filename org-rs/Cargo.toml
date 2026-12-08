@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/org-core",
+    "crates/org-mcp",
+    "crates/org-rooms",
+    "crates/org-agents",
+    "crates/org-server",
+    "crates/pod-bridge-mcp",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+org-core = { path = "crates/org-core" }
+org-mcp = { path = "crates/org-mcp" }
+org-rooms = { path = "crates/org-rooms" }
+org-agents = { path = "crates/org-agents" }
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "io-util"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ring = "0.17"
+sha2 = "0.10"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+regex = "1"
+uuid = { version = "1", features = ["v4"] }
+http = "1"
+tower = { version = "0.5", features = ["util"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

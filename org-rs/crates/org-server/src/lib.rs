@@ -1,0 +1,37 @@
+pub mod artifacts;
+pub mod audit;
+pub mod auth;
+pub mod oidc;
+pub mod policy;
+pub mod scim;
+
+use axum::extract::State;
+use axum::routing::get;
+use axum::{Json, Router};
+use org_core::AppState;
+use serde_json::{json, Value};
+
+pub fn build_app(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .merge(auth::router())
+        .merge(oidc::router())
+        .merge(scim::router())
+        .merge(policy::router())
+        .merge(artifacts::router())
+        .merge(audit::router())
+        .merge(org_mcp::router())
+        .merge(org_rooms::router())
+        .merge(org_agents::router())
+        .with_state(state)
+}
+
+async fn healthz(State(state): State<AppState>) -> Json<Value> {
+    Json(json!({
+        "ok": true,
+        "org_id": state.org_id,
+        "org_name": state.org_name,
+        "public_key": state.signing_key.public_key_b64(),
+        "version": "1",
+    }))
+}

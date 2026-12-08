@@ -1,0 +1,32 @@
+[package]
+name = "org-server"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "pod-org-host"
+path = "src/main.rs"
+
+[dependencies]
+org-core.workspace = true
+org-mcp.workspace = true
+org-rooms.workspace = true
+org-agents.workspace = true
+axum.workspace = true
+base64.workspace = true
+http.workspace = true
+reqwest.workspace = true
+ring.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower.workspace = true
