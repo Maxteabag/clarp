@@ -122,7 +122,7 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
         Err(error) => return Err(error),
     }
     let (send, input) = mpsc::sync_channel(64);
-    let _listener = Socket::control(path, send.clone(), Input::control)?;
+    let listener = Socket::control(path, send.clone(), Input::control)?;
     let login = Login::read(&mut options, account)?;
     // Started through the shim's `tool-child`, so Codex ends with the lane's process.
     let (server, frames) =
@@ -191,7 +191,9 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
     let result = lane.serve();
     // No longer answered from here on: the socket goes first, so a Host that asks finds a lane
     // on its way out (nobody listens), never a busy one that is slow to answer (issue #772).
-    let _ = fs::remove_file(path);
+    // Dropping the listener here unlinks the socket path under the owner lock so it can never
+    // remove a replacement lane's socket (issue #790).
+    drop(listener);
     let _ = lane.slot.lost(super::now_ms());
     // A lane that leaves in order (retired, idle, a changed login) asks Codex to end what it
     // keeps first; what remains is ended with Codex when the lane is dropped.
@@ -398,7 +400,10 @@ impl Lane {
                     }
                 }
                 Some(Input::Stop(attempt, grace_ms, mut stream)) => {
-                    let reply = match self.stop(attempt, Duration::from_millis(grace_ms)) {
+                    let grace = Some(Duration::from_millis(grace_ms))
+                        .filter(|grace| !grace.is_zero())
+                        .unwrap_or(STOP_GRACE);
+                    let reply = match self.stop(attempt, grace) {
                         Ok(()) => Reply::ok(None),
                         Err(error) => Reply::failed(error.to_string()),
                     };

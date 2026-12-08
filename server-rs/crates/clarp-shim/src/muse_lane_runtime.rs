@@ -33,6 +33,9 @@ const RPC_LIMIT: Duration = Duration::from_secs(12);
 const LOAD_LIMIT: Duration = Duration::from_secs(25);
 /// How long a lane that leaves gives `muse serve` to leave in order once its input ends.
 const EXIT_CLEAN_LIMIT: Duration = Duration::from_secs(2);
+/// Default grace a stopped Muse turn gets to answer `turn/interrupt` before the lane ends Muse
+/// (matches Codex, Claude, OpenCode, and agy-acp, issue #889).
+const STOP_GRACE: Duration = Duration::from_secs(5);
 const STRAY_MOST: usize = 64;
 const BUFFER_MOST: usize = 512;
 
@@ -114,7 +117,7 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
         Err(error) => return Err(error),
     }
     let (send, input) = mpsc::sync_channel(64);
-    let _listener = Socket::control(path, send.clone(), Input::control)?;
+    let listener = Socket::control(path, send.clone(), Input::control)?;
     let login = Login::read(&mut options, |value| account(value).map(str::to_owned))?;
     let session = options[key::SESSION]
         .as_str()
@@ -199,6 +202,8 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
     println!("ready");
     io::stdout().flush()?;
     let result = lane.serve();
+    // Stop listening and unlink the socket path under the owner lock (issue #790).
+    drop(listener);
     if let Slot::Running { spool, .. } = &mut lane.slot {
         let _ = spool.lost("Muse serve disconnected", crate::now_ms());
     }

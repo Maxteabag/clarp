@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,6 +25,9 @@ const TIME: Duration = Duration::from_secs(3);
 /// Its connections are owned by the supervisor and can outlive this listener.
 pub(super) struct Socket {
     path: PathBuf,
+    /// The device and inode of the socket file this listener bound, so Drop never connects to
+    /// or removes a replacement lane's socket at the same path (issue #790).
+    id: Option<(u64, u64)>,
     closing: Arc<AtomicBool>,
 }
 
@@ -89,8 +92,12 @@ impl Socket {
             fs::create_dir_all(parent)?;
         }
         let listener = UnixListener::bind(path)?;
+        let id = fs::symlink_metadata(path)
+            .ok()
+            .map(|meta| (meta.dev(), meta.ino()));
         let socket = Self {
             path: path.to_owned(),
+            id,
             closing: Arc::new(AtomicBool::new(false)),
         };
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
@@ -118,11 +125,23 @@ impl Socket {
     }
 }
 
+impl Socket {
+    fn same_file(&self) -> bool {
+        self.id.is_some()
+            && fs::symlink_metadata(&self.path)
+                .ok()
+                .map(|meta| (meta.dev(), meta.ino()))
+                == self.id
+    }
+}
+
 impl Drop for Socket {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::Release);
-        let _ = UnixStream::connect(&self.path);
-        let _ = fs::remove_file(&self.path);
+        if self.same_file() {
+            let _ = UnixStream::connect(&self.path);
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -144,4 +163,51 @@ pub(super) fn write(stream: &mut UnixStream, value: &impl Serialize) -> io::Resu
     let mut frame = serde_json::to_vec(value).map_err(io::Error::other)?;
     frame.push(b'\n');
     stream.write_all(&frame)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn dropping_an_old_socket_never_removes_a_replacement_at_the_same_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "clarp-lane-socket-790-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lane.sock");
+        let (tx1, _rx1) = mpsc::sync_channel::<()>(4);
+        let old = Socket::listen(&path, move |_| {
+            let _ = tx1.send(());
+        })
+        .unwrap();
+        // Keep the old inode referenced briefly so the replacement gets a distinct inode even on
+        // fast filesystems, then replace the path with a new lane's socket before `old` drops.
+        let keep = dir.join("old.keep");
+        fs::hard_link(&path, &keep).unwrap();
+        fs::remove_file(&path).unwrap();
+        let (tx2, rx2) = mpsc::sync_channel::<()>(4);
+        let replacement = Socket::listen(&path, move |_| {
+            let _ = tx2.send(());
+        })
+        .unwrap();
+        drop(old);
+        assert!(
+            path.exists(),
+            "old socket Drop must not unlink replacement socket"
+        );
+        let _stream = UnixStream::connect(&path).expect("replacement socket remains reachable");
+        rx2.recv_timeout(Duration::from_secs(2))
+            .expect("replacement listener still accepts connections");
+        drop(replacement);
+        assert!(!path.exists(), "replacement removes its own socket on drop");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

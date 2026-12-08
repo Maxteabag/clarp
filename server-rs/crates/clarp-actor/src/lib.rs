@@ -316,6 +316,14 @@ pub struct Changed {
     pub speech: bool,
 }
 
+/// An automated note to leave behind a turn whose process ended unexpectedly without answering
+/// (a restart or OOM kill, issue #863), with the cut turn's coordination mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CutShort {
+    pub note: Message,
+    pub coordination: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Outputs {
     pub actions: Vec<Action>,
@@ -335,6 +343,9 @@ pub struct Outputs {
     pub passed: Vec<Status>,
     /// Lines of a spool that were not records. They were passed over; the operator should know.
     pub damaged_lines: usize,
+    /// A turn cut short by a restart or external kill without answering leaves one automated
+    /// note naming the turn's message and every message read into it (issue #863).
+    pub cut_short: Option<CutShort>,
 }
 
 impl Outputs {
@@ -348,6 +359,7 @@ impl Outputs {
             carried,
             passed,
             damaged_lines,
+            cut_short,
         } = later;
         self.actions.extend(actions);
         self.changed.absorb(changed);
@@ -355,6 +367,9 @@ impl Outputs {
         self.carried.extend(carried);
         self.passed.extend(passed);
         self.damaged_lines += damaged_lines;
+        if cut_short.is_some() {
+            self.cut_short = cut_short;
+        }
     }
 }
 
@@ -859,6 +874,11 @@ struct LiveTurn {
     /// signal's name. Unless the Host was asked to stop the turn, it ends as ended from outside,
     /// whatever the tool said as it was ended (issue 829).
     outside: Option<String>,
+    /// The shim recorded a Stop signal (`ShimEvent::Stopping`) for this attempt.
+    stopped_by_shim: bool,
+    /// The Unix signal that ended the attempt's tool process (`ShimEvent::Exited { signal }`),
+    /// used to tell a forced kill after an unanswered Stop or an external kill (issue #889).
+    exit_signal: Option<i32>,
     /// How many tools the attempt has begun, for what is shown of it beside a fork's turn.
     tool_count: u32,
     /// The calls of the attempt counted in `tool_count`, by id.
@@ -916,6 +936,7 @@ impl LiveTurn {
             cost_before: self.cost_before,
             notes: 0,
             came_done: self.came_done,
+            forced_stop: self.exit_signal == Some(9),
         }
     }
 }
@@ -1693,6 +1714,8 @@ struct Facts {
     notes: u32,
     /// How many of its calls came already done, and are counted only here ([`LiveTurn`]).
     came_done: u32,
+    /// The tool process had to be killed with SIGKILL after an unanswered Stop (issue #889).
+    forced_stop: bool,
 }
 
 /// What the user's compaction whose turn ended in this batch did, in the same write: from the
@@ -1723,6 +1746,18 @@ fn compaction_said(batch: &mut Batch<'_>, turn: TurnId, facts: &Facts) {
     let _ = batch.command(command, owed.ended_at_ms);
 }
 
+/// Uniform Unix signal name for turns ended by a signal from outside (issue #889).
+fn signal_name(signal: i32) -> String {
+    match signal {
+        2 => "SIGINT".to_owned(),
+        6 => "SIGABRT".to_owned(),
+        9 => "SIGKILL".to_owned(),
+        11 => "SIGSEGV".to_owned(),
+        15 => "SIGTERM".to_owned(),
+        other => format!("signal {other}"),
+    }
+}
+
 /// How the turn that has just ended in this batch ended, for the row that closed it. What the
 /// user's compaction did, when the turn was one, is written with it.
 fn closing(batch: &mut Batch<'_>, turn: TurnId, closes: &str, facts: Facts) -> Option<Entry> {
@@ -1733,6 +1768,18 @@ fn closing(batch: &mut Batch<'_>, turn: TurnId, closes: &str, facts: Facts) -> O
     if matches!(ended.outcome, clarp_kernel::turn::Outcome::Failed { .. }) {
         let model = facts.model.as_deref().unwrap_or_default();
         end.reason = clarp_kernel::conversation::end_reason(&ended.outcome, model);
+    }
+    // A Stop that the tool did not answer in time and had to be force-ended says so the same
+    // way on every backend (issue #889).
+    if matches!(ended.outcome, clarp_kernel::turn::Outcome::Stopped { .. })
+        && facts.forced_stop
+        && let Some(reason) = end.reason.as_deref()
+    {
+        end.reason = Some(if let Some(prefix) = reason.strip_suffix('.') {
+            format!("{prefix} (it did not answer, so it was ended).")
+        } else {
+            format!("{reason} (it did not answer, so it was ended).")
+        });
     }
     end.note_count = facts.notes;
     // Every call the turn made is counted, as those who watched it were shown them: one that
@@ -2539,6 +2586,8 @@ impl Actor {
                 attempt,
                 for_account: false,
                 outside: None,
+                stopped_by_shim: false,
+                exit_signal: None,
                 tool_count: 0,
                 counted: HashSet::new(),
                 came_done: 0,
@@ -6175,6 +6224,8 @@ impl Actor {
                 (std::mem::take(&mut live.calls), first)
             })
             .unwrap_or_default();
+        let was_stopping = self.recorder.agent().stopping().is_some();
+        let was_stopped_by_shim = self.live.as_ref().is_some_and(|live| live.stopped_by_shim);
         let mut batch = self.recorder.batch();
         steering::recover_reads(
             &mut batch,
@@ -6187,6 +6238,7 @@ impl Actor {
             now_ms,
             &mut out,
         )?;
+        let cut_seqs = Self::cut_short_seqs(batch.agent(), turn);
         if let Some(live) = self.live.as_mut() {
             live.steering.finish_read(&mut batch, now_ms)?;
         }
@@ -6252,9 +6304,136 @@ impl Actor {
         out.changed.status = true;
         out.changed.conversation = true;
         self.carry_out(effects, &mut out, now_ms)?;
+        if let Some(note) =
+            self.maybe_cut_short_note(turn, &origin, was_stopping, was_stopped_by_shim, &cut_seqs)?
+        {
+            out.cut_short = Some(note);
+        }
         // The turn that started next may already have something in its spool.
         self.pump(&mut out, now_ms)?;
         Ok(out)
+    }
+
+    /// Collects the message sequences belonging to `turn` and every follow-up read into it
+    /// (gathered messages, earlier parked attempts' read joins, and this attempt's read/settled
+    /// joins), in order, before `TurnEnded` clears them (issue #863).
+    fn cut_short_seqs(agent: &clarp_kernel::agent::Agent, turn: TurnId) -> Vec<u64> {
+        let mut seqs = Vec::new();
+        let mut push = |seq: u64| {
+            if !seqs.contains(&seq) {
+                seqs.push(seq);
+            }
+        };
+        if let Some(live) = agent.live().filter(|live| live.id() == turn) {
+            push(live.message_seq());
+        }
+        for one in agent.gathered(turn) {
+            push(one.message_seq);
+        }
+        for &seq in agent.carried_joins() {
+            push(seq);
+        }
+        for follow in agent.joins().values() {
+            if follow.join.into == turn
+                && matches!(
+                    follow.stage,
+                    clarp_kernel::steering::Stage::Read { .. }
+                        | clarp_kernel::steering::Stage::Settled
+                )
+            {
+                push(follow.message_seq);
+            }
+        }
+        seqs
+    }
+
+    /// Builds ONE automated note to take up a turn cut short by a restart or external kill
+    /// without answering (issue #863). Returns `None` when the user stopped the turn, when a
+    /// newer user message already waits or ran, for a compaction/janitor/automated turn, or
+    /// when the turn did not end interrupted.
+    fn maybe_cut_short_note(
+        &self,
+        turn: TurnId,
+        origin: &Origin,
+        was_stopping: bool,
+        was_stopped_by_shim: bool,
+        seqs: &[u64],
+    ) -> Result<Option<CutShort>, ActorError> {
+        if was_stopping
+            || was_stopped_by_shim
+            || matches!(
+                origin.name(),
+                "heartbeat"
+                    | "leader_tick"
+                    | "watcher"
+                    | "janitor"
+                    | clarp_kernel::turn::COMPACTION
+                    | clarp_kernel::turn::MADE_WAY
+            )
+        {
+            return Ok(None);
+        }
+        let agent = self.recorder.agent();
+        if agent.live().is_some() || agent.waiting().any(|w| w.origin.is_user_send()) {
+            return Ok(None);
+        }
+        let interrupted = agent.last().is_some_and(|last| {
+            last.id == turn
+                && matches!(
+                    &last.outcome,
+                    Outcome::Interrupted { reason } if reason != clarp_kernel::agent_moves::MOVED
+                )
+        });
+        if !interrupted || seqs.is_empty() {
+            return Ok(None);
+        }
+        let mut texts = Vec::with_capacity(seqs.len());
+        for &seq in seqs {
+            if let Ok(message) = self.message_at(seq) {
+                let trimmed = message.text.trim();
+                if !trimmed.is_empty() {
+                    texts.push(clarp_kernel::python::first(trimmed, 600));
+                }
+            }
+        }
+        if texts.is_empty() {
+            return Ok(None);
+        }
+        let text = if texts.len() == 1 {
+            format!(
+                "Your turn was cut short before it answered because its process ended \
+                 unexpectedly. Take that work up again from where it stopped (check what you \
+                 already did before repeating anything). The message said: \u{ab}{}\u{bb}",
+                texts[0]
+            )
+        } else {
+            let mut body = String::from(
+                "Your turn was cut short before it answered because its process ended \
+                 unexpectedly. Take these messages up again from where it stopped (check what \
+                 you already did before repeating anything):",
+            );
+            body.push_str(&format!("\n- Original message: \u{ab}{}\u{bb}", texts[0]));
+            for follow in &texts[1..] {
+                body.push_str(&format!(
+                    "\n- Message read into the turn: \u{ab}{follow}\u{bb}"
+                ));
+            }
+            body
+        };
+        let coordination = self.mark(turn.0)?;
+        Ok(Some(CutShort {
+            coordination,
+            note: Message {
+                id: format!("u-cut-short-{}", turn.0),
+                text,
+                origin: Origin::Trigger {
+                    name: MADE_WAY.to_owned(),
+                },
+                trace_id: Some(format!("cut-short-{}", turn.0)),
+                unminted: true,
+                ..Message::default()
+            },
+        }))
     }
 
     /// The silence of the running tool itself. An unlaunched, stopping or parked
@@ -6513,15 +6692,33 @@ impl Actor {
         let speak = together.last().map_or(message.speak, |one| one.speak);
         let unheard = message.unheard || together.iter().any(|one| one.unheard);
         let reply_trace = together::reply_trace(&message, together.last());
-        let text = if together.is_empty() {
+        let resumed_by_transit = self.recorder.agent().resumed_by_transit(turn, attempt);
+        // When recovering or resuming a turn after an account limit or retry, include any
+        // follow-up messages that were steered/read into earlier attempts so they are never lost
+        // from the recovery prompt (issue #1003).
+        let carried_join_messages: Vec<Message> =
+            if !bare && (recovering.is_some() || resuming || resumed_by_transit) {
+                let mut loaded = Vec::new();
+                for &seq in self.recorder.agent().carried_joins() {
+                    if let Ok(joined) = self.message_at(seq)
+                        && !joined.text.trim().is_empty()
+                    {
+                        loaded.push(joined);
+                    }
+                }
+                loaded
+            } else {
+                Vec::new()
+            };
+        let text = if together.is_empty() && carried_join_messages.is_empty() {
             message.text.clone()
         } else {
             let texts: Vec<&str> = std::iter::once(message.text.as_str())
                 .chain(together.iter().map(|one| one.text.as_str()))
+                .chain(carried_join_messages.iter().map(|one| one.text.as_str()))
                 .collect();
             told::together(&texts)
         };
-        let resumed_by_transit = self.recorder.agent().resumed_by_transit(turn, attempt);
         let prompt = match recovering.filter(|_| !bare) {
             _ if resumed_by_transit && !bare => recovery::transit_prompt(&text),
             Some(relapsed) => recovery::resume_prompt(self.backend.id(), &text, relapsed),
@@ -6782,6 +6979,8 @@ impl Actor {
             attempt,
             for_account: false,
             outside: None,
+            stopped_by_shim: false,
+            exit_signal: None,
             tool_count: 0,
             counted: HashSet::new(),
             came_done: 0,
@@ -7002,6 +7201,8 @@ impl Actor {
         let mut counted_calls: HashSet<String> = HashSet::new();
         let mut came_done: u32 = 0;
         let mut outside = None;
+        let mut stopped_by_shim = false;
+        let mut exit_signal = None;
         while offset < until {
             let read = reader
                 .read_window(offset, until, WINDOW)
@@ -7010,8 +7211,13 @@ impl Actor {
                 break; // the spool is shorter than the log says: go on from what is there
             }
             for record in &read.records {
-                if let Line::Shim(ShimEvent::Signalled { signal }) = &record.entry {
-                    outside.get_or_insert_with(|| signal.clone());
+                match &record.entry {
+                    Line::Shim(ShimEvent::Signalled { signal }) => {
+                        outside.get_or_insert_with(|| signal.clone());
+                    }
+                    Line::Shim(ShimEvent::Stopping { .. }) => stopped_by_shim = true,
+                    Line::Shim(ShimEvent::Exited { signal, .. }) => exit_signal = *signal,
+                    _ => {}
                 }
                 // A confirmed reading after the Stop is followed as the live turn followed it:
                 // `replay` counts it only where the agent holds its read (issue 933).
@@ -7226,6 +7432,8 @@ impl Actor {
             attempt,
             for_account: false,
             outside,
+            stopped_by_shim,
+            exit_signal,
             tool_count: 0,
             counted: counted_calls,
             came_done,
@@ -7896,6 +8104,7 @@ impl Actor {
             // Where this reading stops before the end of what was read: after the record in
             // which the turn moved on to something else.
             let mut stopped_at: Option<u64> = None;
+            let mut cut_short_candidate: Option<(Origin, bool, bool, Vec<u64>)> = None;
             let mut revealed_at = None;
             // Where this reading stops because the turn ended before its process
             // ([`lingering`]): the rest is that process's.
@@ -8048,7 +8257,11 @@ impl Actor {
                         }
                         live.over = true;
                     }
-                    Line::Shim(ShimEvent::Exited { .. }) => live.over = true,
+                    Line::Shim(ShimEvent::Stopping { .. }) => live.stopped_by_shim = true,
+                    Line::Shim(ShimEvent::Exited { signal, .. }) => {
+                        live.over = true;
+                        live.exit_signal = *signal;
+                    }
                     Line::Shim(ShimEvent::Signalled { signal }) => {
                         live.outside.get_or_insert_with(|| signal.clone());
                     }
@@ -8102,11 +8315,26 @@ impl Actor {
                             };
                             // Ended from outside the Host, which was not asked to stop it: not
                             // the tool's failure, whatever it wrote as it went (issue 829).
-                            let outcome = outside::settled(
-                                outcome,
-                                live.outside.as_deref(),
-                                batch.agent().stopping().is_some(),
-                            );
+                            let stopping = batch.agent().stopping().is_some();
+                            let outcome =
+                                outside::settled(outcome, live.outside.as_deref(), stopping);
+                            // A tool process killed directly from outside (OOM / kill -9 / kill)
+                            // without a Stop says so the same way on every backend (issue #889).
+                            let outcome = if !stopping
+                                && !live.stopped_by_shim
+                                && live.outside.is_none()
+                                && let Some(sig) = live.exit_signal
+                                && matches!(outcome, RunOutcome::Interrupted { .. })
+                            {
+                                RunOutcome::Interrupted {
+                                    reason: format!(
+                                        "The turn's process was ended from outside ({}).",
+                                        signal_name(sig)
+                                    ),
+                                }
+                            } else {
+                                outcome
+                            };
                             if steering::recover_reads(
                                 &mut batch,
                                 self.backend.as_ref(),
@@ -8297,6 +8525,14 @@ impl Actor {
                                 }
                                 RunOutcome::Completed | RunOutcome::Stopped { .. } => None,
                             };
+                            if matches!(outcome, RunOutcome::Interrupted { .. }) {
+                                cut_short_candidate = Some((
+                                    live.origin.clone(),
+                                    stopping,
+                                    live.stopped_by_shim,
+                                    Self::cut_short_seqs(batch.agent(), turn),
+                                ));
+                            }
                             let ended = batch
                                 .command(Command::TurnEnded { turn, outcome }, t)
                                 .is_ok();
@@ -8617,6 +8853,12 @@ impl Actor {
                 }
                 live.steering.finish_read(&mut batch, now_ms)?;
                 let stopping = batch.agent().stopping().is_some();
+                cut_short_candidate = Some((
+                    live.origin.clone(),
+                    stopping,
+                    live.stopped_by_shim,
+                    Self::cut_short_seqs(batch.agent(), turn),
+                ));
                 let outcome = RunOutcome::Interrupted {
                     reason: reason.to_string(),
                 };
@@ -8700,6 +8942,17 @@ impl Actor {
                 self.linger(now_ms);
             } else if over && self.recorder.agent().live().map(Turn::id) != Some(turn) {
                 self.forget_live();
+            }
+            if let Some((origin, was_stopping, was_stopped_by_shim, seqs)) = cut_short_candidate
+                && let Some(note) = self.maybe_cut_short_note(
+                    turn,
+                    &origin,
+                    was_stopping,
+                    was_stopped_by_shim,
+                    &seqs,
+                )?
+            {
+                out.cut_short = Some(note);
             }
             // Reading one window, what follows from it waits for the next step: what the window
             // wrote is shown first.

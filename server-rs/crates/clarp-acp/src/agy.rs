@@ -36,8 +36,9 @@ pub const SILENCE_MOST_SECS: u64 = 15 * 60;
 /// The same while a tool call is open: a build or a test suite says nothing until it ends,
 /// and agy's own card gives a turn a day.
 pub const TOOL_SILENCE_MOST_SECS: u64 = 24 * 60 * 60;
-/// How long a stopped turn waits for Antigravity to say it cancelled.
-pub const CANCEL_WAIT_MS: u64 = 8_000;
+/// How long a stopped turn waits for Antigravity to say it cancelled (matches the 5 s Stop grace
+/// of the other backends so every backend confirms a Stop well inside 15 s, issue #889).
+pub const CANCEL_WAIT_MS: u64 = 5_000;
 
 /// The environment variable that names a profile directory of its own for Antigravity:
 /// a Gemini directory whose login is kept in a file there rather than in the keyring.
