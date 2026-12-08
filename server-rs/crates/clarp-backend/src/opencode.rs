@@ -29,6 +29,48 @@ impl Backend for OpenCode {
     fn id(&self) -> &'static str {
         self.0
     }
+
+    fn supports_conversation_fork(&self) -> bool {
+        true
+    }
+
+    fn apply_conversation_fork(
+        &self,
+        launch: &mut Launch,
+        first_turn: bool,
+        _fork_session: &str,
+        _edit_guard: &str,
+    ) {
+        // Enforce read-only permissions via OPENCODE_PERMISSION (issue 891).
+        let readonly = r#"{"edit":"deny","write":"deny","bash":"deny"}"#.to_owned();
+        if let Some((_, val)) = launch
+            .env
+            .iter_mut()
+            .find(|(k, _)| k == "OPENCODE_PERMISSION")
+        {
+            *val = readonly;
+        } else {
+            launch
+                .env
+                .push(("OPENCODE_PERMISSION".to_owned(), readonly));
+        }
+        if first_turn {
+            if let Some(pos) = launch
+                .args
+                .iter()
+                .position(|arg| arg == "--session" || arg == "-s")
+            {
+                let insert_at = (pos + 2).min(launch.args.len());
+                launch.args.insert(insert_at, "--fork".to_owned());
+            } else if !launch.stdin.is_empty()
+                && let Ok(mut payload) = serde_json::from_slice::<Value>(&launch.stdin)
+                && let Some(obj) = payload.as_object_mut()
+            {
+                obj.insert("fork".to_owned(), Value::Bool(true));
+                launch.stdin = payload.to_string().into_bytes();
+            }
+        }
+    }
     fn runs_through(&self) -> Option<&'static str> {
         (self.0 == "deepseek").then_some("opencode")
     }
@@ -726,6 +768,9 @@ impl Interpreter for Stream {
                         tokens_in,
                         tokens_out,
                     });
+                    if tokens_in > 0 {
+                        out.push(Signal::Context { tokens: tokens_in });
+                    }
                 }
                 if let Some(cost) = self.cost {
                     out.push(Signal::TurnCost {

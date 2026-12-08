@@ -195,6 +195,10 @@ pub struct AgentRecord {
     /// is gone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_agent_id: Option<String>,
+    /// The parent's turn id (`trace_id` or turn number) that was running when this helper was
+    /// created (issue 903).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_turn_id: Option<String>,
     /// `helper`: made by another agent to do one piece of work. Nothing: an agent like
     /// any other.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -4673,14 +4677,23 @@ impl Fleet {
             return Err(Told::new(400, "invalid_role", why).into());
         };
         let said_parent = request.parent.as_deref().unwrap_or("").trim();
-        let parent = match (said_parent, self.place_of(said_parent)) {
+        let parent_idx = match (said_parent, self.place_of(said_parent)) {
             ("", _) => None,
-            (_, Some(at)) => Some(&self.members[at].record),
+            (_, Some(at)) => Some(at),
             (_, None) => {
                 let why = format!("No live agent matches parent '{said_parent}'.");
                 return Err(Told::new(404, "parent_not_found", why).into());
             }
         };
+        let parent_turn_id = parent_idx.and_then(|at| {
+            let view = self.members[at].agent.view();
+            view.status.live.as_ref().map(|live| {
+                live.trace_id
+                    .clone()
+                    .unwrap_or_else(|| live.turn.0.to_string())
+            })
+        });
+        let parent = parent_idx.map(|at| &self.members[at].record);
         if role == "helper" && parent.is_none() {
             let why = "A helper needs a parent session.";
             return Err(Told::new(400, "helper_requires_parent", why).into());
@@ -4807,6 +4820,7 @@ impl Fleet {
             conversation_id: forked.unwrap_or_else(ids::uuid),
             created_at_ms: self.now_ms(),
             parent_agent_id: parent.map(|parent| parent.agent_id.clone()),
+            parent_turn_id,
             role: if role == "helper" {
                 role.to_string()
             } else {

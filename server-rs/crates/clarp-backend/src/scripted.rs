@@ -64,6 +64,29 @@ impl Backend for Scripted {
         "scripted"
     }
 
+    fn supports_conversation_fork(&self) -> bool {
+        true
+    }
+
+    fn apply_conversation_fork(
+        &self,
+        launch: &mut Launch,
+        first_turn: bool,
+        fork_session: &str,
+        edit_guard: &str,
+    ) {
+        if first_turn {
+            launch.args.extend([
+                "--fork-session".to_owned(),
+                "--session-id".to_owned(),
+                fork_session.to_owned(),
+            ]);
+        }
+        launch
+            .args
+            .extend(["--settings".to_owned(), edit_guard.to_owned()]);
+    }
+
     fn launch(&self, spec: &TurnSpec) -> Launch {
         let mut stdin = spec.prompt.clone().into_bytes();
         stdin.push(b'\n');

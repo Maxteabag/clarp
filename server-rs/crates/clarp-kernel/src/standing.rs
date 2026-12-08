@@ -202,6 +202,38 @@ impl Standing {
         crate::quota_near::nearest(tool.provider, windows, now_ms)
     }
 
+    /// All known quota windows for this tool's account (even below the `near` threshold),
+    /// for the composer meter (issue 869).
+    pub fn windows_meter(&self, tool: Tool<'_>, active: Option<&str>, now_ms: i64) -> Option<Value> {
+        let fresh = self.fresh(active, now_ms)?;
+        if active.is_none() && !fresh {
+            return None;
+        }
+        let windows: Vec<Value> = KINDS
+            .iter()
+            .filter_map(|kind| {
+                let window = self.windows.get(*kind)?;
+                let used = window["used_percentage"].as_f64()?;
+                let resets_at = window["resets_at"]
+                    .as_str()
+                    .and_then(crate::quota::from_text)
+                    .map(crate::quota::moment);
+                Some(json!({
+                    "window": *kind,
+                    "used_percentage": used,
+                    "resets_at": resets_at,
+                }))
+            })
+            .collect();
+        if windows.is_empty() {
+            return None;
+        }
+        Some(json!({
+            "provider_id": tool.provider,
+            "windows": windows,
+        }))
+    }
+
     /// Whether the account the Host is on is used up, as far as the word of it stands, and
     /// what an agent's row says of its tool then (`backend_usage.exhausted_backends`): a
     /// window of a fresh word that is all used, unless a turn of the tool completed after

@@ -58,6 +58,18 @@ pub struct Used {
     pub cost_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub providers: Vec<ProviderUse>,
+    /// Agent that ran this turn (issue 903).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    /// Turn trace id (or numeric turn id) matching `/log`'s `turn.turn_id` (issue 903).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
+    /// Direct parent agent id when this turn ran on a helper (issue 903).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_agent_id: Option<String>,
+    /// Parent turn id that launched this helper, when known (issue 903).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_turn_id: Option<String>,
 }
 
 impl Used {
@@ -82,6 +94,10 @@ impl Used {
             tokens_out: tokens_out.unwrap_or(0),
             cost_usd,
             providers: Vec::new(),
+            agent_id: None,
+            turn_id: None,
+            parent_agent_id: None,
+            parent_turn_id: None,
         })
     }
 }
@@ -178,4 +194,268 @@ pub fn row(tool: &str, totals: &Value, now_ms: i64, ended_at: Option<String>) ->
         row["cost_activation_ms"] = since.clone();
     }
     row
+}
+
+/// Aggregated descendant helper usage rolled up onto a launching parent turn (issue 903).
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TurnHelperCost {
+    pub helper_tokens_in: u64,
+    pub helper_tokens_out: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub helper_cost_usd: Option<f64>,
+    pub helper_turns: u64,
+}
+
+/// Resolves the root `(direct_child_under_target, parent_turn_id)` for a helper `agent_id` by
+/// walking up the `lineage` map (`agent_id -> (parent_agent_id, parent_turn_id)`).
+fn root_turn_under(
+    target_agent_id: &str,
+    start_agent_id: &str,
+    lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+) -> Option<String> {
+    let mut cur = start_agent_id;
+    let mut depth = 0usize;
+    while depth < 32 {
+        depth += 1;
+        let (parent_id, parent_turn) = lineage.get(cur)?;
+        let parent_id = parent_id.as_deref()?;
+        if parent_id == target_agent_id {
+            return parent_turn.clone();
+        }
+        cur = parent_id;
+    }
+    None
+}
+
+/// Whether `start_agent_id` is a descendant helper of `target_agent_id`.
+fn is_descendant_of(
+    target_agent_id: &str,
+    start_agent_id: &str,
+    lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+) -> bool {
+    let mut cur = start_agent_id;
+    let mut depth = 0usize;
+    while depth < 32 {
+        depth += 1;
+        let Some((Some(parent_id), _)) = lineage.get(cur) else {
+            return false;
+        };
+        if parent_id == target_agent_id {
+            return true;
+        }
+        cur = parent_id.as_str();
+    }
+    false
+}
+
+/// Aggregates all descendant helper turns onto the parent turn IDs of `agent_id` (issue 903).
+pub fn helper_costs_for_agent(
+    agent_id: &str,
+    records: &[Used],
+    extra_lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+) -> std::collections::BTreeMap<String, TurnHelperCost> {
+    let mut lineage = extra_lineage.clone();
+    for rec in records {
+        if let Some(aid) = rec.agent_id.as_deref()
+            && !lineage.contains_key(aid)
+            && rec.parent_agent_id.is_some()
+        {
+            lineage.insert(
+                aid.to_owned(),
+                (rec.parent_agent_id.clone(), rec.parent_turn_id.clone()),
+            );
+        }
+    }
+    let mut out = std::collections::BTreeMap::<String, TurnHelperCost>::new();
+    for rec in records {
+        let Some(aid) = rec.agent_id.as_deref() else {
+            continue;
+        };
+        if aid == agent_id {
+            continue;
+        }
+        let Some(turn_id) = root_turn_under(agent_id, aid, &lineage) else {
+            continue;
+        };
+        let entry = out.entry(turn_id).or_default();
+        entry.helper_tokens_in = entry.helper_tokens_in.saturating_add(rec.tokens_in);
+        entry.helper_tokens_out = entry.helper_tokens_out.saturating_add(rec.tokens_out);
+        entry.helper_turns = entry.helper_turns.saturating_add(1);
+        if let Some(cost) = rec.cost_usd {
+            *entry.helper_cost_usd.get_or_insert(0.0) += cost;
+        }
+    }
+    out
+}
+
+/// Sums an agent's own turns plus all descendant helper turns per UTC day over the last 7 days
+/// (issue 903).
+pub fn daily_agent_cost(
+    agent_id: &str,
+    records: &[Used],
+    extra_lineage: &std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+    now_ms: i64,
+) -> Value {
+    let mut lineage = extra_lineage.clone();
+    for rec in records {
+        if let Some(aid) = rec.agent_id.as_deref()
+            && !lineage.contains_key(aid)
+            && rec.parent_agent_id.is_some()
+        {
+            lineage.insert(
+                aid.to_owned(),
+                (rec.parent_agent_id.clone(), rec.parent_turn_id.clone()),
+            );
+        }
+    }
+    #[derive(Default)]
+    struct Bucket {
+        own_turns: u64,
+        own_tokens_in: u64,
+        own_tokens_out: u64,
+        own_cost_usd: Option<f64>,
+        helper_turns: u64,
+        helper_tokens_in: u64,
+        helper_tokens_out: u64,
+        helper_cost_usd: Option<f64>,
+    }
+    let bucket_json = |b: &Bucket| {
+        let total_cost = match (b.own_cost_usd, b.helper_cost_usd) {
+            (None, None) => None,
+            (a, c) => Some(a.unwrap_or(0.0) + c.unwrap_or(0.0)),
+        };
+        json!({
+            "own_turns": b.own_turns,
+            "own_tokens_in": b.own_tokens_in,
+            "own_tokens_out": b.own_tokens_out,
+            "own_cost_usd": b.own_cost_usd,
+            "helper_turns": b.helper_turns,
+            "helper_tokens_in": b.helper_tokens_in,
+            "helper_tokens_out": b.helper_tokens_out,
+            "helper_cost_usd": b.helper_cost_usd,
+            "total_tokens_in": b.own_tokens_in.saturating_add(b.helper_tokens_in),
+            "total_tokens_out": b.own_tokens_out.saturating_add(b.helper_tokens_out),
+            "total_cost_usd": total_cost,
+        })
+    };
+
+    let day_ms: i64 = 24 * 60 * 60 * 1_000;
+    let since_24h = now_ms - day_ms;
+    let since_7d = now_ms - KEPT_FOR_MS;
+    let mut last_24h = Bucket::default();
+    let mut by_day = std::collections::BTreeMap::<i64, Bucket>::new();
+
+    for rec in records {
+        if rec.at_ms < since_7d {
+            continue;
+        }
+        let Some(aid) = rec.agent_id.as_deref() else {
+            continue;
+        };
+        let is_own = aid == agent_id;
+        let is_helper = !is_own && is_descendant_of(agent_id, aid, &lineage);
+        if !is_own && !is_helper {
+            continue;
+        }
+        let day_index = rec.at_ms.div_euclid(day_ms);
+        let apply = |b: &mut Bucket| {
+            if is_own {
+                b.own_turns = b.own_turns.saturating_add(1);
+                b.own_tokens_in = b.own_tokens_in.saturating_add(rec.tokens_in);
+                b.own_tokens_out = b.own_tokens_out.saturating_add(rec.tokens_out);
+                if let Some(c) = rec.cost_usd {
+                    *b.own_cost_usd.get_or_insert(0.0) += c;
+                }
+            } else {
+                b.helper_turns = b.helper_turns.saturating_add(1);
+                b.helper_tokens_in = b.helper_tokens_in.saturating_add(rec.tokens_in);
+                b.helper_tokens_out = b.helper_tokens_out.saturating_add(rec.tokens_out);
+                if let Some(c) = rec.cost_usd {
+                    *b.helper_cost_usd.get_or_insert(0.0) += c;
+                }
+            }
+        };
+        if rec.at_ms >= since_24h {
+            apply(&mut last_24h);
+        }
+        apply(by_day.entry(day_index).or_default());
+    }
+
+    let days: Vec<Value> = by_day
+        .into_iter()
+        .rev()
+        .map(|(day_index, bucket)| {
+            let day_start_ms = day_index.saturating_mul(day_ms);
+            let mut val = bucket_json(&bucket);
+            val["day_start_ms"] = json!(day_start_ms);
+            val
+        })
+        .collect();
+
+    json!({
+        "agent_id": agent_id,
+        "last_24h": bucket_json(&last_24h),
+        "days": days,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggregates_nested_helper_costs_onto_parent_turn_and_daily_summary() {
+        let now = 1_800_000_000_000_i64;
+        let records = vec![
+            Used {
+                tool: "claude".into(),
+                at_ms: now - 10_000,
+                tokens_in: 1_000,
+                tokens_out: 200,
+                cost_usd: Some(0.05),
+                providers: Vec::new(),
+                agent_id: Some("parent".into()),
+                turn_id: Some("trace-1".into()),
+                parent_agent_id: None,
+                parent_turn_id: None,
+            },
+            Used {
+                tool: "claude".into(),
+                at_ms: now - 5_000,
+                tokens_in: 500,
+                tokens_out: 100,
+                cost_usd: Some(0.02),
+                providers: Vec::new(),
+                agent_id: Some("helper-1".into()),
+                turn_id: Some("h1-t1".into()),
+                parent_agent_id: Some("parent".into()),
+                parent_turn_id: Some("trace-1".into()),
+            },
+            Used {
+                tool: "claude".into(),
+                at_ms: now - 2_000,
+                tokens_in: 300,
+                tokens_out: 50,
+                cost_usd: Some(0.01),
+                providers: Vec::new(),
+                agent_id: Some("grandchild".into()),
+                turn_id: Some("gc-t1".into()),
+                parent_agent_id: Some("helper-1".into()),
+                parent_turn_id: Some("h1-t1".into()),
+            },
+        ];
+        let empty = std::collections::BTreeMap::new();
+        let rolled = helper_costs_for_agent("parent", &records, &empty);
+        let t1 = rolled.get("trace-1").expect("trace-1 rollup");
+        assert_eq!(t1.helper_tokens_in, 800);
+        assert_eq!(t1.helper_tokens_out, 150);
+        assert_eq!(t1.helper_turns, 2);
+        assert!((t1.helper_cost_usd.unwrap() - 0.03).abs() < 1e-9);
+
+        let daily = daily_agent_cost("parent", &records, &empty, now);
+        assert_eq!(daily["last_24h"]["own_tokens_in"], 1_000);
+        assert_eq!(daily["last_24h"]["helper_tokens_in"], 800);
+        assert_eq!(daily["last_24h"]["total_tokens_in"], 1_800);
+        assert!((daily["last_24h"]["total_cost_usd"].as_f64().unwrap() - 0.08).abs() < 1e-9);
+    }
 }

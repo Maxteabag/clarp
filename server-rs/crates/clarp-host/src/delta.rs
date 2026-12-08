@@ -1,0 +1,229 @@
+//! Row-hash delta tracker for `/agents/snapshot?after_revision=N` and
+//! `/background-jobs?after_revision=N` (issue 890).
+//!
+//! Tracks each row's SHA-256 content digest across observations so every mutation — whether
+//! driven by a hub event, background quota read, disk config change, or clock transition —
+//! advances a single monotonic revision per list key. Clients passing `after_revision=N` receive
+//! only rows whose digest changed after `N` plus IDs removed after `N`, or a `full: true`
+//! fallback when `N` is outside the retained history window.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Mutex;
+
+use sha2::{Digest, Sha256};
+
+const MAX_HISTORY: usize = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeltaOutcome {
+    /// Incremental delta: only indices in `changed` plus IDs in `removed` need updating.
+    Delta {
+        revision: u64,
+        changed: Vec<usize>,
+        removed: Vec<String>,
+    },
+    /// Caller's `after_revision` is too old, ahead of the Host, or 0: send the full list.
+    Full { revision: u64 },
+}
+
+#[derive(Default)]
+struct State {
+    revision: u64,
+    /// Map of row ID -> (content digest, revision at which this row last changed).
+    rows: HashMap<String, ([u8; 32], u64)>,
+    /// History of `(revision, removed_ids)` for the last `MAX_HISTORY` revisions.
+    removals: VecDeque<(u64, Vec<String>)>,
+    /// Oldest `after_revision` we can still answer incrementally.
+    base_revision: u64,
+}
+
+impl State {
+    fn observe(&mut self, items: &[(&str, [u8; 32])]) -> u64 {
+        let mut seen = BTreeSet::new();
+        let mut any_changed = false;
+        let mut newly_removed = Vec::new();
+
+        for &(id, digest) in items {
+            seen.insert(id);
+            match self.rows.get(id) {
+                Some((prev, _)) if *prev == digest => {}
+                _ => {
+                    any_changed = true;
+                }
+            }
+        }
+        for existing in self.rows.keys() {
+            if !seen.contains(existing.as_str()) {
+                newly_removed.push(existing.clone());
+                any_changed = true;
+            }
+        }
+
+        if self.revision == 0 {
+            self.revision = 1;
+            self.base_revision = 1;
+            for &(id, digest) in items {
+                self.rows.insert(id.to_owned(), (digest, 1));
+            }
+            return self.revision;
+        }
+
+        if !any_changed {
+            return self.revision;
+        }
+
+        let next = self.revision.saturating_add(1);
+        self.revision = next;
+        for &(id, digest) in items {
+            let changed = match self.rows.get(id) {
+                Some((prev, _)) => *prev != digest,
+                None => true,
+            };
+            if changed {
+                self.rows.insert(id.to_owned(), (digest, next));
+            }
+        }
+        if !newly_removed.is_empty() {
+            newly_removed.sort();
+            for id in &newly_removed {
+                self.rows.remove(id);
+            }
+            self.removals.push_back((next, newly_removed));
+        } else {
+            self.removals.push_back((next, Vec::new()));
+        }
+        while self.removals.len() > MAX_HISTORY {
+            if let Some((dropped_rev, _)) = self.removals.pop_front() {
+                self.base_revision = self.base_revision.max(dropped_rev);
+            }
+        }
+        self.revision
+    }
+
+    fn diff(&mut self, items: &[(&str, [u8; 32])], after_revision: u64) -> DeltaOutcome {
+        let current = self.observe(items);
+        if after_revision == 0
+            || after_revision < self.base_revision
+            || after_revision > current
+        {
+            return DeltaOutcome::Full { revision: current };
+        }
+        let mut changed = Vec::new();
+        for (idx, &(id, _)) in items.iter().enumerate() {
+            if self
+                .rows
+                .get(id)
+                .is_some_and(|&(_, rev)| rev > after_revision)
+            {
+                changed.push(idx);
+            }
+        }
+        let mut removed_set = BTreeSet::new();
+        for (rev, ids) in &self.removals {
+            if *rev > after_revision {
+                for id in ids {
+                    if !self.rows.contains_key(id) {
+                        removed_set.insert(id.clone());
+                    }
+                }
+            }
+        }
+        DeltaOutcome::Delta {
+            revision: current,
+            changed,
+            removed: removed_set.into_iter().collect(),
+        }
+    }
+}
+
+/// Delta log partitioned by list view key (e.g. `(limited, without_archived)`).
+#[derive(Default)]
+pub struct KeyedDeltaLog {
+    states: Mutex<BTreeMap<String, State>>,
+}
+
+impl KeyedDeltaLog {
+    pub fn observe(&self, key: &str, items: &[(&str, [u8; 32])]) -> u64 {
+        let mut guard = self
+            .states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.entry(key.to_owned()).or_default().observe(items)
+    }
+
+    pub fn diff(&self, key: &str, items: &[(&str, [u8; 32])], after_revision: u64) -> DeltaOutcome {
+        let mut guard = self
+            .states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .entry(key.to_owned())
+            .or_default()
+            .diff(items, after_revision)
+    }
+}
+
+/// Computes a deterministic SHA-256 digest of a serialized row.
+pub fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hasher.finalize().into()
+}
+
+/// Computes a SHA-256 digest of a JSON job row, ignoring clock-derived fields (`elapsed_ms`,
+/// `heartbeat_age_ms`) so ticks alone do not produce spurious delta rows.
+pub fn digest_job_value(value: &serde_json::Value) -> [u8; 32] {
+    let mut cloned = value.clone();
+    if let Some(obj) = cloned.as_object_mut() {
+        obj.remove("elapsed_ms");
+        obj.remove("heartbeat_age_ms");
+    }
+    let bytes = serde_json::to_vec(&cloned).unwrap_or_default();
+    digest_bytes(&bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delta_tracks_changes_removals_and_fallback() {
+        let log = KeyedDeltaLog::default();
+        let a1 = digest_bytes(b"a-v1");
+        let b1 = digest_bytes(b"b-v1");
+        let r1 = log.observe("default", &[("a", a1), ("b", b1)]);
+        assert_eq!(r1, 1);
+
+        // No change keeps the same revision and yields an empty delta.
+        assert_eq!(
+            log.diff("default", &[("a", a1), ("b", b1)], r1),
+            DeltaOutcome::Delta {
+                revision: 1,
+                changed: vec![],
+                removed: vec![],
+            }
+        );
+
+        // Mutate `b` and remove `a`, add `c`.
+        let b2 = digest_bytes(b"b-v2");
+        let c1 = digest_bytes(b"c-v1");
+        assert_eq!(
+            log.diff("default", &[("b", b2), ("c", c1)], r1),
+            DeltaOutcome::Delta {
+                revision: 2,
+                changed: vec![0, 1],
+                removed: vec!["a".to_owned()],
+            }
+        );
+
+        // Invalid / future / zero revision falls back to Full.
+        assert_eq!(
+            log.diff("default", &[("b", b2), ("c", c1)], 0),
+            DeltaOutcome::Full { revision: 2 }
+        );
+        assert_eq!(
+            log.diff("default", &[("b", b2), ("c", c1)], 999),
+            DeltaOutcome::Full { revision: 2 }
+        );
+    }
+}

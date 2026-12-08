@@ -506,6 +506,7 @@ const LIMITED_GETS: &[&str] = &[
     "/agents/snapshot",
     "/agent-conversations",
     "/log",
+    "/log-row",
     "/search",
     "/message-tool-details",
     "/turn-queue",

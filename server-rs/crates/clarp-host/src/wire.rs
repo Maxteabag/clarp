@@ -1766,6 +1766,15 @@ fn turn_end(end: &TurnEnd) -> Value {
     if let Some(kind) = end.kind.as_deref().filter(|_| end.status == "failed") {
         summary["kind"] = json!(kind);
     }
+    if let Some(tokens_in) = end.tokens_in {
+        summary["tokens_in"] = json!(tokens_in);
+    }
+    if let Some(tokens_out) = end.tokens_out {
+        summary["tokens_out"] = json!(tokens_out);
+    }
+    if let Some(micros) = end.cost_micros {
+        summary["cost_usd"] = json!(micros as f64 / 1_000_000.0);
+    }
     summary
 }
 
@@ -2279,6 +2288,105 @@ fn activity_count(tools: &[Value], cells: &[Value]) -> usize {
 /// (`include_tool_details=0`): keep every failed card alongside the representative.
 /// Tools keep their first header. Display cells fold only non-failed cards
 /// (`conversation.py`, PR 691).
+/// Page byte budget for `GET /log?...&budget=1` (feature `log_budget`, issue 881).
+pub const LOG_PAGE_BUDGET_BYTES: usize = 256 * 1024;
+/// Rows larger than this serialized byte size are returned as previews when `budget=1`.
+pub const LOG_ROW_PREVIEW_THRESHOLD_BYTES: usize = 128 * 1024;
+/// Large text fields inside a preview row are cut to this byte limit at a UTF-8 char boundary.
+pub const LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES: usize = 16 * 1024;
+
+fn cut_utf8_bytes(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn truncate_large_fields_in_object(obj: &mut Map<String, Value>, keys: &[&str], limit: usize) {
+    for &key in keys {
+        if let Some(Value::String(text)) = obj.get_mut(key)
+            && text.len() > limit
+        {
+            let cut = cut_utf8_bytes(text, limit).to_owned();
+            *text = cut;
+        }
+    }
+}
+
+/// Applies the `#881` byte budget to a `GET /log` response when `budget=1` is requested:
+/// - Any row larger than 128 KiB is truncated to a preview (large text fields cut to 16 KiB at a
+///   UTF-8 boundary) with `truncated: true` and `full_bytes: <original serialized byte size>`.
+/// - On non-delta pages (`!is_delta`), keeps the newest rows that fit within 256 KiB (always at
+///   least one row so paging moves), setting `has_more: true` when older rows are left out.
+/// - On delta pages (`is_delta`), no row is ever left out; large rows still come as previews.
+pub fn apply_log_budget(response: &mut Value, is_delta: bool) {
+    let Some(rows) = response["turns"].as_array_mut() else {
+        return;
+    };
+    let mut sizes = Vec::with_capacity(rows.len());
+    for row in rows.iter_mut() {
+        let full_bytes = serde_json::to_vec(row).map_or(0, |buf| buf.len());
+        if full_bytes > LOG_ROW_PREVIEW_THRESHOLD_BYTES {
+            if let Some(obj) = row.as_object_mut() {
+                truncate_large_fields_in_object(
+                    obj,
+                    &["text", "content", "output", "result", "thinking"],
+                    LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES,
+                );
+                if let Some(Value::Array(tools)) = obj.get_mut("tools") {
+                    for tool in tools.iter_mut() {
+                        if let Some(tool_obj) = tool.as_object_mut() {
+                            truncate_large_fields_in_object(
+                                tool_obj,
+                                &["output", "result", "input", "text", "content"],
+                                LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES,
+                            );
+                        }
+                    }
+                }
+                if let Some(Value::Array(cells)) = obj.get_mut("display_cells") {
+                    for cell in cells.iter_mut() {
+                        if let Some(cell_obj) = cell.as_object_mut() {
+                            truncate_large_fields_in_object(
+                                cell_obj,
+                                &["text", "output", "content", "detail"],
+                                LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES,
+                            );
+                        }
+                    }
+                }
+                obj.insert("truncated".to_owned(), Value::Bool(true));
+                obj.insert("full_bytes".to_owned(), json!(full_bytes));
+            }
+            let preview_bytes = serde_json::to_vec(row).map_or(full_bytes, |buf| buf.len());
+            sizes.push(preview_bytes);
+        } else {
+            sizes.push(full_bytes);
+        }
+    }
+    if !is_delta && !rows.is_empty() {
+        let mut used = 0usize;
+        let mut keep = 0usize;
+        for &row_bytes in sizes.iter().rev() {
+            if keep == 0 || used.saturating_add(row_bytes) <= LOG_PAGE_BUDGET_BYTES {
+                used = used.saturating_add(row_bytes);
+                keep += 1;
+            } else {
+                break;
+            }
+        }
+        if keep < rows.len() {
+            let drop_count = rows.len() - keep;
+            rows.drain(0..drop_count);
+            response["has_more"] = Value::Bool(true);
+        }
+    }
+}
+
 pub fn without_tool_details(response: &mut Value) {
     const TOOL_KEYS: [&str; 5] = ["id", "name", "summary", "action", "status"];
     const CELL_KEYS: [&str; 6] = ["id", "kind", "title", "summary", "status", "ephemeral"];
@@ -2612,6 +2720,8 @@ pub(crate) struct WireAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backend_quota: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_quota: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub background_jobs: Option<WireBackgroundJobs>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub codex_home: Option<String>,
@@ -2651,6 +2761,10 @@ pub(crate) struct WireAgentRow {
     pub live_call_available: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_profile: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_decision_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pending_decision_count: Option<usize>,
 }
 
 pub(crate) fn veil_activity_typed(activity: &mut WireActivity, headline: &str) {
@@ -3174,7 +3288,14 @@ pub fn summary(
         "live_activity": live_activity,
         "compacting": kind == AgentStateKind::Compacting,
         "context_tokens": status.context_tokens,
-        "context_window": clarp_backend::context_window(&record.backend),
+        "context_window": clarp_backend::context_window_for_model(
+            &record.backend,
+            if record.model.is_empty() {
+                status.answered_by.as_deref().unwrap_or("")
+            } else {
+                record.model.as_str()
+            },
+        ),
         // What the user's last compaction did, from numbers: null until the first
         // (compaction_outcome).
         "last_compaction": status.last_compaction,

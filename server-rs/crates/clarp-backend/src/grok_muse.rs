@@ -42,6 +42,49 @@ impl Backend for Adapter {
         self.tool.id()
     }
 
+    fn supports_conversation_fork(&self) -> bool {
+        matches!(self.tool, Tool::Grok)
+    }
+
+    fn conversation_fork_unsupported_reason(&self) -> Option<&'static str> {
+        match self.tool {
+            Tool::Grok => None,
+            Tool::Muse => Some("muse CLI does not support session forking"),
+        }
+    }
+
+    fn apply_conversation_fork(
+        &self,
+        launch: &mut Launch,
+        first_turn: bool,
+        fork_session: &str,
+        _edit_guard: &str,
+    ) {
+        if !matches!(self.tool, Tool::Grok) {
+            return;
+        }
+        // Enforce read-only plan mode on Grok conversation forks (issue 891).
+        launch.args.retain(|arg| {
+            arg != "--dangerously-skip-permissions" && arg != "--no-plan"
+        });
+        if let Some(pos) = launch.args.iter().position(|arg| arg == "--permission-mode") {
+            if pos + 1 < launch.args.len() {
+                launch.args[pos + 1] = "plan".to_owned();
+            }
+        } else {
+            launch
+                .args
+                .extend(["--permission-mode".to_owned(), "plan".to_owned()]);
+        }
+        if first_turn {
+            launch.args.extend([
+                "--fork-session".to_owned(),
+                "--session-id".to_owned(),
+                fork_session.to_owned(),
+            ]);
+        }
+    }
+
     fn binds_at_spawn(&self) -> bool {
         true
     }
@@ -254,6 +297,9 @@ impl Stream {
                         tokens_in,
                         tokens_out,
                     });
+                    if tokens_in > 0 {
+                        out.push(Signal::Context { tokens: tokens_in });
+                    }
                 }
                 // Grok's own end of the turn: what it said is whole, and so is the turn when
                 // nothing went wrong and no call of it still runs. Its process ends a moment

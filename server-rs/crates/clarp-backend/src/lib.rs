@@ -334,6 +334,31 @@ pub trait Backend: Send + Sync {
         None
     }
 
+    /// Whether this backend can fork an active session into a read-only conversation fork
+    /// without mutating the source session (issue 891).
+    fn supports_conversation_fork(&self) -> bool {
+        false
+    }
+
+    /// Plain reason conversation forks are unavailable on this backend, if unsupported.
+    fn conversation_fork_unsupported_reason(&self) -> Option<&'static str> {
+        if self.supports_conversation_fork() {
+            None
+        } else {
+            Some("backend does not support session forking")
+        }
+    }
+
+    /// Transforms a normal [`Launch`] into a read-only conversation fork launch.
+    fn apply_conversation_fork(
+        &self,
+        _launch: &mut Launch,
+        _first_turn: bool,
+        _fork_session: &str,
+        _edit_guard: &str,
+    ) {
+    }
+
     /// The message that makes the tool shorten its own conversation in a turn of its own,
     /// in which it says nothing, where it has one. It is sent as it is, with nothing of the
     /// Host's beside it: a word more and the tool would take it for something to answer.
@@ -518,6 +543,24 @@ pub fn same_store(from: &str, to: &str) -> bool {
 /// The context window of the backend with this name, when it declares one.
 pub fn context_window(id: &str) -> Option<u64> {
     by_id(id).and_then(|backend| backend.context_window())
+}
+
+/// Model-accurate context window in tokens for `(backend, model)` across all known backends
+/// (issue 869). Uses the backend's model catalogue when available, falling back to the backend's
+/// default window.
+pub fn context_window_for_model(id: &str, model: &str) -> Option<u64> {
+    by_id(id)?;
+    u64::try_from(transit::context_tokens(id, model)).ok()
+}
+
+/// Whether the backend with this id supports read-only conversation forks (issue 891).
+pub fn supports_conversation_fork(id: &str) -> bool {
+    by_id(id).is_some_and(|backend| backend.supports_conversation_fork())
+}
+
+/// Plain reason conversation forks are unavailable for the backend with this id, when unsupported.
+pub fn conversation_fork_unsupported_reason(id: &str) -> Option<&'static str> {
+    by_id(id).and_then(|backend| backend.conversation_fork_unsupported_reason())
 }
 
 /// The efforts an agent of the backend with this name may be set to.

@@ -232,6 +232,14 @@ impl Withheld {
         if matches!(key, "last_message_preview" | "preview_parts") {
             return Value::Null;
         }
+        // Pending decisions carry the same caller-specific visibility as `/decisions`: a withheld
+        // agent exposes no decision ids or count (issue 934).
+        if key == "pending_decision_ids" {
+            return Value::Array(Vec::new());
+        }
+        if key == "pending_decision_count" {
+            return Value::from(0);
+        }
         match value {
             Value::String(text) if self.keeps(key, text) => value.clone(),
             Value::String(_) => Value::String(String::new()),
@@ -521,6 +529,8 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/agents/snapshot", Words(Query)),
     // One agent's row: blanked as the snapshot blanks it, never refused (issue 809).
     ("/agents/{session}", Words(Query)),
+    ("/agents/{session}/cost", OwnerOnly(Segment(1))),
+    ("/agents/{session}/diff", OwnerOnly(Segment(1))),
     ("/agents/{session}/sessions", OwnerOnly(Segment(1))),
     (
         "/agents/{session}/sessions/{history_id}",
@@ -591,6 +601,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/live", Words(Query)),
     ("/location", NoWords),
     ("/log", Words(Query)),
+    ("/log-row", Words(Query)),
     // A withheld agent is never searched for this reader (`search::find`); one named by its
     // session is refused as its `/log` is.
     ("/search", Words(Query)),

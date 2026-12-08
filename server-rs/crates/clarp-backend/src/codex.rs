@@ -146,6 +146,38 @@ impl Backend for Codex {
         "codex"
     }
 
+    fn supports_conversation_fork(&self) -> bool {
+        true
+    }
+
+    fn apply_conversation_fork(
+        &self,
+        launch: &mut Launch,
+        first_turn: bool,
+        _fork_session: &str,
+        _edit_guard: &str,
+    ) {
+        // Enforce read-only sandbox on conversation forks (issue 891).
+        launch
+            .args
+            .retain(|arg| arg != "--dangerously-bypass-approvals-and-sandbox");
+        if !launch.args.iter().any(|arg| arg == "--sandbox") {
+            let insert_at = launch
+                .args
+                .iter()
+                .position(|arg| arg == "exec")
+                .map_or(0, |idx| idx + 1);
+            launch
+                .args
+                .splice(insert_at..insert_at, ["--sandbox".to_owned(), "read-only".to_owned()]);
+        }
+        if first_turn
+            && let Some(pos) = launch.args.iter().position(|arg| arg == "resume")
+        {
+            launch.args[pos] = "fork".to_owned();
+        }
+    }
+
     /// A turn of the chat lane takes the user's words while it runs, and says when it took
     /// them; a turn run by itself takes none.
     fn steers(&self) -> crate::Steers {
@@ -732,6 +764,9 @@ impl CodexInterpreter {
                         tokens_in,
                         tokens_out,
                     });
+                    if tokens_in > 0 {
+                        out.push(Signal::Context { tokens: tokens_in });
+                    }
                 }
                 // The answer is whole when nothing went wrong on the way, the turn was not
                 // halted for its provider, and none of its calls still runs.

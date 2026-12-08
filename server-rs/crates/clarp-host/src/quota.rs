@@ -221,13 +221,12 @@ type Told = BTreeMap<(String, String), (&'static str, Option<i64>)>;
 pub struct Looked {
     pub used_up: Arc<UsedUp>,
     pub near: Arc<UsedUp>,
+    pub meter: Arc<UsedUp>,
 }
 
-/// What a tool's account is as an agent's row says it: used up, and else near a limit. Both
-/// have one shape (state, provider_id, reason, window, resets_at, observed_at) and say how
-/// much of the window they name is used (`used_percentage`, 0 to 100): on a used-up account
-/// null where that is not known (a limit that a turn failed for).
-type Said = (Option<Value>, Option<Value>);
+/// What a tool's account is as an agent's row says it: used up, near a limit, and all known
+/// per-window percentages for the composer meter (issue 869).
+type Said = (Option<Value>, Option<Value>, Option<Value>);
 
 /// What is used of the window that a used-up account's row names, set on the row (no more
 /// than all of it), and when it begins anew written as the row's other moments are (UTC, to
@@ -250,7 +249,8 @@ fn codex_said(kept: &Kept, tool: Tool<'_>, login: Option<Login<'_>>, now_ms: i64
         None => kept.near(tool, login, now_ms),
         Some(_) => None,
     };
-    (used_up, near)
+    let meter = kept.windows_meter(tool, login, now_ms);
+    (used_up, near, meter)
 }
 
 fn claude_said(kept: &Standing, tool: Tool<'_>, active: Option<&str>, now_ms: i64) -> Said {
@@ -260,7 +260,8 @@ fn claude_said(kept: &Standing, tool: Tool<'_>, active: Option<&str>, now_ms: i6
         None => kept.near(tool, active, now_ms),
         Some(_) => None,
     };
-    (used_up, near)
+    let meter = kept.windows_meter(tool, active, now_ms);
+    (used_up, near, meter)
 }
 
 const VERIFICATION_MS: i64 = 60_000;
@@ -812,7 +813,7 @@ impl Desk {
     /// last look (used up or near, which window, until when, near by how many whole percent),
     /// the apps are told to read their agents' rows again. The first look at a tool tells
     /// nothing: nothing is known to have changed.
-    fn looked(&self, with: With<'_>, tool: &str, (used_up, near): Said) -> Looked {
+    fn looked(&self, with: With<'_>, tool: &str, (used_up, near, meter): Said) -> Looked {
         self.version.fetch_add(1, Ordering::Release);
         let shown = |all: &Looked| {
             let (said, used) = match all.used_up.get(tool) {
@@ -846,6 +847,7 @@ impl Desk {
         let all = Looked {
             used_up: keep(&before.used_up, used_up),
             near: keep(&before.near, near),
+            meter: keep(&before.meter, meter),
         };
         let first_look = !looked_at.iter().any(|at| at == tool);
         if first_look {
@@ -1134,6 +1136,12 @@ impl Rows {
             return Value::Null;
         };
         clarp_kernel::quota_near::row(near, self.failover(tool, model))
+    }
+
+    /// Full per-window account quota for the composer meter (even below the `near` threshold),
+    /// absent where the Host has no reading for `tool` (issue 869).
+    pub fn account_quota(&self, tool: &str) -> Option<Value> {
+        self.looked.meter.get(tool).cloned()
     }
 
     /// Which tools' accounts are used up for an agent on the tool's default model: the tools

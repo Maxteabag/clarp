@@ -8956,6 +8956,10 @@ impl Worker {
             {
                 let agent_id = &self.setup.record.agent_id;
                 used.providers.clone_from(&end.provider_usage);
+                used.agent_id = Some(agent_id.clone());
+                used.turn_id = Some(end.trace_id.clone().unwrap_or_else(|| end.turn.to_string()));
+                used.parent_agent_id = self.setup.record.parent_agent_id.clone();
+                used.parent_turn_id = self.setup.record.parent_turn_id.clone();
                 self.setup.tally.ended(agent_id, end.turn, used);
             }
             // And what the tool wrote of its account's limits meanwhile is read, whatever

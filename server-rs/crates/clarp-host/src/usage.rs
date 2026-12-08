@@ -380,6 +380,50 @@ pub fn routes() -> Router<App> {
     Router::new().route("/backend-usage", get(told))
 }
 
+/// Loads all persisted turn usage records and current fleet lineage for helper cost rollups
+/// (issue 903).
+async fn load_usage_and_lineage(
+    app: &App,
+) -> (
+    Vec<Used>,
+    std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+) {
+    let kept = app.fleet.kept_listed(KIND).await.unwrap_or_default();
+    let records: Vec<Used> = kept
+        .into_iter()
+        .filter_map(|(_, bytes)| serde_json::from_slice::<Used>(&bytes).ok())
+        .collect();
+    let directory = app.fleet.directory();
+    let mut lineage = std::collections::BTreeMap::new();
+    for member in directory.members.iter().chain(&directory.janitors) {
+        if member.record.parent_agent_id.is_some() {
+            lineage.insert(
+                member.record.agent_id.clone(),
+                (
+                    member.record.parent_agent_id.clone(),
+                    member.record.parent_turn_id.clone(),
+                ),
+            );
+        }
+    }
+    (records, lineage)
+}
+
+/// Descendant helper turn costs aggregated per launching parent turn ID (issue 903).
+pub async fn helper_turn_costs(
+    app: &App,
+    agent_id: &str,
+) -> std::collections::BTreeMap<String, usage::TurnHelperCost> {
+    let (records, lineage) = load_usage_and_lineage(app).await;
+    usage::helper_costs_for_agent(agent_id, &records, &lineage)
+}
+
+/// Daily own + helper token and cost rollup for one agent (issue 903).
+pub async fn daily_cost_for_agent(app: &App, agent_id: &str) -> Value {
+    let (records, lineage) = load_usage_and_lineage(app).await;
+    usage::daily_agent_cost(agent_id, &records, &lineage, app.clock.now_ms())
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

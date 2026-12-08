@@ -998,6 +998,37 @@ impl Kept {
         crate::quota_near::nearest(tool.provider, windows, now_ms)
     }
 
+    /// All known quota windows for this tool's account (even below the `near` threshold),
+    /// for the composer meter (issue 869).
+    pub fn windows_meter(&self, tool: Tool<'_>, login: Option<Login<'_>>, now_ms: i64) -> Option<Value> {
+        let shown = self.shown(login, now_ms);
+        let windows: Vec<Value> = shown
+            .iter()
+            .filter(|one| one.kind != "unknown" && (login.is_some() || one.fresh))
+            .filter_map(|one| {
+                let used = one.window.used?;
+                let resets_at = one
+                    .window
+                    .resets_at
+                    .as_deref()
+                    .and_then(from_text)
+                    .map(moment);
+                Some(json!({
+                    "window": one.kind,
+                    "used_percentage": used,
+                    "resets_at": resets_at,
+                }))
+            })
+            .collect();
+        if windows.is_empty() {
+            return None;
+        }
+        Some(json!({
+            "provider_id": tool.provider,
+            "windows": windows,
+        }))
+    }
+
     /// The tool's row (`_response_row`). It says when the record was seen and is fresh for
     /// an hour from then. (The Python Host's row keeps the time of the last whole reading of
     /// the account, and a Host that is given only records that are none says 1970 and stale.)

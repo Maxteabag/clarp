@@ -72,7 +72,7 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 
 /// The contract this Host speaks: the Python Host's number on the day this was written. What
 /// this Host does not have yet is absent from `FEATURES`, which is how an app learns it.
-pub const HOST_CONTRACT: u64 = 234;
+pub const HOST_CONTRACT: u64 = 241;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// The features of the contract this Host has, each with the contract number that
@@ -676,6 +676,27 @@ pub const FEATURES: &[(&str, u64)] = &[
     // Host module manifest: top-level sorted `modules` array on `GET /server-info` advertising
     // enabled canonical module IDs (`[modules]` preset/enable/disable in `config.toml`).
     ("module_manifest", 233),
+    // Pending decision IDs and counts embedded on agent snapshot rows with caller-specific
+    // bound-privacy visibility (issue 934).
+    ("snapshot_pending_decisions", 235),
+    // Byte-budgeted `GET /log?...&budget=1` pages (256 KiB page cap, >128 KiB preview rows cut
+    // to 16 KiB with `truncated: true` and `full_bytes`) plus `GET /log-row?session=&id=` (issue 881).
+    ("log_budget", 236),
+    // Model-accurate `context_window` across all backends, non-Claude `context_tokens`, and
+    // full per-window `account_quota` on snapshot rows and `GET /live` (issue 869).
+    ("agent_context_quota", 237),
+    // Opt-in incremental delta responses on `GET /agents/snapshot?after_revision=N` and
+    // `GET /background-jobs?after_revision=N` with `removed` IDs and `full: true` fallback (issue 890).
+    ("snapshot_delta", 238),
+    ("background_jobs_delta", 238),
+    // Structured git diff inspection (`GET /agents/{session}/diff`) and line-comment submission
+    // (`POST /agents/{session}/diff-comments`) for an agent's worktree (issue 872).
+    ("review_diff", 239),
+    // Helper turn token/cost rollups onto launching parent `/log` turns and daily per-agent cost
+    // summary via `GET /agents/{session}/cost` (issue 903).
+    ("turn_helper_cost", 240),
+    // Read-only conversation forks across Claude, Codex, OpenCode/DeepSeek, and Grok (issue 891).
+    ("multi_backend_conversation_forks", 241),
     ("teams", 1),
 ];
 
@@ -800,6 +821,7 @@ struct LogCacheKey {
     view_param: Option<String>,
     include_automated: bool,
     include_tool_details: bool,
+    budget: bool,
     coordination: Option<String>,
     coordination_read: Option<String>,
 }
@@ -1105,6 +1127,8 @@ pub struct SnapshotCache {
     scoped_snapshots: Mutex<Vec<ScopedCachedSnapshot>>,
     one_agent: Mutex<Vec<CachedOneAgent>>,
     background_jobs: Mutex<Vec<CachedBackgroundJobs>>,
+    snapshot_delta: crate::delta::KeyedDeltaLog,
+    jobs_delta: crate::delta::KeyedDeltaLog,
     hot_routes: Mutex<Vec<CachedHotRoute>>,
     quota_tracker: Mutex<QuotaTracker>,
     calls_probe: Mutex<Option<CachedCallsProbe>>,
@@ -1297,6 +1321,20 @@ fn snapshot_ttl_ms(agents: &[wire::WireAgentRow], directory: &Directory, now_ms:
         };
         if let Some(until) = row.snoozed_until {
             ttl = ttl.min(until.saturating_sub(now_ms).max(0));
+            if ttl == 0 {
+                break;
+            }
+        }
+        if row.pending_decision_count.unwrap_or(0) > 0
+            && let Some(member) = directory.by_session_any(&row.session)
+            && let Some(expires_at) = member
+                .agent
+                .view()
+                .books
+                .artifacts
+                .earliest_pending_decision_expiry(now_ms)
+        {
+            ttl = ttl.min(expires_at.saturating_sub(now_ms).max(0));
             if ttl == 0 {
                 break;
             }
@@ -3091,9 +3129,13 @@ pub fn router(app: App) -> Router {
         .route("/agents/snapshot", get(snapshot))
         .route("/agents", post(create_agent))
         .route("/agents/{session}", get(one_agent).delete(remove_agent))
+        .route("/agents/{session}/cost", get(agent_cost))
+        .route("/agents/{session}/diff", get(agent_diff))
+        .route("/agents/{session}/diff-comments", post(agent_diff_comments))
         // A whole conversation arrives in one request.
         .route("/agents/import", post(import_agent))
         .route("/log", get(log))
+        .route("/log-row", get(log_row))
         .route("/agent-conversations", get(crate::pairs::list))
         .route("/search", get(crate::search::route))
         .route("/events", get(events))
@@ -4322,10 +4364,19 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
     // Whether its tool's account is used up, or near a limit with no other seat to take its
     // turn: advice for whoever is about to write to it.
     row["backend_quota"] = quota.of(view.backend, &member.record.model);
+    if let Some(meter) = quota.account_quota(view.backend) {
+        row["account_quota"] = meter;
+    }
     // Whether it can answer now, and if not why and until when (feature `agent_availability`).
     row["availability"] = crate::availability::of_member(member, &view, at);
     if let Some(until) = member.record.active_snoozed_until(at.now_ms) {
         row["snoozed_until"] = json!(until);
+    }
+    let pending_decision_ids = view.books.artifacts.pending_decision_ids(at.now_ms);
+    let pending_decision_count = pending_decision_ids.len();
+    if member.record.archived_at_ms.is_none() || pending_decision_count > 0 {
+        row["pending_decision_ids"] = json!(pending_decision_ids);
+        row["pending_decision_count"] = json!(pending_decision_count);
     }
     // A change of its backend that runs now (feature `agent_backend_transit`), else null.
     row["transit"] = crate::agent_transit::running_of(&member.record.agent_id);
@@ -4363,6 +4414,7 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
             "interaction_capabilities",
             "background_jobs",
             "backend_quota",
+            "account_quota",
             "schedules",
             "transit",
             "voice_profile",
@@ -4596,6 +4648,7 @@ pub(crate) fn agent_row_typed(
     } else {
         record.model.clone()
     };
+    let context_window = clarp_backend::context_window_for_model(&record.backend, &model);
     let keep_str = |value: String| (!archived || !value.is_empty()).then_some(value);
     let keep_bool = |value: bool| (!archived || value).then_some(value);
     let keep_usize = |value: usize| (!archived || value != 0).then_some(value);
@@ -4612,6 +4665,7 @@ pub(crate) fn agent_row_typed(
     let backend_quota = (!archived)
         .then(|| quota.of(view.backend, &record.model))
         .filter(|value| !value.is_null());
+    let account_quota = (!archived).then(|| quota.account_quota(view.backend)).flatten();
     let transit = (!archived)
         .then(|| crate::agent_transit::running_of(&record.agent_id))
         .filter(|value| !value.is_null());
@@ -4625,6 +4679,14 @@ pub(crate) fn agent_row_typed(
     } else {
         Some(status.moved.clone())
     };
+    let pending_decision_ids = view.books.artifacts.pending_decision_ids(at.now_ms);
+    let pending_decision_count = pending_decision_ids.len();
+    let (pending_decision_ids, pending_decision_count) =
+        if !archived || pending_decision_count > 0 {
+            (Some(pending_decision_ids), Some(pending_decision_count))
+        } else {
+            (None, None)
+        };
     wire::WireAgentRow {
         agent_id: record.agent_id.clone(),
         session: record.session.clone(),
@@ -4685,12 +4747,13 @@ pub(crate) fn agent_row_typed(
         live_activity,
         compacting: keep_bool(kind == clarp_protocol::events::AgentStateKind::Compacting),
         context_tokens: status.context_tokens,
-        context_window: clarp_backend::context_window(&record.backend),
+        context_window,
         last_compaction,
         queued_turn_count: keep_usize(status.queue_depth),
         queued_turn_revision: keep_u64(status.queue_revision),
         queue_paused: keep_bool(status.paused),
         backend_quota,
+        account_quota,
         background_jobs: (!archived).then_some(wire::WireBackgroundJobs {
             count: processes.len(),
             sub_agents: running_children,
@@ -4719,6 +4782,8 @@ pub(crate) fn agent_row_typed(
         transit,
         live_call_available: keep_bool(live_call_available),
         voice_profile: None,
+        pending_decision_ids,
+        pending_decision_count,
     }
 }
 
@@ -4882,6 +4947,8 @@ struct WireSnapshot<'a> {
     archived_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     archived_parents: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<u64>,
 }
 
 /// The fields of an agent's row that the agents it made and the processes it left running
@@ -4954,6 +5021,7 @@ pub(crate) fn family_fields(
 #[derive(Debug, Deserialize)]
 struct SnapshotQuery {
     include_archived: Option<String>,
+    after_revision: Option<u64>,
 }
 
 /// The rows of agents, made as the snapshot makes them, and what its head is made from.
@@ -5448,6 +5516,99 @@ async fn snapshot(
     );
     let owner_reader = is_owner_reader(&principal, &headers);
     let put_away = |member: &Arc<Member>| member.record.archived_at_ms.is_some();
+    if let Some(after_rev) = query.after_revision {
+        let families = Families::of(&directory);
+        let TypedAgentRows {
+            agents,
+            personas,
+            voices,
+            ..
+        } = agent_rows_typed(
+            &app,
+            &directory,
+            limited,
+            &families,
+            without_archived,
+            PrefetchedRows::default(),
+        )
+        .await;
+        let delta_key = format!("snap:{limited}:{without_archived}");
+        let digests: Vec<(String, [u8; 32])> = agents
+            .iter()
+            .map(|row| {
+                let bytes = serde_json::to_vec(row).unwrap_or_default();
+                (row.agent_id.clone(), crate::delta::digest_bytes(&bytes))
+            })
+            .collect();
+        let digest_refs: Vec<(&str, [u8; 32])> = digests
+            .iter()
+            .map(|(id, d)| (id.as_str(), *d))
+            .collect();
+        let outcome = app
+            .snapshot_cache
+            .snapshot_delta
+            .diff(&delta_key, &digest_refs, after_rev);
+        let (voice_defaults, voice_profile_version) = crate::profile::head(&voices);
+        let available_mcp_servers = resolve_mcp_servers(&app).await;
+        let model_avatars = clarp_kernel::portraits::model_avatars(
+            directory.setting(clarp_kernel::portraits::MODEL_SETTING),
+        );
+        let tool_explanations = apps::explanations_told(&app);
+        let (archived_count, archived_parents) = if without_archived {
+            let all = directory.members.iter().chain(&directory.janitors);
+            let count = all.filter(|member| put_away(member)).count();
+            (Some(count), Some(Families::archived_parents(&directory)))
+        } else {
+            (None, None)
+        };
+        let mut body = match outcome {
+            crate::delta::DeltaOutcome::Delta {
+                revision,
+                changed,
+                removed,
+            } => {
+                let changed_rows: Vec<&wire::WireAgentRow> =
+                    changed.into_iter().map(|i| &agents[i]).collect();
+                json!({
+                    "agents": changed_rows,
+                    "removed": removed,
+                    "revision": revision,
+                    "delta": true,
+                    "full": false,
+                    "focus": directory.focus,
+                    "voice_defaults": voice_defaults,
+                    "voice_profile_version": voice_profile_version,
+                    "personas": personas,
+                    "available_mcp_servers": available_mcp_servers.as_slice(),
+                    "model_avatars": model_avatars,
+                    "tool_explanations": tool_explanations,
+                })
+            }
+            crate::delta::DeltaOutcome::Full { revision } => {
+                json!({
+                    "agents": agents,
+                    "removed": [],
+                    "revision": revision,
+                    "delta": false,
+                    "full": true,
+                    "focus": directory.focus,
+                    "voice_defaults": voice_defaults,
+                    "voice_profile_version": voice_profile_version,
+                    "personas": personas,
+                    "available_mcp_servers": available_mcp_servers.as_slice(),
+                    "model_avatars": model_avatars,
+                    "tool_explanations": tool_explanations,
+                })
+            }
+        };
+        if let Some(count) = archived_count {
+            body["archived_count"] = json!(count);
+        }
+        if let Some(parents) = archived_parents {
+            body["archived_parents"] = json!(parents);
+        }
+        return Json(body).into_response();
+    }
     if owner_reader {
         let now_ms = app.clock.now_ms();
         let fast_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
@@ -5550,6 +5711,23 @@ async fn snapshot(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
         );
         let tool_explanations = apps::explanations_told(&app);
+        let delta_key = format!("snap:{limited}:{without_archived}");
+        let digests: Vec<(String, [u8; 32])> = agents
+            .iter()
+            .map(|row| {
+                let bytes = serde_json::to_vec(row).unwrap_or_default();
+                (row.agent_id.clone(), crate::delta::digest_bytes(&bytes))
+            })
+            .collect();
+        let digest_refs: Vec<(&str, [u8; 32])> = digests
+            .iter()
+            .map(|(id, d)| (id.as_str(), *d))
+            .collect();
+        let revision = Some(
+            app.snapshot_cache
+                .snapshot_delta
+                .observe(&delta_key, &digest_refs),
+        );
         let should_tag = cache_probe.is_some() && miss_views_and_alive.is_some();
         let built = crate::packed::run_heavy(move || {
             let roster_refs: Vec<&str> = roster.iter().map(String::as_str).collect();
@@ -5565,6 +5743,7 @@ async fn snapshot(
                 tool_explanations,
                 archived_count,
                 archived_parents,
+                revision,
             };
             let mut serialized =
                 Vec::with_capacity(agents.len().saturating_mul(1950).max(16 * 1024));
@@ -6587,6 +6766,8 @@ struct LogQuery {
     include_automated: Option<String>,
     /// `0`, `false` or `no`: with one header for a row's tools instead of every card whole.
     include_tool_details: Option<String>,
+    /// `1`, `true` or `yes`: cap page row bytes at 256 KiB and preview rows over 128 KiB (issue 881).
+    budget: Option<String>,
     coordination: Option<String>,
     coordination_read: Option<String>,
     /// What a client asks of its sends' delivery (send_delivery_state).
@@ -6641,6 +6822,10 @@ async fn log(
                 .include_tool_details
                 .as_deref()
                 .is_some_and(|said| matches!(said.to_lowercase().as_str(), "0" | "false" | "no"));
+            let budget = query
+                .budget
+                .as_deref()
+                .is_some_and(|said| matches!(said.to_lowercase().as_str(), "1" | "true" | "yes"));
             Some((
                 LogCacheKey {
                     agent_id: member.record.agent_id.clone(),
@@ -6658,6 +6843,7 @@ async fn log(
                         .map(str::to_owned),
                     include_automated,
                     include_tool_details,
+                    budget,
                     coordination: query.coordination.clone(),
                     coordination_read: query.coordination_read.clone(),
                 },
@@ -6758,6 +6944,7 @@ async fn log(
                                 && entry.key.view_param == key.view_param
                                 && entry.key.include_automated == key.include_automated
                                 && entry.key.include_tool_details == key.include_tool_details
+                                && entry.key.budget == key.budget
                                 && entry.key.coordination == key.coordination
                                 && entry.key.coordination_read == key.coordination_read)
                     });
@@ -6956,6 +7143,59 @@ async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiError> {
     let mut line = preview_fields(&directory, &member);
     answer["last_message"] = line["last_message"].take();
     answer["last_message_preview"] = line["last_message_preview"].take();
+    // Roll up descendant helper turn tokens and cost onto the parent turn's row (issue 903).
+    let helper_costs = crate::usage::helper_turn_costs(app, &member.record.agent_id).await;
+    if !helper_costs.is_empty()
+        && let Some(rows) = answer["turns"].as_array_mut()
+    {
+        for row in rows.iter_mut() {
+            let Some(turn_obj) = row.get_mut("turn").and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let Some(turn_id) = turn_obj.get("turn_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(hc) = helper_costs.get(turn_id) else {
+                continue;
+            };
+            let own_in = turn_obj
+                .get("tokens_in")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let own_out = turn_obj
+                .get("tokens_out")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let own_cost = turn_obj.get("cost_usd").and_then(Value::as_f64);
+            turn_obj.insert("helper_turns".to_owned(), json!(hc.helper_turns));
+            turn_obj.insert("helper_tokens_in".to_owned(), json!(hc.helper_tokens_in));
+            turn_obj.insert("helper_tokens_out".to_owned(), json!(hc.helper_tokens_out));
+            if let Some(cost) = hc.helper_cost_usd {
+                turn_obj.insert("helper_cost_usd".to_owned(), json!(cost));
+            }
+            turn_obj.insert(
+                "total_tokens_in".to_owned(),
+                json!(own_in.saturating_add(hc.helper_tokens_in)),
+            );
+            turn_obj.insert(
+                "total_tokens_out".to_owned(),
+                json!(own_out.saturating_add(hc.helper_tokens_out)),
+            );
+            if let Some(total_cost) = match (own_cost, hc.helper_cost_usd) {
+                (None, None) => None,
+                (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+            } {
+                turn_obj.insert("total_cost_usd".to_owned(), json!(total_cost));
+            }
+        }
+    }
+    let budget = query
+        .budget
+        .as_deref()
+        .is_some_and(|said| matches!(said.to_lowercase().as_str(), "1" | "true" | "yes"));
+    if budget {
+        wire::apply_log_budget(&mut answer, after.is_some());
+    }
     Ok(answer)
 }
 
@@ -7025,6 +7265,147 @@ async fn tool_details(
         "message_id": message_id,
         "tools": row["tools"],
         "display_cells": row["display_cells"],
+    })))
+}
+
+/// `GET /agents/{session}/cost`: daily own + helper token and cost rollup for one agent
+/// (feature `turn_helper_cost`, issue 903).
+async fn agent_cost(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(session): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    ) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "full device access required",
+        ));
+    }
+    let member = app
+        .anyone(session.trim())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
+    let mut cost = crate::usage::daily_cost_for_agent(&app, &member.record.agent_id).await;
+    cost["session"] = json!(member.record.session);
+    Ok(Json(cost))
+}
+
+/// `GET /agents/{session}/diff`: structured git diff of the agent's worktree against its base
+/// (feature `review_diff`, issue 872).
+async fn agent_diff(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(session): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<crate::review_diff::DiffResponse>, ApiError> {
+    if matches!(
+        principal,
+        Principal::Device {
+            scope: Scope::Limited,
+            ..
+        }
+    ) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "full device access required",
+        ));
+    }
+    let member = app
+        .anyone(session.trim())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
+    let base = match query.get("base").map(String::as_str) {
+        Some(raw) if !raw.trim().is_empty() => Some(
+            crate::review_diff::valid_base_ref(raw)
+                .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "invalid base ref"))?,
+        ),
+        _ => None,
+    };
+    let diff = crate::review_diff::compute(&member.record.cwd, base).await;
+    Ok(Json(diff))
+}
+
+/// `POST /agents/{session}/diff-comments`: formats owner review line comments into one message
+/// naming each file and line and sends it to the agent (feature `review_diff`, issue 872).
+async fn agent_diff_comments(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Path(session): Path<String>,
+    Json(request): Json<crate::review_diff::DiffCommentsRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
+    let member = app
+        .member(session.trim())
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
+    by.require_readable(&member.record)?;
+    let valid_count = request
+        .comments
+        .iter()
+        .filter(|c| !c.path.trim().is_empty() && !c.body.trim().is_empty())
+        .count();
+    if valid_count == 0 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "at least one line comment with path and body is required",
+        ));
+    }
+    let text =
+        crate::review_diff::format_comments_message(request.summary.as_deref(), &request.comments);
+    let message_id = format!("u-{}", ids::uuid());
+    let message = Message {
+        id: message_id.clone(),
+        text,
+        origin: Origin::User,
+        trace_id: Some(ids::hex(8)),
+        sender: None,
+        client: None,
+        ..Message::default()
+    };
+    let sent = member.agent.send(message, Admission::Queue).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "session": member.record.session,
+        "agent_id": member.record.agent_id,
+        "comment_count": valid_count,
+        "message_id": message_id,
+        "queued": sent.queued,
+    })))
+}
+
+/// `GET /log-row?session=&id=`: one conversation row whole, as a page without `budget=1` would
+/// answer it, with its `revision` (feature `log_budget`, issue 881).
+async fn log_row(
+    State(app): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let said = |name: &str| query.get(name).map_or("", |given| given.trim());
+    let (session, id) = (said("session"), said("id"));
+    if session.is_empty() || id.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "session and id required",
+        ));
+    }
+    let none = || ApiError::new(StatusCode::NOT_FOUND, "row not found");
+    let member = app.anyone(session).ok_or_else(none)?;
+    let version = member.agent.row(id.to_string()).await?.ok_or_else(none)?;
+    let revision = version.revision;
+    let row = wire::row(&version);
+    let directory = app.fleet.directory();
+    let mut wrapper = json!({ "turns": [row] });
+    wire::roster_names(&mut wrapper, &|agent_id| directory.shown_as(agent_id));
+    let row = wrapper["turns"][0].take();
+    Ok(Json(json!({
+        "session": member.record.session,
+        "agent_id": member.record.agent_id,
+        "id": id,
+        "revision": revision,
+        "row": row,
     })))
 }
 
@@ -8207,10 +8588,16 @@ async fn shown_jobs(
     Ok(jobs)
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct BackgroundJobsQuery {
+    after_revision: Option<u64>,
+}
+
 /// `GET /background-jobs`: what runs, and what ended within a day.
 async fn background_jobs(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    Query(query): Query<BackgroundJobsQuery>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let now = app.clock.now_ms();
@@ -8224,7 +8611,7 @@ async fn background_jobs(
     );
     let revision = app.revisions.latest();
     let directory = app.fleet.directory();
-    if owner_reader {
+    if owner_reader && query.after_revision.is_none() {
         let hit = {
             let entries = app
                 .snapshot_cache
@@ -8275,8 +8662,61 @@ async fn background_jobs(
         .map(|(member, job, _)| project_job(member.as_deref(), &app.server_id, job, now))
         .collect();
     let after_revision = app.revisions.latest();
+    let delta_key = format!("jobs:{limited}");
+    let digests: Vec<(String, [u8; 32])> = listed
+        .iter()
+        .map(|row| {
+            let id = row["id"].as_str().unwrap_or_default().to_owned();
+            (id, crate::delta::digest_job_value(row))
+        })
+        .collect();
+    let digest_refs: Vec<(&str, [u8; 32])> = digests
+        .iter()
+        .map(|(id, d)| (id.as_str(), *d))
+        .collect();
+    if let Some(after_rev) = query.after_revision {
+        let outcome = app
+            .snapshot_cache
+            .jobs_delta
+            .diff(&delta_key, &digest_refs, after_rev);
+        let body = match outcome {
+            crate::delta::DeltaOutcome::Delta {
+                revision: delta_rev,
+                changed,
+                removed,
+            } => {
+                let changed_jobs: Vec<&Value> = changed.into_iter().map(|i| &listed[i]).collect();
+                json!({
+                    "jobs": changed_jobs,
+                    "removed": removed,
+                    "revision": delta_rev,
+                    "delta": true,
+                    "full": false,
+                    "snapshot_revision": after_revision,
+                    "observed_at": now,
+                })
+            }
+            crate::delta::DeltaOutcome::Full {
+                revision: delta_rev,
+            } => json!({
+                "jobs": listed,
+                "removed": [],
+                "revision": delta_rev,
+                "delta": false,
+                "full": true,
+                "snapshot_revision": after_revision,
+                "observed_at": now,
+            }),
+        };
+        return Ok(Json(body).into_response());
+    }
+    let delta_rev = app
+        .snapshot_cache
+        .jobs_delta
+        .observe(&delta_key, &digest_refs);
     let body = json!({
         "jobs": listed,
+        "revision": delta_rev,
         "snapshot_revision": after_revision,
         "observed_at": now,
     });
@@ -8628,6 +9068,22 @@ async fn shown(
         .anyone(session.trim())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown session"))?;
     let mut whole = member.agent.shown().await?;
+    let view = member.agent.view();
+    let model = if member.record.model.is_empty() {
+        view.status.answered_by.as_deref().unwrap_or("")
+    } else {
+        member.record.model.as_str()
+    };
+    if let Some(tokens) = view.status.context_tokens {
+        whole["context_tokens"] = json!(tokens);
+    }
+    if let Some(window) = clarp_backend::context_window_for_model(&member.record.backend, model) {
+        whole["context_window"] = json!(window);
+    }
+    let quota = crate::quota::rows(&app).await;
+    if let Some(meter) = quota.account_quota(view.backend) {
+        whole["account_quota"] = meter;
+    }
     whole["tool_explanations"] = apps::explanations_told(&app);
     Ok(Json(whole))
 }

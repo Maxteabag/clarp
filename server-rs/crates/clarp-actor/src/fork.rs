@@ -573,16 +573,12 @@ impl Actor {
                 include_whose,
             }),
         });
-        if !record.begun {
-            launch.args.extend([
-                "--fork-session".to_owned(),
-                "--session-id".to_owned(),
-                record.session.clone(),
-            ]);
-        }
-        launch
-            .args
-            .extend(["--settings".to_owned(), edit_guard().to_string()]);
+        self.backend.apply_conversation_fork(
+            &mut launch,
+            !record.begun,
+            &record.session,
+            &edit_guard().to_string(),
+        );
         let stdin_file = self.profile.stdin_path_of(turn, FORK_ATTEMPT);
         write_whole(&stdin_file, &launch.stdin)?;
         record.asked[index].stage = Stage::Running;
@@ -686,6 +682,12 @@ impl Actor {
                 for signal in signals.drain(..) {
                     let message = &running.message;
                     let piece = match signal {
+                        Signal::Bound { backend_session } if !backend_session.is_empty() => {
+                            if record.session != backend_session {
+                                record.session = backend_session;
+                            }
+                            continue;
+                        }
                         Signal::Halt => {
                             out.actions.push(Action::Stop {
                                 turn,

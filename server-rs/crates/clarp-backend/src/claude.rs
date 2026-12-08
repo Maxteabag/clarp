@@ -65,6 +65,29 @@ impl Backend for Claude {
         Some(1_000_000)
     }
 
+    fn supports_conversation_fork(&self) -> bool {
+        true
+    }
+
+    fn apply_conversation_fork(
+        &self,
+        launch: &mut Launch,
+        first_turn: bool,
+        fork_session: &str,
+        edit_guard: &str,
+    ) {
+        if first_turn {
+            launch.args.extend([
+                "--fork-session".to_owned(),
+                "--session-id".to_owned(),
+                fork_session.to_owned(),
+            ]);
+        }
+        launch
+            .args
+            .extend(["--settings".to_owned(), edit_guard.to_owned()]);
+    }
+
     fn efforts(&self) -> &'static [&'static str] {
         &["low", "medium", "high", "xhigh", "max"]
     }

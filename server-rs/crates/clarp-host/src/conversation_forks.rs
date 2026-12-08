@@ -19,10 +19,12 @@ impl Named {
         Self(table.and_then(|table| table.get("conversation_forks").cloned()))
     }
 
-    /// Whether this agent may fork: Claude Code, and named by its session or its id. What
-    /// the apps are told per agent (`conversation_fork` in the snapshot).
+    /// Whether this agent may fork: a backend that supports conversation forks (Claude, Codex,
+    /// OpenCode, DeepSeek, Grok; issue 891), and named by its session or its id. What the apps
+    /// are told per agent (`conversation_fork` in the snapshot).
     pub(crate) fn allows(&self, backend: &str, agent_id: &str, session: &str) -> bool {
-        backend == "claude" && names(self.0.as_ref(), agent_id, session)
+        clarp_backend::supports_conversation_fork(backend)
+            && names(self.0.as_ref(), agent_id, session)
     }
 }
 
@@ -42,12 +44,14 @@ fn names(section: Option<&toml::Value>, agent_id: &str, session: &str) -> bool {
         .any(|named| !named.is_empty() && (named == session || named == agent_id))
 }
 
-/// Whether a message of the user's to this agent may go to its fork: Claude Code, the chat
-/// seen in Conversation view (Session view is the one session, and is never forked), and the
-/// agent named in the owner's setting. Whether its own turn works for other agents is the
-/// actor's to say ([`clarp_actor::Actor::fork_take`]).
+/// Whether a message of the user's to this agent may go to its fork: a backend that supports
+/// conversation forks, the chat seen in Conversation view (Session view is the one session, and
+/// is never forked), and the agent named in the owner's setting. Whether its own turn works for
+/// other agents is the actor's to say ([`clarp_actor::Actor::fork_take`]).
 pub(crate) fn may_fork(backend: &str, view: View, agent_id: &str, session: &str) -> bool {
-    backend == "claude" && view == View::Conversation && named(agent_id, session)
+    clarp_backend::supports_conversation_fork(backend)
+        && view == View::Conversation
+        && named(agent_id, session)
 }
 
 /// Puts `extra` (Claude Code settings, JSON) into the turn's arguments: into the `--settings`
@@ -106,10 +110,18 @@ mod tests {
     }
 
     #[test]
-    fn session_view_and_other_tools_never_fork() {
+    fn session_view_and_unsupported_tools_never_fork() {
         // The setting is not read for these: nothing names them on a test machine either.
-        assert!(!may_fork("codex", View::Conversation, "a-1", "x"));
+        assert!(!may_fork("muse", View::Conversation, "a-1", "x"));
+        assert!(!may_fork("agy-acp", View::Conversation, "a-1", "x"));
         assert!(!may_fork("claude", View::Session, "a-1", "x"));
+        assert!(!may_fork("codex", View::Session, "a-1", "x"));
+        assert!(clarp_backend::supports_conversation_fork("claude"));
+        assert!(clarp_backend::supports_conversation_fork("codex"));
+        assert!(clarp_backend::supports_conversation_fork("opencode"));
+        assert!(clarp_backend::supports_conversation_fork("grok"));
+        assert!(!clarp_backend::supports_conversation_fork("muse"));
+        assert!(!clarp_backend::supports_conversation_fork("agy-acp"));
     }
 
     #[test]

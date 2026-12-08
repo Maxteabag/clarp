@@ -994,6 +994,35 @@ impl ArtifactBook {
         self.artifacts()
             .any(|artifact| artifact.decision.as_ref().is_some_and(|d| d.open(now)))
     }
+
+    /// IDs of pending decisions open at `now`, newest first (ties broken by id).
+    pub fn pending_decision_ids(&self, now: i64) -> Vec<String> {
+        let mut open: Vec<(i64, &str)> = self
+            .artifacts()
+            .filter_map(|artifact| {
+                artifact
+                    .decision
+                    .as_ref()
+                    .filter(|d| d.open(now))
+                    .map(|_| (artifact.created_at, artifact.artifact_id.as_str()))
+            })
+            .collect();
+        open.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+        open.into_iter().map(|(_, id)| id.to_owned()).collect()
+    }
+
+    /// Soonest expiry timestamp among open pending decisions at `now`, if any carry a deadline.
+    pub fn earliest_pending_decision_expiry(&self, now: i64) -> Option<i64> {
+        self.artifacts()
+            .filter_map(|artifact| {
+                artifact
+                    .decision
+                    .as_ref()
+                    .filter(|d| d.open(now))
+                    .and_then(|d| d.expires_at)
+            })
+            .min()
+    }
 }
 
 /// The session that answers in the user's place, once it is known that it may.
