@@ -212,6 +212,24 @@ pub fn canonicalize_json(value: &Value) -> Value {
     }
 }
 
+/// Produces the wire-order compact UTF-8 JSON bytes of a bundle without `"signature"`
+/// (matching Go's `json.Marshal(BundlePayload)` field order when `preserve_order` is enabled).
+pub fn wire_bundle_payload(bundle_json: &Value) -> Result<Vec<u8>, OrgError> {
+    let Value::Object(map) = bundle_json else {
+        return Err(OrgError::InvalidBundle(
+            "bundle must be a JSON object".into(),
+        ));
+    };
+    let mut without_sig = Map::with_capacity(map.len());
+    for (k, v) in map {
+        if k != "signature" {
+            without_sig.insert(k.clone(), v.clone());
+        }
+    }
+    serde_json::to_vec(&Value::Object(without_sig))
+        .map_err(|e| OrgError::InvalidBundle(e.to_string()))
+}
+
 /// Produces the canonical UTF-8 JSON bytes signed by `pod-org-host` for a bundle value
 /// (all fields except `"signature"`, with object keys sorted lexicographically).
 pub fn canonical_bundle_payload(bundle_json: &Value) -> Result<Vec<u8>, OrgError> {
@@ -232,6 +250,9 @@ pub fn canonical_bundle_payload(bundle_json: &Value) -> Result<Vec<u8>, OrgError
 
 /// Verifies an Ed25519 signature over a raw `GET /v1/bundle` JSON value and returns the
 /// parsed [`SignedBundle`] after also verifying all skill SHA-256 digests.
+///
+/// Accepts signatures computed over either the wire-order payload without `"signature"`
+/// (matching Go `json.Marshal(BundlePayload)`) or the recursively key-sorted canonical JSON.
 pub fn verify_bundle_json(
     bundle_json: &Value,
     org_public_key_bytes: &[u8],
@@ -255,11 +276,16 @@ pub fn verify_bundle_json(
             sig_bytes.len()
         )));
     }
+    let wire_payload = wire_bundle_payload(bundle_json)?;
     let canonical_payload = canonical_bundle_payload(bundle_json)?;
     let verifier = UnparsedPublicKey::new(&ED25519, org_public_key_bytes);
-    verifier
-        .verify(&canonical_payload, &sig_bytes)
-        .map_err(|_| OrgError::InvalidSignature("Ed25519 verification failed".into()))?;
+    let verified_sig = verifier.verify(&wire_payload, &sig_bytes).is_ok()
+        || verifier.verify(&canonical_payload, &sig_bytes).is_ok();
+    if !verified_sig {
+        return Err(OrgError::InvalidSignature(
+            "Ed25519 verification failed".into(),
+        ));
+    }
 
     let bundle: SignedBundle = serde_json::from_value(bundle_json.clone())
         .map_err(|e| OrgError::InvalidBundle(e.to_string()))?;
@@ -349,7 +375,7 @@ impl OrgClient {
             .agent
             .get(&url)
             .header("Accept", "application/json")
-            .header("Authorization", &format!("Bearer {}", self.bearer_token));
+            .header("Authorization", format!("Bearer {}", self.bearer_token));
         if let Some(etag) = &self.cached_etag {
             req = req.header("If-None-Match", etag);
         }
@@ -796,12 +822,12 @@ fn dlp_patterns() -> &'static [(&'static str, &'static str, Regex)] {
             (
                 "linux_home_path",
                 "[REDACTED:LOCAL_PATH]",
-                r"/home/[A-Za-z0-9._-]+(?:/[^\s\x22'`<>|)]*)?",
+                r#"/home/[A-Za-z0-9._-]+(?:/[^\s"'`<>|)]*)?"#,
             ),
             (
                 "macos_home_path",
                 "[REDACTED:LOCAL_PATH]",
-                r"/Users/[A-Za-z0-9._-]+(?:/[^\s\x22'`<>|)]*)?",
+                r#"/Users/[A-Za-z0-9._-]+(?:/[^\s"'`<>|)]*)?"#,
             ),
         ];
         specs
@@ -997,6 +1023,40 @@ mod tests {
             verify_bundle_json(&bad_skill, pub_bytes),
             Err(OrgError::SkillDigestMismatch { .. })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn ed25519_bundle_verify_wire_order_from_go_pod_org_host() -> TestResult {
+        let (kp, _) = generate_test_keypair()?;
+        let pub_bytes = kp.public_key().as_ref();
+        // Exact Go BundlePayload struct field order (non-alphabetical).
+        let mut obj = json!({
+            "org_id": "org_123",
+            "revision": 3,
+            "issued_at": 1733640000123_i64,
+            "user_id": "usr_1",
+            "groups": ["sales"],
+            "effective_classification": "confidential_local",
+            "require_local_stt": true,
+            "org_rules": [],
+            "group_rules": [],
+            "denied_tools": [],
+            "denied_domains": [],
+            "skills": [],
+            "mcp_servers": []
+        });
+        let wire = wire_bundle_payload(&obj)?;
+        let sig = kp.sign(&wire);
+        if let Value::Object(map) = &mut obj {
+            map.insert(
+                "signature".into(),
+                Value::String(encode_base64(sig.as_ref())),
+            );
+        }
+        let verified = verify_bundle_json(&obj, pub_bytes)?;
+        assert_eq!(verified.org_id, "org_123");
+        assert!(verified.require_local_stt);
         Ok(())
     }
 

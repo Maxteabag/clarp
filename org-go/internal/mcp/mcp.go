@@ -37,6 +37,11 @@ func New(store *db.Store, auditLog *audit.Logger) *Service {
 	}
 }
 
+// Register mounts MCP registry, gateway, and approval routes onto mux (implements server.RouteRegistrar).
+func Register(mux *http.ServeMux, authSvc *auth.Service, store *db.Store, auditLog *audit.Logger) {
+	New(store, auditLog).RegisterRoutes(mux, authSvc.RequireAuth)
+}
+
 // RegisterRoutes mounts the MCP registry, gateway, and approval resolution routes.
 func (s *Service) RegisterRoutes(mux *http.ServeMux, requireAuth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("POST /v1/mcp/servers", requireAuth(s.handleCreateServer))
@@ -327,7 +332,7 @@ func (s *Service) handleGateway(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if slices.Contains(srv.RequiresApprovalTools, toolName) {
-			approved, rejected, err := s.checkApproval(r.Context(), approvalID, serverID, toolName, p)
+			approved, rejected, pendingExists, err := s.checkApproval(r.Context(), approvalID, serverID, toolName, p)
 			if err != nil {
 				httpx.WriteError(w, http.StatusInternalServerError, "db_error", err.Error())
 				return
@@ -347,7 +352,7 @@ func (s *Service) handleGateway(w http.ResponseWriter, r *http.Request) {
 			}
 			if !approved {
 				pendingID := approvalID
-				if pendingID == "" {
+				if !pendingExists {
 					pendingID, err = s.createApprovalCard(r.Context(), serverID, toolName, params.Arguments, p.UserID, agentID)
 					if err != nil {
 						httpx.WriteError(w, http.StatusInternalServerError, "db_error", err.Error())
@@ -668,9 +673,9 @@ func (s *Service) getServer(ctx context.Context, serverID string) (*serverRecord
 	return &rec, nil
 }
 
-func (s *Service) checkApproval(ctx context.Context, approvalID, serverID, toolName string, p *auth.Principal) (approved bool, rejected bool, err error) {
+func (s *Service) checkApproval(ctx context.Context, approvalID, serverID, toolName string, p *auth.Principal) (approved bool, rejected bool, pendingExists bool, err error) {
 	if approvalID == "" {
-		return false, false, nil
+		return false, false, false, nil
 	}
 	var status, requestedBy string
 	err = s.store.DB().QueryRowContext(ctx, `
@@ -678,21 +683,21 @@ func (s *Service) checkApproval(ctx context.Context, approvalID, serverID, toolN
 		WHERE id = ? AND server_id = ? AND tool_name = ?
 	`, approvalID, serverID, toolName).Scan(&status, &requestedBy)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, false, nil
+		return false, false, false, nil
 	}
 	if err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	if requestedBy != p.UserID && !p.IsOrgAdmin() {
-		return false, true, nil
+		return false, true, false, nil
 	}
 	switch status {
 	case "approved":
-		return true, false, nil
+		return true, false, false, nil
 	case "rejected":
-		return false, true, nil
+		return false, true, false, nil
 	default:
-		return false, false, nil
+		return false, false, true, nil
 	}
 }
 
