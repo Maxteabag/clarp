@@ -1436,6 +1436,23 @@ to another Host keeps it. The Host writes one line to its log for each archive a
 `clarp-host: agent archived|restored: <session> (<agent_id>) by <session> (<agent_id>)|owner|host-token|host at <ISO time>`.
 An older Host sends no `archived_by`: show nothing about who.
 
+#### Host-side chat snooze (feature `chat_snooze`, Rust Host contract 234)
+
+A chat's snooze deadline lives on the Host so every app shares the same snoozed state:
+
+- `POST /agent-snooze` with `{"session": "<session or agent_id>", "snoozed_until": <epoch_ms | null>}`
+  (owner or full device; limited devices receive 403) sets or clears the chat's snooze deadline
+  and answers `{"ok": true, "session", "agent_id", "snoozed_until"}`. A timestamp at or before
+  now clears the snooze immediately; a non-integer or non-positive number is refused with 400.
+- Snapshot and single-agent rows (`GET /agents/snapshot`, `GET /agents/{session}`,
+  `GET /agents/archived`) carry `"snoozed_until": <epoch_ms>` while the deadline is in the
+  future, and omit it once cleared or expired.
+- Setting, clearing, expiry, or a new message from the agent broadcasts an SSE `agent-roster`
+  event:
+  `{"type": "agent-roster", "kind": "snooze-changed", "session", "agent_id", "snoozed_until", "fields": {"snoozed_until": <epoch_ms | null>}}`.
+- The Host clears `snoozed_until` automatically when `now >= snoozed_until` or when a new
+  message from the agent arrives for the user.
+
 #### A gzipped stream (feature `events_gzip`, Rust Host contract 198)
 
 `GET /events?gzip=1` from a client that sends `Accept-Encoding: gzip` is answered with
@@ -2369,7 +2386,7 @@ apply the broadcast, not re-post `/select`, or two clients loop.
   for one agent, so a watcher can poll without the snapshot. The Rust Host
   includes `backend` with feature `helper_state_backend` (contract 152).
 - `DELETE /agents/<session>` — release the agent (soft delete).
-- `POST /agent-mute`, `/agent-archive`, `/agent-heartbeat`,
+- `POST /agent-mute`, `/agent-snooze`, `/agent-archive`, `/agent-heartbeat`,
   `/agent-voice` — per-agent toggles: `{"session", "<flag>": bool}`.
 - On Rust Hosts with `agent_api_status`, a mute or archive change emits
   `agent-roster` with `kind: "mute-changed"` or `"archive-changed"` and the session.

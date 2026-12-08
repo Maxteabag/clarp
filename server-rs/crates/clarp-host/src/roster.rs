@@ -155,6 +155,43 @@ async fn mute(State(app): State<App>, body: Bytes) -> Answered {
     ))
 }
 
+/// `POST /agent-snooze` with `{session, snoozed_until}`: snooze a chat across every app until
+/// an epoch-ms timestamp, or clear the snooze with `null` (or a past timestamp).
+async fn snooze(State(app): State<App>, body: Bytes) -> Answered {
+    let asked = object(&body)?;
+    let session = edge::body_text(&asked, "session")?;
+    if session.is_empty() {
+        return Err(bad("session required"));
+    }
+    let Some(raw) = asked.get("snoozed_until") else {
+        return Err(bad("snoozed_until required"));
+    };
+    let now = app.clock.now_ms();
+    let until = match raw {
+        Value::Null => None,
+        Value::Number(num) => {
+            let Some(ts) = num.as_i64().filter(|ts| *ts > 0) else {
+                return Err(bad(
+                    "snoozed_until must be a positive epoch ms integer or null",
+                ));
+            };
+            (ts > now).then_some(ts)
+        }
+        _ => {
+            return Err(bad(
+                "snoozed_until must be a positive epoch ms integer or null",
+            ));
+        }
+    };
+    let record = amend(&app, &session, Amend::Snooze(until)).await?;
+    Ok(Json(json!({
+        "ok": true,
+        "session": record.session,
+        "agent_id": record.agent_id,
+        "snoozed_until": record.snoozed_until,
+    })))
+}
+
 /// `POST /agent-rename` with `{session, name}`: the name a person reads. The session name
 /// and the id stay, so everything that names the agent goes on naming it.
 async fn rename(State(app): State<App>, body: Bytes) -> Answered {
@@ -776,6 +813,7 @@ pub fn routes() -> Router<App> {
             get(helper_state_get).post(helper_state_post),
         )
         .route("/agent-mute", post(mute))
+        .route("/agent-snooze", post(snooze))
         .route("/agent-rename", post(rename))
         .route("/agent-archive", post(archive))
         .route("/agent-llm", post(llm))

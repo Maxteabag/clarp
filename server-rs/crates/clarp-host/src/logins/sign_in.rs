@@ -73,9 +73,8 @@ enum Order {
         code: String,
         reply: oneshot::Sender<Result<Value, CodeConflict>>,
     },
-    Told {
-        tools: Vec<String>,
-        reply: oneshot::Sender<Map<String, Value>>,
+    Snapshot {
+        reply: oneshot::Sender<(i64, BTreeMap<String, Value>)>,
     },
     Forget {
         tool: String,
@@ -146,12 +145,13 @@ impl Desk {
         answer.await.map_err(|_| gone())
     }
 
-    /// What the app is told of each of these tools' sign-ins: the last one, or one that was
-    /// never started.
-    pub async fn told(&self, app: &App, tools: Vec<String>) -> Map<String, Value> {
-        self.ask(app, |reply| Order::Told { tools, reply })
+    /// Snapshot of all known sign-in tasks and the desk's clock at that moment. Taken before
+    /// probing backend statuses so a response never pairs a `complete` task with a pre-login
+    /// status row (issue #806).
+    pub async fn snapshot(&self, app: &App) -> (i64, BTreeMap<String, Value>) {
+        self.ask(app, |reply| Order::Snapshot { reply })
             .await
-            .unwrap_or_default()
+            .unwrap_or_else(|_| (app.clock.now_ms(), BTreeMap::new()))
     }
 }
 
@@ -206,14 +206,14 @@ async fn own(
                 };
                 let _ = reply.send(answer);
             }
-            Order::Told { tools, reply } => {
-                let told = tools.into_iter().map(|tool| {
-                    let told = entries.get(&tool).and_then(|entry| entry.told.clone());
-                    let idle = || sign_in::task(&tool, Stage::Idle, "", 0, now, "", "");
-                    let told = told.unwrap_or_else(idle);
-                    (tool, told)
-                });
-                let _ = reply.send(told.collect());
+            Order::Snapshot { reply } => {
+                let known = entries
+                    .iter()
+                    .filter_map(|(tool, entry)| {
+                        entry.told.as_ref().map(|told| (tool.clone(), told.clone()))
+                    })
+                    .collect();
+                let _ = reply.send((now, known));
             }
             Order::Forget { tool } => {
                 if let Some(entry) = entries.get_mut(&tool) {
@@ -416,18 +416,28 @@ pub async fn read(
     Query(asked): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
     let every = asked.get("harnesses").is_some_and(|said| said == "all");
+    // Read tasks before probing backend statuses (issue #806): any login that is already
+    // `complete` in this snapshot has already exited and invalidated its status cache before
+    // `rows()` reads credential files or probes the tool, so a single response never pairs
+    // `complete` with a pre-login status.
+    let (task_now, mut known_tasks) = app.sign_ins.snapshot(&app).await;
     let mut told = rows(&app, every, true).await?;
-    let listed: Vec<String> = told["backends"]
+    let tasks: Map<String, Value> = told["backends"]
         .as_array()
         .map(|rows| {
             rows.iter()
                 .filter_map(|row| row["id"].as_str())
                 .filter(|tool| sign_in::driver(tool).is_some())
-                .map(str::to_string)
+                .map(|tool| {
+                    let task = known_tasks.remove(tool).unwrap_or_else(|| {
+                        sign_in::task(tool, Stage::Idle, "", 0, task_now, "", "")
+                    });
+                    (tool.to_string(), task)
+                })
                 .collect()
         })
         .unwrap_or_default();
-    told["tasks"] = Value::Object(app.sign_ins.told(&app, listed).await);
+    told["tasks"] = Value::Object(tasks);
     Ok(Json(told))
 }
 
