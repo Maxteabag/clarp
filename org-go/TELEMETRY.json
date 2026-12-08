@@ -1,0 +1,51 @@
+{
+  "started_at": "2026-12-08T07:31:21Z",
+  "first_ci_push_at": "2026-12-08T07:48:28Z",
+  "completed_at": "2026-12-08T08:11:00Z",
+  "ci_runs": [
+    {
+      "run_id": 48013833185,
+      "workflow": "pod-org-go.yml",
+      "conclusion": "cancelled",
+      "build_ms": 15000,
+      "test_ms": 0,
+      "binary_bytes": 10703032,
+      "notes": "Format/vet/release build passed on first try; cancelled after diagnosing MaxOpenConns(1) deadlock in artifacts.handleList"
+    },
+    {
+      "run_id": 48013833705,
+      "workflow": "server-rs.yml",
+      "conclusion": "cancelled",
+      "build_ms": 0,
+      "test_ms": 0,
+      "binary_bytes": 0,
+      "notes": "Format and clippy passed on first try; superseded by push e689961b7"
+    },
+    {
+      "run_id": 48014839334,
+      "workflow": "pod-org-go.yml",
+      "conclusion": "success",
+      "build_ms": 14679,
+      "test_ms": 26593,
+      "binary_bytes": 10703032,
+      "notes": "100% green: gofmt, go vet, CGO_ENABLED=0 static release builds (pod-org-host-go + pod-bridge-mcp-go), go test -v -race ./... (8/8 test functions passed, 0 races)"
+    },
+    {
+      "run_id": 48014839331,
+      "workflow": "server-rs.yml",
+      "conclusion": "failure",
+      "build_ms": 0,
+      "test_ms": 0,
+      "binary_bytes": 0,
+      "notes": "Format, clippy -D warnings, and all 8 org::tests passed; single failure in harness::every_variable_the_hosts_crates_read_is_one_the_harness_decided_on requiring POD_ORG_URL/POD_ORG_TOKEN/POD_ORG_PUBLIC_KEY in clarp-sealed ABSENT"
+    }
+  ],
+  "compile_fix_cycles": 0,
+  "test_fix_cycles": 2,
+  "bugs_fixed": [
+    "Fixed SQLite MaxOpenConns(1) deadlock in org-go/internal/artifacts/artifacts.go handleList by closing sql.Rows before calling canAccessArtifact",
+    "Registered POD_ORG_URL, POD_ORG_TOKEN, and POD_ORG_PUBLIC_KEY in server-rs/crates/clarp-sealed/src/lib.rs ABSENT list for sealed integration test harness"
+  ],
+  "total_tests_passed": 16,
+  "spec_sections_verified": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+}

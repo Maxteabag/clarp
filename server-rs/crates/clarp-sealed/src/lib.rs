@@ -135,6 +135,8 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CARTESIA_API_KEY", "key"),
     ("TYPESAFE_API_KEY", "key"),
     ("GOOGLE_APPLICATION_CREDENTIALS", "key"),
+    ("POD_ORG_TOKEN", "key"),
+    ("POD_ORG_PUBLIC_KEY", "key"),
     // Where a provider or an engine is: a stand-in only on this machine.
     ("CLARP_APNS_ENDPOINT", "endpoint"),
     ("CLARP_CARTESIA_ENDPOINT", "endpoint"),
@@ -158,6 +160,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_SCRIBE_ENDPOINT", "endpoint"),
     ("CLARP_USAGE_LOOPBACK", "endpoint"),
     ("CODEX_CHATGPT_BASE_URL", "endpoint"),
+    ("POD_ORG_URL", "endpoint"),
     ("HTTP_PROXY", "endpoint"),
     ("HTTPS_PROXY", "endpoint"),
     ("ALL_PROXY", "endpoint"),
