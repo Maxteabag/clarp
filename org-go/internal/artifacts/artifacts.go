@@ -169,7 +169,7 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	out := make([]Artifact, 0)
+	all := make([]Artifact, 0)
 	for rows.Next() {
 		var a Artifact
 		if err := rows.Scan(&a.ID, &a.Title, &a.Summary, &a.ContentType, &a.Content, &a.SHA256, &a.Scope, &a.SourceRoomID, &a.SourceAgent, &a.OwnerUserID, &a.CreatedAt); err != nil {
@@ -177,7 +177,16 @@ func (h *Handler) handleList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.ArtifactID = a.ID
+		all = append(all, a)
+	}
+	if err := rows.Err(); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, "db_error", err.Error())
+		return
+	}
+	_ = rows.Close()
 
+	out := make([]Artifact, 0, len(all))
+	for _, a := range all {
 		if scopeFilter != "" && a.Scope != scopeFilter {
 			continue
 		}
