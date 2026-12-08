@@ -32,6 +32,7 @@ mod opencode;
 mod opencode_follow;
 mod opencode_http;
 mod opencode_lane_runtime;
+mod stop_tree;
 mod tool_child;
 
 use std::io::{ErrorKind, Read, Write};
@@ -785,7 +786,7 @@ impl Control {
         }
     }
 
-    fn stop(&self, grace_ms: u64) {
+    fn stop(&self, grace_ms: u64, track_descendants: bool) {
         let mut stage = self.stage.lock().unwrap_or_else(PoisonError::into_inner);
         if !matches!(*stage, StopStage::Ready) {
             return;
@@ -807,9 +808,17 @@ impl Control {
                 return;
             }
         }
+        let group = self.group().as_raw();
+        let mut tree = track_descendants
+            .then(|| stop_tree::StopTree::new(&self.proc, group))
+            .flatten();
         if let Some(early) = &self.before_stop
             && !self.leader_exited.load(Ordering::SeqCst)
         {
+            // The cooperative abort may make the leader exit before TERM.
+            if let Some(tree) = &mut tree {
+                let _ = tree.remaining(&self.proc);
+            }
             // Recorded like the signals after it: when the tool was asked to stop is read from
             // the spool, and an interrupt the tool is slow to act on shows as such.
             let stopping = ShimEvent::Stopping {
@@ -825,23 +834,40 @@ impl Control {
                 })
                 .unwrap_or_else(PoisonError::into_inner);
         }
+        // Capture any new descendants while the leader still owns them, before TERM.
+        if let Some(tree) = &mut tree {
+            let _ = tree.remaining(&self.proc);
+        }
         let term_at = Instant::now();
         Self::signal(self.pid, &self.to_spool, Signal::SIGTERM);
         drop(stage);
-        // The deadline belongs to the whole group, even if its leader has exited. A group with
-        // nothing left in it has nothing more to wait for, and nothing to kill: the shim ends
-        // with its tool instead of outliving the turn by the whole grace (issue 722).
         let grace = Duration::from_millis(grace_ms);
-        let group = self.group().as_raw();
-        while group_lives(&self.proc, group) {
+        loop {
+            let remaining = tree.as_mut().and_then(|tree| tree.remaining(&self.proc));
+            let alive = match &remaining {
+                Some((group_alive, descendants)) => *group_alive || !descendants.is_empty(),
+                None => group_lives(&self.proc, group),
+            };
+            if !alive {
+                break;
+            }
             let left = grace.saturating_sub(term_at.elapsed());
             if left.is_zero() {
+                Self::signal(self.pid, &self.to_spool, Signal::SIGKILL);
+                if let Some((_, descendants)) = remaining {
+                    // A proven descendant can change groups after the last scan.
+                    for process in descendants {
+                        if let Err(error) = stop_tree::kill_exact(&self.proc, process) {
+                            log(&format!(
+                                "clarp-shim: cannot end descendant {}: {error}",
+                                process.pid
+                            ));
+                        }
+                    }
+                }
                 break;
             }
             std::thread::sleep(left.min(GROUP_LOOKED_AT));
-        }
-        if group_lives(&self.proc, group) {
-            Self::signal(self.pid, &self.to_spool, Signal::SIGKILL);
         }
         let mut stage = self.stage.lock().unwrap_or_else(PoisonError::into_inner);
         *stage = StopStage::Signalled;
@@ -1209,7 +1235,7 @@ fn serve(connection: UnixStream, me: &Arc<Connection>, control: &Arc<Control>) {
         }
         // Whether or not the answer could be given, what was asked is done.
         if let Some(grace_ms) = stop {
-            control.stop(grace_ms);
+            control.stop(grace_ms, true);
         }
         if !written {
             break;
@@ -1480,7 +1506,7 @@ fn run(args: Args) -> Result<u8, String> {
                     told = true;
                     control.outside(signal);
                 }
-                control.stop(GRACE_ON_SIGNAL_MS);
+                control.stop(GRACE_ON_SIGNAL_MS, false);
             }
         });
     }
@@ -2071,7 +2097,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         let began = Instant::now();
-        rig.control.stop(5_000);
+        rig.control.stop(5_000, true);
         assert!(began.elapsed() < Duration::from_secs(1), "no grace");
         assert!(matches!(*lock(&rig.control.hold), Hold::Ended));
         assert!(matches!(*lock(&rig.control.stage), StopStage::Signalled));

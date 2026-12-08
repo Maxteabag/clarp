@@ -15,6 +15,8 @@ pub mod lane_spool;
 pub mod muse_lane;
 pub mod muse_turn;
 pub mod opencode_lane;
+#[doc(hidden)]
+pub mod process_stat;
 
 /// The environment variable that tells a hook where its shim listens.
 pub const SOCKET_ENV: &str = "CLARP_SHIM_SOCKET";

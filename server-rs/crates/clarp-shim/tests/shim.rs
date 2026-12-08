@@ -842,6 +842,61 @@ while True:
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn stop_prevents_a_detached_descendant_from_writing_after_the_shim_exits() {
+    let script = r#"exec python3 -c '
+import os, signal, time
+
+def abort(sig, frame):
+    print("abort received", flush=True)
+
+signal.signal(signal.SIGUSR1, abort)
+signal.alarm(15)
+if os.fork() == 0:
+    os.setsid()
+    print(f"detached {os.getpid()}", flush=True)
+    for fd in (0, 1, 2):
+        os.close(fd)
+    signal.alarm(15)
+    while not os.path.exists("write-now"):
+        time.sleep(0.01)
+    with open("late-write", "w") as file:
+        file.write("survived Stop")
+    os._exit(0)
+while True:
+    signal.pause()
+'"#;
+    let mut run = start_with_flags(
+        "stop-detached-descendant",
+        None,
+        script,
+        &["--before-stop", "SIGUSR1", "500"],
+    );
+    let detached = || printed_pid(&run.spool, "detached ");
+    wait_for("the tool's separate session", || detached().is_some());
+    let child = detached().unwrap();
+    assert_eq!(
+        nix::unistd::getsid(Some(nix::unistd::Pid::from_raw(child)))
+            .unwrap()
+            .as_raw(),
+        child
+    );
+
+    assert!(ask(&run.socket, &Request::Stop { grace_ms: 500 }).ok);
+    assert_eq!(ends(&mut run.shim).code(), Some(1));
+    assert!(outs(&records(&run.spool)).contains(&"abort received"));
+    // On the group-only path the shim can exit while this process still runs.
+    std::fs::write(run.dir.join("write-now"), "").unwrap();
+    wait_for("the detached process to exit", || gone(child));
+    let wrote_late = run.dir.join("late-write").exists();
+    std::fs::remove_dir_all(&run.dir).unwrap();
+    assert!(
+        !wrote_late,
+        "the detached process wrote after the shim exited"
+    );
+}
+
 /// The leader exits with a status of its own. Its background child keeps stdout,
 /// reports TERM without exiting, and only finishes voluntarily on USR2.
 #[test]

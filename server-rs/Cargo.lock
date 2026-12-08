@@ -370,6 +370,7 @@ dependencies = [
  "clarp-tool-args",
  "minreq",
  "nix",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

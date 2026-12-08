@@ -11,6 +11,8 @@ use std::sync::mpsc::{self, Receiver};
 
 use serde_json::{Value, json};
 
+use crate::process_stat::Process;
+
 // A resumed thread uses excludeTurns, so the app-server need not send its
 // whole conversation in one reply. The bound also covers large tool items.
 const MAX_FRAME: u64 = 16 * 1024 * 1024;
@@ -129,7 +131,10 @@ impl AppServer {
         let below = processes_below(self.child.id());
         let kill = nix::sys::signal::Signal::SIGKILL;
         let own = nix::unistd::getpgrp().as_raw();
-        let still: Vec<&Below> = below.iter().filter(|process| process.is_still()).collect();
+        let still: Vec<_> = below
+            .iter()
+            .filter(|process| process.is_still(std::path::Path::new("/proc")))
+            .collect();
         for process in &still {
             let _ = nix::sys::signal::kill(nix::unistd::Pid::from_raw(process.pid), kill);
         }
@@ -232,68 +237,22 @@ impl Drop for AppServer {
     }
 }
 
-/// A process below Codex, as `/proc` said when it was read.
-struct Below {
-    pid: i32,
-    group: i32,
-    start: u64,
-}
-
-impl Below {
-    /// The pid still names the process that was read, not one that took its number since.
-    fn is_still(&self) -> bool {
-        u32::try_from(self.pid)
-            .ok()
-            .and_then(stat_of)
-            .is_some_and(|(_, _, start)| start == self.start)
-    }
-}
-
-/// A process's parent, group and start time, from its `stat`. The name is in brackets and may
-/// hold anything: the fields after the last bracket are read (state, parent, group, ...; the
-/// start time is the twentieth of them).
-fn stat_of(pid: u32) -> Option<(u32, i32, u64)> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    let after: Vec<&str> = stat[stat.rfind(')')? + 1..].split_whitespace().collect();
-    Some((
-        after.get(1)?.parse().ok()?,
-        after.get(2)?.parse().ok()?,
-        after.get(19)?.parse().ok()?,
-    ))
-}
-
 /// Every process below `root`, read from `/proc`. Empty where there is none.
-fn processes_below(root: u32) -> Vec<Below> {
-    let Ok(entries) = std::fs::read_dir("/proc") else {
+fn processes_below(root: u32) -> Vec<Process> {
+    let (Ok(root), Some(known)) = (
+        i32::try_from(root),
+        Process::scan(std::path::Path::new("/proc")),
+    ) else {
         return Vec::new();
     };
-    let mut known = Vec::new();
-    for entry in entries.flatten() {
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        if let Some((ppid, group, start)) = stat_of(pid) {
-            known.push((pid, ppid, group, start));
-        }
-    }
     let mut found = Vec::new();
     let mut parents = vec![root];
     let mut seen = std::collections::HashSet::from([root]);
     while let Some(parent) = parents.pop() {
-        for &(pid, ppid, group, start) in &known {
-            if ppid == parent && seen.insert(pid) {
-                if let Ok(id) = i32::try_from(pid) {
-                    found.push(Below {
-                        pid: id,
-                        group,
-                        start,
-                    });
-                }
-                parents.push(pid);
+        for &process in &known {
+            if process.parent == parent && seen.insert(process.pid) {
+                found.push(process);
+                parents.push(process.pid);
             }
         }
     }
