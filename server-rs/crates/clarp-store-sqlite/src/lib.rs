@@ -705,6 +705,163 @@ pub struct CompactLogReport {
     pub reclaimed_pages: u32,
 }
 
+/// Read-only inspection summary of whether a dormant `log.db` has reclaimable space.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct LogCompactionProbe {
+    pub last_seq: Seq,
+    pub auto_vacuum: i64,
+    pub page_count: i64,
+    pub freelist_count: i64,
+    pub page_size: i64,
+    pub wal_bytes: u64,
+    pub has_superseded: bool,
+    pub has_consolidated: bool,
+}
+
+impl LogCompactionProbe {
+    /// Returns `true` when [`compact_log`] will prune/consolidate rows, migrate a legacy
+    /// `auto_vacuum = NONE` database over its dead-page threshold, reclaim incremental freelist
+    /// pages, or truncate a leftover WAL exceeding `bloated_wal_bytes`.
+    #[must_use]
+    pub fn needs_work(&self, bloated_wal_bytes: u64) -> bool {
+        if self.last_seq == 0 {
+            return false;
+        }
+        if self.has_superseded || self.has_consolidated || self.wal_bytes > bloated_wal_bytes {
+            return true;
+        }
+        if self.auto_vacuum == 2 && self.freelist_count > 0 {
+            return true;
+        }
+        if self.auto_vacuum == 0 && self.freelist_count > 0 {
+            let freelist_bytes = self.freelist_count.saturating_mul(self.page_size.max(0));
+            let over_half = self.freelist_count > self.page_count / 2;
+            let over_quarter_large = freelist_bytes >= vacuum::LEGACY_VACUUM_MIN_FREELIST_BYTES
+                && self.freelist_count.saturating_mul(4) >= self.page_count;
+            return over_half || over_quarter_large;
+        }
+        false
+    }
+}
+
+/// Inspects an agent's `log.db` read-only (never creating files, never modifying `user_version`,
+/// never waking an actor) to decide whether [`compact_log`] has reclaimable work.
+pub fn probe_log_compaction(
+    agent_dir: &Path,
+    superseded_kinds: &[u16],
+    consolidated_kind: Option<(u16, &str)>,
+) -> Result<Option<LogCompactionProbe>, LogError> {
+    let file = agent_dir.join(LOG_FILE);
+    if !file.is_file() {
+        return Ok(None);
+    }
+    let conn = Connection::open_with_flags(
+        &file,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(storage)?;
+    vacuum::apply_reader_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(storage)?;
+    if version != 1 && version != SCHEMA_VERSION {
+        vacuum::shrink_memory(&conn);
+        return Ok(None);
+    }
+    let last_seq_i64: i64 = conn
+        .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+        .map_err(storage)?;
+    if last_seq_i64 <= 0 {
+        vacuum::shrink_memory(&conn);
+        return Ok(None);
+    }
+    let auto_vacuum: i64 = conn
+        .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+        .map_err(storage)?;
+    let page_count: i64 = conn
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .map_err(storage)?;
+    let freelist_count: i64 = conn
+        .query_row("PRAGMA freelist_count", [], |row| row.get(0))
+        .map_err(storage)?;
+    let page_size: i64 = conn
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .map_err(storage)?;
+    let wal_bytes = std::fs::symlink_metadata(agent_dir.join(format!("{LOG_FILE}-wal")))
+        .ok()
+        .filter(|meta| meta.is_file())
+        .map_or(0, |meta| meta.len());
+
+    let mut has_superseded = false;
+    for &kind in superseded_kinds {
+        let (total, distinct): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), COUNT(DISTINCT key) FROM item WHERE kind = ?1 AND key IS NOT NULL",
+                [i64::from(kind)],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(storage)?;
+        if total > distinct {
+            has_superseded = true;
+            break;
+        }
+    }
+
+    let mut has_consolidated = false;
+    if let Some((kind, required_prefix)) = consolidated_kind {
+        let kind_i64 = i64::from(kind);
+        let null_keys: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM item WHERE kind = ?1 AND key IS NULL",
+                [kind_i64],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if null_keys == 0 {
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT key, COUNT(*), MAX(seq) FROM item WHERE kind = ?1 GROUP BY key",
+                )
+                .map_err(storage)?;
+            let rows = stmt
+                .query_map([kind_i64], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
+                .map_err(storage)?;
+            let mut all_match = true;
+            let mut any_chain = false;
+            for row in rows {
+                let (key, count, key_max) = row.map_err(storage)?;
+                if !key.starts_with(required_prefix) {
+                    all_match = false;
+                    break;
+                }
+                let touches_max = key_max == last_seq_i64;
+                if (!touches_max && count > 1) || (touches_max && count > 2) {
+                    any_chain = true;
+                }
+            }
+            has_consolidated = all_match && any_chain;
+        }
+    }
+
+    vacuum::shrink_memory(&conn);
+    Ok(Some(LogCompactionProbe {
+        last_seq: last_seq_i64 as Seq,
+        auto_vacuum,
+        page_count,
+        freelist_count,
+        page_size,
+        wal_bytes,
+        has_superseded,
+        has_consolidated,
+    }))
+}
+
 /// Compacts one agent's SQLite `log.db` off-locks when no other writer connection is open:
 /// 1. Prunes superseded rows (older `seq` sharing `(kind, key)` where `key IS NOT NULL`) for
 ///    every kind in `spec.superseded_kinds`, preserving the newest row for every key and never

@@ -1,5 +1,6 @@
 //! Host `[modules]` manifest (`module_manifest`, contract 233), conditional subsystem/store
-//! boot, and Linux systemd `MALLOC_ARENA_MAX=2` default.
+//! boot, and Linux systemd glibc allocator defaults (`MALLOC_ARENA_MAX=2`,
+//! `MALLOC_TRIM_THRESHOLD_=131072`, `MALLOC_MMAP_THRESHOLD_=131072`).
 
 use super::*;
 
@@ -242,9 +243,14 @@ fn install_host_defaults_malloc_arena_max_to_two_in_systemd_unit() {
     );
     let unit =
         std::fs::read_to_string(home.join(".config/systemd/user/clarp-host.service")).unwrap();
-    assert!(
-        unit.lines()
-            .any(|line| line.trim() == r#"Environment="MALLOC_ARENA_MAX=2""#),
-        "expected MALLOC_ARENA_MAX=2 in clarp-host.service:\n{unit}"
-    );
+    for expected in [
+        r#"Environment="MALLOC_ARENA_MAX=2""#,
+        r#"Environment="MALLOC_TRIM_THRESHOLD_=131072""#,
+        r#"Environment="MALLOC_MMAP_THRESHOLD_=131072""#,
+    ] {
+        assert!(
+            unit.lines().any(|line| line.trim() == expected),
+            "expected {expected} in clarp-host.service:\n{unit}"
+        );
+    }
 }

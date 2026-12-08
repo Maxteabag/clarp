@@ -174,8 +174,8 @@ impl Ears {
         self.own.is_some() || PROVIDERS.iter().any(|p| self.has(p.id))
     }
 
-    /// The engines this Host was configured with. The Host's own is started at once, so
-    /// that its model is loaded when the first clip comes.
+    /// The engines this Host was configured with. The Host's own Whisper worker starts
+    /// lazily on the first transcription request and unloads automatically after idle timeout.
     pub async fn new(config: &Config, fleet: &crate::fleet::FleetHandle) -> Result<Self, String> {
         let downloader = download::SpeechDownloader {
             python: PathBuf::from(&config.whisper_python),
@@ -197,7 +197,10 @@ impl Ears {
             .recover(fleet, &inventory)
             .await
             .map_err(|e| format!("reconciling model installs: {e:?}"))?;
-        let own = (!config.whisper_python.is_empty()).then(|| {
+        let speech_modules_enabled = config.modules.is_enabled(crate::modules::Module::Voice)
+            || config.modules.is_enabled(crate::modules::Module::Calls)
+            || config.modules.is_enabled(crate::modules::Module::Meetings);
+        let own = (speech_modules_enabled && !config.whisper_python.is_empty()).then(|| {
             let worker = Worker {
                 args: vec![config.whisper_worker.to_string_lossy().to_string()],
                 compute_type: config.whisper_compute.clone(),
@@ -209,9 +212,7 @@ impl Ears {
                 scratch: config.run_dir.join("heard"),
                 ..Worker::new(&config.whisper_python, &config.whisper_source)
             };
-            let whisper = Whisper::new(worker);
-            whisper.warm();
-            let engine = Arc::new(whisper);
+            let engine = Arc::new(Whisper::new(worker));
             (engine, config.whisper_model.clone())
         });
         let active = own
