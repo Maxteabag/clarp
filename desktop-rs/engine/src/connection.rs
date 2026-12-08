@@ -94,14 +94,22 @@ impl Engine {
     }
 
     /// Exchanges a one-time code for a device token, then connects with it.
+    /// Also accepts a `clarp://pair?...` or `pod://pair?...` pairing link in
+    /// either field.
     pub fn pair_device(&mut self, url: &str, code: &str) {
-        let code = code.trim().to_owned();
+        let (url, code) = if let Some(link) = clarp_core::endpoint::parse_pairing_link(url) {
+            (link.url, link.code)
+        } else if let Some(link) = clarp_core::endpoint::parse_pairing_link(code) {
+            (link.url, link.code)
+        } else {
+            (url.to_owned(), code.trim().to_owned())
+        };
         if code.is_empty() {
             // i18n: pairing dialog, error: the code field is empty
             self.set_error(&tr!("Enter the one-time pairing code"));
             return;
         }
-        self.set_base_url(url);
+        self.set_base_url(&url);
         let Some(endpoint) = Url::parse(&self.base_url).ok().filter(|u| u.host_str().is_some_and(|h| !h.is_empty())) else {
             // i18n: pairing dialog, error: the Host address is not a web address
             self.set_error(&tr!("Enter a valid Clarp server URL"));

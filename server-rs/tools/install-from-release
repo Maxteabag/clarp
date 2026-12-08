@@ -18,15 +18,16 @@
 # session (the Host runs as a systemd user unit), curl and python3. It never asks for a password and
 # never uses sudo: what it cannot do as its user, it says, and stops.
 #
-# CLARP_RELEASE names another release to install from (default: host-builds), CLARP_RELEASE_REPO
-# another repository (default: Maxteabag/pod).
+# POD_RELEASE (falling back to CLARP_RELEASE) names another release to install from (default:
+# host-builds); POD_RELEASE_REPO (falling back to CLARP_RELEASE_REPO) another repository
+# (default: Maxteabag/pod).
 
 # Everything is in one function, called on the last line: piped into bash, the whole script is
 # read before any of it runs, so nothing it starts can read the rest of it as its input.
 main() {
     set -euo pipefail
-    local repo="${CLARP_RELEASE_REPO:-Maxteabag/pod}"
-    local release="${CLARP_RELEASE:-host-builds}"
+    local repo="${POD_RELEASE_REPO:-${CLARP_RELEASE_REPO:-Maxteabag/pod}}"
+    local release="${POD_RELEASE:-${CLARP_RELEASE:-host-builds}}"
     local base="https://github.com/$repo/releases/download/$release"
     say() { printf 'install-from-release: %s\n' "$*" >&2; }
 

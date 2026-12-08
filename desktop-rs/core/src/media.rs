@@ -1,8 +1,8 @@
 //! Avatars and chat media (C++ `AppController` avatar/media helpers and
 //! `PortraitImage`): which URL an agent's portrait comes from, the square
 //! source cached from the Host and the round portraits made from it at the
-//! device size they are drawn at, and `clarp-media://asset/<id>` links
-//! resolved to locally cached files.
+//! device size they are drawn at, and `clarp-media://asset/<id>` /
+//! `pod-media://asset/<id>` links resolved to locally cached files.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -77,10 +77,19 @@ pub fn mime(content_type: &str) -> String {
     content_type.split(';').next().unwrap_or_default().trim().to_lowercase()
 }
 
-/// Replaces `clarp-media://asset/<id>` with the cached file for each asset
-/// that has one; unknown assets stay as they are.
+/// The asset ID from a `clarp-media://asset/<id>` or `pod-media://asset/<id>` reference.
+pub fn media_asset_id(reference: &str) -> Option<&str> {
+    let asset = reference
+        .strip_prefix("clarp-media://asset/")
+        .or_else(|| reference.strip_prefix("pod-media://asset/"))?;
+    (!asset.is_empty() && asset.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))).then_some(asset)
+}
+
+/// Replaces `clarp-media://asset/<id>` and `pod-media://asset/<id>` with the
+/// cached file for each asset that has one; unknown assets stay as they are.
 pub fn resolve_media_markdown(markdown: &str, sources: &HashMap<String, String>) -> String {
-    static MEDIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"clarp-media://asset/([A-Za-z0-9_-]+)").expect("valid"));
+    static MEDIA: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:clarp|pod)-media://asset/([A-Za-z0-9_-]+)").expect("valid"));
     MEDIA
         .replace_all(markdown, |caps: &Captures| sources.get(&caps[1]).cloned().unwrap_or_else(|| caps[0].to_owned()))
         .into_owned()

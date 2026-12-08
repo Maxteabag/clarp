@@ -104,3 +104,37 @@ fn path_segments_are_percent_encoded_like_qt() {
     assert_eq!(percent_encode_segment("job 1/x"), "job%201%2Fx");
     assert_eq!(percent_encode_segment("a-b_c.d~e"), "a-b_c.d~e");
 }
+
+#[test]
+fn clarp_and_pod_pairing_links_parse_identically() {
+    let clarp = "clarp://pair?name=Studio&url=https%3A%2F%2Fstudio.tail1234.ts.net%2F&code=clp_123456";
+    let pod = "pod://pair?name=Studio&url=https%3A%2F%2Fstudio.tail1234.ts.net%2F&code=clp_123456";
+    let expected = PairingLink {
+        url: "https://studio.tail1234.ts.net".into(),
+        code: "clp_123456".into(),
+        name: "Studio".into(),
+    };
+    assert_eq!(parse_pairing_link(clarp), Some(expected.clone()));
+    assert_eq!(parse_pairing_link(pod), Some(expected.clone()));
+    assert_eq!(parse_pairing_link("POD://PAIR?name=Studio&url=https%3A%2F%2Fstudio.tail1234.ts.net&code=clp_123456"), Some(expected));
+
+    let without_name = PairingLink { url: "http://127.0.0.1:7690".into(), code: "999111".into(), name: String::new() };
+    assert_eq!(parse_pairing_link("clarp://pair?url=http%3A%2F%2F127.0.0.1%3A7690&code=%20999111%20"), Some(without_name.clone()));
+    assert_eq!(parse_pairing_link("pod://pair?url=http%3A%2F%2F127.0.0.1%3A7690&code=%20999111%20"), Some(without_name));
+
+    assert!(is_pairing_link_scheme(clarp));
+    assert!(is_pairing_link_scheme(pod));
+    assert!(!is_pairing_link_scheme("https://studio.tail1234.ts.net"));
+
+    for rejected in [
+        "https://pair?url=https%3A%2F%2Fhost.example&code=123",
+        "pod://other?url=https%3A%2F%2Fhost.example&code=123",
+        "pod://pair/extra?url=https%3A%2F%2Fhost.example&code=123",
+        "pod://pair?url=https%3A%2F%2Fhost.example&code=",
+        "pod://pair?url=ftp%3A%2F%2Fhost.example&code=123",
+        "pod://pair?url=https%3A%2F%2Fuser:pass@host.example&code=123",
+        "clarp://pair?code=123",
+    ] {
+        assert_eq!(parse_pairing_link(rejected), None, "{rejected}");
+    }
+}

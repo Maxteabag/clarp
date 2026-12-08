@@ -848,9 +848,8 @@ pub(crate) fn matches_media_path(reference: &str, host: &str, path: &str) -> boo
 
 /// The chat Host's media path, from a native reference or same-origin URL.
 fn media_path(reference: &str, host: Option<&str>) -> Option<String> {
-    if let Some(asset) = reference.strip_prefix("clarp-media://asset/") {
-        let ok = !asset.is_empty() && asset.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
-        return ok.then(|| format!("/media/{asset}"));
+    if let Some(asset) = clarp_core::media::media_asset_id(reference) {
+        return Some(format!("/media/{asset}"));
     }
     if reference.starts_with("/media/") {
         return Some(reference.to_owned());

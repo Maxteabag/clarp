@@ -8,9 +8,20 @@
 use clarp_core::settings::normalized_base_url;
 
 /// The Host URL and code after `--pair`, or why they are unusable.
+/// Accepts either `--pair <host url> <one-time code>` or a single
+/// `clarp://pair?...` / `pod://pair?...` pairing link.
 pub fn arguments(args: &[String]) -> Option<Result<(String, String), String>> {
     let at = args.iter().position(|a| a == "--pair")?;
     let usage = "usage: clarp-slint --pair <host url> <one-time code>";
+    if let Some(first) = args.get(at + 1)
+        && clarp_core::endpoint::is_pairing_link_scheme(first)
+    {
+        return Some(
+            clarp_core::endpoint::parse_pairing_link(first)
+                .map(|link| (normalized_base_url(&link.url), link.code))
+                .ok_or_else(|| format!("{first} is not a valid pairing link")),
+        );
+    }
     let (Some(url), Some(code)) = (args.get(at + 1), args.get(at + 2)) else { return Some(Err(usage.into())) };
     let (url, code) = (normalized_base_url(url), code.trim().to_owned());
     if code.is_empty() || code.starts_with("--") {
@@ -131,6 +142,18 @@ mod tests {
         }
         for url in ["laptopstudio", "ftp://host", "https://"] {
             assert!(matches!(arguments(&args(&["--pair", url, "123456"])), Some(Err(message)) if message.contains("not a Clarp server URL")), "{url}");
+        }
+    }
+
+    #[test]
+    fn clarp_and_pod_pairing_links_parse_identically() {
+        let clarp = "clarp://pair?name=Studio&url=https%3A%2F%2Fclarp.example.ts.net%2F&code=123456";
+        let pod = "pod://pair?name=Studio&url=https%3A%2F%2Fclarp.example.ts.net%2F&code=123456";
+        let expected = Some(Ok(("https://clarp.example.ts.net".into(), "123456".into())));
+        assert_eq!(arguments(&args(&["--pair", clarp])), expected);
+        assert_eq!(arguments(&args(&["--pair", pod])), expected);
+        for bad in ["clarp://pair?url=https%3A%2F%2Fhost.example", "pod://other?url=https%3A%2F%2Fhost.example&code=123456"] {
+            assert!(matches!(arguments(&args(&["--pair", bad])), Some(Err(message)) if message.contains("not a valid pairing link")), "{bad}");
         }
     }
 }
