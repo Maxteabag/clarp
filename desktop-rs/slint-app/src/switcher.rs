@@ -164,7 +164,6 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
         ("chat-view", "C"),
         ("refresh", "F5"),
         ("refresh-agents", "Shift+F5"),
-        ("overview", "Ctrl+Shift+O"),
         ("agent-profile", "Ctrl+I"),
         ("agent-processes", "Ctrl+Shift+P"),
         ("chats", "Ctrl+1"),
@@ -211,8 +210,8 @@ pub type SettingRow = (String, String, String, String, bool);
 /// with its current value: Enter switches a toggle, opens a choice's picker
 /// (`settingpicker:ID`) and runs an action.
 pub fn settings(rows: &[SettingRow]) -> Vec<Item> {
-    // The font rows are the commands Choose font… and Reset font.
-    const COMMANDS: &[&str] = &["font", "reset-font"];
+    // Rows backed by existing commands or the palette itself.
+    const COMMANDS: &[&str] = &["font", "reset-font", "key-bindings", "command-palette"];
     let mut items = Vec::new();
     for (kind, id, label, detail, on) in rows {
         if id.is_empty() || COMMANDS.contains(&id.as_str()) {

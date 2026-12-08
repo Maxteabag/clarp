@@ -344,9 +344,30 @@ export component Intentions inherits Rectangle {
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
     out property <bool> search-focused: search-field.has-focus;
+    property <length> max-content-width: 1240px;
+    property <length> content-width: Math.min(root.width, root.max-content-width);
+    property <length> content-x: (root.width - root.content-width) / 2;
     keys := FocusScope { }
+    if root.width > root.max-content-width: Rectangle {
+        x: root.content-x - 1px;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Palette.rule;
+    }
+    if root.width > root.max-content-width: Rectangle {
+        x: root.content-x + root.content-width;
+        y: 0;
+        width: 1px;
+        height: root.height;
+        background: Palette.rule;
+    }
 
     VerticalLayout {
+        width: root.content-width;
+        height: parent.height;
+        x: root.content-x;
+        y: 0;
         // Header bar
         HorizontalLayout {
             height: 54px;

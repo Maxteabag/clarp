@@ -1,7 +1,7 @@
 //! `--check avatars --out DIR`: agent portraits are drawn at the device
 //! size they are shown at, with soft (antialiased) round edges, in two
 //! themes, at two interface scales and at two avatar sizes: the explorer,
-//! the compact explorer, a pair room, the profile header and the overview.
+//! the compact explorer, a pair room and the profile header.
 //! Each stage saves the window and a zoomed crop of Rachel's and Mike's
 //! portraits (`avatars-STAGE-NAME-zoom.png`) to look at the edges by eye.
 //! Needs the fake Host (Rachel's portrait is a flat blue, so its edge can
@@ -13,10 +13,10 @@ use serde_json::json;
 use slint::{ComponentHandle, Model};
 
 use super::{Rect, Stage, check, control, run_stages, shot};
-use crate::{OverviewBridge, ProfileBridge};
+use crate::ProfileBridge;
 
 /// The default (medium) sizes, in logical pixels: explorer row, compact
-/// row, profile and overview card.
+/// row and profile header.
 const ROW: f32 = 44.0;
 /// The large sizes.
 const LARGE_ROW: f32 = 52.0;
@@ -156,7 +156,7 @@ fn change_setting(window: &crate::AppWindow, id: &str) {
 
 pub fn avatars_check(out: String) {
     let o = |n: usize| (0..n).map(|_| out.clone()).collect::<Vec<_>>();
-    let [o1, o2, o3, o4, o5, o6, o7, o8, o9, o10] = <[String; 10]>::try_from(o(10)).expect("ten");
+    let [o1, o2, o3, o4, o5, o6, o7, o8, o9] = <[String; 9]>::try_from(o(9)).expect("nine");
     // Frames drawn when the monitor's scale last changed.
     let frames = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let frames2 = std::rc::Rc::new(std::cell::Cell::new(0u64));
@@ -257,31 +257,17 @@ pub fn avatars_check(out: String) {
             }
             check(info.portrait.size().width == want, &format!("the profile header's portrait is {want} px: {}", info.portrait.size().width));
             capture(&o8, "paper-1.5x-large-profile", window, &["Rachel"], LARGE_CARD);
-            if let Some(app) = crate::app() {
-                crate::overview_view::open(&app, window);
-            }
-            true
-        })),
-        ("overview", Box::new(move |_, window, elapsed| {
-            let cards: Vec<crate::OverviewCard> = window.global::<OverviewBridge>().get_cards().iter().collect();
-            let want = side(LARGE_CARD, scale(window));
-            let sizes: Vec<u32> = cards.iter().map(|c| c.portrait.size().width).collect();
-            if window.get_overlay() != "overview" || sizes.len() < 2 || (sizes.iter().any(|s| *s != want) && elapsed < SETTLE) || elapsed < Duration::from_millis(800) {
-                return false;
-            }
-            check(sizes.iter().all(|s| *s == want), &format!("the overview's portraits are {want} px: {sizes:?}"));
-            capture(&o9, "paper-1.5x-large-overview", window, &["Rachel", "Mike"], LARGE_CARD);
             crate::platform::desktop::set_ui_scale(1.0);
             true
         })),
         ("back to 1x", Box::new(move |_, window, elapsed| {
             let want = side(LARGE_CARD, 1.0);
-            let sizes: Vec<u32> = window.global::<OverviewBridge>().get_cards().iter().map(|c| c.portrait.size().width).collect();
-            if (scale(window) - 1.0).abs() > 0.01 || (sizes.iter().any(|s| *s != want) && elapsed < SETTLE) || elapsed < Duration::from_millis(800) {
+            let got = window.global::<ProfileBridge>().get_info().portrait.size().width;
+            if (scale(window) - 1.0).abs() > 0.01 || (got != want && elapsed < SETTLE) || elapsed < Duration::from_millis(800) {
                 return false;
             }
-            check(sizes.iter().all(|s| *s == want), &format!("back at 1x, the portraits are made again at {want} px: {sizes:?}"));
-            capture(&o10, "paper-1x-large-overview", window, &["Rachel", "Mike"], LARGE_CARD);
+            check(got == want, &format!("back at 1x, the profile portrait is made again at {want} px: {got} px"));
+            capture(&o9, "paper-1x-large-profile", window, &["Rachel"], LARGE_CARD);
             // An external display of another scale, as when one is plugged in
             // on a Mac: the window keeps its pixels until the window system
             // resizes it. Before `desktop::rescale` the content kept its

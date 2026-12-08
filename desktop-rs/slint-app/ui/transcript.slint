@@ -1783,7 +1783,7 @@ component TranscriptRow inherits HorizontalLayout {
                 alignment: start;
                 ArtifactCard {
                     artifact: artifact;
-                    preferred-width: 640px * Look.zoom;
+                    preferred-width: Math.min(640px * Look.zoom, content-width);
                     max-width: 640px * Look.zoom;
                     view-top: root.view-top;
                     view-bottom: root.view-bottom;

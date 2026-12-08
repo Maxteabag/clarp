@@ -33,14 +33,13 @@ import { ProcessPopover, ProcessJob, ProcessHelper } from "processes.slint";
 import { NewSessionHub, StartAgentDialog, LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice } from "launch.slint";
 import { RenameAgentDialog, AssignAgentDialog, QueueDialog, AgentDialogs, QueuedTurn } from "agent_dialogs.slint";
 export { LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice, AgentDialogs, QueuedTurn }
-// ---- profile and overview
+// ---- profile and agent overlays
 import { AgentProfile, ProfileLayers, ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice } from "profile.slint";
 import { MediaItem } from "media.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
 export { PlaybackBridge }
 import { PublicationsPanel, PublicationsBridge, PublicationRow, PublicationFilter } from "publications.slint";
 export { PublicationsBridge, PublicationRow, PublicationFilter }
-import { AgentOverview, OverviewBridge, OverviewCard, OverviewSchedule, OverviewArchived, OverviewContact } from "overview.slint";
 import { VoiceDialog, VoiceBridge, VoiceItem } from "voice.slint";
 import { OrchestratorDialog, OrchestratorBridge } from "orchestrator.slint";
 import { FontPicker, FontBridge, FontItem, FontKey } from "fonts.slint";
@@ -58,7 +57,7 @@ export { QuickSummonBridge, QuickSummonTarget }
 // ---- settings: the value editor and colour picker
 import { PrefEditorDialog, PrefConfirmDialog, PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
-export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, OverviewBridge, OverviewCard, OverviewSchedule, OverviewArchived, OverviewContact, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
+export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
 
 export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, FindBridge, RowMenu, RowChoice }
 export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow , PreviewWindow, PreviewVersion}
@@ -393,8 +392,12 @@ export component AppWindow inherits Window {
     public function focus-artifact-panel() {
         if (ArtifactPanelBridge.fullscreen) {
             artifact-panel-full.focus-body();
-        } else {
+        } else if (artifact-panel.width > 0px) {
             artifact-panel.focus-body();
+        } else {
+            // While the side panel is still at 0px on its first animated frame,
+            // keep keyboard focus on the window root so Escape works immediately.
+            keys.focus();
         }
     }
     public function focus-block-view() {
@@ -1183,11 +1186,7 @@ export component AppWindow inherits Window {
             choose(hash) => { root.preview-choose(hash); }
             done => { root.overlay-closed(); }
         }
-        // ---- profile and overview (lazily mounted)
-        if root.overlay == "overview": AgentOverview {
-            width: parent.width;
-            height: parent.height;
-        }
+        // ---- profile and agent overlays (lazily mounted)
         if root.overlay == "profile": AgentProfile {
             width: parent.width;
             height: parent.height;

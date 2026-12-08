@@ -262,7 +262,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
     WAKE_QUEUED.with(|w| w.set(false));
     let surface = window.get_surface();
     let overlay = app.overlay.borrow().clone();
-    let mut glow = overlay == "overview" && app.has_busy_chat.get();
+    let mut glow = false;
     let mut spin = (surface == "updates"
         && (window.get_updates_loading()
             || window.get_update_jobs().iter().any(|j| j.active)))

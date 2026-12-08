@@ -1346,6 +1346,7 @@ export component ArtifactCard inherits Rectangle {
         triggered => { ArtifactBridge.card-shown(root.artifact.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
+    max-width: 1320px;
     background: touch.has-hover && root.artifact.action != "" ? root.tint.with-alpha(0.1) : root.tint.with-alpha(0.065);
     border-width: root.artifact.selected ? 2px : 1px;
     border-color: root.artifact.selected ? Palette.accent : root.tint.with-alpha(0.3);
@@ -1515,11 +1516,13 @@ export component ArtifactCard inherits Rectangle {
         // i18n: card in the chat for an interactive HTML form, shown when this app cannot show the form
         if root.artifact.form: Text { text: @tr("Interactive form unavailable"); color: Palette.warning; font-size: ChatText.detail; wrap: word-wrap; }
         // Its keys as hints (a decision shows them, and its send's status,
-        // in its own row), and how its action went.
-        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.artifact.hints.length > 0 || root.artifact.status-text != ""): HorizontalLayout {
+        // in its own row), and how its action went. Keep the row's height
+        // stable on actionable cards when status-text arrives in Standard mode.
+        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.artifact.hints.length > 0 || root.artifact.status-text != "" || root.artifact.action != ""): HorizontalLayout {
+            min-height: 18px * ChatText.scale;
             spacing: 10px;
             if root.artifact.hints.length > 0: HintRow { artifact: root.artifact; }
-            if root.artifact.status-text != "": Text {
+            Text {
                 text: root.artifact.status-text;
                 color: root.artifact.status-tone == "danger" ? Palette.danger : root.artifact.status-tone == "success" ? Palette.success : Palette.muted;
                 font-size: ChatText.detail;

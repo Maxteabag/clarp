@@ -881,7 +881,7 @@ export component Sidebar inherits Rectangle {
             clicked => { root.show-archive(false); }
         }
         // When the left navigation rail is hidden in Standard mode, keep
-        // one-click access to Overview, Updates, Teams, and Settings
+        // one-click access to Updates, Teams, and Settings
         // in a quiet footer strip with crisp hover tooltips.
         if !Look.keyboard-focus && !root.nav-rail-visible: VerticalLayout {
             vertical-stretch: 0;
@@ -892,39 +892,6 @@ export component Sidebar inherits Rectangle {
             HorizontalLayout {
                 height: 34px;
                 spacing: 4px;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    border-radius: root.surface == "overview" || foot-overview.has-hover ? 8px : 0px;
-                    background: root.surface == "overview" ? Palette.control : foot-overview.has-hover ? Palette.hover : transparent;
-                    accessible-role: button;
-                    accessible-id: "sidebar-overview";
-                    // i18n: sidebar footer, button that shows all agents overview
-                    accessible-label: @tr("All agents");
-                    accessible-action-default => { root.open-surface(root.surface == "overview" ? "chats" : "overview"); }
-                    Image {
-                        source: @image-url("icons/rail-overview.svg");
-                        width: 17px;
-                        height: 17px;
-                        colorize: root.surface == "overview" ? Palette.accent : foot-overview.has-hover ? Palette.text : Palette.muted;
-                    }
-                    foot-overview := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.open-surface(root.surface == "overview" ? "chats" : "overview"); }
-                    }
-                    if foot-overview.has-hover: Rectangle {
-                        x: 0px;
-                        y: -30px;
-                        width: tip-ov.preferred-width + 14px;
-                        height: 24px;
-                        border-radius: 6px;
-                        background: Palette.raised;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        drop-shadow-blur: 10px;
-                        drop-shadow-color: #00000038;
-                        tip-ov := Text { text: @tr("All agents"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                }
                 if root.show-updates: Rectangle {
                     horizontal-stretch: 1;
                     border-radius: root.surface == "updates" || foot-updates.has-hover ? 8px : 0px;

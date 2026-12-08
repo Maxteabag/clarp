@@ -25,7 +25,7 @@ const RINGS_CAP: usize = 64;
 const SPINNERS_CAP: usize = 192;
 
 /// The avatar sizes, in logical pixels: an explorer row, a compact row,
-/// the profile header and an overview card.
+/// and the profile header.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sizes {
     pub row: f32,

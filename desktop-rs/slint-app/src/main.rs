@@ -66,7 +66,7 @@ mod updates_view;
 // ---- launch dialogs
 mod agent_dialogs_view;
 mod launch_view;
-// ---- profile and overview
+// ---- profile and agent overlays
 mod artifact_panel;
 mod artifacts_view;
 mod avatar_view;
@@ -78,7 +78,6 @@ mod form_chart;
 mod form_server;
 mod form_view;
 mod orchestrator_view;
-mod overview_view;
 mod panel_webview;
 mod profile_view;
 mod publications_view;
@@ -2154,7 +2153,7 @@ fn main() {
         with_window(|app, window| teams_view::member_added(app, window, index))
     });
     window.on_team_deleted(|| with_window(|app, window| teams_view::deleted(app, window)));
-    // ---- profile and overview
+    // ---- profile and agent overlays
     profile_view::wire(&window);
     publications_view::wire(&window);
     intentions_view::wire(&window);
@@ -2163,7 +2162,6 @@ fn main() {
     triage::wire(&window);
     table_fit::wire(&window);
     find_view::wire(&window);
-    overview_view::wire(&window);
     stories_view::wire(&window);
     voice_view::wire(&window);
     font_view::wire(&window);

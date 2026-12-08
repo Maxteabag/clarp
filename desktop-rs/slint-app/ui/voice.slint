@@ -30,6 +30,9 @@ export component VoiceDialog inherits Modal {
     card-width: 560px;
     card-height: 680px;
     dismissed => { VoiceBridge.close(); }
+    // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
+    holder := FocusScope { width: 0; height: 0; }
+    init => { holder.focus(); }
     // The panel's own surface (Theme.raised), under the card's contents.
     Rectangle {
         x: 1px;

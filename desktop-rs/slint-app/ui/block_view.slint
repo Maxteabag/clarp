@@ -47,6 +47,10 @@ export component BlockView inherits Rectangle {
     TouchArea { }
     keys := FocusScope { }
     VerticalLayout {
+        width: Math.min(parent.width, 1320px);
+        height: parent.height;
+        x: (parent.width - self.width) / 2;
+        y: 0;
         padding: 16px;
         spacing: 10px;
         HorizontalLayout {

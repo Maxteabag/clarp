@@ -1,7 +1,6 @@
-//! The profile and overview group's checks (a child of `driver`, sharing
-//! its stages and helpers): `--check profile`, `--check overview` and
-//! `--check extras` (the transcript's display cells, artifact cards and
-//! typing indicator). Each needs the fake Host.
+//! The profile group's checks (a child of `driver`, sharing its stages
+//! and helpers): `--check profile` and `--check extras` (the transcript's
+//! display cells, artifact cards and typing indicator). Each needs the fake Host.
 
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 
 use super::{Stage, app_now, check, control, headless, posts, report, rows, run_stages, shot, view};
-use crate::{OrchestratorBridge, OverviewBridge, ProfileBridge, VoiceBridge};
+use crate::{ProfileBridge, VoiceBridge};
 
 /// The scratch folder `check.sh` runs in (it exists, so it is a real
 /// working directory for "Open files").
@@ -303,145 +302,6 @@ fn texts(matching: impl Fn(&str) -> bool + 'static) -> Vec<String> {
 
 fn boxes(matching: impl Fn(&str) -> bool + 'static) -> Vec<(f32, f32, f32, f32)> {
     drawn_texts(matching).into_iter().map(|(_, at)| at).collect()
-}
-
-/// `--check overview --out DIR`: Ctrl+Shift+O (outside the composer)
-/// opens the overview; an agent's menu toggles its heartbeat, a schedule
-/// switches, release asks then releases; the orchestrator opens over it,
-/// loads, saves and returns to it; Escape and a click outside close it.
-pub(super) fn overview_check(out: String) {
-    let (out1, out2) = (out.clone(), out.clone());
-    let stages: Vec<Stage> = vec![
-        ("ready", Box::new(|app, _window, _| {
-            if !ready(app) {
-                return false;
-            }
-            let mike = json!({"session": "mike", "set": {"latest_state": "thinking", "context_tokens": 40000, "context_window": 200000,
-                "schedules": [{"schedule_id": "s1", "name": "Nightly", "cron_expression": "0 3 * * *", "prompt": "Tidy up", "enabled": true}]}});
-            check(control("/__control/agent", &mike).is_ok(), "the Host has Mike working, with a schedule");
-            headless::press(Key::Escape);
-            true
-        })),
-        ("keyboard in the transcript", Box::new(|app, _window, _| {
-            let working = app.engine.borrow().roster().find("mike").is_some_and(|a| a.busy);
-            if !report().transcript_focused || !working {
-                return false;
-            }
-            headless::press_with(&[Key::Control, Key::Shift], "O");
-            true
-        })),
-        ("open", Box::new(move |_, window, elapsed| {
-            let bridge = window.global::<OverviewBridge>();
-            // The fake Host has Rachel's portrait only; Mike keeps his initial.
-            let portraits = bridge.get_cards().row_data(0).is_some_and(|c| c.portrait.size().width > 0);
-            if window.get_overlay() != "overview" || !portraits || elapsed < Duration::from_millis(300) {
-                return false;
-            }
-            let cards: Vec<crate::OverviewCard> = bridge.get_cards().iter().collect();
-            check(cards.iter().map(|c| c.name.to_string()).collect::<Vec<_>>() == ["Rachel", "Mike"], "Ctrl+Shift+O shows every agent");
-            let mike = &cards[1];
-            check(mike.busy && mike.state == "thinking" && (mike.context - 0.2).abs() < 0.001, "a working agent with its context");
-            check(mike.schedules.row_data(0).is_some_and(|s| s.title == "Nightly  ·  0 3 * * *" && s.on), "and its scheduled task");
-            check(cards[0].selected, "the open chat's card is marked");
-            shot(&out1, "overview-01");
-            // "···" opens Rachel's menu; its heartbeat entry turns it on.
-            bridge.set_menu("rachel".into());
-            bridge.invoke_heartbeat("rachel".into());
-            bridge.invoke_schedule("s1".into(), false);
-            true
-        })),
-        ("acted", Box::new(|_, window, _| {
-            if posts("/agent-heartbeat").is_empty() || posts("/agent-schedules/toggle").is_empty() {
-                return false;
-            }
-            check(last_body("/agent-heartbeat") == json!({"session": "rachel", "heartbeat_enabled": true}), "the menu's heartbeat entry reaches the Host");
-            check(last_body("/agent-schedules/toggle") == json!({"schedule_id": "s1", "enabled": false}), "a schedule switches off");
-            let bridge = window.global::<OverviewBridge>();
-            check(bridge.get_menu().is_empty(), "and the menu closes");
-            bridge.invoke_release("mike".into());
-            check(bridge.get_confirm_release() == "mike" && requests("DELETE", "/agents/mike").is_empty(), "the first Release… only asks");
-            bridge.invoke_release("mike".into());
-            true
-        })),
-        ("released", Box::new(|_, window, _| {
-            let bridge = window.global::<OverviewBridge>();
-            if requests("DELETE", "/agents/mike").is_empty() || bridge.get_cards().row_count() != 1 {
-                return false;
-            }
-            check(true, "Confirm release releases the agent and its card goes");
-            bridge.invoke_orchestrator();
-            true
-        })),
-        ("orchestrator", Box::new(move |_, window, elapsed| {
-            let bridge = window.global::<OrchestratorBridge>();
-            if window.get_overlay() != "orchestrator" || !bridge.get_loaded() || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            check(!bridge.get_enabled() && bridge.get_last_decision() == "route: rachel (0.87)", "the orchestrator loads the Host's settings and last decision");
-            check(bridge.get_provider_index() == 0 && bridge.get_timeout_ms() == 30000 && bridge.get_fallback_only(), "with its defaults");
-            bridge.set_enabled(true);
-            bridge.set_provider_index(1);
-            bridge.set_model("gpt-x".into());
-            bridge.set_timeout_ms(1000);
-            shot(&out2, "overview-02-orchestrator");
-            bridge.invoke_save();
-            true
-        })),
-        ("saved", Box::new(|_, window, _| {
-            if posts("/orchestrator/settings").is_empty() {
-                return false;
-            }
-            let body = last_body("/orchestrator/settings");
-            check(
-                body["enabled"] == true && body["provider"] == "claude" && body["model"] == "gpt-x" && body["timeout_ms"] == 1000 && body["effort"] == "",
-                &format!("Save sends the settings: {body}"),
-            );
-            check(window.get_overlay() == "overview", "and returns to the overview");
-            headless::press(Key::Escape);
-            true
-        })),
-        ("closed", Box::new(|_, window, _| {
-            if !window.get_overlay().is_empty() {
-                return false;
-            }
-            check(true, "Escape closes the overview");
-            // The rail's overview button.
-            window.invoke_surface_chosen("overview".into());
-            true
-        })),
-        ("from the rail", Box::new(|_, window, elapsed| {
-            if window.get_overlay() != "overview" || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            check(true, "the rail's button opens the overview");
-            headless::click(5.0, 400.0);
-            true
-        })),
-        ("clicked outside", Box::new(|_, window, _| {
-            if !window.get_overlay().is_empty() {
-                return false;
-            }
-            check(true, "a click outside closes it");
-            // The settings' Orchestrator row runs the same action.
-            crate::commands::run(&app_now(), window, "orchestrator");
-            true
-        })),
-        ("orchestrator alone", Box::new(|_, window, elapsed| {
-            if window.get_overlay() != "orchestrator" || elapsed < Duration::from_millis(200) {
-                return false;
-            }
-            headless::click(100.0, 400.0);
-            true
-        })),
-        ("orchestrator closed", Box::new(|_, window, _| {
-            if !window.get_overlay().is_empty() {
-                return false;
-            }
-            check(true, "the orchestrator on its own closes on a click outside");
-            true
-        })),
-    ];
-    run_stages(stages);
 }
 
 /// `--check extras --out DIR`: a reply's display cells fold with its tool

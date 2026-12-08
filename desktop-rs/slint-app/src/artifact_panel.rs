@@ -826,6 +826,16 @@ pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
             show_list(app, window, &session);
             return true;
         }
+        "B" if bridge.get_browser() => {
+            bridge.invoke_open_browser();
+            return true;
+        }
+        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if bridge.get_links() > 0 => {
+            if let Ok(n) = chord.parse::<i32>() {
+                bridge.invoke_open_link(n - 1);
+                return true;
+            }
+        }
         "Escape" => {
             close(app, window);
             return true;

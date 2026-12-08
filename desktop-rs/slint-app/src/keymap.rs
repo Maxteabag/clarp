@@ -201,8 +201,6 @@ fn state(name: &str) -> Vec<Binding> {
             b("refresh-agents", &["Shift+F5"], tr!("Refresh agents"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It turns spoken replies off or on
             b("mute", &["Ctrl+M"], tr!("verb" => "Mute"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
-            b("overview", &["Ctrl+Shift+O"], tr!("Overview"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows how tool calls appear in the chat
             b("tools", &["Ctrl+Shift+T"], tr!("Tools"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It turns the Host's tool explanations on or off

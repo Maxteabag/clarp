@@ -65,6 +65,8 @@ export component Settings inherits Rectangle {
     }
 
     keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
         key-pressed(event) => {
             if (event.text == Key.DownArrow || (event.text == Key.Tab && !event.modifiers.shift)) {
                 root.moved(root.next(root.current, 1));
@@ -93,6 +95,10 @@ export component Settings inherits Rectangle {
             reject
         }
         VerticalLayout {
+            width: Math.min(parent.width, 1040px);
+            height: parent.height;
+            x: (parent.width - self.width) / 2;
+            y: 0;
             padding-left: 28px;
             padding-right: 28px;
             padding-top: 20px;
