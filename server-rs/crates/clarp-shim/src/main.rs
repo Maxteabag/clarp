@@ -811,9 +811,10 @@ impl Control {
             }
         }
         let group = self.group().as_raw();
+        let verify_identity = track_descendants && cfg!(target_os = "linux");
         let mut tree = self
             .stop_root
-            .filter(|_| track_descendants)
+            .filter(|_| verify_identity)
             .map(stop_tree::StopTree::new);
         if let Some(early) = &self.before_stop
             && !self.leader_exited.load(Ordering::SeqCst)
@@ -824,25 +825,27 @@ impl Control {
             }
             // Recorded like the signals after it: when the tool was asked to stop is read from
             // the spool, and an interrupt the tool is slow to act on shows as such.
-            self.note_stopping(early.signal);
-            let pid = Pid::from_raw(self.pid as i32);
-            let _ = kill(pid, early.signal);
-            (stage, _) = self
-                .changed
-                .wait_timeout_while(stage, early.wait, |_| {
-                    !self.leader_exited.load(Ordering::SeqCst)
-                })
-                .unwrap_or_else(PoisonError::into_inner);
+            if self.abort_tool(early.signal, verify_identity) {
+                (stage, _) = self
+                    .changed
+                    .wait_timeout_while(stage, early.wait, |_| {
+                        !self.leader_exited.load(Ordering::SeqCst)
+                    })
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
         }
         // Capture any new descendants while the leader still owns them, before TERM.
-        if let Some(tree) = &mut tree {
-            let _ = tree.remaining(&self.proc);
-        }
+        let mut group_pending = !verify_identity
+            || tree
+                .as_mut()
+                .and_then(|tree| tree.remaining(&self.proc))
+                .is_some_and(|(group_alive, _)| group_alive);
         let term_at = Instant::now();
-        self.signal_group(Signal::SIGTERM);
+        if group_pending {
+            self.signal_group(Signal::SIGTERM);
+        }
         drop(stage);
         let grace = Duration::from_millis(grace_ms);
-        let mut group_pending = true;
         loop {
             let remaining = tree.as_mut().and_then(|tree| tree.remaining(&self.proc));
             // Once the group is gone, waiting on detached processes must not extend
@@ -850,7 +853,7 @@ impl Control {
             group_pending = group_pending
                 && match &remaining {
                     Some((group_alive, _)) => *group_alive,
-                    None => group_lives(&self.proc, group),
+                    None => !verify_identity && group_lives(&self.proc, group),
                 };
             let descendants = remaining
                 .map(|(_, descendants)| descendants)
@@ -867,7 +870,9 @@ impl Control {
                 }
                 // A proven descendant can change groups after the last scan.
                 for process in descendants {
-                    if let Err(error) = stop_tree::kill_exact(&self.proc, process) {
+                    if let Err(error) =
+                        stop_tree::signal_exact(&self.proc, process, Signal::SIGKILL)
+                    {
                         log(&format!(
                             "clarp-shim: cannot end descendant {}: {error}",
                             process.pid
@@ -881,6 +886,25 @@ impl Control {
         let mut stage = self.stage.lock().unwrap_or_else(PoisonError::into_inner);
         *stage = StopStage::Signalled;
         self.changed.notify_all();
+    }
+
+    fn abort_tool(&self, signal: Signal, verify_identity: bool) -> bool {
+        if !verify_identity {
+            self.note_stopping(signal);
+            let _ = kill(Pid::from_raw(self.pid as i32), signal);
+            return true;
+        }
+        let Some(root) = self.stop_root.filter(|root| root.is_still(&self.proc)) else {
+            return false;
+        };
+        self.note_stopping(signal);
+        stop_tree::signal_exact(&self.proc, root, signal).unwrap_or_else(|error| {
+            log(&format!(
+                "clarp-shim: cannot send abort to tool {}: {error}",
+                root.pid
+            ));
+            false
+        })
     }
 
     fn group(&self) -> Pid {
@@ -1837,6 +1861,42 @@ mod tests {
             let _ = self.sleeper.wait();
             let _ = std::fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ordinary_stop_sends_no_signals_to_a_reused_tool_pid_or_group() {
+        let mut rig = rig("stop-reused-tool");
+        let pid = rig.sleeper();
+        let control = Arc::get_mut(&mut rig.control).unwrap();
+        let current = Process::read(&control.proc, pid).unwrap();
+        assert_eq!(current.group, pid);
+        // The live sleeper stands in for the replacement that got both numbers.
+        control.stop_root = Some(Process {
+            start: current.start ^ 1,
+            ..current
+        });
+        control.before_stop = Some(BeforeStop {
+            signal: Signal::SIGUSR1,
+            wait: Duration::ZERO,
+        });
+
+        control.stop(0, true);
+        let (done, wait) = mpsc::channel();
+        control
+            .to_spool
+            .send(ToSpool::Now(Entry::Out("checked".into()), done))
+            .unwrap();
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(
+            clarp_spool::SpoolReader::new(&rig.spool)
+                .read_from(0)
+                .unwrap()
+                .records
+                .iter()
+                .all(|record| !matches!(record.entry, Entry::Shim(ShimEvent::Stopping { .. })))
+        );
+        assert!(rig.sleeper.try_wait().unwrap().is_none());
     }
 
     fn connection(stream: &UnixStream) -> Arc<Connection> {

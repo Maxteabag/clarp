@@ -3,6 +3,7 @@ use std::io;
 use std::path::Path;
 
 use clarp_shim::process_stat::Process;
+use nix::sys::signal::Signal;
 
 pub(super) struct StopTree {
     leader: Process,
@@ -39,10 +40,9 @@ impl StopTree {
                 }
             }
         }
-        let leader_reused = processes
-            .iter()
-            .any(|p| p.pid == self.leader.pid && p.start != self.leader.start);
-        let group_alive = !leader_reused
+        // waitid leaves the original leader in /proc until the Stop is done.
+        // A zombie still reserves the group's number while its members exit.
+        let group_alive = self.leader.is_still(proc)
             && processes
                 .iter()
                 .any(|p| p.alive && p.group == self.leader.pid);
@@ -57,30 +57,33 @@ impl StopTree {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn kill_exact(proc: &Path, process: Process) -> io::Result<()> {
+pub(super) fn signal_exact(proc: &Path, process: Process, signal: Signal) -> io::Result<bool> {
     use rustix::io::Errno;
-    use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
+    use rustix::process::{Pid, PidfdFlags, Signal as PidfdSignal, pidfd_open, pidfd_send_signal};
 
+    let signal = PidfdSignal::from_named_raw(signal as i32)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "unknown signal"))?;
     let Some(pid) = Pid::from_raw(process.pid) else {
-        return Ok(());
+        return Ok(false);
     };
     let fd = match pidfd_open(pid, PidfdFlags::empty()) {
         Ok(fd) => fd,
-        Err(Errno::SRCH) => return Ok(()),
+        Err(Errno::SRCH) => return Ok(false),
         Err(error) => return Err(error.into()),
     };
     if !process.is_still(proc) {
-        return Ok(());
+        return Ok(false);
     }
-    match pidfd_send_signal(&fd, Signal::KILL) {
-        Ok(()) | Err(Errno::SRCH) => Ok(()),
+    match pidfd_send_signal(&fd, signal) {
+        Ok(()) => Ok(true),
+        Err(Errno::SRCH) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn kill_exact(_: &Path, _: Process) -> io::Result<()> {
-    Ok(())
+pub(super) fn signal_exact(_: &Path, _: Process, _: Signal) -> io::Result<bool> {
+    Ok(false)
 }
 
 #[cfg(test)]
