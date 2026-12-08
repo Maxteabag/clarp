@@ -573,3 +573,183 @@ for line in sys.stdin:
     assert_eq!(rows(), json!([]));
     assert!(folder.join("model.bin").is_file());
 }
+
+#[test]
+fn cohere_transcribe_model_installs_transcribes_and_removes_through_host() {
+    use std::fs;
+    const ID: &str = "cohere-transcribe:2.0-nano";
+    let place = Place::new("cohere-transcribe-host");
+    let manifest = place.root.join("huggingface_hub");
+    fs::create_dir(&manifest).unwrap();
+    fs::write(
+        manifest.join("__init__.py"),
+        r#"from types import SimpleNamespace as NS
+import hashlib
+files = {
+    n: (n + "-payload").encode()
+    for n in (
+        "config.json",
+        "tokenizer.json",
+        "frontend.f32",
+        "encoder/model.onnx",
+        "encoder/model.onnx.data.bsgz",
+        "cache_init/model.onnx",
+        "cache_init/model.onnx.data.bsgz",
+        "decoder/model.onnx",
+        "decoder/model.onnx.data.bsgz",
+    )
+}
+class HfApi:
+    def __init__(self, endpoint, token):
+        assert endpoint == "https://huggingface.co" and token is False
+    def model_info(self, repo, revision, files_metadata):
+        assert repo == "whisperian/cohere-transcribe-2.0-nano-onnx"
+        assert revision == "c7f339cf16b1cfe5f48b406012d8a66b02046836"
+        assert files_metadata
+        return NS(
+            sha=revision,
+            siblings=[
+                NS(rfilename=n, size=len(b), blob_id=None, lfs=NS(sha256=hashlib.sha256(b).hexdigest()))
+                for n, b in files.items()
+            ],
+        )
+def hf_hub_url(repo, name, revision, endpoint):
+    return name
+"#,
+    )
+    .unwrap();
+    fs::write(
+        manifest.join("utils.py"),
+        r#"from . import files
+from contextlib import contextmanager
+class Response:
+    status_code = 200
+    headers = {}
+    def raise_for_status(self):
+        pass
+    def iter_bytes(self, chunk_size):
+        yield self.data
+class Session:
+    @contextmanager
+    def stream(self, method, url, headers, follow_redirects):
+        r = Response()
+        r.data = files[url]
+        yield r
+def get_session():
+    return Session()
+"#,
+    )
+    .unwrap();
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/transcription-download.py"
+        ),
+        place.root.join("transcription-download.py"),
+    )
+    .unwrap();
+    let worker = place.root.join("speech.py");
+    fs::write(
+        &worker,
+        r#"import json, sys
+from pathlib import Path
+model = ""
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg["op"] == "load":
+        source = Path(msg["model_source"])
+        model = source.name
+        if source.is_absolute():
+            assert (source / "encoder/model.onnx.data.bsgz").is_file()
+        print('{"event":"ready"}', flush=True)
+    elif msg["op"] == "transcribe":
+        lang = msg.get("language") or "auto"
+        print(json.dumps(dict(id=msg["id"], segments=[dict(text=f"Cohere {model} lang={lang}.", no_speech_prob=0)])), flush=True)
+    else:
+        break
+"#,
+    )
+    .unwrap();
+    let root = place.root.to_str().unwrap();
+    let host = place.start_in(
+        "admin",
+        &[
+            "--whisper-python",
+            "python3",
+            "--whisper-worker",
+            worker.to_str().unwrap(),
+        ],
+        &[("HOME", root), ("HF_HOME", root), ("PYTHONPATH", root)],
+    );
+    let row = |host: &Host| {
+        host.get("/transcription-capabilities")["catalog"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == ID)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(row(&host)["status"], "available");
+    assert_eq!(row(&host)["supported"], true);
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/transcription-models/install",
+            Some(&json!({"model_id": ID}))
+        )
+        .0,
+        202
+    );
+    wait_for("cohere model published", || row(&host)["installed"] == true);
+    assert_eq!(row(&host)["status"], "installed");
+
+    let (phone, _) = pair(&host, "Phone", "full");
+    // Supported language ("en") is forwarded; unsupported language ("no") falls back to auto.
+    let heard_en = fetch(
+        &host,
+        &phone,
+        "POST",
+        "/transcribe",
+        &[("X-Transcription-Model", ID)],
+        b"clip",
+    );
+    assert_eq!(heard_en.status, 200, "{}", heard_en.text());
+    assert!(
+        heard_en
+            .text()
+            .contains("Cohere cohere-transcribe--2.0-nano lang=en.")
+    );
+
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/transcription-providers",
+            Some(&json!({"engine": ID, "language": "no"}))
+        )
+        .0,
+        200
+    );
+    let heard_no = fetch(&host, &phone, "POST", "/transcribe", &[], b"clip");
+    assert_eq!(heard_no.status, 200, "{}", heard_no.text());
+    assert!(
+        heard_no
+            .text()
+            .contains("Cohere cohere-transcribe--2.0-nano lang=auto.")
+    );
+
+    let data = place.root.join("data/models/cohere-transcribe--2.0-nano");
+    assert!(data.join("encoder/model.onnx.data.bsgz").is_file());
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/transcription-models/remove",
+            Some(&json!({"model_id": ID}))
+        )
+        .0,
+        200
+    );
+    assert!(!data.exists());
+    assert_eq!(row(&host)["status"], "available");
+    host.kill();
+}
