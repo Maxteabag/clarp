@@ -605,7 +605,10 @@ fn an_agent_makes_contacts_and_puts_away_its_own_helpers_from_its_own_turn() {
     let (code, answer, said) = persona(None, "Quillmere Unattributed");
     assert_eq!(code, 0, "{said}");
     let answer: Value = serde_json::from_str(&answer).unwrap();
-    assert_eq!(answer["persona"]["name"], "Quillmere Unattributed", "{answer}");
+    assert_eq!(
+        answer["persona"]["name"], "Quillmere Unattributed",
+        "{answer}"
+    );
     let (code, answer, said) = persona(turn, "Quillmere");
     assert_eq!(code, 0, "{said}");
     let answer: Value = serde_json::from_str(&answer).unwrap();
@@ -833,7 +836,9 @@ fn the_host_names_who_uses_the_owners_token_and_never_the_token() {
 
     let heard = || host.heard.lock().unwrap().clone();
     wait_for("the lines", || {
-        heard().contains("clarp-host: owner mode: tool clarp-admin agent helper-state")
+        let lines = heard();
+        lines.contains("clarp-host: owner mode: tool clarp-admin agent helper-state")
+            && lines.contains("clarp-host: admin token without a turn: GET /agents/snapshot (")
     });
     let heard = heard();
     assert!(

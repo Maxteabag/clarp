@@ -35,12 +35,18 @@ fn agent_read_parity_peers_list_uses_only_public_fields() {
         listed,
         json!([{"name": "work", "url": "https://work.invalid", "enabled": true, "server_id": "work-host"}])
     );
+    // Local agent tools retain audited access to /peers and still see only public fields
+    // (never peer tokens), whereas remote paired devices remain forbidden.
+    let (status, via_tools) = host.ask_as(&tools, "GET", "/peers", None);
+    assert_eq!(status, 200, "{via_tools}");
+    assert_eq!(via_tools, listed);
+    let (device_token, _) = pair(&host, "Phone", "full");
     for (method, path) in [
         ("GET", "/peers"),
         ("POST", "/peers"),
         ("DELETE", "/peers/work"),
     ] {
-        assert_eq!(host.ask_as(&tools, method, path, Some(&peer)).0, 403);
+        assert_eq!(host.ask_as(&device_token, method, path, Some(&peer)).0, 403);
     }
 }
 

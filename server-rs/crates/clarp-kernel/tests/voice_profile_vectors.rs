@@ -60,7 +60,9 @@ fn with_current_google_default(value: &Value) -> Value {
             }
             Value::Object(out)
         }
-        Value::Array(items) => Value::Array(items.iter().map(with_current_google_default).collect()),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(with_current_google_default).collect())
+        }
         other => other.clone(),
     }
 }
@@ -185,7 +187,12 @@ fn an_agent_speaks_with_the_voice_the_python_host_would_show() {
                     .unwrap_or(Value::Null),
             );
         }
-        assert_eq!(told(&speech(&view, agent)), expected_speech, "{}", case["name"]);
+        assert_eq!(
+            told(&speech(&view, agent)),
+            expected_speech,
+            "{}",
+            case["name"]
+        );
         let route = view.voices.route(agent.who);
         for (provider, expected) in case["handed"].as_object().unwrap() {
             let choice = provider_voice(&view, agent, &route, provider);

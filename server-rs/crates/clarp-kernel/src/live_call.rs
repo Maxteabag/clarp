@@ -741,7 +741,9 @@ fn bcp47_tag(tag: &str) -> bool {
 
 fn call_opening_line(language: Option<&str>) -> String {
     match language.map(python::strip).filter(|lang| !lang.is_empty()) {
-        Some(lang) => format!("This is a live phone call with the user, spoken in real time (language: {lang})."),
+        Some(lang) => format!(
+            "This is a live phone call with the user, spoken in real time (language: {lang})."
+        ),
         None => "This is a live phone call with the user, spoken in real time.".to_string(),
     }
 }

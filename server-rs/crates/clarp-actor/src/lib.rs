@@ -4598,7 +4598,7 @@ impl Actor {
                 break;
             }
         }
-        merged.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+        merged.sort_by_key(|a| std::cmp::Reverse((a.0, a.1)));
         merged.truncate(limit);
         merged.reverse();
         Ok(merged.into_iter().map(|(_, _, record)| record).collect())

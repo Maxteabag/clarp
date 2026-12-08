@@ -135,6 +135,8 @@ mod issue_278;
 mod issue_314;
 #[path = "host/janitor_attention.rs"]
 mod janitor_attention;
+#[path = "host/judgments.rs"]
+mod judgments;
 #[path = "host/lane_settings.rs"]
 mod lane_settings;
 #[path = "host/language_set.rs"]
@@ -11736,7 +11738,7 @@ fn an_agent_makes_a_helper_and_the_helpers_work_is_followed_to_its_end() {
             &json!(true),
         )
     );
-    assert_eq!(agent.as_object().unwrap().len(), 22);
+    assert_eq!(agent.as_object().unwrap().len(), 21);
     assert!(agent["voice_profile"].is_object());
     let helper = "slice-1";
     let helper_id = agent["agent_id"].as_str().unwrap().to_string();
@@ -17044,16 +17046,14 @@ fn a_connection_that_drops_is_tried_again_and_its_wait_ends_with_a_stop_and_outl
     let init = "printf '%s\\n' '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"stand-in\",\"model\":\"stand-in\"}'\n";
     let script = [
         "#!/bin/sh\nread message\n",
-        // The user's words, without what the Host says after them, nor the line's id, which
-        // is new for every attempt (each attempt's input has a uuid of its own).
-        "message=$(printf '%s' \"$message\" | sed 's/\"uuid\":\"[^\"]*\"//; s/<system-reminder>.*//')\n",
-        "key=$(printf '%s' \"$message\" | cksum | cut -d' ' -f1)\n",
+        // Key by the user's message rather than the full prompt envelope so primed-session
+        // guidance re-injection after a Host restart counts against the same attempt key.
+        "case \"$message\" in\n*'drop once more'*) key=once_more; drops=1 ;;\n*'drop once'*) key=once; drops=1 ;;\n*'drop always'*) key=always; drops=9 ;;\n*) key=$(printf '%s' \"$message\" | cksum | cut -d' ' -f1); drops=0 ;;\nesac\n",
         &format!("file=\"{}/$key\"\n", counts.display()),
         "before=$(cat \"$file\" 2>/dev/null || echo 0)\n",
         // The reader sums every file in counts. Stage outside it, on the same filesystem.
         "next=\"${file%/*}.next.$$\"\n",
         "echo $((before + 1)) > \"$next\" && mv \"$next\" \"$file\" || exit 1\n",
-        "case \"$message\" in\n*once*) drops=1 ;;\n*always*) drops=9 ;;\n*) drops=0 ;;\nesac\n",
         "if [ \"$before\" -lt \"$drops\" ]; then\n",
         init,
         "echo 'API Error: socket connection was closed unexpectedly' >&2\nexit 1\nfi\n",
@@ -30398,6 +30398,10 @@ else:
                 "CLARP_TEST_CLOCK_OFFSET_FILE",
                 clock_offset.to_str().unwrap(),
             ));
+        }
+        let xdg_data_home = place.root.join(".local/share");
+        if tool == "muse" {
+            world.push(("XDG_DATA_HOME", xdg_data_home.to_str().unwrap()));
         }
         let native = place.root.join(if tool == "muse" {
             ".local/share/muse"
@@ -45107,63 +45111,5 @@ fn the_quota_keeper_recovers_through_the_owners_selector_at_once_or_when_the_own
     // One card a receipt: the first card named again, the second made once.
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(cards(&host).len(), 2, "{:?}", cards(&host));
-    drop(host);
-}
-
-#[test]
-fn judgments_settings_and_openai_decision_model_dispatch() {
-    let place = Place::new("judgments-openai");
-    let host = place.start_in(
-        "judgments-openai-token",
-        &[],
-        &[("OPENAI_API_KEY", "sk-unit-test"), ("TYPESAFE_API_KEY", "")],
-    );
-    let initial = host.get("/judgments/settings");
-    assert_eq!(initial["settings"]["provider"], "auto");
-    assert_eq!(initial["settings"]["effective_provider"], "openai");
-    assert_eq!(initial["settings"]["effective_model"], "gpt-4.1-nano");
-    assert_eq!(initial["settings"]["credential"], "OPENAI_API_KEY");
-    assert_eq!(initial["settings"]["credential_present"], true);
-    let providers = initial["available_providers"].as_array().unwrap();
-    let openai = providers.iter().find(|p| p["id"] == "openai").unwrap();
-    assert_eq!(openai["available"], true);
-    let typesafe = providers.iter().find(|p| p["id"] == "typesafe").unwrap();
-    assert_eq!(typesafe["available"], false);
-    assert!(
-        !typesafe["label"].as_str().unwrap().contains("Jev"),
-        "user-facing label should not expose Jev: {typesafe}"
-    );
-    let models = initial["recommended_models"].as_array().unwrap();
-    assert!(models.iter().any(|m| m["id"] == "gpt-4.1-nano"));
-    assert!(models.iter().any(|m| m["id"] == "claude-haiku-4-5"));
-    assert!(models.iter().any(|m| m["id"] == "gemini-2.5-flash-lite"));
-
-    let (status, bad) = host.ask(
-        "POST",
-        "/judgments/settings",
-        Some(&json!({"provider": "bogus"})),
-    );
-    assert_eq!(status, 400);
-    assert_eq!(bad["error"], "unknown judgment provider: bogus");
-
-    let aliased = host.post("/judgments/settings", json!({"provider": "jev"}));
-    assert_eq!(aliased["settings"]["provider"], "typesafe");
-    assert_eq!(aliased["settings"]["credential_present"], false);
-
-    let updated = host.post(
-        "/judgments/settings",
-        json!({
-            "enabled": true,
-            "provider": "openai",
-            "model": "gpt-4o-mini",
-            "sites": { "junk": true, "labels": true }
-        }),
-    );
-    assert_eq!(updated["ok"], true);
-    assert_eq!(updated["settings"]["provider"], "openai");
-    assert_eq!(updated["settings"]["effective_provider"], "openai");
-    assert_eq!(updated["settings"]["model"], "gpt-4o-mini");
-    assert_eq!(updated["settings"]["effective_model"], "gpt-4o-mini");
-    assert_eq!(updated["settings"]["credential_present"], true);
     drop(host);
 }

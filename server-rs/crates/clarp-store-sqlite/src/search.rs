@@ -93,6 +93,16 @@ const COUNT_IN_SINGLE_CHAT: &str = "SELECT count(*) FROM hit h \
 
 /// Page budget reclaimed by `PRAGMA incremental_vacuum` after purging an agent's hits.
 const FORGET_VACUUM_PAGES: u32 = 512;
+/// Positive FTS5 merge step used during incremental maintenance and agent purges.
+/// Positive values only advance already-eligible or in-progress merges; negative values would
+/// force-start a brand-new partial merge of large segments on every call and balloon `words_data`.
+const FTS_MERGE_STEP_PAGES: i64 = 256;
+/// Distinct FTS5 segment threshold above which scheduled deep maintenance runs full `optimize`
+/// to collapse fragmented inverted-index levels and tombstones.
+const COMPACT_SEGMENT_THRESHOLD: i64 = 4;
+/// Freelist page budget drained during scheduled deep compaction (~256 MiB at 4 KiB pages;
+/// `drain_incremental_vacuum` stops immediately once `freelist_count == 0`).
+const COMPACT_VACUUM_PAGES: u32 = 65_536;
 
 struct HeldHit {
     id: i64,
@@ -456,13 +466,55 @@ impl SearchIndex {
         Ok(())
     }
 
-    /// Runs bounded incremental vacuum, non-blocking WAL truncation checkpoint, planner optimize,
-    /// and releases unused SQLite pager cache memory.
+    /// Runs bounded incremental FTS5 merge, incremental vacuum, planner optimize,
+    /// non-blocking WAL truncation checkpoint, and releases unused SQLite pager cache memory.
     pub fn maintain(&mut self) -> Result<(), SearchError> {
+        // Positive merge count advances only eligible/in-progress FTS5 merges without spawning
+        // redundant partial segments.
+        let _ = self.db.execute(
+            "INSERT INTO words(words, rank) VALUES('merge', ?1)",
+            [FTS_MERGE_STEP_PAGES],
+        );
         let _ = crate::vacuum::drain_incremental_vacuum(
             &self.db,
             crate::vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
         );
+        self.db
+            .execute_batch("PRAGMA analysis_limit=400; PRAGMA optimize;")?;
+        let _ = crate::vacuum::checkpoint_wal_truncate(&self.db);
+        Ok(())
+    }
+
+    /// Runs scheduled off-boot / daily compaction on `search.db`:
+    /// - When FTS5 `words_data` has fragmented beyond [`COMPACT_SEGMENT_THRESHOLD`] distinct
+    ///   segments, runs `INSERT INTO words(words) VALUES('optimize')` to collapse duplicate
+    ///   inverted-index segments and tombstones into one compact level; otherwise advances any
+    ///   eligible merge with a positive [`FTS_MERGE_STEP_PAGES`] step.
+    /// - Drains the resulting SQLite freelist via `PRAGMA incremental_vacuum` so reclaimed pages
+    ///   shrink the file on disk immediately.
+    /// - Runs `PRAGMA analysis_limit=400; PRAGMA optimize;` and non-blocking
+    ///   `PRAGMA wal_checkpoint(TRUNCATE)` + `PRAGMA shrink_memory`.
+    ///
+    /// Never modifies `PRAGMA user_version` and never drops indexed user rows.
+    pub fn compact(&mut self) -> Result<(), SearchError> {
+        let fragmented_segments: i64 = self
+            .db
+            .query_row(
+                "SELECT count(*) FROM (SELECT DISTINCT (id >> 32) FROM words_data WHERE id > 10 LIMIT ?1)",
+                [COMPACT_SEGMENT_THRESHOLD + 1],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        if fragmented_segments > COMPACT_SEGMENT_THRESHOLD {
+            self.db
+                .execute("INSERT INTO words(words) VALUES('optimize')", [])?;
+        } else {
+            let _ = self.db.execute(
+                "INSERT INTO words(words, rank) VALUES('merge', ?1)",
+                [FTS_MERGE_STEP_PAGES],
+            );
+        }
+        let _ = crate::vacuum::drain_incremental_vacuum(&self.db, COMPACT_VACUUM_PAGES);
         self.db
             .execute_batch("PRAGMA analysis_limit=400; PRAGMA optimize;")?;
         let _ = crate::vacuum::checkpoint_wal_truncate(&self.db);
@@ -532,9 +584,13 @@ impl SearchIndex {
             .execute([agent_id])?;
         tx.commit()?;
         if removed_hits > 0 {
-            let _ = self
-                .db
-                .execute("INSERT INTO words(words, rank) VALUES('merge', -200)", []);
+            // Positive merge count advances only eligible/in-progress FTS5 merges. A negative
+            // count would force-start a brand-new partial merge of the lowest level on every
+            // forget, piling up duplicate inverted-index segments.
+            let _ = self.db.execute(
+                "INSERT INTO words(words, rank) VALUES('merge', ?1)",
+                [FTS_MERGE_STEP_PAGES],
+            );
             let _ = crate::vacuum::drain_incremental_vacuum(&self.db, FORGET_VACUUM_PAGES);
             let _ = crate::vacuum::checkpoint_wal_truncate(&self.db);
         }
@@ -1915,5 +1971,208 @@ mod tests {
             .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
             .unwrap();
         assert_eq!(av, 0);
+    }
+
+    #[test]
+    fn repeated_forgets_and_updates_keep_fts5_compact() {
+        let (mut index, _scratch) = index();
+        // Seed a realistic baseline across many distinct terms so words_data spans dozens of
+        // FTS5 pages before repeated ephemeral-agent churn begins.
+        let baseline: Vec<Row> = (1..=1_500_i64)
+            .map(|n| {
+                row(
+                    &format!("b-{n}"),
+                    10_000 + n,
+                    u64::try_from(n).unwrap(),
+                    &format!(
+                        "baseline message {n} tok{} tok{} trondheim harbour oslo bergen stavanger word{n}a word{n}b ",
+                        n % 503,
+                        n % 701
+                    )
+                    .repeat(4),
+                )
+            })
+            .collect();
+        index.apply("kept", &baseline, &mark(1_500)).unwrap();
+        index
+            .db
+            .execute("INSERT INTO words(words) VALUES('optimize')", [])
+            .unwrap();
+        index.compact().unwrap();
+
+        let words_bytes_before: i64 = index
+            .db
+            .query_row(
+                "SELECT coalesce(sum(length(block)), 0) FROM words_data",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let file_bytes_before = std::fs::metadata(&index.path).unwrap().len();
+
+        // Simulate 40 ephemeral helper agents being indexed, updated with identical text (no-op),
+        // and then forgotten. With positive FTS5 merge steps, words_data must not balloon.
+        for cycle in 0..40_u64 {
+            let helper = format!("helper-{cycle}");
+            let base_ts = 50_000 + i64::try_from(cycle * 10).unwrap();
+            let helper_rows: Vec<Row> = (0..4_u64)
+                .map(|j| {
+                    row(
+                        &format!("h-{cycle}-{j}"),
+                        base_ts + i64::try_from(j).unwrap(),
+                        j + 1,
+                        &format!("ephemeral helper {cycle} step {j} uniq{cycle}_{j} ").repeat(6),
+                    )
+                })
+                .collect();
+            index.apply(&helper, &helper_rows, &mark(4)).unwrap();
+            // Re-applying identical text at a higher revision skips FTS5 delete/re-insert.
+            let unchanged: Vec<Row> = helper_rows
+                .iter()
+                .map(|r| Row {
+                    revision: r.revision + 10,
+                    ..r.clone()
+                })
+                .collect();
+            index.apply(&helper, &unchanged, &mark(14)).unwrap();
+            index.forget(&helper).unwrap();
+        }
+        index.maintain().unwrap();
+
+        let words_bytes_after: i64 = index
+            .db
+            .query_row(
+                "SELECT coalesce(sum(length(block)), 0) FROM words_data",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let file_bytes_after = std::fs::metadata(&index.path).unwrap().len();
+        assert!(
+            words_bytes_after <= words_bytes_before + (words_bytes_before / 4) + 64 * 1024,
+            "words_data ballooned after 40 forget cycles: before={words_bytes_before}B after={words_bytes_after}B"
+        );
+        assert!(
+            file_bytes_after <= file_bytes_before + (file_bytes_before / 4) + 256 * 1024,
+            "search.db ballooned after 40 forget cycles: before={file_bytes_before}B after={file_bytes_after}B"
+        );
+        assert_eq!(ids(&mut index, "word42a", &["kept"]), ["b-42"]);
+    }
+
+    #[test]
+    fn compact_collapses_fragmented_fts5_segments_and_reclaims_freelist() {
+        let (mut index, _scratch) = index();
+        let baseline: Vec<Row> = (1..=1_500_i64)
+            .map(|n| {
+                row(
+                    &format!("k-{n}"),
+                    10_000 + n,
+                    u64::try_from(n).unwrap(),
+                    &format!(
+                        "retained conversation {n} tok{} tok{} fjord harbour word{n}z ",
+                        n % 503,
+                        n % 701
+                    )
+                    .repeat(4),
+                )
+            })
+            .collect();
+        index.apply("kept", &baseline, &mark(1_500)).unwrap();
+        index
+            .db
+            .execute("INSERT INTO words(words) VALUES('optimize')", [])
+            .unwrap();
+        index.compact().unwrap();
+        let baseline_words: i64 = index
+            .db
+            .query_row(
+                "SELECT coalesce(sum(length(block)), 0) FROM words_data",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let baseline_pages: i64 = index
+            .db
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap();
+
+        // Reproduce legacy partial-merge fragmentation by forcing small negative merges after
+        // ephemeral inserts and deletes.
+        for cycle in 0..35_u64 {
+            let helper = format!("frag-{cycle}");
+            let base_ts = 80_000 + i64::try_from(cycle * 10).unwrap();
+            let rows = [row(
+                &format!("f-{cycle}"),
+                base_ts,
+                1,
+                &format!("fragmented temp {cycle} payload uniq{cycle} ").repeat(8),
+            )];
+            index.apply(&helper, &rows, &mark(1)).unwrap();
+            index
+                .db
+                .execute(
+                    "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = ?1)",
+                    [&helper],
+                )
+                .unwrap();
+            index
+                .db
+                .execute("DELETE FROM hit WHERE agent_id = ?1", [&helper])
+                .unwrap();
+            index
+                .db
+                .execute("DELETE FROM agent WHERE agent_id = ?1", [&helper])
+                .unwrap();
+            index
+                .db
+                .execute("INSERT INTO words(words, rank) VALUES('merge', -15)", [])
+                .unwrap();
+        }
+        let bloated_words: i64 = index
+            .db
+            .query_row(
+                "SELECT coalesce(sum(length(block)), 0) FROM words_data",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            bloated_words > baseline_words * 2,
+            "expected fragmented words_data > 2x baseline: baseline={baseline_words}B bloated={bloated_words}B"
+        );
+
+        index.compact().unwrap();
+
+        let compacted_words: i64 = index
+            .db
+            .query_row(
+                "SELECT coalesce(sum(length(block)), 0) FROM words_data",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let freelist_after: i64 = index
+            .db
+            .query_row("PRAGMA freelist_count", [], |r| r.get(0))
+            .unwrap();
+        let pages_after: i64 = index
+            .db
+            .query_row("PRAGMA page_count", [], |r| r.get(0))
+            .unwrap();
+        let uv: i64 = index
+            .db
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert!(
+            compacted_words <= baseline_words + 16 * 1024,
+            "compact() must collapse fragmented words_data back near baseline: baseline={baseline_words}B compacted={compacted_words}B"
+        );
+        assert_eq!(freelist_after, 0, "compact() must drain freelist pages");
+        assert!(
+            pages_after <= baseline_pages + 32,
+            "compact() must shrink DB pages back near baseline: baseline={baseline_pages} after={pages_after}"
+        );
+        assert_eq!(uv, 0, "compact() must never alter user_version");
+        assert_eq!(ids(&mut index, "word77z", &["kept"]), ["k-77"]);
     }
 }

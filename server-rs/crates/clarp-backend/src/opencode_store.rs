@@ -296,6 +296,7 @@ fn tables(db: &Connection) -> Result<Vec<(String, Vec<String>)>, String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 

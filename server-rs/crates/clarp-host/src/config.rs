@@ -515,7 +515,7 @@ impl Config {
             .ok()
             .filter(|name| !name.is_empty())
             .or_else(|| {
-                std::process::Command::new("hostname")
+                crate::child::command("hostname")
                     .output()
                     .ok()
                     .filter(|out| out.status.success())

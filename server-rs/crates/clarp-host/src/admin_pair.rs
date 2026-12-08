@@ -172,7 +172,7 @@ fn address(app: &App, parsed: &Parsed) -> Result<String, String> {
 }
 
 fn detect_tailscale_serve_url(listen_port: u16) -> Option<String> {
-    let output = std::process::Command::new("tailscale")
+    let output = crate::child::command("tailscale")
         .args(["serve", "status", "--json"])
         .output()
         .ok()?;
@@ -358,7 +358,9 @@ mod tests {
         let err = checked_url("http://127.0.0.1:7690", false, 7690).unwrap_err();
         assert!(err.contains("local or tailnet-only"));
         assert!(err.contains("tailscale serve --bg 7690"));
-        assert!(err.contains("clarp-admin pair create --url http://<lan-ip>:7690 --allow-loopback"));
+        assert!(
+            err.contains("clarp-admin pair create --url http://<lan-ip>:7690 --allow-loopback")
+        );
         assert!(err.contains("clarp-admin pair create --relay"));
     }
 }

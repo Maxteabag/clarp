@@ -557,14 +557,7 @@ mod tests {
             vec![ended(3, START + 61 * MINUTE, How::Answered)],
         );
         let to: Vec<_> = again.iter().map(|(to, _)| to.as_str()).collect();
-        assert_eq!(
-            to,
-            [
-                "owner-b@host-a",
-                "owner-c",
-                "desk-a@host-a"
-            ]
-        );
+        assert_eq!(to, ["owner-b@host-a", "owner-c", "desk-a@host-a"]);
         assert!(
             again
                 .iter()
