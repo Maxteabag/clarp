@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 // The tests of each piece, a file of its own under `tests/host/`, in the order of the letters.
 #[path = "host/account_reset.rs"]
 mod account_reset;
+#[path = "host/admin_ops.rs"]
+mod admin_ops;
 #[path = "host/admin_pair.rs"]
 mod admin_pair;
 #[path = "host/agent_availability.rs"]
@@ -35210,6 +35212,28 @@ struct StandInEngine {
     open: Arc<AtomicU64>,
 }
 
+impl StandInEngine {
+    /// Snapshot the recorded handshakes without holding the mutex across assertions.
+    fn asked_snapshot(&self) -> Vec<(String, String)> {
+        self.asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Wait (bounded) until the stand-in has recorded at least `count` accepted connections.
+    fn wait_asked(&self, count: usize) -> Vec<(String, String)> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let recorded = self.asked_snapshot();
+            if recorded.len() >= count || Instant::now() >= deadline {
+                return recorded;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
 fn stand_in_engine() -> StandInEngine {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("ws://{}", listener.local_addr().unwrap());
@@ -35227,25 +35251,38 @@ fn stand_in_engine() -> StandInEngine {
                     .unwrap();
                 let how = Arc::new(Mutex::new((String::new(), String::new())));
                 let seen = how.clone();
+                let recorded = noted.clone();
                 #[allow(clippy::result_large_err)]
                 let note =
                     move |request: &tungstenite::handshake::server::Request,
                           response: tungstenite::handshake::server::Response| {
                         let key = request.headers().get("authorization");
                         let key = key.and_then(|key| key.to_str().ok()).unwrap_or("");
-                        *seen.lock().unwrap() = (request.uri().to_string(), key.to_string());
+                        let uri = request.uri().to_string();
+                        *seen
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                            (uri.clone(), key.to_string());
                         // A key that is not the one of the tests opens nothing.
                         if key != "Token a-key-of-the-test" {
                             let refused = tungstenite::http::Response::builder().status(401);
                             return Err(refused.body(None).unwrap());
                         }
+                        // Record accepted handshakes before sending 101 so the client cannot
+                        // observe `ready` before the stand-in has noted the connection (#886).
+                        recorded
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((uri, key.to_string()));
                         Ok(response)
                     };
                 let Ok(mut socket) = tungstenite::accept_hdr(stream, note) else {
                     return;
                 };
-                let (address, key) = how.lock().unwrap().clone();
-                noted.lock().unwrap().push((address.clone(), key));
+                let (address, _key) = how
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
                 opened.fetch_add(1, Ordering::SeqCst);
                 // What a Host passes over: words that are no message, and bytes.
                 let _ = socket.send(tungstenite::Message::Text("not a message".into()));
@@ -35419,7 +35456,7 @@ fn a_phone_streams_what_it_hears_and_is_told_what_the_engine_says_of_the_turns()
         )
     );
     assert_eq!(
-        engine.asked.lock().unwrap().len(),
+        engine.asked_snapshot().len(),
         0,
         "nothing was asked of the engine"
     );
@@ -35447,7 +35484,7 @@ fn a_phone_streams_what_it_hears_and_is_told_what_the_engine_says_of_the_turns()
         })
     );
     assert_eq!(
-        engine.asked.lock().unwrap().clone(),
+        engine.wait_asked(1),
         [(
             "/?model=flux-general-en&encoding=linear16&sample_rate=16000&eot_threshold=0.80\
              &eot_timeout_ms=60000&eager_eot_threshold=0.45"
@@ -35795,12 +35832,12 @@ fn a_stream_of_speech_is_carried_through_the_relay_as_it_is_at_the_door() {
             &json!("provider")
         )
     );
+    let asked = engine.wait_asked(1);
     assert!(
-        engine.asked.lock().unwrap()[0]
-            .0
-            .contains("&eot_threshold=0.90&"),
-        "{:?}",
-        engine.asked
+        asked
+            .first()
+            .is_some_and(|(uri, _)| uri.contains("&eot_threshold=0.90&")),
+        "{asked:?}"
     );
     says(&mut session, 0, &[7u8; 9600]);
     let events: Vec<Value> = (0..5).map(|_| told(&mut session)).collect();

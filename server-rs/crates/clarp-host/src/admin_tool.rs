@@ -2978,6 +2978,15 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "location" => location(app, rest).await,
         Some((command, rest)) if command == "calendar" => calendar(app, rest),
         Some((command, rest)) if command == "resume" => resume(app, call, rest).await,
+        Some((command, rest)) if command == "doctor" => crate::admin_ops::doctor(app, rest).await,
+        Some((command, rest)) if command == "backup" => {
+            crate::admin_ops::backup(app, rest, owner_token).await
+        }
+        Some((command, rest)) if command == "skills" => {
+            crate::admin_ops::skills(app, rest, owner_token).await
+        }
+        Some((command, _)) if command == "update" => crate::admin_ops::update(),
+        Some((command, _)) if command == "rollback" => crate::admin_ops::rollback(),
         Some((command, rest)) if command == "stop" || command == "repair" => {
             control(app, call, command, rest).await
         }

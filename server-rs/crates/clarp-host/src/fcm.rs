@@ -186,6 +186,42 @@ impl Sender {
         self.account().is_some()
     }
 
+    /// Health summary for `clarp-admin doctor` (issue 911).
+    pub fn doctor_status(&self) -> Value {
+        if let Some(account) = self.account() {
+            let line = format!(
+                "OK    Android push: FCM direct (project {}, {})",
+                account.id.project, account.id.email
+            );
+            return json!({
+                "ok": true,
+                "configured": true,
+                "project": account.id.project,
+                "email": account.id.email,
+                "line": line,
+            });
+        }
+        let configured_path = self
+            .owner
+            .read()
+            .and_then(|file| text_at(&file, &["fcm", "service_account"]));
+        if let Some(path) = configured_path {
+            let line = format!(
+                "FAIL  Android push: service account at {path} could not be read or validated"
+            );
+            return json!({
+                "ok": false,
+                "configured": true,
+                "line": line,
+            });
+        }
+        json!({
+            "ok": true,
+            "configured": false,
+            "line": "OK    Android push: not configured",
+        })
+    }
+
     fn bearer(&self, account: Account, refresh: bool) -> Option<String> {
         let now = self.clock.now_ms() as f64 / 1000.0;
         let mut cached = self.cached.lock().ok()?;
