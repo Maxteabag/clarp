@@ -976,7 +976,7 @@ pub fn open_instant(app: &Rc<App>, window: &AppWindow) {
     };
     let active_pane = app.active_id();
     let prev_draft = if !already_open && !active_pane.is_empty() {
-        Some((active_pane.clone(), app.with_pane(&active_pane, |p| p.draft.clone()).unwrap_or_default()))
+        Some((active_pane.to_string(), app.with_pane(&active_pane, |p| p.draft.clone()).unwrap_or_default()))
     } else {
         None
     };
