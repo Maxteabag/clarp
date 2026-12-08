@@ -137,6 +137,8 @@ fn state(name: &str) -> Vec<Binding> {
             b("snooze-chat", &[], tr!("Snooze chat"), false, Agent, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you for an hour. Kept on this device.
             b("snooze-chat-hour", &[], tr!("Snooze chat for an hour"), false, Agent, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until later today. Kept on this device.
+            b("snooze-chat-today", &[], tr!("Snooze chat until later today"), false, Agent, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It takes the chat out of Needs you until 08:00 tomorrow. Kept on this device.
             b("snooze-chat-morning", &[], tr!("Snooze chat until morning"), false, Agent, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It ends the chat's snooze: it is back in Needs you if it waits for you.

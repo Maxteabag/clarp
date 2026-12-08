@@ -322,15 +322,17 @@ pub(crate) fn one_line(text: &str) -> String {
 /// `host_offset_ms`: the row's Host clock minus this machine's, for the
 /// wait in its availability line.
 pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selected: &str, host_offset_ms: i64) -> ChatRow {
+    // A chat with no message yet says so in words (or shows its live status);
+    // its folder is no subtitle (a Host's internal path read as noise, #910 VQ-22).
     let last = row.preview();
-    let fallback = if !row.status_text.is_empty() {
-        row.status_text.as_str()
-    } else if row.working_directory.starts_with("/var/tmp") || row.working_directory.starts_with("/tmp") {
-        ""
+    let preview = if !last.is_empty() {
+        one_line(&last)
+    } else if !row.status_text.trim().is_empty() {
+        one_line(&row.status_text)
     } else {
-        row.working_directory.as_str()
+        // i18n: chat list, subtitle of a chat that has no messages yet
+        clarp_core::tr!("No messages yet")
     };
-    let preview = one_line(if !last.is_empty() { &last } else { fallback });
     let activity = row_activity(row, clarp_core::availability::Clock::now(host_offset_ms));
     let mut chat = ChatRow {
         session: row.session.clone().into(),
@@ -1359,6 +1361,8 @@ mod tests {
         let chat = super::chat_row(&row, 0, "", 0);
         assert_eq!(chat.activity.as_str(), "helper: python3 - <<'EOF' p = 'core/tests/x.rs' assert_eq!(a, b)");
         assert_eq!(chat.preview.as_str(), "First line second line");
+        let quiet = clarp_core::roster::AgentRow { working_directory: "/state/ws".into(), ..Default::default() };
+        assert_eq!(super::chat_row(&quiet, 0, "", 0).preview.as_str(), "No messages yet", "a chat with no message never shows its folder");
     }
 
     /// #918: why the agent cannot answer is the row's one status line,

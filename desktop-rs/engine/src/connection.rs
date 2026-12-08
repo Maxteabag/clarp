@@ -209,11 +209,29 @@ impl Engine {
             return;
         }
         // The Host's chats and agent list cached on this computer go with
-        // its sign-in.
+        // its sign-in, including any peer-engine cache kept under its
+        // server id (`clarp-server:<id>`, issue #955).
+        let mut server_ids: Vec<String> = Vec::new();
+        if !self.server_id.is_empty() {
+            server_ids.push(self.server_id.clone());
+        }
+        for saved in clarp_core::hosts::list(&self.settings) {
+            if saved.url == self.base_url && !saved.server_id.is_empty() && !server_ids.contains(&saved.server_id) {
+                server_ids.push(saved.server_id);
+            }
+        }
         if let Some(cache) = &self.transcript_cache {
             cache.forget_host(&self.base_url);
+            if !self.cache_key.is_empty() && self.cache_key != self.base_url {
+                cache.forget_host(&self.cache_key);
+            }
+            for id in &server_ids {
+                cache.forget_host(&format!("clarp-server:{id}"));
+            }
         }
-        self.forget_notification_reads();
+        self.cache_save_due.clear();
+        self.cache_saved_version.clear();
+        self.forget_notification_reads(&server_ids);
         self.token.clear();
         self.sse.stop();
         self.api.clear_conditional_etags();

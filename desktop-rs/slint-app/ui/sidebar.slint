@@ -1,4 +1,4 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { Palette, Focus, FocusRing, Frame, PaneFrame, Look, ChatLook, ChromeText, RevealText, Motion } from "theme.slint";
 import { CompactWork, ProcessIndicator } from "processes.slint";
@@ -54,6 +54,23 @@ export struct ChatRow {
     story-seen: bool,
 }
 
+// One option of a chat row's right-click menu (triage.rs `RowMenu`).
+export struct RowChoice {
+    value: string,
+    label: string,
+}
+
+export global RowMenu {
+    in-out property <string> session;
+    in property <string> title;
+    in property <[RowChoice]> choices;
+    // Where it opens, in the explorer.
+    in-out property <length> x;
+    in-out property <length> y;
+    callback opened(string);
+    callback pick(string, string);
+}
+
 // A small labelled toggle, like the QML scope chips; `count` after the
 // label when above 0.
 component Chip inherits Rectangle {
@@ -63,7 +80,7 @@ component Chip inherits Rectangle {
     property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;
     callback clicked();
     height: 24px;
-    width: text.preferred-width + 18px;
+    width: text.preferred-width + 14px;
     border-radius: 12px;
     background: root.on ? Palette.accent : touch.has-hover ? Palette.hover : Palette.control;
     accessible-role: button;
@@ -123,6 +140,8 @@ component Row inherits Rectangle {
     changed cursor-place => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     init => { if (self.cursor && self.seeking) { root.reveal(self.y, self.height); } }
     callback clicked();
+    // A right-click: where, in the window.
+    callback menu(length, length);
     callback story-clicked();
     // The process indicator was clicked: its bottom right, in the window.
     callback processes(length, length);
@@ -148,7 +167,15 @@ component Row inherits Rectangle {
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on laptopstudio")
         ? @tr("{0} on {1}", root.chat.name, root.chat.host)
         : root.chat.name;
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     stamp-footer := Text {
         visible: root.separate-stamp;
         x: 10px;
@@ -299,7 +326,19 @@ component Row inherits Rectangle {
                         font-size: 11 * Look.unit;
                     }
                 }
-                if !root.compact && !root.separate-stamp: Text { text: root.chat.stamp; color: Palette.faint; font-size: 11 * Look.unit; }
+                // A snoozed row says until when in place of its time, so
+                // the preview below keeps its full width (#910 VQ-21).
+                if !root.compact && !root.separate-stamp && root.chat.snoozed == "": Text { text: root.chat.stamp; color: Palette.faint; font-size: 11 * Look.unit; }
+                if !root.compact && root.chat.snoozed != "": Text {
+                    horizontal-stretch: 0;
+                    text: "z " + root.chat.snoozed;
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    accessible-role: text;
+                    accessible-id: "row-snoozed";
+                    // i18n: chat list, accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
+                    accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
+                }
             }
             if !root.compact: HorizontalLayout {
                 spacing: 6px;
@@ -311,16 +350,6 @@ component Row inherits Rectangle {
                     horizontal-stretch: 1;
                 }
                 if root.chat.muted: Text { text: "⊘"; color: Palette.faint; font-size: 12 * Look.unit; }
-                // Snoozed: out of Needs you until then.
-                if root.chat.snoozed != "": Text {
-                    text: "z " + root.chat.snoozed;
-                    color: Palette.faint;
-                    font-size: 11 * Look.unit;
-                    accessible-role: text;
-                    accessible-id: "row-snoozed";
-                    // i18n: chat list, accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
-                    accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
-                }
                 if root.chat.queued > 0: RevealText {
                     text: root.chat.queue-paused
                         // i18n: chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
@@ -666,34 +695,48 @@ export component Sidebar inherits Rectangle {
         // Minimal UI keeps the list alone: scope, rooms and the archive stay
         // in Ctrl+K.
         // Triage: Working, Needs you and Done split the fleet by where each
-        // chat stands; Snoozed lists the chats put off (triage.rs). A row
-        // wider than the explorer scrolls sideways.
-        if !root.minimal: scopes := ScrollView {
+        // chat stands; Snoozed lists the chats put off (triage.rs). Chips
+        // that do not fit the explorer's width wrap onto the next line, so
+        // none is ever cut (#910 VQ-19).
+        if !root.minimal: scopes := Rectangle {
             vertical-stretch: 0;
-            height: chips.preferred-width + 20px > self.width ? 40px : 24px;
-            vertical-scrollbar-policy: always-off;
-            content-width: Math.max(self.visible-width, chips.preferred-width + 20px);
-            content-height: 24px;
+            property <length> gap: 4px;
+            property <length> line: 26px;
+            property <length> room: self.width - 20px;
+            // Each chip follows the one before it, or starts a new line.
+            property <length> x1: c0.x + c0.width + self.gap;
+            property <bool> w1: self.x1 + c1.width > self.room;
+            property <length> x2: (self.w1 ? 0px : self.x1) + c1.width + self.gap;
+            property <bool> w2: self.x2 + c2.width > self.room;
+            property <length> x3: (self.w2 ? 0px : self.x2) + c2.width + self.gap;
+            property <bool> w3: self.x3 + c3.width > self.room;
+            property <length> x4: (self.w3 ? 0px : self.x3) + c3.width + self.gap;
+            property <bool> w4: self.x4 + c4.width > self.room;
+            property <length> x5: (self.w4 ? 0px : self.x4) + c4.width + self.gap;
+            property <bool> w5: self.x5 + c5.width > self.room;
+            property <int> l1: self.w1 ? 1 : 0;
+            property <int> l2: self.l1 + (self.w2 ? 1 : 0);
+            property <int> l3: self.l2 + (self.w3 ? 1 : 0);
+            property <int> l4: self.l3 + (self.w4 ? 1 : 0);
+            property <int> l5: self.l4 + (self.w5 ? 1 : 0);
+            height: (self.l5 + 1) * self.line - 2px;
             accessible-role: AccessibleRole.list;
             accessible-id: "explorer-scopes";
-            chips := HorizontalLayout {
+            Rectangle {
                 x: 10px;
-                height: 24px;
-                spacing: 5px;
-                alignment: start;
+                width: scopes.room;
                 // i18n: chat list, filter chip above the chats: shows every chat
-                Chip { label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
+                c0 := Chip { x: 0px; y: 0px; label: @tr("All"); on: root.scope == "all"; clicked => { root.choose-scope("all"); } }
                 // i18n: chat list, filter chip above the chats: shows the chats waiting for the user's answer or attention (a number of them may follow)
-                Chip { label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                c1 := Chip { x: scopes.w1 ? 0px : scopes.x1; y: scopes.l1 * scopes.line; label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                 // i18n: chat list, filter chip above the chats: shows the chats whose agent is busy right now (adjective/state, not a verb; a number may follow)
-                Chip { label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
+                c2 := Chip { x: scopes.w2 ? 0px : scopes.x2; y: scopes.l2 * scopes.line; label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; clicked => { root.choose-scope("working"); } }
                 // i18n: chat list, filter chip above the chats: shows the chats whose agent has finished its work (state "finished", not a button that confirms)
-                Chip { label: @tr("triage filter" => "Done"); on: root.scope == "done"; accessible-id: "scope-done"; clicked => { root.choose-scope("done"); } }
+                c3 := Chip { x: scopes.w3 ? 0px : scopes.x3; y: scopes.l3 * scopes.line; label: @tr("triage filter" => "Done"); on: root.scope == "done"; accessible-id: "scope-done"; clicked => { root.choose-scope("done"); } }
                 // i18n: chat list, filter chip above the chats: shows the chats with messages the user has not read yet (adjective)
-                Chip { label: @tr("Unread"); on: root.scope == "unread"; clicked => { root.choose-scope("unread"); } }
-                if root.triage-snoozed > 0 || root.scope == "snoozed": Chip {
-                    // i18n: chat list, filter chip above the chats: shows the chats the user put off until later (adjective/state; a number may follow)
-                    label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
+                c4 := Chip { x: scopes.w4 ? 0px : scopes.x4; y: scopes.l4 * scopes.line; label: @tr("Unread"); on: root.scope == "unread"; accessible-id: "scope-unread"; clicked => { root.choose-scope("unread"); } }
+                // i18n: chat list, filter chip above the chats: shows the chats the user put off until later (adjective/state; a number may follow)
+                c5 := Chip { x: scopes.w5 ? 0px : scopes.x5; y: scopes.l5 * scopes.line; label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; clicked => { root.choose-scope("snoozed"); } }
             }
         }
         // Each label is its own row, not one row's text swapped: the swap
@@ -783,6 +826,13 @@ export component Sidebar inherits Rectangle {
                 fold-toggled => { root.fold-toggled(row.session); }
                 restore => { root.restore(row.session); }
                 processes(x, y) => { root.processes(row.session, x, y); }
+                menu(x, y) => {
+                    if (!row.archived && !root.showing-pairs && !root.showing-archive) {
+                        RowMenu.x = x - root.absolute-position.x;
+                        RowMenu.y = y - root.absolute-position.y;
+                        RowMenu.opened(row.session);
+                    }
+                }
             }
           }
           }
@@ -1002,5 +1052,65 @@ export component Sidebar inherits Rectangle {
         label: @tr("Explorer");
         active: root.explorer-active;
         surface: Palette.raised;
+    }
+    // The row's right-click menu, over the list; a click elsewhere or Esc
+    // closes it (#910).
+    if RowMenu.session != "": Rectangle {
+        TouchArea {
+            clicked => { RowMenu.session = ""; }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { RowMenu.session = ""; }
+            }
+        }
+        FocusScope {
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) { RowMenu.session = ""; return accept; }
+                reject
+            }
+        }
+        row-menu := Rectangle {
+            width: Math.min(230px, parent.width - 16px);
+            height: row-menu-list.preferred-height;
+            x: Math.max(8px, Math.min(RowMenu.x, parent.width - self.width - 8px));
+            y: Math.max(8px, Math.min(RowMenu.y, parent.height - self.height - 8px));
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.border;
+            background: Palette.window;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #00000040;
+            accessible-role: AccessibleRole.list;
+            accessible-id: "row-menu";
+            accessible-label: RowMenu.title;
+            // Clicks inside stay inside.
+            TouchArea { }
+            row-menu-list := VerticalLayout {
+                padding: 4px;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    height: 22px;
+                    Text {
+                        text: RowMenu.title;
+                        color: Palette.faint;
+                        font-size: 11 * Look.unit;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                for choice in RowMenu.choices: Rectangle {
+                    height: 28px;
+                    border-radius: 4px;
+                    background: item-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-id: "row-menu:" + choice.value;
+                    accessible-label: choice.label;
+                    accessible-action-default => { RowMenu.pick(RowMenu.session, choice.value); }
+                    Text { x: 10px; text: choice.label; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; height: parent.height; }
+                    item-touch := TouchArea { mouse-cursor: pointer; clicked => { RowMenu.pick(RowMenu.session, choice.value); } }
+                }
+            }
+        }
     }
 }
