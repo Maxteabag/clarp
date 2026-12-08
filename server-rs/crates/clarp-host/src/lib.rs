@@ -101,6 +101,7 @@ pub mod network;
 mod notify_settings;
 pub mod once;
 pub mod oracle;
+pub mod org;
 pub mod owner;
 mod owner_token_log;
 pub mod packed;

@@ -1,0 +1,33 @@
+services:
+  pod-org-host:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: pod-org-host:local
+    container_name: pod-org-host
+    restart: unless-stopped
+    ports:
+      - "${POD_ORG_PORT:-8787}:8787"
+    volumes:
+      - pod_org_data:/var/lib/pod-org-host
+    command:
+      - serve
+      - --data
+      - /var/lib/pod-org-host
+      - --listen
+      - 0.0.0.0:8787
+      - --org-name
+      - ${POD_ORG_NAME:-My Organization}
+    environment:
+      RUST_LOG: ${RUST_LOG:-info}
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  pod_org_data:
