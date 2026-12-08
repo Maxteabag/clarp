@@ -45,6 +45,7 @@ fn installing(model: &str, job: &Job) -> Value {
 struct Active {
     generation: u64,
     maximum: u64,
+    required: &'static [&'static str],
     folders: Folders,
     stage: File,
     run: Box<dyn DownloadRun>,
@@ -309,6 +310,7 @@ impl Desk {
             Active {
                 generation,
                 maximum,
+                required: model.required_files(),
                 folders,
                 stage,
                 run,
@@ -561,7 +563,7 @@ async fn publish(app: &App, id: &str, active: &mut Active) -> Result<(), ApiErro
         .await?;
     active
         .folders
-        .publish(&active.stage, active.maximum)
+        .publish(&active.stage, active.maximum, active.required)
         .map_err(error)?;
     if !app
         .ears

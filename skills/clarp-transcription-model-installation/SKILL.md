@@ -15,6 +15,12 @@ Offer two or three models marked `download` or `installed`, prioritizing the
 catalog's recommendation. Explain language coverage, download size, and weight
 in plain language. Never suggest a model marked `unsupported`.
 
+Note on Cohere Transcribe 2 (`cohere-transcribe:2.0-nano`, `cohere-transcribe:2.0`):
+these ONNX models support 14 languages (`ar`, `de`, `el`, `en`, `es`, `fr`, `it`,
+`ja`, `ko`, `nl`, `pl`, `pt`, `vi`, `zh`). They do **not** support Norwegian
+(`no`/`nb`/`nn`); recommend a multilingual `faster-whisper` model instead when
+Norwegian is needed. Unsupported language tags fall back to automatic detection.
+
 Before downloading or changing the active model, get explicit authorization
 for the exact model and whether it should become the Host default. A model
 download can be large and changes Host storage; selecting it changes future

@@ -129,6 +129,7 @@ pub fn plan(order: &[String], language: Option<&str>, local: &str) -> Vec<Step> 
                 let sent = match engine.split(':').next() {
                     Some("google") => Some(language),
                     Some("elevenlabs") => (!language.contains(',')).then_some(language),
+                    Some("cohere-transcribe") => heard::inventory::cohere_language(first),
                     _ if heard::is_cloud(engine) => Some(first),
                     _ => (engine.ends_with(".en") && first == "en").then_some("en"),
                 };
