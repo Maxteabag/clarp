@@ -494,16 +494,17 @@ async fn list_skills(
     Ok(Json(json!({"skills": skills})))
 }
 
+fn normalize_etag(s: &str) -> &str {
+    let s = s.trim();
+    let s = s.strip_prefix("W/").unwrap_or(s);
+    s.trim_matches('"')
+}
+
 fn etag_matches(if_none_match: &str, etag: &str) -> bool {
-    let normalize = |s: &str| {
-        let s = s.trim();
-        let s = s.strip_prefix("W/").unwrap_or(s);
-        s.trim_matches('"')
-    };
-    let target = normalize(etag);
+    let target = normalize_etag(etag);
     if_none_match
         .split(',')
-        .any(|part| part.trim() == "*" || normalize(part) == target)
+        .any(|part| part.trim() == "*" || normalize_etag(part) == target)
 }
 
 struct BundleData {
