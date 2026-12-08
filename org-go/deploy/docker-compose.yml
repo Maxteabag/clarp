@@ -1,0 +1,36 @@
+services:
+  pod-org-host:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: pod-org-host:local
+    container_name: pod-org-host
+    restart: unless-stopped
+    ports:
+      - "${POD_ORG_LISTEN_BIND:-127.0.0.1:8443}:8443"
+    command:
+      - serve
+      - --data
+      - /data
+      - --listen
+      - 0.0.0.0:8443
+      - --org-name
+      - ${POD_ORG_NAME:-Acme Org}
+    volumes:
+      - pod-org-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8443/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  pod-org-data:
