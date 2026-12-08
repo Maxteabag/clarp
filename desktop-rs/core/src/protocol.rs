@@ -520,13 +520,26 @@ impl Agent {
 
 /// A provider id as the user knows it.
 fn provider_name(provider: &str) -> String {
-    match provider {
-        "codex" => "Codex".to_owned(),
-        "claude" => "Claude".to_owned(),
-        crate::catalog::LEGACY_ANTIGRAVITY | crate::catalog::ANTIGRAVITY_ACP => crate::catalog::ANTIGRAVITY_LABEL.to_owned(),
+    if provider.is_empty() {
         // i18n: composer warning and meter, in place of a backend's name when the Host names none
-        "" => tr!("This backend"),
-        other => other.to_owned(),
+        tr!("This backend")
+    } else {
+        backend_name(provider).to_owned()
+    }
+}
+
+/// A backend's id ("agy", "opencode") as the user knows it ("Antigravity",
+/// "OpenCode"): what every list, row and profile shows where the Host gave
+/// no label of its own. An id it does not know is shown as it is.
+pub fn backend_name(id: &str) -> &str {
+    match id {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        crate::catalog::LEGACY_ANTIGRAVITY | crate::catalog::ANTIGRAVITY_ACP => crate::catalog::ANTIGRAVITY_LABEL,
+        "opencode" => "OpenCode",
+        "grok" => "Grok",
+        "gemini" => "Gemini",
+        other => other,
     }
 }
 

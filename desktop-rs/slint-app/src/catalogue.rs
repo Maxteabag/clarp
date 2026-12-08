@@ -946,6 +946,15 @@ pub const ENTRIES: &[Entry] = &[
         &["snooze", "later", "1 hour", "remind", "defer", "triage"],
     ),
     e(
+        "snooze-chat-today",
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the chat out of Needs you until later today. Kept on this device.
+        en::tr!("Snooze chat until later today"),
+        "agent",
+        // i18n: Ctrl+K command palette, the line under the command “Snooze chat until later today” saying what it does
+        en::tr!("Takes the chat out of Needs you until this evening (18:00), or a few hours on late in the day. Kept on this device."),
+        &["snooze", "later", "today", "evening", "remind", "defer", "triage"],
+    ),
+    e(
         "snooze-chat-morning",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Takes the chat out of Needs you until 08:00 tomorrow. Kept on this device.
         en::tr!("Snooze chat until tomorrow morning"),

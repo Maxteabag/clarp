@@ -387,3 +387,16 @@ fn an_unknown_context_size_stays_unknown() {
     assert_eq!(size(json!({"session": "a", "context_tokens": 0, "context_window": 200000})), Some(0), "a real empty context is 0");
     assert_eq!(size(json!({"session": "a", "context_tokens": 51200})), Some(51200));
 }
+
+#[test]
+fn known_backends_show_their_display_names() {
+    use clarp_core::protocol::backend_name;
+    assert_eq!(backend_name("agy"), "Antigravity");
+    assert_eq!(backend_name("agy-acp"), "Antigravity");
+    assert_eq!(backend_name("opencode"), "OpenCode");
+    assert_eq!(backend_name("claude"), "Claude");
+    assert_eq!(backend_name("codex"), "Codex");
+    assert_eq!(backend_name("grok"), "Grok");
+    assert_eq!(backend_name("gemini"), "Gemini");
+    assert_eq!(backend_name("custom"), "custom");
+}

@@ -328,6 +328,56 @@ fn connecting_pairing_and_forgetting_a_host() {
 }
 
 #[test]
+fn forgetting_a_host_clears_its_peer_engine_cache_files_too() {
+    let dir = std::env::temp_dir().join(format!("clarp-forget-peer-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let cache = clarp_core::transcript_cache::TranscriptCache::new(&dir);
+    let url = "http://127.0.0.1:17682";
+    let peer_key = "clarp-server:srv-alpha";
+    let other_key = "clarp-server:srv-beta";
+    let chat = serde_json::json!({"conversation_id": "c1", "latest_revision": 1, "turns": [{"id": "m1", "role": "user", "text": "secret"}]});
+    let roster = serde_json::json!({"agents": [{"session": "rachel", "name": "Rachel"}]});
+    cache.save(url, "rachel", chat.as_object().unwrap()).unwrap();
+    cache.save_roster(url, roster.as_object().unwrap()).unwrap();
+    cache.save(peer_key, "rachel", chat.as_object().unwrap()).unwrap();
+    cache.save_roster(peer_key, roster.as_object().unwrap()).unwrap();
+    cache.save(other_key, "mike", chat.as_object().unwrap()).unwrap();
+    cache.save_roster(other_key, roster.as_object().unwrap()).unwrap();
+    let reads = clarp_core::transcript_cache::TranscriptCache::new(dir.join("notification-reads"));
+    let read_state = serde_json::json!({"boundaries": [["srv-alpha", "rachel", 1, 5]]});
+    reads.save("srv-alpha", "reads", read_state.as_object().unwrap()).unwrap();
+    reads.save("srv-beta", "reads", read_state.as_object().unwrap()).unwrap();
+
+    // Even before `/server-info` answers (e.g. offline Host), the saved
+    // Host identity in settings names its server_id.
+    let mut settings = Settings::in_memory();
+    clarp_core::hosts::remember(&mut settings, url, "Alpha");
+    clarp_core::hosts::set_identity(&mut settings, url, "Alpha", "srv-alpha");
+    let config = Config {
+        base_url: url.into(),
+        token: "probe-token".into(),
+        settings,
+        workspace_store: None,
+        keyring: false,
+        transcript_cache: Some(dir.clone()),
+        form_events: None,
+    };
+    let mut engine = Engine::new(config, || {}).unwrap();
+    engine.forget_credential();
+    let _ = engine.pump();
+
+    assert!(cache.all(url).unwrap().is_empty(), "primary URL chat cache removed");
+    assert!(cache.load_roster(url).is_empty(), "primary URL roster cache removed");
+    assert!(cache.all(peer_key).unwrap().is_empty(), "peer server_id chat cache removed (#955)");
+    assert!(cache.load_roster(peer_key).is_empty(), "peer server_id roster cache removed (#955)");
+    assert!(reads.load("srv-alpha", "reads").is_empty(), "forgotten Host notification reads removed");
+    assert_eq!(cache.all(other_key).unwrap().len(), 1, "another Host's peer cache stays");
+    assert!(!cache.load_roster(other_key).is_empty(), "another Host's peer roster stays");
+    assert!(!reads.load("srv-beta", "reads").is_empty(), "another Host's notification reads stay");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn tool_activity_is_explained_in_plain_english_once_asked() {
     let host = Host::start("narrator");
     let mut d = Driver::new(&host.base);
