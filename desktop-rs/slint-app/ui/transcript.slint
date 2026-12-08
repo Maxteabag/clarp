@@ -1084,53 +1084,70 @@ export component Block inherits VerticalLayout {
             table-view := Rectangle {
                 height: table-grid.preferred-height;
                 min-width: 0px;
+                preferred-width: table-box.natural;
                 clip: true;
                 border-width: 1px;
                 border-color: Palette.border;
-                // Only a sideways scroll is the table's: the chat keeps the
-                // plain wheel. Under the cells, so their links still click.
-                TouchArea {
-                    enabled: table-box.wide;
-                    scroll-event(event) => {
-                        let along = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
-                        if (along == 0px) { return reject; }
-                        // A notch of the wheel is a column; a touchpad's
-                        // small steps add up to one.
-                        table-box.nudge += along;
-                        if (table-box.nudge <= -24px) {
-                            table-box.go(table-box.from + 1);
-                        } else if (table-box.nudge >= 24px) {
-                            table-box.go(table-box.from - 1);
+                // Flickable isolates table-grid's horizontal layout info from
+                // table-box.width so column widths computed from room never
+                // form a Slint binding loop.
+                Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    interactive: false;
+                    content-width: self.width;
+                    content-height: self.height;
+                    // Only a sideways scroll is the table's: the chat keeps the
+                    // plain wheel. Under the cells, so their links still click.
+                    TouchArea {
+                        enabled: table-box.wide;
+                        width: parent.width;
+                        height: parent.height;
+                        scroll-event(event) => {
+                            let along = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
+                            if (along == 0px) { return reject; }
+                            // A notch of the wheel is a column; a touchpad's
+                            // small steps add up to one.
+                            table-box.nudge += along;
+                            if (table-box.nudge <= -24px) {
+                                table-box.go(table-box.from + 1);
+                            } else if (table-box.nudge >= 24px) {
+                                table-box.go(table-box.from - 1);
+                            }
+                            accept
                         }
-                        accept
                     }
-                }
-                table-grid := VerticalLayout {
-                    width: table-view.width;
-                    for table-row in root.block.rows: HorizontalLayout {
-                        spacing: 0px;
-                        alignment: start;
-                        for cell[column] in table-row.cells: cell-box := Rectangle {
-                            // Its width from table_fit.rs: 0 out of view.
-                            property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * 1px : 0px;
-                            horizontal-stretch: 0;
-                            min-width: self.size;
-                            max-width: self.size;
-                            preferred-width: self.size;
-                            border-width: self.size > 0px ? 1px : 0px;
-                            border-color: Palette.rule;
-                            accessible-role: text;
-                            accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
-                            background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
-                            if cell-box.size > 0px: VerticalLayout {
-                                padding: 6px;
-                                StyledText {
-                                    text: cell;
-                                    default-color: table-row.header ? Palette.chrome-text : root.body-color;
-                                    default-font-size: root.body-size * 0.95;
-                                    default-font-family: Palette.body-family;
-                                    link-color: Palette.link;
-                                    link-clicked(url) => { root.link-clicked(url); }
+                    table-grid := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: table-view.width;
+                        for table-row in root.block.rows: HorizontalLayout {
+                            spacing: 0px;
+                            alignment: start;
+                            for cell[column] in table-row.cells: cell-box := Rectangle {
+                                // Its width from table_fit.rs: 0 out of view.
+                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * 1px : 0px;
+                                horizontal-stretch: 0;
+                                min-width: self.size;
+                                max-width: self.size;
+                                preferred-width: self.size;
+                                border-width: self.size > 0px ? 1px : 0px;
+                                border-color: Palette.rule;
+                                accessible-role: text;
+                                accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
+                                background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
+                                if cell-box.size > 0px: VerticalLayout {
+                                    padding: 6px;
+                                    StyledText {
+                                        text: cell;
+                                        default-color: table-row.header ? Palette.chrome-text : root.body-color;
+                                        default-font-size: root.body-size * 0.95;
+                                        default-font-family: Palette.body-family;
+                                        link-color: Palette.link;
+                                        link-clicked(url) => { root.link-clicked(url); }
+                                    }
                                 }
                             }
                         }
