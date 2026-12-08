@@ -1922,7 +1922,16 @@ fn main() {
     });
     window.on_switcher_edited(|text| {
         if let (Some(app), Some(window)) = (app(), crate::window()) {
-            app.switcher.borrow_mut().query = text.to_string();
+            let next = text.to_string();
+            {
+                let mut state = app.switcher.borrow_mut();
+                if state.query != next {
+                    state.query = next;
+                    // Typing a new query moves Enter onto the new best match;
+                    // background roster/status refreshes still keep the current row.
+                    state.selected.clear();
+                }
+            }
             commands::refresh_switcher(&app, &window);
         }
     });
