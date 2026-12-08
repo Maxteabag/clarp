@@ -255,10 +255,10 @@ async fn run(
     if reconcile_only {
         request["reconcile_only"] = json!(true);
     }
-    if let Some(mut stdin) = process.stdin.take() {
-        if let Err(why) = stdin.write_all(request.to_string().as_bytes()).await {
-            eprintln!("clarp-host: banked reset command {program:?} stdin write failed: {why}");
-        }
+    if let Some(mut stdin) = process.stdin.take()
+        && let Err(why) = stdin.write_all(request.to_string().as_bytes()).await
+    {
+        eprintln!("clarp-host: banked reset command {program:?} stdin write failed: {why}");
     }
     let pid = process.id();
     let finished = tokio::time::timeout(

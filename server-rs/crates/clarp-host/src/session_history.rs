@@ -236,12 +236,12 @@ fn load_index(dir: &Path) -> Result<Vec<SessionHistoryEntry>, String> {
         .map_err(|err| format!("could not parse {}: {err}", path.display()))?;
     index
         .entries
-        .sort_by(|a, b| b.archived_at_ms.cmp(&a.archived_at_ms));
+        .sort_by_key(|a| std::cmp::Reverse(a.archived_at_ms));
     Ok(index.entries)
 }
 
 fn write_index(dir: &Path, mut entries: Vec<SessionHistoryEntry>) -> Result<(), String> {
-    entries.sort_by(|a, b| b.archived_at_ms.cmp(&a.archived_at_ms));
+    entries.sort_by_key(|a| std::cmp::Reverse(a.archived_at_ms));
     atomic_write_json(&index_path(dir), &SessionIndex { entries })
 }
 
@@ -717,22 +717,22 @@ fn conflict_response(message: &str) -> Response {
         .into_response()
 }
 
-fn resolve_agent(app: &App, session: &str) -> Result<Arc<Member>, Response> {
+fn resolve_agent(app: &App, session: &str) -> Result<Arc<Member>, Box<Response>> {
     let directory = app.fleet.directory();
     if let Some(member) = directory.named(session) {
         if member.record.is_janitor || member.record.is_oracle_internal {
-            return Err(conflict_response(
+            return Err(Box::new(conflict_response(
                 "this agent does not support session history",
-            ));
+            )));
         }
         return Ok(member.clone());
     }
     if directory.janitor(session).is_some() || directory.oracle_internal_named(session).is_some() {
-        return Err(conflict_response(
+        return Err(Box::new(conflict_response(
             "this agent does not support session history",
-        ));
+        )));
     }
-    Err(not_found_response("no such agent"))
+    Err(Box::new(not_found_response("no such agent")))
 }
 
 fn is_agent_busy(member: &Member) -> bool {
@@ -796,27 +796,29 @@ async fn persist_conversation_id(app: &App, agent_id: &str, conversation_id: &st
     }
 }
 
-fn parse_new_session_mode(body: &Bytes) -> Result<NewSessionMode, Response> {
+fn parse_new_session_mode(body: &Bytes) -> Result<NewSessionMode, Box<Response>> {
     if body.is_empty() || body.iter().all(u8::is_ascii_whitespace) {
         return Ok(NewSessionMode::Fresh);
     }
     let value: Value = match serde_json::from_slice(body) {
         Ok(value) => value,
-        Err(_) => return Err(bad_request_response("bad json")),
+        Err(_) => return Err(Box::new(bad_request_response("bad json"))),
     };
     let Some(obj) = value.as_object() else {
-        return Err(bad_request_response("request body must be a JSON object"));
+        return Err(Box::new(bad_request_response(
+            "request body must be a JSON object",
+        )));
     };
     match obj.get("mode") {
         None | Some(Value::Null) => Ok(NewSessionMode::Fresh),
         Some(Value::String(mode)) => match mode.trim() {
             "" | "fresh" => Ok(NewSessionMode::Fresh),
             "compacted" => Ok(NewSessionMode::Compacted),
-            _ => Err(bad_request_response(
+            _ => Err(Box::new(bad_request_response(
                 "invalid mode; expected 'fresh' or 'compacted'",
-            )),
+            ))),
         },
-        Some(_) => Err(bad_request_response("mode must be a string")),
+        Some(_) => Err(Box::new(bad_request_response("mode must be a string"))),
     }
 }
 
@@ -826,7 +828,7 @@ fn parse_new_session_mode(body: &Bytes) -> Result<NewSessionMode, Response> {
 async fn list_sessions(State(app): State<App>, AxumPath(session): AxumPath<String>) -> Response {
     let member = match resolve_agent(&app, &session) {
         Ok(member) => member,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let record = &member.record;
     let view = member.agent.view();
@@ -871,7 +873,7 @@ async fn get_session(
 ) -> Response {
     let member = match resolve_agent(&app, &session) {
         Ok(member) => member,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if !valid_history_id(&history_id) {
         return not_found_response("session history entry not found");
@@ -901,11 +903,11 @@ async fn new_session(
 ) -> Response {
     let mode = match parse_new_session_mode(&body) {
         Ok(mode) => mode,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let member = match resolve_agent(&app, &session) {
         Ok(member) => member,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if let Err(why) = member.agent.require_here() {
         return ApiError::from(why).into_response();
@@ -1030,7 +1032,7 @@ async fn restore_session(
 ) -> Response {
     let member = match resolve_agent(&app, &session) {
         Ok(member) => member,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if !valid_history_id(&history_id) {
         return not_found_response("session history entry not found");
@@ -1175,7 +1177,7 @@ async fn delete_session(
 ) -> Response {
     let member = match resolve_agent(&app, &session) {
         Ok(member) => member,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     if !valid_history_id(&history_id) {
         return not_found_response("session history entry not found");

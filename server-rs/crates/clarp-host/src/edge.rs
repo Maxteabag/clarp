@@ -1091,6 +1091,8 @@ struct PersistedModelOptions {
     body_json: String,
 }
 
+type CachedMcpServers = (Option<crate::owner::FileStamp>, Arc<Vec<String>>);
+
 #[derive(Default)]
 pub struct SnapshotCache {
     snapshots: Mutex<Vec<CachedSnapshot>>,
@@ -1100,7 +1102,7 @@ pub struct SnapshotCache {
     hot_routes: Mutex<Vec<CachedHotRoute>>,
     quota_tracker: Mutex<QuotaTracker>,
     calls_probe: Mutex<Option<CachedCallsProbe>>,
-    mcp_cache: Mutex<Option<(Option<crate::owner::FileStamp>, Arc<Vec<String>>)>>,
+    mcp_cache: Mutex<Option<CachedMcpServers>>,
     mutation_epoch: AtomicU64,
     model_options_refreshing: AtomicBool,
     model_options_disk_loaded: AtomicBool,

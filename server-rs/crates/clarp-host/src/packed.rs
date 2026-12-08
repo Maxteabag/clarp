@@ -216,6 +216,7 @@ pub(crate) fn from_this_machine(request: &Request) -> bool {
 /// Whether a client takes an answer plain: unless it weighs `identity` at nothing, or weighs
 /// `*` at nothing and names no `identity` it takes. A weight that is no number counts as
 /// nothing here, so a doubtful header keeps the answer packed as before.
+#[cfg(test)]
 pub(crate) fn takes_plain(accept: &str) -> bool {
     let (mut identity, mut star) = (None::<bool>, None::<bool>);
     for part in accept.split(',') {

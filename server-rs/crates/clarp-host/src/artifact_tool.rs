@@ -442,13 +442,15 @@ async fn materialize_decision_photos(
             .or_else(|| obj.get("title").and_then(Value::as_str))
             .unwrap_or("")
             .to_string();
-        if member_cache.is_none() {
-            let member = app
-                .member(&session)
-                .ok_or_else(|| format!("unknown session: '{session}'"))?;
-            member_cache = Some(member);
-        }
-        let member = member_cache.as_ref().unwrap();
+        let member = match member_cache.as_ref() {
+            Some(member) => member,
+            None => {
+                let member = app
+                    .member(&session)
+                    .ok_or_else(|| format!("unknown session: '{session}'"))?;
+                member_cache.insert(member)
+            }
+        };
         let stored = crate::media::store_bytes(
             app,
             member,
