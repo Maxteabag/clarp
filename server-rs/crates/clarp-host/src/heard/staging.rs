@@ -96,7 +96,7 @@ impl Folders {
         self.root.sync_all()
     }
 
-    pub(super) fn publish(&self, stage: &File, maximum: u64) -> io::Result<()> {
+    pub(super) fn publish(&self, stage: &File, maximum: u64, required: &[&str]) -> io::Result<()> {
         let at = self.staging(false)?.metadata()?;
         let held = stage.metadata()?;
         if (at.dev(), at.ino()) != (held.dev(), held.ino()) {
@@ -105,8 +105,8 @@ impl Folders {
         if staged_bytes(stage)? > maximum {
             return Err(invalid("model exceeds catalog byte limit"));
         }
-        for name in ["config.json", "model.bin", "tokenizer.json"] {
-            let file = open(&beneath(stage, name), false)?;
+        for name in required {
+            let file = open_staged_file(stage, name)?;
             if !file.metadata()?.is_file() {
                 return Err(invalid("incomplete installed model"));
             }
@@ -142,6 +142,20 @@ impl Folders {
             Err(e) => Err(e),
         }
     }
+}
+
+fn open_staged_file(stage: &File, relative: &str) -> io::Result<File> {
+    let mut parts = relative.split('/').peekable();
+    let mut dir: Option<File> = None;
+    while let Some(part) = parts.next() {
+        let parent = dir.as_ref().unwrap_or(stage);
+        if parts.peek().is_some() {
+            dir = Some(open_child(parent, part, false)?);
+        } else {
+            return open(&beneath(parent, part), false);
+        }
+    }
+    Err(invalid("incomplete installed model"))
 }
 
 pub(super) fn staged_bytes(directory: &File) -> io::Result<u64> {
