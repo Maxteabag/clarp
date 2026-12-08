@@ -1,0 +1,36 @@
+[Unit]
+Description=Pod Org Host — Self-Hosted Organization Control Plane
+Documentation=https://github.com/Maxteabag/clarp
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=podorg
+Group=podorg
+StateDirectory=pod-org-host
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/pod-org-host
+Environment=RUST_LOG=info
+EnvironmentFile=-/etc/pod-org-host/env
+ExecStart=/usr/local/bin/pod-org-host serve --data /var/lib/pod-org-host --listen 127.0.0.1:8787 --org-name "My Organization"
+Restart=on-failure
+RestartSec=3s
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pod-org-host
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

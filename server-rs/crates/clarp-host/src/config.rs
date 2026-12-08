@@ -225,6 +225,8 @@ pub struct Config {
     /// `CLARP_MODULES_*`, or `[modules]` in `config.toml`). Defaults to `Preset::Full` when
     /// omitted for backward compatibility.
     pub modules: crate::modules::ModulesConfig,
+    /// Optional self-hosted `pod-org-host` URL (`--org <URL>` or `POD_ORG_URL`).
+    pub org_url: Option<String>,
 }
 
 /// The products' own times, which a test may make shorter: the hold of the Oracle's second
@@ -246,7 +248,7 @@ pub const USAGE: &str = "usage: clarp-host [--data DIR] [--run DIR] [--listen AD
 [--second-voice-hold-ms N] [--phone-idle-ms N] [--explain-within-ms N] \
 [--whisper-python PATH] [--whisper-worker PATH] [--whisper-model NAME] [--whisper-source NAME|DIR] \
 [--whisper-compute KIND] [--speech-language CODE] [--speech-keys FILE] [--transcription-engine NAME]
-[--push-keys FILE] [--peers FILE] [--config DIR] [--intentions-auto-capture] [--modules-preset standard|minimal|full]
+[--push-keys FILE] [--peers FILE] [--config DIR] [--intentions-auto-capture] [--modules-preset standard|minimal|full] [--org URL]
 [--static DIR] [--relay-config FILE] [--relay-also FILE ...]
 The administrator's token is read from CLARP_HOST_TOKEN. Additional administrator tokens can
 be listed in CLARP_HOST_TOKEN_ALIASES, separated by commas. The tools use the primary token
@@ -564,6 +566,7 @@ impl Config {
         let mut relay_config = None;
         let mut relay_also = Vec::new();
         let mut transcription_engine = "local".to_string();
+        let mut org_url_flag: Option<String> = None;
         while let Some(arg) = args.next() {
             let mut value = |what: &str| args.next().ok_or(format!("{arg} needs {what}"));
             match arg.as_str() {
@@ -699,6 +702,7 @@ impl Config {
                 "--relay-config" => relay_config = Some(PathBuf::from(value("a file")?)),
                 "--relay-also" => relay_also.push(PathBuf::from(value("a file")?)),
                 "--transcription-engine" => transcription_engine = value("a name")?,
+                "--org" => org_url_flag = Some(value("an org server URL")?),
                 other => return Err(format!("unknown argument {other}")),
             }
         }
@@ -936,6 +940,28 @@ impl Config {
             },
             intentions_auto_capture,
             modules,
+            org_url: {
+                let raw = org_url_flag.or_else(|| {
+                    std::env::var("POD_ORG_URL")
+                        .ok()
+                        .filter(|v| !v.trim().is_empty())
+                });
+                match raw {
+                    None => None,
+                    Some(url) => {
+                        let trimmed = url.trim().trim_end_matches('/').to_string();
+                        let local = ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"];
+                        let safe = trimmed.starts_with("https://")
+                            || local.iter().any(|prefix| trimmed.starts_with(prefix));
+                        if !safe {
+                            return Err(format!(
+                                "--org {trimmed}: must be https:// or a loopback http:// address"
+                            ));
+                        }
+                        Some(trimmed)
+                    }
+                }
+            },
         })
     }
 }
@@ -1325,5 +1351,21 @@ mod tests {
         assert!(!from_file.modules.search_enabled());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn org_flag_accepts_https_or_loopback_and_rejects_plain_remote_http() {
+        assert_eq!(parse(&[]).unwrap().org_url, None);
+        assert_eq!(
+            parse(&["--org", "https://org.example.com/"])
+                .unwrap()
+                .org_url,
+            Some("https://org.example.com".to_string())
+        );
+        assert_eq!(
+            parse(&["--org", "http://127.0.0.1:8787/"]).unwrap().org_url,
+            Some("http://127.0.0.1:8787".to_string())
+        );
+        assert!(parse(&["--org", "http://org.example.com"]).is_err());
     }
 }
