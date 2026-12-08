@@ -1089,7 +1089,7 @@ mod tests {
         plan1_id: String,
         doc_v1: serde_json::Value,
         doc_latest: serde_json::Value,
-        ledger: Vec<clarp_kernel::goals::ledger::Event>,
+        ledger: (Vec<clarp_kernel::goals::ledger::Event>, bool),
         next_event: i64,
         bytes_before: u64,
     }
