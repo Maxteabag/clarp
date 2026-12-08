@@ -101,6 +101,7 @@ export component BlockView inherits Rectangle {
                 accessible-id: "block-view-code";
                 text: root.block.text;
                 read-only: true;
+                text-cursor-width: 0px;
                 single-line: false;
                 wrap: root.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
                 font-family: Palette.code-family;

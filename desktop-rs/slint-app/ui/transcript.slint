@@ -994,6 +994,7 @@ export component Block inherits VerticalLayout {
     if root.block.kind == "prose" && root.direct-prose: TextInput {
         text: root.block.text;
         read-only: true;
+        text-cursor-width: 0px;
         single-line: false;
         wrap: word-wrap;
         font-family: Palette.body-family;
@@ -1013,6 +1014,7 @@ export component Block inherits VerticalLayout {
     if root.block.kind == "heading" && root.direct-prose: TextInput {
         text: root.block.text;
         read-only: true;
+        text-cursor-width: 0px;
         single-line: false;
         wrap: word-wrap;
         font-family: Palette.body-family;
@@ -1140,6 +1142,7 @@ export component Block inherits VerticalLayout {
             height: parent.height - code-box.line - 20px;
             text: root.block.text;
             read-only: true;
+            text-cursor-width: 0px;
             single-line: false;
             wrap: no-wrap;
             font-family: Palette.code-family;
@@ -1201,6 +1204,7 @@ export component Block inherits VerticalLayout {
             height: parent.height;
             text: root.block.text;
             read-only: true;
+            text-cursor-width: 0px;
             single-line: false;
             wrap: word-wrap;
             font-family: Palette.body-family;
@@ -1667,6 +1671,7 @@ component TurnErrorCard inherits Rectangle {
                 if root.card.detail != "": TextInput {
                     text: root.card.detail;
                     read-only: true;
+                    text-cursor-width: 0px;
                     wrap: word-wrap;
                     color: Palette.text;
                     font-family: Palette.code-family;
@@ -1677,6 +1682,7 @@ component TurnErrorCard inherits Rectangle {
                 if root.card.meta != "": TextInput {
                     text: root.card.meta;
                     read-only: true;
+                    text-cursor-width: 0px;
                     color: Palette.faint;
                     font-family: Palette.code-family;
                     font-size: ChatText.note;

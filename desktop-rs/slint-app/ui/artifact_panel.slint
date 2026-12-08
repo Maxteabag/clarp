@@ -1407,6 +1407,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 accessible-id: "block-view-code";
                 text <=> ArtifactPanelBridge.edit-text;
                 read-only: !ArtifactPanelBridge.editing;
+                text-cursor-width: ArtifactPanelBridge.editing ? 1.5px : 0px;
                 single-line: false;
                 wrap: ArtifactPanelBridge.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
                 font-family: Palette.code-family;
