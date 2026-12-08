@@ -257,7 +257,7 @@ mod imp {
     /// presses to close the side panel even when the webview holds focus.
     #[cfg(target_os = "linux")]
     fn configure_linux_surface(webview: &WebView) {
-        use gtk::prelude::{BinExt, Cast, CssProviderExt, StyleContextExt, WidgetExt};
+        use gtk::prelude::{BinExt, Cast, CssProviderExt, StyleContextExt, WidgetExt, WidgetExtManual};
         use wry::WebViewExtUnix;
 
         let wk = webview.webview();
