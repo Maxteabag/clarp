@@ -799,9 +799,11 @@ const ORACLE_INTERNAL_PERSONALITY: &str = "You are Oracle's anonymous internal c
     another agent owns the topic or can help. Keep answers concise and verified for voice relay; \
     never expose an internal session name.";
 
+type PartitionedMembers = (Vec<Arc<Member>>, Vec<Arc<Member>>, Option<Arc<Member>>);
+
 /// The members of the fleet as the roster, the janitors, and the internal Oracle primary apart
 /// from both.
-fn apart(members: &[Arc<Member>]) -> (Vec<Arc<Member>>, Vec<Arc<Member>>, Option<Arc<Member>>) {
+fn apart(members: &[Arc<Member>]) -> PartitionedMembers {
     let mut roster = Vec::new();
     let mut janitors = Vec::new();
     let mut oracle_internal = None;
