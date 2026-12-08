@@ -836,3 +836,102 @@ esac
     assert_eq!(status()["logged_in"], false);
     assert_eq!(checks(), before + 1, "the post-logout read is reused");
 }
+
+#[test]
+fn backend_auth_never_pairs_complete_task_with_pre_login_status() {
+    let place = Place::new("backend-auth-task-status-order");
+    let home = place.root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let grok = place.root.join("grok");
+    program(
+        &grok,
+        r#"#!/bin/sh
+case "$1" in
+models)
+  if [ -f "$HOME/grok-signed-in" ]; then
+    echo grok-fixture-model
+  else
+    touch "$HOME/probe-started"
+    n=0
+    while [ ! -f "$HOME/release-probe" ] && [ "$n" -lt 100 ]; do
+      sleep 0.05
+      n=$((n + 1))
+    done
+    echo 'You are not authenticated.' >&2
+  fi
+  ;;
+login)
+  n=0
+  while [ ! -f "$HOME/finish-login" ] && [ "$n" -lt 100 ]; do
+    sleep 0.05
+    n=$((n + 1))
+  done
+  touch "$HOME/grok-signed-in"
+  ;;
+*) exit 2 ;;
+esac
+"#,
+    );
+    let host = place.start_without(
+        "",
+        &["--accounts", "select"],
+        &[
+            ("CLARP_GROK_PROGRAM", grok.to_str().unwrap()),
+            ("HOME", home.to_str().unwrap()),
+        ],
+        &NOT_THE_MACHINES,
+    );
+    // Start a Grok login (which invalidates any prior cache and blocks until finish-login).
+    assert_eq!(
+        host.ask(
+            "POST",
+            "/backend-auth/login",
+            Some(&json!({"backend": "grok"}))
+        )
+        .0,
+        202
+    );
+    // Kick off a GET /backend-auth while login is still running; its `grok models` probe
+    // pauses at probe-started until release-probe is written.
+    let addr = host.address.clone();
+    let in_flight = std::thread::spawn(move || {
+        fetch_at(&addr, "", "GET", "/backend-auth?harnesses=all", &[], b"")
+    });
+    wait_for("in-flight grok status probe to start", || {
+        home.join("probe-started").exists()
+    });
+    // Now finish the login while the status probe is still mid-flight.
+    std::fs::write(home.join("finish-login"), b"").unwrap();
+    wait_for("grok login script to write signed-in marker", || {
+        home.join("grok-signed-in").exists()
+    });
+    std::thread::sleep(Duration::from_millis(150));
+    // Release the mid-flight pre-login probe and inspect what the in-flight read returned.
+    std::fs::write(home.join("release-probe"), b"").unwrap();
+    let fetched = in_flight.join().unwrap();
+    assert_eq!(fetched.status, 200, "{}", fetched.text());
+    let first: Value = serde_json::from_slice(&fetched.body).unwrap();
+    let first_grok = row(&first, "grok");
+    let first_task = &first["tasks"]["grok"]["status"];
+    assert!(
+        !(first_task == "complete" && first_grok["logged_in"] != true),
+        "must never pair complete task with pre-login status: {first}"
+    );
+    // Once the task reports complete, the very same response carries the post-login status.
+    wait_for(
+        "complete task paired with valid status in one answer",
+        || {
+            let answer = host.get("/backend-auth?harnesses=all");
+            let task_done = answer["tasks"]["grok"]["status"] == "complete";
+            if task_done {
+                assert_eq!(
+                    row(&answer, "grok")["state"],
+                    "valid",
+                    "complete task must not appear beside stale status: {answer}"
+                );
+                assert_eq!(row(&answer, "grok")["logged_in"], true);
+            }
+            task_done
+        },
+    );
+}

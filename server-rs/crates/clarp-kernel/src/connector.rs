@@ -626,16 +626,22 @@ impl Settings {
         self.url.replacen("https:", "wss:", 1)
     }
 
-    /// The address the connector dials. It carries the key: it is never logged or shown.
+    /// The address the connector dials. The relay key travels in the `Authorization` header
+    /// ([`Self::connect_authorization`]), never in the URL query string.
     pub fn connect_url(&self) -> String {
         self.connect_url_at(&self.websocket_url())
     }
 
     /// The same at another address: a stand-in for the relay.
     pub fn connect_url_at(&self, relay: &str) -> String {
-        let Self { host_id, key, .. } = self;
+        let Self { host_id, .. } = self;
         let relay = relay.trim_end_matches('/');
-        format!("{relay}/connect?host={host_id}&key={key}")
+        format!("{relay}/connect?host={host_id}")
+    }
+
+    /// The `Authorization` header value carrying the relay key: never logged or shown.
+    pub fn connect_authorization(&self) -> String {
+        format!("Bearer {}", self.key)
     }
 
     /// What anybody who may ask is told of the relay.

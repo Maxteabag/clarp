@@ -34,16 +34,21 @@ fn phones_can_use_both_relay_names_and_an_extra_refusal_leaves_the_primary_up() 
     );
     let mut primary = worker.session();
     let mut extra = worker.session();
-    let extra_dial = format!("/connect?host=workstation-a-old&key={extra_key}");
+    let extra_dial = "/connect?host=workstation-a-old";
     if primary.dialled == extra_dial {
         std::mem::swap(&mut primary, &mut extra);
     }
     let primary_key = "ab".repeat(32);
+    assert_eq!(primary.dialled, "/connect?host=workstation-a-test");
     assert_eq!(
-        primary.dialled,
-        format!("/connect?host=workstation-a-test&key={primary_key}")
+        primary.authorization.as_deref(),
+        Some(format!("Bearer {primary_key}").as_str())
     );
     assert_eq!(extra.dialled, extra_dial);
+    assert_eq!(
+        extra.authorization.as_deref(),
+        Some(format!("Bearer {extra_key}").as_str())
+    );
 
     let (token, _) = pair(&host, "Already paired", "full");
     let before = primary.get_as(&token, "/server-info");
@@ -77,6 +82,13 @@ fn phones_can_use_both_relay_names_and_an_extra_refusal_leaves_the_primary_up() 
         stream,
         |request: &tungstenite::handshake::server::Request, _| {
             assert_eq!(request.uri().to_string(), extra_dial);
+            assert_eq!(
+                request
+                    .headers()
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok()),
+                Some(format!("Bearer {extra_key}").as_str())
+            );
             Err(tungstenite::http::Response::builder()
                 .status(401)
                 .body(None)

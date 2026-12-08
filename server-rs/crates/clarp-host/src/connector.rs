@@ -37,6 +37,7 @@ use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error as SocketError, Message};
@@ -476,11 +477,18 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
         eprintln!("clarp-host: the relay is not used: TLS cannot be set up");
         return;
     };
-    // The address that is dialled carries the key: it is said nowhere.
+    // The key travels in the `Authorization: Bearer <key>` header (never in the URL or logs).
     let address = if connector.stand_in.is_empty() {
         settings.connect_url()
     } else {
         settings.connect_url_at(&connector.stand_in)
+    };
+    let Ok(authorization) = settings
+        .connect_authorization()
+        .parse::<tokio_tungstenite::tungstenite::http::HeaderValue>()
+    else {
+        eprintln!("clarp-host: the relay is not used: authorization header could not be built");
+        return;
     };
     // A request that came down the socket is handed to the Host as one for its own door.
     let capture = app.capture.clone();
@@ -502,8 +510,16 @@ fn run_connector(app: &App, router: Router, connector: Arc<Connector>, primary: 
             let limits = WebSocketConfig::default()
                 .max_message_size(Some(rules::MESSAGE_MOST))
                 .max_frame_size(Some(rules::MESSAGE_MOST));
+            let Ok(mut request) = address.as_str().into_client_request() else {
+                eprintln!("clarp-host: the relay is not used: dial request could not be built");
+                return;
+            };
+            request.headers_mut().insert(
+                tokio_tungstenite::tungstenite::http::header::AUTHORIZATION,
+                authorization.clone(),
+            );
             let dial = tokio_tungstenite::connect_async_tls_with_config(
-                address.as_str(),
+                request,
                 Some(limits),
                 true,
                 Some(trust.clone()),

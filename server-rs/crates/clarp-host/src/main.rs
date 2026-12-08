@@ -631,6 +631,7 @@ async fn serve(config: Config) -> Result<(), String> {
     // Whether each agent can answer now is told as it changes; and how long the Host took to
     // come back since it was last told to stop is kept, for what it says when it is told again.
     clarp_host::availability::run(&app);
+    clarp_host::snooze::run(&app);
     let restart_ms = Arc::new(std::sync::atomic::AtomicI64::new(
         clarp_host::availability::RESTART_DEFAULT_MS,
     ));

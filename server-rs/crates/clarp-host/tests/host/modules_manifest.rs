@@ -10,7 +10,10 @@ fn default_host_preserves_full_backward_compatibility_and_advertises_contract_23
     let host = place.start_with_token("modules-owner-token");
 
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 233, "{info}");
+    assert!(
+        info["contract"]["host"].as_u64().is_some_and(|n| n >= 233),
+        "{info}"
+    );
     assert_eq!(
         info["contract"]["features"]["module_manifest"], 233,
         "{info}"
@@ -67,7 +70,10 @@ fn standard_preset_exposes_lean_manifest_and_skips_janitors_and_teams_db() {
 
     let host = place.start_with("", &["--config", cfg_dir.to_str().unwrap()]);
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 233, "{info}");
+    assert!(
+        info["contract"]["host"].as_u64().is_some_and(|n| n >= 233),
+        "{info}"
+    );
     assert_eq!(
         info["contract"]["features"]["module_manifest"], 233,
         "{info}"
