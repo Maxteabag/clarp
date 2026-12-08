@@ -329,7 +329,7 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     "clarp-admin backup create: requires the Host's administrator token",
                 );
             }
-            let parsed = match parse(rest, &["--out"], &[], &[]) {
+            let parsed = match parse(rest, &["--out"], &[], &["[path]"]) {
                 Ok(parsed) => parsed,
                 Err(why) => {
                     return ToolAnswer::said(
@@ -374,7 +374,7 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     "clarp-admin backup verify: requires the Host's administrator token",
                 );
             }
-            let parsed = match parse(rest, &[], &[], &[]) {
+            let parsed = match parse(rest, &[], &[], &["path"]) {
                 Ok(parsed) => parsed,
                 Err(why) => {
                     return ToolAnswer::said(
@@ -488,7 +488,7 @@ pub(crate) async fn skills(app: &App, args: &[String], owner_token: bool) -> Too
 /// `clarp-admin update`: points callers at the Rust Host release installer.
 pub(crate) fn update() -> ToolAnswer {
     ToolAnswer::said(
-        2,
+        crate::tools::NOT_HERE,
         "clarp-admin update: the Rust Host does not self-update from inside the running process. \
          Install a new release with `server-rs/tools/install-from-release` or `server-rs/tools/install-host`.",
     )
@@ -497,7 +497,7 @@ pub(crate) fn update() -> ToolAnswer {
 /// `clarp-admin rollback`: points callers at `install-host --rollback`.
 pub(crate) fn rollback() -> ToolAnswer {
     ToolAnswer::said(
-        2,
+        crate::tools::NOT_HERE,
         "clarp-admin rollback: roll back the Rust Host with `server-rs/tools/install-host --rollback`.",
     )
 }

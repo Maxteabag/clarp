@@ -280,7 +280,7 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     assert_eq!(repaired["ok"], true, "{repaired}");
 
     let (exit, _stdout, stderr) = run(&["clarp-admin", "update"]);
-    assert_eq!(exit, 2);
+    assert_eq!(exit, 69);
     assert!(stderr.contains("install-host"), "{stderr}");
     assert!(
         !stderr.contains("not available on this Host yet"),
@@ -288,7 +288,7 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     );
 
     let (exit, _stdout, stderr) = run(&["clarp-admin", "rollback"]);
-    assert_eq!(exit, 2);
+    assert_eq!(exit, 69);
     assert!(stderr.contains("install-host --rollback"), "{stderr}");
     assert!(
         !stderr.contains("not available on this Host yet"),

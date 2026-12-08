@@ -798,6 +798,7 @@ async fn agent_bg(app: &App, call: &ToolCall) -> ToolAnswer {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
