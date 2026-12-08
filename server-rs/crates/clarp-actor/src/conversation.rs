@@ -1111,7 +1111,7 @@ fn rows_with(
     which: Which,
 ) -> Result<Vec<Versioned>, ActorError> {
     enum Slot {
-        Row(Versioned),
+        Row(Box<Versioned>),
         Refresh(String),
     }
 
@@ -1183,17 +1183,17 @@ fn rows_with(
             Some(at) if place == Place::First => {
                 if let Some(Some(Slot::Row(existing))) = slots.get_mut(at) {
                     let ts_ms = existing.ts_ms;
-                    *existing = Versioned { ts_ms, ..row };
+                    **existing = Versioned { ts_ms, ..row };
                 }
             }
             Some(old) => {
                 slots[old] = None;
                 by_id.insert(id, slots.len());
-                slots.push(Some(Slot::Row(row)));
+                slots.push(Some(Slot::Row(Box::new(row))));
             }
             None => {
                 by_id.insert(id, slots.len());
-                slots.push(Some(Slot::Row(row)));
+                slots.push(Some(Slot::Row(Box::new(row))));
             }
         }
     }
@@ -1201,7 +1201,7 @@ fn rows_with(
     let mut found = Vec::with_capacity(by_id.len());
     for slot in slots.into_iter().flatten() {
         match slot {
-            Slot::Row(row) => found.push(row),
+            Slot::Row(row) => found.push(*row),
             Slot::Refresh(id) => found.extend(reader.stored(&id, which)?),
         }
     }

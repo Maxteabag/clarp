@@ -175,7 +175,7 @@ fn legacy_fleet(name: &str, archived: bool) -> (Place, Host, String) {
             let current = row(host);
             lineage["backend"] == "agy-acp"
                 && current["backend"] == "agy-acp"
-                && current["busy"] == false
+                && current["busy"].as_bool() != Some(true)
         });
     };
     // The catalog sees another model during startup. The same-store

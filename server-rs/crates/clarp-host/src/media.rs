@@ -1361,7 +1361,7 @@ where
 }
 
 async fn probe_with_ffprobe(path: &std::path::Path) -> Option<i64> {
-    let mut cmd = tokio::process::Command::new("ffprobe");
+    let mut cmd = crate::child::asynchronous("ffprobe");
     cmd.args([
         "-v",
         "error",

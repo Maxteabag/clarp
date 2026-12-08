@@ -274,7 +274,11 @@ impl AgyOwnProvider {
                 ));
             }
         };
-        let auth = match config.get("auth_mode").and_then(toml::Value::as_str).map(str::trim) {
+        let auth = match config
+            .get("auth_mode")
+            .and_then(toml::Value::as_str)
+            .map(str::trim)
+        {
             Some("profile_login") => clarp_acp::agy::BoundAuth::ProfileLogin,
             Some("adc") => {
                 let gcp_project = config

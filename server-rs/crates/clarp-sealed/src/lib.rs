@@ -125,6 +125,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     // Keep the default team leader quiet threshold unless the fixture chooses another.
     ("CLAUDE_PWA_TEAM_LEADER_QUIET_PERIOD_SEC", "timing"),
     // A provider's key or credential.
+    ("ANTHROPIC_API_KEY", "key"),
     ("OPENAI_API_KEY", "key"),
     ("OPENROUTER_API_KEY", "key"),
     ("GEMINI_API_KEY", "key"),
@@ -192,6 +193,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_SHIM_SOCKET", "caller"),
     ("DBUS_SESSION_BUS_ADDRESS", "caller"),
     // A switch: off unless a test turns it on.
+    ("CLARP_SEALED", "switch"),
     ("CLARP_HEARTBEATS_DISABLED", "switch"),
     ("CLARP_INTENTIONS_AUTO_CAPTURE", "switch"),
     ("CLARP_MODULES_PRESET", "switch"),
@@ -264,4 +266,6 @@ pub const NOT_READ: &[&str] = &[
     "SIGTERM",
     "SIGUSR1",
     "SUCCESS",
+    // Terminal test output marker printed by the fixture shell; never read from env.
+    "WHILE_DETACHED",
 ];

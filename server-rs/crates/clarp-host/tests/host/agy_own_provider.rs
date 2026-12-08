@@ -99,7 +99,10 @@ fn bound_agy_acp_launches_isolated_and_fails_closed_on_invalid_provider_config()
 
     // Server-info advertises agy_own_provider.
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["features"]["agy_own_provider"], 230, "{info}");
+    assert_eq!(
+        info["contract"]["features"]["agy_own_provider"], 230,
+        "{info}"
+    );
 
     // Validation on creation: half binding, wrong backend, non-existent dir, mixed Codex+AGY.
     let (status, said) = host.ask(
@@ -170,7 +173,8 @@ fn bound_agy_acp_launches_isolated_and_fails_closed_on_invalid_provider_config()
         .collect();
     let home_str = profile_dir.display().to_string();
     assert!(
-        argv.windows(2).any(|w| w == ["--gemini-dir", home_str.as_str()]),
+        argv.windows(2)
+            .any(|w| w == ["--gemini-dir", home_str.as_str()]),
         "{argv:?}"
     );
     assert!(
@@ -186,7 +190,10 @@ fn bound_agy_acp_launches_isolated_and_fails_closed_on_invalid_provider_config()
         seen[0]["env"]["GOOGLE_APPLICATION_CREDENTIALS"],
         profile_dir.join("adc.json").display().to_string()
     );
-    assert_eq!(seen[0]["env"]["GOOGLE_CLOUD_QUOTA_PROJECT"], "demo-eu-project");
+    assert_eq!(
+        seen[0]["env"]["GOOGLE_CLOUD_QUOTA_PROJECT"],
+        "demo-eu-project"
+    );
     assert_eq!(seen[0]["env"]["GOOGLE_CLOUD_PROJECT"], "demo-eu-project");
     assert_eq!(seen[0]["env"]["GOOGLE_CLOUD_LOCATION"], "eu");
 
@@ -305,7 +312,9 @@ fn bound_agy_acp_enforces_bound_privacy_helper_inheritance_and_transit_refusal()
     let secret_phrase = "euperimetersecret9471";
     host.send(&ada, secret_phrase, "u-ada-secret");
     host.send(&open, "hello from ben", "u-ben-1");
-    wait_for("bound agy secret turn to finish", || host.state(&ada) == "done");
+    wait_for("bound agy secret turn to finish", || {
+        host.state(&ada) == "done"
+    });
     wait_for("open agent turn to finish", || host.state(&open) == "done");
 
     let ben_id = bound_privacy::agent_id(&host, &open);

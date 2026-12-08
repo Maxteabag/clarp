@@ -1192,7 +1192,8 @@ fn auto_enforces_ceiling_most_and_memory_budget_hard() {
     assert_eq!(place, Place::Full);
     assert!(retired(&busy).is_empty());
     // Configured codex_lane_most and lane_memory_mb bind in auto mode too.
-    let capped = of("codex_lane_most = 12\nlane_memory_mb = 3000\n").room_with(Some(machine(6_000)));
+    let capped =
+        of("codex_lane_most = 12\nlane_memory_mb = 3000\n").room_with(Some(machine(6_000)));
     assert_eq!(capped.most, 12);
     assert_eq!(capped.budget, 3_000 * MIB);
     assert!(!make_room(&run, &own, capped, false));

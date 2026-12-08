@@ -21,11 +21,7 @@ fn the_voice_is_told_exactly_what_the_director_confirmed() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|v| {
-                v.as_str()
-                    .unwrap()
-                    .replace(" (jeg sjekker)", "")
-            })
+            .map(|v| v.as_str().unwrap().replace(" (jeg sjekker)", ""))
             .collect();
         assert_eq!(
             receipts::notes(row["receipts"].as_array().unwrap()),

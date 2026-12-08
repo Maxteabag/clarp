@@ -65,13 +65,16 @@ fn resolve_session(explicit: Option<&str>, call: &ToolCall) -> Result<String, St
         return Ok(session.to_string());
     }
     for key in ["CLARP_SESSION", "CLAUDE_PWA_SESSION"] {
-        if let Some(session) = call.env.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if let Some(session) = call
+            .env
+            .get(key)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
             return Ok(session.to_string());
         }
     }
-    Err(
-        "session required (pass --session or set CLARP_SESSION / CLAUDE_PWA_SESSION)".to_string(),
-    )
+    Err("session required (pass --session or set CLARP_SESSION / CLAUDE_PWA_SESSION)".to_string())
 }
 
 fn split_option(arg: &str) -> (&str, Option<&str>) {
@@ -306,7 +309,7 @@ async fn run_ffmpeg_segment(
 ) -> Result<(), String> {
     let start_arg = start_secs.to_string();
     let duration_arg = duration_secs.to_string();
-    let mut cmd = tokio::process::Command::new("ffmpeg");
+    let mut cmd = crate::child::asynchronous("ffmpeg");
     cmd.args([
         "-hide_banner",
         "-loglevel",
@@ -694,10 +697,14 @@ async fn publish(app: &App, call: &ToolCall, args: &[String]) -> Result<Value, S
         return Err("provide --media, --caption, or --title".to_string());
     }
 
-    let thumbnail_url = match parsed.thumbnail.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let thumbnail_url = match parsed
+        .thumbnail
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(thumb_path) => {
-            let stored =
-                store_story_media(app, &member, &call.cwd, thumb_path, "", true).await?;
+            let stored = store_story_media(app, &member, &call.cwd, thumb_path, "", true).await?;
             Some(stored.url)
         }
         None => None,
@@ -736,8 +743,7 @@ async fn publish(app: &App, call: &ToolCall, args: &[String]) -> Result<Value, S
     let mut slides = Vec::with_capacity(parsed.media.len());
     for raw_path in &parsed.media {
         let prepared =
-            prepare_story_slides(app, &member, &call.cwd, raw_path, &caption, parsed.split)
-                .await?;
+            prepare_story_slides(app, &member, &call.cwd, raw_path, &caption, parsed.split).await?;
         slides.extend(prepared);
     }
 
@@ -770,7 +776,10 @@ async fn publish(app: &App, call: &ToolCall, args: &[String]) -> Result<Value, S
         payload.insert("url".to_string(), json!(slide.stored.url));
         payload.insert("asset_id".to_string(), json!(slide.stored.asset.asset_id));
         payload.insert("mime_type".to_string(), json!(slide.stored.asset.mime_type));
-        payload.insert("file_name".to_string(), json!(slide.stored.asset.source_name));
+        payload.insert(
+            "file_name".to_string(),
+            json!(slide.stored.asset.source_name),
+        );
         payload.insert("size_bytes".to_string(), json!(slide.stored.asset.bytes));
         if let Some(duration_ms) = slide.stored.duration_ms.filter(|ms| *ms > 0) {
             payload.insert("duration_ms".to_string(), json!(duration_ms));
@@ -835,10 +844,7 @@ async fn delete(app: &App, _call: &ToolCall, args: &[String]) -> Result<Value, S
         return Err(format!("story not found: '{}'", parsed.artifact_id));
     };
     if artifact.get("type").and_then(Value::as_str) != Some("story") {
-        return Err(format!(
-            "artifact '{}' is not a story",
-            parsed.artifact_id
-        ));
+        return Err(format!("artifact '{}' is not a story", parsed.artifact_id));
     }
     let artifact_session = artifact
         .get("session")
@@ -862,7 +868,10 @@ async fn delete(app: &App, _call: &ToolCall, args: &[String]) -> Result<Value, S
         .and_then(Value::as_i64)
         .unwrap_or(0);
     let mut body = Map::new();
-    body.insert("expected_updated_at".to_string(), json!(expected_updated_at));
+    body.insert(
+        "expected_updated_at".to_string(),
+        json!(expected_updated_at),
+    );
     let done = library::change(app, &format!("{}/discard", parsed.artifact_id), body)
         .await
         .map_err(|error| api_refusal(&error))?;
@@ -956,7 +965,10 @@ mod tests {
         call.env.insert("CLARP_SESSION".into(), "modern-2".into());
         assert_eq!(resolve_session(None, &call).unwrap(), "modern-2");
 
-        assert_eq!(resolve_session(Some("explicit-3"), &call).unwrap(), "explicit-3");
+        assert_eq!(
+            resolve_session(Some("explicit-3"), &call).unwrap(),
+            "explicit-3"
+        );
     }
 
     #[test]

@@ -40,7 +40,8 @@ fn fetch_bytes(host: &Host, path: &str) -> (u16, Vec<u8>) {
     } else {
         format!("Authorization: Bearer {}\r\n", host.token)
     };
-    let request = format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{authorization}\r\n");
+    let request =
+        format!("GET {path} HTTP/1.1\r\nHost: test\r\nConnection: close\r\n{authorization}\r\n");
     stream.write_all(request.as_bytes()).unwrap();
     let mut response = Vec::new();
     stream.read_to_end(&mut response).unwrap();
@@ -322,12 +323,7 @@ fn clarp_story_publishes_image_gif_video_multislide_and_text_then_lists_and_dele
     );
 
     // Deleting the same story again fails cleanly.
-    let (exit, _, err) = story_env(
-        &host,
-        &place.root,
-        &[],
-        &["delete", to_delete],
-    );
+    let (exit, _, err) = story_env(&host, &place.root, &[], &["delete", to_delete]);
     assert_eq!(exit, 1);
     assert!(err.contains("story not found"), "unexpected stderr: {err}");
 }
@@ -346,7 +342,13 @@ fn clarp_story_enforces_90s_single_clip_video_duration_limit() {
         &host,
         &place.root,
         &[("CLARP_SESSION", &session)],
-        &["publish", "--media", "cap90.mp4", "--title", "90s highlight"],
+        &[
+            "publish",
+            "--media",
+            "cap90.mp4",
+            "--title",
+            "90s highlight",
+        ],
     );
     assert_eq!(exit, 0, "stderr: {err}");
     let ok_story: Value = serde_json::from_str(&out).unwrap();
@@ -359,7 +361,13 @@ fn clarp_story_enforces_90s_single_clip_video_duration_limit() {
         &host,
         &place.root,
         &[("CLARP_SESSION", &session)],
-        &["publish", "--media", "long120.mp4", "--title", "Full walkthrough"],
+        &[
+            "publish",
+            "--media",
+            "long120.mp4",
+            "--title",
+            "Full walkthrough",
+        ],
     );
     assert_eq!(exit, 1);
     assert!(
