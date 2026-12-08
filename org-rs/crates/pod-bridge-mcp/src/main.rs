@@ -14,7 +14,7 @@ async fn main() -> ExitCode {
                 println!("pod-bridge-mcp {BRIDGE_VERSION}");
                 return ExitCode::SUCCESS;
             }
-            "--org-url" => {
+            "--org-url" | "--url" => {
                 if let Some(val) = args.next() {
                     org_url = val;
                 }
