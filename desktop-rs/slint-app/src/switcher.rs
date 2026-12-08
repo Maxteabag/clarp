@@ -272,16 +272,29 @@ pub fn picker(id: &str, options: &[(String, String, String, bool)], query: &str)
 /// Commands and settings matching `query`, best first; ties keep the
 /// catalogue's order. An empty query keeps them all in their own order.
 pub fn rank(items: Vec<Item>, query: &str) -> Vec<Item> {
-    if query.trim().is_empty() {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
         return items;
     }
+    let exact = trimmed.to_lowercase();
     let mut scored: Vec<(u32, usize, Item)> = items
         .into_iter()
         .filter_map(|item| {
             // Shown in the app's language; a catalogue entry is also found by its English words.
             let shown = crate::catalogue::score(query, &item.label, item.aliases, &format!("{} {}", item.description, item.group));
-            let english = crate::catalogue::find(item.entry).and_then(|e| crate::catalogue::entry_score(query, &e));
-            let score = shown.max(english)?;
+            let entry = crate::catalogue::find(item.entry);
+            let english = entry.as_ref().and_then(|e| crate::catalogue::entry_score(query, e));
+            let mut score = shown.max(english)?;
+            // An exact alias of a command (e.g. "jobs" -> Background processes) outranks a
+            // non-leading word in a setting's label (e.g. "Background jobs done"), while staying
+            // below a label that starts with the query.
+            let is_command = !item.target.starts_with("settingrow:") && !item.target.starts_with("settingpicker:");
+            if is_command
+                && (item.aliases.iter().any(|a| a.eq_ignore_ascii_case(&exact))
+                    || entry.as_ref().is_some_and(|e| e.aliases.iter().any(|a| a.eq_ignore_ascii_case(&exact))))
+            {
+                score = score.max(950);
+            }
             Some((score, crate::catalogue::order(item.entry), item))
         })
         .collect();
@@ -452,6 +465,19 @@ mod tests {
         }
         let row = rows.iter().find(|c| c.target == "agent-processes").expect("listed");
         assert_eq!((row.label.as_str(), row.key.as_str()), ("Background processes", "Ctrl+Shift+P"));
+    }
+
+    #[test]
+    fn jobs_ranks_background_processes_above_notification_setting() {
+        let rows: Vec<Item> = commands(Toggles::default())
+            .into_iter()
+            .chain(settings(&[
+                row("toggle", "notify-job-done", "Background jobs done", "", true),
+                row("toggle", "desktop-notifications", "Desktop notifications", "", true),
+            ]))
+            .collect();
+        let top = rank(rows, "jobs").into_iter().next().expect("a hit");
+        assert_eq!((top.target.as_str(), top.label.as_str(), top.key.as_str()), ("agent-processes", "Background processes", "Ctrl+Shift+P"));
     }
 
     #[test]
