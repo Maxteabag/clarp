@@ -104,6 +104,7 @@ export struct PaneView {
     symbol: string,
     workspace-kind: string,
     workspace-label: string,
+    backend: string,
     model: string,
     effort: string,
     // The agent's status line and the effort its provider runs at unset.
@@ -636,6 +637,7 @@ export component Pane inherits Rectangle {
             height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
             rows: root.pane.messages;
             pane-id: root.pane.id;
+            backend: root.pane.backend;
             pane-shown: root.pane.shown;
             measure: root.pane.measure;
             before: root.pane.before;
@@ -1530,8 +1532,8 @@ export component Pane inherits Rectangle {
             accessible-id: "stall:" + root.pane.id;
             accessible-label: root.pane.stall;
             HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 10px;
+                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
                 spacing: 10px;
                 Text {
                     text: "! " + root.pane.stall;
@@ -1557,8 +1559,8 @@ export component Pane inherits Rectangle {
             accessible-id: "live-status:" + root.pane.id;
             accessible-label: root.pane.live-status;
             HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 10px;
+                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
                 spacing: 10px;
                 Text {
                     text: root.pane.live-status;
@@ -1581,7 +1583,7 @@ export component Pane inherits Rectangle {
         if root.pane.stall == "" && root.pane.working: Rectangle {
             background: Look.keyboard-focus ? Palette.window : transparent;
             HorizontalLayout {
-                padding-left: 14px;
+                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
                 padding-top: 7px;
                 padding-bottom: 7px;
                 alignment: start;

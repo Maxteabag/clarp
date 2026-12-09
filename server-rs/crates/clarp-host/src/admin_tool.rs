@@ -2908,15 +2908,19 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     if let Some(answer) = help(&call.argv) {
         return answer;
     }
+    // A command of an optional feature is answered by the feature that claims it, when the
+    // Host was composed with it.
+    if let Some((command, rest)) = call.argv.split_first()
+        && let Some(feature) = app.features.admin_command(command)
+    {
+        return feature.run_admin_command(app, call, rest).await;
+    }
     match call.argv.split_first() {
         Some((command, rest)) if command == "leader-decision" => {
             crate::teams::leader_memory::run(app, call, rest).await
         }
         Some((command, rest)) if command == "controller-action" => {
             crate::controller_action_tool::run(app, call, rest).await
-        }
-        Some((command, rest)) if command == "intention" => {
-            crate::intentions::run_cli(app, call, rest).await
         }
         Some((command, rest)) if command == "voice" => voice_migrate(app, rest).await,
         Some((command, rest)) if command == "client-log" => client_log(app, rest).await,

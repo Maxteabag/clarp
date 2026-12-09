@@ -5,7 +5,7 @@ import { KeyHint } from "../kit/chips.slint";
 import { AgentAvatar } from "../avatar.slint";
 import { MessageRow, MessageBlock, ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorCard, CitationChip } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
-import { ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
+import { BackendIcons, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
 
 // i18n-screen: chat
 
@@ -15,6 +15,7 @@ import { ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine,
 export component TranscriptRow inherits HorizontalLayout {
     in property <MessageRow> message;
     in property <string> pane-id;
+    in property <string> backend;
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -227,6 +228,7 @@ export component TranscriptRow inherits HorizontalLayout {
             if root.message.author == "live": LiveItem {
                 live: root.message.live;
                 pane-id: root.pane-id;
+                backend: root.backend;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
@@ -271,7 +273,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     padding-right: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
                     spacing: 8px * ChatText.scale;
                     if !Look.keyboard-focus: Image {
-                        source: @image-url("../icons/sparkle.svg");
+                        source: BackendIcons.icon(root.backend);
                         width: 12px * ChatText.scale;
                         height: 12px * ChatText.scale;
                         y: (parent.height - self.height) / 2;
@@ -309,22 +311,26 @@ export component TranscriptRow inherits HorizontalLayout {
                 for tool in root.message.tools: ToolCard { tool: tool; }
             }
             for artifact in root.message.artifacts: VerticalLayout {
+                // Compact file cards stay sleek; richer data/form/diff cards get the full width.
+                property <length> card-cap: artifact.kind == "file" ? 420px * Look.zoom
+                    : (artifact.kind == "report" || artifact.kind == "document" || artifact.kind == "plan" || artifact.kind == "research") ? 560px * Look.zoom
+                    : 640px * Look.zoom;
                 // Measured at the width the card is drawn at.
-                preferred-width: Math.min(640px * Look.zoom, content-width);
+                preferred-width: Math.min(self.card-cap, content-width);
                 spacing: 4px * ChatText.scale;
                 HorizontalLayout {
-                    preferred-width: Math.min(640px * Look.zoom, content-width);
+                    preferred-width: Math.min(parent.card-cap, content-width);
                     alignment: start;
                     ArtifactCard {
                         artifact: artifact;
-                        preferred-width: Math.min(640px * Look.zoom, content-width);
-                        max-width: 640px * Look.zoom;
+                        preferred-width: Math.min(parent.preferred-width, content-width);
+                        max-width: parent.preferred-width;
                         view-top: root.view-top;
                         view-bottom: root.view-bottom;
                         measuring: root.measuring;
                     }
                 }
-                if artifact.kind == "plan" && artifact.action != "": PlanPreflightControls {
+                if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
                     pane-id: root.pane-id;
                     plan-id: artifact.id;
                     initial-steps: "";

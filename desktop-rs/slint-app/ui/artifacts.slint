@@ -1302,10 +1302,13 @@ export component ArtifactCard inherits Rectangle {
         triggered => { ArtifactBridge.card-shown(root.artifact.id, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
     }
     property <color> tint: ArtifactLook.tint(root.artifact.kind, root.artifact.failed);
+    property <bool> inline-file-info: root.artifact.file-info != "" && root.artifact.action != "";
     max-width: 1320px;
-    background: touch.has-hover && root.artifact.action != "" ? root.tint.with-alpha(0.1) : root.tint.with-alpha(0.065);
+    background: root.artifact.failed
+        ? Palette.danger.with-alpha(0.07)
+        : (touch.has-hover && root.artifact.action != "" ? Palette.hover : Palette.raised);
     border-width: root.artifact.selected ? 2px : 1px;
-    border-color: root.artifact.selected ? Palette.accent : root.tint.with-alpha(0.3);
+    border-color: root.artifact.selected ? Palette.accent : (root.artifact.failed ? Palette.danger.with-alpha(0.4) : Palette.border);
     border-radius: 8px;
     accessible-role: groupbox;
     accessible-label: root.artifact.label + " " + root.artifact.title;
@@ -1316,28 +1319,47 @@ export component ArtifactCard inherits Rectangle {
         clicked => { ArtifactBridge.open(root.artifact.id); }
     }
     VerticalLayout {
-        padding: 10px;
-        spacing: 6px;
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 4px;
         HorizontalLayout {
             spacing: 8px;
             Rectangle {
-                width: 24px * ChatText.scale;
-                height: 24px * ChatText.scale;
-                border-radius: 6px;
-                background: root.tint.with-alpha(0.14);
+                width: 22px * ChatText.scale;
+                height: 22px * ChatText.scale;
+                y: 2px;
+                border-radius: 5px;
+                background: root.artifact.failed ? Palette.danger.with-alpha(0.14) : Palette.sunken;
+                border-width: 1px;
+                border-color: root.artifact.failed ? Palette.danger.with-alpha(0.3) : Palette.rule;
                 Text {
                     width: parent.width;
                     height: parent.height;
                     text: ArtifactLook.glyph(root.artifact.kind);
-                    color: root.tint;
-                    font-size: ChatText.lead;
+                    color: root.artifact.failed ? Palette.danger : Palette.muted;
+                    font-size: ChatText.detail;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                Text { text: root.artifact.label; color: Palette.faint; font-size: ChatText.tiny; font-weight: 600; letter-spacing: 0.8px * ChatText.scale; }
+                spacing: 1px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Text { text: root.artifact.label; color: Palette.faint; font-size: ChatText.tiny; font-weight: 600; letter-spacing: 0.7px * ChatText.scale; vertical-alignment: center; }
+                    if root.inline-file-info: Text {
+                        text: "· " + root.artifact.file-info;
+                        color: Palette.faint;
+                        font-family: Palette.code-family;
+                        font-size: ChatText.tiny;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
                 Text { text: root.artifact.title; color: Palette.text; font-size: ChatText.lead; font-weight: 600; wrap: word-wrap; }
             }
             if root.artifact.badge != "": Rectangle {
@@ -1355,9 +1377,10 @@ export component ArtifactCard inherits Rectangle {
             if !root.measuring && root.artifact.kind != "decision" && root.artifact.kind != "question": trash-btn := Rectangle {
                 property <bool> bright: touch.has-hover || delete-area.has-hover || root.artifact.selected;
                 y: 1px;
-                width: 24px * ChatText.scale;
-                height: 24px * ChatText.scale;
-                border-radius: 6px;
+                width: 22px * ChatText.scale;
+                height: 22px * ChatText.scale;
+                border-radius: 5px;
+                opacity: trash-btn.bright ? 1.0 : 0.0;
                 background: delete-area.has-hover ? Palette.danger.with-alpha(0.16) : transparent;
                 accessible-role: button;
                 // i18n: chat artifact card, accessibility label of the trash button (verb phrase)
@@ -1369,7 +1392,7 @@ export component ArtifactCard inherits Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     source: @image-url("icons/trash.svg");
-                    colorize: delete-area.has-hover ? Palette.danger : (trash-btn.bright ? Palette.muted : Palette.muted.with-alpha(0.45));
+                    colorize: delete-area.has-hover ? Palette.danger : Palette.muted;
                 }
                 delete-area := TouchArea {
                     mouse-cursor: pointer;
@@ -1436,9 +1459,9 @@ export component ArtifactCard inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-        if root.artifact.file-info != "": Text {
+        if root.artifact.file-info != "" && !root.inline-file-info: Text {
             text: root.artifact.file-info;
-            color: root.artifact.action == "" ? Palette.warning : Palette.muted;
+            color: Palette.warning;
             font-family: "JetBrains Mono";
             font-size: ChatText.note;
             overflow: elide;
@@ -1447,17 +1470,14 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.kind == "audio": MediaBody { artifact: root.artifact; tint: root.tint; }
         if root.artifact.kind == "video": VideoBody { artifact: root.artifact; tint: root.tint; }
         if root.artifact.kind == "plan" || root.artifact.kind == "workflow_run": ProgressBody { artifact: root.artifact; tint: root.tint; }
-        // Two lines, whatever the summary's length: a summary that grows
-        // does not change the card's height.
-        // A body's preview stands in for the summary (iOS shows one).
+        // One elided line so compact cards stay tight while still keeping a
+        // constant height if an active card's summary grows in place.
         if root.artifact.summary != "" && root.artifact.preview == "": Text {
             text: root.artifact.summary;
-            color: Palette.text;
+            color: Palette.muted;
             font-size: ChatText.detail;
-            wrap: word-wrap;
             overflow: elide;
-            height: 32px * ChatText.scale;
-            vertical-alignment: top;
+            vertical-alignment: center;
         }
         if root.artifact.note != "": StyledText {
             text: root.artifact.note-styled;
@@ -1472,9 +1492,9 @@ export component ArtifactCard inherits Rectangle {
         // i18n: card in the chat for an interactive HTML form, shown when this app cannot show the form
         if root.artifact.form: Text { text: @tr("Interactive form unavailable"); color: Palette.warning; font-size: ChatText.detail; wrap: word-wrap; }
         // Its keys as hints (a decision shows them, and its send's status,
-        // in its own row), and how its action went. Keep the row's height
-        // stable on actionable cards when status-text arrives in Standard mode.
-        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.artifact.hints.length > 0 || root.artifact.status-text != "" || root.artifact.action != ""): HorizontalLayout {
+        // in its own row), and how its action went. Reserve the row only on
+        // interactive forms whose submission status arrives in place.
+        if root.artifact.kind != "decision" && root.artifact.kind != "question" && (root.artifact.hints.length > 0 || root.artifact.status-text != "" || root.artifact.kind == "html_form" || root.artifact.spec-state != ""): HorizontalLayout {
             min-height: 18px * ChatText.scale;
             spacing: 10px;
             if root.artifact.hints.length > 0: HintRow { artifact: root.artifact; }

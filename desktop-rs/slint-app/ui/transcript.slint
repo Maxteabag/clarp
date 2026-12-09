@@ -32,6 +32,7 @@ export component Transcript inherits FocusScope {
     // shown, the rows it asks to have measured and, from their heights, how
     // far down the chat each row starts (one more: the chat's whole height).
     in property <string> pane-id;
+    in property <string> backend;
     in property <bool> pane-shown: true;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
@@ -142,6 +143,7 @@ export component Transcript inherits FocusScope {
         for row[index] in root.rows: TranscriptRow {
             message: row;
             pane-id: root.pane-id;
+            backend: root.backend;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
             flying: row.id == root.flight-id && row.id != "";
@@ -244,6 +246,7 @@ export component Transcript inherits FocusScope {
             y: 0;
             width: list.visible-width;
             message: m.row;
+            backend: root.backend;
             list-width: list.visible-width;
             property <length> natural: self.preferred-height;
             property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / 1px) + ":" + (list.visible-width / 1px);
@@ -251,7 +254,7 @@ export component Transcript inherits FocusScope {
             changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
         }
     }
-    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Look.generation;
+    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
 
     // The scrollbar. The chat's height is the sum of its rows' measured

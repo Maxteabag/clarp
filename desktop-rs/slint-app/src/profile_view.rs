@@ -658,6 +658,13 @@ pub fn send_animation(app: &App) -> bool {
 
 pub const SEND_ANIMATION: &str = "appearance/sendAnimation";
 
+/// Pre-flight approval buttons under plan cards (Settings, off by default).
+pub fn plan_preflight_controls(app: &App) -> bool {
+    app.engine.borrow().settings().boolean(PLAN_PREFLIGHT_CONTROLS, false)
+}
+
+pub const PLAN_PREFLIGHT_CONTROLS: &str = "appearance/planPreflightControls";
+
 /// Opens a `file://` URL in the desktop's file manager; checks record it in
 /// `CLARP_TEST_OPEN_URL` instead.
 pub(crate) fn open_file_url(url: &str) {
@@ -723,6 +730,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
     look.set_reduced_motion(reduced);
     look.set_live_status_line(live_status_line(app));
     look.set_send_animation(send_animation(app));
+    look.set_plan_preflight_controls(plan_preflight_controls(app));
     window.global::<crate::SendFlight>().set_status_grace(crate::view::SEND_STATUS_GRACE.as_millis() as i64);
     crate::voice_view::refresh(app, window, changes, reduced);
     crate::orchestrator_view::refresh(app, window, changes, reduced);

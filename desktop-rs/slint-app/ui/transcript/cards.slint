@@ -341,9 +341,23 @@ export component PlanPreflightControls inherits VerticalLayout {
     }
 }
 
+// Maps an agent's backend id to its monochrome template icon so the Working /
+// Thought pill reflects which backend is running (Claude, Codex, Gemini, Grok, etc.).
+export global BackendIcons {
+    public pure function icon(backend: string) -> image {
+        if (backend == "claude") { return @image-url("../icons/backend-claude.svg"); }
+        if (backend == "codex" || backend == "openai") { return @image-url("../icons/backend-codex.svg"); }
+        if (backend == "grok") { return @image-url("../icons/backend-grok.svg"); }
+        if (backend == "gemini" || backend == "agy" || backend == "agy-acp" || backend == "antigravity") { return @image-url("../icons/sparkle.svg"); }
+        if (backend == "opencode") { return @image-url("../icons/backend-opencode.svg"); }
+        return @image-url("../icons/agent.svg");
+    }
+}
+
 export component LiveItem inherits Rectangle {
     in property <LiveRow> live;
     in property <string> pane-id;
+    in property <string> backend;
     in property <length> view-top;
     in property <length> view-bottom;
     in property <bool> measuring;
@@ -388,7 +402,7 @@ export component LiveItem inherits Rectangle {
             spacing: 8px * ChatText.scale;
             height: 20px * ChatText.scale;
             if root.calm-accordion: Image {
-                source: @image-url("../icons/sparkle.svg");
+                source: BackendIcons.icon(root.backend);
                 width: 12px * ChatText.scale;
                 height: 12px * ChatText.scale;
                 y: (parent.height - self.height) / 2;
@@ -536,7 +550,7 @@ export component LiveItem inherits Rectangle {
                 color: Palette.faint;
                 font-size: ChatText.note;
             }
-            if root.live.kind == "plan": PlanPreflightControls {
+            if root.live.kind == "plan" && ChatLook.plan-preflight-controls: PlanPreflightControls {
                 pane-id: root.pane-id;
                 plan-id: root.live.key;
                 initial-steps: root.live.text;

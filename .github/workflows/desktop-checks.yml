@@ -104,19 +104,19 @@ jobs:
         working-directory: desktop-rs
         run: |
           set -euo pipefail
-          file=slint-app/src/scrollbar_checks.rs
+          file=slint-app/src/e2e/scrollbar_checks.rs
           cp "$file" /tmp/scrollbar-candidate.rs
           trap 'cp /tmp/scrollbar-candidate.rs "$file"' EXIT
           python3 - <<'PYCTRL'
           from pathlib import Path
-          path = Path('slint-app/src/scrollbar_checks.rs')
+          path = Path('slint-app/src/e2e/scrollbar_checks.rs')
           source = path.read_text()
           before = 'self.action_offset = Some(offset);\n        self.still = 0;'
           assert source.count(before) == 1
           path.write_text(source.replace(before, 'self.action_offset = Some(offset);'))
           PYCTRL
           set +e
-          cargo test --locked -p clarp-slint --features e2e --bin clarp-slint driver::scrollbar_checks::settling_tests::delayed_wheel_gets_fresh_settling_and_only_the_real_endpoint_finishes -- --exact > /tmp/wheel-counter-baseline.log 2>&1
+          cargo test --locked -p clarp-slint --features e2e --bin clarp-slint e2e::scrollbar_checks::settling_tests::delayed_wheel_gets_fresh_settling_and_only_the_real_endpoint_finishes -- --exact > /tmp/wheel-counter-baseline.log 2>&1
           rc=$?
           set -e
           cat /tmp/wheel-counter-baseline.log
@@ -134,19 +134,19 @@ jobs:
         working-directory: desktop-rs
         run: |
           set -euo pipefail
-          file=slint-app/src/scrollbar_checks.rs
+          file=slint-app/src/e2e/scrollbar_checks.rs
           cp "$file" /tmp/budget-pass-candidate.rs
           trap 'cp /tmp/budget-pass-candidate.rs "$file"' EXIT
           python3 - <<'PYCTRL'
           from pathlib import Path
-          path = Path('slint-app/src/scrollbar_checks.rs')
+          path = Path('slint-app/src/e2e/scrollbar_checks.rs')
           source = path.read_text()
           before = 'if last { Some(std::mem::take(self)) } else { None }'
           assert source.count(before) == 1
           path.write_text(source.replace(before, 'let _ = last; None'))
           PYCTRL
           set +e
-          cargo test --locked -p clarp-slint --features e2e --bin clarp-slint driver::scrollbar_checks::settling_tests::exhausted_pass_fails_and_cannot_leak_into_the_next_direction -- --exact > /tmp/pass-budget-baseline.log 2>&1
+          cargo test --locked -p clarp-slint --features e2e --bin clarp-slint e2e::scrollbar_checks::settling_tests::exhausted_pass_fails_and_cannot_leak_into_the_next_direction -- --exact > /tmp/pass-budget-baseline.log 2>&1
           rc=$?
           set -e
           cat /tmp/pass-budget-baseline.log

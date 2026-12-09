@@ -51,6 +51,8 @@ export global ChatLook {
     // Settings → Send animation (on by default): a sent message flies from
     // the composer to its place in the chat.
     in property <bool> send-animation: true;
+    // Settings → Plan approval buttons (off by default): Edit steps / Approve & Run / Request Changes under plan cards.
+    in property <bool> plan-preflight-controls: false;
 }
 
 // The one clock of what animates while something works, advanced from Rust

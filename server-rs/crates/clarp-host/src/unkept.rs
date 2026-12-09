@@ -485,6 +485,7 @@ pub(crate) mod at_the_port {
                     direct,
                     tokio::sync::mpsc::unbounded_channel().0,
                 )),
+                features: Arc::new(crate::features::HostFeatureRegistry::compose(&config)),
                 config,
                 clock,
                 fleet,

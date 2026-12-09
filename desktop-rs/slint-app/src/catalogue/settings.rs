@@ -228,6 +228,20 @@ fn chats() -> Vec<Setting> {
             crate::profile_view::LIVE_STATUS_LINE,
             false,
         ),
+        Setting::stored_toggle(
+            e(
+                "plan-preflight-controls",
+                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show Edit steps, Approve & Run, and Request Changes under plan cards.
+                en::tr!("Plan approval buttons"),
+                "chats",
+                // i18n: Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
+                en::tr!("Show Edit steps, Approve & Run, and Request Changes under plan cards."),
+                &["plan", "preflight", "approve and run", "edit steps", "request changes", "plan buttons", "confirm plan"],
+            ),
+            "CHATS",
+            crate::profile_view::PLAN_PREFLIGHT_CONTROLS,
+            false,
+        ),
         Setting::toggle(
             keyed(
                 e(
