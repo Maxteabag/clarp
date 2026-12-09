@@ -1,0 +1,225 @@
+//! Wire protocol types, Settings persistence, request builders, response parsers,
+//! deep-link parsing, and DLP redaction summaries for `pod-org-host` (`contract/org/SPEC.md`).
+//!
+//! Pure and network-free so `clarp-core` stays testable without an HTTP runtime;
+//! `clarp_net::org::OrgHttpClient` executes these requests and streams room events.
+
+
+mod http;
+mod models;
+mod parse;
+#[cfg(test)]
+mod tests;
+
+pub use http::OrgApiBuilder;
+pub use models::*;
+pub use parse::*;
+
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use url::Url;
+
+use crate::json::string;
+use crate::settings::Settings;
+
+// ---- Settings persistence keys
+
+pub const ORG_BASE_URL_KEY: &str = "org/baseUrl";
+pub const ORG_ACCESS_TOKEN_KEY: &str = "org/accessToken";
+pub const ORG_REFRESH_TOKEN_KEY: &str = "org/refreshToken";
+pub const ORG_NAME_KEY: &str = "org/orgName";
+pub const ORG_ID_KEY: &str = "org/orgId";
+pub const ORG_USER_ID_KEY: &str = "org/userId";
+pub const ORG_ROLE_KEY: &str = "org/role";
+pub const ORG_DEVICE_ID_KEY: &str = "org/deviceId";
+pub const ORG_SCIM_TOKEN_KEY: &str = "org/scimToken";
+
+pub const DEFAULT_ORG_BASE_URL: &str = "http://127.0.0.1:7690";
+
+/// Persisted connection & session state for `pod-org-host`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrgConfig {
+    pub base_url: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    pub org_name: String,
+    pub org_id: String,
+    pub user_id: String,
+    pub role: String,
+    pub device_id: String,
+    pub scim_token: String,
+}
+
+impl OrgConfig {
+    pub fn load(settings: &Settings) -> Self {
+        Self {
+            base_url: settings.string(ORG_BASE_URL_KEY, ""),
+            access_token: settings.string(ORG_ACCESS_TOKEN_KEY, ""),
+            refresh_token: settings.string(ORG_REFRESH_TOKEN_KEY, ""),
+            org_name: settings.string(ORG_NAME_KEY, ""),
+            org_id: settings.string(ORG_ID_KEY, ""),
+            user_id: settings.string(ORG_USER_ID_KEY, ""),
+            role: settings.string(ORG_ROLE_KEY, ""),
+            device_id: settings.string(ORG_DEVICE_ID_KEY, ""),
+            scim_token: settings.string(ORG_SCIM_TOKEN_KEY, ""),
+        }
+    }
+
+    pub fn save(&self, settings: &mut Settings) {
+        let base = normalize_org_base_url(&self.base_url);
+        settings.set(ORG_BASE_URL_KEY, base);
+        settings.set(ORG_ACCESS_TOKEN_KEY, self.access_token.clone());
+        settings.set(ORG_REFRESH_TOKEN_KEY, self.refresh_token.clone());
+        settings.set(ORG_NAME_KEY, self.org_name.clone());
+        settings.set(ORG_ID_KEY, self.org_id.clone());
+        settings.set(ORG_USER_ID_KEY, self.user_id.clone());
+        settings.set(ORG_ROLE_KEY, self.role.clone());
+        if !self.device_id.is_empty() {
+            settings.set(ORG_DEVICE_ID_KEY, self.device_id.clone());
+        } else {
+            settings.remove(ORG_DEVICE_ID_KEY);
+        }
+        if !self.scim_token.is_empty() {
+            settings.set(ORG_SCIM_TOKEN_KEY, self.scim_token.clone());
+        } else {
+            settings.remove(ORG_SCIM_TOKEN_KEY);
+        }
+    }
+
+    pub fn clear_auth(&mut self, settings: &mut Settings) {
+        self.access_token.clear();
+        self.refresh_token.clear();
+        self.user_id.clear();
+        self.role.clear();
+        self.device_id.clear();
+        settings.remove(ORG_ACCESS_TOKEN_KEY);
+        settings.remove(ORG_REFRESH_TOKEN_KEY);
+        settings.remove(ORG_USER_ID_KEY);
+        settings.remove(ORG_ROLE_KEY);
+        settings.remove(ORG_DEVICE_ID_KEY);
+    }
+
+    pub fn effective_base_url(&self) -> String {
+        let trimmed = normalize_org_base_url(&self.base_url);
+        if trimmed.is_empty() {
+            DEFAULT_ORG_BASE_URL.to_owned()
+        } else {
+            trimmed
+        }
+    }
+
+    pub fn has_session(&self) -> bool {
+        !self.access_token.trim().is_empty()
+    }
+
+    pub fn is_org_admin(&self) -> bool {
+        matches!(self.role.as_str(), "org_owner" | "org_admin")
+    }
+
+    pub fn is_org_owner(&self) -> bool {
+        self.role == "org_owner"
+    }
+}
+
+/// Trims whitespace and trailing slashes from an org server URL.
+pub fn normalize_org_base_url(raw: &str) -> String {
+    raw.trim().trim_end_matches('/').to_owned()
+}
+
+/// Computes lowercase hex SHA-256 of `bytes` (used for versioned skills).
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+// ---- Deep-link parser (`pod://org-join?...`)
+
+/// Parsed result of either a raw invite code or a `pod://org-join?...` deep link.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrgJoinLink {
+    pub code: String,
+    pub org_id: Option<String>,
+    pub server_url: Option<String>,
+}
+
+/// Accepts either a raw invite code (`code_...`) or a `pod://org-join?...` deep link
+/// and extracts `code`, optional `org_id`, and optional server URL (`url`/`server`/`base_url`).
+pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return OrgJoinLink::default();
+    }
+    if let Ok(parsed) = Url::parse(trimmed)
+        && parsed.scheme().eq_ignore_ascii_case("pod")
+        && parsed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("org-join"))
+    {
+        let mut out = OrgJoinLink::default();
+        for (k, v) in parsed.query_pairs() {
+            let val = v.trim();
+            if val.is_empty() {
+                continue;
+            }
+            match k.as_ref() {
+                "code" | "invite" => out.code = val.to_owned(),
+                "org_id" | "org" => out.org_id = Some(val.to_owned()),
+                "url" | "server" | "base_url" | "baseUrl" => {
+                    out.server_url = Some(normalize_org_base_url(val));
+                }
+                _ => {}
+            }
+        }
+        return out;
+    }
+    OrgJoinLink {
+        code: trimmed.to_owned(),
+        org_id: None,
+        server_url: None,
+    }
+}
+
+/// Formats a human-readable DLP scrubber summary after graduating a local agent.
+pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[String]) -> String {
+    if redactions_count == 0 {
+        return "DLP scrubber: 0 secrets or local paths detected (clean handoff).".to_owned();
+    }
+    let noun = if redactions_count == 1 {
+        "item"
+    } else {
+        "items"
+    };
+    if redacted_fields.is_empty() {
+        format!("DLP scrubber redacted {redactions_count} sensitive {noun}.")
+    } else {
+        format!(
+            "DLP scrubber redacted {redactions_count} sensitive {noun} in: {}.",
+            redacted_fields.join(", ")
+        )
+    }
+}
+
+/// Formats a server error body into a clean human-readable message.
+pub fn format_api_error(status: u16, body: &str) -> String {
+    if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(body) {
+        let msg = string(&obj, "message");
+        let code = string(&obj, "error");
+        if !msg.is_empty() && !code.is_empty() {
+            return format!("{msg} ({code})");
+        }
+        if !msg.is_empty() {
+            return msg;
+        }
+        if !code.is_empty() {
+            return format!("Request rejected ({code}, code {status})");
+        }
+    }
+    let snippet = body.trim();
+    if snippet.is_empty() {
+        format!("Server returned error code {status}")
+    } else if snippet.len() > 160 {
+        format!("Server error ({status}): {}...", &snippet[..160])
+    } else {
+        format!("Server error ({status}): {snippet}")
+    }
+}

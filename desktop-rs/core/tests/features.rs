@@ -458,3 +458,60 @@ fn boundary_zero_scattered_module_enabled_in_core_ui() {
         violations.join("\n")
     );
 }
+
+fn collect_desktop_sources(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if matches!(name, "target" | "tests" | "e2e") {
+                continue;
+            }
+            collect_desktop_sources(&path, out);
+        } else if matches!(path.extension().and_then(|e| e.to_str()), Some("rs" | "slint")) {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            if name == "tests.rs" || name.ends_with("_tests.rs") {
+                continue;
+            }
+            out.push(path);
+        }
+    }
+}
+
+/// Boundary gate: every non-test, non-e2e `.rs` and `.slint` source file across
+/// `desktop-rs/{core,net,engine,slint-app,component-lab}` must stay at or below
+/// 1,800 lines to prevent monolithic re-accumulation.
+#[test]
+fn no_desktop_source_file_exceeds_1800_lines() {
+    const MAX_LINES: usize = 1800;
+    let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let crates = ["core", "net", "engine", "slint-app", "component-lab"];
+
+    let mut files = Vec::new();
+    for crate_dir in crates {
+        collect_desktop_sources(&desktop_root.join(crate_dir), &mut files);
+    }
+    files.sort();
+    assert!(files.len() > 80, "expected desktop-rs source files, found {}", files.len());
+
+    let mut oversized = Vec::new();
+    for path in &files {
+        let source = fs::read_to_string(path).expect("read desktop source");
+        let lines = source.lines().count();
+        if lines > MAX_LINES {
+            let rel = path
+                .strip_prefix(&desktop_root)
+                .unwrap_or(path)
+                .display()
+                .to_string();
+            oversized.push(format!("{rel}: {lines} lines (limit {MAX_LINES})"));
+        }
+    }
+
+    assert!(
+        oversized.is_empty(),
+        "Desktop source files exceeding {MAX_LINES} lines:\n{}",
+        oversized.join("\n")
+    );
+}

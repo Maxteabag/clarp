@@ -1,0 +1,193 @@
+import { MessageBlock, TableRow, MessageImage } from "../transcript.slint";
+import { ProcessJob, ProcessHelper } from "../processes.slint";
+
+// One artifact entry in the chat's Artifacts list and switcher.
+export struct PanelArtifactItem {
+    id: string,
+    kind: string,
+    title: string,
+    summary: string,
+    stamp: string,
+    active: bool,
+}
+
+// One rasterized page of a PDF artifact shown inline inside the side panel.
+export struct PdfPageItem {
+    number: int,
+    image: image,
+    width: float,
+    height: float,
+}
+
+// One revision snapshot in the Living Canvas version stepper (v1, v2, v3...).
+export struct PanelVersionItem {
+    index: int,
+    label: string,
+    summary: string,
+    stamp: string,
+    active: bool,
+}
+
+// One line in a unified inline diff view (version diff or file diff).
+export struct PanelDiffLine {
+    // "add", "del", "ctx", "hunk"
+    kind: string,
+    line-no: string,
+    text: string,
+}
+
+// One workspace file diff entry in the auxiliary Diffs tab.
+export struct PanelFileDiffItem {
+    id: string,
+    title: string,
+    path: string,
+    stats: string,
+    additions: string,
+    deletions: string,
+    preview: string,
+    artifact-id: string,
+}
+
+// One shell command execution and output entry in the auxiliary Terminal tab.
+export struct PanelTerminalEntry {
+    id: string,
+    command: string,
+    status: string,
+    output: string,
+    stamp: string,
+}
+
+// One extracted citation / source reference in the auxiliary Sources drawer.
+export struct PanelSourceItem {
+    index: int,
+    // "web" or "file"
+    kind: string,
+    label: string,
+    title: string,
+    snippet: string,
+    target: string,
+}
+
+// State and callbacks for the right-hand slide-in Auxiliary / Canvas side panel.
+export global ArtifactPanelBridge {
+    in-out property <bool> open;
+    in-out property <bool> fullscreen;
+    // Preferred docked width (px), dragged by the user via the left sash.
+    in-out property <length> panel-width: 480px;
+    // Active top-level auxiliary tab: "canvas", "diffs", "jobs", "terminal", "sources"
+    in-out property <string> aux-tab: "canvas";
+    // Canvas content mode: "list", "report", "code", "table", "image", "pdf"
+    in-out property <string> mode: "list";
+    // Canvas sub-tab: "preview", "source", or "diff"
+    in-out property <string> tab: "preview";
+    in-out property <bool> wrap: true;
+    // Artifact zoom multiplier (0.5..=3.0, default 1.0 = 100%).
+    in-out property <float> zoom: 1.0;
+    in property <string> zoom-label: "100%";
+
+    // Header metadata
+    in property <string> kind;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> has-source;
+    in property <string> source-text;
+    in property <string> copy-text;
+    in property <bool> browser;
+    in property <bool> can-open-external;
+    in property <int> links;
+    // Embedded wry WebView state (active when child webview is mounted & visible).
+    in property <bool> webview-active;
+    in property <string> webview-hint;
+    // Quick "Save as artifact" button (shown when inspecting a chat message).
+    in property <bool> can-save-artifact;
+    in-out property <bool> saved-artifact;
+    // Transient confirmation toast shown after saving / exporting.
+    in property <string> save-toast;
+
+    // Living Canvas editing, version history, and steering state.
+    in-out property <bool> editing;
+    in property <bool> editable;
+    in property <bool> dirty;
+    in-out property <string> edit-text;
+    in-out property <int> cursor-offset;
+    in-out property <string> steer-instruction;
+    in property <[PanelVersionItem]> versions;
+    in property <int> version-count: 0;
+    in property <int> active-version-index: 0;
+    in property <string> version-label;
+    in property <[PanelDiffLine]> version-diff-lines;
+    in property <string> version-diff-stats;
+
+    // Auxiliary tab counts & payloads
+    in property <int> diffs-count: 0;
+    in property <int> jobs-count: 0;
+    in property <int> terminal-count: 0;
+    in property <int> sources-count: 0;
+    in property <string> sources-title;
+    in property <[PanelFileDiffItem]> file-diffs;
+    in property <[ProcessJob]> aux-jobs;
+    in property <[ProcessHelper]> aux-helpers;
+    in property <[PanelTerminalEntry]> terminal-entries;
+    in property <[PanelSourceItem]> source-items;
+
+    // Chat artifacts list & switcher (1-based index when >= 0)
+    in property <[PanelArtifactItem]> items;
+    in-out property <int> selected-index: 0;
+    in property <int> current-index: -1;
+    in property <int> total-count: 0;
+
+    // Content payloads
+    in property <[MessageBlock]> blocks;
+    in property <MessageBlock> code-block;
+    in property <TableRow> table-head;
+    in property <[TableRow]> table-body;
+    in property <[MessageImage]> images;
+    in property <int> image-index;
+    in property <[PdfPageItem]> pdf-pages;
+    in property <int> pdf-page-count;
+    in property <string> pdf-status;
+    in property <string> pdf-error;
+    in property <bool> pdf-truncated;
+
+    // Actions
+    callback close();
+    callback toggle-panel();
+    callback open-chat-artifacts(string);
+    callback select-item(string);
+    callback step-item(int);
+    callback show-list();
+    callback open-browser();
+    callback open-external();
+    callback open-link(int);
+    callback link-clicked(string);
+    callback image-moved(int);
+    callback tab-changed(string);
+    callback aux-tab-changed(string);
+    callback fullscreen-changed(bool);
+    callback bounds-changed(float, float, float, float);
+    callback panel-bounds-changed(float, float, float, float);
+    callback sync-webview();
+    in-out property <int> focus-request;
+    in-out property <bool> focused;
+    callback save-as-artifact();
+    callback zoom-in();
+    callback zoom-out();
+    callback zoom-reset();
+    // Living Canvas & Auxiliary actions
+    callback toggle-edit();
+    callback edit-changed(string);
+    callback save-edit();
+    callback revert-edit();
+    callback select-version(int);
+    callback step-version(int);
+    callback steer-canvas(string, bool);
+    callback export-action(string);
+    callback open-file-diff(string);
+    callback open-aux-job(string);
+    callback open-aux-helper(string);
+    callback stop-aux-work(string, string);
+    callback open-interactive-terminal();
+    callback open-source(string, string);
+}
+
+// One cell of the panel's sticky-header table.

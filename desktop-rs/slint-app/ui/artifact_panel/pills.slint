@@ -1,0 +1,135 @@
+import { Palette, Look, ChatText } from "../theme.slint";
+
+export component PanelTableCell inherits Rectangle {
+    in property <styled-text> text;
+    in property <bool> header;
+    in property <float> zoom: 1.0;
+    callback link-clicked(string);
+    border-width: 1px;
+    border-color: Palette.rule;
+    background: root.header ? Palette.raised : transparent;
+    VerticalLayout {
+        padding: 8px;
+        StyledText {
+            text: root.text;
+            default-color: root.header ? Palette.chrome-text : Palette.text;
+            default-font-size: ChatText.body * 0.95 * root.zoom;
+            default-font-family: Palette.body-family;
+            link-color: Palette.link;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+    }
+}
+
+// Small segmented tab button (Preview / Source / Diff).
+export component TabPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 22px;
+    width: pill-text.preferred-width + 14px;
+    border-radius: 4px;
+    background: root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    pill-text := Text {
+        text: root.label;
+        color: root.active ? Palette.chrome-text : Palette.muted;
+        font-size: 11 * Look.unit;
+        font-weight: root.active ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Top-level auxiliary workspace tab pill with optional live count badge.
+export component AuxTabPill inherits Rectangle {
+    in property <string> label;
+    in property <int> count: 0;
+    in property <bool> active;
+    in property <string> key-id;
+    callback clicked();
+    height: 24px;
+    width: inner.preferred-width;
+    border-radius: 6px;
+    background: root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
+    border-width: root.active ? 1px : 0px;
+    border-color: Palette.accent.with-alpha(0.4);
+    accessible-role: button;
+    accessible-id: root.key-id;
+    accessible-label: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
+    accessible-action-default => { root.clicked(); }
+    inner := HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            color: root.active ? Palette.accent : Palette.muted;
+            font-size: 11 * Look.unit;
+            font-weight: root.active ? 600 : 500;
+            vertical-alignment: center;
+        }
+        if root.count > 0: Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 15px;
+            width: Math.max(15px, cnt.preferred-width + 8px);
+            border-radius: 7.5px;
+            background: Palette.control;
+            cnt := Text {
+                text: root.count;
+                color: Palette.muted;
+                font-size: 9.5 * Look.unit;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Compact pill button used in Canvas steering, version, and export strips.
+export component CanvasActionPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> active;
+    in property <string> key-id;
+    callback clicked();
+    height: 24px;
+    width: lbl.preferred-width + 16px;
+    border-radius: 6px;
+    background: root.primary
+        ? (touch.pressed ? Palette.accent.darker(0.15) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
+        : root.active
+            ? Palette.accent.with-alpha(0.18)
+            : (touch.has-hover ? Palette.hover : Palette.control);
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.active ? Palette.accent.with-alpha(0.5) : Palette.border;
+    accessible-role: button;
+    accessible-id: root.key-id;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    lbl := Text {
+        text: root.label;
+        color: root.primary ? Palette.window : root.active ? Palette.accent : Palette.chrome-text;
+        font-size: 11 * Look.unit;
+        font-weight: root.primary || root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Right-hand slide-in Auxiliary & Living Canvas side panel. Docks beside the

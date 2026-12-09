@@ -1,0 +1,538 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { CopyIcon } from "../transcript.slint";
+import { ProcessJob, ProcessHelper } from "../processes.slint";
+import { ArtifactPanelBridge, PanelFileDiffItem, PanelTerminalEntry, PanelSourceItem } from "models.slint";
+import { CanvasActionPill } from "pills.slint";
+
+export component ArtifactPanelDiffsTab inherits VerticalLayout {
+    in property <bool> active-body;
+    property <[PanelFileDiffItem]> empty-file-diffs;
+    vertical-stretch: 1;
+    spacing: 0px;
+    if ArtifactPanelBridge.file-diffs.length == 0: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        padding: 24px;
+        spacing: 8px;
+        Text {
+            // i18n: auxiliary diffs tab empty state
+            text: @tr("No code changes in this conversation yet");
+            color: Palette.muted;
+            font-size: 13 * Look.unit;
+            horizontal-alignment: center;
+        }
+        Text {
+            // i18n: auxiliary diffs tab empty hint
+            text: @tr("File edits and code change artifacts appear here as the agent works.");
+            color: Palette.faint;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if ArtifactPanelBridge.file-diffs.length > 0: ListView {
+        vertical-stretch: 1;
+        for item in root.active-body && ArtifactPanelBridge.aux-tab == "diffs" ? ArtifactPanelBridge.file-diffs : root.empty-file-diffs: VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 6px;
+            padding-bottom: 2px;
+            Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.raised;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            spacing: 2px;
+                            Text {
+                                text: item.title;
+                                color: Palette.chrome-text;
+                                font-size: 12.5 * Look.unit;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if item.path != "": Text {
+                                text: item.path;
+                                color: Palette.muted;
+                                font-family: Palette.code-family;
+                                font-size: 10.5 * Look.unit;
+                                overflow: elide;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if item.additions != "": Text {
+                                text: item.additions;
+                                color: Palette.success;
+                                font-family: Palette.code-family;
+                                font-size: 11 * Look.unit;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            if item.deletions != "": Text {
+                                text: item.deletions;
+                                color: Palette.danger;
+                                font-family: Palette.code-family;
+                                font-size: 11 * Look.unit;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            if item.artifact-id != "": CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: diffs tab open-in-canvas action
+                                label: @tr("Open");
+                                clicked => { ArtifactPanelBridge.open-file-diff(item.artifact-id); }
+                            }
+                        }
+                    }
+                    if item.stats != "": Text {
+                        text: item.stats;
+                        color: Palette.faint;
+                        font-size: 10.5 * Look.unit;
+                        overflow: elide;
+                    }
+                    if item.preview != "": Rectangle {
+                        border-radius: 4px;
+                        background: Palette.sunken;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        height: diff-prev.preferred-height + 12px;
+                        diff-prev := Text {
+                            x: 8px;
+                            y: 6px;
+                            width: parent.width - 16px;
+                            text: item.preview;
+                            color: Palette.text;
+                            font-family: Palette.code-family;
+                            font-size: 10.5 * Look.unit;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ArtifactPanelJobsTab inherits VerticalLayout {
+    in property <bool> active-body;
+    property <[ProcessJob]> empty-jobs;
+    property <[ProcessHelper]> empty-helpers;
+    vertical-stretch: 1;
+    spacing: 0px;
+    if ArtifactPanelBridge.aux-jobs.length == 0 && ArtifactPanelBridge.aux-helpers.length == 0: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        padding: 24px;
+        spacing: 8px;
+        Text {
+            // i18n: auxiliary jobs tab empty state
+            text: @tr("No active jobs or subagents");
+            color: Palette.muted;
+            font-size: 13 * Look.unit;
+            horizontal-alignment: center;
+        }
+        Text {
+            // i18n: auxiliary jobs tab empty hint
+            text: @tr("Background tasks, watchers, and helper agents for this session show live progress here.");
+            color: Palette.faint;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if ArtifactPanelBridge.aux-jobs.length > 0 || ArtifactPanelBridge.aux-helpers.length > 0: jobs-scroll := ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: jobs-scroll.visible-width;
+            padding: 12px;
+            spacing: 8px;
+            alignment: start;
+            if ArtifactPanelBridge.aux-jobs.length > 0: Text {
+                // i18n: auxiliary jobs tab section heading
+                text: @tr("BACKGROUND JOBS");
+                color: Palette.faint;
+                font-size: 10 * Look.unit;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+            }
+            for job in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-jobs : root.empty-jobs: Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.raised;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            spacing: 2px;
+                            Text {
+                                text: job.title;
+                                color: Palette.chrome-text;
+                                font-size: 12.5 * Look.unit;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if job.detail != "": Text {
+                                text: job.detail;
+                                color: Palette.muted;
+                                font-size: 11 * Look.unit;
+                                overflow: elide;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: jobs tab open output button
+                                label: @tr("Output");
+                                clicked => { ArtifactPanelBridge.open-aux-job(job.id); }
+                            }
+                            if job.can-stop: CanvasActionPill {
+                                y: (parent.height - self.height) / 2;
+                                // i18n: jobs tab stop job button
+                                label: @tr("Stop");
+                                clicked => { ArtifactPanelBridge.stop-aux-work("job", job.id); }
+                            }
+                        }
+                    }
+                    if job.elapsed != "" || job.heartbeat != "" || job.outcome != "": HorizontalLayout {
+                        spacing: 8px;
+                        if job.elapsed != "": Text {
+                            text: job.elapsed;
+                            color: Palette.accent;
+                            font-family: Palette.code-family;
+                            font-size: 10.5 * Look.unit;
+                        }
+                        if job.heartbeat != "": Text {
+                            text: "♥ " + job.heartbeat;
+                            color: Palette.faint;
+                            font-size: 10.5 * Look.unit;
+                        }
+                        if job.outcome != "": Text {
+                            text: job.outcome;
+                            color: Palette.muted;
+                            font-size: 10.5 * Look.unit;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+            if ArtifactPanelBridge.aux-helpers.length > 0: Text {
+                // i18n: auxiliary jobs tab subagents section heading
+                text: @tr("SUBAGENTS");
+                color: Palette.faint;
+                font-size: 10 * Look.unit;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+            }
+            for helper in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-helpers : root.empty-helpers: Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.raised;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        spacing: 2px;
+                        Text {
+                            text: helper.name;
+                            color: Palette.chrome-text;
+                            font-size: 12.5 * Look.unit;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        if helper.detail != "": Text {
+                            text: helper.detail;
+                            color: Palette.muted;
+                            font-size: 11 * Look.unit;
+                            overflow: elide;
+                        }
+                    }
+                    CanvasActionPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: subagents row open chat button
+                        label: @tr("Open");
+                        clicked => { ArtifactPanelBridge.open-aux-helper(helper.session); }
+                    }
+                    CanvasActionPill {
+                        y: (parent.height - self.height) / 2;
+                        // i18n: subagents row stop button
+                        label: @tr("Stop");
+                        clicked => { ArtifactPanelBridge.stop-aux-work("helper", helper.session); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ArtifactPanelTerminalTab inherits VerticalLayout {
+    in property <bool> active-body;
+    property <[PanelTerminalEntry]> empty-terminal;
+    vertical-stretch: 1;
+    spacing: 0px;
+    Rectangle {
+        vertical-stretch: 0;
+        height: 36px;
+        background: Palette.raised;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: space-between;
+            Text {
+                // i18n: terminal tab sub-header title
+                text: @tr("Recent shell commands & output");
+                color: Palette.muted;
+                font-size: 11.5 * Look.unit;
+                vertical-alignment: center;
+            }
+            CanvasActionPill {
+                y: (parent.height - self.height) / 2;
+                // i18n: terminal tab launch interactive agent terminal button
+                label: @tr(">_ Interactive terminal");
+                key-id: "aux-open-terminal";
+                clicked => { ArtifactPanelBridge.open-interactive-terminal(); }
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Palette.border; }
+    if ArtifactPanelBridge.terminal-entries.length == 0: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        padding: 24px;
+        spacing: 8px;
+        Text {
+            // i18n: auxiliary terminal tab empty state
+            text: @tr("No shell commands recorded in this chat yet");
+            color: Palette.muted;
+            font-size: 13 * Look.unit;
+            horizontal-alignment: center;
+        }
+        Text {
+            // i18n: auxiliary terminal tab empty hint
+            text: @tr("Commands run by the agent and their output stream appear here.");
+            color: Palette.faint;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if ArtifactPanelBridge.terminal-entries.length > 0: ListView {
+        vertical-stretch: 1;
+        for entry in root.active-body && ArtifactPanelBridge.aux-tab == "terminal" ? ArtifactPanelBridge.terminal-entries : root.empty-terminal: VerticalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-top: 6px;
+            padding-bottom: 2px;
+            Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.window;
+                VerticalLayout {
+                    padding: 9px;
+                    spacing: 5px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: entry.status == "error" || entry.status == "failed"
+                                ? Palette.danger
+                                : entry.status == "running"
+                                    ? Palette.warning
+                                    : Palette.success;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "$ " + entry.command;
+                            color: Palette.chrome-text;
+                            font-family: Palette.code-family;
+                            font-size: 11.5 * Look.unit;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+                        if entry.stamp != "": Text {
+                            text: entry.stamp;
+                            color: Palette.faint;
+                            font-size: 10 * Look.unit;
+                            vertical-alignment: center;
+                        }
+                        CopyIcon {
+                            size: 13px;
+                            text: entry.output != "" ? entry.output : entry.command;
+                            label: @tr("Copy output");
+                        }
+                    }
+                    if entry.output != "": Text {
+                        text: entry.output;
+                        color: Palette.muted;
+                        font-family: Palette.code-family;
+                        font-size: 10.5 * Look.unit;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ArtifactPanelSourcesTab inherits VerticalLayout {
+    in property <bool> active-body;
+    property <[PanelSourceItem]> empty-sources;
+    vertical-stretch: 1;
+    spacing: 0px;
+    Rectangle {
+        vertical-stretch: 0;
+        height: 36px;
+        background: Palette.raised;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            Text {
+                text: ArtifactPanelBridge.sources-title == ""
+                    // i18n: sources drawer default header title
+                    ? @tr("Cited Sources")
+                    : ArtifactPanelBridge.sources-title;
+                color: Palette.chrome-text;
+                font-size: 12 * Look.unit;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Palette.border; }
+    if ArtifactPanelBridge.source-items.length == 0: VerticalLayout {
+        vertical-stretch: 1;
+        alignment: center;
+        padding: 24px;
+        spacing: 8px;
+        Text {
+            // i18n: sources drawer empty state
+            text: @tr("No sources cited yet");
+            color: Palette.muted;
+            font-size: 13 * Look.unit;
+            horizontal-alignment: center;
+        }
+        Text {
+            // i18n: sources drawer empty hint
+            text: @tr("Links and file references from assistant replies open here.");
+            color: Palette.faint;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    if ArtifactPanelBridge.source-items.length > 0: ListView {
+        vertical-stretch: 1;
+        for src in root.active-body && ArtifactPanelBridge.aux-tab == "sources" ? ArtifactPanelBridge.source-items : root.empty-sources: VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 6px;
+            padding-bottom: 2px;
+            Rectangle {
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: src-touch.has-hover ? Palette.accent : Palette.border;
+                background: src-touch.has-hover ? Palette.hover : Palette.raised;
+                accessible-role: button;
+                accessible-id: "panel-source:" + src.index;
+                accessible-label: src.title != "" ? src.title : src.label;
+                accessible-action-default => { ArtifactPanelBridge.open-source(src.kind, src.target); }
+                src-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { ArtifactPanelBridge.open-source(src.kind, src.target); }
+                }
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: Palette.accent.with-alpha(0.18);
+                            Text {
+                                text: src.index;
+                                color: Palette.accent;
+                                font-size: 10 * Look.unit;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 18px;
+                            width: skind.preferred-width + 10px;
+                            border-radius: 3px;
+                            background: src.kind == "file" ? Palette.success.with-alpha(0.14) : Palette.control;
+                            skind := Text {
+                                text: src.kind == "file" ? "FILE" : "WEB";
+                                color: src.kind == "file" ? Palette.success : Palette.muted;
+                                font-size: 9.5 * Look.unit;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: src.label;
+                            color: Palette.accent;
+                            font-family: src.kind == "file" ? Palette.code-family : Palette.body-family;
+                            font-size: 11.5 * Look.unit;
+                            font-weight: 600;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: src.kind == "file" ? @tr("Canvas →") : @tr("Open ↗");
+                            color: Palette.muted;
+                            font-size: 10.5 * Look.unit;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if src.title != "" && src.title != src.label: Text {
+                        text: src.title;
+                        color: Palette.chrome-text;
+                        font-size: 12 * Look.unit;
+                        font-weight: 500;
+                        overflow: elide;
+                    }
+                    if src.snippet != "": Text {
+                        text: src.snippet;
+                        color: Palette.muted;
+                        font-size: 11 * Look.unit;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 36px;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -44,18 +44,35 @@ fn window_ms(app: &App) -> std::time::Duration {
 }
 
 /// The actions `filter` finds: by their label in the app's language, by
-/// their English command name, or by their id.
+/// their English command name, or by their id. Direct label/action matches
+/// sort ahead of secondary catalogue descriptions while preserving default
+/// order within each tier.
 fn filtered(filter: &str) -> Vec<(&'static str, String)> {
     let filter = filter.to_lowercase();
-    keymap::actions()
+    if filter.is_empty() {
+        return keymap::actions();
+    }
+    let dashed = filter.replace(' ', "-");
+    let mut matched: Vec<(u8, (&'static str, String))> = keymap::actions()
         .into_iter()
-        .filter(|(action, label)| {
-            filter.is_empty()
-                || label.to_lowercase().contains(&filter)
-                || action.contains(&filter.replace(' ', "-"))
-                || crate::catalogue::find(action).is_some_and(|e| e.label.to_lowercase().contains(&filter))
+        .filter_map(|(action, label)| {
+            let lower = label.to_lowercase();
+            let rank = if lower == filter || action == dashed {
+                0
+            } else if lower.contains(&filter) || action.contains(&dashed) {
+                1
+            } else if crate::catalogue::find(action)
+                .is_some_and(|e| e.label.to_lowercase().contains(&filter))
+            {
+                2
+            } else {
+                return None;
+            };
+            Some((rank, (action, label)))
         })
-        .collect()
+        .collect();
+    matched.sort_by_key(|(rank, _)| *rank);
+    matched.into_iter().map(|(_, item)| item).collect()
 }
 
 fn context_of(editor: &Editor) -> &'static str {
@@ -442,8 +459,8 @@ mod tests {
 
     #[test]
     fn find_matches_labels_and_action_names() {
-        assert!(filtered("next agent").iter().any(|(a, _)| *a == "next-agent"));
-        assert!(filtered("NEXT AGENT").iter().any(|(a, _)| *a == "next-agent"));
+        assert_eq!(filtered("next agent").first().map(|(a, _)| *a), Some("next-agent"));
+        assert_eq!(filtered("NEXT AGENT").first().map(|(a, _)| *a), Some("next-agent"));
         assert!(filtered("split-right").iter().any(|(a, _)| *a == "split-right"));
         assert_eq!(filtered("").len(), keymap::actions().len());
     }

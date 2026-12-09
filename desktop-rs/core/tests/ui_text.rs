@@ -29,7 +29,10 @@ fn draws_nothing(path: &Path) -> bool {
         return true;
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    name.ends_with("_checks.rs") || matches!(name, "driver.rs" | "headless.rs" | "ui_text.rs")
+    name == "tests.rs"
+        || name.ends_with("_tests.rs")
+        || name.ends_with("_checks.rs")
+        || matches!(name, "driver.rs" | "headless.rs" | "ui_text.rs")
 }
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -137,7 +140,7 @@ fn allowed(lines: &[&str], line: usize) -> Option<bool> {
 const WAITING: &[(&str, &str, &str)] = &[
     ("engine/src/artifact_summary.rs", "{message} (HTTP {status})", "CL-078"),
     ("engine/src/form_events.rs", "{message} (HTTP {status})", "CL-078"),
-    ("engine/src/lib.rs", "{message} (HTTP {status})", "CL-078"),
+    ("engine/src/replies.rs", "{message} (HTTP {status})", "CL-078"),
     ("engine/src/panels.rs", "{message} (HTTP {status})", "CL-078"),
     ("engine/src/profile.rs", "HTTP {status}", "CL-078"),
     ("engine/src/queue.rs", "{message} (HTTP {status})", "CL-078"),

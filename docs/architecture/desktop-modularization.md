@@ -1,0 +1,206 @@
+# Rust Desktop Modularization Architecture
+
+**Status:** Canonical Desktop Reference  
+**Scope:** `desktop-rs/` (5-crate Cargo workspace)  
+**Related:** [`host-modularization.md`](host-modularization.md), [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `docs/compatibility.md`
+
+---
+
+## 1. Workspace Dependency DAG (5 Crates)
+
+`desktop-rs/` is organized as a 5-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers carry no UI toolkit or window-system dependencies, so protocol parsing, feature reconciliation, networking, and engine state transitions can be tested headlessly without Slint.
+
+```mermaid
+flowchart TD
+    subgraph L0["Layer 0: Pure Domain, Protocol & Feature Contract"]
+        core["clarp-core"]
+    end
+
+    subgraph L1["Layer 1: Async Network & Credentials"]
+        net["clarp-net"]
+    end
+
+    subgraph L2["Layer 2: Toolkit-Free Application Engine"]
+        engine["clarp-engine"]
+    end
+
+    subgraph L3["Layer 3: Slint Desktop Shell & Component Lab"]
+        slint_app["clarp-slint"]
+        lab["clarp-component-lab"]
+    end
+
+    net --> core
+    engine --> core
+    engine --> net
+    slint_app --> core
+    slint_app --> net
+    slint_app --> engine
+    lab --> core
+```
+
+### Crate Inventory by Layer
+
+| Layer | Crate | Path | Internal Dependencies | Responsibility |
+| --- | --- | --- | --- | --- |
+| 0 | `clarp-core` | `desktop-rs/core` | *(none)* | Pure, network- and toolkit-free domain logic: canonical module keys (`modules.rs`), `PodDesktopFeature` + `DesktopFeatureRegistry` + `features::catalog()`, typed preferences (`prefs/`), native form validation (`render_spec/`), org wire protocol & builders (`org_client/`), conversations, roster, panes, stories, Markdown, i18n, reading themes, UI text rubric |
+| 1 | `clarp-net` | `desktop-rs/net` | `clarp-core` | Async HTTP (`reqwest`), SSE event stream (`sse.rs`), WebSocket agent terminal (`terminal.rs`), OS secret store (`credentials/`), pairing, and `pod-org-host` HTTP/SSE client (`org.rs`) |
+| 2 | `clarp-engine` | `desktop-rs/engine` | `clarp-core`, `clarp-net` | Single-threaded UI-agnostic application controller (`Engine`): multi-Host peers, connection lifecycle & outage recovery, roster/archive sync, conversation log caching & eviction, SSE feature filtering, data-requirement gating, live turn projection, queues, notifications, updates, teams, intentions, dashboards, voice, and search |
+| 3 | `clarp-slint` | `desktop-rs/slint-app` | `clarp-core`, `clarp-net`, `clarp-engine` | Production Slint desktop binary (`clarp-slint`): Boot Composition Root (`src/composition.rs`), app lifecycle (`src/app/`), data-driven `NavRail`/`Sidebar`, feature bridges (`ui/features/`), pure-props `ui/kit/`, view controllers, platform audio/webview/tray integrations, and feature-gated headless E2E driver (`--features e2e`) |
+| 3 | `clarp-component-lab` | `desktop-rs/component-lab` | `clarp-core` | Isolated headless software-rendered UX component lab and pixel-symmetry auditor reusing production Slint UI components from `slint-app/ui/` without instantiating `clarp-engine` or networking |
+
+---
+
+## 2. Feature Composition: `PodDesktopFeature`, `DesktopFeatureRegistry`, and `composition.rs`
+
+All core and optional Desktop capabilities are composed through **Inversion of Control** in `desktop-rs/core/src/features/` and wired once at startup in `desktop-rs/slint-app/src/composition.rs`.
+
+### `PodDesktopFeature` Contract (`core/src/features/mod.rs`)
+
+Every Desktop module implements `PodDesktopFeature: Send + Sync`:
+
+- **Identity & metadata:** `id() -> ClarpModule`, `is_core() -> bool`, and `descriptor() -> FeatureDescriptor`.
+- **Declarative slots on `FeatureDescriptor`:**
+  - `nav_item` / `extra_nav_items`: `NavRailItemSpec` entries defining placement (`NavPlacement::Primary` or `NavPlacement::Footer`), deterministic sort `order`, icon key, label, `NavRailAction::Surface` or `NavRailAction::Command`, optional reactive `NavBadgeKind` (`Artifacts`, `Attention`, `IntentionsAttention`), shortcut hint, and optional `in_sidebar_footer` projection.
+  - `commands`: `CommandSpec` entries gating keyboard shortcuts and the `Ctrl+K` command palette.
+  - `settings_section`: optional `SettingsSectionSpec` gating Settings sections by canonical key (e.g. `"VOICE & AUDIO"`, `"NOTIFICATIONS"`).
+  - `sse_event_kinds`: Host SSE event `type` names owned by the module.
+  - `artifact_kinds`: artifact kinds rendered or handled by the module.
+  - `data_requirements`: shared Host feeds needed while active (`FeatureDataRequirement::ArtifactsFeed`, `TranscriptionCapabilities`, `VoicePlayback`).
+  - `cross_host_enabled`: when `true` (e.g. `Updates`, `Stories`), multi-Host reconciliation enables the feature if **any** connected Host supports it.
+- **Registration & teardown:** `register(&self, reg: &mut FeatureRegistrar) -> Box<dyn FeatureTeardown>` registers the descriptor's contributions and returns a teardown handle invoked when the feature is dynamically toggled off.
+
+### `DesktopFeatureRegistry` Reconciliation (`core/src/features/registry.rs`)
+
+1. `DesktopFeatureRegistry::from_catalog()` loads all 20 modules from `features::catalog()` and immediately activates the 3 always-on core modules (`Chats`, `Core`, `Settings`).
+2. `reconcile_for_settings(&settings, primary_host, all_hosts)` computes the effective enabled set via `resolve_enabled_modules`, intersecting local module preset/toggles (`Minimal`, `Standard`, `Full`, or custom overrides) with the primary Host's `/server-info` `HostModuleManifest` (or the union of connected Hosts for `cross_host_enabled` features).
+3. `reconcile(&enabled)` enforces three invariants:
+   - Core modules are never disabled.
+   - Reconciling with the same effective set is a strict no-op (zero teardowns, zero re-registrations).
+   - Newly disabled features tear down first in **reverse registration order**; newly enabled features register in **deterministic catalog order**; materialized slot snapshots (`nav_items`, `commands`, `settings_sections`, `sse_event_kinds`, `artifact_kinds`, `data_requirements`) rebuild atomically.
+
+### Canonical Catalog (`core/src/features/catalog.rs` — All 20 Modules)
+
+| Module (`ClarpModule::*`) | Tier | Nav Items (Placement / Order) | Sidebar Footer | Commands | Settings Section | Data Requirements | Cross-Host |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `Chats` | Core | `nav.chats` (Primary, 0) | No | `chats` | `CHATS` | — | No |
+| `Core` | Core | `nav.search` (Primary, 10), `nav.artifacts` (Primary, 20), `nav.interaction-mode` (Footer, 950) | No | `search-messages`, `toggle-artifacts`, `toggle-interaction-mode` | `HOST` | — | No |
+| `Settings` | Core | `nav.settings` (Footer, 1000) | Yes (`sidebar-settings`) | `settings` | `ALL SETTINGS` | — | No |
+| `Updates` | Baseline | `nav.updates` (Primary, 100) | Yes (`sidebar-updates`) | `updates`, `next-attention` | — | `ArtifactsFeed` | Yes |
+| `Notifications` | Baseline | — | No | — | `NOTIFICATIONS` | — | No |
+| `Organization` | Optional | `nav.organization` (Primary, 140) | No | `organization` | — | — | No |
+| `Intentions` | Optional | `nav.intentions` (Primary, 110) | No | `intentions` | — | `ArtifactsFeed` | No |
+| `Dashboards` | Optional | `nav.dashboards` (Primary, 120) | No | `dashboards` | — | `ArtifactsFeed` | No |
+| `Teams` | Optional | `nav.teams` (Primary, 130) | Yes (`sidebar-teams`) | `teams` | — | — | No |
+| `Voice` | Optional | `nav.voice` (Footer, 900) | No | `talk`, `mute` | `VOICE & AUDIO` | `TranscriptionCapabilities`, `VoicePlayback` | No |
+| `Calls` | Optional | — | No | — | — | `TranscriptionCapabilities` | No |
+| `Oracle` | Optional | — | No | — | — | — | No |
+| `Meetings` | Optional | — | No | — | — | `TranscriptionCapabilities` | No |
+| `Stories` | Optional | — | No | — | — | `ArtifactsFeed` | Yes |
+| `Goals` | Optional | — | No | — | — | `ArtifactsFeed` | No |
+| `Janitors` | Optional | — | No | — | — | — | No |
+| `Podcasts` | Optional | — | No | — | — | `ArtifactsFeed` | No |
+| `CarMode` | Optional | — | No | — | — | — | No |
+| `Watch` | Optional | — | No | — | — | — | No |
+| `Flic` | Optional | — | No | — | — | — | No |
+
+### Boot Composition Root (`slint-app/src/composition.rs`)
+
+`composition.rs` is the sole composition root in `clarp-slint`:
+
+- `composition::new_registry()` builds `DesktopFeatureRegistry::from_catalog()`.
+- `composition::reconcile(app, window)` reconciles `app.features` against `engine.settings()`, `engine.host_modules()`, and `engine.all_host_modules()`, projects active primary, footer, and sidebar-footer `RailItem` models into `NavBridge` via `sync_nav_models`, and automatically retreats `window.set_surface("chats")` (clearing hidden surfaces) whenever `registry.fallback_surface(current)` reports that the active surface was disabled.
+
+### Engine SSE Event Filtering & Data Requirements (`engine/src/`)
+
+`Engine` owns its own `DesktopFeatureRegistry` instance reconciled on construction, preference reloads (`reload_preferences`), and `/server-info` updates (`Engine::reconcile_features()`):
+
+- **SSE Event Filtering (`engine/src/sse.rs`):** `Engine::handle_sse` inspects every incoming `SseSignal::Event(event)` and drops it immediately if `!self.features.is_sse_event_allowed(kind)`. Events owned by an inactive catalog module (e.g. `"audio"`, `"tts-error"`, `"intention-updated"`, `"dashboard-updated"`, `"story-updated"`, `"attention-updated"`) are discarded before reaching any feature handler, while core and additive unknown events pass through per contract.
+- **Data Requirements (`engine/src/state.rs`, `host_status.rs`, `voice.rs`, `updates.rs`):** Network fetches for shared feeds are gated declaratively through `Engine::has_data_requirement`:
+  - `needs_artifacts_and_attention_feed()` (`FeatureDataRequirement::ArtifactsFeed`) gates `/artifacts` and `/attention`.
+  - `needs_transcription_capabilities()` (`FeatureDataRequirement::TranscriptionCapabilities`) gates `/transcription-capabilities`.
+  - `needs_voice_playback()` (`FeatureDataRequirement::VoicePlayback`) gates `/tts/providers` and `/clips/recoverable`.
+
+---
+
+## 3. UI Architecture: Data-Driven Navigation, Feature Bridges, `ui/kit/`, and Modular Splits
+
+### Data-Driven `NavRail` & `Sidebar` Footer
+
+Neither `nav_rail.slint` nor `sidebar.slint` contains per-module boolean visibility flags. Both bind directly to reactive `[RailItem]` models exposed by `NavBridge` (`slint-app/ui/features/nav_bridge.slint`):
+
+- `NavBridge.primary-items` renders the top navigation rail group.
+- `NavBridge.footer-items` renders the bottom utility rail group.
+- `NavBridge.sidebar-footer-items` renders the compact sidebar footer when the left rail is hidden.
+
+### Feature Bridges (`slint-app/ui/features/`)
+
+To keep `AppWindow` (`ui/app.slint`, ~595 LOC) free of feature-specific state bloat, feature surfaces and overlays communicate through dedicated Slint `export global` bridges re-exported from `app.slint`:
+
+| Bridge File | Global | Domain |
+| --- | --- | --- |
+| `ui/features/nav_bridge.slint` | `NavBridge` (`RailItem`) | Data-driven `NavRail` and `Sidebar` footer item models |
+| `ui/features/updates_bridge.slint` | `UpdatesBridge` | Attention, jobs, and artifacts updates surface |
+| `ui/features/teams_bridge.slint` | `TeamsBridge` | Teams surface, members, messages, and create/edit dialogs |
+| `ui/features/preview_bridge.slint` | `PreviewBridge` | App update preview panel and release version switching |
+| `ui/features/processes_bridge.slint` | `ProcessesBridge` | Running jobs and helper processes popover |
+| `ui/features/keymap_bridge.slint` | `KeymapBridge` | Key bindings editor rows, filter, profile JSON, and actions |
+| `ui/features/report_bridge.slint` | `ReportBridge` | Report view, image viewer, and block viewer overlays |
+| `ui/features/connection_bridge.slint` | `ConnectionBridge` | Host connection/pairing dialog and saved-host repair |
+| `ui/features/dialogs_bridge.slint` | `DialogsBridge` | Help overlay and select-text modal state |
+
+Overlay mounting is separated out of `app.slint` into `ui/chrome_overlays.slint` (`ShortcutBar`, `ErrorBanner`, `VimWhichKey`, `HelpOverlay`, `SaveToast`) and `ui/app_overlays.slint` (`AppOverlays`).
+
+### Pure-Props `ui/kit/` & `clarp-component-lab`
+
+Reusable visual primitives live under `slint-app/ui/kit/` as pure-props Slint components (depending only on `theme.slint` tokens, never on feature globals or `AppWindow`):
+
+- `ui/kit/buttons.slint`: button primitives (`GhostButton`, `ActionButton`, icon buttons).
+- `ui/kit/cards.slint`: card surface containers and borders.
+- `ui/kit/chips.slint`: `KeyHint`, badges, and pill tags.
+
+`clarp-component-lab` compiles and software-renders production Slint components directly from `slint-app/ui/` into PNG snapshots for visual inspection and pixel-symmetry audits without booting a Host or `clarp-engine`.
+
+### Cohesive Submodule Structure (<= 1,800 LOC Ceiling)
+
+Large Rust and Slint subsystems are decomposed into focused submodules with 100% re-exports at their canonical entrypoints:
+
+- **`clarp-core`:** `core/src/org_client/{mod,models,http,parse,tests}.rs`, `core/src/prefs/{mod,specs,io,schema}.rs`, `core/src/render_spec/{mod,schema,validate,responses,tests}.rs`.
+- **`clarp-engine`:** `engine/src/lib.rs` (core struct, pump loop, `Change`/`Message` definitions, <= 900 LOC) paired with `state.rs`, `sync.rs`, `conversations.rs`, `replies.rs`, and `sse.rs`.
+- **`clarp-slint` Rust:** `src/main.rs` + `src/app/{mod,startup,wire,events,refresh}.rs`, `src/artifact_panel/{mod,canvas,citations,pdf,zoom,tests}.rs`, `src/artifacts_view/{mod,browser,downloads,navigation,pictures,tests}.rs`, `src/panes/{mod,layout,live,thinking,transcript}.rs`, `src/org_view/{mod,auth,rooms,agents,governance}.rs`, and `src/e2e/` (feature-gated behind `--features e2e`).
+- **`clarp-slint` UI:** `ui/transcript/{models,blocks,cards,row}.slint`, `ui/artifact_panel/{models,pills,header,aux_tabs}.slint`, and `ui/workspace/{models,instant_canvas,pane_header}.slint`.
+
+---
+
+## 4. Automated Boundary Guards
+
+Architectural invariants in `desktop-rs/` are enforced by automated Rust tests rather than convention alone:
+
+| Guard | Location | What It Enforces |
+| --- | --- | --- |
+| `catalog_covers_all_canonical_modules_with_unique_nav_ids` | `desktop-rs/core/tests/features.rs` | Every `ClarpModule::ALL` variant has exactly one entry in `features::catalog()` with matching `is_core` flag and globally unique `nav.*` IDs. |
+| `full_preset_*` / `standard_preset_*` / `minimal_preset_*` / `dynamic_reconciliation_*` / `teardown_runs_in_reverse_registration_order_without_leaks` | `desktop-rs/core/tests/features.rs` | Verifies preset activation matrices, core-module non-removability, multi-Host union for `cross_host_enabled` features, strict no-op idempotency, and LIFO teardown order. |
+| `boundary_zero_scattered_module_enabled_in_core_ui` | `desktop-rs/core/tests/features.rs` | Scans all production `.rs` files in `slint-app/src/` (excluding `composition.rs`, `settings_view.rs`, `catalogue/settings.rs`, and `e2e/`) and forbids `module_enabled` calls; scans all `.slint` files in `slint-app/ui/` and forbids hardcoded per-module visibility flags (`show-updates`, `module-teams`, etc.). |
+| `no_desktop_source_file_exceeds_1800_lines` | `desktop-rs/core/tests/features.rs` | Walks every non-test, non-e2e `.rs` and `.slint` file across `desktop-rs/{core,net,engine,slint-app,component-lab}` (excluding `target/`, `tests/`, `e2e/`, `tests.rs`, `*_tests.rs`) and fails CI if any source file exceeds **1,800 lines**. |
+| `the_desktop_draws_no_text_the_rubric_refuses` | `desktop-rs/core/tests/ui_text.rs` | Parses string literals across all `.rs` and `.slint` sources and enforces the visual copy rubric (forbidding internal jargon, raw IDs, HTTP status leaks, and unapproved phrasing). |
+| `sse_feature_filter_tests` & `engine/tests/modules.rs` | `desktop-rs/engine/src/sse.rs`, `desktop-rs/engine/tests/modules.rs` | Verifies that disabled features drop their owned SSE events at the engine ingress and clear `FeatureDataRequirement` flags across preset changes and Host manifests. |
+
+---
+
+## 5. Adding a New Desktop Feature Module (Step-by-Step)
+
+1. **Add the canonical module variant in `clarp-core`.**  
+   Register the key, aliases, and preset membership on `ClarpModule` in `desktop-rs/core/src/modules.rs` (matching `server-rs/crates/clarp-protocol/src/modules.rs` if Host-backed).
+
+2. **Declare the feature descriptor in `features::catalog()`.**  
+   Add a `<feature>_descriptor()` function and register it in `catalog()` inside `desktop-rs/core/src/features/catalog.rs`, declaring its `NavRailItemSpec` (if surfaced in the rail or sidebar footer), `CommandSpec` list, optional `SettingsSectionSpec`, `sse_event_kinds`, `artifact_kinds`, `data_requirements`, and `cross_host_enabled` flag.
+
+3. **Add engine state and gating without scattering module checks.**  
+   Put feature engine logic in its own module under `desktop-rs/engine/src/<feature>.rs`. Rely on `Engine::handle_sse`'s registry filter for SSE traffic and `Engine::has_data_requirement(...)` (or `Engine::module_enabled(...)` inside the feature's own engine module) for data fetches.
+
+4. **Create a Slint bridge and view controller.**  
+   - Add `desktop-rs/slint-app/ui/features/<feature>_bridge.slint` exporting `<Feature>Bridge` and re-export it from `ui/app.slint`.
+   - Build the UI using pure-props primitives from `ui/kit/` in `ui/<feature>.slint` (or a subdirectory `ui/<feature>/` if multi-section) — never add `show-<feature>` or `module-<feature>` booleans to `.slint` files.
+   - Add `desktop-rs/slint-app/src/<feature>_view.rs` (or `src/<feature>_view/` submodules) and wire its bridge callbacks from `src/app/wire.rs`. Never call `module_enabled` in core UI files outside `composition.rs` and settings.
+
+5. **Update tests, keep every file <= 1,800 LOC, and verify.**  
+   Update `desktop-rs/core/tests/features.rs` for the new catalog entry and preset expectations, confirm `no_desktop_source_file_exceeds_1800_lines`, `boundary_zero_scattered_module_enabled_in_core_ui`, and `ui_text` pass via `buildbox-cargo`, and run the `Desktop checks` workflow before landing.
