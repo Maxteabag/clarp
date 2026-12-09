@@ -11,122 +11,79 @@ use slint::{ComponentHandle, Model};
 use crate::headless;
 
 // ---- launch dialogs
-#[path = "launch_checks.rs"]
 mod launch_checks;
-#[path = "host_down_checks.rs"]
 mod host_down_checks;
 // ---- profile and overview
-#[path = "profile_checks.rs"]
 mod profile_checks;
 // ---- the chat's scrolling
-#[path = "scroll_checks.rs"]
 mod scroll_checks;
 // ---- artifacts in the chat
-#[path = "artifact_checks.rs"]
 mod artifact_checks;
 // ---- artifacts from the keyboard alone
-#[path = "artifact_key_checks.rs"]
 mod artifact_key_checks;
 // ---- the error banner
-#[path = "banner_checks.rs"]
 mod banner_checks;
 // ---- the chat's Send, Stop and jump-to-latest buttons
-#[path = "buttons_checks.rs"]
 mod buttons_checks;
 // ---- link hints
-#[path = "link_hint_checks.rs"]
 mod link_hint_checks;
-#[path = "theme_checks.rs"]
 mod theme_checks;
 // ---- startup with a real Host's roster
-#[path = "startup_checks.rs"]
 mod startup_checks;
 // ---- live items
-#[path = "live_checks.rs"]
 mod live_checks;
-#[path = "observe_checks.rs"]
 mod observe_checks;
-#[path = "a2a_checks.rs"]
 mod a2a_checks;
-#[path = "row_overlap_checks.rs"]
 mod row_overlap_checks;
-#[path = "quiet_checks.rs"]
 mod quiet_checks;
-#[path = "notify_checks.rs"]
 mod notify_checks;
-#[path = "conversation_checks.rs"]
 mod conversation_checks;
 // ---- the keyboard after the window loses and regains it
-#[path = "refocus_checks.rs"]
 mod refocus_checks;
-#[path = "scrollbar_checks.rs"]
 mod scrollbar_checks;
 // ---- the reader's own font per theme
-#[path = "font_checks.rs"]
 mod font_checks;
 // ---- agent portraits at their device size
-#[path = "avatar_checks.rs"]
 mod avatar_checks;
 // ---- the in-app player (a synthetic clip, libmpv)
-#[path = "playback_checks.rs"]
 mod playback_checks;
 // ---- message search and @-mentions
-#[path = "search_checks.rs"]
 mod search_checks;
 // ---- every preference (Ctrl+K, Settings, :set, the settings file)
-#[path = "customize_checks.rs"]
 mod customize_checks;
 // ---- the chat's own zoom
-#[path = "zoom_checks.rs"]
 mod zoom_checks;
-#[path = "codeblock_checks.rs"]
 mod codeblock_checks;
 // ---- chats from all paired Hosts
-#[path = "all_hosts_checks.rs"]
 mod all_hosts_checks;
 // ---- vim mode: the keyboard without Ctrl
-#[path = "vim_checks.rs"]
 mod vim_checks;
 // ---- a send as it is drawn: the grace period and the send animation
-#[path = "send_checks.rs"]
 mod send_checks;
 // ---- an agent's background processes by keyboard: list, output, stop
-#[path = "processes_checks.rs"]
 mod processes_checks;
 // ---- what Stop did, who stopped it and why (Host contract 61)
-#[path = "stop_checks.rs"]
 mod stop_checks;
 // ---- a stalled turn: the working indicator says so and offers Stop (#249)
-#[path = "stall_checks.rs"]
 mod stall_checks;
 // ---- a failed turn explained: one card, repeats as one (contract 220)
-#[path = "turn_error_checks.rs"]
 mod turn_error_checks;
 // ---- why an agent cannot answer now: one line in the row and the header (#918)
-#[path = "availability_checks.rs"]
 mod availability_checks;
 // ---- the agent list kept, marked stale and retried when the snapshot fails
-#[path = "roster_checks.rs"]
 mod roster_checks;
-#[path = "explorer_checks.rs"]
 mod explorer_checks;
 // ---- a running helper under a finished one stays openable (#937)
-#[path = "nested_helper_checks.rs"]
 mod nested_helper_checks;
 // ---- a narrow window: the panes stay inside it
-#[path = "narrow_checks.rs"]
 mod narrow_checks;
 // ---- the Host's kept processes in the settings (lane_settings)
-#[path = "lanes_checks.rs"]
 mod lanes_checks;
 // ---- native forms (render_spec) in the chat
-#[path = "render_spec_checks.rs"]
 mod render_spec_checks;
 // ---- Settings → Language switches the window's language at once
-#[path = "language_checks.rs"]
 mod language_checks;
 // ---- what animating costs the UI thread
-#[path = "budget_checks.rs"]
 mod budget_checks;
 
 pub const PROMPT: &str = "Hello from the Slint desktop end-to-end run, please answer";

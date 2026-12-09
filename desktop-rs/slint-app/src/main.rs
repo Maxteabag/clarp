@@ -17,7 +17,7 @@ mod catalogue;
 mod chat_menu;
 mod commands;
 #[cfg(feature = "e2e")]
-mod driver;
+mod e2e;
 #[cfg(feature = "e2e")]
 mod headless;
 mod host_down_view;
@@ -1703,7 +1703,7 @@ fn main() {
                 };
                 row = unsent.unwrap_or_default().into();
                 #[cfg(feature = "e2e")]
-                if driver::lose_send_row() {
+                if e2e::lose_send_row() {
                     row = format!("{row}:not-drawn").into();
                 }
                 // Respect conversation/scrollOnSend when scrolled up; keep
@@ -2317,11 +2317,11 @@ fn main() {
     drop(state);
     #[cfg(feature = "e2e")]
     if let Some(out) = e2e_out {
-        driver::start(out);
+        e2e::start(out);
     } else if let Some(name) = check {
-        driver::start_check(&name, arg("--out").unwrap_or_else(|| ".".into()));
+        e2e::start_check(&name, arg("--out").unwrap_or_else(|| ".".into()));
     } else if let Some(path) = shot {
-        driver::start_shot(path, arg("--select").unwrap_or_default());
+        e2e::start_shot(path, arg("--select").unwrap_or_default());
     }
     if let Err(error) = window.run() {
         eprintln!("clarp-slint: {error}");
@@ -2333,7 +2333,7 @@ fn main() {
         app.engine.borrow_mut().shutdown();
     }
     #[cfg(feature = "e2e")]
-    std::process::exit(driver::exit_code());
+    std::process::exit(e2e::exit_code());
     #[cfg(not(feature = "e2e"))]
     std::process::exit(0);
 }

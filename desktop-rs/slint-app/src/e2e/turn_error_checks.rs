@@ -15,7 +15,7 @@ use super::{Stage, app_now, check, control, posts, run_stages, shot};
 const SESSION: &str = "rachel";
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("../../tests/fixtures/turn-errors.json")).expect("the fixture is JSON")
+    serde_json::from_str(include_str!("../../../tests/fixtures/turn-errors.json")).expect("the fixture is JSON")
 }
 
 /// The fixture's `/log` rows through the one whose id is `last`.
