@@ -15,9 +15,9 @@ mod folds;
 pub fn casefold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
     for sign in text.chars() {
-        match folds::FOLDS.binary_search_by_key(&u32::from(sign), |(from, _)| *from) {
-            Ok(at) => folded.push_str(folds::FOLDS[at].1),
-            Err(_) => folded.push(sign),
+        match folds::lookup(u32::from(sign)) {
+            Some(folded_sign) => folded.push_str(folded_sign),
+            None => folded.push(sign),
         }
     }
     folded

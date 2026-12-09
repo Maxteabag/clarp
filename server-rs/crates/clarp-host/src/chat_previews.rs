@@ -8,7 +8,7 @@
 //! `chat_previews=1` names the chats on screen (`visible`, beside `live`); a chat both followed
 //! and on screen is sent all of it, as before. Of every other chat the stream sends, in place of
 //! those changes, a preview: an `agent-roster` event of kind `preview` with the fields of the
-//! chat's snapshot row the list shows ([`crate::edge::PREVIEW_FIELDS`]), at most one every
+//! chat's snapshot row the list shows (`edge::agents::preview_fields`), at most one every
 //! [`EVERY`] per chat, made when it is sent from what the Host holds of the agent then.
 //!
 //! What the app acts on goes on as before for every chat: the roster's own events (with

@@ -1,0 +1,709 @@
+//! An agent moves to another backend and keeps its conversation: feature
+//! `agent_backend_transit`, contract 158 (issue 720).
+//!
+//! `POST /agent-transit` starts a change and answers `202 {transit_id}`; the change goes on in
+//! the Host, telling how it goes with the event `agent-transit` (`reading`, `translating`,
+//! `registering`, `switching`, then `done` or `failed`), and `GET /agent-transit` answers its
+//! latest state to an app that reconnects. While it runs, the agent's roster row carries it
+//! (`transit`).
+//!
+//! The agent's conversation is the Host's own record of it: what the user said and what the
+//! agent answered, turn by turn. That record is written as a session of the new tool, in the
+//! tool's own format, where the Host's turns find it ([`clarp_backend::transit`]); the agent's
+//! log says, in one write, that the agent goes on with that tool and that session, with the
+//! one row every app shows of it; and its record in the fleet takes the new tool, model and
+//! effort. The conversation's name (`conversation_id`), its persona, voice, goals, jobs and
+//! history stay as they are: an app keeps what it cached.
+//!
+//! Antigravity gets no session (the Host never opens its database): its next turn begins one
+//! that opens with the Host's record of the conversation ([`clarp_kernel::told::carried`]).
+//!
+//! Nothing changes while a turn runs or messages wait. A session that was written and then
+//! not used is taken back. The log's write is the change: a Host that stops before its fleet
+//! record follows still runs the agent on the new tool when it opens it again
+//! (`agent::Worker::open`). What the Host knows of changes is kept in memory: a Host started
+//! again has forgotten the finished ones.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::Duration;
+
+use axum::Json;
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use clarp_backend::transit;
+use clarp_kernel::roster as rules;
+use serde_json::{Value, json};
+
+use crate::edge::{self, ApiError, App};
+use crate::fleet::Amend;
+use crate::hub::Hub;
+use crate::roster::{Fields, Refusal};
+
+mod carry;
+mod runner;
+#[cfg(test)]
+mod tests;
+
+pub use carry::budget_of;
+pub(crate) use carry::carry;
+pub(crate) use runner::summarize_for_session_compaction;
+use runner::{Goal, Shown, fail, run};
+/// The tools an agent can be moved to: those that keep a conversation of their own.
+pub const TARGETS: [&str; 6] = ["claude", "codex", "agy-acp", "grok", "opencode", "muse"];
+
+/// How many changes the Host remembers, the finished ones forgotten first.
+const KEPT: usize = 256;
+
+/// Tells how a change goes: a phase, as it is reached.
+#[derive(Clone)]
+pub struct Progress(Arc<dyn Fn(&'static str) + Send + Sync>);
+
+impl Progress {
+    pub fn tell(&self, phase: &'static str) {
+        (self.0)(phase);
+    }
+}
+
+impl std::fmt::Debug for Progress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Progress")
+    }
+}
+
+/// What the agent's own thread is asked to do: go on with this tool.
+#[derive(Debug, Clone)]
+pub struct Change {
+    pub from: String,
+    pub backend: String,
+    pub model: String,
+    pub effort: String,
+    pub preserve_selection: bool,
+    /// The version of the new tool, as it says it, when the Host knows it.
+    pub tool_version: Option<String>,
+    /// The tool and the model as a person reads them, for the row the change leaves.
+    pub shown_as: (String, String),
+    /// The tool the agent moves from, as a person reads it.
+    pub shown_from: String,
+    /// How many signs of the conversation the new tool is given at most ([`budget_of`]).
+    pub budget: usize,
+    /// What stands for the older part of the conversation where it does not all fit.
+    pub summary: Option<transit::Summary>,
+    /// The new tool keeps its conversations where the old one did ([`clarp_backend::same_store`]):
+    /// the agent goes on in the same conversation, and nothing is carried.
+    pub same_store: bool,
+    pub progress: Progress,
+}
+
+/// What came of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    /// The new tool's own session, when one was written.
+    pub backend_session: Option<String>,
+    pub carried: usize,
+    pub user: usize,
+    pub assistant: usize,
+    /// What was said that was read and not carried as it was, the oldest, beyond the budget.
+    pub omitted: usize,
+    /// Who summarized what was not carried as it was (`agent` or `model`), where it was.
+    pub summary: Option<&'static str>,
+}
+
+/// Why it did not happen. Nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// A turn runs, or messages wait.
+    Busy {
+        live: bool,
+        waiting: usize,
+    },
+    Failed {
+        stage: &'static str,
+        why: String,
+    },
+}
+
+
+// ---- what the Host knows of changes ---------------------------------------------------------
+
+#[derive(Default)]
+struct Book {
+    /// Each change's state as the apps are told it, by its id.
+    states: HashMap<String, Value>,
+    /// The ids in the order the changes began.
+    order: VecDeque<String>,
+    /// A change by the agent and the request that began it.
+    asked: HashMap<(String, String), String>,
+    /// The change that runs now, by the agent's id.
+    running: HashMap<String, String>,
+}
+
+static BOOK: LazyLock<Mutex<Book>> = LazyLock::new(|| Mutex::new(Book::default()));
+
+fn book() -> std::sync::MutexGuard<'static, Book> {
+    BOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Book {
+    fn begin(&mut self, request: Option<(String, String)>, state: Value) {
+        let id = state["transit_id"].as_str().unwrap_or_default().to_string();
+        let agent = state["agent_id"].as_str().unwrap_or_default().to_string();
+        self.running.insert(agent, id.clone());
+        if let Some(request) = request {
+            self.asked.insert(request, id.clone());
+        }
+        self.states.insert(id.clone(), state);
+        self.order.push_back(id);
+        // The oldest finished are forgotten first; one that runs never is.
+        let mut kept = self.order.len();
+        let mut at = 0;
+        while kept > KEPT && at < self.order.len() {
+            let old = self.order[at].clone();
+            let finished = !self.running.values().any(|running| *running == old);
+            if finished {
+                self.order.remove(at);
+                self.states.remove(&old);
+                self.asked.retain(|_, id| *id != old);
+                kept -= 1;
+            } else {
+                at += 1;
+            }
+        }
+    }
+}
+
+/// The change of this agent that runs now, as its roster row carries it, or null.
+pub fn has_running() -> bool {
+    !book().running.is_empty()
+}
+
+pub fn running_of(agent_id: &str) -> Value {
+    let book = book();
+    book.running
+        .get(agent_id)
+        .and_then(|id| book.states.get(id))
+        .map_or(Value::Null, |state| {
+            json!({
+                "transit_id": state["transit_id"],
+                "phase": state["phase"],
+                "backend": state["backend"],
+                "model": state["model"],
+            })
+        })
+}
+
+/// Only an actual backend switch fences the mailbox.
+pub(crate) fn holds_mailbox(agent_id: &str) -> bool {
+    let book = book();
+    book.running
+        .get(agent_id)
+        .and_then(|id| book.states.get(id))
+        .is_some_and(|state| state["backend"] != state["previous_backend"])
+}
+
+/// A change's state, as `GET /agent-transit` answers it.
+fn state_of(id: &str) -> Option<Value> {
+    book().states.get(id).cloned()
+}
+
+/// Moves a change to `phase` and tells the apps. A finished change no longer runs.
+fn reach(hub: &Hub, now_ms: i64, id: &str, phase: &str, more: &[(&str, Value)]) {
+    let told = {
+        let mut book = book();
+        let Some(state) = book.states.get_mut(id) else {
+            return;
+        };
+        state["phase"] = json!(phase);
+        for (key, value) in more {
+            state[*key] = value.clone();
+        }
+        let mut told = state.clone();
+        told["type"] = json!("agent-transit");
+        let agent = state["agent_id"].as_str().unwrap_or_default().to_string();
+        let session = state["session"].clone();
+        if matches!(phase, "done" | "failed") {
+            book.running.remove(&agent);
+        }
+        (told, session)
+    };
+    hub.publish(told.0, now_ms);
+    if matches!(phase, "done" | "failed") {
+        hub.publish(
+            json!({"type": "agent-roster", "kind": "agent-transit", "session": told.1}),
+            now_ms,
+        );
+    }
+}
+
+// ---- what can be chosen ---------------------------------------------------------------------
+
+/// The version in what a tool says of itself: `2.1.321` of `2.1.321 (Claude Code)`, `0.167.1`
+/// of `codex-cli 0.167.1`.
+fn version_in(said: &str) -> Option<String> {
+    said.split_whitespace()
+        .find(|word| word.contains('.') && word.starts_with(|sign: char| sign.is_ascii_digit()))
+        .map(str::to_string)
+}
+
+/// A moment as the tools write it, in milliseconds.
+fn ms_of(said: &Value) -> Option<i64> {
+    said.as_str()?
+        .parse::<jiff::Timestamp>()
+        .ok()
+        .map(jiff::Timestamp::as_millisecond)
+}
+
+/// Whether an agent can be moved to a tool now, and why not: what `GET /agent-model-options`
+/// adds to the tool's row (`available`, `unavailable_reason`, `until_ms`,
+/// `unavailable_detail`), and the model the tool runs when none is named (`default` on its
+/// model). `row` is the tool's row in that answer.
+fn judge(backend: &str, row: &mut Value, used_up: &crate::quota::UsedUp, default: Option<&str>) {
+    let home = crate::config::home();
+    let (reason, until) = if !TARGETS.contains(&backend) {
+        (Some("not_supported"), None)
+    } else if row["installed"] != true || clarp_backend::by_id(backend).is_none() {
+        (Some("not_installed"), None)
+    } else if row["authenticated"] == false
+        || clarp_backend::by_id(backend)
+            .and_then(|tool| tool.login_file(&home))
+            .is_some_and(|login| !login.is_file())
+    {
+        (Some("signed_out"), None)
+    } else if let Some(used) = used_up.get(backend) {
+        (Some("usage_limit"), ms_of(&used["resets_at"]))
+    } else {
+        (None, None)
+    };
+    row["available"] = json!(reason.is_none());
+    row["unavailable_reason"] = json!(reason);
+    row["until_ms"] = json!(until);
+    // What the Host could not check would be said here (`error`); nothing it checks fails so.
+    row["unavailable_detail"] = Value::Null;
+    // The tool listed which models its login runs (`cli_probe`, as Codex does): what the Host
+    // knows of it besides (a model of the bundled catalogue the login may not run) is not
+    // offered. A sighting of the one model it last ran (`cli_cache`, Claude Code's) lists
+    // nothing, and the catalogue stays.
+    let asked_the_tool = row["source"]["kind"] == "cli_probe";
+    let Some(models) = row["models"].as_array_mut() else {
+        return;
+    };
+    if asked_the_tool {
+        models.retain(|model| model["source"]["kind"] != "static_fallback");
+    }
+    let named = default.filter(|default| {
+        models
+            .iter()
+            .any(|model| model["id"].as_str() == Some(*default))
+    });
+    for (at, model) in models.iter_mut().enumerate() {
+        let is = match named {
+            Some(default) => model["id"].as_str() == Some(default),
+            None => at == 0,
+        };
+        model["default"] = json!(is);
+    }
+}
+
+/// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to.
+pub(crate) async fn annotate(app: &App, told: &mut Value) {
+    let (quota_rows, claude_default, codex_default) = tokio::join!(
+        crate::quota::rows(app),
+        crate::models::default_for(app, "claude"),
+        crate::models::default_for(app, "codex"),
+    );
+    let used_up = quota_rows.used_up();
+    annotate_with(
+        app,
+        told,
+        &used_up,
+        claude_default.as_deref(),
+        codex_default.as_deref(),
+    );
+}
+
+/// Adds to `GET /agent-model-options` what tells which tool an agent can be moved to, using
+/// pre-fetched quota usage and default models so callers can run them concurrently with CLI
+/// discovery probes.
+pub(crate) fn annotate_with(
+    app: &App,
+    told: &mut Value,
+    used_up: &crate::quota::UsedUp,
+    claude_default: Option<&str>,
+    codex_default: Option<&str>,
+) {
+    let owners = app.mouth.owners();
+    let Some(providers) = told["providers"].as_object_mut() else {
+        return;
+    };
+    for (tool, row) in providers {
+        let configured = crate::telling::configured_model(&owners, tool);
+        let default = configured.as_deref().or(match tool.as_str() {
+            "claude" => claude_default,
+            "codex" => codex_default,
+            _ => None,
+        });
+        judge(tool, row, used_up, default);
+    }
+}
+
+/// A model as a person reads it, in a tool's row: its label, else its id, else the tool's
+/// default model.
+fn model_shown(row: &Value, model: &str) -> String {
+    let models = row["models"].as_array().cloned().unwrap_or_default();
+    let found = |wanted: &dyn Fn(&Value) -> bool| {
+        models
+            .iter()
+            .find(|model| wanted(model))
+            .and_then(|model| model["label"].as_str().or(model["id"].as_str()))
+            .map(str::to_string)
+    };
+    if model.is_empty() {
+        return found(&|model| model["default"] == true).unwrap_or_else(|| "default".into());
+    }
+    found(&|row| row["id"].as_str() == Some(model)).unwrap_or_else(|| model.to_string())
+}
+
+/// A tool as a person reads it.
+fn backend_shown(row: &Value, backend: &str) -> String {
+    row["label"].as_str().map_or_else(
+        || {
+            clarp_backend::catalogue::declared(backend)["shown"]["label"]
+                .as_str()
+                .unwrap_or(backend)
+                .to_string()
+        },
+        str::to_string,
+    )
+}
+
+// ---- the routes -----------------------------------------------------------------------------
+
+fn told(status: StatusCode, body: Value) -> Refusal {
+    Refusal::Told(status, body)
+}
+
+fn refused(status: StatusCode, error: &str) -> Refusal {
+    told(status, json!({ "error": error }))
+}
+
+fn bad(why: &str) -> Refusal {
+    Refusal::Plain(ApiError::new(StatusCode::BAD_REQUEST, why))
+}
+
+/// An optional text field: absent or null is `None`; anything but a text is refused.
+fn optional(asked: &Fields, key: &str) -> Result<Option<String>, Refusal> {
+    match asked.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(said)) => Ok(Some(said.trim().to_string())),
+        Some(_) => Err(bad(&format!("{key} must be string or null"))),
+    }
+}
+
+/// Begins a change of an agent's backend as a request asks, and answers its id: what `POST
+/// /agent-transit` and `clarp-admin agent transit` do.
+pub(crate) async fn start(app: &App, asked: &Fields) -> Result<String, Refusal> {
+    let session = edge::body_text(asked, "session")?;
+    if session.is_empty() {
+        return Err(bad("session required"));
+    }
+    let member = app
+        .fleet
+        .directory()
+        .named(session)
+        .cloned()
+        .filter(|member| !member.record.is_janitor)
+        .ok_or_else(|| Refusal::Plain(ApiError::new(StatusCode::NOT_FOUND, "no such agent")))?;
+    start_for(app, member, asked).await
+}
+
+async fn start_for(
+    app: &App,
+    member: Arc<crate::fleet::Member>,
+    asked: &Fields,
+) -> Result<String, Refusal> {
+    let before = member.record.clone();
+    let request = optional(asked, "request_id")?
+        .filter(|id| !id.is_empty())
+        .map(|id| (before.agent_id.clone(), id));
+    if let Some(request) = &request
+        && let Some(id) = book().asked.get(request)
+    {
+        return Ok(id.clone());
+    }
+    let backend = optional(asked, "backend")?
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let backend = clarp_backend::canonical_id(&backend).to_owned();
+    // An agent bound to a provider of its own stays on it: moving it to another tool would
+    // carry its conversation, and the summary of it, to other services. Its models are its
+    // provider's deployments, which no catalogue lists.
+    let bound = before.bound();
+    if bound && backend != before.backend {
+        let message = if before.agy_bound() && !before.codex_bound() {
+            "This agent is bound to a model provider of its own and stays on agy-acp. \
+             Clear its agy_home and agy_provider first."
+        } else {
+            "This agent is bound to a model provider of its own and stays on Codex. \
+             Clear its codex_home and codex_provider first."
+        };
+        return Err(told(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "own_provider",
+                "message": message,
+            }),
+        ));
+    }
+    let mut catalogue = app.models.told(app.clock.now_ms()).await;
+    annotate(app, &mut catalogue).await;
+    let Some(row) = catalogue["providers"].get(&backend).cloned() else {
+        return Err(refused(StatusCode::BAD_REQUEST, "unknown_backend"));
+    };
+    // The machine's own Codex account says nothing of whether a provider of its own answers.
+    if !bound && row["available"] != true {
+        let mut body = json!({"error": "backend_unavailable", "reason": row["unavailable_reason"]});
+        for key in ["until_ms", "unavailable_detail"] {
+            if !row[key].is_null() {
+                body[key] = row[key].clone();
+            }
+        }
+        return Err(told(StatusCode::BAD_REQUEST, body));
+    }
+    let model = optional(asked, "model")?.unwrap_or_default();
+    let offered: Vec<&str> = row["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model["id"].as_str())
+        .collect();
+    if !bound
+        && !model.is_empty()
+        && !offered.is_empty()
+        && !crate::models::model_is_offered(&backend, &model, &offered)
+    {
+        return Err(refused(StatusCode::BAD_REQUEST, "unknown_model"));
+    }
+    let valid = clarp_backend::efforts(&backend);
+    let effort = match optional(asked, "effort")? {
+        Some(said) if said.is_empty() => String::new(),
+        Some(said) => match rules::effort(&said, valid) {
+            Some(effort) => effort,
+            None => {
+                return Err(told(
+                    StatusCode::BAD_REQUEST,
+                    json!({"error": "invalid effort for backend", "valid_efforts": valid}),
+                ));
+            }
+        },
+        None if valid.contains(&before.effort.as_str()) => before.effort.clone(),
+        None => String::new(),
+    };
+    let same_backend = backend == before.backend;
+    if same_backend && model == before.model && effort == before.effort {
+        return Err(refused(StatusCode::BAD_REQUEST, "same_backend_and_model"));
+    }
+    let view = member.agent.view();
+    let status = &view.status;
+    if same_backend {
+        if status.live.is_some() {
+            return Err(refused(StatusCode::CONFLICT, "turn_running"));
+        }
+        if status.queue_depth > 0 || !status.waiting.is_empty() {
+            return Err(refused(StatusCode::CONFLICT, "messages_waiting"));
+        }
+    }
+    let old_row = catalogue["providers"]
+        .get(&before.backend)
+        .unwrap_or(&Value::Null);
+    let shown = Shown {
+        backend: backend_shown(&row, &backend),
+        model: model_shown(&row, &model),
+        old_backend: backend_shown(old_row, &before.backend),
+        old_model: model_shown(old_row, &before.model),
+    };
+    let goal = Goal {
+        id: crate::ids::uuid(),
+        backend,
+        model,
+        effort,
+        preserve_selection: false,
+        tool_version: row["cli_version"].as_str().and_then(version_in),
+        shown,
+    };
+    begin(app, member, goal, request).await
+}
+
+async fn begin(
+    app: &App,
+    member: Arc<crate::fleet::Member>,
+    goal: Goal,
+    request: Option<(String, String)>,
+) -> Result<String, Refusal> {
+    let before = member.record.clone();
+    let same_backend = before.backend == goal.backend;
+    let id = goal.id.clone();
+    let now = app.clock.now_ms();
+    let state = json!({
+        "agent_id": before.agent_id,
+        "session": before.session,
+        "transit_id": id,
+        "backend": goal.backend,
+        "model": goal.model,
+        "phase": if same_backend { "switching" } else { "reading" },
+        "error": null,
+        "previous_backend": before.backend,
+        "previous_model": before.model,
+        "carried": null,
+    });
+    {
+        let mut book = book();
+        if book.running.contains_key(&before.agent_id) {
+            return Err(refused(StatusCode::CONFLICT, "transit_running"));
+        }
+        book.begin(request, state.clone());
+    }
+    let mut first = state;
+    first["type"] = json!("agent-transit");
+    app.hub.publish(first, now);
+    app.hub.publish(
+        json!({"type": "agent-roster", "kind": "agent-transit", "session": before.session}),
+        now,
+    );
+    let app = app.clone();
+    let (prepared, ready) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        if !same_backend && let Err(why) = member.agent.hold_for_transit(true).await {
+            fail(&app, &member, &goal, "reading", why.0).await;
+            return;
+        }
+        let _ = prepared.send(());
+        run(&app, &member, &before, goal).await;
+    });
+    let _ = ready.await;
+    Ok(id)
+}
+
+/// Drain standalone Antigravity attempts on their original shim, then change the
+/// transport through Transit. The opening actor fences fresh work before replay.
+pub fn retire_legacy_agy(app: &App) {
+    let directory = app.fleet.directory();
+    for member in directory.members.iter().chain(&directory.janitors) {
+        if member.record.backend != clarp_backend::LEGACY_AGY {
+            continue;
+        }
+        if !clarp_backend::same_store(clarp_backend::LEGACY_AGY, clarp_backend::agy_acp::ID) {
+            eprintln!(
+                "clarp-host: {} needs a Transit across Antigravity profiles",
+                member.record.session
+            );
+            continue;
+        }
+        let (app, member) = (app.clone(), member.clone());
+        tokio::spawn(async move {
+            let session = member.record.session.clone();
+            if let Err(why) = retire_legacy_agent(&app, member).await {
+                eprintln!("clarp-host: cannot move {session} to Antigravity ACP: {why}");
+            }
+        });
+    }
+}
+
+async fn retire_legacy_agent(app: &App, member: Arc<crate::fleet::Member>) -> Result<(), String> {
+    // The request waits for the actor to open. It can already have recovered
+    // a journaled switch which the fleet never heard before a restart.
+    member
+        .agent
+        .hold_for_transit(true)
+        .await
+        .map_err(|why| why.0)?;
+    if member.agent.view().backend == clarp_backend::agy_acp::ID {
+        let amended = app
+            .fleet
+            .amend_any(member.record.agent_id.clone(), Amend::RetiredAgy)
+            .await;
+        member
+            .agent
+            .hold_for_transit(false)
+            .await
+            .map_err(|why| why.0)?;
+        amended
+            .map_err(|why| why.0)?
+            .map_err(|why| format!("{why:?}"))?;
+        return Ok(());
+    }
+    // This transfer keeps the native conversation and the saved selection.
+    // Discovery can be cold or unavailable, so it cannot fence retirement.
+    // ACP validates the model on the first ordinary launch after the transfer.
+    let record = &member.record;
+    let model = crate::fleet::non_empty(&record.model).unwrap_or_else(|| "default".into());
+    let goal = Goal {
+        id: crate::ids::uuid(),
+        backend: clarp_backend::agy_acp::ID.to_string(),
+        model: record.model.clone(),
+        effort: record.effort.clone(),
+        preserve_selection: true,
+        tool_version: None,
+        shown: Shown {
+            backend: "Antigravity (ACP)".to_string(),
+            old_backend: "Antigravity".to_string(),
+            old_model: model.clone(),
+            model,
+        },
+    };
+    begin(app, member, goal, None)
+        .await
+        .map_err(|why| why.answered().1.to_string())?;
+    Ok(())
+}
+
+
+async fn post(State(app): State<App>, body: Bytes) -> Response {
+    let asked = match crate::roster::object(&body) {
+        Ok(asked) => asked,
+        Err(refusal) => return refusal.into_response(),
+    };
+    match start(&app, &asked).await {
+        Ok(id) => (StatusCode::ACCEPTED, Json(json!({ "transit_id": id }))).into_response(),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn read(Query(query): Query<HashMap<String, String>>) -> Response {
+    let asked = |key: &str| query.get(key).map_or("", |said| said.trim());
+    let state = state_of(asked("transit_id")).filter(|state| {
+        let session = asked("session");
+        session.is_empty() || state["session"] == session || state["agent_id"] == session
+    });
+    match state {
+        Some(state) => Json(state).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "unknown transit"})),
+        )
+            .into_response(),
+    }
+}
+
+/// Begins a change and waits until it is done or failed: what `clarp-admin agent transit`
+/// prints. Answers the change's last state.
+pub(crate) async fn start_and_wait(app: &App, asked: &Fields) -> Result<Value, Refusal> {
+    let id = start(app, asked).await?;
+    for _ in 0..(10 * 60 * 5) {
+        if let Some(state) = state_of(&id)
+            && matches!(state["phase"].as_str(), Some("done" | "failed"))
+        {
+            return Ok(state);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Ok(state_of(&id).unwrap_or_else(|| json!({ "transit_id": id })))
+}
+
+pub fn routes() -> Router<App> {
+    Router::new().route("/agent-transit", get(read).post(post))
+}
+

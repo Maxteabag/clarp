@@ -191,24 +191,10 @@ pub(super) fn own_line(
     )
 }
 
-/// The fields of an agent's snapshot row a chat's preview carries (feature
-/// `events_chat_previews`, issues 905 and 913).
-#[allow(dead_code)]
-pub(crate) const PREVIEW_FIELDS: [&str; 10] = [
-    "conversation_id",
-    "head_revision",
-    "last_message_id",
-    "last_message",
-    "last_message_preview",
-    "busy",
-    "latest_state",
-    "latest_state_ts",
-    "status_text",
-    "last_activity",
-];
-
-/// A chat's preview: the [`PREVIEW_FIELDS`] of its agent's snapshot row, as that row has them
-/// now, computed directly without constructing all ~60 fields of a full snapshot `Value` DOM.
+/// A chat's preview: the 10 snapshot-row fields a chat list shows (`conversation_id`,
+/// `head_revision`, `last_message_id`, `last_message`, `last_message_preview`, `busy`,
+/// `latest_state`, `latest_state_ts`, `status_text`, `last_activity`), computed directly without
+/// constructing all ~60 fields of a full snapshot `Value` DOM.
 pub(crate) fn preview_fields(directory: &Directory, member: &Member) -> Value {
     let view = member.agent.view();
     let (global, choice) =

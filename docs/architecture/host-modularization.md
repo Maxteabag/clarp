@@ -199,7 +199,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/mod.rs` | Scans `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_core_source_file_exceeds_1800_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file in `clarp-host`, `clarp-actor`, `clarp-kernel`, and `clarp-backend` (`src/**`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,800 lines**. |
+| `no_core_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file in `clarp-host`, `clarp-actor`, `clarp-kernel`, and `clarp-backend` (`src/**`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/mod.rs` | Verifies every non-baseline `Module::ALL` variant has a `CATALOG` entry whose `id()`, `is_core()`, `capabilities()`, and `event_kinds()` match its static catalog metadata, and `every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered` asserts disjoint event ownership across all 14 entries. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
@@ -218,7 +218,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
    - `pub const CAPABILITIES: &[&str]` (any `edge::FEATURES` keys owned by the module)
    - `pub const EVENT_KINDS: EventKinds` (disjoint hub event types/prefixes/roster/artifact sub-kinds)
    - `pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String>`
-   - A struct implementing `PodHostFeature` with only the slots it needs (`routes`, `service`, `at_start`, `recover`, `start_workers`, `listens`/`on_event`, `admin_command`, `agent_tool`). Keep every non-test file well below the 1,800-LOC guard.
+   - A struct implementing `PodHostFeature` with only the slots it needs (`routes`, `service`, `at_start`, `recover`, `start_workers`, `listens`/`on_event`, `admin_command`, `agent_tool`). Keep every non-test file well below the 1,500-LOC guard.
 
 3. **Register one `FeatureEntry` in `features::CATALOG`.**  
    Add `pub mod <feature>;` and a single `FeatureEntry` in `CATALOG` inside `server-rs/crates/clarp-host/src/features/mod.rs` (declaring any `SharedPart` references in `shared`). Do **not** add `is_enabled(Module::...)` checks to `main.rs`, `edge.rs`, or `edge/**`.
@@ -227,3 +227,23 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
    - If the feature adds client-visible routes or capabilities, bump `HOST_CONTRACT`, add the feature entry in `edge::FEATURES`, and add the top row in `docs/compatibility.md` (verified by `test_rust_contract.py`).
    - Classify any new HTTP routes in `bound_privacy::CLASSES`.
    - Update `OPTIONAL` and event-classification assertions in `features/mod.rs` tests, and ship matching agent skill documentation under `skills/` (plus `skills/manifest.json` if new) in the same change.
+
+---
+
+## 5. Wave 10 Decomposition Summary (1,500-LOC Ceiling)
+
+Wave 10 tightened the automated core-crate ceiling from **1,800 → 1,500 LOC** (`no_core_source_file_exceeds_1500_lines`) by decomposing all 12 remaining non-test files above 1,500 LOC across `clarp-host` and `clarp-kernel` with zero public or crate API breakage, and removing all remaining dead `#[allow(dead_code)]` wrappers in `clarp-host/src/`:
+
+- `clarp-host/src/agent/mod.rs` (1,687 LOC) → `agent/mod.rs` + `agent/ask.rs`
+- `clarp-host/src/agent/handle.rs` (1,514 LOC) → `agent/handle/{mod,log,services}.rs`
+- `clarp-host/src/storage_hygiene.rs` (1,676 LOC) → `storage_hygiene/{mod,prune,dormant_logs,tests}.rs`
+- `clarp-host/src/calls/live.rs` (1,649 LOC) → `calls/live/{mod,desk,session,tests}.rs`
+- `clarp-host/src/search.rs` (1,620 LOC) → `search/{mod,indexer,query,tests}.rs`
+- `clarp-host/src/hub.rs` (1,612 LOC) → `hub/{mod,reserved,tests}.rs` (plus removal of dead `activity_seq` / `last_activity_ms` atomics and `#[allow(dead_code)]` getters)
+- `clarp-host/src/experience_watch/checks.rs` (1,554 LOC) → `experience_watch/checks/{mod,tests}.rs`
+- `clarp-host/src/agent_transit.rs` (1,554 LOC) → `agent_transit/{mod,carry,runner,tests}.rs`
+- `clarp-host/src/edge.rs` (1,514 LOC) → `edge.rs` (preserving `HOST_CONTRACT` and `FEATURES`) + `edge/{types,guards}.rs`
+- `clarp-kernel/src/rings.rs` (1,676 LOC) → `rings/{mod,state,tests}.rs` (existing `binding.rs`, `live.rs`, `opening.rs` preserved)
+- `clarp-kernel/src/artifacts.rs` (1,595 LOC) → `artifacts/{mod,validate,book,tests}.rs` (existing submodules preserved)
+- `clarp-kernel/src/python/folds.rs` (1,537 LOC) → `python/folds/{mod,lower,upper}.rs` (with `server-rs/tools/casefold-table.py` updated to emit the split layout)
+- Dead legacy cleanup: removed dead `#[allow(dead_code)]` `PREVIEW_FIELDS` constant in `edge/agents/mod.rs` and dead `Hub::activity_seq` / `Hub::last_activity_ms` getters/atomics in `hub/mod.rs` (0 remaining `#[allow(dead_code)]` attributes in `clarp-host/src/`).
