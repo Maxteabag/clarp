@@ -1065,4 +1065,43 @@ mod tests {
             );
         }
     }
+
+    /// Non-test Rust source files in the four core Host crates stay below 3,000 lines so
+    /// monoliths do not grow back after modularization.
+    #[test]
+    fn no_core_source_file_exceeds_3000_lines() {
+        const MAX_LINES: usize = 3_000;
+        let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let mut offenders = Vec::new();
+        for krate in ["clarp-host", "clarp-actor", "clarp-kernel", "clarp-backend"] {
+            let src_dir = crates_dir.join(krate).join("src");
+            let mut files = Vec::new();
+            collect_rs_files(&src_dir, &mut files);
+            files.sort();
+            assert!(!files.is_empty(), "{krate}/src has no .rs files");
+            for file in files {
+                let rel = file.strip_prefix(&src_dir).unwrap();
+                let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                let is_test = name == "tests.rs"
+                    || name.ends_with("_tests.rs")
+                    || rel
+                        .components()
+                        .any(|c| c.as_os_str() == std::ffi::OsStr::new("tests"));
+                if is_test {
+                    continue;
+                }
+                let lines = std::fs::read_to_string(&file).unwrap().lines().count();
+                if lines > MAX_LINES {
+                    offenders.push(format!("{krate}/src/{}: {lines} lines", rel.display()));
+                }
+            }
+        }
+        assert!(
+            offenders.is_empty(),
+            "non-test source files exceeding {MAX_LINES} lines:\n{}",
+            offenders.join("\n")
+        );
+    }
 }
