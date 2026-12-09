@@ -33,7 +33,7 @@ clarp-engine = { path = "../engine" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
-slint = { version = "1.18", default-features = false, features = [
+slint = { version = "1.19.1", default-features = false, features = [
     "std", "compat-1-2", "accessibility",
     "backend-winit",
     "renderer-skia",
@@ -42,10 +42,10 @@ slint = { version = "1.18", default-features = false, features = [
     "unstable-winit-030",
 ] }
 # Element geometry for the checks (the transcript's rows on screen), compiled only with `--features e2e`.
-i-slint-backend-testing = { version = "=1.18.1", default-features = false, optional = true }
+i-slint-backend-testing = { version = "=1.19.1", default-features = false, optional = true }
 # Wheel and touchpad input with the gesture phases winit sends (the public
 # PointerScrolled event jumps instead of animating like a real wheel).
-i-slint-core = { version = "=1.18.1", default-features = false }
+i-slint-core = { version = "=1.19.1", default-features = false }
 # The attach dialog: the desktop's file-chooser portal on Linux, the
 # native panel on macOS.
 rfd = { version = "0.17", default-features = false }
@@ -56,7 +56,7 @@ raw-window-handle = { version = "0.6", optional = true }
 # Linux only: the Wayland and X11 window systems, the StatusNotifierItem
 # tray, the clipboard's data-control protocol and the portal file chooser.
 [target.'cfg(target_os = "linux")'.dependencies]
-slint = { version = "1.18", default-features = false, features = ["backend-winit-wayland", "backend-winit-x11"] }
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit-wayland", "backend-winit-x11"] }
 ksni = { version = "0.3", default-features = false, features = ["tokio"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
@@ -67,4 +67,4 @@ gtk = { version = "0.18", optional = true }
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
 
 [build-dependencies]
-slint-build = "1.18"
+slint-build = "1.19.1"

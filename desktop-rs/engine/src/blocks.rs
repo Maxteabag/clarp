@@ -314,6 +314,7 @@ pub fn linkify(markdown: &str) -> String {
 
 fn linkify_uncached(markdown: &str) -> String {
     let mut skip = Vec::new();
+    let mut code_urls: Vec<(std::ops::Range<usize>, String)> = Vec::new();
     let mut link_start = None;
     for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
         match event {
@@ -325,19 +326,62 @@ fn linkify_uncached(markdown: &str) -> String {
                     skip.push(start..range.end);
                 }
             }
-            Event::Code(_) | Event::Html(_) | Event::InlineHtml(_) => skip.push(range),
+            Event::Code(code) => {
+                skip.push(range.clone());
+                if link_start.is_none() {
+                    let trimmed = code.trim();
+                    if (trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+                        && url_end(trimmed, 0) == trimmed.len()
+                        && trimmed.len() > "http://".len()
+                    {
+                        code_urls.push((range, trimmed.to_owned()));
+                    }
+                }
+            }
+            Event::Html(_) | Event::InlineHtml(_) => skip.push(range),
             Event::Start(Tag::CodeBlock(_)) => skip.push(range),
             _ => {}
         }
     }
+    enum Replacement {
+        Bare(std::ops::Range<usize>),
+        Code(std::ops::Range<usize>, String),
+    }
+    let mut edits: Vec<Replacement> = bare_urls(markdown, &skip)
+        .into_iter()
+        .map(Replacement::Bare)
+        .chain(code_urls.into_iter().map(|(r, u)| Replacement::Code(r, u)))
+        .collect();
+    edits.sort_by_key(|e| match e {
+        Replacement::Bare(r) | Replacement::Code(r, _) => r.start,
+    });
     let mut out = String::with_capacity(markdown.len() + 16);
     let mut copied = 0;
-    for url in bare_urls(markdown, &skip) {
-        out.push_str(&markdown[copied..url.start]);
-        out.push('<');
-        out.push_str(&markdown[url.clone()]);
-        out.push('>');
-        copied = url.end;
+    for edit in edits {
+        match edit {
+            Replacement::Bare(url) => {
+                if url.start < copied {
+                    continue;
+                }
+                out.push_str(&markdown[copied..url.start]);
+                out.push('<');
+                out.push_str(&markdown[url.clone()]);
+                out.push('>');
+                copied = url.end;
+            }
+            Replacement::Code(span, url) => {
+                if span.start < copied {
+                    continue;
+                }
+                out.push_str(&markdown[copied..span.start]);
+                out.push('[');
+                out.push_str(&markdown[span.clone()]);
+                out.push_str("](");
+                out.push_str(&url);
+                out.push(')');
+                copied = span.end;
+            }
+        }
     }
     out.push_str(&markdown[copied..]);
     out
@@ -480,9 +524,14 @@ mod tests {
         assert_eq!(linkify("Raw: https://bare.example/path?x=1."), "Raw: <https://bare.example/path?x=1>.");
         assert_eq!(linkify("See (https://example.com/a_(b)) now"), "See (<https://example.com/a_(b)>) now");
         assert_eq!(linkify("**https://example.com/x**"), "**<https://example.com/x>**");
-        // Already links, or code: untouched.
-        let kept = "[guide](https://example.com/guide), <https://example.com/a>, `https://example.com/code` and [https://x.example](https://x.example)";
+        // Already links, or mixed code commands: untouched.
+        let kept = "[guide](https://example.com/guide), <https://example.com/a>, `curl https://example.com/code` and [https://x.example](https://x.example)";
         assert_eq!(linkify(kept), kept);
+        // Standalone URL inside inline code keeps code styling and becomes clickable.
+        assert_eq!(
+            linkify("Visit `https://example.com/code` now"),
+            "Visit [`https://example.com/code`](https://example.com/code) now"
+        );
         assert_eq!(linkify("no links here, just http talk"), "no links here, just http talk");
         assert_eq!(linkify("xhttps://example.com"), "xhttps://example.com", "only at a word's start");
     }

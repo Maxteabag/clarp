@@ -35,6 +35,7 @@ export struct OrgRoomMessageItem {
     from-agent: string,
     trust-tier: string,
     body: string,
+    body-styled: styled-text,
     hop-count: int,
     time-label: string,
 }
@@ -303,6 +304,7 @@ export global OrgBridge {
     callback send-room-message();
     callback toggle-room-stopped();
     callback load-peer-card();
+    callback link-clicked(string);
 
     callback refresh-agents();
     callback select-agent(string);
@@ -1070,11 +1072,13 @@ export component OrgView inherits Rectangle {
                                             vertical-alignment: center;
                                         }
                                     }
-                                    Text {
-                                        text: msg.body;
-                                        color: Palette.text;
-                                        font-size: 13.5 * Look.unit;
-                                        wrap: word-wrap;
+                                    StyledText {
+                                        text: msg.body-styled;
+                                        default-color: Palette.text;
+                                        default-font-size: 13.5 * Look.unit;
+                                        default-font-family: Palette.body-family;
+                                        link-color: Palette.link;
+                                        link-clicked(url) => { OrgBridge.link-clicked(url); }
                                     }
                                 }
                             }

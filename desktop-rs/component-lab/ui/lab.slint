@@ -1,0 +1,139 @@
+// Isolated UX Component Lab — imports the EXACT production Slint components
+// from `../slint-app/ui` via `@clarp-ui` with zero code duplication.
+import { Palette as WidgetPalette } from "std-widgets.slint";
+import { Palette, Look, ChatLook, ChatText, ChromeText, Motion } from "@clarp-ui/theme.slint";
+import { LiveItem, LiveRow, ToolCard, ToolRow, TurnErrorCard, ErrorCard, ErrorAction, Block, MessageBlock, TranscriptRow, Transcript, MessageRow } from "@clarp-ui/transcript.slint";
+import { StatusPill } from "@clarp-ui/avatar.slint";
+import { TypingIndicator } from "@clarp-ui/cells.slint";
+import { KeyHint } from "@clarp-ui/artifacts.slint";
+import { TextButton, IconTextButton } from "@clarp-ui/agent_controls.slint";
+import { CompactWork } from "@clarp-ui/processes.slint";
+
+export { Palette, WidgetPalette, Look, ChatLook, ChatText, ChromeText, Motion }
+export { LiveRow, ToolRow, ErrorCard, ErrorAction, MessageBlock, MessageRow }
+
+export component LabWindow inherits Window {
+    in property <string> story: "working-pill";
+    in property <length> stage-width: 640px;
+    in property <LiveRow> live-row;
+    in property <ToolRow> tool-row;
+    in property <ErrorCard> error-card;
+    in property <MessageBlock> link-block;
+    in property <MessageRow> link-message;
+    in property <[MessageRow]> link-rows;
+    in property <string> pill-status: "thinking";
+    in property <string> button-text: "Save Changes";
+    in property <bool> button-primary: true;
+    callback link-clicked(string);
+
+    background: Palette.window;
+
+    // Centered stage with generous neutral padding around the component so
+    // the pixel-symmetry analyzer can isolate the exact component silhouette.
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Palette.window;
+
+        if root.story == "working-pill" || root.story == "working-pill-shimmer" || root.story == "working-pill-expanded" || root.story == "live-tool-step": LiveItem {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.stage-width;
+            height: self.preferred-height;
+            live: root.live-row;
+            pane-id: "lab";
+            measuring: false;
+        }
+
+        if root.story == "tool-card": ToolCard {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.stage-width;
+            height: self.preferred-height;
+            tool: root.tool-row;
+        }
+
+        if root.story == "turn-error-card": TurnErrorCard {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.stage-width;
+            height: self.preferred-height;
+            card: root.error-card;
+            measuring: false;
+        }
+
+        if root.story == "status-pill": StatusPill {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            status: root.pill-status;
+        }
+
+        if root.story == "typing-indicator": TypingIndicator {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+
+        if root.story == "key-hint": KeyHint {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            key: "O";
+            label: "Expand";
+            emphasised: true;
+            chat: true;
+        }
+
+        if root.story == "text-button": TextButton {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            text: root.button-text;
+            primary: root.button-primary;
+        }
+
+        if root.story == "compact-work": CompactWork {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            kind: "agent";
+            count: 3;
+            running: true;
+        }
+
+        if root.story == "link-block": Block {
+            x: 20px;
+            y: 20px;
+            width: root.stage-width;
+            height: self.preferred-height;
+            block: root.link-block;
+            body-size: ChatText.body;
+            body-color: Palette.text;
+            measuring: false;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+
+        if root.story == "link-row": TranscriptRow {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: self.preferred-height;
+            message: root.link-message;
+            pane-id: "lab";
+            list-width: parent.width;
+            view-top: 0px;
+            view-bottom: parent.height;
+            measuring: false;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+
+        if root.story == "link-transcript": Transcript {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            rows: root.link-rows;
+            pane-id: "lab";
+            pane-shown: true;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+    }
+}

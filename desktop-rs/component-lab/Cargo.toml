@@ -1,0 +1,26 @@
+[package]
+name = "clarp-component-lab"
+version = "0.1.0"
+edition = "2024"
+description = "Isolated UX component lab and pixel-symmetry auditor reusing production Slint UI components"
+
+[[bin]]
+name = "clarp-component-lab"
+path = "src/main.rs"
+
+[dependencies]
+clarp-core = { path = "../core" }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "accessibility",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "image-default-formats",
+] }
+
+[build-dependencies]
+slint-build = "1.19"

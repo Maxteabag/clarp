@@ -259,6 +259,7 @@ fn sync_room_messages_model(window: &AppWindow) {
                 from_agent: m.from_agent.clone().unwrap_or_default().into(),
                 trust_tier: m.trust_tier.clone().into(),
                 body: m.body.clone().into(),
+                body_styled: crate::view::styled(&m.body, false),
                 hop_count: m.hop_count as i32,
                 time_label: format_ts_ms(m.ts_ms).into(),
             })
@@ -825,6 +826,7 @@ fn run_refresh_audit(window: &AppWindow) {
 /// Wires all `OrgBridge` callbacks once at startup.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<OrgBridge>();
+    bridge.on_link_clicked(|url| crate::open_link(&url));
 
     bridge.on_select_tab(|tab| {
         let Some(window) = crate::window() else { return };

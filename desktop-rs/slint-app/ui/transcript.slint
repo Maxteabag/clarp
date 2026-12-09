@@ -242,7 +242,7 @@ export global ScrollBook {
 }
 
 // One tool call (ToolCard.qml): name, summary, status; details on request.
-component ToolCard inherits Rectangle {
+export component ToolCard inherits Rectangle {
     in property <ToolRow> tool;
     property <bool> open;
     background: Palette.raised;
@@ -259,16 +259,18 @@ component ToolCard inherits Rectangle {
                 border-radius: self.width / 2;
                 background: root.tool.status == "error" ? Palette.danger : root.tool.status == "running" ? Palette.warning : Palette.success;
             }
-            if !root.tool.narrated: Text { text: root.tool.name; color: Palette.chrome-text; font-size: ChatText.detail; font-weight: 600; }
-            if !root.tool.narrated: Text { text: root.tool.summary; color: Palette.muted; font-size: ChatText.detail; overflow: elide; horizontal-stretch: 1; }
+            if !root.tool.narrated: Text { text: root.tool.name; color: Palette.chrome-text; font-family: Palette.body-family; font-size: ChatText.detail; font-weight: 600; vertical-alignment: center; }
+            if !root.tool.narrated: Text { text: root.tool.summary; color: Palette.muted; font-family: Palette.body-family; font-size: ChatText.detail; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
             // ActivityExplanation.qml: the explanation in place of the call,
             // dots until it arrives; a failed one falls back to the call.
             if root.tool.narrated: Text {
                 text: root.tool.explanation != "" ? root.tool.explanation : "…";
                 color: Palette.text;
+                font-family: Palette.body-family;
                 font-size: ChatText.detail;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
+                vertical-alignment: center;
                 accessible-label: root.tool.explanation != "" ? root.tool.explanation
                     // i18n: chat, tool call line, accessibility label while its plain-language explanation is still being written; {} is the tool's name (stays untranslated)
                     : @tr("Explaining {}", root.tool.name);
@@ -284,7 +286,9 @@ component ToolCard inherits Rectangle {
                         // i18n: chat, tool call line, link (noun): shows the call's details (its input and output)
                         : @tr("Details");
                     color: Palette.link;
+                    font-family: Palette.body-family;
                     font-size: ChatText.detail;
+                    vertical-alignment: center;
                 }
             }
         }
@@ -302,7 +306,7 @@ component ToolCard inherits Rectangle {
 // their answer as a chip whose mark and words say it (the colour only
 // repeats them). J/K reach it like a card; O (or a click) goes to the
 // decision card it answers.
-component DecisionReceipt inherits Rectangle {
+export component DecisionReceipt inherits Rectangle {
     in property <ReceiptRow> receipt;
     in property <length> view-top;
     in property <length> view-bottom;
@@ -341,9 +345,9 @@ component DecisionReceipt inherits Rectangle {
     }
     VerticalLayout {
         padding-left: 14px * ChatText.scale;
-        padding-right: 12px * ChatText.scale;
+        padding-right: 14px * ChatText.scale;
         padding-top: 10px * ChatText.scale;
-        padding-bottom: 11px * ChatText.scale;
+        padding-bottom: 10px * ChatText.scale;
         spacing: 7px * ChatText.scale;
         HorizontalLayout {
             spacing: 6px * ChatText.scale;
@@ -571,7 +575,7 @@ component PlanPreflightControls inherits VerticalLayout {
     }
 }
 
-component LiveItem inherits Rectangle {
+export component LiveItem inherits Rectangle {
     in property <LiveRow> live;
     in property <string> pane-id;
     in property <length> view-top;
@@ -609,19 +613,20 @@ component LiveItem inherits Rectangle {
         clicked => { ArtifactBridge.open(root.live.key); }
     }
     VerticalLayout {
-        padding-left: (root.calm-accordion ? 9px : 4px) * ChatText.scale;
-        padding-right: (root.calm-accordion ? 9px : 4px) * ChatText.scale;
-        padding-top: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
-        padding-bottom: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
-        spacing: 2px * ChatText.scale;
+        padding-left: (root.calm-accordion ? 10px : 4px) * ChatText.scale;
+        padding-right: (root.calm-accordion ? 8px : 4px) * ChatText.scale;
+        padding-top: (root.calm-accordion ? 6px : 2px) * ChatText.scale;
+        padding-bottom: (root.calm-accordion ? 6px : 2px) * ChatText.scale;
+        spacing: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
         HorizontalLayout {
             spacing: 8px * ChatText.scale;
             height: 20px * ChatText.scale;
-            if root.calm-accordion: Text {
-                text: "✦";
-                color: root.running ? Palette.accent : Palette.muted;
-                font-size: ChatText.detail;
-                vertical-alignment: center;
+            if root.calm-accordion: Image {
+                source: @image-url("icons/sparkle.svg");
+                width: 12px * ChatText.scale;
+                height: 12px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                colorize: root.running ? Palette.accent : Palette.muted;
             }
             if !root.calm-accordion: Rectangle {
                 width: 7px * ChatText.scale;
@@ -641,6 +646,7 @@ component LiveItem inherits Rectangle {
                     : root.live.shimmer == "accent" ? Palette.accent
                     : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion ? Palette.muted
                     : Palette.chrome-text;
+                font-family: Palette.body-family;
                 font-size: ChatText.label;
                 font-weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 font-italic: root.live.kind == "reasoning";
@@ -650,6 +656,7 @@ component LiveItem inherits Rectangle {
             }
             if root.shimmering: shimmer := Rectangle {
                 horizontal-stretch: 1;
+                height: parent.height;
                 min-width: 0px;
                 clip: true;
                 accessible-role: text;
@@ -663,6 +670,7 @@ component LiveItem inherits Rectangle {
                 property <int> weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
                 property <bool> italic: root.live.kind == "reasoning";
                 HorizontalLayout {
+                    height: parent.height;
                     alignment: start;
                     spacing: 0px;
                     for letter[i] in root.live.letters: Text {
@@ -670,6 +678,7 @@ component LiveItem inherits Rectangle {
                         property <float> glow: Math.max(0, 1 - Math.abs(self.at - shimmer.phase) * 4);
                         text: letter;
                         color: shimmer.high.mix(shimmer.low, self.glow);
+                        font-family: Palette.body-family;
                         font-size: ChatText.label;
                         font-weight: shimmer.weight;
                         font-italic: shimmer.italic;
@@ -695,11 +704,12 @@ component LiveItem inherits Rectangle {
                 accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
                 clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
             }
-            if root.live.expandable: Text {
-                text: root.live.expanded ? "▾" : "▸";
-                color: Palette.faint;
-                font-size: ChatText.detail;
-                vertical-alignment: center;
+            if root.live.expandable: Image {
+                source: root.live.expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                width: 12px * ChatText.scale;
+                height: 12px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                colorize: Palette.faint;
             }
             // Its key only while it works: selected, in the focused chat.
             if root.selected && Focus.mode == "pane": KeyHint {
@@ -714,9 +724,9 @@ component LiveItem inherits Rectangle {
                 clicked => { ArtifactBridge.open(root.live.key); }
             }
         }
-        // Under the label, indented past the mark.
-        VerticalLayout {
-            padding-left: 15px * ChatText.scale;
+        // Under the label, indented past the mark (omitted when empty so collapsed pills stay vertically symmetric).
+        if root.live.secondary != "" || root.live.reserve || root.live.lines.length > 0: VerticalLayout {
+            padding-left: (root.calm-accordion ? 20px : 15px) * ChatText.scale;
             spacing: 2px * ChatText.scale;
             if root.live.secondary != "" || root.live.reserve: Text {
                 height: 17px * ChatText.scale;
@@ -833,11 +843,12 @@ component PromptLine inherits Rectangle {
             min-width: 0px;
             vertical-alignment: center;
         }
-        Text {
-            text: root.prompt.expanded ? "▾" : "▸";
-            color: Palette.faint;
-            font-size: ChatText.detail;
-            vertical-alignment: center;
+        Image {
+            source: root.prompt.expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+            width: 12px * ChatText.scale;
+            height: 12px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.faint;
         }
         // Its key only while it works: selected, in the focused chat.
         if root.selected && Focus.mode == "pane": KeyHint {
@@ -1516,7 +1527,7 @@ export component Block inherits VerticalLayout {
 // severity, the Host's sentence, a count for repeats, the buttons (the
 // first the primary one) and a closed Details with the provider's words and
 // where it happened, selectable.
-component TurnErrorCard inherits Rectangle {
+export component TurnErrorCard inherits Rectangle {
     in property <ErrorCard> card;
     in property <bool> measuring;
     property <color> tone: root.card.severity == "warning" ? Palette.warning : root.card.severity == "info" ? Palette.muted : Palette.danger;
@@ -1533,20 +1544,20 @@ component TurnErrorCard inherits Rectangle {
     accessible-id: root.measuring ? "" : "error-card:" + root.card.id;
     accessible-label: root.card.sentence;
     VerticalLayout {
-        padding: 10px * ChatText.scale;
-        padding-left: 12px * ChatText.scale;
+        padding: 12px * ChatText.scale;
         spacing: 8px * ChatText.scale;
         HorizontalLayout {
             spacing: 8px * ChatText.scale;
             Rectangle {
                 width: 18px * ChatText.scale;
                 height: 18px * ChatText.scale;
-                y: 1px;
+                y: (parent.height - self.height) / 2;
                 border-radius: self.width / 2;
                 background: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.9);
                 Text {
                     text: root.card.severity == "info" ? "i" : "!";
                     color: root.card.severity == "info" ? Palette.text : Palette.window;
+                    font-family: Palette.body-family;
                     font-size: ChatText.note;
                     font-weight: 800;
                     horizontal-alignment: center;
@@ -1560,6 +1571,7 @@ component TurnErrorCard inherits Rectangle {
                 font-family: Palette.body-family;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
+                vertical-alignment: center;
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "error-sentence:" + root.card.id;
                 accessible-label: self.text;
@@ -1641,7 +1653,7 @@ component TurnErrorCard inherits Rectangle {
             accessible-label: self.text;
         }
         if root.card.detail != "" || root.card.meta != "": Rectangle {
-            height: 24px * ChatText.scale;
+            height: details-row.preferred-height;
             accessible-role: button;
             accessible-id: root.measuring ? "" : "error-details:" + root.card.id;
             // i18n: chat, failed-turn card, accessibility label of the disclosure (noun): opens the provider's raw error text
@@ -1649,12 +1661,18 @@ component TurnErrorCard inherits Rectangle {
             accessible-expandable: true;
             accessible-expanded: root.card.details-open;
             accessible-action-default => { ArtifactBridge.open(root.card.details-key); }
-            HorizontalLayout {
+            details-row := HorizontalLayout {
                 alignment: start;
                 spacing: 4px * ChatText.scale;
-                Text { text: root.card.details-open ? "▾" : "▸"; color: Palette.faint; font-size: ChatText.detail; vertical-alignment: center; }
+                Image {
+                    source: root.card.details-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                    width: 11px * ChatText.scale;
+                    height: 11px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Palette.faint;
+                }
                 // i18n: chat, failed-turn card, disclosure label (noun): opens the provider's raw error text
-                Text { text: @tr("error.details" => "Details"); color: Palette.muted; font-size: ChatText.detail; vertical-alignment: center; }
+                Text { text: @tr("error.details" => "Details"); color: Palette.muted; font-family: Palette.body-family; font-size: ChatText.detail; vertical-alignment: center; }
             }
             TouchArea {
                 enabled: !root.measuring;
@@ -1696,7 +1714,7 @@ component TurnErrorCard inherits Rectangle {
 // One message of the chat as the transcript draws it, and as it is
 // measured off screen (the same component, so a row measured there is as
 // tall as it is drawn).
-component TranscriptRow inherits HorizontalLayout {
+export component TranscriptRow inherits HorizontalLayout {
     in property <MessageRow> message;
     in property <string> pane-id;
     // The chat's width, and its visible band (cards and images report
@@ -1945,32 +1963,38 @@ component TranscriptRow inherits HorizontalLayout {
                 font-size: ChatText.note;
             }
             if root.message.activity-label != "": Rectangle {
-                height: 24px * ChatText.scale;
-                border-radius: 6px * ChatText.scale;
-                background: act-touch.has-hover ? Palette.hover : (!Look.keyboard-focus ? Palette.raised.with-alpha(0.6) : transparent);
+                height: 30px * ChatText.scale;
+                border-radius: 7px * ChatText.scale;
+                background: act-touch.has-hover ? Palette.hover : (!Look.keyboard-focus ? Palette.raised.with-alpha(0.55) : transparent);
                 border-width: !Look.keyboard-focus ? 1px : 0px;
                 border-color: root.message.expanded ? Palette.accent.with-alpha(0.3) : Palette.border;
                 HorizontalLayout {
-                    padding-left: (!Look.keyboard-focus ? 8px : 0px) * ChatText.scale;
-                    padding-right: (!Look.keyboard-focus ? 8px : 0px) * ChatText.scale;
-                    spacing: 6px * ChatText.scale;
-                    if !Look.keyboard-focus: Text {
-                        text: "✦";
-                        color: root.message.expanded ? Palette.accent : Palette.faint;
-                        font-size: ChatText.detail;
-                        vertical-alignment: center;
+                    padding-left: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
+                    padding-right: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
+                    spacing: 8px * ChatText.scale;
+                    if !Look.keyboard-focus: Image {
+                        source: @image-url("icons/sparkle.svg");
+                        width: 12px * ChatText.scale;
+                        height: 12px * ChatText.scale;
+                        y: (parent.height - self.height) / 2;
+                        colorize: root.message.expanded ? Palette.accent : Palette.faint;
                     }
                     Text {
-                        text: root.message.expanded
-                            // i18n: chat, collapsible thinking & work accordion toggle (open)
-                            ? @tr("Thought · {} ▾", root.message.activity-label)
-                            // i18n: chat, collapsible thinking & work accordion toggle (closed)
-                            : @tr("Thought · {} ▸", root.message.activity-label);
+                        text: @tr("Thought · {}", root.message.activity-label);
                         color: root.message.expanded ? Palette.chrome-text : Palette.muted;
+                        font-family: Palette.body-family;
                         font-size: ChatText.detail;
                         font-weight: 500;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Image {
+                        source: root.message.expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                        width: 12px * ChatText.scale;
+                        height: 12px * ChatText.scale;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Palette.faint;
                     }
                 }
                 act-touch := TouchArea {

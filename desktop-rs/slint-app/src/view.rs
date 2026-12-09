@@ -382,6 +382,55 @@ pub(crate) fn running_work(chat: &ChatRow, nested: i32) -> (i32, i32) {
     (helpers, (chat.jobs - chat.sub_agents).max(0))
 }
 
+/// True when `markdown` already contains link syntax (Markdown `[text](url)`
+/// or angle-bracket autolinks `<https://...>`, `<http://...>`, `<mailto:...>`).
+fn has_markdown_link(markdown: &str) -> bool {
+    markdown.contains("](")
+        || markdown.contains("<https://")
+        || markdown.contains("<http://")
+        || markdown.contains("<mailto:")
+}
+
+/// Escapes angle brackets that Slint's strict Markdown parser rejects as
+/// unsupported HTML tags (like `<agent>`, `<id>`, `<N>`), while preserving
+/// autolinks (`<https://...>`, `<http://...>`, `<mailto:...>`) and Slint's
+/// supported inline tags (`<u>`, `</u>`, `<span ...>`, `</span>`).
+fn escape_unsupported_angle_tags(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len() + 8);
+    let bytes = markdown.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let rest = &markdown[i..];
+            let keep = rest.starts_with("<https://")
+                || rest.starts_with("<http://")
+                || rest.starts_with("<mailto:")
+                || rest.starts_with("<u>")
+                || rest.starts_with("</u>")
+                || rest.starts_with("<span ")
+                || rest.starts_with("<span>")
+                || rest.starts_with("</span>");
+            if !keep && let Some(close) = rest[1..].find('>') {
+                let inner = &rest[1..1 + close];
+                let looks_like_tag = !inner.is_empty()
+                    && !inner.contains('\n')
+                    && inner.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/' || *b == b'!');
+                if looks_like_tag {
+                    out.push_str("\\<");
+                    out.push_str(inner);
+                    out.push_str("\\>");
+                    i += close + 2;
+                    continue;
+                }
+            }
+        }
+        let ch = markdown[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// Inline Markdown as Slint styled text, together with whether the block has
 /// no clickable links or active search highlights and can render directly as
 /// a selectable read-only TextInput. Runs `linkify` / `literal_with_links` at
@@ -401,8 +450,16 @@ fn styled_and_plain(markdown: &str, literal: bool) -> (slint::StyledText, bool) 
         };
     }
     let linked = clarp_engine::blocks::linkify(markdown);
-    let plain = !marking && linked == markdown && !markdown.contains("](");
-    let parsed = parse(&linked).or_else(|| parse(markdown)).unwrap_or_else(plain_fallback);
+    let has_links = linked != markdown || has_markdown_link(markdown);
+    let plain = !marking && !has_links;
+    let parsed = parse(&linked)
+        .or_else(|| {
+            let sanitized = escape_unsupported_angle_tags(&linked);
+            (sanitized != linked).then(|| parse(&sanitized)).flatten()
+        })
+        .or_else(|| parse(markdown))
+        .or_else(|| clarp_engine::blocks::literal_with_links(markdown).and_then(|m| parse(&m)))
+        .unwrap_or_else(plain_fallback);
     (parsed, plain)
 }
 
@@ -474,7 +531,7 @@ fn is_plain_block(markdown: &str, literal: bool) -> bool {
     if literal {
         return clarp_engine::blocks::literal_with_links(markdown).is_none();
     }
-    !markdown.contains("](") && clarp_engine::blocks::linkify(markdown) == markdown
+    !has_markdown_link(markdown) && clarp_engine::blocks::linkify(markdown) == markdown
 }
 
 /// True when `line` starts with a bullet or numbered list marker.
@@ -1646,6 +1703,23 @@ mod tests {
         let mut next_tool = crate::live_view::row(&t2, Vec::new());
         assert!(!super::reuse_message_row_models(&prev_tool, &mut next_tool));
         assert_eq!(next_tool.live.letters, original_letters);
+    }
+
+    #[test]
+    fn autolinks_inline_code_urls_and_angle_tags_stay_clickable() {
+        let (st1, plain1) = super::styled_and_plain("See <https://example.com/a> now", false);
+        assert!(!plain1, "angle-bracket autolink must not render as plain TextInput");
+        assert!(i_slint_core::styled_text::get_raw_text(&st1).contains("https://example.com/a"));
+
+        let (st2, plain2) = super::styled_and_plain("Pod Org: `https://example-host.tail0000.ts.net/pod-org` live", false);
+        assert!(!plain2, "standalone URL inside inline code must stay clickable");
+        assert!(i_slint_core::styled_text::get_raw_text(&st2).contains("https://example-host.tail0000.ts.net/pod-org"));
+
+        let (st3, plain3) = super::styled_and_plain("Pass <agent> to [docs](https://docs.example.com) or https://example.com/b", false);
+        assert!(!plain3, "paragraph with unsupported <tag> must keep links clickable");
+        let raw3 = i_slint_core::styled_text::get_raw_text(&st3);
+        assert!(raw3.contains("<agent>") && raw3.contains("docs") && raw3.contains("https://example.com/b"));
+        assert!(!raw3.contains("[docs]("), "markdown link must be parsed, not fallen back to raw text");
     }
 
 }
