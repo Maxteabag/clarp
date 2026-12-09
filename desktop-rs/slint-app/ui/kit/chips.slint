@@ -1,0 +1,158 @@
+import { Palette, Look, ChatText } from "../theme.slint";
+
+// Pure-props chip, badge, and shortcut hint primitives. Only theme tokens are read here; no bridge globals.
+
+// An interactive toggle or filter chip with optional count suffix and leading key hint.
+export component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <int> count: 0;
+    in property <string> key;
+    in property <bool> solid: false;
+    in property <length> chip-height: 24px;
+    in property <length> chip-radius: 12px;
+    in property <length> label-size: 11 * Look.unit;
+    in property <length> pad-x: 9px;
+    callback clicked();
+
+    property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;
+
+    height: root.chip-height;
+    min-width: row.preferred-width;
+    preferred-width: row.preferred-width;
+    border-radius: root.chip-radius;
+    border-width: root.solid ? 0px : 1px;
+    border-color: root.active ? Palette.accent
+        : area.has-hover ? Palette.accent.with-alpha(0.45)
+        : Palette.border;
+    background: root.solid
+        ? (root.active ? Palette.accent : area.has-hover ? Palette.hover : Palette.control)
+        : (root.active ? Palette.accent.with-alpha(0.18) : area.has-hover ? Palette.hover : Palette.control);
+    accessible-role: button;
+    accessible-label: root.words;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+
+    row := HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        spacing: 5px;
+        alignment: center;
+        if root.key != "": Text {
+            text: root.key;
+            color: root.solid && root.active ? Palette.accent-text : Palette.accent.with-alpha(0.7);
+            font-family: "JetBrains Mono";
+            font-size: 10 * Look.unit;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.words;
+            color: root.solid && root.active ? Palette.accent-text
+                : root.active ? Palette.text
+                : Palette.chrome-text;
+            font-size: root.label-size;
+            font-weight: root.active ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A non-interactive semantic badge ("good", "warn", "danger", "accent", "muted").
+export component Badge inherits Rectangle {
+    in property <string> label;
+    in property <string> tone: "muted";
+    in property <bool> dot: false;
+
+    property <color> fg:
+        root.tone == "good" ? Palette.success
+        : root.tone == "warn" ? Palette.warning
+        : root.tone == "danger" ? Palette.danger
+        : root.tone == "accent" ? Palette.accent
+        : Palette.muted;
+
+    height: 22px;
+    min-width: badge-row.preferred-width;
+    preferred-width: badge-row.preferred-width;
+    border-radius: Look.r-chip;
+    background: root.fg.with-alpha(0.14);
+    border-width: 1px;
+    border-color: root.fg.with-alpha(0.32);
+
+    badge-row := HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 5px;
+        alignment: center;
+        if root.dot: Rectangle {
+            width: 6px;
+            height: 6px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 3px;
+            background: root.fg;
+        }
+        Text {
+            text: root.label;
+            color: root.fg;
+            font-size: 11 * Look.unit;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A key and what it does, in the shortcut bar's style (the key in accent
+// bold, the label muted); brighter on the card the keyboard is on. A click
+// does what the key does.
+export component KeyHint inherits Rectangle {
+    in property <string> key;
+    in property <string> label;
+    in property <bool> emphasised;
+    in property <bool> chosen;
+    // In a chat row: sized with the row's text (ChatText), not the chrome.
+    in property <bool> chat;
+    property <float> scale: root.chat ? ChatText.scale : 1;
+    callback clicked();
+
+    height: 20px * root.scale;
+    min-width: key-text.preferred-width + 12px * root.scale;
+    preferred-width: row.preferred-width;
+    border-radius: 4px;
+    background: area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
+    accessible-role: button;
+    accessible-id: "key-hint";
+    accessible-label: root.key + " " + root.label;
+    accessible-action-default => { root.clicked(); }
+
+    row := HorizontalLayout {
+        padding-left: 4px * root.scale;
+        padding-right: 4px * root.scale;
+        spacing: 5px * root.scale;
+        key-text := Text {
+            text: root.key;
+            color: root.emphasised || root.chosen ? Palette.accent : Palette.accent.with-alpha(0.6);
+            font-size: root.chat ? ChatText.note : 11 * Look.unit;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.label;
+            color: root.emphasised || root.chosen ? Palette.text : Palette.muted;
+            font-size: root.chat ? ChatText.note : 11 * Look.unit;
+            font-weight: root.chosen ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+        }
+    }
+
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

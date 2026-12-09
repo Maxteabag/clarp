@@ -5,8 +5,9 @@ import { Palette, Look, ChatLook, ChatText, ChromeText, Motion } from "@clarp-ui
 import { LiveItem, LiveRow, ToolCard, ToolRow, TurnErrorCard, ErrorCard, ErrorAction, Block, MessageBlock, TranscriptRow, Transcript, MessageRow } from "@clarp-ui/transcript.slint";
 import { StatusPill } from "@clarp-ui/avatar.slint";
 import { TypingIndicator } from "@clarp-ui/cells.slint";
-import { KeyHint } from "@clarp-ui/artifacts.slint";
-import { TextButton, IconTextButton } from "@clarp-ui/agent_controls.slint";
+import { IconButton, TextButton, IconTextButton } from "@clarp-ui/kit/buttons.slint";
+import { Chip, Badge, KeyHint } from "@clarp-ui/kit/chips.slint";
+import { Card, SectionTitle, Divider } from "@clarp-ui/kit/cards.slint";
 import { CompactWork } from "@clarp-ui/processes.slint";
 
 export { Palette, WidgetPalette, Look, ChatLook, ChatText, ChromeText, Motion }
@@ -97,6 +98,64 @@ export component LabWindow inherits Window {
             kind: "agent";
             count: 3;
             running: true;
+        }
+
+        if root.story == "kit-icon-button": IconButton {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("@clarp-ui/icons/check.svg");
+            tip: "Confirm";
+        }
+
+        if root.story == "kit-icon-text-button": IconTextButton {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            icon: @image-url("@clarp-ui/icons/check.svg");
+            text: "Apply";
+            primary: true;
+        }
+
+        if root.story == "kit-chip": Chip {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            label: "Reports";
+            key: "2";
+            active: true;
+        }
+
+        if root.story == "kit-chip-solid": Chip {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            label: "Rooms";
+            count: 3;
+            active: true;
+            solid: true;
+        }
+
+        if root.story == "kit-badge": Badge {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            label: "Healthy";
+            tone: "good";
+            dot: true;
+        }
+
+        if root.story == "kit-card": Card {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 320px;
+            height: self.preferred-height;
+            title: "WORKSPACE";
+            key: "1";
+            show-key: true;
+            Divider {}
+            Text {
+                text: "Pure-props card surface";
+                color: Palette.text;
+                font-size: 13 * Look.unit;
+            }
         }
 
         if root.story == "link-block": Block {

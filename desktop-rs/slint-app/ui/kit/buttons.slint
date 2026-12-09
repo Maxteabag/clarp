@@ -1,0 +1,168 @@
+import { Palette, Look } from "../theme.slint";
+
+// Pure-props button primitives. Only theme tokens are read here; no bridge globals.
+
+// A square icon button with a hover tooltip and accessible label.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> tip;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    in property <length> size: 30px;
+    in property <length> icon-size: 16px;
+    in property <color> tint: Palette.chrome-text;
+    in property <bool> align-tip-end: false;
+    callback clicked();
+
+    property <string> tooltip-text: root.tip != "" ? root.tip : root.label;
+
+    width: root.size;
+    height: root.size;
+    border-radius: Look.keyboard-focus ? 3px : 7px;
+    background: touch.pressed && root.enabled ? Palette.control
+        : touch.has-hover && root.enabled ? (root.danger ? Palette.danger-surface : Palette.hover)
+        : transparent;
+    accessible-role: button;
+    accessible-label: root.tooltip-text;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        colorize: !root.enabled ? Palette.faint : root.danger ? Palette.danger : root.tint;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+
+    if touch.has-hover && root.tooltip-text != "": Rectangle {
+        x: root.align-tip-end ? (parent.width - self.width) : (parent.width - self.width) / 2;
+        y: parent.height + 6px;
+        width: icon-tip.preferred-width + 14px;
+        height: 24px;
+        border-radius: Look.r-chip;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000038;
+        z: 100;
+        icon-tip := Text {
+            text: root.tooltip-text;
+            color: Palette.text;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A pill button with an optional icon and a short label.
+export component IconTextButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> tip: root.text;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> danger;
+    callback clicked();
+
+    height: 32px;
+    min-width: row.preferred-width;
+    border-radius: Look.keyboard-focus ? 3px : 8px;
+    border-width: 1px;
+    border-color: root.primary ? Palette.accent
+        : root.danger ? Palette.danger.with-alpha(0.35)
+        : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
+        : Palette.border;
+    background: !root.enabled ? Palette.sunken
+        : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
+        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
+        : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    row := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 13px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            colorize: !root.enabled ? Palette.faint
+                : root.primary ? Palette.accent-text
+                : root.danger ? Palette.danger
+                : Palette.chrome-text;
+        }
+        Text {
+            text: root.text;
+            color: !root.enabled ? Palette.faint
+                : root.primary ? Palette.accent-text
+                : root.danger ? Palette.danger
+                : Palette.chrome-text;
+            font-size: 12 * Look.unit;
+            font-weight: root.primary ? 600 : 500;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A compact text button for labelled actions.
+export component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> danger;
+    callback clicked();
+
+    height: 32px;
+    min-width: label.preferred-width + 24px;
+    border-radius: Look.keyboard-focus ? 3px : 8px;
+    border-width: 1px;
+    border-color: root.primary ? (root.enabled ? Palette.accent : Palette.border)
+        : root.danger ? Palette.danger.with-alpha(0.35)
+        : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
+        : Palette.border;
+    background: !root.enabled ? (root.primary ? Palette.accent.with-alpha(0.35) : Palette.sunken)
+        : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
+        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
+        : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    label := Text {
+        text: root.text;
+        color: !root.enabled ? (root.primary ? Palette.accent-text.with-alpha(0.7) : Palette.faint)
+            : root.primary ? Palette.accent-text
+            : root.danger ? Palette.danger
+            : Palette.chrome-text;
+        font-size: 12 * Look.unit;
+        font-weight: root.primary ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}

@@ -1,0 +1,72 @@
+import { Palette, Look } from "../theme.slint";
+
+// Pure-props card, section heading, and divider primitives. Only theme tokens are read here; no bridge globals.
+
+// A small uppercase/muted section title above a card or group.
+export component SectionTitle inherits Text {
+    color: Palette.muted;
+    font-family: Look.keyboard-focus ? "JetBrains Mono" : Palette.chrome-family;
+    font-size: 11 * Look.unit;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+}
+
+// A hairline horizontal divider.
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Palette.rule;
+}
+
+// A framed surface card with an optional title bar (icon, title, keyboard badge) and child slot.
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> key;
+    in property <bool> show-key: false;
+    in property <image> icon;
+
+    background: Palette.window;
+    border-radius: Look.keyboard-focus ? 3px : 10px;
+    border-width: 1px;
+    border-color: Palette.rule;
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 13px;
+        padding-bottom: 14px;
+        spacing: 10px;
+        if root.title != "": HorizontalLayout {
+            spacing: 6px;
+            if root.icon.width > 0: Image {
+                source: root.icon;
+                width: 13 * Look.unit;
+                height: 13 * Look.unit;
+                colorize: Palette.muted;
+                y: (parent.height - self.height) / 2;
+            }
+            SectionTitle {
+                text: root.title;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            if root.key != "" && root.show-key: Rectangle {
+                width: key-lbl.preferred-width + 8px;
+                height: 13 * Look.unit;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                border-width: 1px;
+                border-color: Palette.border;
+                accessible-role: none;
+                key-lbl := Text {
+                    text: root.key;
+                    color: Palette.muted;
+                    font-family: "JetBrains Mono";
+                    font-size: 10 * Look.unit;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        @children
+    }
+}

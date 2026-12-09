@@ -2,7 +2,9 @@ import { Palette, Look, Focus, FocusRing } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
 import { AgentAvatar, StatusPill, AvatarArt } from "avatar.slint";
-import { IconButton, IconTextButton, TextButton, SelectBox, SectionTitle, InfoRow, ToggleRow, Busy } from "agent_controls.slint";
+import { SelectBox, InfoRow, ToggleRow, Busy } from "agent_controls.slint";
+import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
+import { Card, SectionTitle } from "kit/cards.slint";
 import { PublicationsBridge } from "publications.slint";
 
 export struct ProfileInfo {
@@ -247,34 +249,6 @@ component KeyBadge inherits Rectangle {
     }
 }
 
-component Card inherits Rectangle {
-    in property <string> title;
-    // Its section's digit (profile_view::SECTIONS), shown while the profile
-    // has the keyboard.
-    in property <string> key;
-    // An optional icon before the title (the Artifacts card's, which the
-    // chat's ⋯ menu shares).
-    in property <image> icon;
-    background: Palette.window;
-    border-radius: Look.keyboard-focus ? 3px : 10px;
-    border-width: 1px;
-    border-color: Palette.rule;
-    VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        padding-top: 13px;
-        padding-bottom: 14px;
-        spacing: 10px;
-        HorizontalLayout {
-            spacing: 6px;
-            if root.icon.width > 0: Image { source: root.icon; width: 13 * Look.unit; height: 13 * Look.unit; colorize: Palette.muted; y: (parent.height - self.height) / 2; }
-            SectionTitle { text: root.title; horizontal-stretch: 1; vertical-alignment: center; }
-            if root.key != "": KeyBadge { text: root.key; y: (parent.height - self.height) / 2; }
-        }
-        @children
-    }
-}
-
 // i18n-screen: agent profile
 // A yes/cancel question over the profile (its compact and release dialogs).
 component Confirm inherits Modal {
@@ -508,6 +482,7 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, section title in capitals (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value below names it
                     title: @tr("BACKEND");
                     key: "9";
+                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
                         spot: "backend";
                         HorizontalLayout {
@@ -545,6 +520,7 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
                     title: @tr("CURRENT PLAN");
                     key: "6";
+                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
                         spot: "plan";
                         HorizontalLayout {
@@ -579,6 +555,7 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, section title in capitals (noun phrase): the messages the user sent this agent earlier
                     title: @tr("PROMPT HISTORY");
                     key: "7";
+                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     for prompt[index] in ProfileBridge.prompts: Spot {
                         spot: "prompt:" + index;
                         Rectangle {
@@ -623,6 +600,7 @@ export component AgentProfile inherits Modal {
                     // i18n: agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
                     title: @tr("MODEL & EFFORT");
                     key: "8";
+                    show-key: Look.keyboard-focus && Focus.mode == "profile";
                     Spot {
                         spot: "model";
                         HorizontalLayout {

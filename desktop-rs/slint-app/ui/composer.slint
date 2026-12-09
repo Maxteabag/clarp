@@ -165,7 +165,7 @@ export component TipButton inherits Rectangle {
     }
 }
 
-component Chip inherits Rectangle {
+component AttachmentChip inherits Rectangle {
     in property <Attachment> item;
     callback remove();
     property <bool> is-image: root.item.thumbnail.width > 0;
@@ -1061,7 +1061,7 @@ export component Composer inherits FocusScope {
             padding-bottom: Look.keyboard-focus ? 0px : 4px;
             spacing: 8px;
             alignment: start;
-            for item in root.attachments: Chip {
+            for item in root.attachments: AttachmentChip {
                 item: item;
                 remove => { root.remove-attachment(item.id); }
             }

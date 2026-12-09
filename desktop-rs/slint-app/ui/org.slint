@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
-import { TextButton, IconButton } from "agent_controls.slint";
+import { TextButton, IconButton } from "kit/buttons.slint";
+import { Badge, Chip } from "kit/chips.slint";
 import { Field, Editor } from "fields.slint";
 
 export struct OrgScimUserItem {
@@ -332,58 +333,6 @@ export global OrgBridge {
     callback verify-audit-chain();
 }
 
-component OrgBadge inherits Rectangle {
-    in property <string> label;
-    in property <string> tone: "muted";
-    property <color> fg:
-        root.tone == "good" ? Palette.success
-        : root.tone == "warn" ? Palette.warning
-        : root.tone == "danger" ? Palette.danger
-        : root.tone == "accent" ? Palette.accent
-        : Palette.muted;
-    height: 22px;
-    min-width: badge-txt.preferred-width + 14px;
-    border-radius: Look.r-chip;
-    background: root.fg.with-alpha(0.14);
-    border-width: 1px;
-    border-color: root.fg.with-alpha(0.32);
-    badge-txt := Text {
-        text: root.label;
-        color: root.fg;
-        font-size: 11 * Look.unit;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-component OrgChip inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    callback clicked();
-    height: 28px;
-    min-width: chip-txt.preferred-width + 20px;
-    border-radius: Look.r-chip;
-    border-width: 1px;
-    border-color: root.active ? Palette.accent : touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.border;
-    background: root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : Palette.control;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-    chip-txt := Text {
-        text: root.label;
-        color: root.active ? Palette.accent : Palette.chrome-text;
-        font-size: 12 * Look.unit;
-        font-weight: root.active ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 component OrgCard inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
@@ -488,14 +437,14 @@ export component OrgView inherits Rectangle {
                         font-weight: 700;
                         vertical-alignment: center;
                     }
-                    OrgBadge {
+                    Badge {
                         y: (parent.height - self.height) / 2;
                         label: OrgBridge.signed-in
                             ? (OrgBridge.user-role != "" ? OrgBridge.user-role : @tr("Connected"))
                             : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
                         tone: OrgBridge.signed-in ? "good" : OrgBridge.server-healthy ? "accent" : "muted";
                     }
-                    if OrgBridge.busy: OrgBadge {
+                    if OrgBridge.busy: Badge {
                         y: (parent.height - self.height) / 2;
                         label: @tr("Working...");
                         tone: "warn";
@@ -746,10 +695,10 @@ export component OrgView inherits Rectangle {
                             }
                             HorizontalLayout {
                                 spacing: 6px;
-                                OrgChip { label: "member"; active: OrgBridge.invite-role == "member"; clicked => { OrgBridge.invite-role = "member"; } }
-                                OrgChip { label: "group_admin"; active: OrgBridge.invite-role == "group_admin"; clicked => { OrgBridge.invite-role = "group_admin"; } }
-                                OrgChip { label: "org_admin"; active: OrgBridge.invite-role == "org_admin"; clicked => { OrgBridge.invite-role = "org_admin"; } }
-                                OrgChip { label: "external_guest"; active: OrgBridge.invite-role == "external_guest"; clicked => { OrgBridge.invite-role = "external_guest"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "member"; active: OrgBridge.invite-role == "member"; clicked => { OrgBridge.invite-role = "member"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "group_admin"; active: OrgBridge.invite-role == "group_admin"; clicked => { OrgBridge.invite-role = "group_admin"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "org_admin"; active: OrgBridge.invite-role == "org_admin"; clicked => { OrgBridge.invite-role = "org_admin"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "external_guest"; active: OrgBridge.invite-role == "external_guest"; clicked => { OrgBridge.invite-role = "external_guest"; } }
                             }
                             HorizontalLayout {
                                 spacing: 8px;
@@ -816,7 +765,7 @@ export component OrgView inherits Rectangle {
                         subtitle: @tr("Configure OIDC sign-in and group-to-role mapping.");
                         HorizontalLayout {
                             spacing: 8px;
-                            OrgChip {
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
                                 label: OrgBridge.oidc-enabled ? @tr("OIDC Enabled") : @tr("OIDC Disabled");
                                 active: OrgBridge.oidc-enabled;
                                 clicked => { OrgBridge.oidc-enabled = !OrgBridge.oidc-enabled; }
@@ -872,7 +821,7 @@ export component OrgView inherits Rectangle {
                                     Text { text: user.display-name + " (" + user.email + ")"; color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; overflow: elide; }
                                     Text { text: "ID: " + user.id; color: Palette.muted; font-family: Palette.code-family; font-size: 11 * Look.unit; overflow: elide; }
                                 }
-                                OrgBadge {
+                                Badge {
                                     y: (parent.height - self.height) / 2;
                                     label: user.active ? @tr("Active") : @tr("Deactivated");
                                     tone: user.active ? "good" : "danger";
@@ -936,7 +885,7 @@ export component OrgView inherits Rectangle {
                                         HorizontalLayout {
                                             spacing: 6px;
                                             Text { text: "# " + r.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
-                                            if r.stopped: OrgBadge { label: @tr("Paused"); tone: "danger"; }
+                                            if r.stopped: Badge { label: @tr("Paused"); tone: "danger"; }
                                         }
                                         if r.group-slug != "": Text {
                                             text: r.group-slug;
@@ -953,8 +902,8 @@ export component OrgView inherits Rectangle {
                         Field { text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
                         HorizontalLayout {
                             spacing: 6px;
-                            OrgChip { label: @tr("Group"); active: OrgBridge.new-room-kind == "group"; clicked => { OrgBridge.new-room-kind = "group"; } }
-                            OrgChip { label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Group"); active: OrgBridge.new-room-kind == "group"; clicked => { OrgBridge.new-room-kind = "group"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
                         }
                         Field { text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
                         TextButton {
@@ -992,11 +941,11 @@ export component OrgView inherits Rectangle {
                                         font-weight: 700;
                                         vertical-alignment: center;
                                     }
-                                    if OrgBridge.selected-room-id != "" && !OrgBridge.room-stream-live: OrgBadge {
+                                    if OrgBridge.selected-room-id != "" && !OrgBridge.room-stream-live: Badge {
                                         label: @tr("Connecting");
                                         tone: "warn";
                                     }
-                                    if OrgBridge.selected-room-stopped: OrgBadge {
+                                    if OrgBridge.selected-room-stopped: Badge {
                                         label: @tr("Paused");
                                         tone: "danger";
                                     }
@@ -1061,7 +1010,7 @@ export component OrgView inherits Rectangle {
                                             font-weight: 600;
                                             vertical-alignment: center;
                                         }
-                                        if msg.trust-tier == "external_peer": OrgBadge {
+                                        if msg.trust-tier == "external_peer": Badge {
                                             label: @tr("External");
                                             tone: "warn";
                                         }
@@ -1147,8 +1096,8 @@ export component OrgView inherits Rectangle {
                                     HorizontalLayout {
                                         spacing: 6px;
                                         Text { text: ag.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
-                                        if ag.group-slug != "": OrgBadge { label: ag.group-slug; tone: "neutral"; }
-                                        if ag.redactions-count > 0: OrgBadge { label: ag.redactions-count + " redacted"; tone: "warn"; }
+                                        if ag.group-slug != "": Badge { label: ag.group-slug; tone: "neutral"; }
+                                        if ag.redactions-count > 0: Badge { label: ag.redactions-count + " redacted"; tone: "warn"; }
                                     }
                                     if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
                                     if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.faint; font-size: 11 * Look.unit; overflow: elide; }
@@ -1209,8 +1158,8 @@ export component OrgView inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 8px;
-                            OrgChip { label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
-                            OrgChip { label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
                             Field { text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
                         }
                         FormLabel { text: @tr("Summary"); }
@@ -1269,9 +1218,9 @@ export component OrgView inherits Rectangle {
                         placeholder-text: @tr("Search shared artifacts...");
                         accepted => { OrgBridge.refresh-artifacts(); }
                     }
-                    OrgChip { label: @tr("All"); active: OrgBridge.artifacts-scope == "all"; clicked => { OrgBridge.artifacts-scope = "all"; OrgBridge.refresh-artifacts(); } }
-                    OrgChip { label: @tr("Org"); active: OrgBridge.artifacts-scope == "org"; clicked => { OrgBridge.artifacts-scope = "org"; OrgBridge.refresh-artifacts(); } }
-                    OrgChip { label: @tr("Private"); active: OrgBridge.artifacts-scope == "private"; clicked => { OrgBridge.artifacts-scope = "private"; OrgBridge.refresh-artifacts(); } }
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("All"); active: OrgBridge.artifacts-scope == "all"; clicked => { OrgBridge.artifacts-scope = "all"; OrgBridge.refresh-artifacts(); } }
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Org"); active: OrgBridge.artifacts-scope == "org"; clicked => { OrgBridge.artifacts-scope = "org"; OrgBridge.refresh-artifacts(); } }
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Private"); active: OrgBridge.artifacts-scope == "private"; clicked => { OrgBridge.artifacts-scope = "private"; OrgBridge.refresh-artifacts(); } }
                     Field {
                         width: 150px;
                         horizontal-stretch: 0;
@@ -1352,7 +1301,7 @@ export component OrgView inherits Rectangle {
                                         HorizontalLayout {
                                             spacing: 6px;
                                             Text { text: art.title; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
-                                            OrgBadge { label: art.scope; tone: "accent"; }
+                                            Badge { label: art.scope; tone: "accent"; }
                                         }
                                         if art.summary != "": Text { text: art.summary; color: Palette.muted; font-size: 11.5 * Look.unit; wrap: word-wrap; }
                                         Text { text: art.content-type; color: Palette.faint; font-size: 10.5 * Look.unit; }
@@ -1457,9 +1406,9 @@ export component OrgView inherits Rectangle {
                             title: @tr("Active Policies");
                             HorizontalLayout {
                                 spacing: 8px;
-                                OrgBadge { label: "v" + (OrgBridge.bundle-revision != "" ? OrgBridge.bundle-revision : "0"); tone: "accent"; }
-                                OrgBadge { label: OrgBridge.bundle-classification != "" ? OrgBridge.bundle-classification : "internal"; tone: OrgBridge.bundle-classification == "confidential_local" ? "warn" : "good"; }
-                                if OrgBridge.bundle-local-stt != "": OrgBadge { label: OrgBridge.bundle-local-stt; tone: "muted"; }
+                                Badge { label: "v" + (OrgBridge.bundle-revision != "" ? OrgBridge.bundle-revision : "0"); tone: "accent"; }
+                                Badge { label: OrgBridge.bundle-classification != "" ? OrgBridge.bundle-classification : "internal"; tone: OrgBridge.bundle-classification == "confidential_local" ? "warn" : "good"; }
+                                if OrgBridge.bundle-local-stt != "": Badge { label: OrgBridge.bundle-local-stt; tone: "muted"; }
                                 TextButton { text: @tr("Refresh"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.fetch-bundle(); } }
                             }
                             if OrgBridge.bundle-summary != "": Text {
@@ -1485,9 +1434,9 @@ export component OrgView inherits Rectangle {
                             }
                             HorizontalLayout {
                                 spacing: 6px;
-                                OrgChip { label: "public"; active: OrgBridge.new-group-classification == "public"; clicked => { OrgBridge.new-group-classification = "public"; } }
-                                OrgChip { label: "internal"; active: OrgBridge.new-group-classification == "internal"; clicked => { OrgBridge.new-group-classification = "internal"; } }
-                                OrgChip { label: "confidential_local"; active: OrgBridge.new-group-classification == "confidential_local"; clicked => { OrgBridge.new-group-classification = "confidential_local"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "public"; active: OrgBridge.new-group-classification == "public"; clicked => { OrgBridge.new-group-classification = "public"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "internal"; active: OrgBridge.new-group-classification == "internal"; clicked => { OrgBridge.new-group-classification = "internal"; } }
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "confidential_local"; active: OrgBridge.new-group-classification == "confidential_local"; clicked => { OrgBridge.new-group-classification = "confidential_local"; } }
                             }
                             HorizontalLayout {
                                 alignment: end;
@@ -1507,7 +1456,7 @@ export component OrgView inherits Rectangle {
                             HorizontalLayout {
                                 spacing: 8px;
                                 alignment: space-between;
-                                OrgChip {
+                                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
                                     label: OrgBridge.member-is-admin ? @tr("Group Admin: Yes") : @tr("Group Admin: No");
                                     active: OrgBridge.member-is-admin;
                                     clicked => { OrgBridge.member-is-admin = !OrgBridge.member-is-admin; }
@@ -1528,7 +1477,7 @@ export component OrgView inherits Rectangle {
                                         padding: 6px;
                                         spacing: 8px;
                                         Text { text: u.display-name + " (" + u.email + ")"; color: Palette.text; font-size: 11.5 * Look.unit; horizontal-stretch: 1; overflow: elide; }
-                                        OrgBadge { label: u.role; tone: "muted"; }
+                                        Badge { label: u.role; tone: "muted"; }
                                     }
                                 }
                             }
@@ -1541,16 +1490,16 @@ export component OrgView inherits Rectangle {
                         subtitle: @tr("Set organization or group rules for blocked tools, blocked domains, and data handling.");
                         HorizontalLayout {
                             spacing: 8px;
-                            OrgChip { label: @tr("Org Policy"); active: OrgBridge.policy-target == "org"; clicked => { OrgBridge.policy-target = "org"; } }
-                            OrgChip { label: @tr("Group Policy"); active: OrgBridge.policy-target == "group"; clicked => { OrgBridge.policy-target = "group"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Org Policy"); active: OrgBridge.policy-target == "org"; clicked => { OrgBridge.policy-target = "org"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Group Policy"); active: OrgBridge.policy-target == "group"; clicked => { OrgBridge.policy-target = "group"; } }
                             if OrgBridge.policy-target == "group": Field { text <=> OrgBridge.policy-group-slug; placeholder-text: @tr("Group slug"); }
                         }
                         HorizontalLayout {
                             spacing: 6px;
-                            OrgChip { label: "public"; active: OrgBridge.policy-classification == "public"; clicked => { OrgBridge.policy-classification = "public"; } }
-                            OrgChip { label: "internal"; active: OrgBridge.policy-classification == "internal"; clicked => { OrgBridge.policy-classification = "internal"; } }
-                            OrgChip { label: "confidential_local"; active: OrgBridge.policy-classification == "confidential_local"; clicked => { OrgBridge.policy-classification = "confidential_local"; } }
-                            OrgChip {
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "public"; active: OrgBridge.policy-classification == "public"; clicked => { OrgBridge.policy-classification = "public"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "internal"; active: OrgBridge.policy-classification == "internal"; clicked => { OrgBridge.policy-classification = "internal"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "confidential_local"; active: OrgBridge.policy-classification == "confidential_local"; clicked => { OrgBridge.policy-classification = "confidential_local"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
                                 label: OrgBridge.policy-require-local-stt ? @tr("Local STT: Required") : @tr("Local STT: Optional");
                                 active: OrgBridge.policy-require-local-stt;
                                 clicked => { OrgBridge.policy-require-local-stt = !OrgBridge.policy-require-local-stt; }
@@ -1565,9 +1514,9 @@ export component OrgView inherits Rectangle {
                             spacing: 8px;
                             Field { width: 170px; horizontal-stretch: 0; text <=> OrgBridge.policy-rule-id; placeholder-text: "no-external-email"; }
                             Field { text <=> OrgBridge.policy-rule-text; placeholder-text: @tr("Mandatory rule text (optional)"); }
-                            OrgChip { label: "deny"; active: OrgBridge.policy-rule-enforcement == "deny"; clicked => { OrgBridge.policy-rule-enforcement = "deny"; } }
-                            OrgChip { label: "approval_required"; active: OrgBridge.policy-rule-enforcement == "approval_required"; clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; } }
-                            OrgChip { label: "instruction"; active: OrgBridge.policy-rule-enforcement == "instruction"; clicked => { OrgBridge.policy-rule-enforcement = "instruction"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "deny"; active: OrgBridge.policy-rule-enforcement == "deny"; clicked => { OrgBridge.policy-rule-enforcement = "deny"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "approval_required"; active: OrgBridge.policy-rule-enforcement == "approval_required"; clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "instruction"; active: OrgBridge.policy-rule-enforcement == "instruction"; clicked => { OrgBridge.policy-rule-enforcement = "instruction"; } }
                         }
                         HorizontalLayout {
                             alignment: end;
@@ -1605,7 +1554,7 @@ export component OrgView inherits Rectangle {
                                 padding: 8px;
                                 spacing: 8px;
                                 Text { text: sk.name + " v" + sk.version; color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; horizontal-stretch: 1; }
-                                OrgBadge { label: sk.scope; tone: "accent"; }
+                                Badge { label: sk.scope; tone: "accent"; }
                             }
                         }
                     }
@@ -1648,7 +1597,7 @@ export component OrgView inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     Text { text: apr.server-id + " / " + apr.tool-name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; }
-                                    OrgBadge {
+                                    Badge {
                                         label: apr.status;
                                         tone: apr.status == "approved" ? "good" : apr.status == "pending" ? "warn" : "danger";
                                     }
@@ -1695,8 +1644,8 @@ export component OrgView inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; }
-                                    OrgBadge { label: srv.scope; tone: "accent"; }
-                                    OrgBadge { label: srv.policy; tone: srv.policy == "denied" ? "danger" : srv.policy == "required" ? "good" : "muted"; }
+                                    Badge { label: srv.scope; tone: "accent"; }
+                                    Badge { label: srv.policy; tone: srv.policy == "denied" ? "danger" : srv.policy == "required" ? "good" : "muted"; }
                                 }
                                 Text { text: srv.transport + " · " + srv.endpoint-label; color: Palette.muted; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
                                 if srv.approval-tools != "": Text { text: "Requires approval: " + srv.approval-tools; color: Palette.warning; font-size: 11.5 * Look.unit; wrap: word-wrap; }
@@ -1731,11 +1680,11 @@ export component OrgView inherits Rectangle {
                         }
                         HorizontalLayout {
                             spacing: 6px;
-                            OrgChip { label: "streamable_http"; active: OrgBridge.mcp-transport == "streamable_http"; clicked => { OrgBridge.mcp-transport = "streamable_http"; } }
-                            OrgChip { label: "stdio"; active: OrgBridge.mcp-transport == "stdio"; clicked => { OrgBridge.mcp-transport = "stdio"; } }
-                            OrgChip { label: "approved"; active: OrgBridge.mcp-policy == "approved"; clicked => { OrgBridge.mcp-policy = "approved"; } }
-                            OrgChip { label: "required"; active: OrgBridge.mcp-policy == "required"; clicked => { OrgBridge.mcp-policy = "required"; } }
-                            OrgChip { label: "denied"; active: OrgBridge.mcp-policy == "denied"; clicked => { OrgBridge.mcp-policy = "denied"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "streamable_http"; active: OrgBridge.mcp-transport == "streamable_http"; clicked => { OrgBridge.mcp-transport = "streamable_http"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "stdio"; active: OrgBridge.mcp-transport == "stdio"; clicked => { OrgBridge.mcp-transport = "stdio"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "approved"; active: OrgBridge.mcp-policy == "approved"; clicked => { OrgBridge.mcp-policy = "approved"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "required"; active: OrgBridge.mcp-policy == "required"; clicked => { OrgBridge.mcp-policy = "required"; } }
+                            Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "denied"; active: OrgBridge.mcp-policy == "denied"; clicked => { OrgBridge.mcp-policy = "denied"; } }
                         }
                         HorizontalLayout {
                             spacing: 8px;
@@ -1772,7 +1721,7 @@ export component OrgView inherits Rectangle {
                         TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-audit(); } }
                         TextButton { text: @tr("Verify Integrity"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.verify-audit-chain(); } }
                     }
-                    if OrgBridge.audit-verify-status != "": OrgBadge {
+                    if OrgBridge.audit-verify-status != "": Badge {
                         y: (parent.height - self.height) / 2;
                         label: OrgBridge.audit-verify-status;
                         tone: OrgBridge.audit-verify-ok ? "good" : "danger";

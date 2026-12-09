@@ -5,6 +5,7 @@ import { CompactWork, ProcessIndicator } from "processes.slint";
 import { ProfileBridge } from "profile.slint";
 import { AgentAvatar, AvatarArt } from "avatar.slint";
 import { HostDownBridge, HostDownListRow } from "host_down.slint";
+import { Chip } from "kit/chips.slint";
 
 export struct ChatRow {
     session: string,
@@ -69,30 +70,6 @@ export global RowMenu {
     in-out property <length> y;
     callback opened(string);
     callback pick(string, string);
-}
-
-// A small labelled toggle, like the QML scope chips; `count` after the
-// label when above 0.
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> on;
-    in property <int> count;
-    property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;
-    callback clicked();
-    height: 24px;
-    width: text.preferred-width + 14px;
-    border-radius: 12px;
-    background: root.on ? Palette.accent : touch.has-hover ? Palette.hover : Palette.control;
-    accessible-role: button;
-    accessible-label: root.words;
-    accessible-checked: root.on;
-    accessible-action-default => { root.clicked(); }
-    text := Text {
-        text: root.words;
-        color: root.on ? Palette.accent-text : Palette.chrome-text;
-        font-size: 12 * Look.unit;
-    }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // A compact single-row segmented filter pill for the sidebar triage bar.
@@ -708,20 +685,29 @@ export component Sidebar inherits Rectangle {
             Chip {
                 // i18n: chat list compact view switcher: regular chats
                 label: @tr("Chats");
-                on: !root.showing-pairs && !root.showing-archive;
+                active: !root.showing-pairs && !root.showing-archive;
+                solid: true;
+                label-size: 12 * Look.unit;
+                pad-x: 7px;
                 clicked => { root.show-archive(false); }
             }
             Chip {
                 // i18n: chat list compact view switcher: agent-to-agent conversations
                 label: @tr("Rooms");
                 count: root.rooms.length;
-                on: root.showing-pairs;
+                active: root.showing-pairs;
+                solid: true;
+                label-size: 12 * Look.unit;
+                pad-x: 7px;
                 clicked => { root.show-pairs(true); }
             }
             Chip {
                 // i18n: chat list compact view switcher: archived chats
                 label: @tr("Archived");
-                on: root.showing-archive;
+                active: root.showing-archive;
+                solid: true;
+                label-size: 12 * Look.unit;
+                pad-x: 7px;
                 clicked => { root.show-archive(true); }
             }
         }

@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
-import { TextButton, SelectBox } from "agent_controls.slint";
+import { SelectBox } from "agent_controls.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
 
@@ -38,51 +39,6 @@ export struct PastRow {
 export struct McpChoice {
     name: string,
     on: bool,
-}
-
-// An icon-only action with its name for screen readers and hover.
-export component IconButton inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <color> tint: Palette.muted;
-    callback clicked();
-    width: 30px;
-    height: 30px;
-    border-radius: Look.keyboard-focus ? 3px : 7px;
-    background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    Image {
-        source: root.icon;
-        width: 16px;
-        height: 16px;
-        colorize: root.enabled ? root.tint : Palette.faint;
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-    if touch.has-hover && root.label != "": Rectangle {
-        x: root.width - self.width;
-        y: root.height + 6px;
-        width: tip-text.preferred-width + 14px;
-        height: tip-text.preferred-height + 8px;
-        border-radius: 5px;
-        background: Palette.control;
-        border-width: 1px;
-        border-color: Palette.border;
-        z: 100;
-        tip-text := Text {
-            text: root.label;
-            color: Palette.text;
-            font-size: 11 * Look.unit;
-            vertical-alignment: center;
-            horizontal-alignment: center;
-        }
-    }
 }
 
 // A small caption above a section ("HARNESS", "MODEL", …).
@@ -296,7 +252,7 @@ component ProviderMark inherits Rectangle {
     }
 }
 
-component Card inherits Rectangle {
+component ContactRow inherits Rectangle {
     in property <ContactCard> card;
     in property <bool> selected;
     callback clicked();
@@ -670,7 +626,7 @@ export component NewSessionHub inherits Modal {
                     cards := ListView {
                         for card[index] in LaunchHub.rows: VerticalLayout {
                             padding-bottom: 4px;
-                            Card {
+                            ContactRow {
                                 card: card;
                                 selected: index == LaunchHub.current;
                                 clicked => { LaunchHub.choose-row(index); }

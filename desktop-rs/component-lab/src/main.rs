@@ -415,6 +415,12 @@ fn render_story(
             (260, 80)
         }
         "compact-work" => (200, 64),
+        "kit-icon-button" => (120, 72),
+        "kit-icon-text-button" => (240, 80),
+        "kit-chip" => (220, 72),
+        "kit-chip-solid" => (220, 72),
+        "kit-badge" => (220, 72),
+        "kit-card" => (380, 140),
         _ => (700, 100),
     };
 
@@ -542,6 +548,12 @@ fn main() {
         "key-hint",
         "text-button",
         "compact-work",
+        "kit-icon-button",
+        "kit-icon-text-button",
+        "kit-chip",
+        "kit-chip-solid",
+        "kit-badge",
+        "kit-card",
     ];
     let stories: Vec<&str> = match filter.as_deref() {
         Some(f) => all_stories.into_iter().filter(|s| *s == f).collect(),

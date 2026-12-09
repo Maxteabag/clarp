@@ -1,5 +1,6 @@
 import { Palette, Focus, Look, ChatLook, ChatText } from "theme.slint";
 import { Modal } from "dialogs.slint";
+import { KeyHint } from "kit/chips.slint";
 
 // One answer a decision or question offers.
 export struct ArtifactOption {
@@ -355,51 +356,6 @@ export global ArtifactLook {
         if (kind == "workflow_run") { return "⟳"; }
         return "¶";
     }
-}
-
-// A key and what it does, in the shortcut bar's style (the key in accent
-// bold, the label muted); brighter on the card the keyboard is on. A click
-// does what the key does.
-export component KeyHint inherits Rectangle {
-    in property <string> key;
-    in property <string> label;
-    in property <bool> emphasised;
-    in property <bool> chosen;
-    // In a chat row: sized with the row's text (ChatText), not the chrome.
-    in property <bool> chat;
-    property <float> scale: root.chat ? ChatText.scale : 1;
-    callback clicked();
-    height: 20px * root.scale;
-    min-width: key-text.preferred-width + 12px * root.scale;
-    preferred-width: row.preferred-width;
-    border-radius: 4px;
-    background: area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
-    accessible-role: button;
-    accessible-id: "key-hint";
-    accessible-label: root.key + " " + root.label;
-    accessible-action-default => { root.clicked(); }
-    row := HorizontalLayout {
-        padding-left: 4px * root.scale;
-        padding-right: 4px * root.scale;
-        spacing: 5px * root.scale;
-        key-text := Text {
-            text: root.key;
-            color: root.emphasised || root.chosen ? Palette.accent : Palette.accent.with-alpha(0.6);
-            font-size: root.chat ? ChatText.note : 11 * Look.unit;
-            font-weight: 700;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.label;
-            color: root.emphasised || root.chosen ? Palette.text : Palette.muted;
-            font-size: root.chat ? ChatText.note : 11 * Look.unit;
-            font-weight: root.chosen ? 600 : 400;
-            vertical-alignment: center;
-            overflow: elide;
-            min-width: 0px;
-        }
-    }
-    area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // A card's hints, left to right; a narrow card elides their labels. Keys

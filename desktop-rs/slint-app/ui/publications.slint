@@ -1,8 +1,9 @@
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
-import { IconButton, TextButton, Busy } from "agent_controls.slint";
-import { KeyHint } from "artifacts.slint";
+import { Busy } from "agent_controls.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+import { Chip, KeyHint } from "kit/chips.slint";
 import { ImageView } from "image_view.slint";
 import { MessageImage } from "transcript.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
@@ -66,32 +67,6 @@ export global PublicationsBridge {
     callback move-image(int);
     callback close-image();
     callback close-player();
-}
-
-component Chip inherits Rectangle {
-    in property <PublicationFilter> filter;
-    callback clicked();
-    height: 24 * Look.unit;
-    preferred-width: row.preferred-width;
-    border-radius: 12px;
-    background: root.filter.chosen ? Palette.accent.with-alpha(0.18) : area.has-hover ? Palette.hover : transparent;
-    border-width: 1px;
-    border-color: root.filter.chosen ? Palette.accent : Palette.border;
-    accessible-role: button;
-    accessible-label: root.filter.label;
-    accessible-checked: root.filter.chosen;
-    accessible-action-default => { root.clicked(); }
-    row := HorizontalLayout {
-        padding-left: 9px;
-        padding-right: 9px;
-        spacing: 5px;
-        Text { text: root.filter.key; color: Palette.accent.with-alpha(0.7); font-family: "JetBrains Mono"; font-size: 10 * Look.unit; vertical-alignment: center; }
-        Text { text: root.filter.label; color: root.filter.chosen ? Palette.text : Palette.chrome-text; font-size: 11 * Look.unit; vertical-alignment: center; }
-    }
-    area := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
 }
 
 // An agent's publications, newest first: one list for everything it
@@ -174,7 +149,10 @@ export component PublicationsPanel inherits Rectangle {
                 spacing: 6px;
                 alignment: start;
                 for filter[index] in PublicationsBridge.filters: Chip {
-                    filter: filter;
+                    label: filter.label;
+                    key: filter.key;
+                    active: filter.chosen;
+                    chip-height: 24 * Look.unit;
                     clicked => { PublicationsBridge.choose-filter(index); }
                 }
             }
