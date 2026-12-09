@@ -31,15 +31,17 @@
 //! static facts the registry needs about it while it is off (its module and the capabilities it
 //! claims), and nothing else.
 //!
-//! The modules that are not features yet are carried as they were (`legacy` below): enabled by
-//! `[modules]` and published in the manifest, with their routes and workers still wired by the
-//! core. Each one moves into the catalog as it becomes a feature.
+//! Every optional product module (all 14 non-baseline modules of `modules.rs`) is in [`CATALOG`].
+//! The 5 baseline modules (`Module::STANDARD`: `chats`, `core`, `settings`, `updates`,
+//! `notifications`) stay wired by the core and are carried in `HostFeatureRegistry.baseline`
+//! when enabled; there is no legacy fallback.
 //!
-//! The Host's boot (`main.rs`) and router (`edge.rs`) never ask `[modules]` whether a module is
-//! enabled: a test below fails if one does.
+//! The Host's boot (`main.rs`) and router (`edge.rs` and `edge/**`) never ask `[modules]` whether
+//! a module is enabled: a test below fails if one does.
 
 pub mod calls;
 pub mod dashboards;
+pub mod events_only;
 pub mod goals;
 pub mod intentions;
 pub mod janitors;
@@ -117,8 +119,7 @@ impl EventKinds {
 
 /// The catalogued feature that owns a hub event, whether or not it is registered: the hub
 /// tags the event with it when it is published, and `/events` filters by that tag. `None` for
-/// an event no catalogued feature declares (a core event, or a module that is not a feature
-/// yet, which the hub classifies itself).
+/// a core event that no catalogued feature declares.
 pub fn event_module(event: &Value) -> Option<Module> {
     let kind = event["type"].as_str().unwrap_or("");
     match kind {
@@ -293,11 +294,25 @@ pub const CATALOG: &[FeatureEntry] = &[
         build: calls::build,
     },
     FeatureEntry {
+        module: Module::CarMode,
+        capabilities: events_only::CAPABILITIES,
+        event_kinds: &events_only::CAR_MODE_EVENTS,
+        shared: &[],
+        build: events_only::build_car_mode,
+    },
+    FeatureEntry {
         module: Module::Dashboards,
         capabilities: dashboards::CAPABILITIES,
         event_kinds: &dashboards::EVENT_KINDS,
         shared: &[],
         build: dashboards::build,
+    },
+    FeatureEntry {
+        module: Module::Flic,
+        capabilities: events_only::CAPABILITIES,
+        event_kinds: &events_only::FLIC_EVENTS,
+        shared: &[],
+        build: events_only::build_flic,
     },
     FeatureEntry {
         module: Module::Goals,
@@ -335,6 +350,13 @@ pub const CATALOG: &[FeatureEntry] = &[
         build: oracle::build,
     },
     FeatureEntry {
+        module: Module::Podcasts,
+        capabilities: events_only::CAPABILITIES,
+        event_kinds: &events_only::PODCASTS_EVENTS,
+        shared: &[],
+        build: events_only::build_podcasts,
+    },
+    FeatureEntry {
         module: Module::Stories,
         capabilities: stories::CAPABILITIES,
         event_kinds: &stories::EVENT_KINDS,
@@ -355,6 +377,13 @@ pub const CATALOG: &[FeatureEntry] = &[
         shared: &[&speech::GENERATION, &speech::SPEECH],
         build: voice::build,
     },
+    FeatureEntry {
+        module: Module::Watch,
+        capabilities: events_only::CAPABILITIES,
+        event_kinds: &events_only::WATCH_EVENTS,
+        shared: &[],
+        build: events_only::build_watch,
+    },
 ];
 
 /// The features this Host runs, decided once at boot from its `[modules]`.
@@ -363,8 +392,9 @@ pub struct HostFeatureRegistry {
     features: Vec<Arc<dyn PodHostFeature>>,
     /// The parts the registered features share, each once, in the order first declared.
     shared: Vec<&'static dyn SharedPart>,
-    /// Enabled modules that are not features yet, published as they were.
-    legacy: BTreeSet<Module>,
+    /// Enabled baseline modules (`Module::STANDARD`: always-on core + updates/notifications),
+    /// wired by the core rather than registered as optional features.
+    baseline: BTreeSet<Module>,
     /// Capabilities claimed by catalogued features that are not registered.
     withheld: HashSet<&'static str>,
 }
@@ -385,13 +415,14 @@ impl HostFeatureRegistry {
         }
         for module in Module::ALL {
             let enabled = build.config.modules.is_enabled(module);
-            match catalog.iter().find(|entry| entry.module == module) {
-                Some(entry) if enabled => registry.features.push((entry.build)(build)?),
-                Some(entry) => registry.withheld.extend(entry.capabilities.iter().copied()),
-                None if enabled => {
-                    registry.legacy.insert(module);
+            if let Some(entry) = catalog.iter().find(|entry| entry.module == module) {
+                if enabled {
+                    registry.features.push((entry.build)(build)?);
+                } else {
+                    registry.withheld.extend(entry.capabilities.iter().copied());
                 }
-                None => {}
+            } else if enabled && Module::STANDARD.contains(&module) {
+                registry.baseline.insert(module);
             }
         }
         Ok(registry)
@@ -421,11 +452,11 @@ impl HostFeatureRegistry {
             .find_map(|service| service.downcast::<T>().ok())
     }
 
-    /// Sorted module keys for `GET /server-info`'s `modules`: the registered features and the
-    /// enabled modules that are not features yet.
+    /// Sorted module keys for `GET /server-info`'s `modules`: the enabled baseline modules and
+    /// every registered optional feature.
     pub fn manifest(&self) -> Vec<String> {
         let mut keys: Vec<String> = self
-            .legacy
+            .baseline
             .iter()
             .map(|module| module.key())
             .chain(self.features.iter().map(|feature| feature.id()))
@@ -621,18 +652,22 @@ mod tests {
         build: build_probe,
     }];
 
-    /// The modules moved behind the registry, with what each must leave when it is off.
-    const MIGRATED: [Module; 10] = [
+    /// Every optional module in `Module::ALL` (every module outside `Module::STANDARD`).
+    const OPTIONAL: [Module; 14] = [
         Module::Calls,
+        Module::CarMode,
         Module::Dashboards,
+        Module::Flic,
         Module::Goals,
         Module::Intentions,
         Module::Janitors,
         Module::Meetings,
         Module::Oracle,
+        Module::Podcasts,
         Module::Stories,
         Module::Teams,
         Module::Voice,
+        Module::Watch,
     ];
 
     #[test]
@@ -652,16 +687,25 @@ mod tests {
         }
         let mut modules: Vec<Module> = CATALOG.iter().map(|entry| entry.module).collect();
         modules.sort();
-        assert_eq!(modules, MIGRATED, "one catalog entry per migrated module");
+        assert_eq!(modules, OPTIONAL, "one catalog entry per optional module");
+        let expected_optional: Vec<Module> = Module::ALL
+            .into_iter()
+            .filter(|m| !Module::STANDARD.contains(m))
+            .collect();
+        assert_eq!(
+            modules, expected_optional,
+            "every non-baseline module in Module::ALL must be in features::CATALOG"
+        );
     }
 
     #[test]
-    fn full_profile_registers_every_migrated_feature_and_publishes_the_same_manifest() {
+    fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest() {
         let config = config_with("full", ModulesConfig::full());
         let registry = compose(&config);
-        for module in MIGRATED {
+        for module in OPTIONAL {
             assert!(registry.has(module.key()), "{module:?}");
         }
+        assert_eq!(registry.features().count(), OPTIONAL.len());
         assert_eq!(registry.manifest(), config.modules.manifest());
         assert!(registry.admin_command("intention").is_some());
         assert!(registry.admin_command("leader-decision").is_some());
@@ -690,7 +734,7 @@ mod tests {
         let config = config_with("no-intentions", without(&["intentions"]));
         let registry = compose(&config);
         assert!(!registry.has("intentions"));
-        assert_eq!(registry.features().count(), MIGRATED.len() - 1);
+        assert_eq!(registry.features().count(), OPTIONAL.len() - 1);
         assert!(!registry.manifest().contains(&"intentions".to_string()));
         assert_eq!(registry.manifest(), config.modules.manifest());
         assert!(registry.admin_command("intention").is_none());
@@ -839,20 +883,38 @@ mod tests {
             (json!({"type": "meeting-started"}), Module::Meetings),
             (json!({"type": "meetings-changed"}), Module::Meetings),
             (json!({"type": "meeting_ended"}), Module::Meetings),
+            (json!({"type": "podcast-started"}), Module::Podcasts),
+            (json!({"type": "podcasts-changed"}), Module::Podcasts),
+            (json!({"type": "podcast_ready"}), Module::Podcasts),
+            (
+                json!({"type": "artifact-updated", "artifact_type": "podcast"}),
+                Module::Podcasts,
+            ),
+            (
+                json!({"type": "artifact-updated", "kind": "podcast"}),
+                Module::Podcasts,
+            ),
+            (json!({"type": "car-mode-on"}), Module::CarMode),
+            (json!({"type": "car_mode-off"}), Module::CarMode),
+            (json!({"type": "car_mode_on"}), Module::CarMode),
+            (json!({"type": "watch-sync"}), Module::Watch),
+            (json!({"type": "watch_ping"}), Module::Watch),
+            (json!({"type": "flic-click"}), Module::Flic),
+            (json!({"type": "flic_double"}), Module::Flic),
         ] {
             assert_eq!(event_module(&event), Some(module), "{event}");
         }
-        // Core events, and the events of modules that are not features yet, are not a
-        // feature's.
+        // Core events and non-matching names are not owned by any optional feature.
         for event in [
             json!({"type": "transcript-updated"}),
             json!({"type": "agent-roster", "kind": "agent-created"}),
-            json!({"type": "artifact-updated", "artifact_type": "podcast"}),
             json!({"type": "artifact-updated", "artifact_id": "a1"}),
-            json!({"type": "car_mode_on"}),
             json!({"type": "goals"}),
             json!({"type": "calls"}),
             json!({"type": "audio-x"}),
+            json!({"type": "podcast"}),
+            json!({"type": "watch"}),
+            json!({"type": "flic"}),
         ] {
             assert_eq!(event_module(&event), None, "{event}");
         }
@@ -930,6 +992,49 @@ mod tests {
         assert!(config.data_dir.join("backups").is_dir());
     }
 
+    #[test]
+    fn disabled_events_only_features_are_never_registered_and_still_classify_events() {
+        let config = config_with(
+            "no-events-only",
+            without(&["podcasts", "car_mode", "watch", "flic"]),
+        );
+        let registry = compose(&config);
+        for key in ["podcasts", "car_mode", "watch", "flic"] {
+            assert!(!registry.has(key), "{key}");
+            assert!(!registry.manifest().contains(&key.to_string()), "{key}");
+        }
+        assert_eq!(registry.features().count(), OPTIONAL.len() - 4);
+        assert_eq!(registry.manifest(), config.modules.manifest());
+        // Their events remain classified so `/events` filters them out while they are off.
+        assert_eq!(
+            crate::hub::event_module(&json!({"type": "podcast-ready"})),
+            Some(Module::Podcasts)
+        );
+        assert_eq!(
+            crate::hub::event_module(&json!({"type": "car_mode_on"})),
+            Some(Module::CarMode)
+        );
+        assert_eq!(
+            crate::hub::event_module(&json!({"type": "watch-sync"})),
+            Some(Module::Watch)
+        );
+        assert_eq!(
+            crate::hub::event_module(&json!({"type": "flic_click"})),
+            Some(Module::Flic)
+        );
+    }
+
+    fn collect_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                collect_rs_files(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
     /// The Host's boot and router never ask `[modules]` whether a module is on: what an optional
     /// module adds is a feature of the catalog, mounted, started and recovered through the
     /// registry. Fails as soon as a check of a module comes back into either.
@@ -937,11 +1042,8 @@ mod tests {
     fn the_boot_and_the_router_never_check_a_module() {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![src.join("main.rs"), src.join("edge.rs")];
-        let mut sliced: Vec<_> = std::fs::read_dir(src.join("edge"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-            .collect();
+        let mut sliced = Vec::new();
+        collect_rs_files(&src.join("edge"), &mut sliced);
         sliced.sort();
         assert!(!sliced.is_empty());
         files.extend(sliced);

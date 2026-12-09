@@ -5,6 +5,8 @@ description: Publish bite-sized, visual-first Clarp Stories (screenshots, animat
 
 # Clarp Stories
 
+> **Availability:** `clarp-story` is available when `GET /server-info`'s `modules` lists `stories`.
+
 Share quick, visual-first Stories in the user's Clarp Story strip whenever you have something genuinely worth seeing: a slick UI build, a before/after screenshot, an animated GIF or short video clip of an app, game, chart, or animation in action, a visual milestone, or a cool discovery.
 
 ## Visuals First

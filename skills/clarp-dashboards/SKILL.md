@@ -5,6 +5,8 @@ description: Create, update, list, or delete custom user dashboards served by th
 
 # Clarp Custom Dashboards
 
+> **Availability:** These endpoints are available when `GET /server-info`'s `modules` lists `dashboards`.
+
 Build and maintain custom dashboards that render directly in the **Dashboards** tab of the Clarp iOS app, served live by the Clarp Host from `<data_dir>/dashboards/` (no Host restart needed).
 
 Dashboards support two render modes:

@@ -5,6 +5,8 @@ description: Put the user's live Oracle voice call through to a Clarp agent (the
 
 # Putting an Oracle call through
 
+> **Availability:** Oracle endpoints and `clarp-admin oracle` commands are available when `GET /server-info`'s `modules` lists `oracle`.
+
 In an Oracle voice call the user may ask to talk to an agent directly: "put
 me through to Mike", "let me talk to Lena myself". You decide whether that is
 what they mean; nothing on the Host guesses from their words. Asking an agent

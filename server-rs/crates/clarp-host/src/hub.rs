@@ -115,40 +115,11 @@ impl ModuleFilter {
 /// (`agent`, `message`, `turn`, `artifact`, `decision`, `update`, settings, notifications) that
 /// must always be delivered over `/events`.
 ///
-/// The events of a module that is a Host feature are the ones its catalog entry declares
-/// (`features::EventKinds`), asked of [`crate::features::event_module`]; the hub names none of
-/// them. The modules that are not features yet are classified here.
+/// Every optional module is a Host feature in `features::CATALOG` and declares its own
+/// [`crate::features::EventKinds`]; the hub delegates 100% of module event classification to
+/// [`crate::features::event_module`].
 pub fn event_module(event: &Value) -> Option<Module> {
-    crate::features::event_module(event).or_else(|| legacy_event_module(event))
-}
-
-/// The events of the optional modules that are not Host features yet.
-fn legacy_event_module(event: &Value) -> Option<Module> {
-    let kind = event["type"].as_str().unwrap_or("");
-    match kind {
-        k if k.starts_with("podcast-")
-            || k.starts_with("podcasts-")
-            || k.starts_with("podcast_") =>
-        {
-            Some(Module::Podcasts)
-        }
-        k if k.starts_with("car-mode-")
-            || k.starts_with("car_mode-")
-            || k.starts_with("car_mode_") =>
-        {
-            Some(Module::CarMode)
-        }
-        k if k.starts_with("watch-") || k.starts_with("watch_") => Some(Module::Watch),
-        k if k.starts_with("flic-") || k.starts_with("flic_") => Some(Module::Flic),
-        "artifact-updated" => {
-            let sub = event["artifact_type"]
-                .as_str()
-                .or_else(|| event["kind"].as_str())
-                .unwrap_or("");
-            (sub == "podcast").then_some(Module::Podcasts)
-        }
-        _ => None,
-    }
+    crate::features::event_module(event)
 }
 
 fn empty_id_str() -> Arc<str> {
