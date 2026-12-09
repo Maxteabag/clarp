@@ -199,7 +199,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/mod.rs` | Scans `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_core_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file in `clarp-host`, `clarp-actor`, `clarp-kernel`, and `clarp-backend` (`src/**`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
+| `no_workspace_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file across **all 21 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/mod.rs` | Verifies every non-baseline `Module::ALL` variant has a `CATALOG` entry whose `id()`, `is_core()`, `capabilities()`, and `event_kinds()` match its static catalog metadata, and `every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered` asserts disjoint event ownership across all 14 entries. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
@@ -247,3 +247,14 @@ Wave 10 tightened the automated core-crate ceiling from **1,800 → 1,500 LOC** 
 - `clarp-kernel/src/artifacts.rs` (1,595 LOC) → `artifacts/{mod,validate,book,tests}.rs` (existing submodules preserved)
 - `clarp-kernel/src/python/folds.rs` (1,537 LOC) → `python/folds/{mod,lower,upper}.rs` (with `server-rs/tools/casefold-table.py` updated to emit the split layout)
 - Dead legacy cleanup: removed dead `#[allow(dead_code)]` `PREVIEW_FIELDS` constant in `edge/agents/mod.rs` and dead `Hub::activity_seq` / `Hub::last_activity_ms` getters/atomics in `hub/mod.rs` (0 remaining `#[allow(dead_code)]` attributes in `clarp-host/src/`).
+
+---
+
+## 6. Wave 11 Final Workspace Sweep (All 21 Crates <= 1,500 LOC)
+
+Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere in the 21-crate `server-rs/` workspace and widened the automated size guard from the 4 core crates to **all 21 crates** (`no_workspace_source_file_exceeds_1500_lines`):
+
+- `clarp-shim/src/main.rs` (2,468 LOC) → `main.rs` + `cli.rs` + `io.rs` + `control.rs` + `main_tests.rs` (zero CLI/behavior changes)
+- `clarp-shim/src/opencode_lane_runtime.rs` (1,593 LOC) → `opencode_lane_runtime/{mod,serve,steer,tests}.rs` (plus removal of its stale `Command::new` exemption in `clarp-host/tests/child_commands.rs`)
+- `clarp-store-sqlite/src/lib.rs` (1,837 LOC) → `lib.rs` + `compaction.rs` + `kv.rs` + `tests.rs` (zero public API breakage; all crate-root items preserved via re-exports)
+- Guard widened: `no_core_source_file_exceeds_1500_lines` → `no_workspace_source_file_exceeds_1500_lines` walking every crate `src/` directory under `server-rs/crates/` (all 21 crates, `<= 1,500 LOC`).

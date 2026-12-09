@@ -11,38 +11,39 @@
 //! unread when the turn ends, by its idle or a Stop, are taken out of the session again: the
 //! Host runs them as a turn of their own.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod serve;
+mod steer;
+#[cfg(test)]
+mod tests;
+
 use std::fs::{self, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clarp_shim::Reply;
 use clarp_shim::lane::{Claim, LOGIN_CHANGED, thread_lock};
 use clarp_shim::lane_spool::ClaimSpool;
-use clarp_shim::opencode_lane::{Request, Snapshot, spoken};
+use clarp_shim::opencode_lane::{Request, Snapshot};
 use clarp_tool_args::opencode::compaction;
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use serde_json::{Value, json};
 
 use crate::lane_login::Login;
 use crate::lane_own::{Idle, Own, hold_owner, lock_exclusive};
 use crate::lane_socket::{Socket, TurnAsk, write};
 use crate::opencode_follow::{Follow, body};
-use crate::opencode_http::{Client, port};
+
+use self::serve::{Serve, forward};
+use self::steer::{
+    MessageIds, Settle, StoreOrder, answered_itself, any_taken_in, proven, taken_in,
+};
 
 /// How long OpenCode has to end a turn after its abort when the Stop named no time.
 const STOP_GRACE: Duration = Duration::from_secs(5);
-/// How long a server asked to end may take before its group is killed.
-const END_GRACE: Duration = Duration::from_secs(5);
 /// How long a turn held open at its idle only because OpenCode's answers took its unread steered
 /// words in by message order waits for the run that order says is coming (issue 864). With no
 /// busy event by then, the order was wrong (an id from a clock that stepped back), and the turn
@@ -164,272 +165,6 @@ fn run(path: &Path, program: &str, mut options: Value) -> io::Result<()> {
     result
 }
 
-/// Hands the server's events to the lane, on a thread of their own, and says when they end,
-/// while `active` holds (a session in another folder replaces the subscription, issue 921).
-fn forward(
-    events: Receiver<Value>,
-    send: SyncSender<Input>,
-    active: Arc<AtomicBool>,
-) -> io::Result<()> {
-    std::thread::Builder::new()
-        .name("opencode-lane-events".into())
-        .spawn(move || {
-            for event in events {
-                if !active.load(Ordering::Acquire) {
-                    return;
-                }
-                if send.send(Input::Event(event)).is_err() {
-                    return;
-                }
-            }
-            if active.load(Ordering::Acquire) {
-                let _ = send.send(Input::EventsGone);
-            }
-        })?;
-    Ok(())
-}
-
-/// How long a server that ended before it said where it listens is given before it is started
-/// once more.
-const START_AGAIN_AFTER: Duration = Duration::from_millis(500);
-/// How long a server whose output closed before it said where it listens is given to have ended:
-/// one that ended is started once more, one still there after saying nothing for the whole wait
-/// is not.
-const ENDED_LOOK: Duration = Duration::from_millis(250);
-/// The most of what a server writes to its error output that is kept, from its end.
-const SAID_KEPT: usize = 4096;
-
-/// A server that ended, or did not say, before it said where it listens; with the last line it
-/// wrote to its error output, if any, and whether it had ended by itself.
-#[derive(Debug)]
-struct Unheard {
-    said: String,
-    ended: bool,
-}
-
-impl std::fmt::Display for Unheard {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.said.is_empty() {
-            write!(f, "OpenCode did not say where it listens")
-        } else {
-            write!(f, "OpenCode did not say where it listens: {}", self.said)
-        }
-    }
-}
-
-impl std::error::Error for Unheard {}
-
-/// A server's error output, read to its end on a thread of its own so the server never blocks on
-/// it, the last of it kept.
-struct Said(Receiver<Vec<u8>>);
-
-impl Said {
-    fn read(mut from: impl Read + Send + 'static) -> Self {
-        let (send, kept) = mpsc::sync_channel(1);
-        let _ = std::thread::Builder::new()
-            .name("opencode-lane-said".into())
-            .spawn(move || {
-                let mut tail = Vec::new();
-                let mut chunk = [0u8; 4096];
-                while let Ok(n) = from.read(&mut chunk) {
-                    if n == 0 {
-                        break;
-                    }
-                    tail.extend_from_slice(&chunk[..n]);
-                    if tail.len() > SAID_KEPT {
-                        tail.drain(..tail.len() - SAID_KEPT);
-                    }
-                }
-                let _ = send.send(tail);
-            });
-        Self(kept)
-    }
-
-    /// The last line it wrote with words in it, without terminal colours, once it has ended
-    /// (waited for a second at most). Empty where there was none.
-    fn last(self) -> String {
-        let tail = self
-            .0
-            .recv_timeout(Duration::from_secs(1))
-            .unwrap_or_default();
-        last_line(&String::from_utf8_lossy(&tail))
-    }
-}
-
-/// The last line of `text` with words in it, its terminal escapes left out and cut to 300
-/// characters.
-fn last_line(text: &str) -> String {
-    let mut plain = String::with_capacity(text.len());
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            // An escape sequence: up to and with its final letter.
-            for c in chars.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    break;
-                }
-            }
-        } else {
-            plain.push(c);
-        }
-    }
-    plain
-        .lines()
-        .map(str::trim)
-        .rfind(|line| line.chars().any(char::is_alphanumeric))
-        .map(|line| line.chars().take(300).collect())
-        .unwrap_or_default()
-}
-
-/// The kept server: its process group, its client, and what it said it is.
-struct Serve {
-    pid: u32,
-    client: Client,
-    version: String,
-    /// Says once the process has exited and been reaped.
-    gone: Receiver<()>,
-    /// Whether the current event-forwarding subscription is still the lane's active one.
-    events_active: Arc<AtomicBool>,
-    ended: bool,
-}
-
-impl Serve {
-    /// Starts the server in a group of its own, through the shim's `tool-child`, so a lane that
-    /// is killed takes its server with it. Warms the agent's directory, opens the event stream,
-    /// and refuses a server whose session API Clarp does not read.
-    ///
-    /// A server that ends before it says where it listens is started once more, a moment later:
-    /// two servers opening OpenCode's database at the same moment (the lane's beside its agent's
-    /// first turn, which starts a server of its own) can find it locked, and one of them ends
-    /// at once (issue 908). What it said on its way out is in the error. One that said nothing
-    /// for the whole wait, and was still there, is not started again.
-    fn start(program: &str, directory: String, send: SyncSender<Input>) -> io::Result<Self> {
-        let ended = |error: &io::Error| {
-            error
-                .get_ref()
-                .and_then(|inner| inner.downcast_ref::<Unheard>())
-                .is_some_and(|unheard| unheard.ended)
-        };
-        match Self::start_once(program, directory.clone(), send.clone()) {
-            Err(error) if ended(&error) => {
-                eprintln!("clarp-shim: OpenCode lane: {error}; started once more");
-                std::thread::sleep(START_AGAIN_AFTER);
-                Self::start_once(program, directory, send)
-            }
-            started => started,
-        }
-    }
-
-    fn start_once(program: &str, directory: String, send: SyncSender<Input>) -> io::Result<Self> {
-        let mut random = [0u8; 24];
-        File::open("/dev/urandom")?.read_exact(&mut random)?;
-        let password = STANDARD.encode(random);
-        let serve = ["serve", "--hostname", "127.0.0.1", "--port", "0"];
-        let mut child = crate::tool_child::command(program)
-            .args(serve)
-            .env("OPENCODE_SERVER_PASSWORD", &password)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()?;
-        let stdout = child.stdout.take();
-        let said = child.stderr.take().map(Said::read);
-        let pid = child.id();
-        let (reaped, gone) = mpsc::channel();
-        let told = send.clone();
-        // The lane hears of a server's end only once that server said where it listens: one that
-        // ended before is this start's to answer for, and its end must not reach the lane that a
-        // server started once more serves (issue 908).
-        let heard = Arc::new(AtomicBool::new(false));
-        let listened = heard.clone();
-        std::thread::Builder::new()
-            .name("opencode-lane-serve".into())
-            .spawn(move || {
-                let _ = child.wait();
-                let _ = reaped.send(());
-                if listened.load(Ordering::Acquire) {
-                    let _ = told.send(Input::ServeGone);
-                }
-            })?;
-        let events_active = Arc::new(AtomicBool::new(true));
-        let mut serve = Self {
-            pid,
-            client: Client::new(0, "", String::new()),
-            version: String::new(),
-            gone,
-            events_active: events_active.clone(),
-            ended: false,
-        };
-        let Some(port) = stdout.and_then(port) else {
-            let ended = serve.gone.recv_timeout(ENDED_LOOK).is_ok();
-            serve.end();
-            let said = said.map(Said::last).unwrap_or_default();
-            return Err(io::Error::other(Unheard { said, ended }));
-        };
-        heard.store(true, Ordering::Release);
-        serve.client = Client::new(port, &password, directory);
-        let ready = (|| {
-            let health = serve.client.get("/global/health", 30)?;
-            serve.version = health["version"].as_str().unwrap_or_default().to_owned();
-            if !spoken(&serve.version) {
-                return Err(format!(
-                    "OpenCode {} cannot read Clarp's sessions: the lane needs the 1.x line",
-                    serve.version
-                )
-                .into());
-            }
-            // The directory's instance (configuration, plugins, MCP servers) is made by the
-            // first request that names it: here, not in the first turn.
-            serve.client.get("/session", 30)?;
-            serve.client.subscribe()
-        })();
-        let events = match ready {
-            Ok(events) => events,
-            Err(error) => {
-                serve.end();
-                return Err(io::Error::other(error.to_string()));
-            }
-        };
-        forward(events, send, events_active)?;
-        Ok(serve)
-    }
-
-    fn group(&self) -> Pid {
-        Pid::from_raw(i32::try_from(self.pid).unwrap_or(i32::MAX))
-    }
-
-    /// Ends the server and all it started: asked, then killed, and waited for.
-    fn end(&mut self) {
-        if std::mem::replace(&mut self.ended, true) {
-            return;
-        }
-        let _ = killpg(self.group(), Signal::SIGTERM);
-        if matches!(
-            self.gone.recv_timeout(END_GRACE),
-            Err(RecvTimeoutError::Timeout)
-        ) {
-            let _ = killpg(self.group(), Signal::SIGKILL);
-            let _ = self.gone.recv();
-        }
-        // What the server started and left in its group (an MCP server) goes with it.
-        let _ = killpg(self.group(), Signal::SIGKILL);
-    }
-
-    /// The server did not end a turn after its abort: its group is ended where it stands.
-    fn kill(&mut self) {
-        self.ended = true;
-        let _ = killpg(self.group(), Signal::SIGKILL);
-        let _ = self.gone.recv_timeout(END_GRACE);
-    }
-}
-
-impl Drop for Serve {
-    fn drop(&mut self) {
-        self.end();
-    }
-}
-
 /// The turn a claim runs: its spool and what its events mean.
 struct Turn {
     claim: Claim,
@@ -444,142 +179,6 @@ struct Turn {
     order: StoreOrder,
 }
 
-/// What the lane saw of the order OpenCode stored the turn's messages in, by the order of the
-/// events it told them with, never by an id or a clock (issue 878). OpenCode tells each message
-/// as it stores it (`session/session.ts` 629-633, `updateMessage` then its `message.updated`),
-/// and the lane reads one stream of them, so the order of those events is its store order. A
-/// steer's own post says nothing of when it was stored: `prompt_async` answers before the message
-/// is stored (`server/routes/instance/httpapi/handlers/session.ts` 311-329, the prompt forked;
-/// `session/prompt.ts` 635, `createUserMessage`, stores it later).
-#[derive(Default, Clone)]
-struct StoreOrder {
-    /// The turn's own steers OpenCode has told as stored.
-    stored: BTreeSet<String>,
-    /// The last assistant message OpenCode told was its compaction's summary ([`compaction`]).
-    after_summary: bool,
-    /// OpenCode's own messages to go on after a compaction (`session/compaction.ts`: the user
-    /// message it stores after its summary), each with the turn's steers it had told as stored
-    /// before it.
-    go_on: BTreeMap<String, BTreeSet<String>>,
-}
-
-impl StoreOrder {
-    /// A `message.updated` of the turn's session.
-    fn told(&mut self, info: &Value, steered: &[(String, String)]) {
-        match (info["role"].as_str(), info["id"].as_str()) {
-            (Some("assistant"), _) => self.after_summary = compaction(info),
-            (Some("user"), Some(id)) if steered.iter().any(|(steer, _)| steer == id) => {
-                self.stored.insert(id.to_owned());
-            }
-            (Some("user"), Some(id)) if self.after_summary => {
-                self.go_on.insert(id.to_owned(), self.stored.clone());
-                self.after_summary = false;
-            }
-            _ => {}
-        }
-    }
-}
-
-/// Whether an answer to the user message `parent` took the steered message `message` in.
-/// OpenCode reads every user message stored since its last answer together and names the last of
-/// them as the answer's parent (issue 862), so an answer takes in each message up to and including
-/// its parent. The lane's message ids and OpenCode's are of one ascending form (`MessageIds`): a
-/// message was stored at or before `parent` when its id sorts at or before it.
-fn taken_in(message: &str, parent: &str) -> bool {
-    parent.starts_with("msg_") && message <= parent
-}
-
-/// Whether the session's stored message `list` proves that OpenCode took `message` in: it holds
-/// an answer whose parent is `message` or one of the turn's own steers `posted` after it, in the
-/// order the lane posted them. OpenCode answers the last message it took in, and takes in every
-/// message stored before it (issue 862), so such an answer is certain, whatever the ids or the
-/// clock say. An answer to a message not of this turn proves nothing, but for one: OpenCode's
-/// own message that tells it to go on after it compacted its context, for the steers the lane saw
-/// it store before that ([`after_compaction`]).
-fn proven(list: &Value, posted: &[(String, String)], order: &StoreOrder, message: &str) -> bool {
-    let Some(own) = posted.iter().position(|(steered, _)| steered == message) else {
-        return false;
-    };
-    let stored = list.as_array().map_or(&[][..], Vec::as_slice);
-    let answered: Vec<&str> = stored
-        .iter()
-        .filter(|stored| stored["info"]["role"] == "assistant" && !compaction(&stored["info"]))
-        .filter_map(|stored| stored["info"]["parentID"].as_str())
-        .collect();
-    posted[own..]
-        .iter()
-        .any(|(steered, _)| answered.contains(&steered.as_str()))
-        || answered
-            .iter()
-            .any(|parent| after_compaction(stored, order, parent, message))
-}
-
-/// Whether the session's stored message `list` holds an answer whose parent is `message` itself:
-/// OpenCode's own record that it read exactly those words. Every other proof ([`proven`],
-/// [`taken_in`]) infers it from another message, which may have been stored while `message` never
-/// was (a post answers before it is stored), so it is no confirmation after a Stop (issue 933).
-fn answered_itself(list: &Value, message: &str) -> bool {
-    list.as_array().into_iter().flatten().any(|stored| {
-        stored["info"]["role"] == "assistant"
-            && !compaction(&stored["info"])
-            && stored["info"]["parentID"].as_str() == Some(message)
-    })
-}
-
-/// Whether `parent` is OpenCode's own message that tells it to go on after it compacted its
-/// context, and `message` a steer of the turn's own OpenCode stored before it: then the answer to
-/// it took `message` in (issue 878). OpenCode's answer after a compaction names that message as
-/// its parent, not the steers it read, and it answers from all that was stored since its
-/// compaction (`session/message-v2.ts`, `filterCompacted`): a steer stored while it wrote its
-/// summary too. "Stored before" is the lane's own event order ([`StoreOrder`]), never an id. The
-/// stored list must agree that `parent` is that message: a user message whose last assistant
-/// message before it is a compaction's summary. A steer the lane did not see stored before it
-/// is not proven by it, and runs once as a turn of its own: a repeat is rare, a lost word worse.
-fn after_compaction(stored: &[Value], order: &StoreOrder, parent: &str, message: &str) -> bool {
-    if !order
-        .go_on
-        .get(parent)
-        .is_some_and(|before| before.contains(message))
-    {
-        return false;
-    }
-    let Some(go_on) = stored
-        .iter()
-        .position(|kept| kept["info"]["id"].as_str() == Some(parent))
-    else {
-        return false;
-    };
-    stored[go_on]["info"]["role"] == "user"
-        && stored[..go_on]
-            .iter()
-            .rev()
-            .find(|kept| kept["info"]["role"] == "assistant")
-            .is_some_and(|summary| compaction(&summary["info"]))
-}
-
-/// What the idle that ends a turn found of its unread steered words.
-enum Settle {
-    /// None is left unread or untaken back: the turn ends.
-    Done,
-    /// The session runs again: its events come, and the turn stays open for them.
-    Runs,
-    /// An answer took them in by message order alone, with no run seen yet.
-    ByOrder,
-}
-
-/// Whether an answer of a session's message `list` took in any of `messages` ([`taken_in`]).
-fn any_taken_in(list: &Value, messages: &[(String, String)]) -> bool {
-    list.as_array().into_iter().flatten().any(|message| {
-        message["info"]["role"] == "assistant"
-            && !compaction(&message["info"])
-            && message["info"]["parentID"].as_str().is_some_and(|parent| {
-                messages
-                    .iter()
-                    .any(|(steered, _)| taken_in(steered, parent))
-            })
-    })
-}
-
 impl Turn {
     /// The steered messages whose reading is not written, with the ids the Host steered them
     /// under.
@@ -589,38 +188,6 @@ impl Turn {
             .filter(|(_, id)| !self.spool.was_read(id))
             .map(|(message, id)| (message.clone(), id.clone()))
             .collect()
-    }
-}
-
-/// Names the messages the lane posts, in OpenCode's ascending form: `msg_`, twelve hex digits of
-/// the time in milliseconds times 4096 plus a count within that millisecond, then fourteen
-/// letters and digits at random. OpenCode orders a session's messages by their ids, so steered
-/// words sort after what the turn said before them, as a message OpenCode named would.
-#[derive(Default)]
-struct MessageIds {
-    ms: i64,
-    count: u64,
-}
-
-impl MessageIds {
-    const LETTERS: &'static [u8] =
-        b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-    fn next(&mut self, now_ms: i64) -> io::Result<String> {
-        if now_ms != self.ms {
-            self.ms = now_ms;
-            self.count = 0;
-        }
-        self.count += 1;
-        let ms = u64::try_from(now_ms).unwrap_or_default();
-        let stamp = ms.wrapping_mul(0x1000).wrapping_add(self.count) & 0xFFFF_FFFF_FFFF;
-        let mut random = [0u8; 14];
-        File::open("/dev/urandom")?.read_exact(&mut random)?;
-        let tail: String = random
-            .iter()
-            .map(|b| Self::LETTERS[usize::from(*b) % Self::LETTERS.len()] as char)
-            .collect();
-        Ok(format!("msg_{stamp:012x}{tail}"))
     }
 }
 
@@ -929,7 +496,7 @@ impl Lane {
         let socket = Socket::turn(&claim, self.send.clone(), Input::turn, false)?;
         // The spool is made before anything reaches OpenCode: a Host that restarts follows
         // this attempt instead of starting it again.
-        let now = super::now_ms();
+        let now = crate::now_ms();
         let mut spool = ClaimSpool::create(&claim.spool, now)?;
         spool.spawned(self.serve.pid, now)?;
         // The session line today's per-turn driver prints first, which OpenCode's reader binds.
@@ -994,7 +561,7 @@ impl Lane {
         if id.is_empty() || text.trim().is_empty() {
             return Err(io::Error::other("steered words need an id and a text"));
         }
-        let message = self.ids.next(super::now_ms())?;
+        let message = self.ids.next(crate::now_ms())?;
         let mut posted = body(
             text,
             self.model.as_deref().unwrap_or(""),
@@ -1107,7 +674,7 @@ impl Lane {
                         "clarp-shim: OpenCode lane: steered words were not taken back ({answer:?}), and count as read"
                     );
                     if let Some(turn) = self.turn.as_mut() {
-                        turn.spool.steer_assumed(&id, super::now_ms())?;
+                        turn.spool.steer_assumed(&id, crate::now_ms())?;
                     }
                 }
             }
@@ -1142,7 +709,7 @@ impl Lane {
         let Some(turn) = self.turn.as_mut() else {
             return Ok(unread);
         };
-        let now = super::now_ms();
+        let now = crate::now_ms();
         for (message, id) in &open {
             if answered_itself(&list, message) {
                 turn.spool.steer_read(id, now)?;
@@ -1173,7 +740,7 @@ impl Lane {
         };
         match self.stored() {
             Some(list) => {
-                let now = super::now_ms();
+                let now = crate::now_ms();
                 // Inferred from another message, a reading is only assumed (issue 933).
                 let read = unread
                     .iter()
@@ -1238,7 +805,7 @@ impl Lane {
             && !compaction(info)
             && let Some(parent) = info["parentID"].as_str()
         {
-            let now = super::now_ms();
+            let now = crate::now_ms();
             // Only the answer's own parent is OpenCode's record of a reading; the words before it
             // are taken in by id order, an inference (issue 933).
             let read = turn
@@ -1262,7 +829,7 @@ impl Lane {
             lines.push(line.to_string());
             Ok(())
         });
-        let now = super::now_ms();
+        let now = crate::now_ms();
         let written = lines
             .into_iter()
             .try_for_each(|line| turn.spool.out(&line, now));
@@ -1321,7 +888,7 @@ impl Lane {
         let Some(mut turn) = self.turn.take() else {
             return;
         };
-        let now = super::now_ms();
+        let now = crate::now_ms();
         let mut ended = || -> io::Result<()> {
             if let Some(error) = error {
                 turn.spool.err(error, now)?;
@@ -1348,246 +915,5 @@ impl Lane {
         self.login.release();
         self.idle.reset();
         self.weigh();
-    }
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::{MessageIds, StoreOrder, Unheard, any_taken_in, last_line, proven, taken_in};
-    use serde_json::json;
-
-    #[test]
-    fn a_server_that_ended_unheard_says_the_last_line_it_wrote() {
-        // What OpenCode 1.18 wrote when another server held its database (issue 908).
-        let said = "\u{1b}[91m\u{1b}[1mError: \u{1b}[0mUnexpected error\n\ndatabase is locked\n";
-        assert_eq!(last_line(said), "database is locked");
-        assert_eq!(last_line(""), "");
-        assert_eq!(last_line("\n  \n"), "");
-        let unheard = |said: String| Unheard { said, ended: true };
-        assert_eq!(
-            unheard(last_line(said)).to_string(),
-            "OpenCode did not say where it listens: database is locked"
-        );
-        assert_eq!(
-            unheard(String::new()).to_string(),
-            "OpenCode did not say where it listens"
-        );
-        assert_eq!(last_line(&"x".repeat(400)).len(), 300);
-    }
-
-    #[test]
-    fn an_answer_takes_in_every_message_up_to_its_parent() {
-        let mut ids = MessageIds::default();
-        let (first, second) = (
-            ids.next(1_795_619_200_256).unwrap(),
-            ids.next(1_795_619_200_300).unwrap(),
-        );
-        // OpenCode read both together and named the last as the answer's parent (issue 862).
-        assert!(taken_in(&first, &second));
-        assert!(taken_in(&second, &second));
-        // An answer to what came before them took neither in, and a message posted after an
-        // answer's parent was not taken in by it.
-        let prompt = "msg_2133e9c00001OpenCodeNamed1";
-        assert!(!taken_in(&first, prompt));
-        let later = ids.next(1_795_619_200_400).unwrap();
-        assert!(!taken_in(&later, &second));
-        assert!(!taken_in(&first, ""));
-    }
-
-    #[test]
-    fn only_an_answer_to_one_of_the_turns_own_steers_from_it_on_proves_it_read() {
-        let answer = |parent: &str| json!({"info": {"role": "assistant", "parentID": parent}});
-        let asked = |id: &str| json!({"info": {"role": "user", "id": id}});
-        let posted: Vec<(String, String)> = ["b", "c", "d"]
-            .iter()
-            .map(|m| ((*m).to_owned(), format!("u-{m}")))
-            .collect();
-        // Answered itself, or with a steer the lane posted after it (issue 862).
-        assert!(proven(
-            &json!([answer("b")]),
-            &posted,
-            &StoreOrder::default(),
-            "b"
-        ));
-        assert!(proven(
-            &json!([asked("b"), asked("c"), answer("c")]),
-            &posted,
-            &StoreOrder::default(),
-            "b"
-        ));
-        // An answer to a steer posted before it, to a message not of this turn (whatever its id
-        // or place says: a clock that stepped back), or none: no proof (issue 864).
-        assert!(!proven(
-            &json!([answer("b")]),
-            &posted,
-            &StoreOrder::default(),
-            "c"
-        ));
-        let ahead = "msg_ffffffffffffA";
-        assert!(!proven(
-            &json!([asked(ahead), answer(ahead), asked("d")]),
-            &posted,
-            &StoreOrder::default(),
-            "d"
-        ));
-        assert!(!proven(
-            &json!([asked("d")]),
-            &posted,
-            &StoreOrder::default(),
-            "d"
-        ));
-        assert!(!proven(
-            &json!({"not": "a list"}),
-            &posted,
-            &StoreOrder::default(),
-            "b"
-        ));
-        assert!(!proven(
-            &json!([answer("x")]),
-            &posted,
-            &StoreOrder::default(),
-            "x"
-        ));
-        // A clock that stepped back between two posts: the later steer's id sorts before the
-        // earlier one's. Post order decides, and the earlier is still proven by it.
-        let mut ids = MessageIds::default();
-        let earlier = ids.next(1_795_619_200_400).unwrap();
-        let later = ids.next(1_795_619_200_100).unwrap();
-        assert!(later < earlier);
-        let skewed = vec![
-            (earlier.clone(), "u-1".to_owned()),
-            (later.clone(), "u-2".to_owned()),
-        ];
-        assert!(proven(
-            &json!([asked(&earlier), asked(&later), answer(&later)]),
-            &skewed,
-            &StoreOrder::default(),
-            &earlier
-        ));
-        assert!(!proven(
-            &json!([answer(&earlier)]),
-            &skewed,
-            &StoreOrder::default(),
-            &later
-        ));
-        // An older answer whose parent is the turn's prompt, stored before the steer but with an
-        // id that sorts after it (a clock step): message order says the steer was taken in, but
-        // the answer's parent is no steer of this turn, so nothing proves it.
-        let prompt = ids.next(1_795_619_200_900).unwrap();
-        let steer = ids.next(1_795_619_200_500).unwrap();
-        assert!(taken_in(&steer, &prompt), "order alone says taken in");
-        let list = json!([asked(&prompt), answer(&prompt), asked(&steer)]);
-        assert!(!proven(
-            &list,
-            &[(steer.clone(), "u-s".to_owned())],
-            &StoreOrder::default(),
-            &steer,
-        ));
-    }
-
-    #[test]
-    fn an_answer_after_opencodes_compaction_proves_the_steers_it_stored_before_its_go_on() {
-        let asked = |id: &str| json!({"info": {"role": "user", "id": id}});
-        let answer = |parent: &str| json!({"info": {"role": "assistant", "parentID": parent}});
-        let summary = |parent: &str| {
-            json!({"info": {"role": "assistant", "parentID": parent, "mode": "compaction",
-                   "agent": "compaction", "summary": true}})
-        };
-        let posted: Vec<(String, String)> = ["b", "c", "e", "t"]
-            .iter()
-            .map(|m| ((*m).to_owned(), format!("u-{m}")))
-            .collect();
-        // What OpenCode told as stored, in its order (issue 878): b before its compaction, c
-        // while it summarized, then its go-on message; t, posted earlier, stored only after it
-        // (its post answers before it is stored), and e after it.
-        let mut order = StoreOrder::default();
-        for info in [
-            json!({"role": "user", "id": "b"}),
-            json!({"role": "user", "id": "compaction"}),
-            summary("compaction")["info"].clone(),
-            json!({"role": "user", "id": "c"}),
-            json!({"role": "user", "id": "go-on"}),
-            json!({"role": "user", "id": "t"}),
-            json!({"role": "user", "id": "e"}),
-        ] {
-            order.told(&info, &posted);
-        }
-        let list = json!([
-            asked("b"),
-            asked("compaction"),
-            summary("compaction"),
-            asked("c"),
-            asked("go-on"),
-            asked("t"),
-            answer("go-on"),
-            asked("e"),
-        ]);
-        assert!(proven(&list, &posted, &order, "b"));
-        assert!(
-            proven(&list, &posted, &order, "c"),
-            "stored while it summarized"
-        );
-        assert!(
-            !proven(&list, &posted, &order, "t"),
-            "posted before, stored after"
-        );
-        assert!(!proven(&list, &posted, &order, "e"));
-        // Not seen stored at all (no mark): runs once.
-        assert!(!proven(&list, &posted, &StoreOrder::default(), "b"));
-        // The stored list must agree: no compaction's summary right before the go-on message, or
-        // only the summary itself, proves nothing.
-        let list = json!([asked("b"), asked("go-on"), answer("go-on")]);
-        assert!(!proven(&list, &posted, &order, "b"));
-        let list = json!([asked("b"), asked("compaction"), summary("compaction")]);
-        assert!(!proven(&list, &posted, &order, "b"));
-        // An ordinary message of OpenCode's after an ordinary answer is no go-on message.
-        let mut plain = StoreOrder::default();
-        for info in [
-            json!({"role": "user", "id": "b"}),
-            json!({"role": "assistant", "id": "x"}),
-            json!({"role": "user", "id": "other"}),
-        ] {
-            plain.told(&info, &posted);
-        }
-        assert!(plain.go_on.is_empty());
-    }
-
-    #[test]
-    fn at_the_idle_a_message_answered_with_a_later_one_counts_as_answered() {
-        let mut ids = MessageIds::default();
-        let (unread, later, after) = (
-            ids.next(1_795_619_200_256).unwrap(),
-            ids.next(1_795_619_200_300).unwrap(),
-            ids.next(1_795_619_200_400).unwrap(),
-        );
-        let answer = |parent: &str| json!({"info": {"role": "assistant", "parentID": parent}});
-        let asked = |message: &str| json!({"info": {"role": "user", "id": message}});
-        // OpenCode answered the unread message together with a later one: the answer names the
-        // later one (issue 862).
-        let list = json!([asked(&unread), asked(&later), answer(&later)]);
-        assert!(any_taken_in(&list, &[(unread.clone(), "u".into())]));
-        // An answer before it, or a user message alone, is no answer to it.
-        let list = json!([answer("msg_2133e9c00001OpenCodeNamed1"), asked(&after)]);
-        assert!(!any_taken_in(&list, &[(unread.clone(), "u".into())]));
-        let list = json!([answer(&unread)]);
-        assert!(!any_taken_in(&list, &[(after, "a".into())]));
-    }
-
-    #[test]
-    fn the_lanes_messages_are_named_in_opencodes_ascending_form() {
-        let mut ids = MessageIds::default();
-        let first = ids.next(1_795_619_200_256).unwrap();
-        let same = ids.next(1_795_619_200_256).unwrap();
-        let later = ids.next(1_795_619_200_257).unwrap();
-        // A message OpenCode named in that millisecond, first of it (`msg_2133e9d00001...`).
-        assert_eq!(&first[..16], "msg_2133e9d00001", "{first}");
-        assert_eq!(&same[..16], "msg_2133e9d00002", "{same}");
-        assert_eq!(&later[..16], "msg_2133e9d01001", "{later}");
-        for id in [&first, &same, &later] {
-            assert_eq!(id.len(), 30, "{id}");
-            assert!(id[16..].bytes().all(|b| b.is_ascii_alphanumeric()), "{id}");
-        }
-        assert!(first[..16] < same[..16] && same[..16] < later[..16]);
     }
 }

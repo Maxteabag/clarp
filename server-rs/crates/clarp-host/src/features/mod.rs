@@ -1072,21 +1072,48 @@ mod tests {
         }
     }
 
-    /// Non-test Rust source files in the four core Host crates stay below 1,500 lines so
-    /// monoliths do not grow back after modularization.
+    fn collect_crate_src_dirs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let src_dir = dir.join("src");
+        if dir.join("Cargo.toml").is_file() && src_dir.is_dir() {
+            out.push(src_dir);
+        }
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if matches!(name, "src" | "tests" | "target" | "benches" | "examples") {
+                continue;
+            }
+            collect_crate_src_dirs(&path, out);
+        }
+    }
+
+    /// Non-test Rust source files across all workspace crates under `server-rs/crates/` stay
+    /// below 1,500 lines so monoliths do not grow back after modularization.
     #[test]
-    fn no_core_source_file_exceeds_1500_lines() {
+    fn no_workspace_source_file_exceeds_1500_lines() {
         const MAX_LINES: usize = 1_500;
         let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap();
+        let mut src_dirs = Vec::new();
+        collect_crate_src_dirs(crates_dir, &mut src_dirs);
+        src_dirs.sort();
+        assert!(
+            src_dirs.len() >= 21,
+            "expected at least 21 workspace crate src/ directories under {}, found {}",
+            crates_dir.display(),
+            src_dirs.len()
+        );
         let mut offenders = Vec::new();
-        for krate in ["clarp-host", "clarp-actor", "clarp-kernel", "clarp-backend"] {
-            let src_dir = crates_dir.join(krate).join("src");
+        for src_dir in src_dirs {
+            let rel_crate = src_dir.strip_prefix(crates_dir).unwrap();
             let mut files = Vec::new();
             collect_rs_files(&src_dir, &mut files);
             files.sort();
-            assert!(!files.is_empty(), "{krate}/src has no .rs files");
+            assert!(!files.is_empty(), "{} has no .rs files", rel_crate.display());
             for file in files {
                 let rel = file.strip_prefix(&src_dir).unwrap();
                 let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -1100,7 +1127,11 @@ mod tests {
                 }
                 let lines = std::fs::read_to_string(&file).unwrap().lines().count();
                 if lines > MAX_LINES {
-                    offenders.push(format!("{krate}/src/{}: {lines} lines", rel.display()));
+                    offenders.push(format!(
+                        "{}/{}: {lines} lines",
+                        rel_crate.display(),
+                        rel.display()
+                    ));
                 }
             }
         }
