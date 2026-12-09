@@ -75,7 +75,7 @@ export component PaneHeader inherits Rectangle {
     }
     // Quiet Org Policy indicator chip in the chat header (only when a
     // restrictive org policy such as confidential_local is active).
-    if !Look.keyboard-focus && MentionBridge.policy-label != "" && parent.width >= 560px: Rectangle {
+    if !Look.keyboard-focus && MentionBridge.policy-label != "" && root.width >= 560px: Rectangle {
       x: header-name.x + header-name.width + 8px;
       y: header-name.y + (header-name.height - self.height) / 2;
       width: Math.min(hdr-pol-row.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
