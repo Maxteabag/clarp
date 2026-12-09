@@ -103,15 +103,14 @@ export component LabWindow inherits Window {
         if root.story == "kit-icon-button": IconButton {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            icon: @image-url("@clarp-ui/icons/check.svg");
-            tip: "Confirm";
+            icon: @image-url("@clarp-ui/icons/expand.svg");
+            tip: "Expand";
         }
 
         if root.story == "kit-icon-text-button": IconTextButton {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            width: self.preferred-width;
-            height: self.preferred-height;
+            width: self.min-width;
             icon: @image-url("@clarp-ui/icons/check.svg");
             text: "Apply";
             primary: true;
