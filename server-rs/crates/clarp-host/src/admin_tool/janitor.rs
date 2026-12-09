@@ -380,12 +380,12 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
             }
             "review" => {
                 let label = parsed.option("--label");
-                clarp_janitors::validate_review_label(outcome, label, python::blank)
+                clarp_janitors::validate_review_label(&outcome, label, python::blank)
                     .map_err(failed)?;
                 let body = clarp_janitors::build_review_body(
                     parsed.option("--session"),
                     state_id,
-                    outcome,
+                    &outcome,
                     parsed.option("--reason"),
                     label,
                 );

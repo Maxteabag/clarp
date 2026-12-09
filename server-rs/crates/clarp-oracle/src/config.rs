@@ -60,9 +60,11 @@ pub fn validate_primary_update(
     backend_exists: impl Fn(&str) -> bool,
     normalize_effort: impl Fn(&str, &str) -> Option<String>,
 ) -> Result<PrimaryConfig, PrimaryUpdateError> {
-    let err = |message: impl Into<String>| PrimaryUpdateError {
-        message: message.into(),
-    };
+    fn err(message: impl Into<String>) -> PrimaryUpdateError {
+        PrimaryUpdateError {
+            message: message.into(),
+        }
+    }
 
     let backend = match patch.get("backend") {
         None => current.backend.clone(),

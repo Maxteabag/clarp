@@ -1,6 +1,6 @@
 //! Pure janitor model-policy inspection helpers.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Returns `true` when a janitor model-policy `configuration.model_chain` mentions a provider
 /// whose canonical ID equals `target_canonical_id`.
@@ -22,7 +22,10 @@ pub fn policy_mentions_provider(
 
 /// Extracts the frozen managed model override for a scheduled run when its `effective_chain`
 /// comes from the global model policy and its first entry matches `member_backend`.
-pub fn frozen_managed_model(run_configuration: &Value, member_backend: &str) -> Option<String> {
+pub fn frozen_managed_model(
+    run_configuration: &Map<String, Value>,
+    member_backend: &str,
+) -> Option<String> {
     let frozen = run_configuration.get("effective_chain")?;
     let first = &frozen["chain"][0];
     (frozen["source"] == "global" && first["provider"] == member_backend)

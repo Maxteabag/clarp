@@ -121,12 +121,14 @@ fn policy_helpers_detect_providers_and_extract_frozen_managed_model() {
     assert!(policy_mentions_provider(&cfg, "agy", |p| if p == "antigravity" { "agy" } else { p }));
     assert!(!policy_mentions_provider(&cfg, "codex", |p| p));
 
-    let run_cfg = json!({
-        "effective_chain": {
+    let mut run_cfg = Map::new();
+    run_cfg.insert(
+        "effective_chain".into(),
+        json!({
             "source": "global",
             "chain": [{ "provider": "codex", "model": "gpt-5.4-mini" }]
-        }
-    });
+        }),
+    );
     assert_eq!(
         frozen_managed_model(&run_cfg, "codex").as_deref(),
         Some("gpt-5.4-mini")

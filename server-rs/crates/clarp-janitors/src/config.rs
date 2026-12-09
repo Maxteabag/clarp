@@ -147,7 +147,7 @@ pub fn is_backend_change_requested(job: &Map<String, Value>, current_backend: &V
 
 /// Chooses the backend for a built-in janitor: the template's recommended backend when available
 /// on this Host, otherwise [`OWN_TOOL`].
-pub fn resolve_builtin_backend<'a>(recommended: &'a str, has_recommended: bool) -> &'a str {
+pub fn resolve_builtin_backend(recommended: &str, has_recommended: bool) -> &str {
     if has_recommended {
         recommended
     } else {

@@ -140,12 +140,12 @@ pub fn extract_delegation_failure_reason(text: &str) -> &str {
 pub fn parse_delegation_list_query(
     limit_raw: Option<&str>,
     all_raw: Option<&str>,
-    default_limit: usize,
-) -> (usize, bool) {
+    default_limit: i64,
+) -> (i64, bool) {
     let limit = limit_raw
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .and_then(|s| s.parse::<usize>().ok())
+        .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(default_limit);
     let all = all_raw
         .map(|s| s.to_ascii_lowercase())
