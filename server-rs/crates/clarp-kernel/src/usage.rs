@@ -400,6 +400,7 @@ pub fn daily_agent_cost(
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 
