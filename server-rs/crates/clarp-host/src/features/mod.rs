@@ -1102,8 +1102,8 @@ mod tests {
         collect_crate_src_dirs(crates_dir, &mut src_dirs);
         src_dirs.sort();
         assert!(
-            src_dirs.len() >= 21,
-            "expected at least 21 workspace crate src/ directories under {}, found {}",
+            src_dirs.len() >= 24,
+            "expected at least 24 workspace crate src/ directories under {}, found {}",
             crates_dir.display(),
             src_dirs.len()
         );
@@ -1139,6 +1139,84 @@ mod tests {
             offenders.is_empty(),
             "non-test source files exceeding {MAX_LINES} lines:\n{}",
             offenders.join("\n")
+        );
+    }
+
+    fn collect_manifest_dep_names(table: &toml::Table, out: &mut Vec<String>) {
+        for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            if let Some(deps) = table.get(section).and_then(toml::Value::as_table) {
+                for (name, spec) in deps {
+                    out.push(name.clone());
+                    if let Some(pkg) = spec
+                        .as_table()
+                        .and_then(|t| t.get("package"))
+                        .and_then(toml::Value::as_str)
+                    {
+                        out.push(pkg.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
+            for target_spec in targets.values() {
+                if let Some(target_table) = target_spec.as_table() {
+                    collect_manifest_dep_names(target_table, out);
+                }
+            }
+        }
+    }
+
+    /// SOLID plug-and-play feature isolation guard: standalone feature domain crates must never
+    /// depend on `clarp-host` or `axum` in their `Cargo.toml` (and pure sync feature crates must
+    /// also never pull in `tokio`), keeping domain tests isolated and compile times fast.
+    #[test]
+    fn standalone_feature_crates_never_depend_on_host_or_axum() {
+        const STANDALONE_FEATURES: &[&str] = &[
+            "clarp-stories",
+            "clarp-janitors",
+            "clarp-oracle",
+            "clarp-dashboards",
+            "clarp-intentions",
+            "clarp-teams",
+        ];
+        const ZERO_TOKIO_FEATURES: &[&str] = &[
+            "clarp-stories",
+            "clarp-janitors",
+            "clarp-oracle",
+            "clarp-dashboards",
+            "clarp-intentions",
+        ];
+        const FORBIDDEN: &[&str] = &["clarp-host", "axum"];
+
+        let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let mut violations = Vec::new();
+        for crate_name in STANDALONE_FEATURES {
+            let manifest_path = crates_dir.join(crate_name).join("Cargo.toml");
+            let text = std::fs::read_to_string(&manifest_path)
+                .unwrap_or_else(|e| panic!("missing {}: {e}", manifest_path.display()));
+            let table: toml::Table = toml::from_str(&text)
+                .unwrap_or_else(|e| panic!("invalid TOML in {}: {e}", manifest_path.display()));
+            let mut deps = Vec::new();
+            collect_manifest_dep_names(&table, &mut deps);
+            for dep in &deps {
+                if FORBIDDEN.contains(&dep.as_str()) {
+                    violations.push(format!(
+                        "{crate_name}/Cargo.toml depends on forbidden crate `{dep}`"
+                    ));
+                }
+                if ZERO_TOKIO_FEATURES.contains(crate_name) && dep == "tokio" {
+                    violations.push(format!(
+                        "{crate_name}/Cargo.toml depends on `tokio` (must remain sync and runtime-free)"
+                    ));
+                }
+            }
+        }
+        assert!(
+            violations.is_empty(),
+            "standalone feature isolation boundary violated:\n{}",
+            violations.join("\n")
         );
     }
 }
