@@ -1,0 +1,13 @@
+[package]
+name = "clarp-intentions"
+description = "Tracked intentions: their records, the store under the Host's data folder, and the reading of messages that asks whether a person's words ask for work"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

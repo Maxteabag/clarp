@@ -269,6 +269,7 @@ dependencies = [
  "clarp-backend",
  "clarp-child",
  "clarp-codec",
+ "clarp-intentions",
  "clarp-kernel",
  "clarp-ports",
  "clarp-protocol",
@@ -309,6 +310,14 @@ dependencies = [
  "url",
  "webpki-roots 1.0.12",
  "zstd",
+]
+
+[[package]]
+name = "clarp-intentions"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

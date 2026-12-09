@@ -527,6 +527,7 @@ async fn serve(config: Config) -> Result<(), String> {
         calendar_receipts: Arc::default(),
         android_chip: Arc::default(),
         android,
+        features: Arc::new(clarp_host::features::HostFeatureRegistry::compose(&config)),
         config: config.clone(),
         hub,
         fleet,
@@ -845,10 +846,9 @@ async fn serve(config: Config) -> Result<(), String> {
         if app.config.modules.is_enabled(Module::Janitors) {
             clarp_host::janitors::run(&app);
         }
-        // Opt-in out-of-band intentions observer (zero-cost no-op when disabled).
-        if app.config.modules.is_enabled(Module::Intentions) {
-            clarp_host::intentions::run(&app);
-        }
+        // And the optional features it was composed with start their workers; one that is
+        // off was never built and starts nothing.
+        app.features.start_workers(&app);
         clarp_host::seats::start_switcher(&app);
         // And whether an account is used up or near a limit is looked at again as it may change.
         clarp_host::quota::watch(&app);
