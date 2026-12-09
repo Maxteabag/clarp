@@ -1,0 +1,821 @@
+import { Palette, Focus, ChatLook, Look, ChatText, RevealText, Motion } from "../theme.slint";
+import { ArtifactBridge } from "../artifacts.slint";
+import { KeyHint } from "../kit/chips.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { ToolRow, LiveRow, ReceiptRow, PromptRow, ErrorAction, ErrorCard } from "models.slint";
+import { BlockBridge } from "blocks.slint";
+
+// i18n-screen: chat
+
+// One tool call (ToolCard.qml): name, summary, status; details on request.
+export component ToolCard inherits Rectangle {
+    in property <ToolRow> tool;
+    property <bool> open;
+    background: Palette.raised;
+    border-radius: 2px;
+    VerticalLayout {
+        padding: 6px * ChatText.scale;
+        spacing: 4px * ChatText.scale;
+        HorizontalLayout {
+            spacing: 8px * ChatText.scale;
+            Rectangle {
+                width: 6px * ChatText.scale;
+                height: 6px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                background: root.tool.status == "error" ? Palette.danger : root.tool.status == "running" ? Palette.warning : Palette.success;
+            }
+            if !root.tool.narrated: Text { text: root.tool.name; color: Palette.chrome-text; font-family: Palette.body-family; font-size: ChatText.detail; font-weight: 600; vertical-alignment: center; }
+            if !root.tool.narrated: Text { text: root.tool.summary; color: Palette.muted; font-family: Palette.body-family; font-size: ChatText.detail; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+            // ActivityExplanation.qml: the explanation in place of the call,
+            // dots until it arrives; a failed one falls back to the call.
+            if root.tool.narrated: Text {
+                text: root.tool.explanation != "" ? root.tool.explanation : "…";
+                color: Palette.text;
+                font-family: Palette.body-family;
+                font-size: ChatText.detail;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                accessible-label: root.tool.explanation != "" ? root.tool.explanation
+                    // i18n: chat, tool call line, accessibility label while its plain-language explanation is still being written; {} is the tool's name (stays untranslated)
+                    : @tr("Explaining {}", root.tool.name);
+            }
+            if root.tool.detail != "": TouchArea {
+                width: 60px * ChatText.scale;
+                mouse-cursor: pointer;
+                clicked => { root.open = !root.open; }
+                Text {
+                    text: root.open
+                        // i18n: chat, tool call line, link (verb): hides the call's details again
+                        ? @tr("Hide")
+                        // i18n: chat, tool call line, link (noun): shows the call's details (its input and output)
+                        : @tr("Details");
+                    color: Palette.link;
+                    font-family: Palette.body-family;
+                    font-size: ChatText.detail;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.open: Text {
+            text: root.tool.detail;
+            font-family: Palette.code-family;
+            font-size: ChatText.note;
+            color: Palette.text;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// A decision the user resolved, in their own column: what was asked, and
+// their answer as a chip whose mark and words say it (the colour only
+// repeats them). J/K reach it like a card; O (or a click) goes to the
+// decision card it answers.
+export component DecisionReceipt inherits Rectangle {
+    in property <ReceiptRow> receipt;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    // A copy measured off screen: it reports nothing.
+    in property <bool> measuring;
+    property <bool> selected: ArtifactBridge.cursor == root.receipt.key;
+    property <color> tone: root.receipt.tone == "success" ? Palette.success
+        : root.receipt.tone == "danger" ? Palette.danger
+        : root.receipt.tone == "answer" ? Palette.accent : Palette.muted;
+    background: touch.has-hover && root.receipt.linked ? Palette.bubble.mix(root.tone, 0.9) : Palette.bubble;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Palette.accent : root.tone.with-alpha(0.35);
+    border-radius: 8px;
+    accessible-role: groupbox;
+    accessible-id: root.measuring ? "" : "receipt";
+    accessible-label: root.receipt.kind + " " + root.receipt.question;
+    accessible-description: root.receipt.outcome;
+    Timer {
+        interval: 150ms;
+        running: !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+        triggered => { ArtifactBridge.card-shown(root.receipt.key, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
+    }
+    touch := TouchArea {
+        enabled: root.receipt.linked;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { ArtifactBridge.open(root.receipt.key); }
+    }
+    // A stripe in the outcome's tone down the leading edge.
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: parent.height;
+        border-top-left-radius: 8px;
+        border-bottom-left-radius: 8px;
+        background: root.tone;
+    }
+    VerticalLayout {
+        padding-left: 14px * ChatText.scale;
+        padding-right: 14px * ChatText.scale;
+        padding-top: 10px * ChatText.scale;
+        padding-bottom: 10px * ChatText.scale;
+        spacing: 7px * ChatText.scale;
+        HorizontalLayout {
+            spacing: 6px * ChatText.scale;
+            Text {
+                text: "?";
+                color: Palette.warning;
+                font-size: ChatText.note;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.receipt.agent != "" ? root.receipt.kind + " · " + root.receipt.agent : root.receipt.kind;
+                color: Palette.faint;
+                font-size: ChatText.caption;
+                font-weight: 600;
+                letter-spacing: 0.8px * ChatText.scale;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            if root.selected && Focus.mode == "pane" && root.receipt.linked: KeyHint {
+                chat: true;
+                key: "O";
+                // i18n: chat, answered decision, keyboard hint beside the key O (an action): opens the decision card this answer belongs to
+                label: @tr("Show decision");
+                emphasised: true;
+                clicked => { ArtifactBridge.open(root.receipt.key); }
+            }
+        }
+        Text {
+            text: root.receipt.question;
+            color: Palette.text;
+            font-size: ChatText.lead;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                min-height: 22px * ChatText.scale;
+                border-radius: 11px * ChatText.scale;
+                background: root.tone.with-alpha(0.16);
+                border-width: 1px;
+                border-color: root.tone.with-alpha(0.4);
+                accessible-role: text;
+                accessible-id: root.measuring ? "" : "receipt-outcome";
+                accessible-label: root.receipt.outcome;
+                HorizontalLayout {
+                    padding-left: 9px * ChatText.scale;
+                    padding-right: 10px * ChatText.scale;
+                    padding-top: 2px * ChatText.scale;
+                    padding-bottom: 2px * ChatText.scale;
+                    spacing: 6px * ChatText.scale;
+                    Text {
+                        text: root.receipt.mark;
+                        color: root.tone;
+                        font-size: ChatText.detail;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: root.receipt.outcome;
+                        color: root.tone;
+                        font-size: ChatText.detail;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One live item row (docs/live-items.md §7.3): a status mark, the label
+// (verb + label, "Thought for 4s: …", "Explored 2 files", "Worked for 12s"),
+// its time or diff stats on the right, an explanation or command under it
+// (a reserved line while an explanation comes, saying Explaining…, so
+// landing never moves the chat), and an output tail, diff, plan or members in monospace. J/K reach
+// it like a card; O (or a click) opens and folds it.
+// Interactive pre-flight controls rendered beneath a Plan card (both live
+// plan items and plan artifact cards): lets the user edit steps inline or
+// approve / request changes before execution. Height scales strictly with
+// `ChatText.scale` so reading-size and interface-size checks stay exact.
+component PlanPreflightControls inherits VerticalLayout {
+    in property <string> pane-id;
+    in property <string> plan-id;
+    in property <string> initial-steps;
+    in property <bool> measuring;
+    property <bool> editing: false;
+    property <bool> hydrated: false;
+    property <string> draft: "";
+    spacing: 5px * ChatText.scale;
+    if root.editing: Rectangle {
+        border-radius: 6px * ChatText.scale;
+        background: Palette.sunken;
+        border-width: 1px;
+        border-color: plan-input.has-focus ? Palette.accent : Palette.border;
+        height: Math.max(68px * ChatText.scale, plan-input.preferred-height + 12px * ChatText.scale);
+        plan-input := TextInput {
+            x: 8px * ChatText.scale;
+            y: 6px * ChatText.scale;
+            width: Math.max(80px, parent.width - 16px * ChatText.scale);
+            text <=> root.draft;
+            read-only: false;
+            single-line: false;
+            wrap: TextWrap.word-wrap;
+            font-family: Palette.body-family;
+            font-size: ChatText.detail;
+            color: Palette.text;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
+            accessible-id: root.measuring ? "" : "plan-editor:" + root.plan-id;
+            // i18n: editable pre-flight plan card text editor
+            accessible-label: @tr("Edit plan steps");
+        }
+    }
+    HorizontalLayout {
+        spacing: 6px * ChatText.scale;
+        alignment: start;
+        height: 24px * ChatText.scale;
+        // Edit steps toggle
+        Rectangle {
+            height: 22px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            width: edit-lbl.preferred-width + 14px * ChatText.scale;
+            border-radius: 5px * ChatText.scale;
+            background: root.editing ? Palette.accent.with-alpha(0.18) : edit-touch.has-hover ? Palette.hover : Palette.control;
+            border-width: 1px;
+            border-color: root.editing ? Palette.accent.with-alpha(0.5) : Palette.border;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "plan-edit:" + root.plan-id;
+            // i18n: pre-flight plan card toggle button to edit steps inline
+            accessible-label: root.editing ? @tr("Done editing") : @tr("Edit steps");
+            accessible-action-default => {
+                if (!root.hydrated) {
+                    root.draft = root.initial-steps != "" ? root.initial-steps : BlockBridge.plan-steps-text(root.plan-id);
+                    root.hydrated = true;
+                }
+                root.editing = !root.editing;
+            }
+            edit-lbl := Text {
+                text: root.editing ? @tr("Done editing") : @tr("Edit steps");
+                color: root.editing ? Palette.accent : Palette.chrome-text;
+                font-size: ChatText.note;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            edit-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (!root.hydrated) {
+                        root.draft = root.initial-steps != "" ? root.initial-steps : BlockBridge.plan-steps-text(root.plan-id);
+                        root.hydrated = true;
+                    }
+                    root.editing = !root.editing;
+                }
+            }
+        }
+        // Approve & Run primary button
+        Rectangle {
+            height: 22px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            width: approve-lbl.preferred-width + 16px * ChatText.scale;
+            border-radius: 5px * ChatText.scale;
+            background: approve-touch.pressed ? Palette.accent.darker(0.15) : approve-touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "plan-approve:" + root.plan-id;
+            // i18n: pre-flight plan card primary button to approve and run
+            accessible-label: @tr("Approve & Run");
+            accessible-action-default => {
+                BlockBridge.plan-approve(root.pane-id, root.plan-id, root.draft);
+                root.editing = false;
+            }
+            approve-lbl := Text {
+                text: @tr("Approve & Run");
+                color: Palette.window;
+                font-size: ChatText.note;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            approve-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    BlockBridge.plan-approve(root.pane-id, root.plan-id, root.draft);
+                    root.editing = false;
+                }
+            }
+        }
+        // Request Changes button
+        Rectangle {
+            height: 22px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            width: revise-lbl.preferred-width + 14px * ChatText.scale;
+            border-radius: 5px * ChatText.scale;
+            background: revise-touch.has-hover ? Palette.hover : transparent;
+            border-width: 1px;
+            border-color: Palette.border;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "plan-revise:" + root.plan-id;
+            // i18n: pre-flight plan card secondary button to request changes
+            accessible-label: @tr("Request Changes");
+            accessible-action-default => {
+                BlockBridge.plan-request-changes(root.pane-id, root.plan-id, root.draft);
+                root.editing = false;
+            }
+            revise-lbl := Text {
+                text: @tr("Request Changes");
+                color: Palette.muted;
+                font-size: ChatText.note;
+                font-weight: 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            revise-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    BlockBridge.plan-request-changes(root.pane-id, root.plan-id, root.draft);
+                    root.editing = false;
+                }
+            }
+        }
+    }
+}
+
+export component LiveItem inherits Rectangle {
+    in property <LiveRow> live;
+    in property <string> pane-id;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    in property <bool> measuring;
+    property <bool> selected: root.live.expandable && ArtifactBridge.cursor == root.live.key;
+    property <bool> running: root.live.status == "running" || root.live.status == "pending" || root.live.status == "stalled";
+    property <bool> is-accordion: root.live.kind == "fold" || root.live.kind == "thinking_group";
+    // Only while it works, is drawn (not measured), the window shows and
+    // motion is not reduced: nothing else asks for frames. A row scrolled
+    // away is not drawn at all (the list keeps only those on screen).
+    property <bool> shimmering: root.live.shimmer != "" && root.live.letters.length > 0 && !root.measuring
+        && !ChatLook.reduced-motion && ChatLook.window-shown;
+    property <color> mark: root.live.status == "failed" ? Palette.danger
+        : root.live.status == "interrupted" || root.live.status == "stalled" ? Palette.warning
+        : root.running ? Palette.accent : Palette.success;
+    property <bool> boxed: root.live.kind == "plan" || root.live.kind == "diff";
+    property <bool> calm-accordion: root.is-accordion && !Look.keyboard-focus;
+    border-radius: root.calm-accordion ? 7px * ChatText.scale : root.selected || self.boxed ? 3px : 0px;
+    border-width: root.selected ? 1px : root.calm-accordion ? 1px : 0px;
+    border-color: root.selected ? Palette.accent : root.calm-accordion ? (root.running || root.live.expanded ? Palette.accent.with-alpha(0.26) : Palette.border) : Palette.accent;
+    background: root.calm-accordion
+        ? (root.running || root.live.expanded ? Palette.accent.with-alpha(0.055) : Palette.raised.with-alpha(0.55))
+        : self.boxed ? Palette.raised : transparent;
+    accessible-role: list-item;
+    accessible-label: root.live.title + (root.live.meta != "" ? " " + root.live.meta : "");
+    // Reports where it is, as a card does, so J/K reach it.
+    Timer {
+        interval: 150ms;
+        running: root.live.expandable && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+        triggered => { ArtifactBridge.card-shown(root.live.key, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
+    }
+    if root.live.expandable: TouchArea {
+        mouse-cursor: pointer;
+        clicked => { ArtifactBridge.open(root.live.key); }
+    }
+    VerticalLayout {
+        padding-left: (root.calm-accordion ? 10px : 4px) * ChatText.scale;
+        padding-right: (root.calm-accordion ? 8px : 4px) * ChatText.scale;
+        padding-top: (root.calm-accordion ? 6px : 2px) * ChatText.scale;
+        padding-bottom: (root.calm-accordion ? 6px : 2px) * ChatText.scale;
+        spacing: (root.calm-accordion ? 4px : 2px) * ChatText.scale;
+        HorizontalLayout {
+            spacing: 8px * ChatText.scale;
+            height: 20px * ChatText.scale;
+            if root.calm-accordion: Image {
+                source: @image-url("../icons/sparkle.svg");
+                width: 12px * ChatText.scale;
+                height: 12px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                colorize: root.running ? Palette.accent : Palette.muted;
+            }
+            if !root.calm-accordion: Rectangle {
+                width: 7px * ChatText.scale;
+                height: 7px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                border-radius: root.is-accordion ? 1px : self.width / 2;
+                background: root.running ? root.mark : transparent;
+                border-width: 1px;
+                border-color: root.is-accordion ? Palette.faint : root.mark;
+            }
+            // A working row's label takes its tone, and a glow travels
+            // through its letters as through a working agent's name in the
+            // explorer; only the colours change, so the chat never moves.
+            if !root.shimmering: Text {
+                text: root.live.title;
+                color: root.live.status == "stalled" ? Palette.warning
+                    : root.live.shimmer == "accent" ? Palette.accent
+                    : root.live.shimmer == "muted" || root.live.kind == "reasoning" || root.is-accordion ? Palette.muted
+                    : Palette.chrome-text;
+                font-family: Palette.body-family;
+                font-size: ChatText.label;
+                font-weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
+                font-italic: root.live.kind == "reasoning";
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            if root.shimmering: shimmer := Rectangle {
+                horizontal-stretch: 1;
+                height: parent.height;
+                min-width: 0px;
+                clip: true;
+                accessible-role: text;
+                accessible-id: "shimmer:" + root.live.key;
+                accessible-label: root.live.title;
+                // The glow's centre runs a little past both ends.
+                property <float> phase: Math.mod(Motion.glow / 1800ms, 1.0) * 1.6 - 0.3;
+                property <int> count: root.live.letters.length;
+                property <color> low: root.live.shimmer == "muted" ? Palette.shimmer-muted-low : Palette.shimmer-accent-low;
+                property <color> high: root.live.shimmer == "muted" ? Palette.shimmer-muted-high : Palette.shimmer-accent-high;
+                property <int> weight: root.live.kind == "reasoning" ? 400 : root.calm-accordion ? 500 : root.is-accordion ? 400 : 600;
+                property <bool> italic: root.live.kind == "reasoning";
+                HorizontalLayout {
+                    height: parent.height;
+                    alignment: start;
+                    spacing: 0px;
+                    for letter[i] in root.live.letters: Text {
+                        property <float> at: (i + 0.5) / shimmer.count;
+                        property <float> glow: Math.max(0, 1 - Math.abs(self.at - shimmer.phase) * 4);
+                        text: letter;
+                        color: shimmer.high.mix(shimmer.low, self.glow);
+                        font-family: Palette.body-family;
+                        font-size: ChatText.label;
+                        font-weight: shimmer.weight;
+                        font-italic: shimmer.italic;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            if root.live.meta != "": Text {
+                text: root.live.meta;
+                color: root.live.status == "failed" ? Palette.danger : Palette.faint;
+                font-size: ChatText.detail;
+                font-family: Palette.code-family;
+                vertical-alignment: center;
+            }
+            // A stalled turn's Stop, inside its Running box: the same stop
+            // as the composer's key and the chat's stalled line.
+            if root.live.stop != "": KeyHint {
+                chat: true;
+                key: root.live.stop;
+                // i18n: chat, stalled running turn, keyboard hint beside the stop key (verb): stops the turn
+                label: @tr("Stop");
+                emphasised: true;
+                accessible-id: root.measuring ? "" : "box-stop:" + root.live.key;
+                clicked => { ArtifactBridge.open("live:stop:" + root.live.key); }
+            }
+            if root.live.expandable: Image {
+                source: root.live.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                width: 12px * ChatText.scale;
+                height: 12px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                colorize: Palette.faint;
+            }
+            // Its key only while it works: selected, in the focused chat.
+            if root.selected && Focus.mode == "pane": KeyHint {
+                chat: true;
+                key: "O";
+                label: root.live.expanded
+                    // i18n: chat, running step row, keyboard hint beside the key O (verb): folds the step's lines away
+                    ? @tr("Collapse")
+                    // i18n: chat, running step row, keyboard hint beside the key O (verb): unfolds the step's lines
+                    : @tr("Expand");
+                emphasised: true;
+                clicked => { ArtifactBridge.open(root.live.key); }
+            }
+        }
+        // Under the label, indented past the mark (omitted when empty so collapsed pills stay vertically symmetric).
+        if root.live.secondary != "" || root.live.reserve || root.live.lines.length > 0: VerticalLayout {
+            padding-left: (root.calm-accordion ? 20px : 15px) * ChatText.scale;
+            spacing: 2px * ChatText.scale;
+            if root.live.secondary != "" || root.live.reserve: Text {
+                height: 17px * ChatText.scale;
+                text: root.live.secondary != "" ? root.live.secondary : root.live.explaining
+                    // i18n: chat, running step row, faint line under the step while its plain-language explanation is being written
+                    ? @tr("Explaining…")
+                    : "";
+                color: root.live.secondary != "" ? Palette.muted : Palette.faint;
+                font-size: ChatText.detail;
+                font-italic: root.live.secondary == "";
+                overflow: elide;
+            }
+            if root.live.lines.length > 0: Rectangle {
+                background: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? transparent : Palette.sunken;
+                border-radius: 2px;
+                VerticalLayout {
+                    padding: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? 0px : 6px * ChatText.scale;
+                    spacing: root.live.kind == "thinking_group" ? 2px * ChatText.scale : 0px;
+                    // Each line is as tall as it wraps at the width it is
+                    // drawn at (laid out, it was measured at its one-line
+                    // width: see Block's code and quote).
+                    for line in root.live.lines: Rectangle {
+                        min-width: line-text.min-width;
+                        preferred-width: line-text.preferred-width;
+                        height: line-text.preferred-height;
+                        line-text := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: line;
+                            font-family: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? Palette.body-family : Palette.code-family;
+                            font-size: root.live.kind == "plan" || root.live.kind == "reasoning" ? ChatText.label : root.live.kind == "thinking_group" ? ChatText.detail : ChatText.note;
+                            color: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? Palette.muted : Palette.text;
+                            wrap: root.live.kind == "plan" || root.live.kind == "reasoning" || root.live.kind == "thinking_group" ? word-wrap : no-wrap;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+            if root.live.more != "": Text {
+                text: root.live.more;
+                color: Palette.faint;
+                font-size: ChatText.note;
+            }
+            if root.live.kind == "plan": PlanPreflightControls {
+                pane-id: root.pane-id;
+                plan-id: root.live.key;
+                initial-steps: root.live.text;
+                measuring: root.measuring;
+            }
+        }
+    }
+}
+
+// Another agent's message (iOS labels it "<Name> prompted"): one line, the
+// sender and its first line elided, until O (or a click) opens it to the
+// whole message; the line stays on top, so opening never moves it. J/K
+// reach it like a card.
+export component PromptLine inherits Rectangle {
+    in property <PromptRow> prompt;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    in property <bool> measuring;
+    property <bool> selected: ArtifactBridge.cursor == root.prompt.key;
+    height: 22px * ChatText.scale;
+    border-radius: root.selected ? 3px : 0px;
+    border-width: root.selected ? 1px : 0px;
+    border-color: Palette.accent;
+    accessible-role: button;
+    accessible-label: root.prompt.expanded || root.prompt.line == ""
+        // i18n: chat, row for a prompt another agent sent into this chat, accessibility label; {} is the sending agent's name (stays as it is)
+        ? @tr("{} prompted", root.prompt.sender)
+        // i18n: chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
+        : @tr("{0} prompted · {1}", root.prompt.sender, root.prompt.line);
+    accessible-action-default => { ArtifactBridge.open(root.prompt.key); }
+    Timer {
+        interval: 150ms;
+        running: !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+        triggered => { ArtifactBridge.card-shown(root.prompt.key, root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.view-top, root.view-bottom); }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { ArtifactBridge.open(root.prompt.key); }
+    }
+    HorizontalLayout {
+        padding-left: 2px * ChatText.scale;
+        padding-right: 2px * ChatText.scale;
+        spacing: 6px * ChatText.scale;
+        AgentAvatar {
+            y: (parent.height - self.height) / 2;
+            size: 18px * ChatText.scale;
+            min-letter: 9px * ChatText.scale;
+            name: root.prompt.sender;
+            initial: root.prompt.initial;
+        }
+        // The sender and the verb are one text, so each language orders them.
+        Text {
+            text: root.prompt.expanded || root.prompt.line == ""
+                // i18n: chat, row for a prompt another agent sent into this chat; {} is the sending agent's name (stays as it is) (verb, past: "Arnold prompted")
+                ? @tr("{} prompted", root.prompt.sender)
+                // i18n: chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted · …")
+                : @tr("{} prompted ·", root.prompt.sender);
+            color: Palette.accent;
+            font-size: ChatText.detail;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        // The rest of the line: its first line, elided to the bubble.
+        Text {
+            text: root.prompt.expanded ? "" : root.prompt.line;
+            color: Palette.text;
+            font-size: ChatText.label;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            vertical-alignment: center;
+        }
+        Image {
+            source: root.prompt.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+            width: 12px * ChatText.scale;
+            height: 12px * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.faint;
+        }
+        // Its key only while it works: selected, in the focused chat.
+        if root.selected && Focus.mode == "pane": KeyHint {
+            chat: true;
+            y: (parent.height - self.height) / 2;
+            key: "O";
+            label: root.prompt.expanded
+                // i18n: chat, prompt row, keyboard hint beside the key O (verb): folds the prompt back to one line
+                ? @tr("Collapse")
+                // i18n: chat, prompt row, keyboard hint beside the key O (verb): shows the whole prompt
+                : @tr("Expand");
+            emphasised: true;
+            clicked => { ArtifactBridge.open(root.prompt.key); }
+        }
+    }
+}
+
+// A failed turn's card (docs/turn-errors.md): an icon and colour by
+// severity, the Host's sentence, a count for repeats, the buttons (the
+// first the primary one) and a closed Details with the provider's words and
+// where it happened, selectable.
+export component TurnErrorCard inherits Rectangle {
+    in property <ErrorCard> card;
+    in property <bool> measuring;
+    property <color> tone: root.card.severity == "warning" ? Palette.warning : root.card.severity == "info" ? Palette.muted : Palette.danger;
+    // The primary button's fill: the tone, but on a quiet info card the
+    // text colour (muted grey under window-coloured words is too faint in
+    // the light theme), nearly opaque.
+    property <color> primary-fill: root.card.severity == "info" ? Palette.text : root.tone;
+    property <float> primary-alpha: root.card.severity == "info" ? 0.9 : 0.7;
+    border-radius: 6px * ChatText.scale;
+    border-width: 1px;
+    border-color: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.45);
+    background: root.card.severity == "info" ? Palette.raised.with-alpha(0.5) : root.tone.with-alpha(0.08);
+    accessible-role: groupbox;
+    accessible-id: root.measuring ? "" : "error-card:" + root.card.id;
+    accessible-label: root.card.sentence;
+    VerticalLayout {
+        padding: 12px * ChatText.scale;
+        spacing: 8px * ChatText.scale;
+        HorizontalLayout {
+            spacing: 8px * ChatText.scale;
+            Rectangle {
+                width: 18px * ChatText.scale;
+                height: 18px * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                background: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.9);
+                Text {
+                    text: root.card.severity == "info" ? "i" : "!";
+                    color: root.card.severity == "info" ? Palette.text : Palette.window;
+                    font-family: Palette.body-family;
+                    font-size: ChatText.note;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                text: root.card.sentence;
+                color: root.card.severity == "info" ? Palette.muted : Palette.text;
+                font-size: ChatText.body;
+                font-family: Palette.body-family;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                accessible-role: text;
+                accessible-id: root.measuring ? "" : "error-sentence:" + root.card.id;
+                accessible-label: self.text;
+            }
+            if root.card.count > 1: Rectangle {
+                width: count-text.preferred-width + 10px * ChatText.scale;
+                height: 18px * ChatText.scale;
+                border-radius: self.height / 2;
+                background: root.tone.with-alpha(0.2);
+                accessible-role: text;
+                accessible-id: root.measuring ? "" : "error-count:" + root.card.id;
+                accessible-label: count-text.text;
+                count-text := Text {
+                    text: root.card.count-label;
+                    color: root.tone;
+                    font-size: ChatText.note;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.card.actions.length > 0: HorizontalLayout {
+            spacing: 6px * ChatText.scale;
+            alignment: start;
+            for action in root.card.actions: Rectangle {
+                property <bool> enabled: !action.busy && !action.done;
+                height: 26px * ChatText.scale;
+                min-width: action-row.preferred-width;
+                border-radius: 4px * ChatText.scale;
+                border-width: 1px;
+                border-color: action.primary ? root.primary-fill : Palette.border;
+                background: action.primary ? (action-touch.has-hover && self.enabled ? root.primary-fill.with-alpha(Math.min(1, root.primary-alpha + 0.15)) : root.primary-fill.with-alpha(action.done ? 0.35 : root.primary-alpha))
+                    : action-touch.has-hover && self.enabled ? Palette.hover : Palette.control;
+                accessible-role: button;
+                accessible-id: root.measuring ? "" : "error-action:" + action.id + ":" + root.card.id;
+                accessible-label: action.label;
+                accessible-enabled: self.enabled;
+                accessible-action-default => { if (self.enabled) { ArtifactBridge.open(action.key); } }
+                action-row := HorizontalLayout {
+                    padding-left: 10px * ChatText.scale;
+                    padding-right: 10px * ChatText.scale;
+                    spacing: 5px * ChatText.scale;
+                    if action.done: Image {
+                        y: (parent.height - self.height) / 2;
+                        source: @image-url("../icons/check.svg");
+                        width: 12px * ChatText.scale;
+                        height: 12px * ChatText.scale;
+                        colorize: action.primary ? Palette.window : Palette.success;
+                    }
+                    if action.busy: Text {
+                        text: "…";
+                        color: action.primary ? Palette.window : Palette.muted;
+                        font-size: ChatText.detail;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: action.label;
+                        color: action.primary ? Palette.window : Palette.chrome-text;
+                        font-size: ChatText.detail;
+                        font-weight: action.primary ? 600 : 400;
+                        vertical-alignment: center;
+                    }
+                }
+                action-touch := TouchArea {
+                    enabled: parent.enabled && !root.measuring;
+                    mouse-cursor: parent.enabled ? pointer : default;
+                    clicked => { ArtifactBridge.open(action.key); }
+                }
+            }
+        }
+        if root.card.note != "": Text {
+            text: root.card.note;
+            color: root.card.note-failed ? Palette.danger : Palette.success;
+            font-size: ChatText.detail;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: root.measuring ? "" : "error-note:" + root.card.id;
+            accessible-label: self.text;
+        }
+        if root.card.detail != "" || root.card.meta != "": Rectangle {
+            height: details-row.preferred-height;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "error-details:" + root.card.id;
+            // i18n: chat, failed-turn card, accessibility label of the disclosure (noun): opens the provider's raw error text
+            accessible-label: @tr("error.details" => "Details");
+            accessible-expandable: true;
+            accessible-expanded: root.card.details-open;
+            accessible-action-default => { ArtifactBridge.open(root.card.details-key); }
+            details-row := HorizontalLayout {
+                alignment: start;
+                spacing: 4px * ChatText.scale;
+                Image {
+                    source: root.card.details-open ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                    width: 11px * ChatText.scale;
+                    height: 11px * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Palette.faint;
+                }
+                // i18n: chat, failed-turn card, disclosure label (noun): opens the provider's raw error text
+                Text { text: @tr("error.details" => "Details"); color: Palette.muted; font-family: Palette.body-family; font-size: ChatText.detail; vertical-alignment: center; }
+            }
+            TouchArea {
+                enabled: !root.measuring;
+                mouse-cursor: pointer;
+                clicked => { ArtifactBridge.open(root.card.details-key); }
+            }
+        }
+        if root.card.details-open: Rectangle {
+            border-radius: 4px * ChatText.scale;
+            background: Palette.sunken.with-alpha(0.6);
+            VerticalLayout {
+                padding: 8px * ChatText.scale;
+                spacing: 6px * ChatText.scale;
+                if root.card.detail != "": TextInput {
+                    text: root.card.detail;
+                    read-only: true;
+                    text-cursor-width: 0px;
+                    wrap: word-wrap;
+                    color: Palette.text;
+                    font-family: Palette.code-family;
+                    font-size: ChatText.note;
+                    single-line: false;
+                    accessible-id: root.measuring ? "" : "error-detail:" + root.card.id;
+                }
+                if root.card.meta != "": TextInput {
+                    text: root.card.meta;
+                    read-only: true;
+                    text-cursor-width: 0px;
+                    color: Palette.faint;
+                    font-family: Palette.code-family;
+                    font-size: ChatText.note;
+                    accessible-id: root.measuring ? "" : "error-meta:" + root.card.id;
+                }
+            }
+        }
+    }
+}

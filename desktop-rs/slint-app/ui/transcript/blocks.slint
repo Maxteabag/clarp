@@ -1,0 +1,655 @@
+import { Palette, Focus, ChatLook, Look, ChatText } from "../theme.slint";
+import { ArtifactBridge } from "../artifacts.slint";
+import { KeyHint } from "../kit/chips.slint";
+import { MessageBlock, TableRow, MessageImage, CodeMark, CitationChip } from "models.slint";
+
+// i18n-screen: chat
+
+// A code block's and a table's actions: copy (the Rust side puts the text
+// on the clipboard), open it in the side panel, open extracted sources,
+// or approve/revise a pre-flight plan card.
+export global BlockBridge {
+    callback copy(string);
+    callback open(MessageBlock);
+    callback open-message(string, string);
+    callback save-message-artifact(string, string);
+    // Bumped when extracted citations change for any pane.
+    in property <int> sources-rev;
+    pure callback message-sources-count(string, string, int) -> int;
+    pure callback message-sources-chips(string, string, int) -> [CitationChip];
+    callback open-message-sources(string, string);
+    callback open-citation(string, string);
+    // Pre-flight Plan card editing & execution hooks.
+    pure callback plan-steps-text(string) -> string;
+    callback plan-approve(string, string, string);
+    callback plan-request-changes(string, string, string);
+}
+
+// A wide table's columns (table_fit.rs): which show and how wide, with
+// the scrolled part from a column on; the first column always shows.
+export global TableFit {
+    // Each column's width in px (0 out of view): columns' characters,
+    // first scrolled column, the room, a character's and a cell's padding.
+    pure callback widths([int], int, float, float, float) -> [float];
+    // The last column shown from a first one.
+    pure callback last([int], int, float, float, float) -> int;
+    // The furthest first column: the last column then shows.
+    pure callback end([int], float, float, float) -> int;
+}
+
+// An icon button of a block's line and of its viewer: faint, the accent
+// under the pointer.
+export component BlockIcon inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> size: 16px * ChatText.scale;
+    // A toggle that is on (the viewer's wrap) stays lit.
+    in property <bool> on;
+    callback clicked();
+    width: self.size + 12px;
+    height: self.size + 12px;
+    border-radius: touch.has-hover ? 4px : 0px;
+    background: touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: self.label;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        x: 6px;
+        y: 6px;
+        source: root.icon;
+        width: root.size;
+        height: root.size;
+        colorize: touch.has-hover || root.on ? Palette.accent : Palette.faint;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Copy: the icon turns into a checkmark for a moment (no toast).
+export component CopyIcon inherits Rectangle {
+    in property <string> text;
+    // i18n: chat, code block header, accessibility label of the copy icon button (an action: copy the code)
+    in property <string> label: @tr("Copy code");
+    in property <length> size: 16px * ChatText.scale;
+    // Its button's accessible id.
+    in property <string> key;
+    out property <bool> copied;
+    width: button.width;
+    height: button.height;
+    button := BlockIcon {
+        accessible-id: root.key;
+        size: root.size;
+        icon: root.copied ? @image-url("../icons/check.svg") : @image-url("../icons/copy.svg");
+        // i18n: chat and code/table viewer, accessibility label the copy icon takes for a moment after copying (a state: the text was copied)
+        label: root.copied ? @tr("Copied") : root.label;
+        clicked => {
+            BlockBridge.copy(root.text);
+            root.copied = true;
+        }
+    }
+    Timer {
+        interval: 1.5s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+}
+
+export component Block inherits VerticalLayout {
+    in property <MessageBlock> block;
+    // The chat's visible band (an image block in the chat reports where it
+    // is, like a card, so J/K reach it).
+    in property <length> view-top;
+    in property <length> view-bottom;
+    in property <bool> measuring;
+    property <bool> selected: root.block.key != "" && ArtifactBridge.cursor == root.block.key;
+    in property <length> body-size;
+    in property <brush> body-color;
+    // A click on a code block's header/Expand, or a wide table's expand icon,
+    // opens it in the side panel (off in a viewer that already shows it).
+    in property <bool> viewer: true;
+    // Forces prose, headings, and quotes to render as selectable TextInputs
+    // in place (e.g. when toggled on a rich message or in the side panel).
+    in property <bool> selectable: false;
+    callback link-clicked(string);
+    // A right-click on a code block: the message's own (its work).
+    callback secondary-clicked();
+    property <bool> direct-prose: !root.measuring && (root.block.plain || root.selectable);
+    // Measure plain coalesced prose with Text (matching TextInput's line
+    // breaks and height) without instantiating off-screen TextInputs.
+    if root.block.kind == "prose" && root.measuring && root.block.plain: Text {
+        text: root.block.text;
+        wrap: word-wrap;
+        font-family: Palette.body-family;
+        font-size: root.body-size;
+        color: root.body-color;
+    }
+    if root.block.kind == "prose" && !root.direct-prose && !(root.measuring && root.block.plain): StyledText {
+        text: root.block.styled;
+        default-color: root.body-color;
+        default-font-size: root.body-size;
+        default-font-family: Palette.body-family;
+        link-color: Palette.link;
+        link-clicked(url) => { root.link-clicked(url); }
+    }
+    if root.block.kind == "prose" && root.direct-prose: TextInput {
+        text: root.block.text;
+        read-only: true;
+        text-cursor-width: 0px;
+        single-line: false;
+        wrap: word-wrap;
+        font-family: Palette.body-family;
+        font-size: root.body-size;
+        color: root.body-color;
+        selection-background-color: Palette.selection;
+        selection-foreground-color: Palette.selected-text;
+    }
+    if root.block.kind == "heading" && !root.direct-prose: StyledText {
+        text: root.block.styled;
+        default-color: Palette.chrome-text;
+        default-font-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
+        default-font-family: Palette.body-family;
+        link-color: Palette.link;
+        link-clicked(url) => { root.link-clicked(url); }
+    }
+    if root.block.kind == "heading" && root.direct-prose: TextInput {
+        text: root.block.text;
+        read-only: true;
+        text-cursor-width: 0px;
+        single-line: false;
+        wrap: word-wrap;
+        font-family: Palette.body-family;
+        font-size: root.body-size * (root.block.level <= 1 ? Look.heading-scale : root.block.level == 2 ? 1 + (Look.heading-scale - 1) * 0.625 : 1 + (Look.heading-scale - 1) * 0.25);
+        font-weight: 700;
+        color: Palette.chrome-text;
+        selection-background-color: Palette.selection;
+        selection-foreground-color: Palette.selected-text;
+    }
+    // A block whose text sits inside a box (code, quote) takes its height
+    // from that text at the width it is drawn at. Laid out in a layout, the
+    // box measured the text at its one-line width when the chat sized the
+    // row: a wrapped quote or code line came out lines short and the next
+    // message was drawn over it (Slint 1.18 measures a conditional layout
+    // at its preferred width).
+    // A code block: a header row over its code, a hairline between them,
+    // with its language's name ("Code" when the fence names none) and Copy
+    // and Expand icons, so nothing lies on the code. The code body is a
+    // directly selectable read-only TextInput; Expand or double-clicking
+    // the header opens it in the right-hand side panel.
+    if root.block.kind == "code": code-box := Rectangle {
+        property <length> line: 30px * ChatText.scale;
+        // i18n: chat, code block header, left label when the code names no language (noun: a block of program code)
+        property <string> name: root.block.language != "" ? root.block.language : @tr("Code");
+        background: Palette.sunken;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Palette.border;
+        clip: true;
+        min-width: copy-code.width + expand-code.width + 16px;
+        property <length> span: Math.max(0px, code-text.preferred-width + 24px - self.width);
+        property <length> offset;
+        changed span => { self.offset = Math.min(self.offset, self.span); }
+        preferred-width: Math.max(code-text.preferred-width + 24px, language.preferred-width + copy-code.width + expand-code.width + 32px);
+        height: self.line + code-text.preferred-height + 20px;
+        accessible-role: groupbox;
+        accessible-id: root.measuring ? "" : "code-block";
+        accessible-label: self.name;
+        // Double-clicking the header bar opens the code in the side panel.
+        header-touch := TouchArea {
+            enabled: !root.measuring;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: code-box.line;
+            mouse-cursor: root.viewer ? MouseCursor.pointer : MouseCursor.default;
+            double-clicked => {
+                if (root.viewer) {
+                    BlockBridge.open(root.block);
+                }
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                    root.secondary-clicked();
+                }
+            }
+        }
+        // Horizontal wheel scrolling and right-click under the selectable code body.
+        body-scroll := TouchArea {
+            enabled: !root.measuring;
+            x: 0;
+            y: code-box.line + 1px;
+            width: parent.width;
+            height: parent.height - code-box.line - 1px;
+            scroll-event(event) => {
+                let dx = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
+                if (dx == 0px || code-box.span == 0px) { return reject; }
+                code-box.offset = Math.clamp(code-box.offset - dx, 0px, code-box.span);
+                accept
+            }
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) {
+                    root.secondary-clicked();
+                }
+            }
+        }
+        language := Text {
+            x: 12px;
+            y: 0px;
+            width: Math.max(0px, (root.viewer ? expand-code.x : copy-code.x) - 16px);
+            height: code-box.line;
+            text: code-box.name;
+            color: Palette.muted;
+            font-size: ChatText.label;
+            font-family: Palette.body-family;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        copy-code := CopyIcon {
+            x: (root.viewer ? expand-code.x : parent.width - 4px) - self.width;
+            y: (code-box.line - self.height) / 2;
+            size: 16px * ChatText.scale;
+            key: root.measuring ? "" : "code-copy";
+            text: root.block.text;
+        }
+        expand-code := BlockIcon {
+            visible: root.viewer;
+            x: parent.width - self.width - 4px;
+            y: (code-box.line - self.height) / 2;
+            size: 16px * ChatText.scale;
+            accessible-id: root.measuring || !root.viewer ? "" : "code-expand";
+            icon: @image-url("../icons/expand.svg");
+            // i18n: chat, code block header, accessibility label of the icon button that opens the code in the side panel (verb)
+            label: @tr("Expand");
+            clicked => { BlockBridge.open(root.block); }
+        }
+        Rectangle { y: code-box.line; height: 1px; background: Palette.border; }
+        // Lightweight measurement twin (hidden live, visible during measuring).
+        code-text := Text {
+            visible: root.measuring;
+            x: 12px - code-box.offset;
+            y: code-box.line + 10px;
+            width: Math.max(parent.width - 24px, self.preferred-width);
+            height: parent.height - code-box.line - 20px;
+            text: root.block.text;
+            font-family: Palette.code-family;
+            font-size: root.body-size * Look.code-scale;
+            color: Palette.text;
+            wrap: no-wrap;
+        }
+        if !root.measuring: code-input := TextInput {
+            x: 12px - code-box.offset;
+            y: code-box.line + 10px;
+            width: Math.max(parent.width - 24px, code-text.preferred-width);
+            height: parent.height - code-box.line - 20px;
+            text: root.block.text;
+            read-only: true;
+            text-cursor-width: 0px;
+            single-line: false;
+            wrap: no-wrap;
+            font-family: Palette.code-family;
+            font-size: root.body-size * Look.code-scale;
+            color: Palette.text;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
+            accessible-id: "code-input";
+        }
+        for mark in root.block.code-marks: Rectangle {
+            x: code-text.x + prefix.preferred-width - sentinel.preferred-width;
+            y: code-text.y + (mark.line-index + 1) * matched.preferred-height - 2px;
+            height: 2px;
+            width: matched.preferred-width;
+            background: Palette.warning;
+            prefix := Text {
+                visible: false;
+                // A trailing glyph keeps leading or trailing spaces in the measured prefix.
+                text: mark.prefix + "|";
+                font-family: Palette.code-family;
+                font-size: root.body-size * Look.code-scale;
+                wrap: no-wrap;
+            }
+            sentinel := Text {
+                visible: false;
+                text: "|";
+                font-family: Palette.code-family;
+                font-size: root.body-size * Look.code-scale;
+            }
+            matched := Text {
+                visible: false;
+                text: mark.matched;
+                font-family: Palette.code-family;
+                font-size: root.body-size * Look.code-scale;
+                wrap: no-wrap;
+            }
+        }
+    }
+    if root.block.kind == "quote": Rectangle {
+        min-width: quote-text.min-width + 13px;
+        preferred-width: quote-text.preferred-width + 13px;
+        height: quote-text.preferred-height;
+        Rectangle { x: 0; width: 3px; height: parent.height; background: Palette.accent; }
+        quote-text := StyledText {
+            visible: !root.direct-prose;
+            x: 13px;
+            width: parent.width - 13px;
+            height: parent.height;
+            text: root.block.styled;
+            default-color: Palette.muted;
+            default-font-size: root.body-size;
+            default-font-family: Palette.body-family;
+            link-color: Palette.link;
+            link-clicked(url) => { root.link-clicked(url); }
+        }
+        if root.direct-prose: TextInput {
+            x: 13px;
+            width: parent.width - 13px;
+            height: parent.height;
+            text: root.block.text;
+            read-only: true;
+            text-cursor-width: 0px;
+            single-line: false;
+            wrap: word-wrap;
+            font-family: Palette.body-family;
+            font-size: root.body-size;
+            color: Palette.muted;
+            selection-background-color: Palette.selection;
+            selection-foreground-color: Palette.selected-text;
+        }
+    }
+    // A table keeps its text whole: each column is at least as wide as its
+    // text needs (to a cap, past which a cell wraps), and the columns share
+    // text needs (to a cap, past which a cell wraps), and the columns shown
+    // fill the block to its right edge (table_fit.rs). Wider than the chat,
+    // its first column stays put, so every row keeps its label, and the
+    // rest scroll sideways a whole column at a time, so none is ever cut:
+    // a sideways wheel or Shift+wheel, the bar's drag, a click on the bar's
+    // track (a page), or "→ N more" (a page, then back to the start). A
+    // fade on an edge says more is there; a plain wheel still scrolls the
+    // chat.
+    if root.block.kind == "table": table-box := Rectangle {
+        property <length> char: root.body-size * 0.62;
+        property <length> pad: 12px;
+        property <int> count: root.block.columns.length;
+        property <length> natural: root.block.table-chars * self.char + self.count * self.pad + 2px;
+        property <float> room: Math.max(0px, self.width - 2px) / 1px;
+        // The furthest the scrolled part can start: 1 when it all fits.
+        property <int> end: TableFit.end(root.block.columns, self.room, self.char / 1px, self.pad / 1px);
+        property <bool> wide: self.end > 1;
+        // The first scrolled column asked for, and as it can be now.
+        property <int> first: 1;
+        property <int> from: Math.max(1, Math.min(self.first, self.end));
+        property <int> last: TableFit.last(root.block.columns, self.from, self.room, self.char / 1px, self.pad / 1px);
+        property <[float]> sizes: TableFit.widths(root.block.columns, self.from, self.room, self.char / 1px, self.pad / 1px);
+        property <int> page: Math.max(1, self.last - self.from + 1);
+        // A sideways wheel's travel not yet a column's step.
+        property <length> nudge;
+        function go(to: int) { self.first = Math.max(1, Math.min(to, self.end)); self.nudge = 0px; }
+        function next-page() { self.go(self.last < self.count - 1 ? self.last + 1 : 1); }
+        // The chat sets its width; it asks for its natural one.
+        min-width: 0px;
+        preferred-width: self.natural;
+        accessible-role: AccessibleRole.table;
+        accessible-id: root.measuring ? "" : "table";
+        // i18n: chat, table in a message, accessibility label of the table; {n} is how many columns it has
+        accessible-label: @tr("{n} column" | "{n} columns" % self.count);
+        VerticalLayout {
+            spacing: 0px;
+            // Wider than the chat: an expand icon in a thin line over it
+            // opens it over the window.
+            Rectangle {
+                visible: table-box.wide && root.viewer;
+                height: self.visible ? 30px * ChatText.scale : 0px;
+                min-width: 0px;
+                BlockIcon {
+                    x: parent.width - self.width - 2px;
+                    y: (parent.height - self.height) / 2;
+                    accessible-id: root.measuring ? "" : "table-expand";
+                    icon: @image-url("../icons/expand.svg");
+                    // i18n: chat, line over a wide table, accessibility label of the icon button that opens the table full screen (verb)
+                    label: @tr("Expand");
+                    clicked => { BlockBridge.open(root.block); }
+                }
+            }
+            table-view := Rectangle {
+                height: table-grid.preferred-height;
+                min-width: 0px;
+                preferred-width: table-box.natural;
+                clip: true;
+                border-width: 1px;
+                border-color: Palette.border;
+                // Flickable isolates table-grid's horizontal layout info from
+                // table-box.width so column widths computed from room never
+                // form a Slint binding loop.
+                Flickable {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    interactive: false;
+                    content-width: self.width;
+                    content-height: self.height;
+                    // Only a sideways scroll is the table's: the chat keeps the
+                    // plain wheel. Under the cells, so their links still click.
+                    TouchArea {
+                        enabled: table-box.wide;
+                        width: parent.width;
+                        height: parent.height;
+                        scroll-event(event) => {
+                            let along = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
+                            if (along == 0px) { return reject; }
+                            // A notch of the wheel is a column; a touchpad's
+                            // small steps add up to one.
+                            table-box.nudge += along;
+                            if (table-box.nudge <= -24px) {
+                                table-box.go(table-box.from + 1);
+                            } else if (table-box.nudge >= 24px) {
+                                table-box.go(table-box.from - 1);
+                            }
+                            accept
+                        }
+                    }
+                    table-grid := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: table-view.width;
+                        for table-row in root.block.rows: HorizontalLayout {
+                            spacing: 0px;
+                            alignment: start;
+                            for cell[column] in table-row.cells: cell-box := Rectangle {
+                                // Its width from table_fit.rs: 0 out of view.
+                                property <length> size: column < table-box.sizes.length ? table-box.sizes[column] * 1px : 0px;
+                                horizontal-stretch: 0;
+                                min-width: self.size;
+                                max-width: self.size;
+                                preferred-width: self.size;
+                                border-width: self.size > 0px ? 1px : 0px;
+                                border-color: Palette.rule;
+                                accessible-role: text;
+                                accessible-id: !root.measuring && table-row.header ? "table-head:" + column : "";
+                                background: table-row.header ? Palette.raised : column == 0 && table-box.wide ? Palette.window : transparent;
+                                if cell-box.size > 0px: VerticalLayout {
+                                    padding: 6px;
+                                    StyledText {
+                                        text: cell;
+                                        default-color: table-row.header ? Palette.chrome-text : root.body-color;
+                                        default-font-size: root.body-size * 0.95;
+                                        default-font-family: Palette.body-family;
+                                        link-color: Palette.link;
+                                        link-clicked(url) => { root.link-clicked(url); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // The fixed first column's edge, and a fade where columns
+                // are out of view (after it, or at the right).
+                if table-box.wide && table-box.sizes.length > 0: Rectangle {
+                    x: table-box.sizes[0] * 1px - 1px;
+                    width: 2px;
+                    background: table-box.from > 1 ? Palette.border : Palette.rule;
+                }
+                if table-box.wide && table-box.from > 1 && table-box.sizes.length > 0: Rectangle {
+                    x: table-box.sizes[0] * 1px + 1px;
+                    width: 18px;
+                    background: @linear-gradient(90deg, Palette.window.with-alpha(0.7) 0%, Palette.window.with-alpha(0) 100%);
+                }
+                if table-box.wide && table-box.last < table-box.count - 1: Rectangle {
+                    x: parent.width - self.width;
+                    width: 18px;
+                    background: @linear-gradient(90deg, Palette.window.with-alpha(0) 0%, Palette.window.with-alpha(0.7) 100%);
+                }
+            }
+            Rectangle {
+                visible: table-box.wide;
+                height: table-box.wide ? 24px : 0px;
+                min-width: 0px;
+                accessible-role: AccessibleRole.button;
+                accessible-id: root.measuring ? "" : "table-scroll";
+                // i18n: chat, wide table, accessibility label of the strip under it that pages sideways; {0} is total columns, {1} first scrolled column shown (1-based), {2} last shown
+                accessible-label: @tr("{0} columns, {1} to {2} shown", table-box.count, table-box.from + 1, table-box.last + 1);
+                accessible-value: table-box.from;
+                accessible-action-default => { table-box.next-page(); }
+                accessible-action-increment => { table-box.go(table-box.from + 1); }
+                accessible-action-decrement => { table-box.go(table-box.from - 1); }
+                hint := Text {
+                    x: 0;
+                    height: parent.height;
+                    text: table-box.last < table-box.count - 1
+                        // i18n: chat, wide table, clickable hint under it: pages sideways to more columns; {} is how many columns remain to the right; arrow points right
+                        ? @tr("→ {} more", table-box.count - 1 - table-box.last)
+                        // i18n: chat, wide table, clickable hint under it once scrolled to the end: scrolls back to the first columns; the arrow points left
+                        : @tr("← back to the start");
+                    color: hint-touch.has-hover ? Palette.accent : Palette.muted;
+                    font-size: ChatText.detail;
+                    vertical-alignment: center;
+                    hint-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { table-box.next-page(); }
+                    }
+                }
+                // The bar: which columns show, of all after the first. A
+                // click on the track pages that way; the thumb drags.
+                track := Rectangle {
+                    x: hint.preferred-width + 8px;
+                    width: Math.max(0px, parent.width - self.x);
+                    y: (parent.height - self.height) / 2;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Palette.rule;
+                    thumb := Rectangle {
+                        width: Math.min(track.width, Math.max(24px, track.width * table-box.page / Math.max(1, table-box.count - 1)));
+                        x: table-box.end > 1 ? (track.width - self.width) * (table-box.from - 1) / (table-box.end - 1) : 0px;
+                        animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+                        height: parent.height;
+                        border-radius: 2px;
+                        background: drag.has-hover || drag.pressed ? Palette.muted : Palette.faint;
+                    }
+                    drag := TouchArea {
+                        y: -6px;
+                        height: 16px;
+                        mouse-cursor: pointer;
+                        property <bool> dragging;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                if (self.mouse-x < thumb.x) {
+                                    table-box.go(table-box.from - table-box.page);
+                                } else if (self.mouse-x > thumb.x + thumb.width) {
+                                    table-box.go(table-box.from + table-box.page);
+                                } else {
+                                    self.dragging = true;
+                                }
+                            }
+                            if (event.kind == PointerEventKind.up) { self.dragging = false; }
+                        }
+                        moved => {
+                            if (self.pressed && self.dragging && track.width > thumb.width) {
+                                table-box.go(1 + Math.round((self.mouse-x - thumb.width / 2) / (track.width - thumb.width) * (table-box.end - 1)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.block.kind == "rule": Rectangle { height: 1px; background: Palette.rule; }
+    // An image keeps its space before it arrives (iOS: up to 360 tall; a
+    // gallery's tiles 120): landing never moves the chat.
+    if root.block.kind == "images": images := HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Timer {
+            interval: 150ms;
+            running: root.block.key != "" && !root.measuring && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+            triggered => { ArtifactBridge.card-shown(root.block.key, images.absolute-position.x, images.absolute-position.y, images.width, images.height, root.view-top, root.view-bottom); }
+        }
+        for picture[index] in root.block.images: Rectangle {
+            // The layout sizes them: a gallery's tiles up to 150 wide, an
+            // image up to 480, both shrinking to fit.
+            preferred-width: root.block.gallery ? 140px : 480px;
+            max-width: root.block.gallery ? 150px : 480px;
+            min-width: 48px;
+            height: picture.foreign && !root.block.gallery ? 36px : root.block.gallery ? 120px : 270px;
+            border-radius: 6px;
+            clip: true;
+            background: Palette.sunken;
+            accessible-role: image;
+            accessible-label: picture.alt;
+            // The keyboard's tile (a single image is its own).
+            property <bool> on-tile: root.selected && (!root.block.gallery || ArtifactBridge.tile == index);
+            border-width: self.on-tile ? 2px : 0px;
+            border-color: Palette.accent;
+            if picture.loaded: Image {
+                width: parent.width;
+                height: parent.height;
+                source: picture.image;
+                image-fit: root.block.gallery ? cover : contain;
+            }
+            // A click enlarges it, as Enter does.
+            if root.block.key != "": TouchArea {
+                mouse-cursor: pointer;
+                clicked => { ArtifactBridge.image-clicked(root.block.key, index); }
+            }
+            // Its keys only while they work: the chat has the keyboard.
+            if self.on-tile && Focus.mode == "pane": Rectangle {
+                x: 6px;
+                y: parent.height - self.height - 6px;
+                width: hint-row.preferred-width + 8px;
+                height: 22px;
+                border-radius: 4px;
+                background: Palette.window.with-alpha(0.85);
+                hint-row := HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 6px;
+                    // A tile is narrow: its keys, briefly.
+                    KeyHint {
+                        key: "O";
+                        label: root.block.gallery
+                            // i18n: chat, image tile in a gallery, keyboard hint beside the key O (verb): opens the gallery viewer; keep it short, the tile is narrow
+                            ? @tr("verb" => "Open")
+                            // i18n: chat, image in a message, keyboard hint beside the key O (verb): shows the image large; keep it short, the tile is narrow
+                            : @tr("Enlarge");
+                        emphasised: true;
+                        clicked => { ArtifactBridge.image-clicked(root.block.key, index); }
+                    }
+                    if root.block.gallery: KeyHint { key: "←/→"; label: ""; emphasised: true; }
+                }
+            }
+            if !picture.loaded: Text {
+                width: parent.width - 16px;
+                x: 8px;
+                height: parent.height;
+                text: !picture.failed ? picture.alt : picture.alt != ""
+                    // i18n: chat, in place of an image that could not be loaded; {} is the image's description from the message
+                    ? @tr("Image unavailable · {}", picture.alt)
+                    // i18n: chat, in place of an image that could not be loaded (no description)
+                    : @tr("Image unavailable");
+                color: picture.failed ? Palette.warning : Palette.faint;
+                font-size: ChatText.detail;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

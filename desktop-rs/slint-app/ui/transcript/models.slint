@@ -1,0 +1,247 @@
+import { DisplayCell } from "../cells.slint";
+import { ArtifactItem } from "../artifacts.slint";
+
+// i18n-screen: chat
+
+export struct TableRow {
+    cells: [styled-text],
+    header: bool,
+}
+
+// An image in a message (iOS MediaImageBlock / MediaGalleryBlock): its
+// caption, and the picture once fetched from the Host.
+export struct MessageImage {
+    url: string,
+    alt: string,
+    image: image,
+    loaded: bool,
+    // Could not be fetched, or not from the Host: "Image unavailable".
+    failed: bool,
+    // Not on the Host, so never fetched: a line, not a box.
+    foreign: bool,
+}
+
+export struct CodeMark { line-index: int, prefix: string, matched: string }
+
+export struct MessageBlock {
+    code-marks: [CodeMark],
+    // prose, heading, code, quote, table, rule, images (one image or a
+    // gallery: gallery true)
+    kind: string,
+    images: [MessageImage],
+    gallery: bool,
+    // An image block in the chat: what the keyboard calls it ("" for none).
+    key: string,
+    styled: styled-text,
+    text: string,
+    // True when a prose/quote block has no inline formatting, links, or active
+    // highlights and renders directly as a selectable read-only TextInput.
+    plain: bool,
+    level: int,
+    rows: [TableRow],
+    // A table's columns: the characters each needs (view.rs
+    // `table_columns`), so the table keeps its text whole and scrolls
+    // sideways when the chat is narrower; `table-chars` is their sum.
+    columns: [int],
+    table-chars: int,
+    // A code block's language, as its fence names it ("" for none).
+    language: string,
+    // A table's Markdown: what its copy copies.
+    source: string,
+}
+
+export struct ToolRow {
+    name: string,
+    summary: string,
+    status: string,
+    detail: string,
+    // Plain-English tools on: the Host's explanation ("" while it comes).
+    narrated: bool,
+    explanation: string,
+}
+
+// A row of the open turn's live items (docs/live-items.md §7.3): its
+// kind (message, reasoning, tool, explore, plan, diff, compaction, fold),
+// the key the keyboard selects it by ("" for an ordinary row), its status
+// and its lines.
+export struct LiveRow {
+    kind: string,
+    key: string,
+    status: string,
+    title: string,
+    meta: string,
+    secondary: string,
+    // Keep the second line even while it is empty (an explanation coming).
+    reserve: bool,
+    // The explanation is on its way: the reserved line says Explaining….
+    explaining: bool,
+    lines: [string],
+    more: string,
+    // A message's text as revealed so far.
+    text: string,
+    expandable: bool,
+    expanded: bool,
+    // While it works, the tone its label shimmers in (accent, muted; ""
+    // for none) and the label letter by letter for the glow.
+    shimmer: string,
+    letters: [string],
+    // A stalled turn's Running box (#702, #249): the key that stops the
+    // agent, drawn as Stop inside the box ("" for none).
+    stop: string,
+}
+
+// The Host's resolved-decision prompt, shown as what the user decided
+// (core `decision_receipt`): the key the keyboard selects it by ("" for an
+// ordinary row), the question asked, the outcome's mark and words, its
+// tone (success, danger, answer, muted), whose question and what it was
+// (Decision or Question), and the decision card it answers.
+export struct ReceiptRow {
+    key: string,
+    question: string,
+    mark: string,
+    outcome: string,
+    tone: string,
+    kind: string,
+    agent: string,
+    artifact-id: string,
+    // Its decision card is in the chat: O goes to it.
+    linked: bool,
+}
+
+// A message another agent sent into the chat: folded to one line,
+// "<sender> prompted · <line>", until O (or a click) opens it by its key.
+export struct PromptRow {
+    // "" for a row that is not another agent's prompt.
+    key: string,
+    sender: string,
+    initial: string,
+    line: string,
+    expanded: bool,
+}
+
+// A failed turn as the Host explains it (docs/turn-errors.md, contract
+// 220): one card with the sentence, its buttons and a closed Details.
+export struct ErrorAction {
+    id: string,
+    label: string,
+    // What ArtifactBridge.open is called with when it is pressed.
+    key: string,
+    primary: bool,
+    // Its request is on its way.
+    busy: bool,
+    // The Host took it (a retry scheduled, details copied): drawn with a
+    // check, and no longer pressed.
+    done: bool,
+}
+
+export struct ErrorCard {
+    // "" for a row that is no failure card.
+    id: string,
+    sentence: string,
+    // error, warning, info.
+    severity: string,
+    // How many failures it stands for (repeats collapse; 1 for one).
+    count: int,
+    // The count as the catalog says it (error.repeat_count, "3×").
+    count-label: string,
+    actions: [ErrorAction],
+    detail: string,
+    // backend · model · trace_id.
+    meta: string,
+    // The key that opens or closes Details.
+    details-key: string,
+    details-open: bool,
+    // A short note under the buttons: a refused retry, "Copied".
+    note: string,
+    note-failed: bool,
+}
+
+export struct MessageRow {
+    id: string,
+    // user, assistant, activity, system (a line the Host wrote itself)
+    author: string,
+    // A reply's spoken part, a quiet summary line above its written part
+    // ("" for none, or a reply that is only spoken: #823).
+    spoken: string,
+    blocks: [MessageBlock],
+    // True when at least one prose/heading/quote block has rich formatting
+    // (showing the inline "Select text" toggle on the hover action bar).
+    has-rich-text: bool,
+    // True for assistant messages that are long or carry code/tables/artifacts
+    // (showing the "Open in side panel" action on the hover bar).
+    can-open-panel: bool,
+    stamp: string,
+    meta: string,
+    // Not yet confirmed by the Host; its "Sending…" shows only once
+    // `status-due` (the grace period passed: SEND_STATUS_GRACE).
+    pending: bool,
+    status-due: bool,
+    failed: bool,
+    // A failed send's one-line reason from the Host ("" when none).
+    failure: string,
+    // A saved send the user's Stop withdrew before handoff (F4).
+    stopped: bool,
+    // Tool activity: the toggle's label, whether the cards show, the cards.
+    activity-label: string,
+    group-id: string,
+    expanded: bool,
+    tools: [ToolRow],
+    // The Host's display cells, shown with the tool cards.
+    cells: [DisplayCell],
+    // Artifacts the agent made while writing this reply.
+    artifacts: [ArtifactItem],
+    // A live item row (author "live", or an assistant message item).
+    live: LiveRow,
+    receipt: ReceiptRow,
+    prompt: PromptRow,
+    // Conversation view (#702): a finished turn's reply opens the rows the
+    // view left out ("" for none): its key, and whether they show.
+    work-key: string,
+    work-open: bool,
+    // Conversation view (#727): the row's band of the one bordered box an
+    // opened turn's work is drawn in, as on iOS: "top", "middle", "bottom",
+    // "only" (a box of one row), "" for none.
+    work-box: string,
+    // A failed turn the Host explains (author "error").
+    error: ErrorCard,
+}
+
+// A row handed to the transcript to measure off screen, and the batch it
+// was asked for in (a row asked for again is reported again).
+export struct MeasureRow {
+    row: MessageRow,
+    batch: int,
+}
+
+// The chat's row heights, kept by the app per pane (scroll_book.rs): the
+// scrollbar's size and place come from them, not from the list's estimate.
+export global ScrollBook {
+    // True only while Settings -> Diagnostics -> Scroll dashcam is enabled;
+    // when false, Transcript skips bottom-edge tracking and redundant edge reports.
+    in property <bool> dashcam-on;
+    // A row measured off screen: the pane, the batch, the row's id, its
+    // height and the width it was measured at.
+    callback measured(string, int, string, length, length);
+    // A row drawn in the chat, at its height and the chat's width.
+    callback shown(string, string, length, length);
+    // The chat's text size or width changed: every row is measured again.
+    callback relayout(string);
+    // The row a distance from the chat's top falls on.
+    pure callback row-at(string, length) -> int;
+    // The dashcam (scroll_journal.rs): what a chat would draw now, each
+    // time it changes: the pane, the row across its top (id and index),
+    // the offset, content and viewport heights, whether it follows, whether
+    // the reader is scrolling it and the row count. The app keeps what each
+    // drawn frame showed.
+    // Then where the top row is drawn and its height, and the row across
+    // the bottom (id, y, height): the rows the reader sees moving.
+    callback frame(string, string, int, length, length, length, bool, bool, int, length, length, string, length, length);
+}
+
+// One compact citation chip rendered under a substantive assistant reply.
+export struct CitationChip {
+    label: string,
+    // "web" or "file"
+    kind: string,
+    target: string,
+}
