@@ -86,7 +86,7 @@ impl Upstream {
             } else {
                 endpoint
             };
-            let encoded: String = secret.bytes().map(|b| format!("%{b:02X}")).collect();
+            let encoded = clarp_oracle::encode_query_secret(&secret);
             let address = format!("{endpoint}?key={encoded}");
             if let Some(socket) = connect(&address).await {
                 let model = choice["gemini"]["model"].as_str()?.into();
@@ -118,7 +118,7 @@ impl Upstream {
     }
     pub fn eleven_model(&self) -> Option<&str> {
         match &self.protocol {
-            Protocol::ElevenLabs(eleven) => Some(eleven.model.as_str()),
+            Protocol::ElevenLabs(eleven) => Some(eleven.model()),
             _ => None,
         }
     }

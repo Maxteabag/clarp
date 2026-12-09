@@ -95,54 +95,33 @@ async fn keep(app: &App, key: &str, text: String) -> Result<(), ApiError> {
     Ok(app.fleet.set(vec![(key.to_string(), text)]).await?)
 }
 
-/// Default backend for the anonymous internal Oracle primary agent when none is stored.
-const DEFAULT_PRIMARY_BACKEND: &str = "claude";
-
 /// Reads the stored internal Oracle primary configuration `(backend, model, effort)`.
-fn primary_config(directory: &Directory) -> (String, String, String) {
-    let stored_backend = directory
-        .setting(PRIMARY_BACKEND_KEY)
-        .map(str::trim)
-        .filter(|b| !b.is_empty())
-        .map(clarp_backend::canonical_id)
-        .filter(|b| clarp_backend::by_id(b).is_some())
-        .unwrap_or(DEFAULT_PRIMARY_BACKEND)
-        .to_string();
-    let stored_model = directory
-        .setting(PRIMARY_MODEL_KEY)
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string();
-    let stored_effort = directory
-        .setting(PRIMARY_EFFORT_KEY)
-        .map(str::trim)
-        .and_then(|e| clarp_kernel::roster::effort(e, clarp_backend::efforts(&stored_backend)))
-        .unwrap_or_default();
-    (stored_backend, stored_model, stored_effort)
+fn primary_config(directory: &Directory) -> clarp_oracle::PrimaryConfig {
+    clarp_oracle::resolve_primary_config(
+        directory.setting(PRIMARY_BACKEND_KEY),
+        directory.setting(PRIMARY_MODEL_KEY),
+        directory.setting(PRIMARY_EFFORT_KEY),
+        clarp_backend::canonical_id,
+        |b| clarp_backend::by_id(b).is_some(),
+        |backend, effort| clarp_kernel::roster::effort(effort, clarp_backend::efforts(backend)),
+    )
 }
 
 /// JSON payload for `GET /oracle/primary` and `POST /oracle/primary`.
 fn primary_payload(directory: &Directory) -> Value {
-    let (backend, model, effort) = primary_config(directory);
-    json!({
-        "backend": backend,
-        "model": model,
-        "effort": effort,
-        "anonymous": true,
-        "supported": true,
-    })
+    clarp_oracle::primary_payload(&primary_config(directory))
 }
 
 /// Lazily provisions the anonymous internal Oracle primary agent (`oracle-internal`) with the
 /// current `oracle.primary_*` settings, or synchronizes it if its backend/model/effort changed.
 pub(super) async fn ensure_internal_primary(app: &App) -> Result<Arc<Member>, String> {
-    let (backend, model, effort) = {
+    let cfg = {
         let directory = app.fleet.directory();
         let cfg = primary_config(&directory);
         if let Some(existing) = directory.oracle_internal()
-            && existing.record.backend == cfg.0
-            && existing.record.model == cfg.1
-            && existing.record.effort == cfg.2
+            && existing.record.backend == cfg.backend
+            && existing.record.model == cfg.model
+            && existing.record.effort == cfg.effort
             && existing.record.archived_at_ms.is_none()
         {
             return Ok(existing.clone());
@@ -151,7 +130,7 @@ pub(super) async fn ensure_internal_primary(app: &App) -> Result<Arc<Member>, St
     };
     let ensured = app
         .fleet
-        .ensure_oracle_internal(backend, model, effort)
+        .ensure_oracle_internal(cfg.backend, cfg.model, cfg.effort)
         .await
         .map_err(|why| why.0)?;
     if let Err(why) = ensured {
@@ -179,80 +158,21 @@ async fn primary(State(app): State<App>) -> Json<Value> {
 async fn configure_primary(State(app): State<App>, body: Bytes) -> Answered {
     let said = object(&body)?;
     let _turn = app.oracle.turn.lock().await;
-    let (cur_backend, cur_model, cur_effort) = primary_config(&app.fleet.directory());
-
-    let backend = match said.get("backend") {
-        None => cur_backend,
-        Some(Value::String(raw)) => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                return Err(ApiError::new(
-                    StatusCode::BAD_REQUEST,
-                    "backend must not be empty",
-                ));
-            }
-            let canonical = clarp_backend::canonical_id(trimmed);
-            if clarp_backend::by_id(canonical).is_none() {
-                return Err(ApiError::new(
-                    StatusCode::BAD_REQUEST,
-                    format!("unknown backend: {canonical}"),
-                ));
-            }
-            canonical.to_string()
-        }
-        Some(_) => {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "backend must be a string",
-            ));
-        }
-    };
-
-    let model = match said.get("model") {
-        None => cur_model,
-        Some(Value::Null) => String::new(),
-        Some(Value::String(raw)) => raw.trim().to_string(),
-        Some(_) => {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "model must be a string",
-            ));
-        }
-    };
-
-    let valid_efforts = clarp_backend::efforts(&backend);
-    let effort = match said.get("effort") {
-        None => {
-            if cur_effort.is_empty() {
-                String::new()
-            } else {
-                clarp_kernel::roster::effort(&cur_effort, valid_efforts).unwrap_or_default()
-            }
-        }
-        Some(Value::Null) => String::new(),
-        Some(Value::String(raw)) => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
-                String::new()
-            } else {
-                clarp_kernel::roster::effort(trimmed, valid_efforts).ok_or_else(|| {
-                    ApiError::new(StatusCode::BAD_REQUEST, "invalid effort for backend")
-                })?
-            }
-        }
-        Some(_) => {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "effort must be a string",
-            ));
-        }
-    };
+    let current = primary_config(&app.fleet.directory());
+    let updated = clarp_oracle::validate_primary_update(
+        &current,
+        &said,
+        clarp_backend::canonical_id,
+        |b| clarp_backend::by_id(b).is_some(),
+        |backend, effort| clarp_kernel::roster::effort(effort, clarp_backend::efforts(backend)),
+    )
+    .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err.message))?;
 
     app.fleet
         .set(vec![
-            (PRIMARY_BACKEND_KEY.to_string(), backend),
-            (PRIMARY_MODEL_KEY.to_string(), model),
-            (PRIMARY_EFFORT_KEY.to_string(), effort),
+            (PRIMARY_BACKEND_KEY.to_string(), updated.backend),
+            (PRIMARY_MODEL_KEY.to_string(), updated.model),
+            (PRIMARY_EFFORT_KEY.to_string(), updated.effort),
         ])
         .await?;
 
@@ -346,22 +266,8 @@ struct VoicePicker {
 }
 
 impl VoicePicker {
-    fn show(&self, mut choice: Value) -> Value {
-        if self.provider_models.as_deref() == Some("1") {
-            return choice;
-        }
-        // Earlier pickers render any effective provider other than Gemini as OpenAI.
-        // Keep the actual provider and hide their two-provider control when it cannot
-        // represent the current choice. This only projects the settings reply.
-        if choice["provider"] == "elevenlabs" {
-            choice["available"] = json!(["elevenlabs"]);
-        } else if let Some(available) = choice["available"].as_array_mut() {
-            available.retain(|provider| provider.as_str() != Some("elevenlabs"));
-        }
-        if let Some(fields) = choice.as_object_mut() {
-            fields.remove("elevenlabs");
-        }
-        choice
+    fn show(&self, choice: Value) -> Value {
+        clarp_oracle::project_voice_picker(self.provider_models.as_deref(), choice)
     }
 }
 
@@ -415,60 +321,18 @@ async fn choose_voice(
     Ok(Json(picker.show(told)))
 }
 
-/// The model and the voice of the first kind of call, as the Python Host names them where
-/// its owner wrote nothing else. This Host holds no call of that kind.
-const FIRST_KIND: (&str, &str) = ("gpt-realtime-2.1", "cedar");
-
 /// `GET /oracle/status`: what calls of the Oracle this Host can hold.
-///
-/// The calls of the second kind (`GET /oracle/v2`) are built: they go on in the thread of
-/// their owner and contact, begin anew where that is asked, and go to the contact alone
-/// where that is asked. Routing requires the owner's OpenAI key.
-/// The owner can select another provider when its key is present. Podcast detours, the
-/// first kind of call, WebRTC and the other engine of the second kind are not built,
-/// and nothing of them is claimed.
 async fn status(State(app): State<App>) -> Json<Value> {
-    let key = app.ears.key("openai").is_some();
-    // The model is the one a call opens with (`app.config.live_model`): one value, one place.
-    let (model, voice) = (app.config.live_model, oracle::voice::voice());
-    let choice = voice_told(&app, &app.fleet.directory());
-    let selected = &choice[choice["provider"].as_str().unwrap_or_default()];
-    Json(json!({
-        "available": false,
-        "internal_primary": true,
-        "model": FIRST_KIND.0,
-        "voice": FIRST_KIND.1,
-        "transport": "clarp-websocket-proxy",
-        "webrtc": false,
-        "v2": {
-            "context_memory": true,
-            "context_reset": true,
-            "direct_contact": true,
-            "direct_contact_available": key,
-            "internal_primary": true,
-            "available": key,
-            "model": selected["model"].as_str().unwrap_or(model),
-            "voice": selected["voice"].as_str().unwrap_or(voice),
-            "podcast": false,
-            "podcast_history": false,
-            "voice_provider": choice["provider"],
-            "voice_providers": choice["available"],
+    let has_openai_key = app.ears.key("openai").is_some();
+    let voice_choice = voice_told(&app, &app.fleet.directory());
+    Json(clarp_oracle::build_status_payload(
+        &clarp_oracle::StatusContractInput {
+            has_openai_key,
+            live_model: app.config.live_model,
+            default_voice: oracle::voice::voice(),
+            voice_choice: &voice_choice,
         },
-        "v2_tinkered": {
-            "context_memory": false,
-            "context_reset": false,
-            "direct_contact": false,
-            "direct_contact_available": false,
-            "available": false,
-            "model": model,
-            "voice": voice,
-            "mode": "api",
-            "webrtc": false,
-            "router": "api",
-            "podcast": false,
-            "podcast_history": false,
-        },
-    }))
+    ))
 }
 
 pub fn routes() -> Router<App> {

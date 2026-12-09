@@ -44,7 +44,7 @@ pub(crate) const KINDS: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 /// The kind of thing a delegation is, among what is left with the fleet.
 const KEPT: &str = "oracle-delegation";
 /// Why a delegation failed whose turn ended with nothing said.
-const SAID_NOTHING: &str = "Agent completed without a text result";
+const SAID_NOTHING: &str = clarp_oracle::SAID_NOTHING;
 
 type Answered = Result<Json<Value>, ApiError>;
 
@@ -94,19 +94,12 @@ async fn fate_of(app: &App, row: &Delegation) -> Result<(TurnFate, String), Unav
     let mut fate = member.agent.fate(message_id).await?;
     // The Oracle speaks what it is handed through a voice in the cloud: of an agent whose words
     // stay off the cloud (`cloud_speech` off) it is told that it answered, not what.
-    if !member.record.speaks_to_cloud()
-        && let TurnFate::Ended { text, .. } = &mut fate
-        && !python::strip(text).is_empty()
-    {
-        *text = KEPT_OFF_THE_CLOUD.to_string();
+    if let TurnFate::Ended { text, .. } = &mut fate {
+        clarp_oracle::redact_cloud_speech(member.record.speaks_to_cloud(), text);
     }
     let tool_session = member.agent.view().status.backend_session.clone();
     Ok((fate, tool_session.unwrap_or_default()))
 }
-
-/// What the Oracle is told an agent answered whose words stay off the cloud.
-const KEPT_OFF_THE_CLOUD: &str =
-    "The agent answered. Its words are kept off cloud speech: read them in the app.";
 
 /// The delegations that are not over are held against what became of their turns: one
 /// whose turn began is under way; one whose turn ended is ended at the moment the turn
@@ -144,8 +137,7 @@ async fn looked_again(app: &App, book: &mut Book) -> Result<(), Unavailable> {
                 if status != "completed" {
                     // Why, in the tool's own words where the Host has them: they stand
                     // below the sentence a user is told.
-                    let why = text.split_once("\n\n");
-                    let why = why.map_or(text.as_str(), |(_, tools)| tools);
+                    let why = clarp_oracle::extract_delegation_failure_reason(&text);
                     book.failed_for_trace(&row.trace_id, why, at_ms);
                 } else if python::strip(&text).is_empty() {
                     book.failed_for_trace(&row.trace_id, SAID_NOTHING, at_ms);
@@ -314,16 +306,11 @@ async fn list(
     Query(asked): Query<HashMap<String, String>>,
 ) -> Answered {
     let owner = caller(&principal)?;
-    let limit = asked
-        .get("limit")
-        .map(String::as_str)
-        .filter(|limit| !limit.is_empty());
-    let limit = limit.map_or(Some(SHOWN_USUALLY), |limit| {
-        python::strip(limit).parse().ok()
-    });
-    let limit = limit.unwrap_or(SHOWN_USUALLY);
-    let all = asked.get("all").map(|all| all.to_lowercase());
-    let all = matches!(all.as_deref(), Some("1" | "true" | "yes"));
+    let (limit, all) = clarp_oracle::parse_delegation_list_query(
+        asked.get("limit").map(String::as_str),
+        asked.get("all").map(String::as_str),
+        SHOWN_USUALLY,
+    );
     with_book(&app, async |book| {
         let rows = if all {
             book.recent(&owner, limit)

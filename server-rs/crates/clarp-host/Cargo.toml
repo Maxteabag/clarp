@@ -16,6 +16,7 @@ clarp-dashboards.workspace = true
 clarp-intentions.workspace = true
 clarp-janitors.workspace = true
 clarp-kernel.workspace = true
+clarp-oracle.workspace = true
 clarp-ports.workspace = true
 clarp-protocol.workspace = true
 clarp-shim.workspace = true

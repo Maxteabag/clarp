@@ -20,15 +20,13 @@ use crate::fleet::{AgentRecord, Directory, Member};
 use crate::wire;
 
 /// How many active top-level user agents are included in the voice prompt roster.
-const VOICE_ROSTER_MOST: usize = 40;
+const VOICE_ROSTER_MOST: usize = clarp_oracle::VOICE_ROSTER_MOST;
 /// How many active top-level user agents are included in the enriched router roster.
-const ROUTER_ROSTER_MOST: usize = 25;
+const ROUTER_ROSTER_MOST: usize = clarp_oracle::ROUTER_ROSTER_MOST;
 /// Compact character cap for personality and each recent message snippet in the router roster.
-const ROUTER_SNIPPET_SIGNS: usize = 240;
-/// Number of newest user/assistant messages to include per agent in the router roster.
-const ROUTER_RECENT_MESSAGES: usize = 2;
-/// How many raw non-automated rows to tail to find up to [`ROUTER_RECENT_MESSAGES`] talk rows.
-const ROUTER_TAIL_ROWS: usize = 6;
+const ROUTER_SNIPPET_SIGNS: usize = clarp_oracle::ROUTER_SNIPPET_SIGNS;
+/// How many raw non-automated rows to tail to find recent talk rows.
+const ROUTER_TAIL_ROWS: usize = clarp_oracle::ROUTER_TAIL_ROWS;
 
 /// What came of a tool.
 pub(super) struct Done {
@@ -61,14 +59,15 @@ pub(super) fn agents(directory: &Directory) -> Vec<Agent<'_>> {
 }
 
 /// Whether a record is a live, top-level user agent eligible for the recency-sorted voice and
-/// router rosters (excludes archived agents, janitors, helpers, child agents, and the internal
-/// Oracle primary agent).
+/// router rosters.
 fn is_top_level_user_agent(record: &AgentRecord) -> bool {
-    record.archived_at_ms.is_none()
-        && !record.is_janitor
-        && !record.is_oracle_internal
-        && !record.is_helper()
-        && record.parent_agent_id.as_deref().is_none_or(str::is_empty)
+    clarp_oracle::is_top_level_user_agent(
+        record.archived_at_ms.is_some(),
+        record.is_janitor,
+        record.is_oracle_internal,
+        record.is_helper(),
+        record.parent_agent_id.as_deref(),
+    )
 }
 
 /// Most recent activity timestamp (epoch ms) observed for a member.
@@ -108,9 +107,10 @@ fn active_top_level(directory: &Directory, limit: usize) -> Vec<(Arc<Member>, i6
         })
         .collect();
     ranked.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| b.2.cmp(&a.2))
-            .then_with(|| a.0.record.session.cmp(&b.0.record.session))
+        clarp_oracle::compare_roster_rank(
+            (a.1, a.2, a.0.record.session.as_str()),
+            (b.1, b.2, b.0.record.session.as_str()),
+        )
     });
     ranked.truncate(limit);
     ranked
@@ -121,10 +121,9 @@ fn active_top_level(directory: &Directory, limit: usize) -> Vec<(Arc<Member>, i6
 pub(super) fn voice_roster(directory: &Directory, contact: &str) -> Value {
     let ranked = active_top_level(directory, VOICE_ROSTER_MOST);
     let shown: Vec<Agent<'_>> = ranked.iter().map(|(member, _, _)| known(member)).collect();
-    let is_internal = contact.is_empty() || contact == INTERNAL_PRIMARY_SESSION;
-    let shown_contact = if is_internal { "" } else { contact };
+    let shown_contact = clarp_oracle::shown_contact_session(contact, INTERNAL_PRIMARY_SESSION);
     let mut roster = rules::list_agents(&shown, shown_contact);
-    if is_internal {
+    if shown_contact.is_empty() {
         roster["has_internal_primary"] = json!(true);
     }
     roster
@@ -145,22 +144,14 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
         let last_activity_age = rules::age_text((last_ms > 0).then_some(last_ms), now_ms);
         let recent_messages = if record.speaks_to_cloud() && !record.bound() {
             let rows = said(&member, ROUTER_TAIL_ROWS).await.unwrap_or_default();
-            let talk: Vec<Value> = rows
-                .into_iter()
-                .filter(|row| {
-                    (row.role == "user" || row.role == "assistant")
-                        && !python::strip(&row.text).is_empty()
-                })
-                .map(|row| {
-                    let clean = python::strip(&row.text);
-                    json!({
-                        "role": row.role,
-                        "text": python::first(clean, ROUTER_SNIPPET_SIGNS),
-                    })
+            let talk: Vec<clarp_oracle::TalkMessage<'_>> = rows
+                .iter()
+                .map(|row| clarp_oracle::TalkMessage {
+                    role: &row.role,
+                    text: &row.text,
                 })
                 .collect();
-            let start = talk.len().saturating_sub(ROUTER_RECENT_MESSAGES);
-            talk[start..].to_vec()
+            clarp_oracle::format_router_recent_messages(&talk, python::strip, python::first)
         } else {
             Vec::new()
         };
@@ -175,14 +166,7 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
             "recent_messages": recent_messages,
         }));
     }
-    let shown_contact =
-        Some(contact).filter(|contact| !contact.is_empty() && *contact != INTERNAL_PRIMARY_SESSION);
-    json!({
-        "agents": shown,
-        "oracle_contact": shown_contact,
-        "has_internal_primary": true,
-        "note": "Top active user agents by recency. Route named agents or clear topic/repo owners via delegate_to_agent; route general requests, new work, or multi-agent coordination via investigate_with_oracle (handled automatically by Oracle's anonymous internal primary assistant).",
-    })
+    clarp_oracle::build_router_roster_payload(shown, contact, INTERNAL_PRIMARY_SESSION)
 }
 
 /// A message of an agent's conversation, as it was read.
@@ -381,10 +365,6 @@ async fn handed(
     let work = (operation_id, session, request);
     let taken = delegations::handed_internal(app, owner, work).await.ok()?;
     let status = taken["status"].as_str()?;
-    let shown_session = if session == INTERNAL_PRIMARY_SESSION {
-        "Oracle"
-    } else {
-        session
-    };
+    let shown_session = clarp_oracle::shown_handed_session(session, INTERNAL_PRIMARY_SESSION);
     Some(rules::handed(status, operation_id, shown_session))
 }

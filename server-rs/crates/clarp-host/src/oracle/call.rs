@@ -238,33 +238,23 @@ async fn vocabulary(app: &App, contact: &str) -> Result<Option<Value>, String> {
     read.unwrap_or_else(|_| Err(voice::NO_VOCABULARY.to_string()))
 }
 
-/// The values a request names a thing with, in their order: a thing may be named more than
-/// once, and some may not.
-fn named<'a>(query: &'a [(String, String)], name: &str) -> Vec<&'a str> {
-    let of_name = query.iter().filter(|(key, _)| key == name);
-    of_name.map(|(_, value)| value.as_str()).collect()
-}
-
 impl Asked {
     /// Reads what a call is asked with. `Err`: why it cannot be a call, in the words a
     /// phone is told.
     async fn read(app: &App, query: &[(String, String)]) -> Result<Self, String> {
-        let strategy = match named(query, "delegation_strategy").as_slice() {
-            [] => Strategy::Operator,
-            [one] => Strategy::named(Some(one)).ok_or("Unsupported Oracle delegation strategy")?,
-            _ => return Err("Choose one Oracle delegation strategy".to_string()),
+        let identity = clarp_oracle::parse_call_identity_query(query)?;
+        let strategy = match identity.strategy_name.as_deref() {
+            None => Strategy::Operator,
+            Some(one) => Strategy::named(Some(one)).ok_or("Unsupported Oracle delegation strategy")?,
         };
-        let wanted = named(query, "oracle_session")
-            .first()
-            .copied()
-            .unwrap_or("");
         let (contact, let_go) = {
             let directory = app.fleet.directory();
             let kept = directory.setting(CONTACT_KEY).unwrap_or("");
             let agents = agents(&directory);
             match strategy {
                 Strategy::Operator => {
-                    let (contact, let_go) = rules::contact_of_a_call(kept, &json!(wanted), &agents);
+                    let (contact, let_go) =
+                        rules::contact_of_a_call(kept, &json!(identity.oracle_session), &agents);
                     let contact = if contact.is_empty() {
                         rules::INTERNAL_PRIMARY_SESSION.to_string()
                     } else {
@@ -273,8 +263,11 @@ impl Asked {
                     (contact, let_go)
                 }
                 Strategy::DirectContact => {
-                    let (contact, let_go) =
-                        rules::contact_of_a_direct_call(kept, &json!(wanted), &agents);
+                    let (contact, let_go) = rules::contact_of_a_direct_call(
+                        kept,
+                        &json!(identity.oracle_session),
+                        &agents,
+                    );
                     let contact = match contact {
                         Ok(contact) => contact,
                         Err(rules::NO_CONTACT_CHOSEN) => {
@@ -295,63 +288,15 @@ impl Asked {
         // What the owner prepared for this contact is read before anything else is asked
         // of the call: a file that is not as it must be is told first.
         let vocabulary = vocabulary(app, &contact).await?;
-        if !named(query, "podcast_artifact").is_empty() {
-            return Err("Podcast detours are not available on this Host".to_string());
-        }
-        for name in ["thread_id", "new_conversation"] {
-            if named(query, name).len() > 1 {
-                return Err("Use one Oracle context selection".to_string());
-            }
-        }
-        let fresh = match named(query, "new_conversation").first() {
-            None | Some(&"0") => false,
-            Some(&"1") => true,
-            Some(_) => return Err("new_conversation must be 0 or 1".to_string()),
-        };
-        for name in ["handoff", "handoff_id"] {
-            if named(query, name).len() > 1 {
-                return Err(format!("Use one {name}"));
-            }
-        }
-        if named(query, "handoff")
-            .first()
-            .is_some_and(|how| *how != "hands_free")
-        {
-            return Err("handoff must be hands_free".to_string());
-        }
-        // The handoff a call comes back from is named as a handoff is, or the call is none.
-        let handoff_id = named(query, "handoff_id").first().copied().unwrap_or("");
-        if !handoff_id.is_empty() && !phone::handoff_id(handoff_id) {
-            return Err("Invalid handoff_id".to_string());
-        }
-        let transcription_language = match named(query, "transcription_language").as_slice() {
-            [code] => {
-                let normalized = code
-                    .trim()
-                    .split(['-', '_'])
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                let normalized = match normalized.as_str() {
-                    "nb" | "nn" => "no".to_string(),
-                    _ => normalized,
-                };
-                ((2..=3).contains(&normalized.len())
-                    && normalized.bytes().all(|b| b.is_ascii_lowercase()))
-                .then_some(normalized)
-            }
-            _ => None,
-        };
+        let options = clarp_oracle::parse_call_options_query(query, phone::handoff_id)?;
         Ok(Self {
-            transcription_language,
+            transcription_language: options.transcription_language,
             strategy,
             contact,
-            thread_id: named(query, "thread_id")
-                .first()
-                .map(|id| (*id).to_string()),
-            fresh,
-            handoff: !named(query, "handoff").is_empty(),
-            handoff_id: handoff_id.to_string(),
+            thread_id: options.thread_id,
+            fresh: options.fresh,
+            handoff: options.handoff,
+            handoff_id: options.handoff_id,
             vocabulary,
         })
     }

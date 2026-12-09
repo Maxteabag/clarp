@@ -42,7 +42,7 @@ pub(crate) const KINDS: &[crate::kept::Kind] = &[crate::kept::Kind::book(
 /// The kind of thing a phone's book of handoffs is, among what is left with the fleet.
 const KEPT: &str = "oracle-handoff";
 /// What a phone that may only read and send is told.
-const FULL_ONLY: &str = "Oracle handoffs require full-device authentication";
+const FULL_ONLY: &str = clarp_oracle::FULL_HANDOFF_ONLY;
 /// How long the task of the deadlines waits before it looks again where the desk could
 /// not be had.
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_secs(5);
@@ -221,16 +221,9 @@ async fn snapshot(
     Extension(principal): Extension<Principal>,
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Value>, ApiError> {
-    let mut who = asks(&principal)?;
-    if who == ADMINISTRATOR {
-        let named = query
-            .iter()
-            .find(|(name, said)| name == "principal" && !said.is_empty());
-        if let Some((_, named)) = named {
-            who.clone_from(named);
-        }
-    }
-    let shown = with_desk(&app, |desk, now| (desk.snapshot(&who, now), Vec::new())).await?;
+    let caller = asks(&principal)?;
+    let who = clarp_oracle::resolve_handoff_principal(&caller, ADMINISTRATOR, &query);
+    let shown = with_desk(&app, |desk, now| (desk.snapshot(who, now), Vec::new())).await?;
     Ok(Json(shown))
 }
 
