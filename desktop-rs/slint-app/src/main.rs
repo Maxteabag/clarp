@@ -95,7 +95,9 @@ use clarp_engine::Engine;
 use slint::VecModel;
 
 pub use app::events::{audio_notices, pump, pump_now};
+pub(crate) use app::events::with_window;
 pub(crate) use app::refresh::sync_saved_hosts;
+pub(crate) use view::open_link;
 
 slint::include_modules!();
 

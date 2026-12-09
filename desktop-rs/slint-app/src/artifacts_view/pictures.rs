@@ -7,6 +7,8 @@ use crate::App;
 
 use super::*;
 
+/// How a message's image is going, by its Host path.
+#[derive(Clone)]
 enum Picture {
     Loading,
     Loaded {

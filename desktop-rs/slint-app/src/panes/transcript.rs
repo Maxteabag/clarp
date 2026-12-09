@@ -839,7 +839,4 @@ impl App {
             }
         }
     }
-
-    /// The half-second clock: live rows whose text changed (elapsed times)
-    /// and the status lines, without presenting the chats again.
 }

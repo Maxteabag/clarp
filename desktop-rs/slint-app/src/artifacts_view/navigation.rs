@@ -458,7 +458,7 @@ thread_local! {
     /// When the last seek ended: its card's own report may still be on
     /// its way, so the selection is kept a moment longer.
     static SEEK_ENDED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
-    static SEEK: std::cell::RefCell<Option<Seek>> = const { std::cell::RefCell::new(None) };
+    pub(super) static SEEK: std::cell::RefCell<Option<Seek>> = const { std::cell::RefCell::new(None) };
     static SEEK_TIMER: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
     /// The report number and time of the last scroll a seek made: reports
     /// from before it say where cards were, not where they are.
@@ -652,5 +652,3 @@ pub fn leave(app: &App) {
     SEEK.with(|s| s.borrow_mut().take());
     app.refresh(&[Change::Updates]);
 }
-
-/// A card's action (Enter on the selected card, or a click).

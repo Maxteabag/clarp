@@ -39,8 +39,8 @@ pub use pictures::{pictures_landed, with_images};
 pub(crate) use pictures::{give_back_freed_memory, matches_media_path, trim_caches};
 
 use browser::opens_in_browser;
-use downloads::POSTERS;
-use navigation::{card_shown, hint_clicked};
+use downloads::{POSTERS, relative_ok};
+use navigation::{SEEK, card_shown, hint_clicked};
 
 fn text(value: &Value, key: &str) -> String {
     match value.get(key) {
@@ -1200,6 +1200,8 @@ fn is_report(artifact: &Value) -> bool {
 
 /// Where a card was when it last reported.
 
+/// A countdown's target on the cards' clock, and its date in the target's
+/// own offset (the Host requires one) with the zone it names.
 fn countdown_fields(item: &mut ArtifactItem, artifact: &Value, status: &str) {
     if status == "cancelled" {
         // i18n: countdown card, note: the countdown was cancelled (past participle)

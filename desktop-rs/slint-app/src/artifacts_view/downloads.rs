@@ -178,7 +178,7 @@ pub(super) fn download(app: &App, artifact: &Value, purpose: &str) {
 }
 
 /// A directory's path stays under its root: relative, no "..".
-fn relative_ok(path: &str) -> bool {
+pub(super) fn relative_ok(path: &str) -> bool {
     !path.is_empty() && !path.starts_with('/') && !path.starts_with('~') && std::path::Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
@@ -221,8 +221,3 @@ pub(super) fn open_directory(app: &App, artifact: &Value) {
         Err(()) => eprintln!("clarp-slint: cannot open {}", folder.display()),
     }
 }
-
-// ---- images in messages
-
-/// How a message's image is going, by its Host path.
-#[derive(Clone)]

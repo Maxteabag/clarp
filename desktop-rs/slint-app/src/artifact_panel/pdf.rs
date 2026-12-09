@@ -526,7 +526,7 @@ fn finish_pdf_render(
     }
 }
 
-fn sanitize_path_part(s: &str) -> String {
+pub(super) fn sanitize_path_part(s: &str) -> String {
     s.chars()
         .map(|c| {
             if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
@@ -809,7 +809,3 @@ fn render_pdf_pages_progressive(
 pub(super) fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<RenderedPdf, String> {
     render_pdf_pages_progressive(bytes, cached_path, |_| {})
 }
-
-/// Displays a report / document / plan / research / HTML summary in the
-/// right-hand slide-in side panel.
-#[allow(clippy::too_many_arguments)]

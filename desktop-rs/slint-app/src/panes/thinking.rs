@@ -6,6 +6,10 @@ use crate::{App, MessageRow};
 use super::*;
 
 impl App {
+    /// Groups runs of 2+ consecutive un-folded reasoning/explore/tool live rows
+    /// within a turn into one calm collapsible Thinking & Work accordion row
+    /// (preserving failed/interrupted steps, existing `live:fold:` groups, and
+    /// individual rows belonging to an expanded `live:fold:` group).
     pub(super) fn fold_thinking_runs(&self, pane: &mut PaneState, fresh: &mut Vec<Shown>, rows: &mut Vec<MessageRow>) {
         if rows.len() < 2 {
             return;

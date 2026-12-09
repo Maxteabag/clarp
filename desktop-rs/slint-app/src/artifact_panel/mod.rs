@@ -1091,6 +1091,9 @@ fn step_item(app: &App, window: &AppWindow, delta: i32) {
 /// Displays a PDF file artifact inline inside `ArtifactSidePanel` without
 /// spawning any external window.
 
+/// Displays a report / document / plan / research / HTML summary in the
+/// right-hand slide-in side panel.
+#[allow(clippy::too_many_arguments)]
 pub fn show_report(
     app: &App,
     window: &AppWindow,

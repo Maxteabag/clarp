@@ -12,6 +12,7 @@ use super::downloads::{download, open_directory};
 use super::navigation::RETURN_TO_CHAT;
 use super::*;
 
+/// A card's action (Enter on the selected card, or a click).
 pub fn open(app: &App, window: &AppWindow, id: &str) {
     // A failed turn's card: its buttons and Details.
     if crate::turn_error_view::open(app, window, id) {
@@ -382,6 +383,3 @@ pub fn html_report(app: &App, id: &str) -> Option<clarp_core::json::Object> {
         .as_object()
         .cloned()
 }
-
-/// A countdown's target on the cards' clock, and its date in the target's
-/// own offset (the Host requires one) with the zone it names.

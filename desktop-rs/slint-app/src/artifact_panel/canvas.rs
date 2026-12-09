@@ -9,6 +9,7 @@ use crate::{
     App, AppWindow, ArtifactPanelBridge, PanelDiffLine, PanelVersionItem,
 };
 
+use super::pdf::sanitize_path_part;
 use super::*;
 
 pub(super) fn clear_canvas_versions(bridge: &ArtifactPanelBridge<'_>) {
