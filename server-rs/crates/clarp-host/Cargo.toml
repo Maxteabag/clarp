@@ -23,6 +23,7 @@ clarp-spool.workspace = true
 clarp-store-files.workspace = true
 clarp-store-mem.workspace = true
 clarp-store-sqlite.workspace = true
+clarp-stories.workspace = true
 clarp-teams.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 brotli.workspace = true
