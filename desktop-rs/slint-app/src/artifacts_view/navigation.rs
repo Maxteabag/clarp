@@ -130,7 +130,7 @@ pub const COORDINATION_PREFIX: &str = "live:coordination:";
 
 /// A live item row or another agent's prompt: O (or a click) opens and
 /// folds it.
-fn toggles(id: &str) -> bool {
+pub(super) fn toggles(id: &str) -> bool {
     id.starts_with("live:") || id.starts_with("think-group:") || id.starts_with(clarp_core::agent_prompt::PREFIX)
 }
 

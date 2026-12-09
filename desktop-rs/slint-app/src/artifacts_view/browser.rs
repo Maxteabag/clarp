@@ -9,7 +9,7 @@ use slint::ComponentHandle;
 use crate::{App, AppWindow};
 
 use super::downloads::{download, open_directory};
-use super::navigation::RETURN_TO_CHAT;
+use super::navigation::{RETURN_TO_CHAT, toggles};
 use super::*;
 
 /// A card's action (Enter on the selected card, or a click).
