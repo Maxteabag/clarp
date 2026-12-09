@@ -279,7 +279,9 @@ dependencies = [
  "clarp-codec",
  "clarp-dashboards",
  "clarp-intentions",
+ "clarp-janitors",
  "clarp-kernel",
+ "clarp-oracle",
  "clarp-ports",
  "clarp-protocol",
  "clarp-sealed",
@@ -289,6 +291,7 @@ dependencies = [
  "clarp-store-files",
  "clarp-store-mem",
  "clarp-store-sqlite",
+ "clarp-stories",
  "clarp-teams",
  "flate2",
  "futures-util",
@@ -331,6 +334,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-janitors"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-kernel"
 version = "0.0.1"
 dependencies = [
@@ -352,6 +363,14 @@ dependencies = [
  "sha2",
  "unicode-normalization",
  "url",
+]
+
+[[package]]
+name = "clarp-oracle"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -437,6 +456,14 @@ dependencies = [
  "clarp-codec",
  "clarp-ports",
  "rusqlite",
+]
+
+[[package]]
+name = "clarp-stories"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
