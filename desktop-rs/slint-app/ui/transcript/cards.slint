@@ -198,7 +198,7 @@ export component DecisionReceipt inherits Rectangle {
 // plan items and plan artifact cards): lets the user edit steps inline or
 // approve / request changes before execution. Height scales strictly with
 // `ChatText.scale` so reading-size and interface-size checks stay exact.
-component PlanPreflightControls inherits VerticalLayout {
+export component PlanPreflightControls inherits VerticalLayout {
     in property <string> pane-id;
     in property <string> plan-id;
     in property <string> initial-steps;
