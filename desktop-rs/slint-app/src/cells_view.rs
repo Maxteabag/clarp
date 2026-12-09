@@ -83,13 +83,18 @@ pub fn shows_tool(row: &PresentedRow, tool: &Value) -> bool {
 /// without a creation time stay out of the transcript. A row's cards are in
 /// the order they were made, not the list's (newest updated first, so a
 /// card that changed would otherwise jump ahead of its neighbours).
-pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value]) -> Vec<Vec<Value>> {
+pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bool) -> Vec<Vec<Value>> {
     let mut placed = vec![Vec::new(); rows.len()];
+    let mut earliest_loaded: Option<i64> = None;
     let stamps: Vec<Option<i64>> = rows
         .iter()
         .map(|row| {
+            let ts = clarp_core::protocol::parse_iso_date(&row.message.timestamp).map(|t| t.timestamp_millis());
+            if let Some(t) = ts {
+                earliest_loaded = Some(earliest_loaded.map_or(t, |cur| cur.min(t)));
+            }
             let reply = row.message.role != "user" && !row.activity;
-            reply.then(|| clarp_core::protocol::parse_iso_date(&row.message.timestamp).map(|t| t.timestamp_millis())).flatten()
+            reply.then_some(ts).flatten()
         })
         .collect();
     // The latest reply (the last one stamped latest).
@@ -108,6 +113,14 @@ pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value]) -> Vec<Vec<V
         let created = number(artifact, "created_at");
         if created <= 0 {
             continue;
+        }
+        // When older history exists above the loaded page (`has_more`), do not
+        // dump artifacts from unloaded historical turns onto the first/latest
+        // loaded reply (which buries recent messages under stacks of old cards).
+        if has_more && let Some(oldest) = earliest_loaded {
+            if (!trace.trim().is_empty() && created < oldest) || created < oldest.saturating_sub(60_000) {
+                continue;
+            }
         }
         let after = stamps.iter().enumerate().filter_map(|(i, s)| s.filter(|s| *s >= created).map(|s| (s, i))).min_by_key(|(s, _)| *s);
         let at = after.map(|(_, i)| i).or(last);
@@ -166,7 +179,7 @@ mod tests {
         let late = 1_790_676_300_000_i64; // 2026-09-29T10:05:00Z
         let traced = json!({"artifact_id": "f", "created_at": late, "source_trace_id": "turn-1"});
         let untraced = json!({"artifact_id": "g", "created_at": late});
-        let placed = artifacts_by_row(&rows, &[traced, untraced]);
+        let placed = artifacts_by_row(&rows, &[traced, untraced], false);
         assert_eq!(placed[1].len(), 1);
         assert_eq!(placed[1][0]["artifact_id"], "f");
         assert_eq!(placed[3][0]["artifact_id"], "g");
@@ -186,7 +199,7 @@ mod tests {
             json!({"artifact_id": "undated"}),
         ];
         let placed: Vec<Vec<String>> =
-            artifacts_by_row(&rows, &artifacts).iter().map(|a| a.iter().map(|v| text(v, "artifact_id")).collect()).collect();
+            artifacts_by_row(&rows, &artifacts, false).iter().map(|a| a.iter().map(|v| text(v, "artifact_id")).collect()).collect();
         assert_eq!(placed, [vec!["after".to_owned()], vec![], vec!["during".to_owned()]]);
     }
 
@@ -199,7 +212,25 @@ mod tests {
             json!({"artifact_id": "first", "created_at": 1, "updated_at": 5}),
             json!({"artifact_id": "third", "created_at": 3, "updated_at": 3}),
         ];
-        let placed: Vec<String> = artifacts_by_row(&rows, &artifacts)[0].iter().map(|v| text(v, "artifact_id")).collect();
+        let placed: Vec<String> = artifacts_by_row(&rows, &artifacts, false)[0].iter().map(|v| text(v, "artifact_id")).collect();
         assert_eq!(placed, ["first", "second", "third"]);
+    }
+
+    #[test]
+    fn historical_artifacts_older_than_loaded_page_do_not_pile_onto_latest_replies() {
+        let at = |t: &str| clarp_core::protocol::parse_iso_date(t).unwrap().timestamp_millis();
+        let mut rows = vec![
+            row("q-today", "user", "2026-12-09T07:00:00Z"),
+            row("a-today", "assistant", "2026-12-09T07:05:00Z"),
+        ];
+        rows[1].message.trace_id = "turn-today".into();
+        let artifacts = [
+            json!({"artifact_id": "old-traced", "created_at": at("2026-12-08T18:00:00Z"), "source_trace_id": "turn-yesterday"}),
+            json!({"artifact_id": "old-untraced", "created_at": at("2026-12-08T19:00:00Z")}),
+            json!({"artifact_id": "today-card", "created_at": at("2026-12-09T07:04:00Z"), "source_trace_id": "turn-today"}),
+        ];
+        let placed = artifacts_by_row(&rows, &artifacts, true);
+        let ids: Vec<String> = placed[1].iter().map(|v| text(v, "artifact_id")).collect();
+        assert_eq!(ids, vec!["today-card"], "stale Dec-8 artifacts must stay out of Dec-9 tail page when has_more is true");
     }
 }

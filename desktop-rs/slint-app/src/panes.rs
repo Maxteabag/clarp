@@ -1245,9 +1245,15 @@ impl App {
         let always = self.engine.borrow().chat_activity_mode(&pane.session) == clarp_core::presentation::ALWAYS_VISIBLE;
         let expanded = self.expanded.borrow();
         let stamps = self.prefs.borrow().timestamps;
-        let session_artifacts = self.engine.borrow().artifacts_for_session(&pane.session);
+        let (session_artifacts, has_more) = {
+            let engine = self.engine.borrow();
+            (
+                engine.artifacts_for_session(&pane.session),
+                engine.conversation(&pane.session).is_some_and(|c| c.has_more()),
+            )
+        };
         pane.view.artifact_count = session_artifacts.len() as i32;
-        let artifacts = crate::cells_view::artifacts_by_row(&presented, &session_artifacts);
+        let artifacts = crate::cells_view::artifacts_by_row(&presented, &session_artifacts, has_more);
         // A native form's card reads its spec when it is drawn.
         crate::form_view::want(self, &session_artifacts);
         let agent_name = self.engine.borrow().roster().find(&pane.session).map(|a| clarp_core::protocol::display_name(a).to_owned()).unwrap_or_default();
