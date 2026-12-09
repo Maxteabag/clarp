@@ -575,9 +575,23 @@ component PlanPreflightControls inherits VerticalLayout {
     }
 }
 
+// Maps an agent's backend id to its monochrome template icon so the Working /
+// Thought pill reflects which backend is running (Claude, Codex, Gemini, Grok, etc.).
+global BackendIcons {
+    public pure function icon(backend: string) -> image {
+        if (backend == "claude") { return @image-url("icons/backend-claude.svg"); }
+        if (backend == "codex" || backend == "openai") { return @image-url("icons/backend-codex.svg"); }
+        if (backend == "grok") { return @image-url("icons/backend-grok.svg"); }
+        if (backend == "gemini" || backend == "agy" || backend == "agy-acp" || backend == "antigravity") { return @image-url("icons/sparkle.svg"); }
+        if (backend == "opencode") { return @image-url("icons/backend-opencode.svg"); }
+        return @image-url("icons/agent.svg");
+    }
+}
+
 export component LiveItem inherits Rectangle {
     in property <LiveRow> live;
     in property <string> pane-id;
+    in property <string> backend;
     in property <length> view-top;
     in property <length> view-bottom;
     in property <bool> measuring;
@@ -622,7 +636,7 @@ export component LiveItem inherits Rectangle {
             spacing: 8px * ChatText.scale;
             height: 20px * ChatText.scale;
             if root.calm-accordion: Image {
-                source: @image-url("icons/sparkle.svg");
+                source: BackendIcons.icon(root.backend);
                 width: 12px * ChatText.scale;
                 height: 12px * ChatText.scale;
                 y: (parent.height - self.height) / 2;
@@ -770,7 +784,7 @@ export component LiveItem inherits Rectangle {
                 color: Palette.faint;
                 font-size: ChatText.note;
             }
-            if root.live.kind == "plan": PlanPreflightControls {
+            if root.live.kind == "plan" && ChatLook.plan-preflight-controls: PlanPreflightControls {
                 pane-id: root.pane-id;
                 plan-id: root.live.key;
                 initial-steps: root.live.text;
@@ -1717,6 +1731,7 @@ export component TurnErrorCard inherits Rectangle {
 export component TranscriptRow inherits HorizontalLayout {
     in property <MessageRow> message;
     in property <string> pane-id;
+    in property <string> backend;
     // The chat's width, and its visible band (cards and images report
     // where they are against it).
     in property <length> list-width;
@@ -1929,6 +1944,7 @@ export component TranscriptRow inherits HorizontalLayout {
             if root.message.author == "live": LiveItem {
                 live: root.message.live;
                 pane-id: root.pane-id;
+                backend: root.backend;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
                 measuring: root.measuring;
@@ -1973,7 +1989,7 @@ export component TranscriptRow inherits HorizontalLayout {
                     padding-right: (!Look.keyboard-focus ? 10px : 0px) * ChatText.scale;
                     spacing: 8px * ChatText.scale;
                     if !Look.keyboard-focus: Image {
-                        source: @image-url("icons/sparkle.svg");
+                        source: BackendIcons.icon(root.backend);
                         width: 12px * ChatText.scale;
                         height: 12px * ChatText.scale;
                         y: (parent.height - self.height) / 2;
@@ -2011,22 +2027,26 @@ export component TranscriptRow inherits HorizontalLayout {
                 for tool in root.message.tools: ToolCard { tool: tool; }
             }
             for artifact in root.message.artifacts: VerticalLayout {
+                // Compact file cards stay sleek; richer data/form/diff cards get the full width.
+                property <length> card-cap: artifact.kind == "file" ? 420px * Look.zoom
+                    : (artifact.kind == "report" || artifact.kind == "document" || artifact.kind == "plan" || artifact.kind == "research") ? 560px * Look.zoom
+                    : 640px * Look.zoom;
                 // Measured at the width the card is drawn at.
-                preferred-width: Math.min(640px * Look.zoom, content-width);
+                preferred-width: Math.min(self.card-cap, content-width);
                 spacing: 4px * ChatText.scale;
                 HorizontalLayout {
-                    preferred-width: Math.min(640px * Look.zoom, content-width);
+                    preferred-width: Math.min(parent.card-cap, content-width);
                     alignment: start;
                     ArtifactCard {
                         artifact: artifact;
-                        preferred-width: Math.min(640px * Look.zoom, content-width);
-                        max-width: 640px * Look.zoom;
+                        preferred-width: Math.min(parent.preferred-width, content-width);
+                        max-width: parent.preferred-width;
                         view-top: root.view-top;
                         view-bottom: root.view-bottom;
                         measuring: root.measuring;
                     }
                 }
-                if artifact.kind == "plan" && artifact.action != "": PlanPreflightControls {
+                if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
                     pane-id: root.pane-id;
                     plan-id: artifact.id;
                     initial-steps: "";
@@ -2241,6 +2261,7 @@ export component Transcript inherits FocusScope {
     // shown, the rows it asks to have measured and, from their heights, how
     // far down the chat each row starts (one more: the chat's whole height).
     in property <string> pane-id;
+    in property <string> backend;
     in property <bool> pane-shown: true;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
@@ -2351,6 +2372,7 @@ export component Transcript inherits FocusScope {
         for row[index] in root.rows: TranscriptRow {
             message: row;
             pane-id: root.pane-id;
+            backend: root.backend;
             marked: row.id == root.marked;
             reveal: row.id == root.flight-id ? root.flight-reveal : row.id == root.fade-id ? root.fade-reveal : 1;
             flying: row.id == root.flight-id && row.id != "";
@@ -2453,6 +2475,7 @@ export component Transcript inherits FocusScope {
             y: 0;
             width: list.visible-width;
             message: m.row;
+            backend: root.backend;
             list-width: list.visible-width;
             property <length> natural: self.preferred-height;
             property <string> report: m.batch + ":" + m.row.id + ":" + (self.natural / 1px) + ":" + (list.visible-width / 1px);
@@ -2460,7 +2483,7 @@ export component Transcript inherits FocusScope {
             changed report => { ScrollBook.measured(root.pane-id, m.batch, m.row.id, self.natural, list.visible-width); }
         }
     }
-    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Look.generation;
+    property <string> layout-key: (list.visible-width / 1px) + "/" + (Palette.body-size * Look.zoom / 1px) + "/" + Look.generation + "/" + (ChatLook.plan-preflight-controls ? "1" : "0");
     changed layout-key => { ScrollBook.relayout(root.pane-id); }
 
     // The scrollbar. The chat's height is the sum of its rows' measured

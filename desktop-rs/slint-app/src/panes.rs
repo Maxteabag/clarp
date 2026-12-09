@@ -913,6 +913,7 @@ impl App {
         view.moved = agent.map(clarp_core::all_hosts::moved_line).unwrap_or_default().into();
         view.moving = crate::profile_view::moving_line(engine, session).into();
         view.pair = session.starts_with("pair:");
+        view.backend = agent.map(|a| a.backend.clone()).unwrap_or_default().into();
         view.model = agent.map(|a| a.model.clone()).unwrap_or_default().into();
         view.effort = agent.map(|a| a.effort.clone()).unwrap_or_default().into();
         view.status = agent.map(|a| a.status_text.clone()).unwrap_or_default().into();
