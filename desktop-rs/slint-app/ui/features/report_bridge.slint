@@ -1,0 +1,28 @@
+import { MessageBlock, MessageImage, TableRow } from "../transcript.slint";
+
+// Feature bridge for Report, Image lightbox, and Block viewer overlays.
+export global ReportBridge {
+    in property <string> title;
+    in property <string> summary;
+    in property <bool> html;
+    // What the report is, when it is not a document's body (PLAN...).
+    in property <string> kind;
+    in property <[MessageBlock]> blocks;
+    // The report's links (1-9 open them) and its browser action.
+    in property <int> links;
+    in property <bool> browser;
+    callback open-link(int);
+    callback open-browser();
+
+    // The enlarged image: its block's pictures, which one, of how many.
+    in property <[MessageImage]> image-view-images;
+    in property <int> image-view-index;
+    in property <int> image-view-count;
+    callback image-view-moved(int);
+
+    // A code block or a table over the window: it, and a table's header
+    // row and the rows under it.
+    in property <MessageBlock> block-view;
+    in property <TableRow> block-view-head;
+    in property <[TableRow]> block-view-body;
+}

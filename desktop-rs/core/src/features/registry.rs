@@ -27,6 +27,9 @@ pub struct DesktopFeatureRegistry {
     command_owners: HashMap<&'static str, ClarpModule>,
     /// All optional settings section keys mapped to their owning module.
     section_owners: HashMap<&'static str, ClarpModule>,
+    /// All SSE event kinds claimed by catalog features (an event kind may be
+    /// subscribed by multiple features, e.g. `"artifact-updated"`).
+    sse_event_owners: HashMap<&'static str, Vec<ClarpModule>>,
     /// Modules using cross-Host support resolution (e.g. Updates, Stories).
     cross_host_modules: HashSet<ClarpModule>,
     /// Currently active feature registrations in registration order.
@@ -48,6 +51,7 @@ impl DesktopFeatureRegistry {
         let mut descriptors = HashMap::with_capacity(features.len());
         let mut command_owners = HashMap::new();
         let mut section_owners = HashMap::new();
+        let mut sse_event_owners: HashMap<&'static str, Vec<ClarpModule>> = HashMap::new();
         let mut cross_host_modules = HashSet::new();
 
         for feat in &features {
@@ -62,6 +66,9 @@ impl DesktopFeatureRegistry {
             if let Some(sec) = &desc.settings_section {
                 section_owners.insert(sec.section_key, id);
             }
+            for &kind in desc.sse_event_kinds {
+                sse_event_owners.entry(kind).or_default().push(id);
+            }
             descriptors.insert(id, desc);
         }
 
@@ -70,6 +77,7 @@ impl DesktopFeatureRegistry {
             descriptors,
             command_owners,
             section_owners,
+            sse_event_owners,
             cross_host_modules,
             active_entries: Vec::new(),
             active_set: HashSet::new(),
@@ -276,6 +284,18 @@ impl DesktopFeatureRegistry {
     /// Union of Host event types subscribed by currently active features.
     pub fn active_sse_event_kinds(&self) -> &HashSet<&'static str> {
         &self.sse_event_kinds
+    }
+
+    /// True if an incoming SSE event of `event_kind` should be handled.
+    ///
+    /// Core/unregistered transport events (additive-only contract) always pass
+    /// through; event kinds declared by catalog features are allowed only when
+    /// at least one owning feature is currently active.
+    pub fn is_sse_event_allowed(&self, event_kind: &str) -> bool {
+        match self.sse_event_owners.get(event_kind) {
+            Some(_) => self.sse_event_kinds.contains(event_kind),
+            None => true,
+        }
     }
 
     /// Union of artifact types handled by currently active features.

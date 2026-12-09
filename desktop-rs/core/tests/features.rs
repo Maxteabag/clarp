@@ -112,6 +112,11 @@ fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
     assert!(registry.has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities));
     assert!(registry.has_data_requirement(FeatureDataRequirement::VoicePlayback));
     assert!(registry.active_sse_event_kinds().contains("intention-updated"));
+    assert!(registry.active_sse_event_kinds().contains("audio"));
+    assert!(registry.is_sse_event_allowed("audio"));
+    assert!(registry.is_sse_event_allowed("intention-updated"));
+    assert!(registry.is_sse_event_allowed("dashboard-updated"));
+    assert!(registry.is_sse_event_allowed("future-additive-event"));
     assert!(registry.active_artifact_kinds().contains("dashboard"));
 }
 
@@ -217,6 +222,17 @@ fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
     assert!(!registry.has_data_requirement(FeatureDataRequirement::ArtifactsFeed));
     assert!(!registry.is_settings_section_allowed("NOTIFICATIONS"));
     assert!(!registry.is_settings_section_allowed("VOICE & AUDIO"));
+    assert!(!registry.is_sse_event_allowed("audio"));
+    assert!(!registry.is_sse_event_allowed("tts-error"));
+    assert!(!registry.is_sse_event_allowed("artifact-updated"));
+    assert!(!registry.is_sse_event_allowed("attention-updated"));
+    assert!(!registry.is_sse_event_allowed("notification-settings-changed"));
+    assert!(!registry.is_sse_event_allowed("intention-updated"));
+    assert!(!registry.is_sse_event_allowed("dashboard-updated"));
+    assert!(!registry.is_sse_event_allowed("story-updated"));
+    assert!(registry.is_sse_event_allowed("background-job-updated"));
+    assert!(registry.is_sse_event_allowed("agent-state"));
+    assert!(registry.is_sse_event_allowed("future-additive-event"));
 }
 
 #[test]

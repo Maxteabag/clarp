@@ -1,0 +1,17 @@
+import { HelpGroup } from "../chrome_overlays.slint";
+
+// Feature bridge for Select-Text and `?` Help modal overlays.
+export global DialogsBridge {
+    // What the select-text page shows, and its buttons.
+    in property <string> select-title;
+    in property <string> select-body;
+    // What starts selected on it (UTF-8 offsets; equal: only the caret).
+    in property <int> select-from;
+    in property <int> select-to;
+    callback select-copy-all();
+
+    // The ? help: what it is for, its groups, and where the rest is.
+    in property <string> help-title;
+    in property <[HelpGroup]> help-groups;
+    in property <string> help-footer;
+}

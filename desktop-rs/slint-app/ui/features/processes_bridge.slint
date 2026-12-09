@@ -1,0 +1,33 @@
+import { ProcessJob, ProcessHelper } from "../processes.slint";
+
+// Feature bridge for the Processes popover (keeps AppWindow free of Processes props/callbacks).
+export global ProcessesBridge {
+    in property <string> name;
+    in property <string> count;
+    in property <[ProcessJob]> jobs;
+    in property <[ProcessHelper]> helpers;
+    in property <string> note;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <bool> centered;
+    in property <string> mode: "list";
+    in property <int> cursor;
+    in property <string> confirm;
+    in property <string> hint;
+    in property <string> output-title;
+    in property <string> output-status;
+    in property <string> output-progress;
+    in property <string> output-owner;
+    in property <[string]> output-lines;
+    in property <int> output-back;
+    in property <[string]> output-events;
+    in property <string> output-note;
+    in property <string> output-outcome;
+    in property <bool> output-stoppable;
+
+    callback show(string, length, length);
+    callback helper-opened(string);
+    callback job-opened(string);
+    callback stop-asked(string, string);
+    callback answered(bool);
+}

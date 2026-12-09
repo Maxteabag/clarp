@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use slint::platform::Key;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 
 use super::{Stage, app_now, check, control, report, run_stages, shot};
 use crate::headless;
@@ -37,7 +37,7 @@ fn which(window: &crate::AppWindow) -> Vec<String> {
 }
 
 fn help(window: &crate::AppWindow) -> Vec<String> {
-    window.get_help_groups().iter().flat_map(|g| g.items.iter().map(|h| format!("{} {}", h.keys, h.label)).collect::<Vec<_>>()).collect()
+    window.global::<crate::DialogsBridge>().get_help_groups().iter().flat_map(|g| g.items.iter().map(|h| format!("{} {}", h.keys, h.label)).collect::<Vec<_>>()).collect()
 }
 
 fn clipboard() -> String {
@@ -407,10 +407,10 @@ pub fn vim_check(out: String) {
                 return false;
             }
             let shown = help(window);
-            check(window.get_help_title() == "Keys in the chat", &format!("? from the chat shows the chat's keys: {}", window.get_help_title()));
+            check(window.global::<crate::DialogsBridge>().get_help_title() == "Keys in the chat", &format!("? from the chat shows the chat's keys: {}", window.global::<crate::DialogsBridge>().get_help_title()));
             check(shown.iter().any(|h| h == "y Copy the message") && shown.iter().any(|h| h == "Space Every action (leader)"), &format!("with vim's keys: {shown:?}"));
             check((8..=20).contains(&shown.len()), &format!("a short list: {} keys", shown.len()));
-            check(window.get_help_footer().contains("Ctrl+K"), &format!("and where the rest is: {}", window.get_help_footer()));
+            check(window.global::<crate::DialogsBridge>().get_help_footer().contains("Ctrl+K"), &format!("and where the rest is: {}", window.global::<crate::DialogsBridge>().get_help_footer()));
             shot(&out5, "vim-05-help");
             headless::press_with(&[Key::Shift], "?");
             true
@@ -435,7 +435,7 @@ pub fn vim_check(out: String) {
                 return false;
             }
             let shown = help(window);
-            check(window.get_help_title() == "Keys in the explorer" && shown.iter().any(|h| h == "l Open (or unfold)"), &format!("? from the explorer shows the explorer's keys: {shown:?}"));
+            check(window.global::<crate::DialogsBridge>().get_help_title() == "Keys in the explorer" && shown.iter().any(|h| h == "l Open (or unfold)"), &format!("? from the explorer shows the explorer's keys: {shown:?}"));
             headless::press(Key::Escape);
             true
         })),

@@ -400,7 +400,7 @@ pub fn open_report(app: &App, window: &AppWindow, artifact_id: &str) {
     app.engine.borrow_mut().set_artifact_in_view(Some(artifact_id));
     let started = std::time::Instant::now();
     show_report(app, window);
-    eprintln!("clarp-slint: report {artifact_id} shown in {} ms ({} blocks)", started.elapsed().as_millis(), slint::Model::row_count(&window.get_report_blocks()));
+    eprintln!("clarp-slint: report {artifact_id} shown in {} ms ({} blocks)", started.elapsed().as_millis(), slint::Model::row_count(&window.global::<crate::ReportBridge>().get_blocks()));
     // The keyboard reads it (arrows, Page keys, 1-9 for its links).
     window.invoke_focus_report();
 }
@@ -503,27 +503,28 @@ fn show_report(app: &App, window: &AppWindow) {
             (blocks, found)
         });
     let link_count = found.len() as i32;
-    crate::model_sync::sync_model_rc(&window.get_report_blocks(), blocks, |m| window.set_report_blocks(m));
-    let blocks_model = window.get_report_blocks();
-    if window.get_report_links() != link_count {
-        window.set_report_links(link_count);
+    let report = window.global::<crate::ReportBridge>();
+    crate::model_sync::sync_model_rc(&report.get_blocks(), blocks, |m| report.set_blocks(m));
+    let blocks_model = report.get_blocks();
+    if report.get_links() != link_count {
+        report.set_links(link_count);
     }
     REPORT_LINKS.with(|l| *l.borrow_mut() = found);
-    if window.get_report_title() != title.as_str() {
-        window.set_report_title(title.clone().into());
+    if report.get_title() != title.as_str() {
+        report.set_title(title.clone().into());
     }
-    if window.get_report_summary() != summary.as_str() {
-        window.set_report_summary(summary.clone().into());
+    if report.get_summary() != summary.as_str() {
+        report.set_summary(summary.clone().into());
     }
-    if window.get_report_html() != html {
-        window.set_report_html(html);
+    if report.get_html() != html {
+        report.set_html(html);
     }
     // Its whole page, with pictures and layout, is a key away.
-    if window.get_report_browser() != html {
-        window.set_report_browser(html);
+    if report.get_browser() != html {
+        report.set_browser(html);
     }
-    if window.get_report_kind() != kind.as_str() {
-        window.set_report_kind(kind.clone().into());
+    if report.get_kind() != kind.as_str() {
+        report.set_kind(kind.clone().into());
     }
     LAST_REPORT.with(|r| *r.borrow_mut() = Some(fingerprint));
     crate::artifact_panel::show_report(
@@ -567,13 +568,14 @@ fn report_body_in(app: &App, window: &AppWindow, id: &str) -> bool {
     let title = row.get("title").and_then(Value::as_str).unwrap_or_default();
     let kind = if missing_plan { "PLAN" } else { "REPORT" };
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
-    crate::model_sync::clear_model_rc(&window.get_report_blocks(), |m| window.set_report_blocks(m));
+    let report = window.global::<crate::ReportBridge>();
+    crate::model_sync::clear_model_rc(&report.get_blocks(), |m| report.set_blocks(m));
     let empty_blocks = ModelRc::default();
-    window.set_report_title(title.into());
-    window.set_report_summary(said.clone().into());
-    window.set_report_html(false);
-    window.set_report_browser(false);
-    window.set_report_links(0);
+    report.set_title(title.into());
+    report.set_summary(said.clone().into());
+    report.set_html(false);
+    report.set_browser(false);
+    report.set_links(0);
     REPORT_LINKS.with(|l| l.borrow_mut().clear());
     crate::artifact_panel::show_report(app, window, id, title, &said, kind, false, false, 0, empty_blocks, "");
     false

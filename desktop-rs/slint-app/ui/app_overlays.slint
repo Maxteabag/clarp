@@ -1,0 +1,339 @@
+import { MessageBlock, TableRow } from "transcript.slint";
+import { KeymapEditor, ConnectionPage, SelectTextPage } from "dialogs.slint";
+import { PreviewPanel } from "preview.slint";
+import { ReportView } from "report.slint";
+import { ImageView } from "image_view.slint";
+import { StoryViewer } from "story_viewer.slint";
+import { BlockView } from "block_view.slint";
+import { ArtifactSidePanel, ArtifactPanelBridge } from "artifact_panel.slint";
+import { TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
+import { ProcessPopover } from "processes.slint";
+import { NewSessionHub, StartAgentDialog } from "launch.slint";
+import { RenameAgentDialog, AssignAgentDialog, QueueDialog } from "agent_dialogs.slint";
+import { AgentProfile, ProfileLayers } from "profile.slint";
+import { PublicationsPanel } from "publications.slint";
+import { VoiceDialog } from "voice.slint";
+import { OrchestratorDialog } from "orchestrator.slint";
+import { FontPicker } from "fonts.slint";
+import { HostDownBridge, HostDownPage, HostDownToast } from "host_down.slint";
+import { FormConfirmDialog } from "artifacts.slint";
+import { LinkHints, LinkHintLayer } from "link_hints.slint";
+import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge } from "quick_summon.slint";
+import { PrefEditorDialog, PrefConfirmDialog } from "prefs.slint";
+import { HelpOverlay, SaveToast } from "chrome_overlays.slint";
+import { TeamsBridge } from "features/teams_bridge.slint";
+import { PreviewBridge } from "features/preview_bridge.slint";
+import { ProcessesBridge } from "features/processes_bridge.slint";
+import { KeymapBridge } from "features/keymap_bridge.slint";
+import { ReportBridge } from "features/report_bridge.slint";
+import { ConnectionBridge } from "features/connection_bridge.slint";
+import { DialogsBridge } from "features/dialogs_bridge.slint";
+
+// Modal dialogs, overlays, and toasts mounted above the workspace and shortcut bar.
+export component AppOverlays inherits Rectangle {
+    in property <string> overlay;
+    in property <length> footer-inset;
+    callback overlay-closed();
+    callback link-clicked(string);
+
+    property <[MessageBlock]> empty-blocks;
+    property <[TableRow]> empty-table-rows;
+
+    out property <length> report-offset: report-view.offset;
+    out property <bool> keymap-json-focused: keymap.json-focused;
+    out property <string> repair-target: connection-page.repair-target;
+    out property <bool> choosing-host: connection-page.choosing-host;
+    out property <bool> artifact-panel-full-focused: artifact-panel-full.panel-focused;
+
+    public function open-select-text() { select-text-page.open(); }
+    public function open-connection-page(url: string, action: string) { connection-page.open-for(url, action); }
+    public function open-keymap() { keymap.open(); }
+    public function keymap-focus-list() { keymap.focus-list(); }
+    public function keymap-focus-json() { keymap.focus-json(); }
+    public function focus-report() { report-view.focus-body(); }
+    public function focus-image-view() { image-view.focus-keys(); }
+    public function focus-story-viewer() { story-viewer.focus-keys(); }
+    public function focus-block-view() { block-viewer.focus-keys(); }
+    public function focus-artifact-panel-full() { artifact-panel-full.focus-body(); }
+    public function open-team-create() { team-create.open(); }
+    public function open-team-edit(name: string, colour: string) { team-edit.open(name, colour); }
+    public function focus-processes() { processes.take-focus(); }
+    public function open-preview() { preview-panel.open(); }
+    public function open-font-picker() { font-picker.open(); }
+
+    select-text-page := SelectTextPage {
+        visible: root.overlay == "select-text";
+        width: parent.width;
+        height: parent.height;
+        title: DialogsBridge.select-title;
+        body: DialogsBridge.select-body;
+        from: DialogsBridge.select-from;
+        to: DialogsBridge.select-to;
+        copy-all => { DialogsBridge.select-copy-all(); }
+        close => { root.overlay-closed(); }
+    }
+    if root.overlay == "host-down": HostDownPage {
+        width: parent.width;
+        height: parent.height;
+        panel: HostDownBridge.page;
+        closable: true;
+    }
+    HostDownToast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.footer-inset - self.height - 24px;
+        shown: HostDownBridge.copied;
+    }
+    if QuickSummonBridge.toast != "": QuickSummonToast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.footer-inset - self.height - 24px;
+    }
+    if ArtifactPanelBridge.save-toast != "": SaveToast {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.footer-inset - self.height - 24px;
+        message: ArtifactPanelBridge.save-toast;
+    }
+    connection-page := ConnectionPage {
+        visible: root.overlay == "connection";
+        width: parent.width;
+        height: parent.height;
+        base-url: ConnectionBridge.base-url;
+        state: ConnectionBridge.dialog-state;
+        error: ConnectionBridge.dialog-error;
+        connecting: ConnectionBridge.dialog-state == "connecting" || ConnectionBridge.dialog-state == "pairing";
+        can-cancel: ConnectionBridge.has-agents;
+        stored: ConnectionBridge.stored-credential;
+        hosts: ConnectionBridge.saved-hosts;
+        repair(original, url, secret, pairing) => { ConnectionBridge.repair-peer(original, url, secret, pairing); }
+        switch-content(url) => { ConnectionBridge.switch-content(url); }
+        connect(url, token) => { ConnectionBridge.connect-host(url, token); }
+        remove(url) => { ConnectionBridge.remove-saved-host(url); }
+        pair(url, code) => { ConnectionBridge.pair-host(url, code); }
+        forget => { ConnectionBridge.forget-host(); }
+        cancel => { root.overlay-closed(); }
+    }
+    if root.overlay == "help": HelpOverlay {
+        width: parent.width;
+        height: parent.height;
+        title: DialogsBridge.help-title;
+        groups: DialogsBridge.help-groups;
+        footer: DialogsBridge.help-footer;
+        close => { root.overlay-closed(); }
+    }
+    keymap := KeymapEditor {
+        visible: root.overlay == "keymap";
+        width: parent.width;
+        height: parent.height;
+        rows: KeymapBridge.rows;
+        context: KeymapBridge.context;
+        count: KeymapBridge.count;
+        filter: KeymapBridge.filter;
+        status: KeymapBridge.status;
+        error: KeymapBridge.error;
+        profile <=> KeymapBridge.profile;
+        clicked(action) => { KeymapBridge.clicked(action); }
+        rebind(action) => { KeymapBridge.rebind(action); }
+        context-step(delta) => { KeymapBridge.context-step(delta); }
+        filter-edited(text) => { KeymapBridge.filter-edited(text); }
+        import-profile(text) => { KeymapBridge.import-profile(text); }
+        export-profile => { KeymapBridge.export-profile(); }
+        reset => { KeymapBridge.reset(); }
+        done => { root.overlay-closed(); }
+    }
+    report-view := ReportView {
+        visible: root.overlay == "report" && !ArtifactPanelBridge.open;
+        width: parent.width;
+        height: parent.height;
+        title: ReportBridge.title;
+        summary: ReportBridge.summary;
+        html: ReportBridge.html;
+        kind: ReportBridge.kind;
+        blocks: root.overlay == "report" && !ArtifactPanelBridge.open ? ReportBridge.blocks : root.empty-blocks;
+        links: ReportBridge.links;
+        open-link(index) => { ReportBridge.open-link(index); }
+        browser: ReportBridge.browser;
+        open-browser => { ReportBridge.open-browser(); }
+        link-clicked(url) => { root.link-clicked(url); }
+        done => { root.overlay-closed(); }
+    }
+    image-view := ImageView {
+        visible: root.overlay == "image";
+        width: parent.width;
+        height: parent.height;
+        images: ReportBridge.image-view-images;
+        index: ReportBridge.image-view-index;
+        moved(delta) => { ReportBridge.image-view-moved(delta); }
+        done => { root.overlay-closed(); }
+    }
+    story-viewer := StoryViewer {
+        visible: root.overlay == "stories";
+        width: parent.width;
+        height: parent.height;
+    }
+    block-viewer := BlockView {
+        visible: root.overlay == "block" && !ArtifactPanelBridge.open;
+        width: parent.width;
+        height: parent.height;
+        block: ReportBridge.block-view;
+        head: ReportBridge.block-view-head;
+        body: root.overlay == "block" && !ArtifactPanelBridge.open ? ReportBridge.block-view-body : root.empty-table-rows;
+        link-clicked(url) => { root.link-clicked(url); }
+        done => { root.overlay-closed(); }
+    }
+    artifact-panel-full := ArtifactSidePanel {
+        visible: ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen;
+        docked: false;
+        workspace-width: parent.width;
+        width: parent.width;
+        height: parent.height;
+    }
+    team-create := TeamCreateDialog {
+        visible: root.overlay == "team-create";
+        width: parent.width;
+        height: parent.height;
+        create(name) => { TeamsBridge.created(name); }
+        done => { root.overlay-closed(); }
+    }
+    team-edit := TeamEditDialog {
+        visible: root.overlay == "team-edit";
+        width: parent.width;
+        height: parent.height;
+        leaders: TeamsBridge.leaders;
+        leader-index <=> TeamsBridge.leader-index;
+        save(name, colour, leader) => { TeamsBridge.saved(name, colour, leader); }
+        done => { root.overlay-closed(); }
+    }
+    if root.overlay == "team-member": TeamMemberDialog {
+        width: parent.width;
+        height: parent.height;
+        agents: TeamsBridge.agents;
+        agent-index <=> TeamsBridge.agent-index;
+        add(index) => { TeamsBridge.member-added(index); }
+        done => { root.overlay-closed(); }
+    }
+    if root.overlay == "team-delete": TeamDeleteDialog {
+        width: parent.width;
+        height: parent.height;
+        team: TeamsBridge.title;
+        confirm => { TeamsBridge.deleted(); }
+        done => { root.overlay-closed(); }
+    }
+    processes := ProcessPopover {
+        visible: root.overlay == "processes";
+        width: parent.width;
+        height: parent.height;
+        name: ProcessesBridge.name;
+        count: ProcessesBridge.count;
+        jobs: ProcessesBridge.jobs;
+        helpers: ProcessesBridge.helpers;
+        note: ProcessesBridge.note;
+        anchor-x: ProcessesBridge.anchor-x;
+        anchor-y: ProcessesBridge.anchor-y;
+        centered: ProcessesBridge.centered;
+        mode: ProcessesBridge.mode;
+        cursor: ProcessesBridge.cursor;
+        confirm: ProcessesBridge.confirm;
+        hint: ProcessesBridge.hint;
+        output-title: ProcessesBridge.output-title;
+        output-status: ProcessesBridge.output-status;
+        output-progress: ProcessesBridge.output-progress;
+        output-owner: ProcessesBridge.output-owner;
+        output-lines: ProcessesBridge.output-lines;
+        output-back: ProcessesBridge.output-back;
+        output-events: ProcessesBridge.output-events;
+        output-note: ProcessesBridge.output-note;
+        output-outcome: ProcessesBridge.output-outcome;
+        output-stoppable: ProcessesBridge.output-stoppable;
+        helper-opened(session) => { ProcessesBridge.helper-opened(session); }
+        job-opened(id) => { ProcessesBridge.job-opened(id); }
+        stop-asked(kind, id) => { ProcessesBridge.stop-asked(kind, id); }
+        answered(stop) => { ProcessesBridge.answered(stop); }
+        dismissed => { root.overlay-closed(); }
+    }
+    // ---- launch dialogs (lazily mounted so startup and idle frames skip
+    // instantiating hidden modal trees and their drop-shadow surfaces)
+    if root.overlay == "new-session": NewSessionHub {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "start-agent": StartAgentDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "rename-agent": RenameAgentDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "pref-editor": PrefEditorDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "pref-confirm": PrefConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    // A native form's button asks its question (form_view.rs).
+    if root.overlay == "form-confirm": FormConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "assign-agent": AssignAgentDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "queue": QueueDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    preview-panel := PreviewPanel {
+        visible: root.overlay == "preview";
+        width: parent.width;
+        height: parent.height;
+        versions: PreviewBridge.versions;
+        can-restart: PreviewBridge.can-restart;
+        busy: PreviewBridge.busy;
+        pinned: PreviewBridge.pinned;
+        error: PreviewBridge.error;
+        notice: PreviewBridge.notice;
+        current <=> PreviewBridge.current;
+        choose(hash) => { PreviewBridge.choose(hash); }
+        done => { root.overlay-closed(); }
+    }
+    if root.overlay == "profile": AgentProfile {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "profile": ProfileLayers {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "publications": PublicationsPanel {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "voices": VoiceDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    if root.overlay == "orchestrator": OrchestratorDialog {
+        width: parent.width;
+        height: parent.height;
+    }
+    // Beside the chat, which previews the current family.
+    font-picker := FontPicker {
+        visible: root.overlay == "fonts";
+        width: parent.width;
+        height: parent.height;
+    }
+    // Over the chat, under the switcher: the numbered links.
+    if LinkHints.active: LinkHintLayer {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+    }
+    if root.overlay == "quick-summon": QuickSummonOverlay {
+        width: parent.width;
+        height: parent.height;
+    }
+}

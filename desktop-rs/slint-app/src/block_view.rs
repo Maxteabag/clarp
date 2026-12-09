@@ -110,15 +110,16 @@ pub fn open(app: &App, window: &AppWindow, block: MessageBlock) {
         Some((head, body)) => (head.clone(), body.to_vec()),
         None => (TableRow::default(), Vec::new()),
     };
-    crate::model_sync::sync_model_rc(&window.get_block_view_body(), body, |m| {
-        window.set_block_view_body(m);
+    let report = window.global::<crate::ReportBridge>();
+    crate::model_sync::sync_model_rc(&report.get_block_view_body(), body, |m| {
+        report.set_block_view_body(m);
     });
-    let body_model = window.get_block_view_body();
-    if window.get_block_view_head() != head {
-        window.set_block_view_head(head.clone());
+    let body_model = report.get_block_view_body();
+    if report.get_block_view_head() != head {
+        report.set_block_view_head(head.clone());
     }
-    if window.get_block_view() != block {
-        window.set_block_view(block.clone());
+    if report.get_block_view() != block {
+        report.set_block_view(block.clone());
     }
     crate::artifact_panel::show_block(app, window, block, head, body_model);
     crate::commands::open_overlay(app, window, OVERLAY);

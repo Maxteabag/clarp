@@ -530,7 +530,7 @@ fn viewer_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(3) && { check(false, &format!("O opens {id} in its viewer")); true };
             }
-            check(kind.is_empty() || window.get_report_kind() == kind, &format!("O opens {id} in its viewer: {:?}", window.get_report_kind()));
+            check(kind.is_empty() || window.global::<crate::ReportBridge>().get_kind() == kind, &format!("O opens {id} in its viewer: {:?}", window.global::<crate::ReportBridge>().get_kind()));
             true
         })));
         if id == "doc-huge-k" {
@@ -734,7 +734,7 @@ fn image_stages(out: &str) -> Vec<Stage> {
         if window.get_overlay() != "image" {
             return elapsed > Duration::from_secs(2) && { check(false, &format!("O enlarges the tile: overlay {:?}", window.get_overlay())); true };
         }
-        check(window.get_image_view_index() == 1 && window.get_image_view_count() == 3, &format!("O enlarges the tile it is on: {} of {}", window.get_image_view_index(), window.get_image_view_count()));
+        check(window.global::<crate::ReportBridge>().get_image_view_index() == 1 && window.global::<crate::ReportBridge>().get_image_view_count() == 3, &format!("O enlarges the tile it is on: {} of {}", window.global::<crate::ReportBridge>().get_image_view_index(), window.global::<crate::ReportBridge>().get_image_view_count()));
         shot(&out2, "keys-51-gallery-enlarged");
         headless::press(Key::RightArrow);
         headless::press(Key::RightArrow);
@@ -744,7 +744,7 @@ fn image_stages(out: &str) -> Vec<Stage> {
         if elapsed < Duration::from_millis(200) {
             return false;
         }
-        check(window.get_image_view_index() == 2, &format!("Right moves to the next picture, and stops at the last: {}", window.get_image_view_index()));
+        check(window.global::<crate::ReportBridge>().get_image_view_index() == 2, &format!("Right moves to the next picture, and stops at the last: {}", window.global::<crate::ReportBridge>().get_image_view_index()));
         headless::press(Key::LeftArrow);
         headless::press(Key::Escape);
         true
@@ -754,7 +754,7 @@ fn image_stages(out: &str) -> Vec<Stage> {
     }, "Left moves back; Escape closes it, back on the gallery's tile"));
     stages.extend(reach(IMAGE));
     stages.push(keys("enlarge the image", vec![c("o")]));
-    stages.push(wait_for("image enlarged", Duration::from_secs(2), |_, window| window.get_overlay() == "image" && window.get_image_view_count() == 1, "O enlarges a single image"));
+    stages.push(wait_for("image enlarged", Duration::from_secs(2), |_, window| window.get_overlay() == "image" && window.global::<crate::ReportBridge>().get_image_view_count() == 1, "O enlarges a single image"));
     stages.push(keys("close the image", vec![k(Key::Escape)]));
     stages.push(wait_for("image closed", Duration::from_secs(2), |app, window| window.get_overlay().is_empty() && on(app) == IMAGE, "Escape closes it, back on the image"));
     stages

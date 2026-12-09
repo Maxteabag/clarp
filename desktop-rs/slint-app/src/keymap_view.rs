@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 
 use clarp_core::tr;
+use slint::ComponentHandle;
 
 use crate::keymap::{self, CONTEXTS, Refusal};
 use crate::{App, AppWindow, KeymapRow};
@@ -68,7 +69,7 @@ fn current_action(editor: &Editor) -> Option<&'static str> {
 pub fn open(app: &App, window: &AppWindow) {
     STATE.with(|s| *s.borrow_mut() = Editor::default());
     CAPTURE_TIMER.with(slint::Timer::stop);
-    window.set_keymap_profile(keymap::export(&crate::commands::overrides(app)).into());
+    window.global::<crate::KeymapBridge>().set_profile(keymap::export(&crate::commands::overrides(app)).into());
     crate::commands::open_overlay(app, window, "keymap");
     window.invoke_open_keymap();
     render(app, window);
@@ -97,13 +98,14 @@ pub fn render(app: &App, window: &AppWindow) {
                 }
             })
             .collect();
-        crate::model_sync::sync_model_rc(&window.get_keymap_rows(), rows, |m| window.set_keymap_rows(m));
-        window.set_keymap_context(keymap::context_name(context).into());
+        let bridge = window.global::<crate::KeymapBridge>();
+        crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
+        bridge.set_context(keymap::context_name(context).into());
         // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-        window.set_keymap_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());
-        window.set_keymap_filter(if editor.filtering || !editor.filter.is_empty() { format!("/{}", editor.filter) } else { String::new() }.into());
-        window.set_keymap_status(editor.status.clone().into());
-        window.set_keymap_error(editor.error.clone().into());
+        bridge.set_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());
+        bridge.set_filter(if editor.filtering || !editor.filter.is_empty() { format!("/{}", editor.filter) } else { String::new() }.into());
+        bridge.set_status(editor.status.clone().into());
+        bridge.set_error(editor.error.clone().into());
     });
     crate::commands::show_hints(app, window);
 }
@@ -183,7 +185,7 @@ pub fn hints(app: &App, window: &AppWindow) -> Vec<(String, String)> {
 
 fn save(app: &App, window: &AppWindow, overrides: &keymap::Overrides) {
     crate::commands::save_overrides(app, overrides);
-    window.set_keymap_profile(keymap::export(overrides).into());
+    window.global::<crate::KeymapBridge>().set_profile(keymap::export(overrides).into());
     crate::commands::refresh_keys(app, window);
 }
 

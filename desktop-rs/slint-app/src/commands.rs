@@ -1652,14 +1652,15 @@ pub fn save_overrides(app: &App, overrides: &keymap::Overrides) {
 }
 
 pub fn keymap_import(app: &App, window: &AppWindow, text: &str) {
+    let bridge = window.global::<crate::KeymapBridge>();
     match keymap::import(text) {
         Ok(next) => {
             save_overrides(app, &next);
-            window.set_keymap_error("".into());
-            window.set_keymap_profile(keymap::export(&next).into());
+            bridge.set_error("".into());
+            bridge.set_profile(keymap::export(&next).into());
             crate::keymap_view::imported(app, window);
         }
-        Err(error) => window.set_keymap_error(error.into()),
+        Err(error) => bridge.set_error(error.into()),
     }
 }
 
@@ -1679,5 +1680,5 @@ pub fn refresh_keys(app: &App, window: &AppWindow) {
 }
 
 pub fn keymap_export(app: &App, window: &AppWindow) {
-    window.set_keymap_profile(keymap::export(&overrides(app)).into());
+    window.global::<crate::KeymapBridge>().set_profile(keymap::export(&overrides(app)).into());
 }

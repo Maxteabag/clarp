@@ -259,7 +259,7 @@ impl Engine {
                 self.stories.generation += 1;
             }
             SseSignal::Event(event) => {
-                if !self.module_enabled(ClarpModule::Stories) {
+                if !self.active_sse_event_kinds().contains("story-updated") {
                     return;
                 }
                 let event_type = event.get("type").and_then(Value::as_str).unwrap_or("");

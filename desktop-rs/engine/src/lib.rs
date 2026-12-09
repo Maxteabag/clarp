@@ -70,6 +70,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use clarp_core::conversation::{Conversation, LoadKind, Op as ConversationOp, Signal as ConversationSignal};
+use clarp_core::features::{DesktopFeatureRegistry, FeatureDataRequirement};
 use clarp_core::json::{self, Object};
 use clarp_core::protocol::{Agent, display_name};
 use clarp_core::roster::Roster;
@@ -376,6 +377,7 @@ pub struct Engine {
     server_contract: Option<u32>,
     server_info_loaded: bool,
     host_modules: clarp_core::modules::HostModuleManifest,
+    features: DesktopFeatureRegistry,
 
     roster: Roster,
     archived: Roster,
@@ -572,7 +574,7 @@ impl Engine {
         roster.suppress_ops();
         let mut archived = Roster::archived();
         archived.suppress_ops();
-        Self {
+        let mut engine = Self {
             cache_key: normalized_base_url(&config.base_url),
             peers: Default::default(),
             peer: false,
@@ -599,6 +601,7 @@ impl Engine {
             server_contract: None,
             server_info_loaded: false,
             host_modules: clarp_core::modules::HostModuleManifest::default(),
+            features: DesktopFeatureRegistry::from_catalog(),
             roster,
             archived,
             snapshot_without_archived: false,
@@ -697,7 +700,9 @@ impl Engine {
             form_event_token: 0,
             server_id: String::new(),
             search: Default::default(),
-        }
+        };
+        engine.reconcile_features();
+        engine
     }
 
     fn after(&self, delay: Duration, message: Message) {
@@ -818,10 +823,35 @@ impl Engine {
         }
         manifests
     }
+    /// Active Desktop feature registry reconciled against this Host's manifest
+    /// and local settings.
+    pub fn features(&self) -> &DesktopFeatureRegistry {
+        &self.features
+    }
+    /// Reconciles `self.features` against current local settings and this Host's
+    /// `/server-info` module manifest.
+    pub fn reconcile_features(&mut self) {
+        let host = self.host_modules.clone();
+        self.features
+            .reconcile_for_settings(&self.settings, Some(&host), &[&host]);
+    }
+    /// Union of Host SSE event kinds subscribed by currently active features.
+    pub fn active_sse_event_kinds(&self) -> &HashSet<&'static str> {
+        self.features.active_sse_event_kinds()
+    }
+    /// True if an incoming SSE event of `event_kind` should be handled for the
+    /// currently active features.
+    pub fn is_sse_event_allowed(&self, event_kind: &str) -> bool {
+        self.features.is_sse_event_allowed(event_kind)
+    }
+    /// True when at least one active feature declares `requirement`.
+    pub fn has_data_requirement(&self, requirement: FeatureDataRequirement) -> bool {
+        self.features.has_data_requirement(requirement)
+    }
     /// Whether `module` is active for this Host connection (local preset/config
     /// intersected with the Host's `module_manifest` when advertised).
     pub fn module_enabled(&self, module: clarp_core::modules::ClarpModule) -> bool {
-        clarp_core::modules::module_enabled(&self.settings, Some(&self.host_modules), module)
+        self.features.is_feature_active(module)
     }
     /// Whether `module` is active on this Host or any connected peer Host.
     pub fn module_enabled_across_hosts(&self, module: clarp_core::modules::ClarpModule) -> bool {
@@ -837,11 +867,18 @@ impl Engine {
     }
     /// Whether this Host needs the global `/artifacts` and `/attention` feed.
     pub fn needs_artifacts_and_attention_feed(&self) -> bool {
-        clarp_core::modules::needs_artifacts_and_attention_feed(&self.settings, Some(&self.host_modules))
+        self.features
+            .has_data_requirement(FeatureDataRequirement::ArtifactsFeed)
     }
     /// Whether this Host needs transcription capabilities (`/transcription-capabilities`).
     pub fn needs_transcription_capabilities(&self) -> bool {
-        clarp_core::modules::needs_transcription_capabilities(&self.settings, Some(&self.host_modules))
+        self.features
+            .has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities)
+    }
+    /// Whether this Host needs voice playback & TTS capabilities (`/tts/providers`, `/clips/recoverable`).
+    pub fn needs_voice_playback(&self) -> bool {
+        self.features
+            .has_data_requirement(FeatureDataRequirement::VoicePlayback)
     }
     /// Whether the roster is current, being fetched, or stale since a
     /// failed snapshot (kept while the engine retries).
@@ -1188,6 +1225,7 @@ impl Engine {
         if self.narrator_detail_level() != level {
             self.set_narrator_detail_level(level);
         }
+        self.reconcile_features();
         self.changes.push(Change::Preferences);
         self.share_preferences_with_peers();
         self.apply_all_hosts();
@@ -1320,6 +1358,7 @@ impl Engine {
         // The features are read again from /server-info.
         self.server_info_loaded = false;
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
+        self.reconcile_features();
         self.reset_launch_capabilities();
         self.reset_live();
         self.reset_lanes();
@@ -2327,6 +2366,7 @@ impl Engine {
             self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
             self.server_info_loaded = true;
             self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
+            self.reconcile_features();
             self.changes.push(Change::ServerInfo);
             // A Host that answered is kept for switching back to it.
             let before = clarp_core::hosts::list(&self.settings);
@@ -2571,6 +2611,12 @@ impl Engine {
     }
 
     fn handle_sse(&mut self, signal: SseSignal) {
+        if let SseSignal::Event(event) = &signal {
+            let kind = event.get("type").and_then(Value::as_str).unwrap_or("");
+            if !self.features.is_sse_event_allowed(kind) {
+                return;
+            }
+        }
         self.panels_sse(&signal);
         match signal {
             SseSignal::Connected(connected) => {
@@ -2827,4 +2873,107 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod sse_feature_filter_tests {
+    use super::*;
+    use clarp_core::prefs;
+    use serde_json::json;
+
+    fn make_engine(preset: &str) -> Engine {
+        let mut settings = Settings::in_memory();
+        prefs::set_text(&mut settings, "modulespreset", preset).unwrap();
+        Engine::new(
+            Config {
+                base_url: "http://127.0.0.1:1".into(),
+                token: String::new(),
+                settings,
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .expect("engine")
+    }
+
+    #[test]
+    fn disabled_features_drop_sse_events_and_clear_data_requirements() {
+        let mut engine = make_engine("minimal");
+        assert!(!engine.has_data_requirement(FeatureDataRequirement::ArtifactsFeed));
+        assert!(!engine.has_data_requirement(FeatureDataRequirement::VoicePlayback));
+        assert!(!engine.has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities));
+        assert!(!engine.is_sse_event_allowed("audio"));
+        assert!(!engine.is_sse_event_allowed("tts-error"));
+        assert!(!engine.is_sse_event_allowed("notification-settings-changed"));
+        assert!(!engine.is_sse_event_allowed("attention-updated"));
+        assert!(!engine.is_sse_event_allowed("artifact-updated"));
+        assert!(!engine.is_sse_event_allowed("story-updated"));
+        assert!(!engine.is_sse_event_allowed("intention-updated"));
+        assert!(!engine.is_sse_event_allowed("dashboard-updated"));
+        assert!(engine.is_sse_event_allowed("background-job-updated"));
+        assert!(engine.is_sse_event_allowed("agent-state"));
+        assert!(engine.is_sse_event_allowed("future-additive-event"));
+
+        // Inject Voice audio + tts-error SSE events: must be dropped with zero clips/errors.
+        let audio = json!({"type": "audio", "session": "rachel", "url": "/clips/1.mp3"})
+            .as_object()
+            .unwrap()
+            .clone();
+        engine.handle_sse(SseSignal::Event(audio));
+        assert!(
+            !engine.changes.iter().any(|c| matches!(c, Change::Clips(_))),
+            "disabled Voice must drop audio SSE events"
+        );
+        assert!(
+            !engine.settings().boolean(SPEECH_HEARD, false),
+            "dropped audio event must not mark SPEECH_HEARD"
+        );
+
+        // Enable notification_events while in full preset, then disable via minimal preset:
+        // incoming notification-settings-changed SSE events must be dropped at the engine gate.
+        let mut notify_engine = make_engine("full");
+        let server_info = json!({
+            "capabilities": { "features": [clarp_core::notify_events::FEATURE] }
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        notify_engine.notifications_server_info(&server_info);
+        notify_engine.changes.clear();
+        prefs::set_text(notify_engine.settings_mut(), "modulespreset", "minimal").unwrap();
+        notify_engine.reload_preferences();
+        notify_engine.changes.clear();
+        let notify_settings = json!({
+            "type": clarp_core::notify_events::SETTINGS_CHANGED,
+            "events": [{"id": "reply", "default": true, "on": false}],
+            "version": 9
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        notify_engine.handle_sse(SseSignal::Event(notify_settings));
+        assert!(
+            !notify_engine.changes.contains(&Change::NotificationSettings),
+            "disabled Notifications must drop notification-settings-changed SSE events"
+        );
+
+        // Switching preset to full + reloading preferences re-enables Voice SSE handling.
+        prefs::set_text(engine.settings_mut(), "modulespreset", "full").unwrap();
+        engine.reload_preferences();
+        assert!(engine.has_data_requirement(FeatureDataRequirement::VoicePlayback));
+        assert!(engine.is_sse_event_allowed("audio"));
+        assert!(engine.active_sse_event_kinds().contains("audio"));
+        let audio_again = json!({"type": "audio", "session": "rachel", "url": "/clips/2.mp3"})
+            .as_object()
+            .unwrap()
+            .clone();
+        engine.handle_sse(SseSignal::Event(audio_again));
+        assert!(
+            engine.changes.iter().any(|c| matches!(c, Change::Clips(_))),
+            "re-enabled Voice must handle audio SSE events"
+        );
+    }
 }

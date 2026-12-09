@@ -5,8 +5,9 @@
 //! from `V` in the chat the caret starts at the latest.
 
 use clarp_core::protocol::Message;
+use slint::ComponentHandle;
 
-use crate::{App, AppWindow};
+use crate::{App, AppWindow, DialogsBridge};
 
 /// A message as it reads: what its copy button copies.
 fn readable(m: &Message) -> String {
@@ -31,10 +32,11 @@ pub fn message_text(app: &App, pane: &str, id: &str) -> Option<String> {
 }
 
 fn open(app: &App, window: &AppWindow, title: String, body: String, selected: (usize, usize)) {
-    window.set_select_title(title.into());
-    window.set_select_body(body.into());
-    window.set_select_from(selected.0 as i32);
-    window.set_select_to(selected.1 as i32);
+    let dialogs = window.global::<DialogsBridge>();
+    dialogs.set_select_title(title.into());
+    dialogs.set_select_body(body.into());
+    dialogs.set_select_from(selected.0 as i32);
+    dialogs.set_select_to(selected.1 as i32);
     crate::commands::open_overlay(app, window, "select-text");
     window.invoke_open_select_text();
 }

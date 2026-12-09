@@ -1,0 +1,270 @@
+import { Palette, Look, ChromeText } from "theme.slint";
+
+export struct Hint {
+    label: string,
+    keys: string,
+}
+
+// A group of the ? help's keys.
+export struct HelpGroup {
+    title: string,
+    items: [Hint],
+}
+
+// ShortcutBar.qml: where the keyboard is, and what it can do there.
+export component ShortcutBar inherits Rectangle {
+    in property <string> mode;
+    in property <[Hint]> hints;
+    in property <string> connection;
+    // Vim mode: its mode, the command line while one is open (it takes
+    // the hints' place, as Vim's last line), and the last command's word.
+    // The mode is a code (INSERT, NORMAL, SEARCH, COMMAND, "" off); the
+    // badge shows its label, in the user's language.
+    in property <string> vim-mode;
+    in property <string> vim-mode-label;
+    in property <string> vim-line;
+    in property <string> vim-message;
+    height: 30px;
+    background: Palette.sunken;
+    Rectangle { y: 0; height: 1px; background: Palette.border; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 16px;
+        if root.vim-mode != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                accessible-role: text;
+                accessible-id: "vim-mode";
+                accessible-label: root.vim-mode-label;
+                height: 18px;
+                width: mode-text.preferred-width + 12px;
+                border-radius: 3px;
+                background: root.vim-mode == "INSERT" ? Palette.success : root.vim-mode == "NORMAL" ? Palette.accent : Palette.warning;
+                mode-text := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.vim-mode-label;
+                    color: Palette.sunken;
+                    font-size: 11 * Look.unit;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        if root.vim-line != "": Text {
+            accessible-role: text;
+            accessible-id: "vim-line";
+            accessible-label: root.vim-line;
+            horizontal-stretch: 1;
+            text: root.vim-line + "▏";
+            color: Palette.chrome-text;
+            font-size: 12 * Look.unit;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // Preserve the connection status and let long or customized shortcut rows scroll.
+        if root.vim-line == "": hint-strip := Flickable {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            content-width: Math.max(self.width, hint-row.preferred-width);
+            content-height: self.height;
+            hint-row := HorizontalLayout {
+                width: self.preferred-width;
+                height: hint-strip.height;
+                spacing: 8px;
+                for hint in root.hints: HorizontalLayout {
+                    spacing: 5px;
+                    // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
+                    Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
+                    Text { text: hint.keys; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
+                }
+            }
+        }
+        if root.vim-message != "": Text {
+            text: root.vim-message;
+            color: Palette.muted;
+            font-size: 11 * Look.unit;
+            vertical-alignment: center;
+            max-width: 360px;
+            overflow: elide;
+        }
+        Text {
+            // The engine's state code, in the user's language (the same
+            // words as the Connection page's pill).
+            text:
+                // i18n: status bar, connection state: connected and up to date (adjective)
+                root.connection == "live" ? @tr("live")
+                // i18n: status bar, connection state: connecting to the Host now (a state)
+                : root.connection == "connecting" ? @tr("connecting")
+                // i18n: status bar, connection state: the connection dropped and is being made again (a state)
+                : root.connection == "reconnecting" ? @tr("reconnecting")
+                // i18n: status bar, connection state: the Host cannot be reached (adjective)
+                : root.connection == "offline" ? @tr("offline")
+                // i18n: status bar, connection state: the Host refused the token or code (adjective)
+                : root.connection == "unauthorized" ? @tr("unauthorized")
+                // i18n: status bar, connection state: a pairing code is being exchanged with the Host (a state)
+                : root.connection == "pairing" ? @tr("pairing")
+                : root.connection;
+            color: root.connection == "live" ? Palette.success : Palette.warning;
+            font-size: 11 * Look.unit;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The error banner floats over the top of the surfaces:
+// it never moves a row, a pane or the tab bar.
+export component ErrorBanner inherits Rectangle {
+    in property <string> error;
+    in property <string> dismiss-key;
+    callback dismiss();
+    height: 36px;
+    // Opaque under the theme's colour, whatever its alpha.
+    background: Palette.window;
+    drop-shadow-blur: 8px;
+    drop-shadow-color: #00000060;
+    accessible-role: text;
+    // i18n: main window, accessibility label of the red banner across the top that shows an error (noun)
+    accessible-label: @tr("Error banner");
+    Rectangle { background: Palette.danger-surface; }
+    // Clicks on the banner stay on it.
+    TouchArea {}
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            font-size: ChromeText.body;
+            text: root.error;
+            color: Palette.danger;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        // The key that dismisses it, as the shortcut bar spells keys.
+        if root.dismiss-key != "": HorizontalLayout {
+            spacing: 4px;
+            padding-left: 12px;
+            Text { text: root.dismiss-key; color: Palette.danger; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
+            // i18n: main window, error banner, word after the key that closes the banner (verb: dismiss the error)
+            Text { text: @tr("Dismiss"); color: Palette.danger; font-size: 11 * Look.unit; vertical-alignment: center; }
+        }
+        Rectangle {
+            width: 28px;
+            accessible-role: button;
+            // i18n: main window, error banner, accessibility label of the close button (verb: dismiss the error)
+            accessible-label: @tr("Dismiss");
+            Image {
+                source: @image-url("icons/rail-close.svg");
+                width: 16px;
+                height: 16px;
+                colorize: Palette.danger;
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { root.dismiss(); } }
+        }
+    }
+}
+
+// Vim mode's which-key panel: after the leader (or g, z) the keys
+// that may follow and what each does.
+export component VimWhichKey inherits Rectangle {
+    in property <string> pending;
+    in property <[Hint]> items;
+    accessible-role: list;
+    accessible-id: "vim-which";
+    width: 270px;
+    height: which-list.preferred-height;
+    background: Palette.raised;
+    border-width: 1px;
+    border-color: Palette.border;
+    border-radius: 6px;
+    which-list := VerticalLayout {
+        padding: 10px;
+        spacing: 2px;
+        Text { text: root.pending; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; }
+        for hint in root.items: HorizontalLayout {
+            spacing: 12px;
+            Text { text: hint.keys; width: 52px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; horizontal-alignment: right; }
+            Text { text: hint.label; color: Palette.chrome-text; font-size: 12 * Look.unit; overflow: elide; horizontal-stretch: 1; }
+        }
+    }
+}
+
+// Transient confirmation pill when saving or exporting an artifact.
+export component SaveToast inherits Rectangle {
+    in property <string> message;
+    height: 32px;
+    width: save-toast-row.preferred-width + 24px;
+    border-radius: 16px;
+    background: Palette.raised;
+    border-width: 1px;
+    border-color: Palette.success;
+    drop-shadow-blur: 10px;
+    drop-shadow-color: #00000044;
+    save-toast-row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        Image {
+            source: @image-url("icons/check.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.success;
+        }
+        Text {
+            text: root.message;
+            color: Palette.chrome-text;
+            font-size: 12 * Look.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ? : the keys that matter where the keyboard is. Esc, ? or a
+// click outside closes it.
+export component HelpOverlay inherits Rectangle {
+    in property <string> title;
+    in property <[HelpGroup]> groups;
+    in property <string> footer;
+    callback close();
+    background: #00000080;
+    TouchArea { clicked => { root.close(); } }
+    Rectangle {
+        accessible-role: list;
+        accessible-id: "help";
+        accessible-label: root.title;
+        width: Math.min(parent.width - 40px, 820px);
+        height: help-column.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        border-radius: 8px;
+        TouchArea { }
+        help-column := VerticalLayout {
+            padding: 18px;
+            spacing: 12px;
+            Text { text: root.title; color: Palette.chrome-text; font-size: 15 * Look.unit; font-weight: 700; }
+            HorizontalLayout {
+                spacing: 28px;
+                alignment: start;
+                for group in root.groups: VerticalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    Text { text: group.title; color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
+                    for item in group.items: HorizontalLayout {
+                        spacing: 10px;
+                        Text { text: item.keys; min-width: 72px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; }
+                        Text { text: item.label; color: Palette.chrome-text; font-size: 12 * Look.unit; }
+                    }
+                }
+            }
+            Text { text: root.footer; color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
+        }
+    }
+}

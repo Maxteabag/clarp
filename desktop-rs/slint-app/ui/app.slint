@@ -6,184 +6,71 @@ import { NavBridge } from "features/nav_bridge.slint";
 import { UpdatesBridge } from "features/updates_bridge.slint";
 import { TeamsBridge } from "features/teams_bridge.slint";
 import { PreviewBridge } from "features/preview_bridge.slint";
-export { RailItem, NavBridge, UpdatesBridge, TeamsBridge, PreviewBridge }
+import { ProcessesBridge } from "features/processes_bridge.slint";
+import { KeymapBridge } from "features/keymap_bridge.slint";
+import { ReportBridge } from "features/report_bridge.slint";
+import { ConnectionBridge } from "features/connection_bridge.slint";
+import { DialogsBridge } from "features/dialogs_bridge.slint";
+export {
+    RailItem, NavBridge, UpdatesBridge, TeamsBridge, PreviewBridge,
+    ProcessesBridge, KeymapBridge, ReportBridge, ConnectionBridge, DialogsBridge,
+}
+import { Hint, HelpGroup, ShortcutBar, ErrorBanner, VimWhichKey } from "chrome_overlays.slint";
+export { Hint, HelpGroup }
+import { AppOverlays } from "app_overlays.slint";
 import { Attachment, MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption } from "composer.slint";
 export { MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption }
-import { MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, MeasureRow, ScrollBook } from "transcript.slint";
+import { MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, MeasureRow, ScrollBook, BlockBridge, TableFit } from "transcript.slint";
+export { BlockBridge, TableFit }
 import { Workspace, PaneView, SplitView, WorkspaceTab, DraftMirror, ChatMenu, ChatChoice } from "workspace.slint";
 import { FindBridge } from "find_bar.slint";
 import { Switcher, SwitcherRow } from "switcher.slint";
 import { Settings, SettingRow } from "settings.slint";
-import { KeymapEditor, KeymapRow, ConnectionPage, SavedHostRow, SelectTextPage } from "dialogs.slint";
+import { KeymapRow, SavedHostRow } from "dialogs.slint";
 export { KeymapRow, SavedHostRow }
-import { PreviewPanel, PreviewBanner, PreviewWindow, PreviewVersion } from "preview.slint";
-// ---- updates and teams
+import { PreviewBanner, PreviewWindow, PreviewVersion } from "preview.slint";
 import { Updates, AttentionView, JobView, ArtifactView } from "updates.slint";
-import { ReportView } from "report.slint";
-import { ImageView } from "image_view.slint";
-import { StoryViewer, StoryViewerBridge, StorySegmentBar, StoryBubble } from "story_viewer.slint";
+import { StoryViewerBridge, StorySegmentBar, StoryBubble } from "story_viewer.slint";
 export { StoryViewerBridge, StorySegmentBar, StoryBubble }
-import { BlockView } from "block_view.slint";
 import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem } from "artifact_panel.slint";
 export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
-import { BlockBridge, TableFit } from "transcript.slint";
-export { BlockBridge, TableFit }
-import { Teams, TeamView, TeamMessageView, TeamMemberView, TeamCreateDialog, TeamEditDialog, TeamMemberDialog, TeamDeleteDialog } from "teams.slint";
+import { Teams, TeamView, TeamMessageView, TeamMemberView } from "teams.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
 import { OrgView, OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem, OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem, OrgApprovalItem, OrgAuditRow } from "org.slint";
 export { IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView }
 export { DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
 export { OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem, OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem, OrgMcpServerItem, OrgApprovalItem, OrgAuditRow }
-import { ProcessPopover, ProcessJob, ProcessHelper } from "processes.slint";
-// ---- launch dialogs
-import { NewSessionHub, StartAgentDialog, LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice } from "launch.slint";
-import { RenameAgentDialog, AssignAgentDialog, QueueDialog, AgentDialogs, QueuedTurn } from "agent_dialogs.slint";
+import { ProcessJob, ProcessHelper } from "processes.slint";
+import { LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice } from "launch.slint";
+import { AgentDialogs, QueuedTurn } from "agent_dialogs.slint";
 export { LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice, AgentDialogs, QueuedTurn }
-// ---- profile and agent overlays
-import { AgentProfile, ProfileLayers, ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice } from "profile.slint";
+import { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice } from "profile.slint";
 import { MediaItem } from "media.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
 export { PlaybackBridge }
-import { PublicationsPanel, PublicationsBridge, PublicationRow, PublicationFilter } from "publications.slint";
+import { PublicationsBridge, PublicationRow, PublicationFilter } from "publications.slint";
 export { PublicationsBridge, PublicationRow, PublicationFilter }
-import { VoiceDialog, VoiceBridge, VoiceItem } from "voice.slint";
-import { OrchestratorDialog, OrchestratorBridge } from "orchestrator.slint";
-import { FontPicker, FontBridge, FontItem, FontKey } from "fonts.slint";
+import { VoiceBridge, VoiceItem } from "voice.slint";
+import { OrchestratorBridge } from "orchestrator.slint";
+import { FontBridge, FontItem, FontKey } from "fonts.slint";
 export { FontBridge, FontItem, FontKey }
 import { AvatarArt } from "avatar.slint";
 export { AvatarArt }
-import { HostDownBridge, HostDownPanel, HostDownRow, HostDownPage, DeviceOfflineBanner, HostDownToast } from "host_down.slint";
+import { HostDownBridge, HostDownPanel, HostDownRow, HostDownPage, DeviceOfflineBanner } from "host_down.slint";
 export { HostDownBridge, HostDownPanel, HostDownRow }
 import { DisplayCell, CellLine } from "cells.slint";
-import { ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormConfirmDialog, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow } from "artifacts.slint";
-import { LinkHints, LinkBadge, LinkHintLayer } from "link_hints.slint";
+import { ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow } from "artifacts.slint";
+import { LinkHints, LinkBadge } from "link_hints.slint";
 export { LinkHints, LinkBadge }
-import { QuickSummonOverlay, QuickSummonToast, QuickSummonBridge, QuickSummonTarget } from "quick_summon.slint";
+import { QuickSummonBridge, QuickSummonTarget } from "quick_summon.slint";
 export { QuickSummonBridge, QuickSummonTarget }
-// ---- settings: the value editor and colour picker
-import { PrefEditorDialog, PrefConfirmDialog, PrefEditor, Swatch } from "prefs.slint";
+import { PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
 export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
-
 export { ScrollBook, MeasureRow, VimBridge, DraftMirror, ChatMenu, ChatChoice, FindBridge, RowMenu, RowChoice }
-export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow , PreviewWindow, PreviewVersion}
-// ---- updates and teams
+export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, PreviewWindow, PreviewVersion }
 export { AttentionView, JobView, ArtifactView, TeamView, TeamMessageView, TeamMemberView, ProcessJob, ProcessHelper }
-
-export struct Hint {
-    label: string,
-    keys: string,
-}
-
-// A group of the ? help's keys.
-export struct HelpGroup {
-    title: string,
-    items: [Hint],
-}
-
-// ShortcutBar.qml: where the keyboard is, and what it can do there.
-component ShortcutBar inherits Rectangle {
-    in property <string> mode;
-    in property <[Hint]> hints;
-    in property <string> connection;
-    // Vim mode: its mode, the command line while one is open (it takes
-    // the hints' place, as Vim's last line), and the last command's word.
-    // The mode is a code (INSERT, NORMAL, SEARCH, COMMAND, "" off); the
-    // badge shows its label, in the user's language.
-    in property <string> vim-mode;
-    in property <string> vim-mode-label;
-    in property <string> vim-line;
-    in property <string> vim-message;
-    height: 30px;
-    background: Palette.sunken;
-    Rectangle { y: 0; height: 1px; background: Palette.border; }
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 16px;
-        if root.vim-mode != "": VerticalLayout {
-            alignment: center;
-            Rectangle {
-            accessible-role: text;
-            accessible-id: "vim-mode";
-            accessible-label: root.vim-mode-label;
-            height: 18px;
-            width: mode-text.preferred-width + 12px;
-            border-radius: 3px;
-            background: root.vim-mode == "INSERT" ? Palette.success : root.vim-mode == "NORMAL" ? Palette.accent : Palette.warning;
-            mode-text := Text {
-                width: parent.width;
-                height: parent.height;
-                text: root.vim-mode-label;
-                color: Palette.sunken;
-                font-size: 11 * Look.unit;
-                font-weight: 700;
-                vertical-alignment: center;
-                horizontal-alignment: center;
-            }
-            }
-        }
-        if root.vim-line != "": Text {
-            accessible-role: text;
-            accessible-id: "vim-line";
-            accessible-label: root.vim-line;
-            horizontal-stretch: 1;
-            text: root.vim-line + "▏";
-            color: Palette.chrome-text;
-            font-size: 12 * Look.unit;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        // Preserve the connection status and let long or customized shortcut rows scroll.
-        if root.vim-line == "": hint-strip := Flickable {
-            horizontal-stretch: 1;
-            min-width: 0px;
-            content-width: Math.max(self.width, hint-row.preferred-width);
-            content-height: self.height;
-            hint-row := HorizontalLayout {
-                width: self.preferred-width;
-                height: hint-strip.height;
-                spacing: 8px;
-                for hint in root.hints: HorizontalLayout {
-                    spacing: 5px;
-                    // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
-                    Text { text: @tr("shortcut label" => "{}:", hint.label); color: Palette.muted; font-size: 11 * Look.unit; vertical-alignment: center; }
-                    Text { text: hint.keys; color: Palette.accent; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
-                }
-            }
-        }
-        if root.vim-message != "": Text {
-            text: root.vim-message;
-            color: Palette.muted;
-            font-size: 11 * Look.unit;
-            vertical-alignment: center;
-            max-width: 360px;
-            overflow: elide;
-        }
-        Text {
-            // The engine's state code, in the user's language (the same
-            // words as the Connection page's pill).
-            text:
-                // i18n: status bar, connection state: connected and up to date (adjective)
-                root.connection == "live" ? @tr("live")
-                // i18n: status bar, connection state: connecting to the Host now (a state)
-                : root.connection == "connecting" ? @tr("connecting")
-                // i18n: status bar, connection state: the connection dropped and is being made again (a state)
-                : root.connection == "reconnecting" ? @tr("reconnecting")
-                // i18n: status bar, connection state: the Host cannot be reached (adjective)
-                : root.connection == "offline" ? @tr("offline")
-                // i18n: status bar, connection state: the Host refused the token or code (adjective)
-                : root.connection == "unauthorized" ? @tr("unauthorized")
-                // i18n: status bar, connection state: a pairing code is being exchanged with the Host (a state)
-                : root.connection == "pairing" ? @tr("pairing")
-                : root.connection;
-            color: root.connection == "live" ? Palette.success : Palette.warning;
-            font-size: 11 * Look.unit;
-            vertical-alignment: center;
-        }
-    }
-}
 
 export component AppWindow inherits Window {
     title: root.selected-name == "" ? "Pod" : root.selected-name + " · Pod";
@@ -197,16 +84,15 @@ export component AppWindow inherits Window {
     default-font-size: ChromeText.body;
     default-font-weight: Look.weight;
 
+    // ---- sidebar & roster state
     in property <[ChatRow]> chats;
     in property <[ChatRow]> rooms;
     in property <[ChatRow]> archived;
     in property <int> archived-count;
     in property <int> unread-rooms;
-    // The explorer's triage chips' counts (triage.rs).
     in property <int> triage-working;
     in property <int> triage-needs;
     in property <int> triage-snoozed;
-    // The explorer's note while the agent list is stale (Sidebar).
     in property <string> roster-note;
     in property <string> roster-note-detail;
     in property <int> attention;
@@ -219,81 +105,66 @@ export component AppWindow inherits Window {
     in property <string> selected-name;
     in property <string> connection;
     in property <string> error;
-    // The key that dismisses the error banner, shown on it.
     in property <string> error-dismiss-key;
+
+    // ---- workspace & pane state
     in property <[PaneView]> panes;
     in property <[SplitView]> splits;
     in property <[WorkspaceTab]> workspaces;
     in property <string> save-warning;
-    // The keys the layout-conflict bar names: dismiss, and keep this layout.
     in property <string> save-warning-dismiss-key;
     in property <string> save-warning-keep-key;
     in property <bool> workspace-bar;
     in-out property <bool> sidebar-visible: true;
     in-out property <bool> shortcuts-visible: true;
     in property <string> keyboard-mode;
-    // Vim mode: NORMAL, INSERT, COMMAND or SEARCH ("" when it is off), the
-    // command line as typed (":vs", "/Table"), the keys of a sequence so
-    // far and what may follow them (the which-key panel), and the last
-    // command's word ("Copied", an error). The mode is a code; its badge
-    // shows vim-mode-label, in the user's language.
+
+    // ---- vim & shortcut bar state
     in property <string> vim-mode;
     in property <string> vim-mode-label;
     in property <string> vim-line;
     in property <string> vim-pending;
     in property <[Hint]> vim-which;
-    // The ? help: what it is for, its groups, and where the rest is.
-    in property <string> help-title;
-    in property <[HelpGroup]> help-groups;
-    in property <string> help-footer;
     in property <string> vim-message;
     in property <[Hint]> hints;
-    // The chat the sidebar's keyboard cursor is on.
+
+    // ---- focus & chrome navigation
     in property <string> sidebar-cursor;
     out property <bool> search-focused: sidebar.search-has-focus;
     out property <bool> sidebar-focused: sidebar.list-has-focus;
-    // A text field has the keyboard, at once (a pane's report of its
-    // composer's focus comes a frame later).
     out property <bool> text-input-focused: TextInputInterface.text-input-focused;
-    public function focus-search() { sidebar.focus-search(); }
-    public function choose-scope(scope: string) { sidebar.choose-scope(scope); }
-    public function show-archive(on: bool) { sidebar.show-archive(on); }
-    public function show-pairs(on: bool) { sidebar.show-pairs(on); }
     out property <bool> showing-archive: sidebar.showing-archive;
     out property <bool> showing-pairs: sidebar.showing-pairs;
-    public function focus-sidebar() { sidebar.focus-list(); }
-
-    callback chat-chosen(string);
-    callback story-opened(string);
-    callback archive-toggled(bool);
-    // Where `session` is in the explorer's list `kind` ("chats", "rooms",
-    // "archived"), or -1.
-    pure callback sidebar-row-index(string, string) -> int;
-    callback done-helpers-toggled(string);
-    callback fold-toggled(string);
-    callback restore-agent(string);
-    callback filter-changed();
-    // The explorer's list is held (true: the pointer is over it or it has
-    // the keyboard) or let go (both have left; a pane or the composer
-    // taking the keyboard counts as leaving).
-    callback list-held(bool);
     out property <bool> sidebar-pointer-in-list: sidebar.pointer-in-list;
     out property <bool> sidebar-list-held: sidebar.pointer-in-list || sidebar.list-has-focus;
     changed sidebar-list-held => { root.list-held(self.sidebar-list-held); }
     changed overlay => { ArtifactPanelBridge.sync-webview(); }
     changed switcher-open => { ArtifactPanelBridge.sync-webview(); }
     changed surface => { ArtifactPanelBridge.sync-webview(); }
+
+    public function focus-search() { sidebar.focus-search(); }
+    public function choose-scope(scope: string) { sidebar.choose-scope(scope); }
+    public function show-archive(on: bool) { sidebar.show-archive(on); }
+    public function show-pairs(on: bool) { sidebar.show-pairs(on); }
+    public function focus-sidebar() { sidebar.focus-list(); }
+
+    // ---- core workspace & sidebar callbacks
+    callback chat-chosen(string);
+    callback story-opened(string);
+    callback archive-toggled(bool);
+    pure callback sidebar-row-index(string, string) -> int;
+    callback done-helpers-toggled(string);
+    callback fold-toggled(string);
+    callback restore-agent(string);
+    callback filter-changed();
+    callback list-held(bool);
     callback toggle-muted();
     callback open-switcher();
     callback link-clicked(string);
     callback dismiss-error();
-    // Every key reaches the keyboard map first; true when it ran a command.
     callback shortcut(string, bool, bool, bool, bool, bool) -> bool;
-    // A key released (only traced, CLARP_KEY_TRACE=1).
     callback key-released(string, bool, bool, bool, bool);
-    // Tells the map where the keyboard went.
     callback focus-moved();
-    // Pane events carry the pane's id.
     callback pane-activated(string);
     callback send(string, string, bool) -> string;
     callback stop(string);
@@ -304,16 +175,7 @@ export component AppWindow inherits Window {
     callback scroll-journal(string, string, length, length, float, float, length, length, bool, bool, int);
     callback toggle-activity(string, string, string);
     callback copy-message(string, string);
-    // The selectable view of a message (pane, message id).
     callback select-message(string, string);
-    // What the select-text page shows, and its buttons.
-    in property <string> select-title;
-    in property <string> select-body;
-    // What starts selected on it (UTF-8 offsets; equal: only the caret).
-    in property <int> select-from;
-    in property <int> select-to;
-    callback select-copy-all();
-    public function open-select-text() { select-text-page.open(); }
     callback silence();
     callback cancel-transcription(string);
     callback paste-image(string) -> bool;
@@ -324,64 +186,64 @@ export component AppWindow inherits Window {
     callback dismiss-save-warning();
     callback resize-split(string, float);
     callback balance();
+
+    // ---- settings surface state & callbacks
     in property <[SettingRow]> setting-rows;
     in-out property <int> setting-current;
     in property <bool> minimal-ui;
-    // The rail of destinations (Chats, Updates, Teams, Settings); Ctrl+1..4
-    // and Ctrl+K reach them without it.
     in property <bool> nav-rail-visible: true;
     in property <bool> explorer-compact;
-    // Set from the names (Rust): the compact explorer fits an average row.
     in property <length> explorer-compact-width: 200px;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
-    // A settings row: Enter (0), or a step left or right (-1, 1).
     callback setting-changed(string, int);
-    // The settings page's search (`/`), with the switcher's matcher.
     in-out property <string> settings-query;
     in-out property <string> settings-category: "all";
     out property <bool> settings-search-focused: settings.search-focused;
     public function focus-settings-search() { settings.focus-search(); }
     callback settings-searched(string);
     callback settings-category-chosen(string);
-    // Backspace on a settings row: its setting, or (true) its section.
     callback setting-reset(string, bool);
     callback surface-chosen(string);
     callback sidebar-hide();
     callback run-command(string);
-    // The dialog over the window ("" for none): Escape closes it.
+
+    // ---- overlays & feature surfaces (feature state lives in ui/features/*_bridge.slint)
     in property <string> overlay;
-    // ---- updates and teams (state and callbacks live in UpdatesBridge / TeamsBridge)
+    callback overlay-closed();
     out property <bool> updates-focused: updates.focused;
-    public function focus-updates() { updates.take-focus(); }
-    in property <string> report-title;
-    in property <string> report-summary;
-    in property <bool> report-html;
-    // What the report is, when it is not a document's body (PLAN...).
-    in property <string> report-kind;
-    in property <[MessageBlock]> report-blocks;
-    property <[MessageBlock]> empty-blocks;
-    out property <length> report-offset: ArtifactPanelBridge.open ? artifact-panel.report-offset : report-view.offset;
-    // The enlarged image: its block's pictures, which one, of how many.
-    in property <[MessageImage]> image-view-images;
-    in property <int> image-view-index;
-    in property <int> image-view-count;
-    callback image-view-moved(int);
-    public function focus-image-view() { image-view.focus-keys(); }
-    public function focus-story-viewer() { story-viewer.focus-keys(); }
-    // A code block or a table over the window: it, and a table's header
-    // row and the rows under it.
-    in property <MessageBlock> block-view;
-    in property <TableRow> block-view-head;
-    in property <[TableRow]> block-view-body;
-    property <[TableRow]> empty-table-rows;
+    out property <bool> teams-focused: teams.focused;
+    out property <bool> intentions-search-focused: intentions-surface.search-focused;
+    out property <length> report-offset: ArtifactPanelBridge.open ? artifact-panel.report-offset : overlays.report-offset;
+    out property <bool> keymap-json-focused: overlays.keymap-json-focused;
+    out property <string> repair-target: overlays.repair-target;
+    out property <bool> choosing-host: overlays.choosing-host;
     out property <bool> artifact-panel-focused: ArtifactPanelBridge.open
         && (ArtifactPanelBridge.focused
-            || (ArtifactPanelBridge.fullscreen ? artifact-panel-full.panel-focused : artifact-panel.panel-focused));
+            || (ArtifactPanelBridge.fullscreen ? overlays.artifact-panel-full-focused : artifact-panel.panel-focused));
+
+    public function focus-updates() { updates.take-focus(); }
+    public function focus-teams() { teams.take-focus(); }
+    public function focus-intentions() { intentions-surface.take-focus(); }
+    public function focus-dashboards() { dashboards-surface.take-focus(); }
+    public function focus-organization() { org-surface.take-focus(); }
+    public function open-select-text() { overlays.open-select-text(); }
+    public function focus-image-view() { overlays.focus-image-view(); }
+    public function focus-story-viewer() { overlays.focus-story-viewer(); }
+    public function open-team-create() { overlays.open-team-create(); }
+    public function open-team-edit(name: string, colour: string) { overlays.open-team-edit(name, colour); }
+    public function focus-processes() { overlays.focus-processes(); }
+    public function open-keymap() { overlays.open-keymap(); }
+    public function keymap-focus-list() { overlays.keymap-focus-list(); }
+    public function keymap-focus-json() { overlays.keymap-focus-json(); }
+    public function open-connection-page() { overlays.open-connection-page(ConnectionBridge.base-url, ""); }
+    public function open-host-action(url: string, action: string) { overlays.open-connection-page(url, action); }
+    public function open-font-picker() { overlays.open-font-picker(); }
+    public function open-preview() { overlays.open-preview(); }
     public function focus-artifact-panel() {
         ArtifactPanelBridge.focus-request += 1;
         if (ArtifactPanelBridge.fullscreen) {
-            artifact-panel-full.focus-body();
+            overlays.focus-artifact-panel-full();
         } else if (artifact-panel.visible && artifact-panel.width > 0px) {
             artifact-panel.focus-body();
         }
@@ -390,122 +252,39 @@ export component AppWindow inherits Window {
         if (ArtifactPanelBridge.open) {
             root.focus-artifact-panel();
         } else {
-            block-viewer.focus-keys();
+            overlays.focus-block-view();
         }
     }
-    // The report's links (1-9 open them) and its keyboard.
-    in property <int> report-links;
-    callback report-link(int);
-    in property <bool> report-browser;
-    callback report-open-browser();
     public function focus-report() {
         if (ArtifactPanelBridge.open) {
             root.focus-artifact-panel();
         } else {
-            report-view.focus-body();
+            overlays.focus-report();
         }
     }
-    out property <bool> teams-focused: teams.focused;
-    public function focus-teams() { teams.take-focus(); }
-    public function focus-intentions() { intentions-surface.take-focus(); }
-    public function focus-dashboards() { dashboards-surface.take-focus(); }
-    public function focus-organization() { org-surface.take-focus(); }
-    out property <bool> intentions-search-focused: intentions-surface.search-focused;
-    public function open-team-create() { team-create.open(); }
-    public function open-team-edit(name: string, colour: string) { team-edit.open(name, colour); }
-    in property <string> process-name;
-    in property <string> process-count;
-    in property <[ProcessJob]> process-jobs;
-    in property <[ProcessHelper]> process-helpers;
-    in property <string> process-note;
-    in property <length> process-x;
-    in property <length> process-y;
-    in property <bool> process-centered;
-    in property <string> process-mode: "list";
-    in property <int> process-cursor;
-    in property <string> process-confirm;
-    in property <string> process-hint;
-    in property <string> process-output-title;
-    in property <string> process-output-status;
-    in property <string> process-output-progress;
-    in property <string> process-output-owner;
-    in property <[string]> process-output-lines;
-    in property <int> process-output-back;
-    in property <[string]> process-output-events;
-    in property <string> process-output-note;
-    in property <string> process-output-outcome;
-    in property <bool> process-output-stoppable;
-    callback show-processes(string, length, length);
-    callback process-helper-opened(string);
-    callback process-job-opened(string);
-    callback process-stop-asked(string, string);
-    callback process-answered(bool);
-    public function focus-processes() { processes.take-focus(); }
-    // ---- launch dialogs: the switcher's contacts-only mode
+
+    // ---- quick switcher
     // i18n: quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
     in property <string> switcher-placeholder: @tr("Agent, contact, setting or command");
     // i18n: quick switcher, empty state when nothing matches the typed text
     in property <string> switcher-empty: @tr("No matching agent or contact");
     // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
     in property <string> switcher-hint: @tr("↑↓ move · Enter run or switch · Esc close");
-    in property <[KeymapRow]> keymap-rows;
-    in property <string> keymap-context;
-    in property <string> keymap-count;
-    in property <string> keymap-filter;
-    in property <string> keymap-status;
-    in property <string> keymap-error;
-    in-out property <string> keymap-profile;
-    out property <bool> keymap-json-focused: keymap.json-focused;
-    callback keymap-clicked(string);
-    callback keymap-rebind(string);
-    callback keymap-context-step(int);
-    callback keymap-filter-edited(string);
-    callback keymap-import(string);
-    callback keymap-export();
-    callback keymap-reset();
-    callback overlay-closed();
-    public function open-keymap() { keymap.open(); }
-    public function keymap-focus-list() { keymap.focus-list(); }
-    public function keymap-focus-json() { keymap.focus-json(); }
-    in property <string> base-url;
-    in property <bool> connecting;
-    in property <bool> stored-credential;
-    in property <bool> has-agents;
-    in property <[SavedHostRow]> saved-hosts;
-    callback repair-peer(string, string, string, bool);
-    callback switch-content(string);
-    out property <string> repair-target: connection-page.repair-target;
-    out property <bool> choosing-host: connection-page.choosing-host;
-    in property <string> dialog-error;
-    in property <string> dialog-state;
-    callback connect-host(string, string);
-    callback pair-host(string, string);
-    callback forget-host();
-    callback remove-saved-host(string);
-    public function open-connection-page() { connection-page.open-for(root.base-url, ""); }
-    public function open-host-action(url: string, action: string) { connection-page.open-for(url, action); }
-    public function open-font-picker() { font-picker.open(); }
-    // ---- preview versions (state and callbacks live in PreviewBridge)
-    public function open-preview() { preview-panel.open(); }
     in property <bool> switcher-open;
     in property <[SwitcherRow]> switcher-rows;
-    // What message search searched (it holds only this computer's chats).
     in property <string> switcher-note;
-    // The search page's tabs: what All, Chats and Messages count (none
-    // elsewhere), whether more messages can be loaded, and the one shown.
     in property <[string]> switcher-tabs;
     in property <bool> switcher-tabs-more;
     in property <int> switcher-tab;
-    callback switcher-tab-chosen(int);
     in property <int> switcher-current;
     out property <string> switcher-query: switcher.query;
+    callback switcher-tab-chosen(int);
     callback switcher-edited(string);
     callback switcher-chosen(int);
     callback switcher-moved(int);
     callback switcher-dismissed();
     callback switcher-adjusted(int, int);
     public function show-switcher() { switcher.open(); }
-    // The switcher's field takes the keyboard again, its words kept.
     public function focus-switcher() { switcher.focus-field(); }
     public function set-switcher-query(text: string) { switcher.set-query(text); }
 
@@ -514,11 +293,6 @@ export component AppWindow inherits Window {
 
     // Placed (x and y set), so nothing inside sets the window's minimum or
     // maximum size: only the user and the window system size the window.
-    // A limit from inside (a dialog's, the explorer's, the current chat's
-    // rows) changes with what shows, and each change had the window system
-    // asked for a new size in logical pixels it converts at its own scale,
-    // not the reader's (1.15): the window shrank to about 87% when a chat
-    // was opened or a message sent.
     keys := FocusScope {
         x: 0;
         y: 0;
@@ -526,7 +300,6 @@ export component AppWindow inherits Window {
         height: root.height;
         focus-on-click: false;
         capture-key-pressed(event) => {
-            // Ctrl down: Ctrl+wheel over a chat zooms it.
             if (event.text == Key.Control || event.text == Key.ControlR) { Look.ctrl-held = true; }
             if (root.shortcut(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta, event.repeat)) {
                 return accept;
@@ -538,6 +311,7 @@ export component AppWindow inherits Window {
             root.key-released(event.text, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
             reject
         }
+
         // The shortcut bar is the window's footer, under every column.
         HorizontalLayout {
             x: 0;
@@ -595,7 +369,7 @@ export component AppWindow inherits Window {
                 open-surface(surface) => { root.surface-chosen(surface); }
                 chosen(session) => { root.chat-chosen(session); }
                 story-opened(session) => { root.story-opened(session); }
-                processes(session, x, y) => { root.show-processes(session, x, y); }
+                processes(session, x, y) => { ProcessesBridge.show(session, x, y); }
                 filter-changed => { root.filter-changed(); }
                 archive-toggled(on) => { root.archive-toggled(on); }
                 done-toggled(parent) => { root.done-helpers-toggled(parent); }
@@ -605,7 +379,6 @@ export component AppWindow inherits Window {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                // No network on this device at all: said once, here.
                 if HostDownBridge.device-offline: DeviceOfflineBanner { }
                 if PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
                     update-label: PreviewBridge.update-label;
@@ -615,200 +388,146 @@ export component AppWindow inherits Window {
                     update => { PreviewBridge.update(); }
                     versions => { root.run-command("preview-versions"); }
                 }
-                // The surfaces share this area; the workspace stays alive
-                // (its panes keep their place) while another shows.
                 Rectangle {
                     vertical-stretch: 1;
-                    // The workspace area may shrink to the window: the panes
-                    // inside wrap rather than widening the layout past it.
                     min-width: 0px;
                     Workspace {
-                    visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
-                    width: parent.width;
-                    height: parent.height;
-                    panes: root.panes;
-                    splits: root.splits;
-                    workspaces: root.workspaces;
-                    save-warning: root.save-warning;
-                    save-warning-dismiss-key: root.save-warning-dismiss-key;
-                    save-warning-keep-key: root.save-warning-keep-key;
-                    bar-visible: root.workspace-bar;
-                    activate(id) => { root.pane-activated(id); }
-                    send(id, text, queue) => { return root.send(id, text, queue); }
-                    stop(id) => { root.stop(id); }
-                    draft-edited(id, text) => { root.draft-edited(id, text); }
-                    attach(id) => { root.attach(id); }
-                    remove-attachment(id, attachment) => { root.remove-attachment(id, attachment); }
-                    link-clicked(url) => { root.link-clicked(url); }
-                    load-older(id) => { root.load-older(id); }
-                    scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
-                    toggle-activity(id, message, group) => { root.toggle-activity(id, message, group); }
-                    copy-message(id, message) => { root.copy-message(id, message); }
-                    select-message(id, message) => { root.select-message(id, message); }
-                    silence => { root.silence(); }
-                    cancel-transcription(id) => { root.cancel-transcription(id); }
-                    paste-image(id) => { return root.paste-image(id); }
-                    reported(id, follows, at-end, offset, transcript, composer, top) => {
-                        root.pane-reported(id, follows, at-end, offset, transcript, composer, top);
+                        visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
+                        width: parent.width;
+                        height: parent.height;
+                        panes: root.panes;
+                        splits: root.splits;
+                        workspaces: root.workspaces;
+                        save-warning: root.save-warning;
+                        save-warning-dismiss-key: root.save-warning-dismiss-key;
+                        save-warning-keep-key: root.save-warning-keep-key;
+                        bar-visible: root.workspace-bar;
+                        activate(id) => { root.pane-activated(id); }
+                        send(id, text, queue) => { return root.send(id, text, queue); }
+                        stop(id) => { root.stop(id); }
+                        draft-edited(id, text) => { root.draft-edited(id, text); }
+                        attach(id) => { root.attach(id); }
+                        remove-attachment(id, attachment) => { root.remove-attachment(id, attachment); }
+                        link-clicked(url) => { root.link-clicked(url); }
+                        load-older(id) => { root.load-older(id); }
+                        scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(id, cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
+                        toggle-activity(id, message, group) => { root.toggle-activity(id, message, group); }
+                        copy-message(id, message) => { root.copy-message(id, message); }
+                        select-message(id, message) => { root.select-message(id, message); }
+                        silence => { root.silence(); }
+                        cancel-transcription(id) => { root.cancel-transcription(id); }
+                        paste-image(id) => { return root.paste-image(id); }
+                        reported(id, follows, at-end, offset, transcript, composer, top) => {
+                            root.pane-reported(id, follows, at-end, offset, transcript, composer, top);
+                        }
+                        switch-workspace(id) => { root.switch-workspace(id); }
+                        create-workspace => { root.create-workspace(); }
+                        save-layout-instead => { root.save-layout-instead(); }
+                        dismiss-save-warning => { root.dismiss-save-warning(); }
+                        resize-split(id, ratio) => { root.resize-split(id, ratio); }
+                        balance => { root.balance(); }
+                        new-agent => { root.run-command("new"); }
+                        open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
+                        talk(id) => { root.pane-activated(id); root.run-command("talk"); }
+                        toggle-sidebar => { root.run-command("sidebar"); }
                     }
-                    switch-workspace(id) => { root.switch-workspace(id); }
-                    create-workspace => { root.create-workspace(); }
-                    save-layout-instead => { root.save-layout-instead(); }
-                    dismiss-save-warning => { root.dismiss-save-warning(); }
-                    resize-split(id, ratio) => { root.resize-split(id, ratio); }
-                    balance => { root.balance(); }
-                    new-agent => { root.run-command("new"); }
-                    open-terminal(id) => { root.pane-activated(id); root.run-command("agent-terminal"); }
-                    talk(id) => { root.pane-activated(id); root.run-command("talk"); }
-                    toggle-sidebar => { root.run-command("sidebar"); }
-                }
-                settings := Settings {
-                    visible: root.surface == "settings";
-                    width: parent.width;
-                    height: parent.height;
-                    rows: root.setting-rows;
-                    current: root.setting-current;
-                    moved(index) => { root.setting-current = index; }
-                    activated(id) => { root.setting-changed(id, 0); }
-                    adjusted(id, delta) => { root.setting-changed(id, delta); }
-                    query: root.settings-query;
-                    category: root.settings-category;
-                    searched(text) => { root.settings-searched(text); }
-                    category-chosen(cat) => { root.settings-category-chosen(cat); }
-                    reset(id, section) => { root.setting-reset(id, section); }
-                    close => { root.surface-chosen("chats"); }
-                }
-                // ---- updates and teams
-                updates := Updates {
-                    visible: root.surface == "updates";
-                    width: parent.width;
-                    height: parent.height;
-                    stories: UpdatesBridge.stories;
-                    attention: UpdatesBridge.attention;
-                    jobs: UpdatesBridge.jobs;
-                    artifacts: UpdatesBridge.artifacts;
-                    loading: UpdatesBridge.loading;
-                    error: UpdatesBridge.error;
-                    open-story(session) => { root.story-opened(session); }
-                    refresh => { UpdatesBridge.refresh(); }
-                    resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
-                    cancel-job(id) => { UpdatesBridge.cancel-job(id); }
-                    job-output(id) => { UpdatesBridge.job-output(id); }
-                    open-report(id) => { UpdatesBridge.open-report(id); }
-                    open-chat(session) => { UpdatesBridge.open-chat(session); }
-                    delete-artifact(id) => { UpdatesBridge.delete-artifact(id); }
-                    cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
-                    close => { root.surface-chosen("chats"); }
-                }
-                // The only Host does not answer and nothing is cached: its
-                // page takes the chat area.
-                if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
-                    width: parent.width;
-                    height: parent.height;
-                    panel: HostDownBridge.page;
-                }
-                teams := Teams {
-                    visible: root.surface == "teams";
-                    width: parent.width;
-                    height: parent.height;
-                    teams: TeamsBridge.list;
-                    messages: TeamsBridge.messages;
-                    members: TeamsBridge.members;
-                    selected: TeamsBridge.selected;
-                    title: TeamsBridge.title;
-                    subtitle: TeamsBridge.subtitle;
-                    nudging: TeamsBridge.nudging;
-                    loading: TeamsBridge.loading;
-                    error: TeamsBridge.error;
-                    grouped: TeamsBridge.grouped;
-                    select(id) => { TeamsBridge.action("select", id); }
-                    refresh => { TeamsBridge.action("refresh", ""); }
-                    toggle-grouping => { TeamsBridge.action("grouping", ""); }
-                    create => { TeamsBridge.action("create", ""); }
-                    edit => { TeamsBridge.action("edit", ""); }
-                    toggle-nudging => { TeamsBridge.action("nudging", ""); }
-                    delete => { TeamsBridge.action("delete", ""); }
-                    add-member => { TeamsBridge.action("add-member", ""); }
-                    remove-member(id) => { TeamsBridge.action("remove-member", id); }
-                    open-chat(session) => { TeamsBridge.open-chat(session); }
-                    close => { root.surface-chosen("chats"); }
-                }
-                intentions-surface := Intentions {
-                    visible: root.surface == "intentions";
-                    width: parent.width;
-                    height: parent.height;
-                    close => { root.surface-chosen("chats"); }
-                }
-                dashboards-surface := Dashboards {
-                    visible: root.surface == "dashboards";
-                    width: parent.width;
-                    height: parent.height;
-                    close => { root.surface-chosen("chats"); }
-                }
-                org-surface := OrgView {
-                    visible: root.surface == "organization";
-                    width: parent.width;
-                    height: parent.height;
-                    close => { root.surface-chosen("chats"); }
-                }
-                FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
-                    // The error banner floats over the top of the surfaces:
-                    // it never moves a row, a pane or the tab bar.
-                    if root.error != "": Rectangle {
+                    settings := Settings {
+                        visible: root.surface == "settings";
+                        width: parent.width;
+                        height: parent.height;
+                        rows: root.setting-rows;
+                        current: root.setting-current;
+                        moved(index) => { root.setting-current = index; }
+                        activated(id) => { root.setting-changed(id, 0); }
+                        adjusted(id, delta) => { root.setting-changed(id, delta); }
+                        query: root.settings-query;
+                        category: root.settings-category;
+                        searched(text) => { root.settings-searched(text); }
+                        category-chosen(cat) => { root.settings-category-chosen(cat); }
+                        reset(id, section) => { root.setting-reset(id, section); }
+                        close => { root.surface-chosen("chats"); }
+                    }
+                    updates := Updates {
+                        visible: root.surface == "updates";
+                        width: parent.width;
+                        height: parent.height;
+                        stories: UpdatesBridge.stories;
+                        attention: UpdatesBridge.attention;
+                        jobs: UpdatesBridge.jobs;
+                        artifacts: UpdatesBridge.artifacts;
+                        loading: UpdatesBridge.loading;
+                        error: UpdatesBridge.error;
+                        open-story(session) => { root.story-opened(session); }
+                        refresh => { UpdatesBridge.refresh(); }
+                        resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
+                        cancel-job(id) => { UpdatesBridge.cancel-job(id); }
+                        job-output(id) => { UpdatesBridge.job-output(id); }
+                        open-report(id) => { UpdatesBridge.open-report(id); }
+                        open-chat(session) => { UpdatesBridge.open-chat(session); }
+                        delete-artifact(id) => { UpdatesBridge.delete-artifact(id); }
+                        cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
+                        close => { root.surface-chosen("chats"); }
+                    }
+                    if HostDownBridge.full-page && !HostDownBridge.device-offline && root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                        width: parent.width;
+                        height: parent.height;
+                        panel: HostDownBridge.page;
+                    }
+                    teams := Teams {
+                        visible: root.surface == "teams";
+                        width: parent.width;
+                        height: parent.height;
+                        teams: TeamsBridge.list;
+                        messages: TeamsBridge.messages;
+                        members: TeamsBridge.members;
+                        selected: TeamsBridge.selected;
+                        title: TeamsBridge.title;
+                        subtitle: TeamsBridge.subtitle;
+                        nudging: TeamsBridge.nudging;
+                        loading: TeamsBridge.loading;
+                        error: TeamsBridge.error;
+                        grouped: TeamsBridge.grouped;
+                        select(id) => { TeamsBridge.action("select", id); }
+                        refresh => { TeamsBridge.action("refresh", ""); }
+                        toggle-grouping => { TeamsBridge.action("grouping", ""); }
+                        create => { TeamsBridge.action("create", ""); }
+                        edit => { TeamsBridge.action("edit", ""); }
+                        toggle-nudging => { TeamsBridge.action("nudging", ""); }
+                        delete => { TeamsBridge.action("delete", ""); }
+                        add-member => { TeamsBridge.action("add-member", ""); }
+                        remove-member(id) => { TeamsBridge.action("remove-member", id); }
+                        open-chat(session) => { TeamsBridge.open-chat(session); }
+                        close => { root.surface-chosen("chats"); }
+                    }
+                    intentions-surface := Intentions {
+                        visible: root.surface == "intentions";
+                        width: parent.width;
+                        height: parent.height;
+                        close => { root.surface-chosen("chats"); }
+                    }
+                    dashboards-surface := Dashboards {
+                        visible: root.surface == "dashboards";
+                        width: parent.width;
+                        height: parent.height;
+                        close => { root.surface-chosen("chats"); }
+                    }
+                    org-surface := OrgView {
+                        visible: root.surface == "organization";
+                        width: parent.width;
+                        height: parent.height;
+                        close => { root.surface-chosen("chats"); }
+                    }
+                    FocusRing { shown: Focus.mode == "settings" || Focus.mode == "settings-search" || Focus.mode == "updates" || Focus.mode == "teams" || Focus.mode == "intentions" || Focus.mode == "dashboards"; }
+                    if root.error != "": ErrorBanner {
                         x: 0;
                         y: 0;
                         width: parent.width;
-                        height: 36px;
-                        // Opaque under the theme's colour, whatever its alpha.
-                        background: Palette.window;
-                        drop-shadow-blur: 8px;
-                        drop-shadow-color: #00000060;
-                        accessible-role: text;
-                        // i18n: main window, accessibility label of the red banner across the top that shows an error (noun)
-                        accessible-label: @tr("Error banner");
-                        Rectangle { background: Palette.danger-surface; }
-                        // Clicks on the banner stay on it.
-                        TouchArea {}
-                        HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            Text {
-                                font-size: ChromeText.body;
-                                text: root.error;
-                                color: Palette.danger;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                            }
-                            // The key that dismisses it, as the shortcut bar spells keys.
-                            if root.error-dismiss-key != "": HorizontalLayout {
-                                spacing: 4px;
-                                padding-left: 12px;
-                                Text { text: root.error-dismiss-key; color: Palette.danger; font-size: 11 * Look.unit; font-weight: 700; vertical-alignment: center; }
-                                // i18n: main window, error banner, word after the key that closes the banner (verb: dismiss the error)
-                                Text { text: @tr("Dismiss"); color: Palette.danger; font-size: 11 * Look.unit; vertical-alignment: center; }
-                            }
-                            Rectangle {
-                                width: 28px;
-                                accessible-role: button;
-                                // i18n: main window, error banner, accessibility label of the close button (verb: dismiss the error)
-                                accessible-label: @tr("Dismiss");
-                                Image {
-                                    source: @image-url("icons/rail-close.svg");
-                                    width: 16px;
-                                    height: 16px;
-                                    colorize: Palette.danger;
-                                }
-                                TouchArea { mouse-cursor: pointer; clicked => { root.dismiss-error(); } }
-                            }
-                        }
+                        error: root.error;
+                        dismiss-key: root.error-dismiss-key;
+                        dismiss => { root.dismiss-error(); }
                     }
                 }
             }
-            // Docked fallback Artifacts side panel when Workspace is hidden
-            // (e.g. inspecting a report from Updates or Organization). On the
-            // Chats surface, artifacts live inside their own first-class Pane
-            // in Workspace so they can be moved, resized, and focused like panes.
             artifact-panel := ArtifactSidePanel {
                 docked: true;
                 visible: !ArtifactPanelBridge.fullscreen
@@ -829,368 +548,21 @@ export component AppWindow inherits Window {
             vim-line: root.vim-line;
             vim-message: root.vim-message;
         }
-        // Vim mode's which-key panel: after the leader (or g, z) the keys
-        // that may follow and what each does.
-        if root.vim-which.length > 0: Rectangle {
-            accessible-role: list;
-            accessible-id: "vim-which";
+        if root.vim-which.length > 0: VimWhichKey {
             x: parent.width - self.width - 16px;
             y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 10px;
-            width: 270px;
-            height: which-list.preferred-height;
-            background: Palette.raised;
-            border-width: 1px;
-            border-color: Palette.border;
-            border-radius: 6px;
-            which-list := VerticalLayout {
-                padding: 10px;
-                spacing: 2px;
-                Text { text: root.vim-pending; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; }
-                for hint in root.vim-which: HorizontalLayout {
-                    spacing: 12px;
-                    Text { text: hint.keys; width: 52px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; horizontal-alignment: right; }
-                    Text { text: hint.label; color: Palette.chrome-text; font-size: 12 * Look.unit; overflow: elide; horizontal-stretch: 1; }
-                }
-            }
+            pending: root.vim-pending;
+            items: root.vim-which;
         }
-        select-text-page := SelectTextPage {
-            visible: root.overlay == "select-text";
-            width: parent.width;
-            height: parent.height;
-            title: root.select-title;
-            body: root.select-body;
-            from: root.select-from;
-            to: root.select-to;
-            copy-all => { root.select-copy-all(); }
-            close => { root.overlay-closed(); }
-        }
-        if root.overlay == "host-down": HostDownPage {
-            width: parent.width;
-            height: parent.height;
-            panel: HostDownBridge.page;
-            closable: true;
-        }
-        HostDownToast {
-            x: (parent.width - self.width) / 2;
-            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
-            shown: HostDownBridge.copied;
-        }
-        if QuickSummonBridge.toast != "": QuickSummonToast {
-            x: (parent.width - self.width) / 2;
-            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
-        }
-        if ArtifactPanelBridge.save-toast != "": Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: parent.height - (root.shortcuts-visible ? footer.height : 0px) - self.height - 24px;
-            height: 32px;
-            width: save-toast-row.preferred-width + 24px;
-            border-radius: 16px;
-            background: Palette.raised;
-            border-width: 1px;
-            border-color: Palette.success;
-            drop-shadow-blur: 10px;
-            drop-shadow-color: #00000044;
-            save-toast-row := HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 6px;
-                alignment: center;
-                Image {
-                    source: @image-url("icons/check.svg");
-                    width: 14px;
-                    height: 14px;
-                    y: (parent.height - self.height) / 2;
-                    colorize: Palette.success;
-                }
-                Text {
-                    text: ArtifactPanelBridge.save-toast;
-                    color: Palette.chrome-text;
-                    font-size: 12 * Look.unit;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
-            }
-        }
-        connection-page := ConnectionPage {
-            visible: root.overlay == "connection";
-            width: parent.width;
-            height: parent.height;
-            base-url: root.base-url;
-            state: root.dialog-state;
-            error: root.dialog-error;
-            connecting: root.dialog-state == "connecting" || root.dialog-state == "pairing";
-            can-cancel: root.has-agents;
-            stored: root.stored-credential;
-            hosts: root.saved-hosts;
-            repair(original, url, secret, pairing) => { root.repair-peer(original, url, secret, pairing); }
-            switch-content(url) => { root.switch-content(url); }
-            connect(url, token) => { root.connect-host(url, token); }
-            remove(url) => { root.remove-saved-host(url); }
-            pair(url, code) => { root.pair-host(url, code); }
-            forget => { root.forget-host(); }
-            cancel => { root.overlay-closed(); }
-        }
-        // ? : the keys that matter where the keyboard is. Esc, ? or a
-        // click outside closes it.
-        if root.overlay == "help": Rectangle {
-            width: parent.width;
-            height: parent.height;
-            background: #00000080;
-            TouchArea { clicked => { root.overlay-closed(); } }
-            Rectangle {
-                accessible-role: list;
-                accessible-id: "help";
-                accessible-label: root.help-title;
-                width: Math.min(parent.width - 40px, 820px);
-                height: help-column.preferred-height;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                background: Palette.raised;
-                border-width: 1px;
-                border-color: Palette.border;
-                border-radius: 8px;
-                TouchArea { }
-                help-column := VerticalLayout {
-                    padding: 18px;
-                    spacing: 12px;
-                    Text { text: root.help-title; color: Palette.chrome-text; font-size: 15 * Look.unit; font-weight: 700; }
-                    HorizontalLayout {
-                        spacing: 28px;
-                        alignment: start;
-                        for group in root.help-groups: VerticalLayout {
-                            spacing: 4px;
-                            alignment: start;
-                            Text { text: group.title; color: Palette.muted; font-size: 11 * Look.unit; font-weight: 700; }
-                            for item in group.items: HorizontalLayout {
-                                spacing: 10px;
-                                Text { text: item.keys; min-width: 72px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; }
-                                Text { text: item.label; color: Palette.chrome-text; font-size: 12 * Look.unit; }
-                            }
-                        }
-                    }
-                    Text { text: root.help-footer; color: Palette.muted; font-size: 11 * Look.unit; wrap: word-wrap; }
-                }
-            }
-        }
-        keymap := KeymapEditor {
-            visible: root.overlay == "keymap";
-            width: parent.width;
-            height: parent.height;
-            rows: root.keymap-rows;
-            context: root.keymap-context;
-            count: root.keymap-count;
-            filter: root.keymap-filter;
-            status: root.keymap-status;
-            error: root.keymap-error;
-            profile <=> root.keymap-profile;
-            clicked(action) => { root.keymap-clicked(action); }
-            rebind(action) => { root.keymap-rebind(action); }
-            context-step(delta) => { root.keymap-context-step(delta); }
-            filter-edited(text) => { root.keymap-filter-edited(text); }
-            import-profile(text) => { root.keymap-import(text); }
-            export-profile => { root.keymap-export(); }
-            reset => { root.keymap-reset(); }
-            done => { root.overlay-closed(); }
-        }
-        // ---- updates and teams
-        report-view := ReportView {
-            visible: root.overlay == "report" && !ArtifactPanelBridge.open;
-            width: parent.width;
-            height: parent.height;
-            title: root.report-title;
-            summary: root.report-summary;
-            html: root.report-html;
-            kind: root.report-kind;
-            blocks: root.overlay == "report" && !ArtifactPanelBridge.open ? root.report-blocks : root.empty-blocks;
-            links: root.report-links;
-            open-link(index) => { root.report-link(index); }
-            browser: root.report-browser;
-            open-browser => { root.report-open-browser(); }
-            link-clicked(url) => { root.link-clicked(url); }
-            done => { root.overlay-closed(); }
-        }
-        image-view := ImageView {
-            visible: root.overlay == "image";
-            width: parent.width;
-            height: parent.height;
-            images: root.image-view-images;
-            index: root.image-view-index;
-            moved(delta) => { root.image-view-moved(delta); }
-            done => { root.overlay-closed(); }
-        }
-        story-viewer := StoryViewer {
-            visible: root.overlay == "stories";
-            width: parent.width;
-            height: parent.height;
-        }
-        block-viewer := BlockView {
-            visible: root.overlay == "block" && !ArtifactPanelBridge.open;
-            width: parent.width;
-            height: parent.height;
-            block: root.block-view;
-            head: root.block-view-head;
-            body: root.overlay == "block" && !ArtifactPanelBridge.open ? root.block-view-body : root.empty-table-rows;
-            link-clicked(url) => { root.link-clicked(url); }
-            done => { root.overlay-closed(); }
-        }
-        artifact-panel-full := ArtifactSidePanel {
-            visible: ArtifactPanelBridge.open && ArtifactPanelBridge.fullscreen;
-            docked: false;
-            workspace-width: parent.width;
-            width: parent.width;
-            height: parent.height;
-        }
-        team-create := TeamCreateDialog {
-            visible: root.overlay == "team-create";
-            width: parent.width;
-            height: parent.height;
-            create(name) => { TeamsBridge.created(name); }
-            done => { root.overlay-closed(); }
-        }
-        team-edit := TeamEditDialog {
-            visible: root.overlay == "team-edit";
-            width: parent.width;
-            height: parent.height;
-            leaders: TeamsBridge.leaders;
-            leader-index <=> TeamsBridge.leader-index;
-            save(name, colour, leader) => { TeamsBridge.saved(name, colour, leader); }
-            done => { root.overlay-closed(); }
-        }
-        if root.overlay == "team-member": TeamMemberDialog {
-            width: parent.width;
-            height: parent.height;
-            agents: TeamsBridge.agents;
-            agent-index <=> TeamsBridge.agent-index;
-            add(index) => { TeamsBridge.member-added(index); }
-            done => { root.overlay-closed(); }
-        }
-        if root.overlay == "team-delete": TeamDeleteDialog {
-            width: parent.width;
-            height: parent.height;
-            team: TeamsBridge.title;
-            confirm => { TeamsBridge.deleted(); }
-            done => { root.overlay-closed(); }
-        }
-        processes := ProcessPopover {
-            visible: root.overlay == "processes";
-            width: parent.width;
-            height: parent.height;
-            name: root.process-name;
-            count: root.process-count;
-            jobs: root.process-jobs;
-            helpers: root.process-helpers;
-            note: root.process-note;
-            anchor-x: root.process-x;
-            anchor-y: root.process-y;
-            centered: root.process-centered;
-            mode: root.process-mode;
-            cursor: root.process-cursor;
-            confirm: root.process-confirm;
-            hint: root.process-hint;
-            output-title: root.process-output-title;
-            output-status: root.process-output-status;
-            output-progress: root.process-output-progress;
-            output-owner: root.process-output-owner;
-            output-lines: root.process-output-lines;
-            output-back: root.process-output-back;
-            output-events: root.process-output-events;
-            output-note: root.process-output-note;
-            output-outcome: root.process-output-outcome;
-            output-stoppable: root.process-output-stoppable;
-            helper-opened(session) => { root.process-helper-opened(session); }
-            job-opened(id) => { root.process-job-opened(id); }
-            stop-asked(kind, id) => { root.process-stop-asked(kind, id); }
-            answered(stop) => { root.process-answered(stop); }
-            dismissed => { root.overlay-closed(); }
-        }
-        // ---- launch dialogs (lazily mounted so startup and idle frames skip
-        // instantiating hidden modal trees and their drop-shadow surfaces)
-        if root.overlay == "new-session": NewSessionHub {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "start-agent": StartAgentDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "rename-agent": RenameAgentDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "pref-editor": PrefEditorDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "pref-confirm": PrefConfirmDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        // A native form's button asks its question (form_view.rs).
-        if root.overlay == "form-confirm": FormConfirmDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "assign-agent": AssignAgentDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "queue": QueueDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        // ---- preview versions
-        preview-panel := PreviewPanel {
-            visible: root.overlay == "preview";
-            width: parent.width;
-            height: parent.height;
-            versions: PreviewBridge.versions;
-            can-restart: PreviewBridge.can-restart;
-            busy: PreviewBridge.busy;
-            pinned: PreviewBridge.pinned;
-            error: PreviewBridge.error;
-            notice: PreviewBridge.notice;
-            current <=> PreviewBridge.current;
-            choose(hash) => { PreviewBridge.choose(hash); }
-            done => { root.overlay-closed(); }
-        }
-        // ---- profile and agent overlays (lazily mounted)
-        if root.overlay == "profile": AgentProfile {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "profile": ProfileLayers {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "publications": PublicationsPanel {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "voices": VoiceDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        if root.overlay == "orchestrator": OrchestratorDialog {
-            width: parent.width;
-            height: parent.height;
-        }
-        // Beside the chat, which previews the current family.
-        font-picker := FontPicker {
-            visible: root.overlay == "fonts";
-            width: parent.width;
-            height: parent.height;
-        }
-        // Over the chat, under the switcher: the numbered links.
-        if LinkHints.active: LinkHintLayer {
+        overlays := AppOverlays {
             x: 0;
             y: 0;
             width: parent.width;
             height: parent.height;
-            background: transparent;
-        }
-        if root.overlay == "quick-summon": QuickSummonOverlay {
-            width: parent.width;
-            height: parent.height;
+            overlay: root.overlay;
+            footer-inset: root.shortcuts-visible ? footer.height : 0px;
+            overlay-closed => { root.overlay-closed(); }
+            link-clicked(url) => { root.link-clicked(url); }
         }
         switcher := Switcher {
             visible: root.switcher-open;
@@ -1212,7 +584,6 @@ export component AppWindow inherits Window {
             dismissed => { root.switcher-dismissed(); }
             adjusted(index, delta) => { root.switcher-adjusted(index, delta); }
         }
-        // A video in fullscreen covers the whole window, whatever shows it.
         if PlaybackBridge.fullscreen: MediaPlayer {
             x: 0;
             y: 0;

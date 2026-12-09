@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use clarp_core::json::{self, Object};
 use serde_json::Value;
-use slint::{Model, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
 use crate::{App, AppWindow, ProcessHelper, ProcessJob, commands};
 use clarp_core::tr;
@@ -82,9 +82,10 @@ pub fn is_open(app: &App) -> bool {
 
 /// The explorer badge: the list under the indicator at (`x`, `y`).
 pub fn open_at(app: &App, window: &AppWindow, session: &str, x: f32, y: f32) {
-    window.set_process_centered(false);
-    window.set_process_x(x);
-    window.set_process_y(y);
+    let bridge = window.global::<crate::ProcessesBridge>();
+    bridge.set_centered(false);
+    bridge.set_anchor_x(x);
+    bridge.set_anchor_y(y);
     open(app, window, session, "");
     // A click gives the keyboard back to the composer, as it always has.
     PANEL.with(|p| p.borrow_mut().origin = "composer");
@@ -97,7 +98,7 @@ pub fn toggle(app: &App, window: &AppWindow) {
         commands::close_overlay(app, window);
         return;
     }
-    window.set_process_centered(true);
+    window.global::<crate::ProcessesBridge>().set_centered(true);
     // In the explorer, the row the keyboard is on.
     let cursor = window.get_sidebar_cursor().to_string();
     let session = if window.get_surface() == "updates" {
@@ -114,7 +115,7 @@ pub fn toggle(app: &App, window: &AppWindow) {
 
 /// An Updates job's Output or Cancel: that job, with every job behind it.
 pub fn open_job(app: &App, window: &AppWindow, job_id: &str, stop: bool) {
-    window.set_process_centered(true);
+    window.global::<crate::ProcessesBridge>().set_centered(true);
     open(app, window, "", job_id);
     if stop {
         ask_stop(app, window);
@@ -425,14 +426,15 @@ pub fn show(app: &App, window: &AppWindow) {
         };
         (p.cursor, p.confirm.clone(), note, p.back)
     });
-    window.set_process_name(name.into());
-    window.set_process_count(count.into());
-    crate::model_sync::sync_model_rc(&window.get_process_jobs(), jobs, |m| window.set_process_jobs(m));
-    crate::model_sync::sync_model_rc(&window.get_process_helpers(), helpers, |m| window.set_process_helpers(m));
-    window.set_process_note((if note.is_empty() { empty } else { note }).into());
-    window.set_process_cursor(cursor as i32);
-    window.set_process_mode(if output.is_empty() { "list".into() } else { "output".into() });
-    window.set_process_confirm(match &confirm {
+    let bridge = window.global::<crate::ProcessesBridge>();
+    bridge.set_name(name.into());
+    bridge.set_count(count.into());
+    crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
+    crate::model_sync::sync_model_rc(&bridge.get_helpers(), helpers, |m| bridge.set_helpers(m));
+    bridge.set_note((if note.is_empty() { empty } else { note }).into());
+    bridge.set_cursor(cursor as i32);
+    bridge.set_mode(if output.is_empty() { "list".into() } else { "output".into() });
+    bridge.set_confirm(match &confirm {
         // i18n: processes panel, confirmation before stopping a job; {} is the job's title
         Some(Target::Job { title, .. }) => tr!("Stop {}? Only this run stops; a newer one is left alone.", title).into(),
         // i18n: processes panel, confirmation before stopping a helper agent; {} is its name
@@ -459,19 +461,19 @@ pub fn show(app: &App, window: &AppWindow) {
         let events = detail.and_then(|d| d.as_ref().ok()).map(timeline).unwrap_or_default();
         let shown = events.len().saturating_sub(4);
         // i18n: chat list and processes, title of a background job that has none of its own (noun)
-        window.set_process_output_title(job.as_ref().map(job_title).unwrap_or_else(|| tr!("Background job")).into());
-        window.set_process_output_status(job.as_ref().map(|j| timing(j, now)).unwrap_or_default().into());
-        window.set_process_output_progress(progress.into());
-        crate::model_sync::sync_model_rc(&window.get_process_output_lines(), lines.into_iter().map(SharedString::from).collect(), |m| window.set_process_output_lines(m));
-        window.set_process_output_back(back.min(most) as i32);
-        crate::model_sync::sync_model_rc(&window.get_process_output_events(), events[shown..].iter().map(|e| SharedString::from(e.as_str())).collect(), |m| window.set_process_output_events(m));
-        window.set_process_output_note(note.into());
-        window.set_process_output_outcome(engine.job_outcome(&output).into());
-        window.set_process_output_stoppable(job.as_ref().is_some_and(stoppable));
-        window.set_process_output_owner(job.as_ref().map(|j| engine.chat_name(&text(j, "session"))).unwrap_or_default().into());
+        bridge.set_output_title(job.as_ref().map(job_title).unwrap_or_else(|| tr!("Background job")).into());
+        bridge.set_output_status(job.as_ref().map(|j| timing(j, now)).unwrap_or_default().into());
+        bridge.set_output_progress(progress.into());
+        crate::model_sync::sync_model_rc(&bridge.get_output_lines(), lines.into_iter().map(SharedString::from).collect(), |m| bridge.set_output_lines(m));
+        bridge.set_output_back(back.min(most) as i32);
+        crate::model_sync::sync_model_rc(&bridge.get_output_events(), events[shown..].iter().map(|e| SharedString::from(e.as_str())).collect(), |m| bridge.set_output_events(m));
+        bridge.set_output_note(note.into());
+        bridge.set_output_outcome(engine.job_outcome(&output).into());
+        bridge.set_output_stoppable(job.as_ref().is_some_and(stoppable));
+        bridge.set_output_owner(job.as_ref().map(|j| engine.chat_name(&text(j, "session"))).unwrap_or_default().into());
     }
     drop(engine);
-    window.set_process_hint(hint(window).into());
+    bridge.set_hint(hint(window).into());
 }
 
 /// The panel's hint line: the keys that work right now.
@@ -494,7 +496,7 @@ fn hint(window: &AppWindow) -> String {
             // i18n: process output hint: End jumps to the newest lines
             tr!("End latest"),
         ];
-        if window.get_process_output_stoppable() {
+        if window.global::<crate::ProcessesBridge>().get_output_stoppable() {
             // i18n: processes panel hint: x stops the job (imperative)
             parts.push(tr!("x stop"));
         }
@@ -504,7 +506,8 @@ fn hint(window: &AppWindow) -> String {
         parts.push(if direct { close } else { tr!("Esc back") });
         return parts.join(" · ");
     }
-    let rows = window.get_process_jobs().row_count() + window.get_process_helpers().row_count();
+    let bridge = window.global::<crate::ProcessesBridge>();
+    let rows = bridge.get_jobs().row_count() + bridge.get_helpers().row_count();
     if rows == 0 {
         return close;
     }

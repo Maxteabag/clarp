@@ -184,3 +184,44 @@ fn legacy_host_with_unadvertised_modules_falls_back_to_client_settings() {
     assert!(!host.requests("GET", "/teams").is_empty());
     assert!(!host.requests("GET", "/task-plan").is_empty());
 }
+
+#[test]
+fn disabled_features_ignore_live_sse_events_and_skip_refreshes() {
+    let host = Host::start("modules-sse-filter");
+    let mut settings = Settings::in_memory();
+    prefs::set_text(&mut settings, "modulespreset", "minimal").unwrap();
+
+    let mut d = Driver::with_settings(&host.base, settings);
+    d.connect();
+    d.settle(Duration::from_millis(300));
+
+    // Emit SSE events belonging to disabled optional features.
+    for ev in [
+        json!({"type": "attention-updated"}),
+        json!({"type": "artifact-updated", "artifact_id": "a1"}),
+        json!({"type": "story-updated"}),
+        json!({"type": "stories-updated"}),
+        json!({"type": "intention-updated"}),
+        json!({"type": "dashboard-updated", "dashboard_id": "d1"}),
+        json!({"type": "audio", "session": "rachel", "url": "/clips/ignored.mp3"}),
+        json!({"type": "notification-settings-changed", "events": [], "version": 42}),
+    ] {
+        host.control("/__control/event", ev);
+    }
+
+    d.settle(Duration::from_millis(500));
+
+    // None of the disabled feature endpoints should have been triggered by SSE.
+    for path in ["/attention", "/artifacts", "/intentions", "/dashboards", "/notification-settings"] {
+        assert!(
+            host.requests("GET", path).is_empty(),
+            "dropped SSE event for disabled feature must not fetch {path}"
+        );
+    }
+    assert!(
+        !d.engine.is_sse_event_allowed("audio")
+            && !d.engine.is_sse_event_allowed("attention-updated")
+            && !d.engine.is_sse_event_allowed("intention-updated")
+            && !d.engine.is_sse_event_allowed("dashboard-updated")
+    );
+}

@@ -286,7 +286,7 @@ impl Engine {
     }
 
     pub(crate) fn dashboards_sse(&mut self, signal: &SseSignal) {
-        if !self.module_enabled(ClarpModule::Dashboards) {
+        if !self.active_sse_event_kinds().contains("dashboard-updated") {
             return;
         }
         match signal {

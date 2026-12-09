@@ -3,9 +3,9 @@
 
 use std::cell::Cell;
 
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::{App, AppWindow, HelpGroup, Hint, commands};
+use crate::{App, AppWindow, DialogsBridge, HelpGroup, Hint, commands};
 
 pub const OVERLAY: &str = "help";
 
@@ -27,9 +27,10 @@ pub fn open(app: &App, window: &AppWindow) {
             items: ModelRc::new(VecModel::from(g.items.into_iter().map(|i| Hint { keys: i.keys.into(), label: i.label.into() }).collect::<Vec<_>>())),
         })
         .collect();
-    window.set_help_title(help.title.into());
-    window.set_help_groups(ModelRc::new(VecModel::from(groups)));
-    window.set_help_footer(help.footer.into());
+    let dialogs = window.global::<DialogsBridge>();
+    dialogs.set_help_title(help.title.into());
+    dialogs.set_help_groups(ModelRc::new(VecModel::from(groups)));
+    dialogs.set_help_footer(help.footer.into());
     commands::open_overlay(app, window, OVERLAY);
 }
 

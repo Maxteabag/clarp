@@ -34,7 +34,10 @@ impl Engine {
 
     /// Clips announced for `session` while this window was not listening.
     pub(crate) fn request_recoverable_clips(&mut self, session: &str) {
-        if self.server_info_loaded && !session.is_empty() && self.module_enabled(clarp_core::modules::ClarpModule::Voice) {
+        if self.server_info_loaded
+            && !session.is_empty()
+            && self.has_data_requirement(clarp_core::features::FeatureDataRequirement::VoicePlayback)
+        {
             self.api.get(&format!("recoverable:{session}"), "/clips/recoverable", &[("session", session)]);
         }
     }

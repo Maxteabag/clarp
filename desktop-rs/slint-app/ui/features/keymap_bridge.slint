@@ -1,0 +1,20 @@
+import { KeymapRow } from "../dialogs.slint";
+
+// Feature bridge for the Keymap editor overlay (keeps AppWindow free of Keymap props/callbacks).
+export global KeymapBridge {
+    in property <[KeymapRow]> rows;
+    in property <string> context;
+    in property <string> count;
+    in property <string> filter;
+    in property <string> status;
+    in property <string> error;
+    in-out property <string> profile;
+
+    callback clicked(string);
+    callback rebind(string);
+    callback context-step(int);
+    callback filter-edited(string);
+    callback import-profile(string);
+    callback export-profile();
+    callback reset();
+}

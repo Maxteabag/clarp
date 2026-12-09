@@ -1,0 +1,19 @@
+import { SavedHostRow } from "../dialogs.slint";
+
+// Feature bridge for the Host connection / pairing / saved-hosts overlay.
+export global ConnectionBridge {
+    in property <string> base-url;
+    in property <bool> connecting;
+    in property <bool> stored-credential;
+    in property <bool> has-agents;
+    in property <[SavedHostRow]> saved-hosts;
+    in property <string> dialog-error;
+    in property <string> dialog-state;
+
+    callback repair-peer(string, string, string, bool);
+    callback switch-content(string);
+    callback connect-host(string, string);
+    callback pair-host(string, string);
+    callback forget-host();
+    callback remove-saved-host(string);
+}

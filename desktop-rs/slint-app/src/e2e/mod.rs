@@ -1553,7 +1553,7 @@ fn keymap_check(out: String) {
     }
     let out2 = out.clone();
     fn current(window: &crate::AppWindow) -> Option<crate::KeymapRow> {
-        window.get_keymap_rows().iter().find(|r| r.current)
+        window.global::<crate::KeymapBridge>().get_rows().iter().find(|r| r.current)
     }
     fn bar(window: &crate::AppWindow) -> Vec<String> {
         window.get_hints().iter().map(|h| format!("{} {}", h.keys, h.label).trim().to_owned()).collect()
@@ -1576,8 +1576,8 @@ fn keymap_check(out: String) {
             if window.get_overlay() != "keymap" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.get_keymap_rows().row_count() > 0 && window.get_keymap_context() == "Everywhere", "Ctrl+Alt+, opens the key bindings, everywhere first");
-            check(window.get_keymap_profile().contains("\"version\": 2"), "with the profile");
+            check(window.global::<crate::KeymapBridge>().get_rows().row_count() > 0 && window.global::<crate::KeymapBridge>().get_context() == "Everywhere", "Ctrl+Alt+, opens the key bindings, everywhere first");
+            check(window.global::<crate::KeymapBridge>().get_profile().contains("\"version\": 2"), "with the profile");
             check(bar(window).iter().any(|h| h == "Enter Add key") && !bar(window).iter().any(|h| h.ends_with("Reset")), &format!("the bar has the editor's keys that work: {:?}", bar(window)));
             headless::press("/");
             headless::type_text("next agent");
@@ -1593,7 +1593,7 @@ fn keymap_check(out: String) {
             true
         })),
         ("capturing", Box::new(|_, window, _| {
-            if !window.get_keymap_status().contains("Press a key") {
+            if !window.global::<crate::KeymapBridge>().get_status().contains("Press a key") {
                 return false;
             }
             check(bar(window).iter().any(|h| h == "Esc Cancel"), "Enter waits for a key");
@@ -1601,10 +1601,10 @@ fn keymap_check(out: String) {
             true
         })),
         ("clash", Box::new(|_, window, _| {
-            if window.get_keymap_error().is_empty() {
+            if window.global::<crate::KeymapBridge>().get_error().is_empty() {
                 return false;
             }
-            let error = window.get_keymap_error();
+            let error = window.global::<crate::KeymapBridge>().get_error();
             check(error.contains("Ctrl+J already runs Next attention in Everywhere"), &format!("the clash is shown: {error}"));
             check(bar(window).iter().any(|h| h == "Enter Take it over"), "and how to resolve it");
             headless::press(Key::Return);
@@ -1614,12 +1614,12 @@ fn keymap_check(out: String) {
             if current(window).is_none_or(|r| !r.keys.contains("Ctrl+J")) {
                 return false;
             }
-            check(window.get_keymap_error().is_empty() && current(window).is_some_and(|r| r.custom), "Enter takes Ctrl+J over");
+            check(window.global::<crate::KeymapBridge>().get_error().is_empty() && current(window).is_some_and(|r| r.custom), "Enter takes Ctrl+J over");
             headless::press(Key::Return);
             true
         })),
         ("capture double", Box::new(|_, window, _| {
-            if !window.get_keymap_status().contains("Press a key") {
+            if !window.global::<crate::KeymapBridge>().get_status().contains("Press a key") {
                 return false;
             }
             headless::press(Key::RightArrow);
@@ -1636,17 +1636,17 @@ fn keymap_check(out: String) {
             true
         })),
         ("reserved capture", Box::new(|_, window, _| {
-            if !window.get_keymap_status().contains("Press a key") {
+            if !window.global::<crate::KeymapBridge>().get_status().contains("Press a key") {
                 return false;
             }
             headless::press_with(&[Key::Control], "v");
             true
         })),
         ("reserved", Box::new(move |_, window, elapsed| {
-            if !window.get_keymap_error().contains("reserved") || elapsed < Duration::from_millis(200) {
+            if !window.global::<crate::KeymapBridge>().get_error().contains("reserved") || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(true, &format!("a text editing key is refused: {}", window.get_keymap_error()));
+            check(true, &format!("a text editing key is refused: {}", window.global::<crate::KeymapBridge>().get_error()));
             shot(&out2, "keymap-01");
             headless::press(Key::Escape);
             true
@@ -2298,9 +2298,9 @@ fn connection_check(out: String) {
             if window.get_overlay() != "connection" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.get_base_url() == clarp_core::settings::normalized_base_url(&base()), "the page shows this Host");
+            check(window.global::<crate::ConnectionBridge>().get_base_url() == clarp_core::settings::normalized_base_url(&base()), "the page shows this Host");
             shot(&out2, "connection-01");
-            window.invoke_connect_host(base().into(), "wrong-token".into());
+            window.global::<crate::ConnectionBridge>().invoke_connect_host(base().into(), "wrong-token".into());
             true
         })),
         ("refused", Box::new(|app, _window, _| {
@@ -2308,7 +2308,7 @@ fn connection_check(out: String) {
                 return false;
             }
             check(true, "a wrong token is refused");
-            crate::window().expect("window").invoke_connect_host(base().into(), "probe-token".into());
+            crate::window().expect("window").global::<crate::ConnectionBridge>().invoke_connect_host(base().into(), "probe-token".into());
             true
         })),
         ("connected", Box::new(|app, _window, _| {
@@ -2316,7 +2316,7 @@ fn connection_check(out: String) {
                 return false;
             }
             check(true, "the right token connects");
-            crate::window().expect("window").invoke_pair_host(base().into(), "123456".into());
+            crate::window().expect("window").global::<crate::ConnectionBridge>().invoke_pair_host(base().into(), "123456".into());
             true
         })),
         ("paired", Box::new(|app, window, elapsed| {
@@ -2325,7 +2325,7 @@ fn connection_check(out: String) {
                 return false;
             }
             check(true, "a one-time code pairs this desktop and connects with its device token");
-            check(!window.get_stored_credential(), "with the keyring off, nothing is stored");
+            check(!window.global::<crate::ConnectionBridge>().get_stored_credential(), "with the keyring off, nothing is stored");
             headless::press(Key::Escape);
             true
         })),
@@ -2366,7 +2366,7 @@ fn connection_check(out: String) {
         // is found in the switcher by name, and Remove leaves it out.
         ("host saved", Box::new(|app, window, _| {
             let current = clarp_core::settings::normalized_base_url(&base());
-            if !window.get_saved_hosts().iter().any(|r| r.url == current.as_str() && r.current) {
+            if !window.global::<crate::ConnectionBridge>().get_saved_hosts().iter().any(|r| r.url == current.as_str() && r.current) {
                 return false;
             }
             check(true, "the Host that answered is saved and marked as the one in use");
@@ -2388,12 +2388,12 @@ fn connection_check(out: String) {
             if window.get_switcher_open() {
                 return false;
             }
-            window.invoke_remove_saved_host("http://127.0.0.1:9".into());
+            window.global::<crate::ConnectionBridge>().invoke_remove_saved_host("http://127.0.0.1:9".into());
             check(!app.engine.borrow().saved_hosts().iter().any(|h| h.url == "http://127.0.0.1:9"), "Remove leaves the Host out of the saved list");
             true
         })),
         ("host gone from the page", Box::new(|_, window, _| {
-            if window.get_saved_hosts().iter().any(|r| r.url == "http://127.0.0.1:9") {
+            if window.global::<crate::ConnectionBridge>().get_saved_hosts().iter().any(|r| r.url == "http://127.0.0.1:9") {
                 return false;
             }
             check(true, "and out of the connection page's list");
@@ -2577,11 +2577,11 @@ fn select_text_check(out: String) {
             if window.get_overlay() != "select-text" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            let body = window.get_select_body().to_string();
+            let body = window.global::<crate::DialogsBridge>().get_select_body().to_string();
             check(body.contains("Show me the plan") && body.contains("Step one, then step two."), &format!("a message's select icon opens the whole chat, so a selection can reach the others: {body:?}"));
-            let (from, to) = (window.get_select_from() as usize, window.get_select_to() as usize);
+            let (from, to) = (window.global::<crate::DialogsBridge>().get_select_from() as usize, window.global::<crate::DialogsBridge>().get_select_to() as usize);
             check(body.get(from..to) == Some("Step one, then step two."), &format!("with that message selected: {:?}", body.get(from..to)));
-            check(window.get_select_title().starts_with("Select text"), "under a Select text title");
+            check(window.global::<crate::DialogsBridge>().get_select_title().starts_with("Select text"), "under a Select text title");
             shot(&out, "select-text-01");
             headless::press(slint::platform::Key::Escape);
             true
@@ -2598,10 +2598,10 @@ fn select_text_check(out: String) {
             if window.get_overlay() != "select-text" {
                 return false;
             }
-            let body = window.get_select_body().to_string();
+            let body = window.global::<crate::DialogsBridge>().get_select_body().to_string();
             check(body.contains("You:\nShow me the plan") && body.contains("Step one, then step two."), &format!("the whole chat, each message under who wrote it: {body:?}"));
-            check(window.get_select_from() as usize == body.len() && window.get_select_to() as usize == body.len(), "the caret at the latest, nothing selected");
-            window.invoke_select_copy_all();
+            check(window.global::<crate::DialogsBridge>().get_select_from() as usize == body.len() && window.global::<crate::DialogsBridge>().get_select_to() as usize == body.len(), "the caret at the latest, nothing selected");
+            window.global::<crate::DialogsBridge>().invoke_select_copy_all();
             let copied = std::env::var_os("CLARP_TEST_CLIPBOARD").and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
             check(copied == body, &format!("Copy all copies all of it: {copied:?}"));
             headless::press(slint::platform::Key::Escape);
@@ -2876,7 +2876,7 @@ fn sidebar_check(out: String) {
             check(!turning.iter().chain(spinners(false).iter()).any(|s| within(s, &marks[0].2)), "the helpers mark keeps the agent glyph");
             let processes = marks[1].2;
             click_at(window, processes.0 + processes.2 / 2.0, processes.1 + processes.3 / 2.0);
-            let titles: Vec<String> = window.get_process_jobs().iter().map(|j| j.title.to_string()).collect();
+            let titles: Vec<String> = window.global::<crate::ProcessesBridge>().get_jobs().iter().map(|j| j.title.to_string()).collect();
             check(window.get_overlay() == "processes" && titles.iter().any(|t| t == "Watch the build"),
                 &format!("clicking a compact mark opens the process popover, as the full row's does: {titles:?}"));
             headless::press(Key::Escape);
@@ -3515,14 +3515,14 @@ fn updates_check(out: String) {
                 .map(|r| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0))
                 .unwrap_or((297.0, 128.0));
             click_at(window, px, py);
-            let jobs: Vec<crate::ProcessJob> = window.get_process_jobs().iter().collect();
+            let jobs: Vec<crate::ProcessJob> = window.global::<crate::ProcessesBridge>().get_jobs().iter().collect();
             check(window.get_overlay() == "processes", "clicking the row's indicator opens the process popover");
             check(!spinners(true).is_empty(), "Rachel's row shows a turning spinner for the job");
             check(
                 jobs.len() == 1 && jobs[0].title == "Index the docs" && jobs[0].detail == "watch · 12 of 48 files" && jobs[0].elapsed != "",
                 &format!("it lists the job with its kind, detail and running time: {:?}", jobs.first().map(|j| (j.detail.clone(), j.elapsed.clone()))),
             );
-            check(window.get_process_count() == "1 running", &format!("and counts it: {}", window.get_process_count()));
+            check(window.global::<crate::ProcessesBridge>().get_count() == "1 running", &format!("and counts it: {}", window.global::<crate::ProcessesBridge>().get_count()));
             true
         })),
         ("popover drawn", Box::new(move |_, _window, elapsed| {
@@ -3540,7 +3540,7 @@ fn updates_check(out: String) {
                 return false;
             }
             check(report().composer_focused, "Escape closes the popover; the composer has the keyboard back");
-            window.invoke_show_processes("rachel".into(), 330.0, 60.0);
+            window.global::<crate::ProcessesBridge>().invoke_show("rachel".into(), 330.0, 60.0);
             click_at(window, 1100.0, 700.0);
             check(window.get_overlay().is_empty(), "a click outside closes it too");
             true
@@ -3669,7 +3669,7 @@ fn updates_check(out: String) {
                 &format!("Deploy accepts the decision at the revision shown: {posted:?}"),
             );
             updates.invoke_cancel_job("j1".into());
-            check(window.get_overlay() == "processes" && window.get_process_confirm().contains("Index the docs"), &format!("Cancel asks first: {:?}", window.get_process_confirm()));
+            check(window.get_overlay() == "processes" && window.global::<crate::ProcessesBridge>().get_confirm().contains("Index the docs"), &format!("Cancel asks first: {:?}", window.global::<crate::ProcessesBridge>().get_confirm()));
             check(requests("DELETE", "/background-jobs/j1").is_empty(), "nothing is cancelled before the answer");
             headless::press(Key::Return);
             check(updates.get_jobs().row_data(0).is_some_and(|j| j.pending), "the job's cancel is in flight");
@@ -3704,8 +3704,8 @@ fn updates_check(out: String) {
             if window.get_overlay() != "report" || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            let blocks: Vec<crate::MessageBlock> = window.get_report_blocks().iter().collect();
-            check(window.get_report_title() == "Findings" && window.get_report_summary() == "What we found" && !window.get_report_html(), "Read opens the report with its title and summary");
+            let blocks: Vec<crate::MessageBlock> = window.global::<crate::ReportBridge>().get_blocks().iter().collect();
+            check(window.global::<crate::ReportBridge>().get_title() == "Findings" && window.global::<crate::ReportBridge>().get_summary() == "What we found" && !window.global::<crate::ReportBridge>().get_html(), "Read opens the report with its title and summary");
             check(blocks.len() == 2 && blocks[0].kind == "heading" && blocks[1].kind == "prose", &format!("its Markdown body: {:?}", blocks.iter().map(|b| b.kind.clone()).collect::<Vec<_>>()));
             shot(&out3, "updates-03-report");
             headless::press(Key::Escape);
@@ -3717,8 +3717,8 @@ fn updates_check(out: String) {
             }
             check(window.get_surface() == "updates" && window.get_updates_focused(), "Escape closes the report, back on the Updates");
             window.global::<crate::UpdatesBridge>().invoke_open_report("html1".into());
-            let heading = window.get_report_blocks().row_data(0);
-            check(window.get_report_html() && heading.is_some_and(|b| b.kind == "heading"), "an HTML report reads as its headings and text");
+            let heading = window.global::<crate::ReportBridge>().get_blocks().row_data(0);
+            check(window.global::<crate::ReportBridge>().get_html() && heading.is_some_and(|b| b.kind == "heading"), "an HTML report reads as its headings and text");
             if window.global::<crate::ArtifactPanelBridge>().get_open() {
                 window.global::<crate::ArtifactPanelBridge>().invoke_close();
                 check(window.get_overlay().is_empty(), "closing the side panel closes the report");

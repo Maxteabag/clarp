@@ -20,7 +20,7 @@ use super::{Stage, check, control, posts, report, requests, run_stages, shot};
 use crate::headless;
 
 fn lines(window: &crate::AppWindow) -> Vec<String> {
-    window.get_process_output_lines().iter().map(|l| l.to_string()).collect()
+    window.global::<crate::ProcessesBridge>().get_output_lines().iter().map(|l| l.to_string()).collect()
 }
 
 fn last_line(window: &crate::AppWindow) -> String {
@@ -28,7 +28,7 @@ fn last_line(window: &crate::AppWindow) -> String {
 }
 
 fn titles(window: &crate::AppWindow) -> Vec<String> {
-    window.get_process_jobs().iter().map(|j| j.title.to_string()).collect()
+    window.global::<crate::ProcessesBridge>().get_jobs().iter().map(|j| j.title.to_string()).collect()
 }
 
 fn which(window: &crate::AppWindow) -> Vec<String> {
@@ -78,25 +78,25 @@ pub fn processes_check(out: String) {
             if !open(window) || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.get_process_name() == "Rachel" && window.get_process_centered(), "Ctrl+Shift+P in the composer opens Rachel's processes");
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel" && window.global::<crate::ProcessesBridge>().get_centered(), "Ctrl+Shift+P in the composer opens Rachel's processes");
             check(titles(window) == ["Watch the build", "Tail the logs"], &format!("her jobs, oldest first: {:?}", titles(window)));
-            let helpers: Vec<String> = window.get_process_helpers().iter().map(|h| h.name.to_string()).collect();
+            let helpers: Vec<String> = window.global::<crate::ProcessesBridge>().get_helpers().iter().map(|h| h.name.to_string()).collect();
             check(helpers == ["Mike"], &format!("and her running helper: {helpers:?}"));
-            check(window.get_process_cursor() == 0 && window.get_keyboard_mode() == "PROCESSES", &format!("the keyboard is on the first row ({})", window.get_keyboard_mode()));
-            check(window.get_process_hint() == "j/k move · Enter open · x stop · Esc close", &format!("the panel says its keys: {:?}", window.get_process_hint()));
+            check(window.global::<crate::ProcessesBridge>().get_cursor() == 0 && window.get_keyboard_mode() == "PROCESSES", &format!("the keyboard is on the first row ({})", window.get_keyboard_mode()));
+            check(window.global::<crate::ProcessesBridge>().get_hint() == "j/k move · Enter open · x stop · Esc close", &format!("the panel says its keys: {:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out1, "processes-01-list");
             headless::press("j");
             true
         })),
         ("j", Box::new(|_, window, _| {
-            if window.get_process_cursor() != 1 {
+            if window.global::<crate::ProcessesBridge>().get_cursor() != 1 {
                 return false;
             }
             headless::press(Key::DownArrow);
             true
         })),
         ("down", Box::new(|_, window, _| {
-            if window.get_process_cursor() != 2 {
+            if window.global::<crate::ProcessesBridge>().get_cursor() != 2 {
                 return false;
             }
             check(true, "j and Down move down to the helper");
@@ -105,7 +105,7 @@ pub fn processes_check(out: String) {
             true
         })),
         ("up", Box::new(|_, window, _| {
-            if window.get_process_cursor() != 0 {
+            if window.global::<crate::ProcessesBridge>().get_cursor() != 0 {
                 return false;
             }
             check(true, "k and Up move back up");
@@ -113,15 +113,15 @@ pub fn processes_check(out: String) {
             true
         })),
         ("output", Box::new(move |_, window, elapsed| {
-            if window.get_process_mode() != "output" || last_line(window) != "build step 30 ok" || elapsed < Duration::from_millis(300) {
+            if window.global::<crate::ProcessesBridge>().get_mode() != "output" || last_line(window) != "build step 30 ok" || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.get_process_output_title() == "Watch the build", "Enter opens the job's output");
-            let status = window.get_process_output_status().to_string();
+            check(window.global::<crate::ProcessesBridge>().get_output_title() == "Watch the build", "Enter opens the job's output");
+            let status = window.global::<crate::ProcessesBridge>().get_output_status().to_string();
             check(status.starts_with("running 5m") && status.contains("♥"), &format!("with how long it has run and its heartbeat: {status}"));
             check(lines(window).len() == 18, &format!("the log's newest lines: {}", lines(window).len()));
             check(!requests("GET", "/background-jobs/w1").is_empty(), "read from the Host's job detail");
-            check(window.get_process_hint().contains("x stop") && window.get_process_hint().contains("Esc back"), &format!("{:?}", window.get_process_hint()));
+            check(window.global::<crate::ProcessesBridge>().get_hint().contains("x stop") && window.global::<crate::ProcessesBridge>().get_hint().contains("Esc back"), &format!("{:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out2, "processes-02-output");
             let sent = control("/__control/job-log", &json!({"job_id": "w1", "append": "build step 31 ok\n"}));
             check(sent.is_ok(), "the job writes another line");
@@ -136,7 +136,7 @@ pub fn processes_check(out: String) {
             true
         })),
         ("scrolled", Box::new(|_, window, _| {
-            if window.get_process_output_back() != 1 {
+            if window.global::<crate::ProcessesBridge>().get_output_back() != 1 {
                 return false;
             }
             check(last_line(window) == "build step 30 ok", "k scrolls the log back a line");
@@ -144,7 +144,7 @@ pub fn processes_check(out: String) {
             true
         })),
         ("latest", Box::new(|_, window, _| {
-            if window.get_process_output_back() != 0 {
+            if window.global::<crate::ProcessesBridge>().get_output_back() != 0 {
                 return false;
             }
             check(last_line(window) == "build step 31 ok", "End follows the newest line again");
@@ -152,17 +152,17 @@ pub fn processes_check(out: String) {
             true
         })),
         ("confirm", Box::new(move |_, window, elapsed| {
-            if window.get_process_confirm().is_empty() || elapsed < Duration::from_millis(200) {
+            if window.global::<crate::ProcessesBridge>().get_confirm().is_empty() || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.get_process_confirm().contains("Stop Watch the build?"), &format!("x asks first: {:?}", window.get_process_confirm()));
-            check(window.get_process_hint() == "y/Enter stop · n/Esc keep running", &format!("{:?}", window.get_process_hint()));
+            check(window.global::<crate::ProcessesBridge>().get_confirm().contains("Stop Watch the build?"), &format!("x asks first: {:?}", window.global::<crate::ProcessesBridge>().get_confirm()));
+            check(window.global::<crate::ProcessesBridge>().get_hint() == "y/Enter stop · n/Esc keep running", &format!("{:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out3, "processes-03-confirm");
             headless::press("n");
             true
         })),
         ("kept", Box::new(|_, window, _| {
-            if !window.get_process_confirm().is_empty() {
+            if !window.global::<crate::ProcessesBridge>().get_confirm().is_empty() {
                 return false;
             }
             check(requests("DELETE", "/background-jobs/w1").is_empty(), "n keeps it running: nothing reaches the Host");
@@ -172,16 +172,16 @@ pub fn processes_check(out: String) {
         })),
         ("stopped", Box::new(|_, window, _| {
             let deletes = requests("DELETE", "/background-jobs/w1");
-            if deletes.is_empty() || window.get_process_output_outcome() != "Stopped" || !window.get_process_output_status().starts_with("cancelled") {
+            if deletes.is_empty() || window.global::<crate::ProcessesBridge>().get_output_outcome() != "Stopped" || !window.global::<crate::ProcessesBridge>().get_output_status().starts_with("cancelled") {
                 return false;
             }
             check(deletes.len() == 1 && deletes[0]["body"] == json!({"expected_generation": 2}), &format!("y stops this run of the job, by its generation: {deletes:?}"));
-            check(true, &format!("it says so: {}", window.get_process_output_status()));
+            check(true, &format!("it says so: {}", window.global::<crate::ProcessesBridge>().get_output_status()));
             headless::press(Key::Escape);
             true
         })),
         ("back", Box::new(|_, window, _| {
-            if window.get_process_mode() != "list" {
+            if window.global::<crate::ProcessesBridge>().get_mode() != "list" {
                 return false;
             }
             check(open(window), "Escape on the output goes back to the list");
@@ -217,14 +217,14 @@ pub fn processes_check(out: String) {
             if !open(window) || window.get_switcher_open() || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.get_process_name() == "Rachel", "Enter opens the selected agent's processes");
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", "Enter opens the selected agent's processes");
             check(titles(window) == ["Tail the logs"], &format!("the stopped job is gone: {:?}", titles(window)));
             headless::press(Key::End);
             headless::press(Key::Delete);
             true
         })),
         ("helper confirm", Box::new(|_, window, _| {
-            if !window.get_process_confirm().contains("Stop Mike?") {
+            if !window.global::<crate::ProcessesBridge>().get_confirm().contains("Stop Mike?") {
                 return false;
             }
             check(true, "Delete on the helper asks first too");
@@ -233,10 +233,10 @@ pub fn processes_check(out: String) {
         })),
         ("helper stopped", Box::new(|_, window, _| {
             // The fake Host answers as an older one: what Stop did is unknown.
-            if !posts("/stop").iter().any(|p| p["body"]["session"] == "mike") || window.get_process_note() == "Asked Mike to stop." {
+            if !posts("/stop").iter().any(|p| p["body"]["session"] == "mike") || window.global::<crate::ProcessesBridge>().get_note() == "Asked Mike to stop." {
                 return false;
             }
-            check(window.get_process_note() == "Mike: Stopped · effects unknown", &format!("Enter stops the helper's turn and says what the Host did: {:?}", window.get_process_note()));
+            check(window.global::<crate::ProcessesBridge>().get_note() == "Mike: Stopped · effects unknown", &format!("Enter stops the helper's turn and says what the Host did: {:?}", window.global::<crate::ProcessesBridge>().get_note()));
             headless::press(Key::Escape);
             true
         })),
@@ -272,7 +272,7 @@ pub fn processes_check(out: String) {
             if !open(window) {
                 return false;
             }
-            check(window.get_process_name() == "Rachel", "Space j opens them from the chat");
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", "Space j opens them from the chat");
             headless::press(Key::Escape);
             true
         })),
@@ -295,7 +295,7 @@ pub fn processes_check(out: String) {
             if !open(window) {
                 return false;
             }
-            check(window.get_process_name() == "Rachel", "Shift+P on Rachel's explorer row opens hers");
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", "Shift+P on Rachel's explorer row opens hers");
             headless::press(Key::Escape);
             true
         })),
@@ -313,7 +313,7 @@ pub fn processes_check(out: String) {
             if !open(window) {
                 return false;
             }
-            check(window.get_process_name() == "Rachel", ":jobs opens them");
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Rachel", ":jobs opens them");
             headless::press("q");
             true
         })),
@@ -335,20 +335,20 @@ pub fn processes_check(out: String) {
             true
         })),
         ("every job", Box::new(|_, window, elapsed| {
-            if !open(window) || window.get_process_jobs().row_count() < 2 || elapsed < Duration::from_millis(300) {
+            if !open(window) || window.global::<crate::ProcessesBridge>().get_jobs().row_count() < 2 || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.get_process_name() == "Background jobs", "on Updates it lists every job");
-            let details: Vec<String> = window.get_process_jobs().iter().map(|j| j.detail.to_string()).collect();
+            check(window.global::<crate::ProcessesBridge>().get_name() == "Background jobs", "on Updates it lists every job");
+            let details: Vec<String> = window.global::<crate::ProcessesBridge>().get_jobs().iter().map(|j| j.detail.to_string()).collect();
             check(details.iter().any(|d| d.starts_with("Rachel") && d.contains("cancelled")), &format!("with whose it is and how it ended: {details:?}"));
             headless::press(Key::Return);
             true
         })),
         ("job output", Box::new(|_, window, _| {
-            if window.get_process_mode() != "output" || lines(window).is_empty() {
+            if window.global::<crate::ProcessesBridge>().get_mode() != "output" || lines(window).is_empty() {
                 return false;
             }
-            check(window.get_process_output_title() == "Watch the build", "Enter shows a finished job's output too");
+            check(window.global::<crate::ProcessesBridge>().get_output_title() == "Watch the build", "Enter shows a finished job's output too");
             headless::press(Key::Escape);
             headless::press(Key::Escape);
             true
@@ -362,12 +362,12 @@ pub fn processes_check(out: String) {
             true
         })),
         ("output button", Box::new(|_, window, _| {
-            let note = window.get_process_output_note();
-            if window.get_process_mode() != "output" || note.is_empty() || note == "Reading its output…" {
+            let note = window.global::<crate::ProcessesBridge>().get_output_note();
+            if window.global::<crate::ProcessesBridge>().get_mode() != "output" || note.is_empty() || note == "Reading its output…" {
                 return false;
             }
-            check(window.get_process_output_title() == "Tail the logs", "a job's Output button opens its output");
-            check(window.get_process_output_note() == "This process didn't register a log.", &format!("and says why it has none: {:?}", window.get_process_output_note()));
+            check(window.global::<crate::ProcessesBridge>().get_output_title() == "Tail the logs", "a job's Output button opens its output");
+            check(window.global::<crate::ProcessesBridge>().get_output_note() == "This process didn't register a log.", &format!("and says why it has none: {:?}", window.global::<crate::ProcessesBridge>().get_output_note()));
             headless::press(Key::Escape);
             true
         })),

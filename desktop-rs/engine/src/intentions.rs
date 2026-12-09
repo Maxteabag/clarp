@@ -496,7 +496,7 @@ impl Engine {
     }
 
     pub(crate) fn intentions_sse(&mut self, signal: &SseSignal) {
-        if !self.module_enabled(ClarpModule::Intentions) {
+        if !self.active_sse_event_kinds().contains("intention-updated") {
             return;
         }
         match signal {

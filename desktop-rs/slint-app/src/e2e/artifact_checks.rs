@@ -282,8 +282,8 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
                 }
                 return false;
             }
-            check(window.get_report_title() == "Quarterly cost report" && window.get_report_blocks().row_count() > 0, "a plain report opens in Clarp's preview");
-            check(window.get_report_browser(), "which offers its whole page in the browser (B)");
+            check(window.global::<crate::ReportBridge>().get_title() == "Quarterly cost report" && window.global::<crate::ReportBridge>().get_blocks().row_count() > 0, "a plain report opens in Clarp's preview");
+            check(window.global::<crate::ReportBridge>().get_browser(), "which offers its whole page in the browser (B)");
             headless::press("b");
             true
         })),
@@ -776,10 +776,10 @@ fn plan_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the plan: overlay {:?}", window.get_overlay())); true };
             }
-            check(window.get_report_title() == "Ship the Slint desktop client to the beta group before the end of the quarter", "the plan opens in the report viewer, under its title");
-            check(window.get_report_summary() == "Ship 2.0 · Beta testers on the Slint app · 2/5 done", &format!("with its plan, goal and progress: {:?}", window.get_report_summary()));
+            check(window.global::<crate::ReportBridge>().get_title() == "Ship the Slint desktop client to the beta group before the end of the quarter", "the plan opens in the report viewer, under its title");
+            check(window.global::<crate::ReportBridge>().get_summary() == "Ship 2.0 · Beta testers on the Slint app · 2/5 done", &format!("with its plan, goal and progress: {:?}", window.global::<crate::ReportBridge>().get_summary()));
             // Three items and two subtasks, a row each under the header.
-            let rows = window.get_report_blocks().iter().find(|b| b.kind == "table").map(|b| b.rows.row_count()).unwrap_or(0);
+            let rows = window.global::<crate::ReportBridge>().get_blocks().iter().find(|b| b.kind == "table").map(|b| b.rows.row_count()).unwrap_or(0);
             check(rows == 6, &format!("and every item and subtask, a row each: {rows} rows"));
             shot(&out2, "artifacts-05b-plan-open");
             headless::press(slint::platform::Key::Escape);
@@ -861,8 +861,8 @@ fn document_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the document: overlay {:?}", window.get_overlay())); true };
             }
-            let blocks = window.get_report_blocks().row_count();
-            check(window.get_report_title() == "A very long report" && blocks >= 200, &format!("the whole document in the report viewer: {:?}, {blocks} blocks", window.get_report_title()));
+            let blocks = window.global::<crate::ReportBridge>().get_blocks().row_count();
+            check(window.global::<crate::ReportBridge>().get_title() == "A very long report" && blocks >= 200, &format!("the whole document in the report viewer: {:?}, {blocks} blocks", window.global::<crate::ReportBridge>().get_title()));
             shot(&out2, "artifacts-06b-document-open");
             headless::press(slint::platform::Key::Escape);
             true
@@ -928,7 +928,7 @@ fn research_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the research: overlay {:?}", window.get_overlay())); true };
             }
-            check(window.get_report_title().starts_with("Desktop agent clients in 2026") && window.get_report_kind() == "RESEARCH", &format!("in the report viewer, as research: {:?}", window.get_report_kind()));
+            check(window.global::<crate::ReportBridge>().get_title().starts_with("Desktop agent clients in 2026") && window.global::<crate::ReportBridge>().get_kind() == "RESEARCH", &format!("in the report viewer, as research: {:?}", window.global::<crate::ReportBridge>().get_kind()));
             shot(&out2, "artifacts-07b-research-open");
             headless::press(slint::platform::Key::Escape);
             true
@@ -989,9 +989,9 @@ fn code_change_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the change: overlay {:?}", window.get_overlay())); true };
             }
-            let blocks: Vec<crate::MessageBlock> = window.get_report_blocks().iter().collect();
+            let blocks: Vec<crate::MessageBlock> = window.global::<crate::ReportBridge>().get_blocks().iter().collect();
             let diff = blocks.iter().find(|b| b.kind == "code").map(|b| b.text.to_string()).unwrap_or_default();
-            check(window.get_report_kind() == "CODE CHANGE" && window.get_report_summary() == "clarp · slint-artifacts · 4560a8ed", &format!("the change, where and which commit: {:?} {:?}", window.get_report_kind(), window.get_report_summary()));
+            check(window.global::<crate::ReportBridge>().get_kind() == "CODE CHANGE" && window.global::<crate::ReportBridge>().get_summary() == "clarp · slint-artifacts · 4560a8ed", &format!("the change, where and which commit: {:?} {:?}", window.global::<crate::ReportBridge>().get_kind(), window.global::<crate::ReportBridge>().get_summary()));
             check(diff.contains("-fn main() {}") && diff.contains("+    println!(\"cards\");"), &format!("with its diff: {diff:?}"));
             check(blocks.len() >= 2, "and a link to its source");
             shot(&out2, "artifacts-08b-code-change-open");
@@ -1060,9 +1060,9 @@ fn data_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the table: overlay {:?}", window.get_overlay())); true };
             }
-            let tables: Vec<usize> = window.get_report_blocks().iter().filter(|b| b.kind == "table").map(|b| b.rows.row_count()).collect();
+            let tables: Vec<usize> = window.global::<crate::ReportBridge>().get_blocks().iter().filter(|b| b.kind == "table").map(|b| b.rows.row_count()).collect();
             // The chart (bar: a row per category) and the grid (header and 120 rows).
-            check(window.get_report_kind() == "DATA" && tables.contains(&121), &format!("the whole table in the report viewer: {tables:?}"));
+            check(window.global::<crate::ReportBridge>().get_kind() == "DATA" && tables.contains(&121), &format!("the whole table in the report viewer: {tables:?}"));
             // The chart's first 30 categories as bars, then the grid.
             check(tables == [31, 121], &format!("with its chart first, a bar per category: {tables:?}"));
             shot(&out2, "artifacts-09b-data-open");
@@ -1373,10 +1373,10 @@ fn release_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the release: overlay {:?}", window.get_overlay())); true };
             }
-            let blocks: Vec<crate::MessageBlock> = window.get_report_blocks().iter().collect();
+            let blocks: Vec<crate::MessageBlock> = window.global::<crate::ReportBridge>().get_blocks().iter().collect();
             // iOS's detail: version, build, revision, repository, then the notes and a link.
             let facts = blocks.iter().find(|b| b.kind == "table").map(|b| b.rows.row_count()).unwrap_or(0);
-            check(window.get_report_kind() == "RELEASE" && facts == 5, &format!("the release in the report viewer, its facts in a table: {:?} {facts} rows", window.get_report_kind()));
+            check(window.global::<crate::ReportBridge>().get_kind() == "RELEASE" && facts == 5, &format!("the release in the report viewer, its facts in a table: {:?} {facts} rows", window.global::<crate::ReportBridge>().get_kind()));
             let body = crate::artifacts_view::detail(&app_now(), "rel-ready").map(|d| clarp_core::json::string(&d, "body")).unwrap_or_default();
             check(blocks.iter().any(|b| b.kind == "heading") && body.contains("Every artifact type embedded") && body.contains("[Open source](https://github.com/example/clarp/releases/2.4.0)"), &format!("with its notes and a link to its source: {body:?}"));
             shot(&out2, "artifacts-13b-release-open");
@@ -2550,7 +2550,7 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" && elapsed < Duration::from_secs(2) {
                 return false;
             }
-            check(window.get_overlay() == "report" && window.get_report_blocks().row_count() > 0 && window.get_report_browser(),
+            check(window.get_overlay() == "report" && window.global::<crate::ReportBridge>().get_blocks().row_count() > 0 && window.global::<crate::ReportBridge>().get_browser(),
                 &format!("Updates shows the big report's quick preview, the browser a key away: overlay {:?}", window.get_overlay()));
             headless::press("b");
             true
@@ -2732,11 +2732,11 @@ pub(super) fn artifact_summary_check(out: String) {
             true
         })),
         ("report shows", Box::new(|_, window, elapsed| {
-            if (window.get_overlay() != "report" || window.get_report_blocks().row_count() == 0) && elapsed < Duration::from_secs(10) {
+            if (window.get_overlay() != "report" || window.global::<crate::ReportBridge>().get_blocks().row_count() == 0) && elapsed < Duration::from_secs(10) {
                 return false;
             }
-            check(window.get_overlay() == "report" && window.get_report_title() == "Agentretten, offentlig stil" && window.get_report_blocks().row_count() > 0,
-                &format!("the report is read, then shows: overlay {:?} title {:?}", window.get_overlay(), window.get_report_title()));
+            check(window.get_overlay() == "report" && window.global::<crate::ReportBridge>().get_title() == "Agentretten, offentlig stil" && window.global::<crate::ReportBridge>().get_blocks().row_count() > 0,
+                &format!("the report is read, then shows: overlay {:?} title {:?}", window.get_overlay(), window.global::<crate::ReportBridge>().get_title()));
             check(reads_since().0 == 1, &format!("two quick opens read it once: {:?}", reads_since()));
             headless::press(slint::platform::Key::Escape);
             true
