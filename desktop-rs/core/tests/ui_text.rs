@@ -25,6 +25,9 @@ const SOURCES: &[&str] = &["core/src", "engine/src", "net/src", "slint-app/src",
 
 /// Files that draw nothing: the headless checks and their driver.
 fn draws_nothing(path: &Path) -> bool {
+    if path.components().any(|c| c.as_os_str() == "e2e") {
+        return true;
+    }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     name.ends_with("_checks.rs") || matches!(name, "driver.rs" | "headless.rs" | "ui_text.rs")
 }
