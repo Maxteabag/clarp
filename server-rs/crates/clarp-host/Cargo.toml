@@ -14,6 +14,7 @@ clarp-backend.workspace = true
 clarp-codec.workspace = true
 clarp-dashboards.workspace = true
 clarp-intentions.workspace = true
+clarp-janitors.workspace = true
 clarp-kernel.workspace = true
 clarp-ports.workspace = true
 clarp-protocol.workspace = true

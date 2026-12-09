@@ -76,66 +76,20 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
 
 /// The kind of thing the janitors' book is, among what is left with the fleet: what is left
 /// of it once its tables are kept apart.
-const KIND: &str = "janitors";
-const ALL: &str = "all";
-/// The book's tables, each a kind of its own with one record a row: a run of a janitor, or
-/// one change of one, writes what changed of it and nothing of the rest. A book kept whole
-/// before is read, and kept apart at once.
-const TABLES: [(&str, &str); 7] = [
-    ("configs", "janitor-config"),
-    ("triggers", "janitor-trigger"),
-    ("builtins", "janitor-builtin"),
-    ("runs", "janitor-run"),
-    ("progress", "janitor-progress"),
-    ("creations", "janitor-creation"),
-    ("alerts", "janitor-alert"),
-];
+const KIND: &str = clarp_janitors::BOOK_KIND;
+const ALL: &str = clarp_janitors::ALL_KEY;
+/// The book's tables, each a kind of its own with one record a row.
+const TABLES: [(&str, &str); 7] = clarp_janitors::BOOK_TABLES;
 
 /// A record written with a change of the book, by a desk that keeps its own beside it.
-pub(crate) type Row = (&'static str, String, Vec<u8>);
+pub(crate) type Row = clarp_janitors::BookRow;
 /// A record let go with a change of the book.
-pub(crate) type Gone = (&'static str, String);
+pub(crate) type Gone = clarp_janitors::BookGone;
 
-/// What one change of the book writes: each row of a table that is new or changed, each
-/// that went, and what is left of the book where that changed. `before`: nothing, where all
-/// of it is written.
+/// What one change of the book writes: delegates table diffing to [`clarp_janitors`].
 fn written(before: Option<&Book>, after: &Book) -> (Vec<Row>, Vec<Gone>) {
     let as_value = |book: &Book| serde_json::to_value(book).unwrap_or(Value::Null);
-    let mut after = as_value(after);
-    let mut before = before.map(as_value).unwrap_or(Value::Null);
-    let (mut rows, mut gone) = (Vec::new(), Vec::new());
-    for (table, kind) in TABLES {
-        let table_of = |book: &mut Value| {
-            let fields = book.as_object_mut();
-            fields
-                .and_then(|fields| fields.remove(table))
-                .unwrap_or(Value::Null)
-        };
-        let (now, was) = (table_of(&mut after), table_of(&mut before));
-        let (now, was) = (
-            now.as_object().cloned().unwrap_or_default(),
-            was.as_object().cloned().unwrap_or_default(),
-        );
-        for (key, row) in &now {
-            if was.get(key) != Some(row) {
-                rows.push((
-                    kind,
-                    key.clone(),
-                    serde_json::to_vec(row).unwrap_or_default(),
-                ));
-            }
-        }
-        let went = was.keys().filter(|key| !now.contains_key(*key));
-        gone.extend(went.map(|key| (kind, key.clone())));
-    }
-    if after != before {
-        rows.push((
-            KIND,
-            ALL.to_string(),
-            serde_json::to_vec(&after).unwrap_or_default(),
-        ));
-    }
-    (rows, gone)
+    clarp_janitors::diff_book_values(before.map(as_value), as_value(after))
 }
 
 /// Keeps a change of the book, and what a desk keeps beside it, in one write. What reached the
@@ -183,13 +137,13 @@ async fn kept_then_shown<E>(
     Ok(())
 }
 /// What a schedule is taken to be apart when it cannot be read: a day.
-const A_DAY_S: i64 = 86_400;
+const A_DAY_S: i64 = clarp_janitors::DEFAULT_INTERVAL_SECS;
 /// The tool a janitor of the Host's own runs on where its job recommends one this Host
 /// has not.
-const OWN_TOOL: &str = "codex";
+const OWN_TOOL: &str = clarp_janitors::OWN_TOOL;
 
 /// Who a run's turn is from, as the apps file it: the Host itself, for a janitor.
-const FROM_A_JANITOR: &str = "janitor";
+const FROM_A_JANITOR: &str = clarp_janitors::FROM_A_JANITOR;
 
 /// The janitors of this Host. `None` until the book was read where it is kept.
 #[derive(Default)]
@@ -277,12 +231,7 @@ impl World for Around<'_> {
 
     fn directory(&self, path: &str) -> String {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
-        let named = python::strip(path);
-        let named = match named.strip_prefix("~/") {
-            Some(rest) => format!("{home}/{rest}"),
-            None if named == "~" => home.clone(),
-            None => named.to_string(),
-        };
+        let named = clarp_janitors::expand_home_prefix(python::strip(path), &home);
         let there = !named.is_empty() && std::path::Path::new(&named).is_dir();
         if there { named } else { home }
     }
@@ -321,12 +270,7 @@ impl Desk {
                 .and_then(|kept| serde_json::from_slice(&kept).ok())
                 .filter(Value::is_object)
                 .unwrap_or_else(|| json!({}));
-            let filled = |table: &str, whole: &Value| {
-                whole[table]
-                    .as_object()
-                    .is_some_and(|rows| !rows.is_empty())
-            };
-            let kept_whole = TABLES.iter().any(|(table, _)| filled(table, &whole));
+            let kept_whole = clarp_janitors::has_legacy_whole_tables(&whole);
             // Each row alone: one that is not its table's is carried through, left out of the
             // book and kept as it came (the book's writes touch only rows it holds, and delete
             // none it does not), counted and said once (`kept.rs`).
@@ -496,10 +440,16 @@ impl Desk {
             not_amended(app, amended);
         }
         // A run the change cut off may not go on: its turn is taken back.
-        let was_out = before.runs.values().filter(|run| run.out());
-        let cut_off = was_out.filter(|run| book.runs.get(&run.run_id).is_none_or(|run| !run.out()));
-        for run in cut_off {
-            take_back(app, &run.agent_id, &run.run_id).await;
+        let cut_off = clarp_janitors::find_cut_off_runs(
+            before
+                .runs
+                .values()
+                .filter(|run| run.out())
+                .map(|run| (run.agent_id.as_str(), run.run_id.as_str())),
+            |run_id| book.runs.get(run_id).is_some_and(|run| run.out()),
+        );
+        for (agent_id, run_id) in cut_off {
+            take_back(app, &agent_id, &run_id).await;
         }
         Ok(book.shown(key, &Around::new(app), now_ms))
     }

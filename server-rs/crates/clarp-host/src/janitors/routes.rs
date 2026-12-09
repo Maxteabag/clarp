@@ -8,7 +8,7 @@ use clarp_kernel::janitors::book::{Asked, Config, World};
 use clarp_kernel::janitors::{self as rules, Refused, runs, schedule};
 use clarp_kernel::python;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
 use super::{Around, OWN_TOOL, keep};
@@ -41,13 +41,8 @@ pub(crate) async fn asked(
 
 /// A janitor as it goes out: with both sides of its scope named, also where what is kept
 /// names none (the janitors of the Host's own watch every agent).
-pub(super) fn as_sent(mut janitor: Value) -> Value {
-    let mut scope = json!({ "agent_ids": [], "exclude_agent_ids": [] });
-    if let (Some(whole), Some(kept)) = (scope.as_object_mut(), janitor["scope"].as_object()) {
-        whole.extend(kept.clone());
-        janitor["scope"] = scope;
-    }
-    janitor
+pub(super) fn as_sent(janitor: Value) -> Value {
+    clarp_janitors::normalize_scope(janitor)
 }
 
 fn refusal(refused: &Refused) -> Response {
@@ -73,37 +68,13 @@ fn unavailable(why: &Unavailable) -> Response {
 /// A body as the Python Host reads one: nothing is an empty object, and what is no object
 /// is nothing.
 fn object(body: &Bytes) -> Option<Asked> {
-    if body.is_empty() {
-        return Some(Map::new());
-    }
-    match serde_json::from_slice(body) {
-        Ok(Value::Object(fields)) => Some(fields),
-        _ => None,
-    }
+    clarp_janitors::parse_json_object(body)
 }
 
 /// The revision an app says it saw, as the Python Host reads it (`janitor_http._revision`):
 /// a whole number above nothing, also written as a text.
 pub(super) fn revision(said: Option<&Value>) -> Result<Value, &'static str> {
-    let number = match said {
-        Some(Value::Bool(_)) => return Err("expected_revision must be an integer"),
-        Some(Value::Number(number)) => match (number.as_i64(), number.as_f64()) {
-            (Some(whole), _) => Some((i128::from(whole), false)),
-            (None, Some(fraction)) if fraction.is_finite() => {
-                Some((fraction.trunc() as i128, fraction.fract() != 0.0))
-            }
-            _ => None,
-        },
-        Some(Value::String(written)) => python::int(written).map(|whole| (whole, false)),
-        _ => None,
-    };
-    match number {
-        None => Err("expected_revision is required"),
-        Some((whole, fraction)) if whole < 1 || fraction => {
-            Err("expected_revision must be a positive integer")
-        }
-        Some((whole, _)) => Ok(json!(u64::try_from(whole).unwrap_or(u64::MAX))),
-    }
+    clarp_janitors::parse_revision_with(said, python::int)
 }
 
 /// Tells the apps to read the janitors again.
@@ -202,7 +173,7 @@ async fn more(
         return no_route("route");
     }
     let limit = match count(query.limit.as_deref(), i128::from(runs::RUNS_SHOWN)) {
-        Ok(limit) => i64::try_from(limit.clamp(1, 100)).unwrap_or(runs::RUNS_SHOWN),
+        Ok(limit) => clarp_janitors::clamp_runs_limit(limit, runs::RUNS_SHOWN),
         Err(why) => return bad(&why),
     };
     let read = app
@@ -239,7 +210,7 @@ async fn preview(State(app): State<App>, Query(query): Query<Preview>) -> Respon
         query.timezone.unwrap_or_default(),
     );
     let asked = match count(query.count.as_deref(), 3) {
-        Ok(asked) => i64::try_from(asked.clamp(1, 10)).unwrap_or(3),
+        Ok(asked) => clarp_janitors::clamp_preview_count(asked, 3),
         Err(why) => return bad(&why),
     };
     match schedule::preview(&expression, &zone, app.clock.now_ms(), asked) {
@@ -250,11 +221,7 @@ async fn preview(State(app): State<App>, Query(query): Query<Preview>) -> Respon
 
 /// The fields of a request that are a janitor's own to say.
 fn fields(asked: &Asked, keys: &[&str]) -> Asked {
-    let named = keys.iter().filter_map(|key| {
-        let value = asked.get(*key)?;
-        Some(((*key).to_string(), value.clone()))
-    });
-    named.collect()
+    clarp_janitors::pick_fields(asked, keys)
 }
 
 /// `POST /janitors`: an agent is made a janitor, paused, with the job a request names.
@@ -321,16 +288,7 @@ async fn make(State(app): State<App>, body: Bytes) -> Response {
     } else {
         key
     };
-    let job = fields(
-        &asked,
-        &[
-            "template_id",
-            "scope",
-            "attachments",
-            "options",
-            "execution",
-        ],
-    );
+    let job = fields(&asked, clarp_janitors::CREATE_FIELDS);
     let made = app.janitors.change(&app, &key, |book, world, now_ms| {
         book.create(&key, &job, world, now_ms)
     });
@@ -365,7 +323,11 @@ pub(crate) fn tool_can_change(app: &App, key: &str) -> bool {
         return false;
     };
     let status = &member.agent.view().status;
-    status.backend_session.is_none() && status.live.is_none() && status.waiting.is_empty()
+    clarp_janitors::can_change_tool(
+        status.backend_session.is_some(),
+        status.live.is_some(),
+        !status.waiting.is_empty(),
+    )
 }
 
 /// `POST /janitors/<session>/configure`, `/enabled`, `/reset-defaults`, `/adopt-options`.
@@ -392,22 +354,11 @@ async fn change(
     };
     let done = match action.as_str() {
         "configure" => {
-            let keys = [
-                "template_id",
-                "scope",
-                "attachments",
-                "model",
-                "effort",
-                "execution",
-                "backend",
-                "options",
-            ];
-            let job = fields(&asked, &keys);
+            let job = fields(&asked, clarp_janitors::CONFIGURE_FIELDS);
             // A janitor is given another tool while it has no conversation with the one it
             // has: one that has is started again to change its tool, which this Host does
             // not do yet.
-            let another = job.get("backend").filter(|named| !named.is_null());
-            let another = another.is_some_and(|named| *named != agent["backend"]);
+            let another = clarp_janitors::is_backend_change_requested(&job, &agent["backend"]);
             if another && !tool_can_change(&app, &key) {
                 return refusal(&Refused::new(
                     400,
@@ -527,7 +478,9 @@ async fn remove(
 
 /// `GET /janitor-runs/<run>/context`: what a run is given to read when its turn begins.
 async fn run_read(State(app): State<App>, Path(rest): Path<String>) -> Response {
-    let Some((run_id, "context")) = rest.split_once('/') else {
+    let Some(clarp_janitors::RunRouteTarget::Context(run_id)) =
+        clarp_janitors::parse_run_route(&rest)
+    else {
         return no_route("route");
     };
     let read = app
@@ -559,7 +512,9 @@ async fn run_said(State(app): State<App>, Path(rest): Path<String>, body: Bytes)
     let Some(asked) = object(&body) else {
         return bad("Expected a JSON object");
     };
-    let Some((run_id, "activity")) = rest.split_once('/') else {
+    let Some(clarp_janitors::RunRouteTarget::Activity(run_id)) =
+        clarp_janitors::parse_run_route(&rest)
+    else {
         return no_route("route");
     };
     let (activity, summary) = (text_of(&asked, "activity"), text_of(&asked, "summary"));
@@ -606,7 +561,7 @@ pub async fn install(app: &App) -> Result<(), Unavailable> {
         // that go with that tool, and none with another.
         let recommended = job["recommended_backend"].as_str().unwrap_or(OWN_TOOL);
         let has = clarp_backend::by_id(recommended).is_some();
-        let backend = if has { recommended } else { OWN_TOOL };
+        let backend = clarp_janitors::resolve_builtin_backend(recommended, has);
         let word = |key: &str| {
             job[key]
                 .as_str()
@@ -614,24 +569,16 @@ pub async fn install(app: &App) -> Result<(), Unavailable> {
                 .unwrap_or_default()
                 .to_string()
         };
-        let mut wanted = json!({ "executor": "ephemeral", "provider": backend });
-        if let (Some(wanted), Some(seed)) =
-            (wanted.as_object_mut(), job["seed_execution"].as_object())
-        {
-            wanted.extend(seed.clone());
-        }
         // A way to run that this Host's tools have not (shut off from everything) is left out.
-        let plain = json!({ "executor": "ephemeral", "provider": backend });
+        let (wanted, plain) = clarp_janitors::builtin_execution_candidates(job, backend);
         let execution = rules::execution(role, Some(&wanted), backend)
             .or_else(|_| rules::execution(role, Some(&plain), backend));
         let Ok(execution) = execution else {
             continue;
         };
         let directory = app.fleet.directory();
-        let session = match directory.anyone(&format!("clarp-{role}")) {
-            None => format!("clarp-{role}"),
-            Some(_) => format!("clarp-{role}-{}", &agent_id[..8]),
-        };
+        let name_taken = directory.anyone(&format!("clarp-{role}")).is_some();
+        let session = clarp_janitors::builtin_session_name(role, agent_id, name_taken);
         let seed = JanitorSeed {
             agent_id: Some(agent_id.to_string()),
             session,
@@ -646,40 +593,14 @@ pub async fn install(app: &App) -> Result<(), Unavailable> {
         let Ok(made) = app.fleet.make_janitor(seed).await? else {
             continue;
         };
-        let first = job["default_trigger_id"].as_str().unwrap_or_default();
-        let seeds = match job["seed_attachments"].as_array() {
-            Some(seeds) => seeds.clone(),
-            None => vec![json!({ "trigger_id": first, "config": {} })],
-        };
-        let asked: Vec<Value> = seeds
-            .iter()
-            .map(|seed| {
-                let trigger = seed["trigger_id"].as_str().unwrap_or_default();
-                let id = if trigger == first {
-                    format!("builtin-{role}-v1")
-                } else {
-                    format!("builtin-{role}-{trigger}-v1")
-                };
-                json!({ "attachment_id": id, "trigger_id": trigger, "config": seed["config"] })
-            })
-            .collect();
+        let asked = clarp_janitors::builtin_attachment_seeds(role, job);
         let mut world = Around::new(app);
         let mut keeping = Installing { world: &mut world };
         let Ok(taken) = rules::attachment_values(&json!(asked), &made.agent_id, role, &mut keeping)
         else {
             continue;
         };
-        // The one that finds whom a spoken message is for comes with its options chosen: the
-        // Python Host installs it with what its owner had set for the router before there
-        // were janitors, which on a Host where nothing was set is what the job has by default.
-        let mut options = Map::new();
-        if role == "message-delegator" {
-            for option in job["options"].as_array().map_or(&[][..], Vec::as_slice) {
-                if let Some(key) = option["key"].as_str() {
-                    options.insert(key.to_string(), option["default"].clone());
-                }
-            }
-        }
+        let options = clarp_janitors::builtin_default_options(role, job);
         let config = Config {
             template_id: role.clone(),
             revision: 1,
@@ -745,16 +666,11 @@ async fn set_policy(State(app): State<App>, body: Bytes) -> Response {
     };
     let configuration = body.get("configuration").unwrap_or(&Value::Null);
     // A policy that names Antigravity can be saved before any client has opened its picker.
-    if configuration["model_chain"]
-        .as_array()
-        .is_some_and(|chain| {
-            chain.iter().any(|model| {
-                model["provider"].as_str().is_some_and(|provider| {
-                    clarp_backend::canonical_id(provider) == clarp_backend::agy_acp::ID
-                })
-            })
-        })
-    {
+    if clarp_janitors::policy_mentions_provider(
+        configuration,
+        clarp_backend::agy_acp::ID,
+        clarp_backend::canonical_id,
+    ) {
         app.models.found_once(app.clock.now_ms()).await;
     }
     let result = app

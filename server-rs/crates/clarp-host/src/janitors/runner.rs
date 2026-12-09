@@ -30,25 +30,27 @@ fn turn_of(app: &App, run: &Run) -> (Option<i64>, Option<Ended>) {
         return (None, None);
     };
     let last = view.status.last.as_ref();
-    let failed = |why: String| Ended { failed: true, why };
-    let ended = match last
+    let outcome = match last
         .filter(|last| last.id.0 == end.turn)
         .map(|last| &last.outcome)
     {
-        Some(Outcome::Completed) => Ended::default(),
-        Some(Outcome::Failed { reason, .. } | Outcome::Interrupted { reason }) => {
-            failed(reason.clone())
+        Some(Outcome::Completed) => clarp_janitors::TurnOutcomeSummary::Completed,
+        Some(Outcome::Failed { reason, .. }) => {
+            clarp_janitors::TurnOutcomeSummary::Failed(reason.clone())
         }
-        Some(Outcome::Stopped { by, .. }) => failed(format!("Stopped by {by}")),
-        Some(Outcome::Replaced { .. }) => return (None, None),
-        Some(Outcome::Withdrawn { .. }) => {
-            failed("Its turn was taken back before it started".to_string())
+        Some(Outcome::Interrupted { reason }) => {
+            clarp_janitors::TurnOutcomeSummary::Interrupted(reason.clone())
         }
-        // Its end is known and no more of it: what the end says of itself holds.
-        None => Ended {
-            failed: end.status != "completed",
-            why: String::new(),
-        },
+        Some(Outcome::Stopped { by, .. }) => {
+            clarp_janitors::TurnOutcomeSummary::StoppedBy(by.clone())
+        }
+        Some(Outcome::Replaced { .. }) => clarp_janitors::TurnOutcomeSummary::Replaced,
+        Some(Outcome::Withdrawn { .. }) => clarp_janitors::TurnOutcomeSummary::Withdrawn,
+        None => clarp_janitors::TurnOutcomeSummary::FallbackStatus(end.status.clone()),
+    };
+    let ended = match clarp_janitors::classify_turn_end(outcome) {
+        clarp_janitors::RunEndDecision::Ignore => return (None, None),
+        clarp_janitors::RunEndDecision::Ended { failed, why } => Ended { failed, why },
     };
     (end.started_at_ms, Some(ended))
 }
@@ -64,15 +66,8 @@ async fn deliver(app: &App, hand: &Handed) -> Delivery {
     let managed_model = app
         .janitors
         .read(app, |book, _, _| {
-            let frozen = book
-                .runs
-                .get(&hand.run_id)?
-                .configuration
-                .get("effective_chain")?;
-            let first = &frozen["chain"][0];
-            (frozen["source"] == "global" && first["provider"] == member.record.backend)
-                .then(|| first["model"].as_str().map(str::to_owned))
-                .flatten()
+            let run = book.runs.get(&hand.run_id)?;
+            clarp_janitors::frozen_managed_model(&run.configuration, &member.record.backend)
         })
         .await
         .ok()
@@ -242,12 +237,6 @@ fn visit_idle_bindings(app: &App, after: &mut (String, String)) {
     }
 }
 
-/// Maximum sleep duration of the janitor runner when no scheduled run, active keeper,
-/// or visitable idle binding is due sooner.
-const IDLE_CAP: Duration = Duration::from_secs(120);
-/// Sleep cap when the label-auditor janitor is enabled (matches its retry interval).
-const LABEL_AUDITOR_CAP: Duration = Duration::from_secs(15);
-
 /// Whether any agent currently has an idle provider binding that `visit_idle_bindings`
 /// needs to poll.
 fn has_visitable_bindings(app: &App) -> bool {
@@ -291,26 +280,24 @@ fn has_visitable_bindings(app: &App) -> bool {
     false
 }
 
-/// Computes the next sleep duration for the janitor runner from armed deadlines so an idle
-/// Host sleeps up to [`IDLE_CAP`] instead of waking every 2 seconds, while waking immediately
-/// via [`Desk::wake`] when configuration or triggers change.
+/// Computes the next sleep duration for the janitor runner from armed deadlines by delegating
+/// the schedule sleep-budget decision to [`clarp_janitors::compute_runner_wait_ms`].
 async fn next_wait(app: &App, every: Duration) -> Duration {
-    // Explicit sub-default test intervals keep their fast cadence.
-    if app.config.janitors_checked_every_ms < 2_000 {
+    if app.config.janitors_checked_every_ms < clarp_janitors::FAST_CADENCE_THRESHOLD_MS {
         return every;
     }
     if has_visitable_bindings(app) {
         return every;
     }
-    let min_sleep = Duration::from_millis(50);
-    let mut wait = IDLE_CAP;
-    let book_wait = app
+    let book_snapshot = app
         .janitors
         .read(app, |book, world, now_ms| {
-            let mut due = IDLE_CAP;
+            let mut has_in_flight = false;
+            let mut deadlines = Vec::new();
             for id in book.scheduled(world) {
                 if book.out_for(&id).is_some() {
-                    return every;
+                    has_in_flight = true;
+                    break;
                 }
                 let next_at = book.triggers.get(&id).and_then(|trigger| {
                     let generation = book.configs.get(&trigger.agent_id).map(|c| c.generation);
@@ -320,39 +307,52 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
                         .and_then(|p| p.next_run_at)
                         .or(trigger.next_run_at)
                 });
-                match next_at {
-                    Some(at) => {
-                        let rem_ms = u64::try_from((at - now_ms).max(0)).unwrap_or(0);
-                        due = due.min(Duration::from_millis(rem_ms).max(min_sleep));
-                    }
-                    None => {
-                        due = due.min(every);
-                    }
-                }
+                deadlines.push(next_at);
             }
-            if !book.eligible("audio-bookkeeper", world).is_empty() {
-                due = due.min(every);
-            }
-            if book
+            let has_audio_bookkeeper = !book.eligible("audio-bookkeeper", world).is_empty();
+            let has_label_auditor = book
                 .resolve("label-auditor", None, world)
                 .ok()
                 .flatten()
-                .is_some()
-            {
-                due = due.min(LABEL_AUDITOR_CAP);
-            }
-            due
+                .is_some();
+            (
+                now_ms,
+                has_in_flight,
+                deadlines,
+                has_audio_bookkeeper,
+                has_label_auditor,
+            )
         })
         .await;
-    if let Ok(due) = book_wait {
-        wait = wait.min(due);
-    }
-    if let Some(at) = app.quota_keeper.next_due_ms(app.janitors.changes()) {
-        let now_ms = app.clock.now_ms();
-        let rem_ms = u64::try_from((at - now_ms).max(0)).unwrap_or(0);
-        wait = wait.min(Duration::from_millis(rem_ms).max(every));
-    }
-    wait.max(min_sleep)
+    let Ok((
+        now_ms,
+        has_in_flight_scheduled_run,
+        scheduled_deadlines_ms,
+        has_audio_bookkeeper,
+        has_label_auditor,
+    )) = book_snapshot
+    else {
+        let every_ms = u64::try_from(every.as_millis()).unwrap_or(u64::MAX);
+        let fallback_ms = match app.quota_keeper.next_due_ms(app.janitors.changes()) {
+            Some(at) => {
+                let rem_ms = u64::try_from((at - app.clock.now_ms()).max(0)).unwrap_or(0);
+                clarp_janitors::IDLE_CAP_MS.min(rem_ms.max(every_ms))
+            }
+            None => clarp_janitors::IDLE_CAP_MS,
+        };
+        return Duration::from_millis(fallback_ms.max(clarp_janitors::MIN_SLEEP_MS));
+    };
+    let snapshot = clarp_janitors::RunnerScheduleSnapshot {
+        checked_every_ms: app.config.janitors_checked_every_ms,
+        now_ms,
+        has_visitable_bindings: false,
+        has_in_flight_scheduled_run,
+        scheduled_deadlines_ms,
+        has_audio_bookkeeper,
+        has_label_auditor,
+        quota_due_ms: app.quota_keeper.next_due_ms(app.janitors.changes()),
+    };
+    Duration::from_millis(clarp_janitors::compute_runner_wait_ms(&snapshot))
 }
 
 /// Starts the runner: sleeps until the earliest armed janitor/keeper deadline (capped at

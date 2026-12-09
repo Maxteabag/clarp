@@ -13,18 +13,9 @@ use crate::tools::{ToolAnswer, ToolCall};
 
 // ---- clarp-admin janitor --------------------------------------------------------------------
 
-/// A name as it stands in an address: what is no letter, no digit and none of `_.-~` as its
-/// bytes in hex (Python's `quote(name, safe="")`).
+/// A name as it stands in an address: delegates percent-encoding to [`clarp_janitors`].
 fn quoted(name: &str) -> String {
-    let mut out = String::new();
-    for byte in name.bytes() {
-        if byte.is_ascii_alphanumeric() || b"_.-~".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+    clarp_janitors::percent_encode(name)
 }
 
 /// A JSON object an option carries: written out, or `@` and the file it is in.
@@ -45,24 +36,6 @@ fn object_of(call: &ToolCall, given: &str) -> Result<serde_json::Map<String, Val
     }
 }
 
-/// A UUID as Python's `str(uuid.UUID(text))` writes it; `None` for what is none.
-fn as_uuid(text: &str) -> Option<String> {
-    let text = text.trim_start_matches("urn:").trim_start_matches("uuid:");
-    let hex: String = text.chars().filter(|sign| !"{}-".contains(*sign)).collect();
-    if hex.len() != 32 || !hex.chars().all(|sign| sign.is_ascii_hexdigit()) {
-        return None;
-    }
-    let hex = hex.to_ascii_lowercase();
-    let parts = [
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..],
-    ];
-    Some(parts.join("-"))
-}
-
 /// One request of the janitors' routes, taken as the Python tool takes an answer: what the
 /// Host refuses ends the tool, with the Host's words and the tool's own around them.
 async fn janitor_asked(
@@ -75,26 +48,12 @@ async fn janitor_asked(
     if status < 400 {
         return Ok(answer);
     }
-    let mut detail = match answer.get("error") {
-        Some(Value::String(why)) => why.clone(),
-        Some(other) => other.to_string(),
-        None => {
-            let reason = StatusCode::from_u16(status).ok();
-            let reason = reason.and_then(|status| status.canonical_reason());
-            format!("HTTP Error {status}: {}", reason.unwrap_or_default())
-        }
-    };
-    if status == 404 {
-        detail =
-            format!("Janitor or route unavailable; this Host may not support Janitors. {detail}");
-    } else if status == 409 {
-        detail.push_str(
-            " Inspect the current configuration and repeat your intent; nothing was retried.",
-        );
-    }
+    let reason = StatusCode::from_u16(status)
+        .ok()
+        .and_then(|code| code.canonical_reason());
     Err(ToolAnswer::said(
         1,
-        format!("Janitor request failed ({status}): {detail}"),
+        clarp_janitors::format_http_error(status, reason, &answer),
     ))
 }
 
@@ -107,9 +66,11 @@ async fn janitor_sent(
     body: Option<Value>,
 ) -> Result<Value, ToolAnswer> {
     if dry {
-        let shown =
-            json!({ "dry_run": true, "method": method.as_str(), "path": path, "body": body });
-        return Ok(shown);
+        return Ok(clarp_janitors::build_dry_run_envelope(
+            method.as_str(),
+            path,
+            body,
+        ));
     }
     janitor_asked(app, method, path, body.as_ref()).await
 }
@@ -278,45 +239,16 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
         (Err(why), _) | (_, Err(why)) => return usage(command, &why),
     };
     let option = |name: &str| parsed.option(name).map(str::to_string);
-    // What a `configure` or a `create` sends: the object `--config` carries, with what the
-    // other options name over it.
+    // What a `configure` or a `create` sends: delegates validation and merging to `clarp_janitors`.
     let configuration = |create: bool| -> Result<serde_json::Map<String, Value>, String> {
-        let mut body = config.clone().unwrap_or_default();
-        let mut allowed = vec![
-            "template_id",
-            "scope",
-            "attachments",
-            "model",
-            "effort",
-            "execution",
-            "backend",
-            "options",
-        ];
-        if create {
-            allowed.extend(["name", "cwd", "session", "request_id"]);
-        }
-        let mut unknown: Vec<&str> = body.keys().map(String::as_str).collect();
-        unknown.retain(|key| !allowed.contains(key));
-        unknown.sort_unstable();
-        if !unknown.is_empty() {
-            return Err(format!(
-                "unsupported configuration fields: {}",
-                unknown.join(", ")
-            ));
-        }
-        for (name, key) in [
-            ("--template", "template_id"),
-            ("--model", "model"),
-            ("--effort", "effort"),
-        ] {
-            if let Some(value) = option(name) {
-                body.insert(key.to_string(), json!(value));
-            }
-        }
-        if let Some(scope) = &scope {
-            body.insert("scope".to_string(), Value::Object(scope.clone()));
-        }
-        Ok(body)
+        clarp_janitors::build_configuration_body(
+            config.as_ref(),
+            parsed.option("--template"),
+            parsed.option("--model"),
+            parsed.option("--effort"),
+            scope.as_ref(),
+            create,
+        )
     };
     // What the tool says before it asks: the id of a request for a new janitor, so that the
     // request can be sent again whatever becomes of its answer.
@@ -360,35 +292,19 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
             }
             "attach" => {
                 let named = option("--trigger").unwrap_or_default();
-                let read = named.rsplit_once('@').and_then(|(trigger, version)| {
-                    let digits = !version.is_empty() && version.chars().all(|sign| sign.is_ascii_digit());
-                    let version = version.parse::<i64>().ok().filter(|version| digits && *version >= 1);
-                    version.filter(|_| !trigger.is_empty()).map(|version| (trigger, version))
-                });
-                let Some((trigger, version)) = read else {
+                if clarp_janitors::parse_versioned_trigger(&named).is_none() {
                     let why = "--trigger must be a versioned identifier such as agent-work-completed@1";
                     return Err(failed(why));
-                };
-                let current = janitor_asked(app, Method::GET, &path, None).await?;
-                let current = &current["janitor"];
-                let seen = expected.or_else(|| current["revision"].as_i64()).unwrap_or(0);
-                let keys = ["attachment_id", "trigger_id", "trigger_version", "enabled", "config"];
-                let has = current["attachments"].as_array().map_or(&[][..], Vec::as_slice);
-                let mut attachments: Vec<Value> = has
-                    .iter()
-                    .map(|row| {
-                        let kept = keys.iter().filter_map(|key| Some(((*key).to_string(), row.get(*key)?.clone())));
-                        Value::Object(kept.collect())
-                    })
-                    .collect();
-                attachments.push(json!({
-                    "trigger_id": trigger, "trigger_version": version, "enabled": true,
-                    "config": config.clone().unwrap_or_default(),
-                }));
-                let mut body = json!({ "expected_revision": seen, "attachments": attachments });
-                if let Some(scope) = &scope {
-                    body["scope"] = Value::Object(scope.clone());
                 }
+                let current = janitor_asked(app, Method::GET, &path, None).await?;
+                let body = clarp_janitors::build_attach_body(
+                    &named,
+                    &current["janitor"],
+                    expected,
+                    config.as_ref(),
+                    scope.as_ref(),
+                )
+                .map_err(|why| failed(&why))?;
                 let asked = format!("{path}/configure");
                 janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
             }
@@ -426,58 +342,32 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                 janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
             }
             "create" => {
-                let mut body = configuration(true).map_err(|why| failed(&why))?;
-                let truthy = |body: &serde_json::Map<String, Value>, key: &str| {
-                    body.get(key).is_some_and(|value| match value {
-                        Value::Null | Value::Bool(false) => false,
-                        Value::String(text) => !text.is_empty(),
-                        _ => true,
-                    })
-                };
-                let identity = ["name", "backend", "cwd"];
-                if let Some(agent) = option("--agent").filter(|agent| !agent.is_empty()) {
-                    if identity.iter().any(|key| truthy(&body, key)) {
-                        let why = "conversion takes --agent without new-agent identity fields";
-                        return Err(failed(why));
-                    }
-                    body.insert("session".to_string(), json!(agent));
-                } else {
-                    for key in identity {
-                        if let Some(value) = option(&format!("--{key}")) {
-                            body.insert(key.to_string(), json!(value));
-                        }
-                    }
-                    let whole = identity.iter().all(|key| truthy(&body, key));
-                    if !truthy(&body, "session") && !whole {
-                        return Err(failed("provide --agent or all of --name, --backend and --cwd"));
-                    }
-                }
-                if !body.contains_key("template_id") {
-                    body.insert("template_id".to_string(), json!("task-labels"));
-                }
-                let supplied = option("--request-id").or_else(|| {
-                    let carried = body.get("request_id").filter(|id| !id.is_null());
-                    carried.map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_string))
-                });
-                if truthy(&body, "session") {
-                    if supplied.is_some() {
-                        let why = "--request-id is only for creating a new identity; conversion uses its existing session";
-                        return Err(failed(why));
-                    }
-                } else {
-                    // A new agent made as a janitor is one request however often it is sent:
-                    // its key is said before the request, so that it can be sent again.
-                    let request_id = match &supplied {
-                        Some(supplied) => as_uuid(supplied),
-                        None => as_uuid(&ids::hex(16)),
-                    };
-                    let Some(request_id) = request_id else {
-                        return Err(failed("request_id must be a UUID"));
-                    };
+                let generated = ids::hex(16);
+                let plan = clarp_janitors::build_create_body(&clarp_janitors::CreateBodyInput {
+                    base_config: config.as_ref(),
+                    template: parsed.option("--template"),
+                    model: parsed.option("--model"),
+                    effort: parsed.option("--effort"),
+                    scope: scope.as_ref(),
+                    agent: parsed.option("--agent"),
+                    name: parsed.option("--name"),
+                    backend: parsed.option("--backend"),
+                    cwd: parsed.option("--cwd"),
+                    explicit_request_id: parsed.option("--request-id"),
+                    generated_hex_16: &generated,
+                })
+                .map_err(|why| failed(&why))?;
+                if let Some(request_id) = plan.announced_request_id {
                     said_first = format!("{}\n", python::dumps(&json!({ "request_id": request_id })));
-                    body.insert("request_id".to_string(), json!(request_id));
                 }
-                janitor_sent(app, dry, Method::POST, "/janitors", Some(Value::Object(body))).await
+                janitor_sent(
+                    app,
+                    dry,
+                    Method::POST,
+                    "/janitors",
+                    Some(Value::Object(plan.body)),
+                )
+                .await
             }
             "run-context" => {
                 let asked = format!("{run_path}/context");
@@ -489,24 +379,16 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                 janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
             }
             "review" => {
-                let label = option("--label");
-                if outcome == "changed" && label.as_deref().is_none_or(str::is_empty) {
-                    return Err(failed("changed requires --label"));
-                }
-                if let Some(label) = &label {
-                    let words = label.split(python::blank).filter(|word| !word.is_empty()).count();
-                    if label.chars().count() > 20 || !(2..=3).contains(&words) {
-                        let why = "a label must have 2\u{2013}3 words and at most 20 characters";
-                        return Err(failed(why));
-                    }
-                }
-                let mut body = json!({
-                    "target_session": option("--session"), "observed_state_id": state_id,
-                    "outcome": outcome, "reason": option("--reason"),
-                });
-                if let Some(label) = label {
-                    body["label"] = json!(label);
-                }
+                let label = parsed.option("--label");
+                clarp_janitors::validate_review_label(outcome, label, python::blank)
+                    .map_err(failed)?;
+                let body = clarp_janitors::build_review_body(
+                    parsed.option("--session"),
+                    state_id,
+                    outcome,
+                    parsed.option("--reason"),
+                    label,
+                );
                 let asked = format!("{run_path}/review");
                 janitor_sent(app, dry, Method::POST, &asked, Some(body)).await
             }
