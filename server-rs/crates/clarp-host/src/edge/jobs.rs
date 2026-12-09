@@ -134,10 +134,8 @@ async fn background_jobs(
             (id, crate::delta::digest_job_value(row))
         })
         .collect();
-    let digest_refs: Vec<(&str, [u8; 32])> = digests
-        .iter()
-        .map(|(id, d)| (id.as_str(), *d))
-        .collect();
+    let digest_refs: Vec<(&str, [u8; 32])> =
+        digests.iter().map(|(id, d)| (id.as_str(), *d)).collect();
     if let Some(after_rev) = query.after_revision {
         let outcome = app
             .snapshot_cache

@@ -12,7 +12,6 @@ pub(super) fn routes() -> Router<App> {
         .route("/paired-devices/revoke", post(revoke_device))
 }
 
-
 /// The public bootstrap response holds only the information an app compares before pairing.
 async fn pairing_identity(State(app): State<App>, Extension(asker): Extension<Asker>) -> Response {
     if let Some(wait) = app.door.identity_refused(&asker.source) {

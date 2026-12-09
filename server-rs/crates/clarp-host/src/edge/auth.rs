@@ -274,7 +274,11 @@ pub(super) fn owner_token_seen(
     crate::owner_token_log::seen(headers, in_header)
 }
 
-pub(super) async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> Response {
+pub(super) async fn authorize(
+    State(app): State<App>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     // Scope is decided on the raw path before route parameters are decoded.
     let path = request.uri().path().to_string();
     let origins = &app.config.web_read_origins;
