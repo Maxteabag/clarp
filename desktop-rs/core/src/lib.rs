@@ -23,6 +23,7 @@ pub mod diagnostics;
 pub mod directory;
 pub mod dirs;
 pub mod endpoint;
+pub mod features;
 pub mod form_events;
 pub mod host_down;
 pub mod hosts;

@@ -809,6 +809,15 @@ impl Engine {
     pub fn host_modules(&self) -> &clarp_core::modules::HostModuleManifest {
         &self.host_modules
     }
+    /// Parsed `/server-info` module manifests for this Host and every connected peer Host.
+    pub fn all_host_modules(&self) -> Vec<&clarp_core::modules::HostModuleManifest> {
+        let mut manifests = Vec::with_capacity(self.peers.list.len() + 1);
+        manifests.push(&self.host_modules);
+        for peer in &self.peers.list {
+            manifests.push(&peer.engine.host_modules);
+        }
+        manifests
+    }
     /// Whether `module` is active for this Host connection (local preset/config
     /// intersected with the Host's `module_manifest` when advertised).
     pub fn module_enabled(&self, module: clarp_core::modules::ClarpModule) -> bool {
