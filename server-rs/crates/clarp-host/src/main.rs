@@ -268,12 +268,12 @@ async fn serve(config: Config) -> Result<(), String> {
         .ok_or_else(|| format!("there is no store of files named `{}`", config.blobs))?
         .open(&config.data_dir.join("media"))
         .map_err(|error| error.to_string())?;
-    // Open the independent SQLite stores (`fleet.db`, `gallery.db`, and `teams.db` when enabled)
-    // concurrently so warm boot pays max(fleet, gallery, teams) instead of their sum.
+    // Open the independent SQLite stores (`fleet.db`, `gallery.db`) concurrently with the
+    // composition of the optional features, which open what they keep (`teams.db` when Teams is
+    // on), so warm boot pays the slowest of them instead of their sum.
     let tables_ref = tables.as_ref();
     let data_dir = &config.data_dir;
-    let teams_enabled = config.modules.is_enabled(Module::Teams);
-    let (store_res, gallery_res, teams_res) = std::thread::scope(|scope| {
+    let (store_res, gallery_res, features_res) = std::thread::scope(|scope| {
         let gallery_blobs = blobs.clone();
         let gallery_handle = scope.spawn(move || {
             let gallery_db = tables_ref
@@ -282,15 +282,14 @@ async fn serve(config: Config) -> Result<(), String> {
             clarp_host::gallery::Store::open(gallery_db, gallery_blobs)
                 .map_err(|error| error.words().to_owned())
         });
-        let teams_handle = teams_enabled.then(|| {
-            scope.spawn(move || {
-                let team_disk = tables_ref
-                    .open(&data_dir.join("teams.db"))
-                    .map_err(|error| error.to_string())?;
-                clarp_host::teams::Desk::open(team_disk)
-                    .map(Arc::new)
-                    .map_err(|error| error.to_string())
-            })
+        let config = &config;
+        let features_handle = scope.spawn(move || {
+            clarp_host::features::HostFeatureRegistry::compose(
+                &clarp_host::features::FeatureBuild {
+                    config,
+                    tables: tables_ref,
+                },
+            )
         });
         let store_res = tables_ref
             .open(&data_dir.join("fleet.db"))
@@ -298,13 +297,10 @@ async fn serve(config: Config) -> Result<(), String> {
         let gallery_res = gallery_handle
             .join()
             .unwrap_or_else(|_| Err("the gallery store thread panicked".to_string()));
-        let teams_res = match teams_handle {
-            Some(handle) => handle
-                .join()
-                .unwrap_or_else(|_| Err("the teams store thread panicked".to_string())),
-            None => Ok(Arc::new(clarp_host::teams::Desk::disabled())),
-        };
-        (store_res, gallery_res, teams_res)
+        let features_res = features_handle
+            .join()
+            .unwrap_or_else(|_| Err("the features thread panicked".to_string()));
+        (store_res, gallery_res, features_res)
     });
     let mut store = store_res?;
     // A Host is the same Host for as long as it has its data.
@@ -401,7 +397,13 @@ async fn serve(config: Config) -> Result<(), String> {
     let (opening_gate, opening_requests) = clarp_host::calls::opening_launch::channel();
     let gallery =
         clarp_host::gallery::Writer::start(gallery_res?).map_err(|error| error.to_string())?;
-    let teams = teams_res?;
+    let features = Arc::new(features_res?);
+    // The Teams desk the Teams feature opened, read by every agent's turn boundary and by the
+    // snapshot; an empty one when the feature is off.
+    let team_desk = features.service::<clarp_teams::Desk>();
+    let teams = team_desk
+        .clone()
+        .unwrap_or_else(|| Arc::new(clarp_teams::Desk::disabled()));
     // Where a plain send of the owner's is kept while its agent is opened (issue 935): made
     // before any agent opens, which takes what was kept for it. Its store is opened by its own
     // thread, beside the start: a disk that is slow to make it holds no answer of the Host's.
@@ -418,7 +420,7 @@ async fn serve(config: Config) -> Result<(), String> {
         )?;
     }
     let works = Works {
-        teams: teams_enabled.then(|| teams.clone()),
+        teams: team_desk,
         runtime: tokio::runtime::Handle::current(),
         opening_gate,
         config: config.clone(),
@@ -527,7 +529,7 @@ async fn serve(config: Config) -> Result<(), String> {
         calendar_receipts: Arc::default(),
         android_chip: Arc::default(),
         android,
-        features: Arc::new(clarp_host::features::HostFeatureRegistry::compose(&config)),
+        features,
         config: config.clone(),
         hub,
         fleet,
@@ -669,15 +671,11 @@ async fn serve(config: Config) -> Result<(), String> {
             }
             return Err("a step of the start failed (CLARP_TEST_START_FAILS_WHEN)".to_string());
         }
-        // The janitors a Host has of its own are installed, each once, paused, when the
-        // `janitors` module is enabled. Before anything waits for the agents' rows: with these,
-        // every agent the start admits is in the roster, and "every agent is open" means all of
-        // them (issue 935).
-        if app.config.modules.is_enabled(Module::Janitors)
-            && let Err(why) = clarp_host::janitors::install(&app).await
-        {
-            eprintln!("clarp-host: its own janitors were not installed: {}", why.0);
-        }
+        // What the optional features must have before anything waits for the agents' rows (the
+        // janitors a Host has of its own, installed each once, paused): with these, every agent
+        // the start admits is in the roster, and "every agent is open" means all of them
+        // (issue 935).
+        app.features.at_start(&app).await;
         steps.mark("janitors");
         // The roster answers once every agent's row is its own: read from what its log
         // committed, or open (issue 935). Said once, with when, from beside the start.
@@ -830,34 +828,17 @@ async fn serve(config: Config) -> Result<(), String> {
         if app.config.modules.search_enabled() {
             clarp_host::search::run(&app);
         }
-        // And a handoff of the Oracle's that a phone does not get on with is not waited for.
-        if app.config.modules.is_enabled(Module::Oracle) {
-            clarp_host::oracle::run(&app);
-        }
         // And an idle agent that asked for it is given a heartbeat when one is due.
         clarp_host::heartbeat::run(&app);
-        if app.config.modules.is_enabled(Module::Teams) {
-            clarp_host::teams::runtime::run(&app);
-        }
-        if app.config.modules.is_enabled(Module::Goals) {
-            clarp_host::goal_listener::run(&app);
-        }
-        // And a janitor's scheduled task is run when its schedule says.
-        if app.config.modules.is_enabled(Module::Janitors) {
-            clarp_host::janitors::run(&app);
-        }
-        // And the optional features it was composed with start their workers; one that is
-        // off was never built and starts nothing.
+        // And the optional features it was composed with start their workers (the Oracle's
+        // handoff deadlines, the Teams leader checks, the Goals listener and keeper, the
+        // Janitors runner, ...); one that is off was never built and starts nothing.
         app.features.start_workers(&app);
         clarp_host::seats::start_switcher(&app);
         // And whether an account is used up or near a limit is looked at again as it may change.
         clarp_host::quota::watch(&app);
         // And what waits to be explained of the use of tools is asked of its janitor's model.
         clarp_host::explain::run(&app);
-        // And the open goals are kept current beside their owners, where a keeper is on.
-        if app.config.modules.is_enabled(Module::Goals) {
-            clarp_host::keeper::run(&app);
-        }
         // And an idle agent's own label that outlived its time is taken back.
         clarp_host::labels::run(&app);
         // Off-boot + daily bounded disk retention for heard clips, finished sub-agents, and

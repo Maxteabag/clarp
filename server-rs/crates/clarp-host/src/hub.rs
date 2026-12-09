@@ -114,7 +114,16 @@ impl ModuleFilter {
 /// Classifies an SSE event's owning optional [`Module`], returning `None` for core events
 /// (`agent`, `message`, `turn`, `artifact`, `decision`, `update`, settings, notifications) that
 /// must always be delivered over `/events`.
+///
+/// The events of a module that is a Host feature are the ones its catalog entry declares
+/// (`features::EventKinds`), asked of [`crate::features::event_module`]; the hub names none of
+/// them. The modules that are not features yet are classified here.
 pub fn event_module(event: &Value) -> Option<Module> {
+    crate::features::event_module(event).or_else(|| legacy_event_module(event))
+}
+
+/// The events of the optional modules that are not Host features yet.
+fn legacy_event_module(event: &Value) -> Option<Module> {
     let kind = event["type"].as_str().unwrap_or("");
     match kind {
         "agent-ring" | "group-call" => Some(Module::Calls),
@@ -122,39 +131,6 @@ pub fn event_module(event: &Value) -> Option<Module> {
             Some(Module::Calls)
         }
         "audio" | "tts-error" => Some(Module::Voice),
-        "orchestrator-decision" => Some(Module::Oracle),
-        k if k.starts_with("oracle_v2.")
-            || k.starts_with("oracle-")
-            || k.starts_with("oracle_") =>
-        {
-            Some(Module::Oracle)
-        }
-        "goal-updated" | "task-plan-updated" => Some(Module::Goals),
-        k if k.starts_with("goal-") || k.starts_with("goal_") => Some(Module::Goals),
-        k if k.starts_with("team-") || k.starts_with("teams-") || k.starts_with("team_") => {
-            Some(Module::Teams)
-        }
-        k if k.starts_with("story-") || k.starts_with("stories-") || k.starts_with("story_") => {
-            Some(Module::Stories)
-        }
-        k if k.starts_with("dashboard-")
-            || k.starts_with("dashboards-")
-            || k.starts_with("dashboard_") =>
-        {
-            Some(Module::Dashboards)
-        }
-        k if k.starts_with("intention-")
-            || k.starts_with("intentions-")
-            || k.starts_with("intention_") =>
-        {
-            Some(Module::Intentions)
-        }
-        k if k.starts_with("janitor-")
-            || k.starts_with("janitors-")
-            || k.starts_with("janitor_") =>
-        {
-            Some(Module::Janitors)
-        }
         k if k.starts_with("podcast-")
             || k.starts_with("podcasts-")
             || k.starts_with("podcast_") =>
@@ -177,33 +153,14 @@ pub fn event_module(event: &Value) -> Option<Module> {
         k if k.starts_with("flic-") || k.starts_with("flic_") => Some(Module::Flic),
         "agent-roster" => {
             let sub = event["kind"].as_str().unwrap_or("");
-            match sub {
-                "janitor-changed" | "janitor-attention" => Some(Module::Janitors),
-                k if k.starts_with("janitor-") => Some(Module::Janitors),
-                "voice-changed" | "voice-profile" | "voice-migrated" => Some(Module::Voice),
-                k if k.starts_with("voice-") => Some(Module::Voice),
-                k if k.starts_with("team-") || k.starts_with("teams-") => Some(Module::Teams),
-                k if k.starts_with("story-") || k.starts_with("stories-") => Some(Module::Stories),
-                k if k.starts_with("dashboard-") || k.starts_with("dashboards-") => {
-                    Some(Module::Dashboards)
-                }
-                k if k.starts_with("intention-") || k.starts_with("intentions-") => {
-                    Some(Module::Intentions)
-                }
-                _ => None,
-            }
+            sub.starts_with("voice-").then_some(Module::Voice)
         }
         "artifact-updated" => {
             let sub = event["artifact_type"]
                 .as_str()
                 .or_else(|| event["kind"].as_str())
                 .unwrap_or("");
-            match sub {
-                "story" => Some(Module::Stories),
-                "dashboard" => Some(Module::Dashboards),
-                "podcast" => Some(Module::Podcasts),
-                _ => None,
-            }
+            (sub == "podcast").then_some(Module::Podcasts)
         }
         _ => None,
     }
@@ -1586,6 +1543,32 @@ mod tests {
             event_module(&json!({"type": "orchestrator-decision", "session": "s1"})),
             Some(Module::Oracle)
         );
+        // Every kind a feature declares, on every path it may come by.
+        for (event, module) in [
+            (json!({"type": "teams-changed"}), Module::Teams),
+            (json!({"type": "team_message"}), Module::Teams),
+            (json!({"type": "agent-roster", "kind": "team-joined"}), Module::Teams),
+            (json!({"type": "agent-roster", "kind": "story-seen"}), Module::Stories),
+            (json!({"type": "artifact-updated", "kind": "story"}), Module::Stories),
+            (json!({"type": "dashboards-changed"}), Module::Dashboards),
+            (json!({"type": "agent-roster", "kind": "dashboard-x"}), Module::Dashboards),
+            (json!({"type": "artifact-updated", "artifact_type": "dashboard"}), Module::Dashboards),
+            (json!({"type": "intention_captured"}), Module::Intentions),
+            (json!({"type": "agent-roster", "kind": "intentions-x"}), Module::Intentions),
+            (json!({"type": "janitors-changed"}), Module::Janitors),
+            (json!({"type": "janitor_run"}), Module::Janitors),
+            (json!({"type": "goal_due"}), Module::Goals),
+            (json!({"type": "oracle-handoff"}), Module::Oracle),
+            (json!({"type": "artifact-updated", "artifact_type": "podcast"}), Module::Podcasts),
+            (json!({"type": "meeting-started"}), Module::Meetings),
+            (json!({"type": "car_mode_on"}), Module::CarMode),
+            (json!({"type": "watch-x"}), Module::Watch),
+            (json!({"type": "flic_click"}), Module::Flic),
+            (json!({"type": "call_ended"}), Module::Calls),
+            (json!({"type": "agent_live.turn"}), Module::Calls),
+        ] {
+            assert_eq!(event_module(&event), Some(module), "{event}");
+        }
 
         // Core events (agent, message, turn, artifact, decision, update) always stay untagged.
         for core_event in [

@@ -923,7 +923,7 @@ mod tests {
         let root = dir.path();
 
         // Disabled / unopened desks must be clean no-ops that never create database files.
-        crate::teams::Desk::disabled().maintain().unwrap();
+        clarp_teams::Desk::disabled().maintain().unwrap();
         crate::audio::Desk::default()
             .maintain_playback()
             .await
@@ -986,7 +986,7 @@ mod tests {
         let teams_kv = clarp_store_sqlite::SqliteKeyValue::new()
             .open(&teams_path)
             .unwrap();
-        let teams_desk = crate::teams::Desk::open(teams_kv).unwrap();
+        let teams_desk = clarp_teams::Desk::open(teams_kv).unwrap();
         teams_desk.maintain().unwrap();
         assert_eq!(fs::metadata(&teams_wal).map_or(0, |m| m.len()), 0);
         drop(teams_desk);

@@ -259,6 +259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-dashboards"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-host"
 version = "0.0.1"
 dependencies = [
@@ -269,6 +277,7 @@ dependencies = [
  "clarp-backend",
  "clarp-child",
  "clarp-codec",
+ "clarp-dashboards",
  "clarp-intentions",
  "clarp-kernel",
  "clarp-ports",
@@ -280,6 +289,7 @@ dependencies = [
  "clarp-store-files",
  "clarp-store-mem",
  "clarp-store-sqlite",
+ "clarp-teams",
  "flate2",
  "futures-util",
  "h2",
@@ -427,6 +437,17 @@ dependencies = [
  "clarp-codec",
  "clarp-ports",
  "rusqlite",
+]
+
+[[package]]
+name = "clarp-teams"
+version = "0.0.1"
+dependencies = [
+ "clarp-kernel",
+ "clarp-ports",
+ "clarp-store-mem",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

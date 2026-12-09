@@ -9,7 +9,7 @@ use clarp_kernel::{
 };
 use clarp_protocol::requests::SendRequest;
 
-use super::Desk;
+use clarp_teams::Desk;
 use crate::{
     edge::{self, App},
     fleet::{Directory, Member},
@@ -195,10 +195,8 @@ async fn tick(app: &App, quiet_ms: i64) {
     }
 }
 
-pub fn run(app: &App) {
-    if !app.config.modules.is_enabled(crate::modules::Module::Teams) {
-        return;
-    }
+/// Starts the idle leader checks; the Teams feature calls it only when it is registered.
+pub(crate) fn run(app: &App) {
     let app = app.clone();
     let quiet = std::env::var("CLAUDE_PWA_TEAM_LEADER_QUIET_PERIOD_SEC")
         .ok()

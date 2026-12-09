@@ -877,7 +877,7 @@ impl View {
 
 /// Everything an agent's thread is given.
 pub struct Setup {
-    pub teams: Option<Arc<crate::teams::runtime::TurnTeams>>,
+    pub teams: Option<Arc<crate::features::teams::runtime::TurnTeams>>,
     pub(crate) versions: Arc<crate::cli_version::Cache>,
     pub(crate) delegation_rejoin: crate::fleet::delegations::Rejoin,
     pub runtime: tokio::runtime::Handle,

@@ -133,6 +133,8 @@ mod import_settings;
 mod installer;
 #[path = "host/intentions_feature.rs"]
 mod intentions_feature;
+#[path = "host/wave2_features.rs"]
+mod wave2_features;
 #[path = "host/intentions_prompt.rs"]
 mod intentions_prompt;
 #[path = "host/issue_278.rs"]

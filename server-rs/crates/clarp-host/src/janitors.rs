@@ -946,14 +946,8 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
 
 /// Starts the runner: sleeps until the earliest armed janitor/keeper deadline (capped at
 /// [`IDLE_CAP`]) and wakes immediately on [`Desk::wake`] when configuration or triggers change.
+/// The Janitors feature (`features::janitors`) calls it only when it is registered.
 pub fn run(app: &App) {
-    if !app
-        .config
-        .modules
-        .is_enabled(crate::modules::Module::Janitors)
-    {
-        return;
-    }
     let app = app.clone();
     let every = Duration::from_millis(app.config.janitors_checked_every_ms.max(50));
     tokio::spawn(async move {

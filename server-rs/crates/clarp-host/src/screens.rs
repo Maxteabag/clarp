@@ -168,7 +168,6 @@ async fn no_update() -> ApiError {
 pub fn routes() -> Router<App> {
     Router::new()
         .merge(crate::harness_providers::routes())
-        .merge(crate::teams::routes())
         .route("/server-update", get(software).post(no_update))
         .route("/backend-auth", get(crate::logins::sign_in::read))
         .route(

@@ -7,10 +7,10 @@ use clarp_kernel::{python, teams};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::Error;
+use clarp_teams::Error;
 use crate::edge::{ApiError, App};
 
-pub(crate) fn routes() -> Router<App> {
+pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/teams", get(list).post(create))
         .route("/teams/{id}", post(update).delete(remove_team))

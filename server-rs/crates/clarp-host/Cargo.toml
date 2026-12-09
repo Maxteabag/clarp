@@ -12,6 +12,7 @@ bytes.workspace = true
 clarp-actor.workspace = true
 clarp-backend.workspace = true
 clarp-codec.workspace = true
+clarp-dashboards.workspace = true
 clarp-intentions.workspace = true
 clarp-kernel.workspace = true
 clarp-ports.workspace = true
@@ -22,6 +23,7 @@ clarp-spool.workspace = true
 clarp-store-files.workspace = true
 clarp-store-mem.workspace = true
 clarp-store-sqlite.workspace = true
+clarp-teams.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 brotli.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }

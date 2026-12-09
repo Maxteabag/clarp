@@ -84,22 +84,17 @@ fn standard_preset_exposes_lean_manifest_and_skips_janitors_and_teams_db() {
         "{info}"
     );
 
-    // `teams` disabled: teams.db is never created and GET /teams returns an empty list cleanly.
+    // `teams` disabled: the feature is never built, so teams.db is never created and its
+    // routes answer 404.
     assert!(
         !place.root.join("data").join("teams.db").exists(),
         "teams.db must not be opened when teams module is disabled"
     );
-    assert_eq!(host.get("/teams"), json!({ "teams": [] }));
+    assert_eq!(host.ask("GET", "/teams", None).0, 404);
 
-    // `janitors` disabled: zero built-in janitor agents are auto-seeded at boot.
-    let janitors = host.get("/janitors")["janitors"]
-        .as_array()
-        .unwrap()
-        .clone();
-    assert!(
-        janitors.is_empty(),
-        "built-in janitors must not be seeded when janitors module is disabled: {janitors:?}"
-    );
+    // `janitors` disabled: zero built-in janitor agents are auto-seeded at boot, and the
+    // janitors' routes answer 404.
+    assert_eq!(host.ask("GET", "/janitors", None).0, 404);
     let snapshot = host.get("/agents/snapshot");
     assert!(
         snapshot["agents"].as_array().unwrap().is_empty(),

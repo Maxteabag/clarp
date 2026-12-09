@@ -1,9 +1,5 @@
-//! The Host's durable team directory, messages, and per-recipient inbox.
-
-pub(crate) mod leader_memory;
-mod routes;
-pub mod runtime;
-pub(crate) use routes::routes;
+//! The desk: the durable team directory, messages, and per-recipient inbox, over one key-value
+//! store (`teams.db` on a Host).
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
@@ -19,23 +15,38 @@ const DELIVERIES: &str = "team-message";
 
 pub use clarp_kernel::teams::runtime::Deliveries;
 
-pub struct Desk(Mutex<Stored>);
+pub struct Desk(pub(crate) Mutex<Stored>);
 
-struct Stored {
-    disk: Box<dyn KeyValue>,
-    teams: Teams,
+pub(crate) struct Stored {
+    pub(crate) disk: Box<dyn KeyValue>,
+    pub(crate) teams: Teams,
     delivery: Deliveries,
     delivery_order: u64,
-    latest_promotion: i64,
+    pub(crate) latest_promotion: i64,
     version: u64,
 }
 
+/// What a change to the desk can refuse, said without any transport.
 #[derive(Debug)]
 pub enum Error {
+    /// The request was wrong (a bad name, a bad change).
     Invalid(&'static str),
+    /// The team or agent named does not exist.
     Missing(&'static str),
+    /// The store could not be read or written.
     Storage(StoreError),
 }
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Invalid(reason) | Self::Missing(reason) => f.write_str(reason),
+            Self::Storage(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 impl From<StoreError> for Error {
     fn from(error: StoreError) -> Self {
@@ -47,14 +58,14 @@ fn codec_error(error: serde_json::Error) -> StoreError {
     StoreError(error.to_string())
 }
 
-fn read<T: DeserializeOwned>(disk: &dyn KeyValue, table: &str) -> Result<Vec<T>, StoreError> {
+pub(crate) fn read<T: DeserializeOwned>(disk: &dyn KeyValue, table: &str) -> Result<Vec<T>, StoreError> {
     disk.list(table)?
         .into_iter()
         .map(|(_, raw)| serde_json::from_slice(&raw).map_err(codec_error))
         .collect()
 }
 
-fn write(table: &str, id: &str, row: &impl Serialize) -> Result<Write, StoreError> {
+pub(crate) fn write(table: &str, id: &str, row: &impl Serialize) -> Result<Write, StoreError> {
     let value = serde_json::to_vec(row).map_err(codec_error)?;
     Ok((table.into(), id.into(), Some(value)))
 }
@@ -102,7 +113,7 @@ impl Desk {
     }
 
     pub fn open(disk: Box<dyn KeyValue>) -> Result<Self, StoreError> {
-        let latest_promotion = leader_memory::promotion_on_disk(&*disk)?;
+        let latest_promotion = crate::leader_memory::promotion_on_disk(&*disk)?;
         let teams = read::<Team>(&*disk, TEAMS)?
             .into_iter()
             .map(|team| (team.team_id.clone(), team))
@@ -222,14 +233,14 @@ impl Desk {
         Ok(())
     }
 
-    fn create(&self, id: String, body: &Map<String, Value>, now: i64) -> Result<Value, Error> {
+    pub fn create(&self, id: String, body: &Map<String, Value>, now: i64) -> Result<Value, Error> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let team = Team::create(&held.teams, id, body, now).map_err(Error::Invalid)?;
         held.save(&team, false)?;
         Ok(held.payload(&team))
     }
 
-    fn change(&self, id: &str, body: &Map<String, Value>, now: i64) -> Result<Value, Error> {
+    pub fn change(&self, id: &str, body: &Map<String, Value>, now: i64) -> Result<Value, Error> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let team = held.teams.get(id).ok_or(Error::Missing("team not found"))?;
         let change = Change::read(body).map_err(Error::Invalid)?;
@@ -243,7 +254,7 @@ impl Desk {
         Ok(held.payload(&next))
     }
 
-    fn nudge(&self, id: &str, enabled: bool, now: i64) -> Result<Value, Error> {
+    pub fn nudge(&self, id: &str, enabled: bool, now: i64) -> Result<Value, Error> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut team = held
             .teams
@@ -256,7 +267,7 @@ impl Desk {
         Ok(held.payload(&team))
     }
 
-    fn add(&self, id: &str, agent: String, now: i64) -> Result<Value, Error> {
+    pub fn add(&self, id: &str, agent: String, now: i64) -> Result<Value, Error> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut team = held
             .teams
@@ -270,7 +281,7 @@ impl Desk {
         Ok(held.payload(&team))
     }
 
-    fn remove(&self, id: &str, agent: &str) -> Result<Value, Error> {
+    pub fn remove(&self, id: &str, agent: &str) -> Result<Value, Error> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(mut team) = held.teams.get(id).cloned() else {
             return Ok(Value::Null);
@@ -302,7 +313,7 @@ impl Desk {
         Ok(held.payload(&team))
     }
 
-    fn delete(&self, id: &str) -> Result<(), Error> {
+    pub fn delete(&self, id: &str) -> Result<(), Error> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if !held.teams.contains_key(id) {
             return Err(Error::Missing("team not found"));
@@ -325,7 +336,7 @@ impl Desk {
         Ok(())
     }
 
-    fn list(&self) -> Vec<Value> {
+    pub fn list(&self) -> Vec<Value> {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut rows: Vec<_> = held
             .teams

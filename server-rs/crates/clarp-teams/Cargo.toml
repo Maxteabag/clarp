@@ -1,0 +1,18 @@
+[package]
+name = "clarp-teams"
+description = "The Teams desk: the durable team directory, messages and per-recipient inboxes, and the leaders' decision memory, without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+clarp-kernel.workspace = true
+clarp-ports.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+clarp-store-mem.workspace = true
+
+[lints]
+workspace = true

@@ -419,7 +419,8 @@ pub(crate) mod at_the_port {
         /// The engine the fleet's store was opened from: a second handle on the same tables, to
         /// read what no desk reads (a copy set aside).
         engine: MemKeyValue,
-        teams: Arc<crate::teams::Desk>,
+        teams: Arc<clarp_teams::Desk>,
+        features: Arc<crate::features::HostFeatureRegistry>,
     }
 
     impl Place {
@@ -485,7 +486,7 @@ pub(crate) mod at_the_port {
                     direct,
                     tokio::sync::mpsc::unbounded_channel().0,
                 )),
-                features: Arc::new(crate::features::HostFeatureRegistry::compose(&config)),
+                features: self.features.clone(),
                 config,
                 clock,
                 fleet,
@@ -580,9 +581,16 @@ pub(crate) mod at_the_port {
         let heard = said.clone();
         let hub = Arc::new(Hub::new(0));
         let engine = MemKeyValue::new();
-        let teams = Arc::new(
-            crate::teams::Desk::open(engine.open(&dir.join("teams.db")).unwrap()).unwrap(),
+        // The features of the full profile, composed as the Host composes them: the Teams
+        // desk is the one its feature opened.
+        let features = Arc::new(
+            crate::features::HostFeatureRegistry::compose(&crate::features::FeatureBuild {
+                config: &config,
+                tables: &engine,
+            })
+            .unwrap(),
         );
+        let teams = features.service::<clarp_teams::Desk>().unwrap();
         let works = fleet::Works {
             teams: Some(teams.clone()),
             runtime: tokio::runtime::Handle::current(),
@@ -640,6 +648,7 @@ pub(crate) mod at_the_port {
             said,
             engine,
             teams,
+            features,
         })
     }
 

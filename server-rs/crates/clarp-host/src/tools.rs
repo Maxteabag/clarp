@@ -323,11 +323,15 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
 }
 
 async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
+    // A tool of an optional feature is answered by the feature that claims it, when the Host
+    // was composed with it; otherwise it is a tool this Host does not have.
+    if let Some(feature) = app.features.agent_tool(&call.tool) {
+        return feature.run_agent_tool(app, call).await;
+    }
     match call.tool.as_str() {
         "clarp-agent-bg" => agent_bg(app, call).await,
         "clarp-goal" | "clarp-agent-tasks" => goal(app, call).await,
         "clarp-agent-artifacts" => artifact_tool::run(app, call).await,
-        "clarp-story" => crate::story_tool::run(app, call).await,
         "clarp-admin" => match admin_tool::stop_resume_help(&call.argv) {
             Some(answer) => answer,
             None => admin_tool::run(app, call, owner_token).await,

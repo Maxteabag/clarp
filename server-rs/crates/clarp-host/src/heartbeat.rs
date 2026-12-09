@@ -316,7 +316,7 @@ async fn seen(app: &App, member: &Member) -> Seen {
         busy: status.live.is_some() || !status.waiting.is_empty(),
         held: status.paused,
         last_person_ms: last_person_ms.unwrap_or(0),
-        team_activity_ms: crate::teams::runtime::latest_activity(app, &record.agent_id),
+        team_activity_ms: crate::features::teams::runtime::latest_activity(app, &record.agent_id),
         promotion_ms: app.teams.latest_promotion(),
         turn,
         woken_by_a_goal,

@@ -885,7 +885,7 @@ async fn delete(app: &App, _call: &ToolCall, args: &[String]) -> Result<Value, S
 }
 
 /// Answers `clarp-story`.
-pub async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
+pub(super) async fn run(app: &App, call: &ToolCall) -> ToolAnswer {
     let failed = |why: String| ToolAnswer::said(1, format!("clarp-story: {why}"));
     let Some((first, rest)) = call.argv.split_first() else {
         return ToolAnswer::said(2, USAGE);

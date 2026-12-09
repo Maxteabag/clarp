@@ -2916,9 +2916,6 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         return feature.run_admin_command(app, call, rest).await;
     }
     match call.argv.split_first() {
-        Some((command, rest)) if command == "leader-decision" => {
-            crate::teams::leader_memory::run(app, call, rest).await
-        }
         Some((command, rest)) if command == "controller-action" => {
             crate::controller_action_tool::run(app, call, rest).await
         }

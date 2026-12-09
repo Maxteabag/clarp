@@ -20,6 +20,8 @@ members = [
     "crates/clarp-speech",
     "crates/clarp-sealed",
     "crates/clarp-intentions",
+    "crates/clarp-dashboards",
+    "crates/clarp-teams",
 ]
 
 [workspace.package]
@@ -45,6 +47,8 @@ clarp-store-files = { path = "crates/clarp-store-files" }
 clarp-speech = { path = "crates/clarp-speech" }
 clarp-sealed = { path = "crates/clarp-sealed" }
 clarp-intentions = { path = "crates/clarp-intentions" }
+clarp-dashboards = { path = "crates/clarp-dashboards" }
+clarp-teams = { path = "crates/clarp-teams" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "io-util"] }

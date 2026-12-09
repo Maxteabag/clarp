@@ -1,24 +1,20 @@
-//! The leader's four decision-memory commands share the Teams desk's durable writer.
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::PoisonError,
-};
+//! The leader's four decision-memory commands (`search`, `log`, `apply`, `user-values`), kept
+//! by the Teams desk's durable writer.
+use std::collections::BTreeMap;
+use std::sync::PoisonError;
 
 use clarp_kernel::{leader_memory as rules, python};
 use serde_json::{Value, json};
 
-use super::{Desk, Stored, read, write};
-use crate::{
-    edge::App,
-    tools::{ToolAnswer, ToolCall},
-    turn_identity,
-};
+use crate::desk::{Desk, Stored, read, write};
 
 const DECISIONS: &str = "leader-decision";
 const APPLICATIONS: &str = "leader-decision-application";
 const FACTS: &str = "leader-user-value";
 const LIMIT: usize = 5;
+
+/// The refusal of anyone but a current team leader.
+pub const DENIED: &str = "leader-decision: a current team leader must ask";
 
 fn tags(text: &str) -> Vec<&str> {
     text.split(',')
@@ -27,7 +23,7 @@ fn tags(text: &str) -> Vec<&str> {
         .collect()
 }
 
-pub(super) fn leader(teams: &clarp_kernel::teams::Teams, agent: &str) -> bool {
+pub fn leader(teams: &clarp_kernel::teams::Teams, agent: &str) -> bool {
     teams.values().any(|team| {
         team.archived_at.is_none()
             && team.leader_enabled
@@ -36,7 +32,7 @@ pub(super) fn leader(teams: &clarp_kernel::teams::Teams, agent: &str) -> bool {
     })
 }
 
-pub(super) fn promotion_on_disk(
+pub(crate) fn promotion_on_disk(
     disk: &dyn clarp_ports::kv::KeyValue,
 ) -> Result<i64, clarp_ports::kv::StoreError> {
     Ok(read::<Value>(disk, FACTS)?
@@ -45,65 +41,6 @@ pub(super) fn promotion_on_disk(
         .filter_map(|row| row["updated_at"].as_i64())
         .max()
         .unwrap_or_default())
-}
-
-fn expand(path: &str) -> PathBuf {
-    if let Some(rest) = path.strip_prefix("~/") {
-        return crate::config::home().join(rest);
-    }
-    PathBuf::from(path)
-}
-
-fn config_dir() -> PathBuf {
-    let home = crate::config::home();
-    if cfg!(target_os = "macos") {
-        return home.join("Library/Application Support/Clarp");
-    }
-    std::env::var("XDG_CONFIG_HOME")
-        .ok()
-        .map(|s| expand(s.trim()))
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".config"))
-        .join("clarp")
-}
-
-fn read_first(paths: impl IntoIterator<Item = PathBuf>) -> std::io::Result<Option<String>> {
-    for path in paths {
-        match std::fs::read_to_string(path) {
-            Ok(text) => return Ok(Some(text)),
-            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
-            Err(why) => return Err(why),
-        }
-    }
-    Ok(None)
-}
-
-/// The Host's file is a read-only input. Promoted facts live in the database, even
-/// where the document has a manually curated copy of the same facts.
-pub(super) fn context(session: &str) -> String {
-    let named = std::env::var("CLARP_USER_VALUES_DOC")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
-    let example = |base: &Path| base.join("docs/user-values.example.md");
-    let cwd = std::env::current_dir().ok().map(|base| example(&base));
-    let installed = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(example));
-    let paths = named
-        .iter()
-        .map(|name| expand(name.trim()))
-        .chain([config_dir().join("user-values.md")])
-        .chain(cwd)
-        .chain(installed);
-    let contents = match read_first(paths) {
-        Ok(Some(text)) => text,
-        Ok(None) => include_str!("user-values.example.md").to_owned(),
-        Err(_) => {
-            eprintln!("clarp-host: leader user-values document could not be read");
-            String::new()
-        }
-    };
-    rules::instruction(session, &contents)
 }
 
 struct Ask<'a> {
@@ -263,7 +200,7 @@ fn log(store: &mut Stored, ask: &Ask<'_>, at: i64) -> Result<String, String> {
     {
         return Err("UNIQUE constraint failed: decisions.question_hash".into());
     }
-    let id = format!("dec_{}", crate::ids::hex(16));
+    let id = format!("dec_{}", crate::id::hex(16));
     let answer = python::strip(ask.word("answer"));
     let row = json!({
         "id":id, "canonical_question":question, "question_hash":key, "context":{},
@@ -283,7 +220,7 @@ fn apply(store: &mut Stored, ask: &Ask<'_>, at: i64) -> Result<String, String> {
     if decision(&*store.disk, named)?.is_none() {
         return Err("FOREIGN KEY constraint failed".into());
     }
-    let id = format!("dapp_{}", crate::ids::hex(16));
+    let id = format!("dapp_{}", crate::id::hex(16));
     keep(
         store,
         APPLICATIONS,
@@ -344,7 +281,7 @@ fn user_value(store: &mut Stored, ask: &Ask<'_>, at: i64) -> Result<String, Stri
         if !named.is_empty() && decision(&*store.disk, named)?.is_none() {
             return Err("FOREIGN KEY constraint failed".into());
         }
-        let id = format!("sf_{}", crate::ids::hex(16));
+        let id = format!("sf_{}", crate::id::hex(16));
         let row = json!({
             "fact_id":id,"decision_id":(!named.is_empty()).then_some(named), "statement":statement,
             "category":category,"scope":{},"tags":tags(ask.word("tags")),"evidence_count":1,
@@ -363,21 +300,21 @@ fn user_value(store: &mut Stored, ask: &Ask<'_>, at: i64) -> Result<String, Stri
 }
 
 impl Desk {
-    pub(crate) fn latest_promotion(&self) -> i64 {
+    /// When a fact was last promoted, in ms; 0 when none was.
+    pub fn latest_promotion(&self) -> i64 {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .latest_promotion
     }
 
-    fn memory(&self, agent: &str, args: &[String], at: i64) -> ToolAnswer {
-        let ask = match Ask::parse(args) {
-            Ok(ask) => ask,
-            Err(why) => return ToolAnswer::said(2, format!("leader-decision: {why}")),
-        };
+    /// Answers `leader-decision <args>` asked by `agent` at `at`: what it prints, or the exit
+    /// code and sentence it refuses with (2 for words it cannot read, 1 otherwise).
+    pub fn memory(&self, agent: &str, args: &[String], at: i64) -> Result<String, (i32, String)> {
+        let ask = Ask::parse(args).map_err(|why| (2, format!("leader-decision: {why}")))?;
         let mut store = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if !leader(&store.teams, agent) {
-            return ToolAnswer::said(1, "leader-decision: a current team leader must ask");
+            return Err((1, DENIED.to_string()));
         }
         let outcome = match ask.verb {
             "search" => search(&store, &ask),
@@ -385,56 +322,39 @@ impl Desk {
             "apply" => apply(&mut store, &ask, at),
             _ => user_value(&mut store, &ask, at),
         };
-        match outcome {
-            Ok(output) => ToolAnswer::printed(0, output),
-            Err(why) => ToolAnswer::said(1, format!("leader-decision: {why}")),
-        }
+        outcome.map_err(|why| (1, format!("leader-decision: {why}")))
     }
-}
-
-pub(crate) async fn run(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
-    let denied = || ToolAnswer::said(1, "leader-decision: a current team leader must ask");
-    let Some(token) = call.env.get(turn_identity::TURN_ENV) else {
-        return denied();
-    };
-    let (agent, turn) = match turn_identity::claim(app, token).await {
-        Ok(Some(claim)) => claim,
-        Ok(None) => return denied(),
-        Err(why) => return ToolAnswer::said(1, why.0),
-    };
-    let directory = app.fleet.directory();
-    let Some(member) = directory.by_id(&agent) else {
-        return denied();
-    };
-    if member.record.archived_at_ms.is_some()
-        || member.record.is_janitor
-        || member.agent.require_here().is_err()
-    {
-        return denied();
-    }
-    match member.agent.running_trace(turn).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return denied(),
-        Err(why) => return ToolAnswer::said(1, why.0),
-    }
-    let desk = app.teams.clone();
-    let args = args.to_vec();
-    let at = app.clock.now_ms();
-    tokio::task::spawn_blocking(move || desk.memory(&agent, &args, at))
-        .await
-        .unwrap_or_else(|_| ToolAnswer::said(1, "leader-decision: team store unavailable"))
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use clarp_ports::kv::KeyValueEngine;
     use clarp_store_mem::MemKeyValue;
 
-    fn call(desk: &Desk, actor: &str, args: &[&str], at: i64) -> ToolAnswer {
+    struct Answer {
+        exit: i32,
+        stdout: String,
+        stderr: String,
+    }
+
+    fn call(desk: &Desk, actor: &str, args: &[&str], at: i64) -> Answer {
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-        desk.memory(actor, &args, at)
+        match desk.memory(actor, &args, at) {
+            Ok(stdout) => Answer {
+                exit: 0,
+                stdout,
+                stderr: String::new(),
+            },
+            Err((exit, stderr)) => Answer {
+                exit,
+                stdout: String::new(),
+                stderr,
+            },
+        }
     }
 
     fn scrub(rows: &mut Value, ids: &[(&str, &str)]) {
@@ -454,7 +374,7 @@ mod tests {
     #[test]
     fn leader_memory_matches_the_reference_and_keeps_promoted_facts_after_reopen() {
         let vectors: Value = serde_json::from_str(include_str!(
-            "../../../clarp-kernel/tests/fixtures/leader-memory-vectors.json"
+            "../../clarp-kernel/tests/fixtures/leader-memory-vectors.json"
         ))
         .unwrap();
         for sample in vectors["compact"].as_array().unwrap() {

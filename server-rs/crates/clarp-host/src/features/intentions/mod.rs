@@ -29,8 +29,7 @@ use axum::http::StatusCode;
 use clarp_intentions::{Error, ErrorKind};
 use futures_util::future::BoxFuture;
 
-use super::{FeatureContext, HostEvent, PodHostFeature};
-use crate::config::Config;
+use super::{EventKinds, FeatureBuild, FeatureContext, HostEvent, PodHostFeature};
 use crate::edge::{ApiError, App};
 use crate::modules::Module;
 use crate::tools::{ToolAnswer, ToolCall};
@@ -39,12 +38,20 @@ use crate::tools::{ToolAnswer, ToolCall};
 /// `intentions` key of the `modules` manifest.
 pub const CAPABILITIES: &[&str] = &[];
 
+/// The hub events that belong to Intentions.
+pub const EVENT_KINDS: EventKinds = EventKinds {
+    exact: &[],
+    prefixes: &["intention-", "intentions-", "intention_"],
+    roster_prefixes: &["intention-", "intentions-"],
+    artifact_types: &[],
+};
+
 /// Builds the feature; the registry calls it only when the `intentions` module is enabled.
-pub fn build(config: &Config) -> Arc<dyn PodHostFeature> {
-    Arc::new(Intentions {
-        auto_capture: config.intentions_auto_capture,
+pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
+    Ok(Arc::new(Intentions {
+        auto_capture: build.config.intentions_auto_capture,
         observer: OnceLock::new(),
-    })
+    }))
 }
 
 struct Intentions {
@@ -61,6 +68,10 @@ impl PodHostFeature for Intentions {
 
     fn capabilities(&self) -> &'static [&'static str] {
         CAPABILITIES
+    }
+
+    fn event_kinds(&self) -> &'static EventKinds {
+        &EVENT_KINDS
     }
 
     fn routes(&self) -> Router<App> {

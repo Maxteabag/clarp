@@ -1113,7 +1113,7 @@ pub enum Pushed {
 
 /// What every agent of a Host is given.
 pub struct Works {
-    pub teams: Option<Arc<crate::teams::Desk>>,
+    pub teams: Option<Arc<clarp_teams::Desk>>,
     pub runtime: tokio::runtime::Handle,
     pub opening_gate: crate::calls::opening_launch::Gate,
     pub config: Arc<Config>,
@@ -2464,7 +2464,7 @@ fn bound_as(
 
 /// Shared per-Host resources built once during fleet startup and reused across all agent setups.
 struct SharedSetup {
-    teams: Option<Arc<crate::teams::runtime::TurnTeams>>,
+    teams: Option<Arc<crate::features::teams::runtime::TurnTeams>>,
     network: Arc<dyn crate::network::Check>,
     cold_starts: Arc<crate::cold_starts::ColdStarts>,
     delegation_dir: String,
@@ -2475,7 +2475,7 @@ impl SharedSetup {
     fn from_works(works: &Works) -> Self {
         Self {
             teams: works.teams.as_ref().map(|desk| {
-                Arc::new(crate::teams::runtime::TurnTeams {
+                Arc::new(crate::features::teams::runtime::TurnTeams {
                     desk: desk.clone(),
                     hub: works.hub.clone(),
                 })
