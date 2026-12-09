@@ -566,4 +566,3 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         });
     });
 }
-}
