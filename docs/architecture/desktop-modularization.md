@@ -158,31 +158,33 @@ Reusable visual primitives live under `slint-app/ui/kit/` as pure-props Slint co
 - `ui/kit/cards.slint`: card surface containers and borders.
 - `ui/kit/chips.slint`: `KeyHint`, badges, and pill tags.
 
-`clarp-component-lab` compiles and software-renders production Slint components directly from `slint-app/ui/` into PNG snapshots for visual inspection and pixel-symmetry audits without booting a Host or `clarp-engine`.
+`clarp-component-lab` compiles and software-renders production Slint components directly from `slint-app/ui/` into PNG snapshots for visual inspection and pixel-symmetry audits without booting a Host or `clarp-engine`. It is permanently gated in `.github/workflows/desktop-checks.yml` (`checks` job, `Component lab link probe and symmetry gate`), which builds `clarp-component-lab`, verifies all `--probe-links` hit-test cases (`hits > 0`), renders all 17 component stories to PNG + `symmetry-report.json`, and enforces pixel symmetry across the core pill and `ui/kit/` primitives.
 
-### Cohesive Submodule Structure (<= 1,800 LOC Ceiling)
+### Cohesive Submodule Structure (<= 1,400 LOC Ceiling)
 
 Large Rust and Slint subsystems are decomposed into focused submodules with 100% re-exports at their canonical entrypoints:
 
 - **`clarp-core`:** `core/src/org_client/{mod,models,http,parse,tests}.rs`, `core/src/prefs/{mod,specs,io,schema}.rs`, `core/src/render_spec/{mod,schema,validate,responses,tests}.rs`.
 - **`clarp-engine`:** `engine/src/lib.rs` (core struct, pump loop, `Change`/`Message` definitions, <= 900 LOC) paired with `state.rs`, `sync.rs`, `conversations.rs`, `replies.rs`, and `sse.rs`.
-- **`clarp-slint` Rust:** `src/main.rs` + `src/app/{mod,startup,wire,events,refresh}.rs`, `src/artifact_panel/{mod,canvas,citations,pdf,zoom,tests}.rs`, `src/artifacts_view/{mod,browser,downloads,navigation,pictures,tests}.rs`, `src/panes/{mod,layout,live,thinking,transcript}.rs`, `src/org_view/{mod,auth,rooms,agents,governance}.rs`, and `src/e2e/` (feature-gated behind `--features e2e`).
-- **`clarp-slint` UI:** `ui/transcript/{models,blocks,cards,row}.slint`, `ui/artifact_panel/{models,pills,header,aux_tabs}.slint`, and `ui/workspace/{models,instant_canvas,pane_header}.slint`.
+- **`clarp-slint` Rust:** `src/main.rs` + `src/app/{mod,startup,wire,events,refresh}.rs`, `src/artifact_panel/{mod,canvas,citations,pdf,zoom,tests}.rs`, `src/artifacts_view/{mod,browser,downloads,navigation,pictures,tests}.rs`, `src/panes/{mod,layout,live,thinking,transcript}.rs`, `src/org_view/{mod,auth,rooms,agents,governance}.rs`, `src/view/{mod,theme,markdown,rows,tests}.rs`, `src/keymap/{mod,defaults,editing,tests}.rs`, `src/commands/{mod,dispatch,switcher_ops}.rs`, `src/catalogue/{mod,entries,search,settings,lanes,language,prefs,tests}.rs`, `src/quick_summon/{mod,context,tests}.rs`, `src/launch_view/{mod,start,instant,tests}.rs`, `src/platform/desktop/{mod,scale,notifications,login,tests}.rs`, and `src/e2e/` (feature-gated behind `--features e2e`).
+- **`clarp-slint` UI:** `ui/transcript/{models,blocks,cards,row}.slint`, `ui/artifact_panel/{models,pills,header,aux_tabs}.slint`, `ui/workspace/{models,instant_canvas,pane_header}.slint`, `ui/org/{models,connect_tab,workspace_tabs,governance_tabs}.slint`, `ui/artifacts/{models,bodies,forms}.slint`, and `ui/composer/{models,queue_strip}.slint`.
 
 ---
 
 ## 4. Automated Boundary Guards
 
-Architectural invariants in `desktop-rs/` are enforced by automated Rust tests rather than convention alone:
+Architectural invariants in `desktop-rs/` are enforced by automated Rust tests and CI gates rather than convention alone:
 
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `catalog_covers_all_canonical_modules_with_unique_nav_ids` | `desktop-rs/core/tests/features.rs` | Every `ClarpModule::ALL` variant has exactly one entry in `features::catalog()` with matching `is_core` flag and globally unique `nav.*` IDs. |
 | `full_preset_*` / `standard_preset_*` / `minimal_preset_*` / `dynamic_reconciliation_*` / `teardown_runs_in_reverse_registration_order_without_leaks` | `desktop-rs/core/tests/features.rs` | Verifies preset activation matrices, core-module non-removability, multi-Host union for `cross_host_enabled` features, strict no-op idempotency, and LIFO teardown order. |
 | `boundary_zero_scattered_module_enabled_in_core_ui` | `desktop-rs/core/tests/features.rs` | Scans all production `.rs` files in `slint-app/src/` (excluding `composition.rs`, `settings_view.rs`, `catalogue/settings.rs`, and `e2e/`) and forbids `module_enabled` calls; scans all `.slint` files in `slint-app/ui/` and forbids hardcoded per-module visibility flags (`show-updates`, `module-teams`, etc.). |
-| `no_desktop_source_file_exceeds_1800_lines` | `desktop-rs/core/tests/features.rs` | Walks every non-test, non-e2e `.rs` and `.slint` file across `desktop-rs/{core,net,engine,slint-app,component-lab}` (excluding `target/`, `tests/`, `e2e/`, `tests.rs`, `*_tests.rs`) and fails CI if any source file exceeds **1,800 lines**. |
+| `no_desktop_source_file_exceeds_1400_lines` | `desktop-rs/core/tests/features.rs` | Walks every non-test, non-e2e `.rs` and `.slint` file across `desktop-rs/{core,net,engine,slint-app,component-lab}` (excluding `target/`, `tests/`, `e2e/`, `tests.rs`, `*_tests.rs`) and fails CI if any source file exceeds **1,400 lines**. |
+| `host_protocol_modules_and_presets_match_desktop_core` | `desktop-rs/core/tests/features.rs` | Cross-layer contract parity test verifying `desktop-rs/core`'s `ClarpModule` wire keys, `CORE`/`STANDARD` sets, `MODULE_MANIFEST_FEATURE`, and `ModulePreset` strings match `server-rs/crates/clarp-protocol/src/modules.rs` whenever the monorepo Host crate is present. |
 | `the_desktop_draws_no_text_the_rubric_refuses` | `desktop-rs/core/tests/ui_text.rs` | Parses string literals across all `.rs` and `.slint` sources and enforces the visual copy rubric (forbidding internal jargon, raw IDs, HTTP status leaks, and unapproved phrasing). |
 | `sse_feature_filter_tests` & `engine/tests/modules.rs` | `desktop-rs/engine/src/sse.rs`, `desktop-rs/engine/tests/modules.rs` | Verifies that disabled features drop their owned SSE events at the engine ingress and clear `FeatureDataRequirement` flags across preset changes and Host manifests. |
+| `Component lab link probe and symmetry gate` | `.github/workflows/desktop-checks.yml` (`checks` job) | Builds `clarp-component-lab`, runs `--probe-links` asserting hit-test coverage across all markdown/autolink cases, renders all 17 component stories via the headless software renderer, and verifies pixel symmetry on core pill and `ui/kit/` stories. |
 
 ---
 
@@ -202,5 +204,5 @@ Architectural invariants in `desktop-rs/` are enforced by automated Rust tests r
    - Build the UI using pure-props primitives from `ui/kit/` in `ui/<feature>.slint` (or a subdirectory `ui/<feature>/` if multi-section) — never add `show-<feature>` or `module-<feature>` booleans to `.slint` files.
    - Add `desktop-rs/slint-app/src/<feature>_view.rs` (or `src/<feature>_view/` submodules) and wire its bridge callbacks from `src/app/wire.rs`. Never call `module_enabled` in core UI files outside `composition.rs` and settings.
 
-5. **Update tests, keep every file <= 1,800 LOC, and verify.**  
-   Update `desktop-rs/core/tests/features.rs` for the new catalog entry and preset expectations, confirm `no_desktop_source_file_exceeds_1800_lines`, `boundary_zero_scattered_module_enabled_in_core_ui`, and `ui_text` pass via `buildbox-cargo`, and run the `Desktop checks` workflow before landing.
+5. **Update tests, keep every file <= 1,400 LOC, and verify.**  
+   Update `desktop-rs/core/tests/features.rs` for the new catalog entry and preset expectations, confirm `no_desktop_source_file_exceeds_1400_lines`, `host_protocol_modules_and_presets_match_desktop_core`, `boundary_zero_scattered_module_enabled_in_core_ui`, and `ui_text` pass via `buildbox-cargo`, and run the `Desktop checks` workflow before landing.

@@ -1,0 +1,263 @@
+import { Palette, Look } from "../theme.slint";
+
+export struct Attachment {
+    id: string,
+    name: string,
+    status: string,
+    thumbnail: image,
+}
+
+// An agent (`@`) or skill (`/`) the composer autocomplete offers (mention_view.rs).
+export struct MentionRow {
+    session: string,
+    name: string,
+    detail: string,
+    // "@" for agent mentions, "/" for skills.
+    prefix: string,
+    // Optional source badge ("Org", "Managed", "Local", or "").
+    badge: string,
+}
+
+// The composer's @-mentions, /-skills, inline model/effort popover, universal
+// "+" context menu, mode chips, and quiet org policy badge (mention_view.rs).
+export global MentionBridge {
+    callback scan(string, string, int);
+    callback select(string, int);
+    callback accept(string, int);
+    callback dismiss(string);
+
+    // Inline Model & Effort popover state (active pane or Instant New Chat).
+    in property <string> model-pill-label;
+    in property <[string]> backend-labels;
+    in property <int> backend-index: -1;
+    in property <bool> can-switch-backend;
+    in property <[string]> model-labels;
+    in property <int> model-index: -1;
+    in property <[string]> effort-labels;
+    in property <int> effort-index: -1;
+    callback open-model-popover(string);
+    callback pick-backend(string, int);
+    callback pick-model(string, int);
+    callback pick-effort(string, int);
+    callback open-agent-profile(string);
+
+    // Universal "+" context menu actions & active mode toggle chips.
+    in-out property <bool> mode-plan;
+    in-out property <bool> mode-canvas;
+    in-out property <bool> mode-research;
+    callback attach-folder(string);
+    callback capture-or-paste(string);
+    callback trigger-skills(string);
+
+    // Quiet Org Policy badge (Blueprint #10): empty when no restrictive policy applies.
+    in property <string> policy-label;
+    in property <string> policy-tooltip;
+}
+
+// A message waiting behind the running turn (the queue strip): the
+// Host's item id, its first line, and whether a turn already reads it.
+export struct WaitingTurn {
+    id: string,
+    text: string,
+    reading: bool,
+    // On a Host with `queue_steer`, while a turn runs: Steer now reads it
+    // into the turn (`steer`), and Send now stops the turn and runs it
+    // (`take-over`). Otherwise Send now sends it after the turn's tools
+    // allow (`/send`).
+    steer: bool,
+    take-over: bool,
+}
+
+// The keys the composer's buttons name in their tips, as the user bound
+// them (commands.rs refresh_keys).
+export global ComposerKeys {
+    in property <string> stop: "Ctrl+.";
+    in property <string> send: "Enter";
+    in property <string> latest: "Ctrl+End";
+    in property <string> send-now: "Ctrl+Shift+Enter";
+}
+
+// Send's menu during a turn (#920, on a Host with Send while working): the
+// two choices other than the Host's setting, for one message. Rust fills
+// the choices for the open chat's Host; the menu sets `once`, which the
+// send it makes carries and Rust clears.
+export struct SendOption {
+    value: string,
+    label: string,
+    about: string,
+}
+
+export global SendChoice {
+    in property <[SendOption]> options;
+    in-out property <string> once;
+}
+
+export component TipButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <color> tint: Palette.muted;
+    // Shown above the button while it is hovered ("Stop · Ctrl+.").
+    in property <string> tip;
+    // Place the tooltip below the button (for top-bar header buttons).
+    in property <bool> tip-below: false;
+    // Align tooltip's left edge with the button (for left-edge buttons).
+    in property <bool> tip-start: false;
+    // Override icon glyph size (e.g. 16px inside the compact composer pill).
+    in property <length> icon-size: 18px;
+    // A word drawn after the icon ("Stop"), for a button whose icon alone
+    // does not say what it does; `captioned-width` is the room both take.
+    in property <string> caption;
+    out property <length> captioned-width: root.caption == "" ? 32px : 6px + 14px + 4px + word.preferred-width + 7px;
+    callback clicked();
+    // A right-click (Send's menu during a turn).
+    callback context();
+    // Override corner radius when hovered/pressed (kept 0px while transparent).
+    in property <length> corner-radius: Look.r-chip;
+    property <bool> lit: root.enabled && (touch.pressed || touch.has-hover);
+    width: 32px;
+    height: 32px;
+    border-radius: self.lit ? root.corner-radius : 0px;
+    background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    Image {
+        source: root.icon;
+        x: root.caption == "" ? (root.width - self.width) / 2 : 6px;
+        y: (root.height - self.height) / 2;
+        width: root.caption == "" ? root.icon-size : 14px;
+        height: root.caption == "" ? root.icon-size : 14px;
+        colorize: root.enabled ? root.tint : Palette.faint;
+    }
+    word := Text {
+        visible: root.caption != "";
+        x: 6px + 14px + 4px;
+        height: root.height;
+        text: root.caption;
+        color: root.enabled ? root.tint : Palette.faint;
+        font-size: 12 * Look.unit;
+        font-weight: 600;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.context(); }
+        }
+    }
+    if touch.has-hover && root.tip != "": Rectangle {
+        width: tip-text.preferred-width + 12px;
+        height: 22px;
+        x: root.tip-start ? 0px : root.width - self.width;
+        y: root.tip-below ? root.height + 6px : -self.height - 4px;
+        border-radius: 4px;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.border;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000030;
+        tip-text := Text { text: root.tip; color: Palette.text; font-size: 11 * Look.unit; }
+    }
+}
+
+export component AttachmentChip inherits Rectangle {
+    in property <Attachment> item;
+    callback remove();
+    property <bool> is-image: root.item.thumbnail.width > 0;
+    property <bool> failed: root.item.status == "failed";
+    property <bool> pending: root.item.status != "ready" && !self.failed;
+    width: self.is-image ? 56px : file-row.preferred-width;
+    height: self.is-image ? 56px : 32px;
+    border-radius: 10px;
+    clip: true;
+    background: self.is-image ? Palette.window : Palette.control;
+    border-width: 1px;
+    border-color: self.failed ? Palette.danger : Palette.border;
+    // Image attachment: clean rounded thumbnail tile with corner close badge (no raw UUID text).
+    if self.is-image: Image {
+        source: root.item.thumbnail;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+        opacity: root.pending ? 0.65 : 1;
+    }
+    if self.is-image && root.item.status != "ready": Rectangle {
+        x: 0px;
+        y: parent.height - 16px;
+        width: parent.width;
+        height: 16px;
+        background: root.failed ? Palette.danger.with-alpha(0.88) : Palette.window.with-alpha(0.78);
+        Text {
+            text: root.item.status;
+            color: root.failed ? Palette.accent-text : Palette.text;
+            font-size: 10 * Look.unit;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if self.is-image: Rectangle {
+        x: parent.width - 21px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: img-close-touch.pressed ? Palette.danger : img-close-touch.has-hover ? Palette.control : Palette.window.with-alpha(0.82);
+        border-width: 1px;
+        border-color: Palette.border;
+        accessible-role: button;
+        // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
+        accessible-label: @tr("Remove {}", root.item.name);
+        accessible-action-default => { root.remove(); }
+        Image {
+            source: @image-url("../icons/rail-close.svg");
+            width: 10px;
+            height: 10px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            colorize: img-close-touch.has-hover ? Palette.text : Palette.muted;
+        }
+        img-close-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove(); }
+        }
+    }
+    // Non-image file attachment: compact file pill with icon, filename, and circular dismiss button.
+    file-row := HorizontalLayout {
+        visible: !root.is-image;
+        padding-left: 9px;
+        padding-right: 4px;
+        spacing: 6px;
+        Image {
+            source: @image-url("../icons/attach.svg");
+            width: 13px;
+            height: 13px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.failed ? Palette.danger : Palette.muted;
+        }
+        Text {
+            text: root.item.name + (root.item.status == "ready" ? "" : " · " + root.item.status);
+            color: root.failed ? Palette.danger : Palette.text;
+            font-size: 12 * Look.unit;
+            vertical-alignment: center;
+            overflow: elide;
+            max-width: 180px;
+        }
+        TipButton {
+            width: 22px;
+            height: 22px;
+            y: 5px;
+            corner-radius: 11px;
+            icon-size: 12px;
+            icon: @image-url("../icons/rail-close.svg");
+            // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
+            label: @tr("Remove {}", root.item.name);
+            clicked => { root.remove(); }
+        }
+    }
+}

@@ -200,6 +200,48 @@ jobs:
           cargo build --locked -p clarp-slint --features e2e
           git diff --exit-code -- .
           sha256sum target/debug/clarp-slint | tee /tmp/checks/clean-checks-binary.sha256
+      - name: Component lab link probe and symmetry gate
+        working-directory: desktop-rs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/checks/component-lab
+          cargo build --locked -p clarp-component-lab
+          ./target/debug/clarp-component-lab --probe-links | tee /tmp/checks/component-lab/probe-links.log
+          ./target/debug/clarp-component-lab --out /tmp/checks/component-lab | tee /tmp/checks/component-lab/symmetry.log
+          python3 - <<'PY'
+          import json, re
+          from pathlib import Path
+
+          probe = Path('/tmp/checks/component-lab/probe-links.log').read_text()
+          cases = re.findall(r'^\s+(\S+)\s+hits=\s*(\d+)\s+box=\[([^\]]+)\]', probe, re.M)
+          assert len(cases) >= 5, f"expected >= 5 link probe cases, got {len(cases)}"
+          for name, hits, box in cases:
+              assert int(hits) > 0 and box != "NONE", f"link probe failed for {name}: hits={hits} box={box}"
+
+          report = json.loads(Path('/tmp/checks/component-lab/symmetry-report.json').read_text())
+          by_story = {r['story']: r for r in report}
+          assert len(by_story) >= 17, f"expected >= 17 component-lab stories, got {len(by_story)}"
+          for story, row in by_story.items():
+              assert row['box_height_dp'] > 0, f"{story} rendered empty"
+              assert Path(f'/tmp/checks/component-lab/{story}.png').is_file(), f"missing PNG for {story}"
+
+          must_be_symmetric = [
+              "working-pill",
+              "working-pill-shimmer",
+              "live-tool-step",
+              "status-pill",
+              "typing-indicator",
+              "key-hint",
+              "text-button",
+              "kit-chip",
+              "kit-chip-solid",
+              "kit-badge",
+              "kit-card",
+          ]
+          for story in must_be_symmetric:
+              assert by_story[story]['symmetric'], f"symmetry regression in {story}: {by_story[story]}"
+          print(f"component-lab gate PASS: {len(cases)} link probes + {len(by_story)} stories ({len(must_be_symmetric)} symmetric checks)")
+          PY
       - name: Headless checks
         working-directory: desktop-rs
         env:

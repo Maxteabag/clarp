@@ -1,0 +1,527 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge, Chip } from "../kit/chips.slint";
+import { Field, Editor } from "../fields.slint";
+import { OrgBridge, OrgCard, FormLabel } from "models.slint";
+
+export component OrgRoomsTab inherits HorizontalLayout {
+    spacing: 14px;
+    min-width: 0px;
+
+    // Left: Rooms list & Create Room
+    Rectangle {
+        width: 310px;
+        border-radius: Look.r-card;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.rule;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+            HorizontalLayout {
+                alignment: space-between;
+                Text { text: @tr("Organization Rooms"); color: Palette.text; font-size: 14 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-rooms(); } }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 6px;
+                    if OrgBridge.rooms.length == 0: Text {
+                        text: @tr("No rooms yet. Create one below.");
+                        color: Palette.muted;
+                        font-size: 12 * Look.unit;
+                        wrap: word-wrap;
+                    }
+                    for r in OrgBridge.rooms: Rectangle {
+                        border-radius: Look.r-control;
+                        background: r.selected ? Palette.accent.with-alpha(0.18) : room-touch.has-hover ? Palette.hover : Palette.sunken;
+                        border-width: 1px;
+                        border-color: r.selected ? Palette.accent : Palette.rule;
+                        room-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { OrgBridge.select-room(r.room-id); }
+                        }
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "# " + r.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
+                                if r.stopped: Badge { label: @tr("Paused"); tone: "danger"; }
+                            }
+                            if r.group-slug != "": Text {
+                                text: r.group-slug;
+                                color: Palette.muted;
+                                font-size: 11 * Look.unit;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Palette.rule; }
+            Text { text: @tr("New Room"); color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; }
+            Field { text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
+            HorizontalLayout {
+                spacing: 6px;
+                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Group"); active: OrgBridge.new-room-kind == "group"; clicked => { OrgBridge.new-room-kind = "group"; } }
+                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
+            }
+            Field { text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
+            TextButton {
+                text: @tr("Create Room");
+                primary: true;
+                enabled: OrgBridge.signed-in;
+                clicked => { OrgBridge.create-room(); }
+            }
+        }
+    }
+
+    // Right: Live room stream & emergency stop/resume
+    Rectangle {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        border-radius: Look.r-card;
+        background: Palette.raised;
+        border-width: 1px;
+        border-color: Palette.rule;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: space-between;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: OrgBridge.selected-room-name != "" ? "# " + OrgBridge.selected-room-name : @tr("Select a room");
+                            color: Palette.text;
+                            font-size: 15 * Look.unit;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        if OrgBridge.selected-room-id != "" && !OrgBridge.room-stream-live: Badge {
+                            label: @tr("Connecting");
+                            tone: "warn";
+                        }
+                        if OrgBridge.selected-room-stopped: Badge {
+                            label: @tr("Paused");
+                            tone: "danger";
+                        }
+                    }
+                    if OrgBridge.selected-room-meta != "": Text {
+                        text: OrgBridge.selected-room-meta;
+                        color: Palette.muted;
+                        font-size: 11.5 * Look.unit;
+                        overflow: elide;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    if OrgBridge.selected-room-id != "": TextButton {
+                        text: OrgBridge.selected-room-stopped ? @tr("Resume Room") : @tr("Pause Room");
+                        danger: !OrgBridge.selected-room-stopped;
+                        primary: OrgBridge.selected-room-stopped;
+                        clicked => { OrgBridge.toggle-room-stopped(); }
+                    }
+                }
+            }
+
+            if OrgBridge.peer-card-summary != "": Rectangle {
+                border-radius: Look.r-control;
+                background: Palette.sunken;
+                border-width: 1px;
+                border-color: Palette.rule;
+                VerticalLayout {
+                    padding: 8px;
+                    Text {
+                        text: OrgBridge.peer-card-summary;
+                        color: Palette.muted;
+                        font-family: Palette.code-family;
+                        font-size: 11 * Look.unit;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Palette.rule; }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 8px;
+                    padding-right: 6px;
+                    if OrgBridge.room-messages.length == 0: Text {
+                        text: OrgBridge.selected-room-id == "" ? @tr("Pick a room on the left to inspect history and live messages.") : @tr("No messages in this room yet.");
+                        color: Palette.muted;
+                        font-size: 12.5 * Look.unit;
+                    }
+                    for msg in OrgBridge.room-messages: VerticalLayout {
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: msg.from-display-name + (msg.from-agent != "" ? " · " + msg.from-agent : "");
+                                color: Palette.text;
+                                font-size: 12.5 * Look.unit;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            if msg.trust-tier == "external_peer": Badge {
+                                label: @tr("External");
+                                tone: "warn";
+                            }
+                            if msg.time-label != "": Text {
+                                text: msg.time-label;
+                                color: Palette.faint;
+                                font-size: 11 * Look.unit;
+                                vertical-alignment: center;
+                            }
+                        }
+                        StyledText {
+                            text: msg.body-styled;
+                            default-color: Palette.text;
+                            default-font-size: 13.5 * Look.unit;
+                            default-font-family: Palette.body-family;
+                            link-color: Palette.link;
+                            link-clicked(url) => { OrgBridge.link-clicked(url); }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    text <=> OrgBridge.room-composer-text;
+                    enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
+                    placeholder-text: OrgBridge.selected-room-stopped ? @tr("Room is paused") : @tr("Message");
+                    accepted => { OrgBridge.send-room-message(); }
+                }
+                TextButton {
+                    text: @tr("Send");
+                    primary: true;
+                    enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
+                    clicked => { OrgBridge.send-room-message(); }
+                }
+            }
+        }
+    }
+}
+
+export component OrgAgentsTab inherits VerticalLayout {
+    min-width: 0px;
+    ScrollView {
+    vertical-stretch: 1;
+    min-width: 0px;
+    VerticalLayout {
+        spacing: 14px;
+        padding-right: 8px;
+        padding-bottom: 20px;
+
+        HorizontalLayout {
+            spacing: 14px;
+            // Left: Shared Agents catalog
+            OrgCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                title: @tr("Shared Agents");
+                subtitle: @tr("Agents shared with your groups.");
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { text <=> OrgBridge.agents-group-filter; placeholder-text: @tr("Filter by group slug (optional)"); accepted => { OrgBridge.refresh-agents(); } }
+                    TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-agents(); } }
+                }
+                if OrgBridge.shared-agents.length == 0: Text {
+                    text: @tr("No shared agents visible for your groups yet.");
+                    color: Palette.muted;
+                    font-size: 12 * Look.unit;
+                }
+                for ag in OrgBridge.shared-agents: Rectangle {
+                    border-radius: Look.r-control;
+                    background: ag.selected ? Palette.accent.with-alpha(0.18) : ag-touch.has-hover ? Palette.hover : Palette.sunken;
+                    border-width: 1px;
+                    border-color: ag.selected ? Palette.accent : Palette.rule;
+                    ag-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { OrgBridge.select-agent(ag.agent-id); }
+                    }
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: ag.name; color: Palette.text; font-size: 13 * Look.unit; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                            if ag.group-slug != "": Badge { label: ag.group-slug; tone: "neutral"; }
+                            if ag.redactions-count > 0: Badge { label: ag.redactions-count + " redacted"; tone: "warn"; }
+                        }
+                        if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: 12 * Look.unit; wrap: word-wrap; }
+                        if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.faint; font-size: 11 * Look.unit; overflow: elide; }
+                    }
+                }
+            }
+
+            // Right: Interactive attributed turn composer
+            OrgCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                title: OrgBridge.selected-agent-name != "" ? OrgBridge.selected-agent-name : @tr("Conversation");
+                subtitle: OrgBridge.selected-agent-meta != "" ? OrgBridge.selected-agent-meta : @tr("Select a shared agent to chat.");
+                if OrgBridge.selected-agent-summary != "": Text {
+                    text: OrgBridge.selected-agent-summary;
+                    color: Palette.chrome-text;
+                    font-size: 12.5 * Look.unit;
+                    wrap: word-wrap;
+                }
+                for turn in OrgBridge.agent-turns: Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    VerticalLayout {
+                        padding: 9px;
+                        spacing: 3px;
+                        Text { text: turn.attributed-prompt; color: Palette.text; font-size: 12.5 * Look.unit; wrap: word-wrap; }
+                        Text { text: turn.time-label; color: Palette.faint; font-size: 10.5 * Look.unit; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        text <=> OrgBridge.agent-turn-body;
+                        enabled: OrgBridge.selected-agent-id != "";
+                        placeholder-text: @tr("Message");
+                        accepted => { OrgBridge.send-agent-turn(); }
+                    }
+                    TextButton {
+                        text: @tr("Send");
+                        primary: true;
+                        enabled: OrgBridge.selected-agent-id != "";
+                        clicked => { OrgBridge.send-agent-turn(); }
+                    }
+                }
+            }
+        }
+
+        // Graduate Local Agent -> Shared Org Agent + Server DLP Report
+        OrgCard {
+            title: @tr("Share Local Agent");
+            subtitle: @tr("Share a local agent with your group. Sensitive secrets and paths are redacted automatically.");
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> OrgBridge.grad-name; placeholder-text: @tr("Shared Agent Name (e.g. Sales RFP Helper)"); }
+                Field { text <=> OrgBridge.grad-group; placeholder-text: @tr("Target Group Slug (e.g. sales)"); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
+                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
+                Field { text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
+            }
+            FormLabel { text: @tr("Summary"); }
+            Field { text <=> OrgBridge.grad-summary; placeholder-text: @tr("Brief handoff summary for teammates"); }
+            FormLabel { text: @tr("Optional Transcript Lines (one per line)"); }
+            Editor {
+                text <=> OrgBridge.grad-transcript;
+                min-height: 74px;
+                preferred-height: 84px;
+                font-size: 12.5 * Look.unit;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                TextButton {
+                    text: @tr("Share Agent");
+                    primary: true;
+                    enabled: OrgBridge.signed-in;
+                    clicked => { OrgBridge.graduate-agent(); }
+                }
+            }
+            if OrgBridge.dlp-report != "": Rectangle {
+                border-radius: Look.r-control;
+                background: Palette.warning.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Palette.warning.with-alpha(0.45);
+                VerticalLayout {
+                    padding: 10px;
+                    Text {
+                        text: OrgBridge.dlp-report;
+                        color: Palette.warning;
+                        font-size: 12.5 * Look.unit;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+export component OrgArtifactsTab inherits VerticalLayout {
+    spacing: 12px;
+    min-width: 0px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Field {
+            search-icon: true;
+            clearable: true;
+            text <=> OrgBridge.artifacts-query;
+            placeholder-text: @tr("Search shared artifacts...");
+            accepted => { OrgBridge.refresh-artifacts(); }
+        }
+        Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("All"); active: OrgBridge.artifacts-scope == "all"; clicked => { OrgBridge.artifacts-scope = "all"; OrgBridge.refresh-artifacts(); } }
+        Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Org"); active: OrgBridge.artifacts-scope == "org"; clicked => { OrgBridge.artifacts-scope = "org"; OrgBridge.refresh-artifacts(); } }
+        Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: @tr("Private"); active: OrgBridge.artifacts-scope == "private"; clicked => { OrgBridge.artifacts-scope = "private"; OrgBridge.refresh-artifacts(); } }
+        Field {
+            width: 150px;
+            horizontal-stretch: 0;
+            text <=> OrgBridge.artifacts-group-scope;
+            placeholder-text: "group:sales";
+            accepted => { OrgBridge.artifacts-scope = OrgBridge.artifacts-group-scope; OrgBridge.refresh-artifacts(); }
+        }
+        TextButton { text: @tr("Search"); clicked => { OrgBridge.refresh-artifacts(); } }
+        TextButton {
+            text: OrgBridge.show-publish-artifact ? @tr("Close Form") : @tr("Publish Artifact");
+            primary: !OrgBridge.show-publish-artifact;
+            clicked => { OrgBridge.show-publish-artifact = !OrgBridge.show-publish-artifact; }
+        }
+    }
+
+    if OrgBridge.show-publish-artifact: OrgCard {
+        title: @tr("Publish Shared Artifact");
+        HorizontalLayout {
+            spacing: 8px;
+            Field { text <=> OrgBridge.pub-art-title; placeholder-text: @tr("Artifact title"); }
+            Field { text <=> OrgBridge.pub-art-scope; placeholder-text: "org | private | group:sales"; }
+            Field { text <=> OrgBridge.pub-art-type; placeholder-text: "text/markdown"; }
+        }
+        Field { text <=> OrgBridge.pub-art-summary; placeholder-text: @tr("Short summary"); }
+        Editor {
+            text <=> OrgBridge.pub-art-content;
+            min-height: 80px;
+            preferred-height: 90px;
+            font-size: 12.5 * Look.unit;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            TextButton {
+                text: @tr("Publish");
+                primary: true;
+                enabled: OrgBridge.signed-in;
+                clicked => { OrgBridge.publish-artifact(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 14px;
+        min-width: 0px;
+
+        Rectangle {
+            width: 340px;
+            border-radius: Look.r-card;
+            background: Palette.raised;
+            border-width: 1px;
+            border-color: Palette.rule;
+            ScrollView {
+                width: parent.width;
+                height: parent.height;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    if OrgBridge.artifacts.length == 0: Text {
+                        text: @tr("No shared artifacts match this filter.");
+                        color: Palette.muted;
+                        font-size: 12 * Look.unit;
+                        wrap: word-wrap;
+                    }
+                    for art in OrgBridge.artifacts: Rectangle {
+                        border-radius: Look.r-control;
+                        background: art.selected ? Palette.accent.with-alpha(0.18) : art-touch.has-hover ? Palette.hover : Palette.sunken;
+                        border-width: 1px;
+                        border-color: art.selected ? Palette.accent : Palette.rule;
+                        art-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { OrgBridge.select-artifact(art.artifact-id); }
+                        }
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: art.title; color: Palette.text; font-size: 13 * Look.unit; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
+                                Badge { label: art.scope; tone: "accent"; }
+                            }
+                            if art.summary != "": Text { text: art.summary; color: Palette.muted; font-size: 11.5 * Look.unit; wrap: word-wrap; }
+                            Text { text: art.content-type; color: Palette.faint; font-size: 10.5 * Look.unit; }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            border-radius: Look.r-card;
+            background: Palette.raised;
+            border-width: 1px;
+            border-color: Palette.rule;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: space-between;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: OrgBridge.selected-artifact-title != "" ? OrgBridge.selected-artifact-title : @tr("Select an artifact to inspect");
+                            color: Palette.text;
+                            font-size: 15 * Look.unit;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        if OrgBridge.selected-artifact-meta != "": Text {
+                            text: OrgBridge.selected-artifact-meta;
+                            color: Palette.muted;
+                            font-family: Palette.code-family;
+                            font-size: 11 * Look.unit;
+                            overflow: elide;
+                        }
+                    }
+                    if OrgBridge.selected-artifact-id != "": TextButton {
+                        text: @tr("Open in Side Panel");
+                        clicked => { OrgBridge.open-artifact-in-panel(); }
+                    }
+                }
+                Rectangle { height: 1px; background: Palette.rule; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding-right: 6px;
+                        Text {
+                            text: OrgBridge.selected-artifact-content;
+                            color: Palette.text;
+                            font-family: Palette.code-family;
+                            font-size: 12.5 * Look.unit;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

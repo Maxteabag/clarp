@@ -1,0 +1,393 @@
+import { Palette, Look } from "../theme.slint";
+
+export struct OrgScimUserItem {
+    id: string,
+    display-name: string,
+    email: string,
+    active: bool,
+}
+
+export struct OrgDirectoryUserItem {
+    id: string,
+    display-name: string,
+    email: string,
+    role: string,
+    active: bool,
+}
+
+export struct OrgRoomItem {
+    room-id: string,
+    name: string,
+    kind: string,
+    group-slug: string,
+    max-hops: int,
+    stopped: bool,
+    selected: bool,
+}
+
+export struct OrgRoomMessageItem {
+    id: string,
+    seq: int,
+    from-display-name: string,
+    from-agent: string,
+    trust-tier: string,
+    body: string,
+    body-styled: styled-text,
+    hop-count: int,
+    time-label: string,
+}
+
+export struct OrgSharedAgentItem {
+    agent-id: string,
+    name: string,
+    group-slug: string,
+    mode: string,
+    summary: string,
+    skills-label: string,
+    redactions-count: int,
+    selected: bool,
+}
+
+export struct OrgAgentTurnItem {
+    turn-id: string,
+    attributed-prompt: string,
+    time-label: string,
+}
+
+export struct OrgArtifactItem {
+    artifact-id: string,
+    title: string,
+    summary: string,
+    scope: string,
+    content-type: string,
+    sha-short: string,
+    selected: bool,
+}
+
+export struct OrgSkillItem {
+    name: string,
+    version: string,
+    scope: string,
+    sha-short: string,
+}
+
+export struct OrgMcpServerItem {
+    id: string,
+    name: string,
+    transport: string,
+    endpoint-label: string,
+    scope: string,
+    policy: string,
+    approval-tools: string,
+}
+
+export struct OrgApprovalItem {
+    approval-id: string,
+    server-id: string,
+    tool-name: string,
+    arguments-json: string,
+    requested-by: string,
+    status: string,
+    created-label: string,
+}
+
+export struct OrgAuditRow {
+    seq: int,
+    time-label: string,
+    member: string,
+    action: string,
+    resource: string,
+    outcome: string,
+    hash-short: string,
+}
+
+export global OrgBridge {
+    // Active sub-tab: "connect", "rooms", "agents", "artifacts", "policies", "mcp", "audit"
+    in-out property <string> active-tab: "connect";
+    in property <bool> busy;
+    in property <string> status-message;
+    in property <string> error-message;
+
+    // Connection & health state
+    in-out property <string> server-url: "http://127.0.0.1:7690";
+    in property <bool> server-healthy;
+    in property <string> org-name;
+    in property <string> org-id;
+    in property <string> org-public-key;
+    in property <string> org-version;
+    in property <bool> signed-in;
+    in property <string> user-id;
+    in property <string> user-display-name;
+    in property <string> user-email;
+    in property <string> user-role;
+    in property <string> user-groups-label;
+    in property <string> user-admin-groups-label;
+    in property <string> device-id;
+
+    // Tier 1: Bootstrap Owner form
+    in-out property <string> bootstrap-token;
+    in-out property <string> bootstrap-name;
+    in-out property <string> bootstrap-email;
+    in-out property <string> bootstrap-device: "Pod Desktop";
+
+    // Tier 1: Invite Join form
+    in-out property <string> join-input;
+    in-out property <string> join-device: "Pod Desktop";
+
+    // Tier 1: Device Code Approval & Start
+    in-out property <string> device-user-code;
+    in-out property <string> device-host-name: "Personal Pod Host";
+    in property <string> device-flow-result;
+
+    // Tier 1: Create Invite (admin)
+    in-out property <string> invite-email;
+    in-out property <string> invite-name;
+    in-out property <string> invite-role: "member";
+    in-out property <string> invite-groups;
+    in-out property <string> invite-rooms;
+    in property <string> created-invite-code;
+    in property <string> created-invite-url;
+
+    // Tier 1: Runner Enrollment (admin)
+    in-out property <string> runner-name;
+    in-out property <string> runner-groups;
+    in property <string> created-runner-info;
+
+    // Tier 2: OIDC/PKCE config
+    in-out property <bool> oidc-enabled;
+    in-out property <string> oidc-issuer-url;
+    in-out property <string> oidc-client-id;
+    in-out property <string> oidc-jwks-uri;
+    in-out property <string> oidc-auth-endpoint;
+    in-out property <string> oidc-token-endpoint;
+    in-out property <string> oidc-group-claim: "groups";
+    in-out property <string> oidc-role-map;
+
+    // Tier 2: SCIM 2.0
+    in-out property <string> scim-token;
+    in-out property <string> scim-new-email;
+    in-out property <string> scim-new-name;
+    in-out property <string> scim-new-role: "member";
+    in property <[OrgScimUserItem]> scim-users;
+
+    // Rooms
+    in property <[OrgRoomItem]> rooms;
+    in property <string> selected-room-id;
+    in property <string> selected-room-name;
+    in property <string> selected-room-meta;
+    in property <bool> selected-room-stopped;
+    in property <bool> room-stream-live;
+    in property <string> peer-card-summary;
+    in property <[OrgRoomMessageItem]> room-messages;
+    in-out property <string> new-room-name;
+    in-out property <string> new-room-kind: "group";
+    in-out property <string> new-room-group;
+    in-out property <string> new-room-max-hops: "2";
+    in-out property <string> room-composer-text;
+    in-out property <string> room-composer-agent;
+
+    // Shared Agents
+    in-out property <string> agents-group-filter;
+    in property <[OrgSharedAgentItem]> shared-agents;
+    in property <string> selected-agent-id;
+    in property <string> selected-agent-name;
+    in property <string> selected-agent-summary;
+    in property <string> selected-agent-meta;
+    in property <[OrgAgentTurnItem]> agent-turns;
+    in-out property <string> agent-turn-body;
+    // Graduate Local Agent -> Shared Org Agent form
+    in-out property <string> grad-name;
+    in-out property <string> grad-group;
+    in-out property <string> grad-mode: "clean_handoff";
+    in-out property <string> grad-summary;
+    in-out property <string> grad-skills;
+    in-out property <string> grad-transcript;
+    in property <string> dlp-report;
+
+    // Shared Artifacts
+    in-out property <string> artifacts-query;
+    in-out property <string> artifacts-scope: "all";
+    in-out property <string> artifacts-group-scope;
+    in property <[OrgArtifactItem]> artifacts;
+    in property <string> selected-artifact-id;
+    in property <string> selected-artifact-title;
+    in property <string> selected-artifact-meta;
+    in property <string> selected-artifact-content;
+    in-out property <bool> show-publish-artifact;
+    in-out property <string> pub-art-title;
+    in-out property <string> pub-art-summary;
+    in-out property <string> pub-art-scope: "org";
+    in-out property <string> pub-art-type: "text/markdown";
+    in-out property <string> pub-art-content;
+
+    // Policies, Groups & Skills
+    in property <[OrgDirectoryUserItem]> directory-users;
+    in-out property <string> new-group-slug;
+    in-out property <string> new-group-name;
+    in-out property <string> new-group-classification: "internal";
+    in-out property <string> member-group-slug;
+    in-out property <string> member-user-id;
+    in-out property <bool> member-is-admin;
+    // Mandatory Rules Editor
+    in-out property <string> policy-target: "org";
+    in-out property <string> policy-group-slug;
+    in-out property <string> policy-classification: "internal";
+    in-out property <bool> policy-require-local-stt;
+    in-out property <string> policy-denied-tools;
+    in-out property <string> policy-denied-domains;
+    in-out property <string> policy-rule-id;
+    in-out property <string> policy-rule-text;
+    in-out property <string> policy-rule-enforcement: "deny";
+    // Publish Skill
+    in-out property <string> skill-name;
+    in-out property <string> skill-version: "1.0.0";
+    in-out property <string> skill-scope: "org";
+    in-out property <string> skill-content;
+    in property <[OrgSkillItem]> skills;
+    // Signed Policy Bundle Inspector
+    in property <string> bundle-revision;
+    in property <string> bundle-classification;
+    in property <string> bundle-local-stt;
+    in property <string> bundle-signature;
+    in property <string> bundle-etag;
+    in property <string> bundle-summary;
+
+    // MCP & Approvals
+    in property <[OrgMcpServerItem]> mcp-servers;
+    in property <[OrgApprovalItem]> approvals;
+    in-out property <string> approval-note;
+    in-out property <string> mcp-id;
+    in-out property <string> mcp-name;
+    in-out property <string> mcp-transport: "streamable_http";
+    in-out property <string> mcp-url;
+    in-out property <string> mcp-command;
+    in-out property <string> mcp-scope: "org";
+    in-out property <string> mcp-policy: "approved";
+    in-out property <string> mcp-approval-tools;
+    in-out property <string> mcp-auth-header;
+    in-out property <string> mcp-test-server-id;
+    in-out property <string> mcp-test-tool-name;
+    in property <string> mcp-test-result;
+
+    // Audit Log
+    in property <[OrgAuditRow]> audit-rows;
+    in-out property <string> audit-limit: "100";
+    in property <string> audit-verify-status;
+    in property <bool> audit-verify-ok;
+
+    // Callbacks
+    callback select-tab(string);
+    callback dismiss-banner();
+    callback check-health();
+    callback refresh-token();
+    callback revoke-device();
+    callback sign-out();
+    callback submit-bootstrap();
+    callback submit-join();
+    callback submit-device-approve();
+    callback start-device-flow();
+    callback submit-create-invite();
+    callback submit-create-runner();
+    callback load-oidc();
+    callback save-oidc();
+    callback generate-scim-token();
+    callback refresh-scim-users();
+    callback create-scim-user();
+    callback toggle-scim-user(string, bool);
+
+    callback refresh-rooms();
+    callback select-room(string);
+    callback create-room();
+    callback send-room-message();
+    callback toggle-room-stopped();
+    callback load-peer-card();
+    callback link-clicked(string);
+
+    callback refresh-agents();
+    callback select-agent(string);
+    callback send-agent-turn();
+    callback graduate-agent();
+
+    callback refresh-artifacts();
+    callback select-artifact(string);
+    callback publish-artifact();
+    callback open-artifact-in-panel();
+
+    callback refresh-policies();
+    callback create-group();
+    callback add-group-member();
+    callback save-policy();
+    callback publish-skill();
+    callback fetch-bundle();
+
+    callback refresh-mcp();
+    callback register-mcp-server();
+    callback test-mcp-gateway();
+    callback resolve-approval(string, bool);
+
+    callback refresh-audit();
+    callback verify-audit-chain();
+}
+
+export component OrgCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    border-radius: Look.r-card;
+    background: Palette.raised;
+    border-width: 1px;
+    border-color: Palette.rule;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        if root.title != "": VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: Palette.text;
+                font-size: 14.5 * Look.unit;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: Palette.muted;
+                font-size: 12 * Look.unit;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+export component FormLabel inherits Text {
+    color: Palette.muted;
+    font-size: 11.5 * Look.unit;
+    font-weight: 600;
+}
+
+export component TabButton inherits Rectangle {
+    in property <string> label;
+    in property <string> tab-id;
+    in property <bool> active;
+    callback picked(string);
+    height: 32px;
+    min-width: tab-lbl.preferred-width + 22px;
+    border-radius: Look.r-control;
+    background: root.active ? Palette.accent : touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.picked(root.tab-id); }
+    tab-lbl := Text {
+        text: root.label;
+        color: root.active ? Palette.accent-text : Palette.chrome-text;
+        font-size: 12.5 * Look.unit;
+        font-weight: root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(root.tab-id); }
+    }
+}
+

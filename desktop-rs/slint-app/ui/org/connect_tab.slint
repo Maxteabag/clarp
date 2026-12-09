@@ -1,0 +1,305 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Badge, Chip } from "../kit/chips.slint";
+import { Field } from "../fields.slint";
+import { OrgBridge, OrgCard, FormLabel } from "models.slint";
+
+export component OrgConnectTab inherits VerticalLayout {
+    min-width: 0px;
+    ScrollView {
+    vertical-stretch: 1;
+    min-width: 0px;
+    VerticalLayout {
+        spacing: 14px;
+        padding-right: 8px;
+        padding-bottom: 20px;
+
+        // Server URL & Health
+        OrgCard {
+            title: @tr("Server");
+            subtitle: @tr("Connect to your organization server.");
+            HorizontalLayout {
+                spacing: 8px;
+                Field {
+                    text <=> OrgBridge.server-url;
+                    placeholder-text: "http://127.0.0.1:7690";
+                    accepted => { OrgBridge.check-health(); }
+                }
+                TextButton {
+                    text: @tr("Check Health");
+                    primary: true;
+                    clicked => { OrgBridge.check-health(); }
+                }
+                if OrgBridge.signed-in: TextButton {
+                    text: @tr("Refresh Token");
+                    clicked => { OrgBridge.refresh-token(); }
+                }
+                if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
+                    text: @tr("Revoke Device");
+                    danger: true;
+                    clicked => { OrgBridge.revoke-device(); }
+                }
+            }
+            if OrgBridge.server-healthy: Rectangle {
+                border-radius: Look.r-control;
+                background: Palette.sunken;
+                border-width: 1px;
+                border-color: Palette.rule;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 4px;
+                    Text {
+                        text: OrgBridge.org-name;
+                        color: Palette.text;
+                        font-size: 13 * Look.unit;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                    }
+                    if OrgBridge.signed-in: Text {
+                        text: "Signed in as " + OrgBridge.user-display-name + " (" + OrgBridge.user-email + ") · " + OrgBridge.user-role;
+                        color: Palette.muted;
+                        font-size: 12 * Look.unit;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // Tier 1: Bootstrap Owner + Join with Invite side by side
+        HorizontalLayout {
+            spacing: 14px;
+            OrgCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                title: @tr("Set Up Organization Owner");
+                subtitle: @tr("First-time setup using the one-time token from your server.");
+                FormLabel { text: @tr("Bootstrap Token"); }
+                Field { text <=> OrgBridge.bootstrap-token; input-type: password; placeholder-text: @tr("Paste bootstrap token"); }
+                FormLabel { text: @tr("Display Name"); }
+                Field { text <=> OrgBridge.bootstrap-name; placeholder-text: @tr("Owner Name"); }
+                FormLabel { text: @tr("Email"); }
+                Field { text <=> OrgBridge.bootstrap-email; placeholder-text: "owner@company.com"; }
+                FormLabel { text: @tr("Device Name"); }
+                Field { text <=> OrgBridge.bootstrap-device; placeholder-text: @tr("Pod Desktop"); }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        text: @tr("Bootstrap Owner");
+                        primary: true;
+                        clicked => { OrgBridge.submit-bootstrap(); }
+                    }
+                }
+            }
+
+            OrgCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                title: @tr("Join via Invite or Link");
+                subtitle: @tr("Paste an invite code or a pod://org-join?... link to enroll this desktop.");
+                FormLabel { text: @tr("Invite Code or pod://org-join Link"); }
+                Field { text <=> OrgBridge.join-input; placeholder-text: "pod://org-join?org_id=...&code=..."; }
+                FormLabel { text: @tr("Device Name"); }
+                Field { text <=> OrgBridge.join-device; placeholder-text: @tr("Pod Desktop"); }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        text: @tr("Join Organization");
+                        primary: true;
+                        clicked => { OrgBridge.submit-join(); }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Palette.rule; }
+
+                Text {
+                    text: @tr("Device Code Approval (Personal Pod Host)");
+                    color: Palette.text;
+                    font-size: 13 * Look.unit;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { text <=> OrgBridge.device-user-code; placeholder-text: "XXXX-XXXX"; }
+                    TextButton {
+                        text: @tr("Approve Code");
+                        primary: true;
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgBridge.submit-device-approve(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { text <=> OrgBridge.device-host-name; placeholder-text: @tr("Host name to start code"); }
+                    TextButton {
+                        text: @tr("Start Code");
+                        clicked => { OrgBridge.start-device-flow(); }
+                    }
+                }
+                if OrgBridge.device-flow-result != "": Text {
+                    text: OrgBridge.device-flow-result;
+                    color: Palette.accent;
+                    font-family: Palette.code-family;
+                    font-size: 11.5 * Look.unit;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Admin: Create Invite & Runner Enrollment
+        HorizontalLayout {
+            spacing: 14px;
+            OrgCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                title: @tr("Invite Member");
+                subtitle: @tr("Generate a single-use invite code and link.");
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { text <=> OrgBridge.invite-email; placeholder-text: "colleague@company.com"; }
+                    Field { text <=> OrgBridge.invite-name; placeholder-text: @tr("Display Name"); }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "member"; active: OrgBridge.invite-role == "member"; clicked => { OrgBridge.invite-role = "member"; } }
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "group_admin"; active: OrgBridge.invite-role == "group_admin"; clicked => { OrgBridge.invite-role = "group_admin"; } }
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "org_admin"; active: OrgBridge.invite-role == "org_admin"; clicked => { OrgBridge.invite-role = "org_admin"; } }
+                    Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px; label: "external_guest"; active: OrgBridge.invite-role == "external_guest"; clicked => { OrgBridge.invite-role = "external_guest"; } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { text <=> OrgBridge.invite-groups; placeholder-text: @tr("Groups (comma-separated, e.g. sales,eng)"); }
+                    Field { text <=> OrgBridge.invite-rooms; placeholder-text: @tr("Room IDs (optional)"); }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        text: @tr("Create Invite");
+                        primary: true;
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgBridge.submit-create-invite(); }
+                    }
+                }
+                if OrgBridge.created-invite-url != "": Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 4px;
+                        Text { text: "Code: " + OrgBridge.created-invite-code; color: Palette.text; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
+                        Text { text: "Join URL: " + OrgBridge.created-invite-url; color: Palette.accent; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
+                    }
+                }
+            }
+
+            OrgCard {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                title: @tr("Shared Runners");
+                subtitle: @tr("Provision a single-use enrollment token for a shared runner.");
+                FormLabel { text: @tr("Runner Name"); }
+                Field { text <=> OrgBridge.runner-name; placeholder-text: "eng-runner-01"; }
+                FormLabel { text: @tr("Assigned Groups"); }
+                Field { text <=> OrgBridge.runner-groups; placeholder-text: "engineering, sales"; }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        text: @tr("Create Runner Token");
+                        primary: true;
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgBridge.submit-create-runner(); }
+                    }
+                }
+                if OrgBridge.created-runner-info != "": Rectangle {
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: 1px;
+                    border-color: Palette.rule;
+                    VerticalLayout {
+                        padding: 10px;
+                        Text { text: OrgBridge.created-runner-info; color: Palette.accent; font-family: Palette.code-family; font-size: 11.5 * Look.unit; wrap: word-wrap; }
+                    }
+                }
+            }
+        }
+
+        // Tier 2 Enterprise: OIDC/PKCE & SCIM 2.0
+        OrgCard {
+            title: @tr("Single Sign-On (SSO)");
+            subtitle: @tr("Configure OIDC sign-in and group-to-role mapping.");
+            HorizontalLayout {
+                spacing: 8px;
+                Chip { chip-height: 28px; chip-radius: Look.r-chip; label-size: 12 * Look.unit; pad-x: 10px;
+                    label: OrgBridge.oidc-enabled ? @tr("OIDC Enabled") : @tr("OIDC Disabled");
+                    active: OrgBridge.oidc-enabled;
+                    clicked => { OrgBridge.oidc-enabled = !OrgBridge.oidc-enabled; }
+                }
+                TextButton { text: @tr("Load Config"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.load-oidc(); } }
+                TextButton { text: @tr("Save OIDC Config"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.save-oidc(); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> OrgBridge.oidc-issuer-url; placeholder-text: @tr("Issuer URL (https://login.example.com)"); }
+                Field { text <=> OrgBridge.oidc-client-id; placeholder-text: @tr("Client ID"); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> OrgBridge.oidc-jwks-uri; placeholder-text: @tr("JWKS URI"); }
+                Field { text <=> OrgBridge.oidc-auth-endpoint; placeholder-text: @tr("Authorization Endpoint"); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> OrgBridge.oidc-token-endpoint; placeholder-text: @tr("Token Endpoint"); }
+                Field { text <=> OrgBridge.oidc-group-claim; placeholder-text: @tr("Group Claim (groups)"); }
+            }
+            Field { text <=> OrgBridge.oidc-role-map; placeholder-text: @tr("Group Role Map (e.g. Sales=member, Platform-Admins=org_admin)"); }
+        }
+
+        OrgCard {
+            title: @tr("Directory Sync (SCIM)");
+            subtitle: @tr("Provision users and revoke access automatically on deactivation.");
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> OrgBridge.scim-token; input-type: password; placeholder-text: @tr("SCIM Bearer Token"); }
+                TextButton { text: @tr("Generate Token"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.generate-scim-token(); } }
+                TextButton { text: @tr("List Users"); primary: true; clicked => { OrgBridge.refresh-scim-users(); } }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Field { text <=> OrgBridge.scim-new-email; placeholder-text: "user@company.com"; }
+                Field { text <=> OrgBridge.scim-new-name; placeholder-text: @tr("Full Name"); }
+                Field { text <=> OrgBridge.scim-new-role; placeholder-text: "member"; }
+                TextButton { text: @tr("Provision User"); clicked => { OrgBridge.create-scim-user(); } }
+            }
+            for user in OrgBridge.scim-users: Rectangle {
+                border-radius: Look.r-control;
+                background: Palette.sunken;
+                border-width: 1px;
+                border-color: Palette.rule;
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text { text: user.display-name + " (" + user.email + ")"; color: Palette.text; font-size: 12.5 * Look.unit; font-weight: 600; overflow: elide; }
+                        Text { text: "ID: " + user.id; color: Palette.muted; font-family: Palette.code-family; font-size: 11 * Look.unit; overflow: elide; }
+                    }
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        label: user.active ? @tr("Active") : @tr("Deactivated");
+                        tone: user.active ? "good" : "danger";
+                    }
+                    TextButton {
+                        text: user.active ? @tr("Deactivate") : @tr("Reactivate");
+                        danger: user.active;
+                        clicked => { OrgBridge.toggle-scim-user(user.id, !user.active); }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

@@ -481,10 +481,10 @@ fn collect_desktop_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Boundary gate: every non-test, non-e2e `.rs` and `.slint` source file across
 /// `desktop-rs/{core,net,engine,slint-app,component-lab}` must stay at or below
-/// 1,800 lines to prevent monolithic re-accumulation.
+/// 1,400 lines to prevent monolithic re-accumulation.
 #[test]
-fn no_desktop_source_file_exceeds_1800_lines() {
-    const MAX_LINES: usize = 1800;
+fn no_desktop_source_file_exceeds_1400_lines() {
+    const MAX_LINES: usize = 1400;
     let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let crates = ["core", "net", "engine", "slint-app", "component-lab"];
 
@@ -513,5 +513,169 @@ fn no_desktop_source_file_exceeds_1800_lines() {
         oversized.is_empty(),
         "Desktop source files exceeding {MAX_LINES} lines:\n{}",
         oversized.join("\n")
+    );
+}
+
+fn extract_quoted_arms(block: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in block.lines() {
+        let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix("Self::") else { continue };
+        let Some((variant, rhs)) = rest.split_once("=>") else { continue };
+        let Some((_, after_q)) = rhs.split_once('"') else { continue };
+        let Some((wire, _)) = after_q.split_once('"') else { continue };
+        out.push((variant.trim().to_string(), wire.to_string()));
+    }
+    out
+}
+
+fn extract_self_variants(block: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = block;
+    while let Some(idx) = rest.find("Self::") {
+        let after = &rest[idx + 6..];
+        let end = after
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(after.len());
+        if end > 0 {
+            out.push(after[..end].to_string());
+        }
+        rest = &after[end..];
+    }
+    out
+}
+
+/// Cross-layer contract parity test: asserts that `desktop-rs/core`'s canonical
+/// `ClarpModule` wire strings and `ModulePreset` definitions stay in lockstep
+/// with `server-rs/crates/clarp-protocol/src/modules.rs` (when present in the
+/// monorepo checkout) so Host and Desktop never drift on wire names or presets.
+#[test]
+fn host_protocol_modules_and_presets_match_desktop_core() {
+    let proto_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../server-rs/crates/clarp-protocol/src/modules.rs");
+    if !proto_path.exists() {
+        // Standalone desktop-rs syncs (e.g. buildbox-cargo desktop-rs) omit server-rs/.
+        return;
+    }
+    let src = fs::read_to_string(&proto_path).expect("read server-rs clarp-protocol modules.rs");
+
+    // 1. MODULE_MANIFEST_FEATURE constant matches verbatim.
+    let expected_feature = format!(
+        "pub const MODULE_MANIFEST_FEATURE: &str = \"{}\";",
+        clarp_core::modules::MODULE_MANIFEST_FEATURE
+    );
+    assert!(
+        src.contains(&expected_feature),
+        "Host protocol MODULE_MANIFEST_FEATURE does not match desktop core ({expected_feature})"
+    );
+
+    // 2. Host Module::key(self) wire strings match all Host-backed ClarpModule::host_key() entries.
+    let key_start = src
+        .find("pub const fn key(self)")
+        .expect("locate Module::key in clarp-protocol");
+    let key_end = src[key_start..]
+        .find("pub const fn is_core(self)")
+        .expect("locate end of Module::key");
+    let host_key_arms = extract_quoted_arms(&src[key_start..key_start + key_end]);
+    assert!(
+        host_key_arms.len() >= 15,
+        "expected >= 15 Host Module::key arms, parsed {}",
+        host_key_arms.len()
+    );
+    let variant_to_key: std::collections::HashMap<String, String> =
+        host_key_arms.iter().cloned().collect();
+    let host_wire_keys: HashSet<String> = host_key_arms.iter().map(|(_, k)| k.clone()).collect();
+
+    // Organization talks to standalone pod-org-host rather than the personal Host manifest.
+    let desktop_host_keys: HashSet<String> = ClarpModule::ALL
+        .iter()
+        .copied()
+        .filter(|m| *m != ClarpModule::Organization)
+        .map(|m| m.host_key().to_string())
+        .collect();
+    assert_eq!(
+        desktop_host_keys, host_wire_keys,
+        "desktop ClarpModule::host_key() set drifted from server-rs clarp-protocol Module::key()"
+    );
+    for wire in &host_wire_keys {
+        let parsed = ClarpModule::parse(wire)
+            .unwrap_or_else(|| panic!("desktop ClarpModule::parse failed on Host wire key `{wire}`"));
+        assert_eq!(parsed.host_key(), wire.as_str());
+    }
+
+    // 3. Host Module::CORE matches desktop ClarpModule::CORE.
+    let core_decl = src
+        .find("pub const CORE:")
+        .expect("locate Module::CORE in clarp-protocol");
+    let core_eq = core_decl
+        + src[core_decl..]
+            .find('=')
+            .expect("locate '=' in Module::CORE");
+    let core_end = core_eq
+        + src[core_eq..]
+            .find(';')
+            .expect("locate ';' ending Module::CORE");
+    let host_core_keys: HashSet<String> = extract_self_variants(&src[core_eq..core_end])
+        .into_iter()
+        .map(|v| variant_to_key[&v].clone())
+        .collect();
+    let desktop_core_keys: HashSet<String> = ClarpModule::CORE
+        .iter()
+        .map(|m| m.host_key().to_string())
+        .collect();
+    assert_eq!(
+        desktop_core_keys, host_core_keys,
+        "desktop ClarpModule::CORE drifted from Host Module::CORE"
+    );
+
+    // 4. Host Module::STANDARD matches desktop ClarpModule::STANDARD (excluding standalone Organization).
+    let std_decl = src
+        .find("pub const STANDARD:")
+        .expect("locate Module::STANDARD in clarp-protocol");
+    let std_eq = std_decl
+        + src[std_decl..]
+            .find('=')
+            .expect("locate '=' in Module::STANDARD");
+    let std_end = std_eq
+        + src[std_eq..]
+            .find(';')
+            .expect("locate ';' ending Module::STANDARD");
+    let host_std_keys: HashSet<String> = extract_self_variants(&src[std_eq..std_end])
+        .into_iter()
+        .map(|v| variant_to_key[&v].clone())
+        .collect();
+    let desktop_std_keys: HashSet<String> = ClarpModule::STANDARD
+        .iter()
+        .copied()
+        .filter(|m| *m != ClarpModule::Organization)
+        .map(|m| m.host_key().to_string())
+        .collect();
+    assert_eq!(
+        desktop_std_keys, host_std_keys,
+        "desktop ClarpModule::STANDARD (Host-backed) drifted from Host Module::STANDARD"
+    );
+
+    // 5. Host ModulePreset::as_str wire strings match desktop ModulePreset::as_str.
+    let preset_start = src
+        .find("impl ModulePreset")
+        .expect("locate impl ModulePreset in clarp-protocol");
+    let preset_end = src[preset_start..]
+        .find("pub fn parse(")
+        .expect("locate end of ModulePreset::as_str");
+    let host_presets: HashSet<String> = extract_quoted_arms(&src[preset_start..preset_start + preset_end])
+        .into_iter()
+        .map(|(_, s)| s)
+        .collect();
+    let desktop_presets: HashSet<String> = [
+        ModulePreset::Minimal,
+        ModulePreset::Standard,
+        ModulePreset::Full,
+    ]
+    .into_iter()
+    .map(|p| p.as_str().to_string())
+    .collect();
+    assert_eq!(
+        desktop_presets, host_presets,
+        "desktop ModulePreset wire strings drifted from Host ModulePreset"
     );
 }

@@ -1,0 +1,405 @@
+import { Palette, Focus, ChatText } from "../theme.slint";
+import { KeyHint } from "../kit/chips.slint";
+import { ArtifactItem, ArtifactBridge, CardHint } from "models.slint";
+
+// A card's hints, left to right; a narrow card elides their labels. Keys
+// show only where they work: on the selected card while the chat has the
+// keyboard. Another card draws nothing in their place (its height stays),
+// except a decision, whose answers stay as buttons without their keys.
+export component HintRow inherits Rectangle {
+    in property <ArtifactItem> artifact;
+    property <bool> live: root.artifact.selected && Focus.mode == "pane";
+    property <bool> decision: root.artifact.kind == "decision" || root.artifact.kind == "question";
+    property <[CardHint]> none;
+    min-width: 0px;
+    clip: true;
+    height: 20px * ChatText.scale;
+    HorizontalLayout {
+        alignment: start;
+        spacing: 8px;
+        for hint in root.live || root.decision ? root.artifact.hints : root.none: KeyHint {
+            chat: true;
+            key: root.live ? hint.key : "";
+            label: hint.label;
+            chosen: hint.chosen;
+            emphasised: root.artifact.selected;
+            clicked => { ArtifactBridge.hint(root.artifact.id, hint.action); }
+        }
+    }
+}
+
+// A countdown's body (iOS CountdownArtifactView): the phase, the clock in
+// large figures, the target's date and zone; it ticks on the bridge's
+// clock, so its height never changes.
+export component CountdownBody inherits VerticalLayout {
+    in property <ArtifactItem> artifact;
+    spacing: 3px;
+    if !root.artifact.countdown-set: Text {
+        text: root.artifact.countdown-note;
+        color: root.artifact.countdown-cancelled ? Palette.muted : Palette.warning;
+        font-size: ChatText.label;
+    }
+    if root.artifact.countdown-set: Text {
+        text: ArtifactBridge.countdown-phase(root.artifact.countdown-at, ArtifactBridge.now);
+        color: Palette.muted;
+        font-size: ChatText.note;
+    }
+    if root.artifact.countdown-set: Text {
+        height: 30px * ChatText.scale;
+        text: ArtifactBridge.countdown-clock(root.artifact.countdown-at, ArtifactBridge.now);
+        color: Palette.text;
+        font-family: "JetBrains Mono";
+        font-size: 24px * ChatText.scale;
+        font-weight: 600;
+        vertical-alignment: center;
+        accessible-role: text;
+    }
+    if root.artifact.countdown-set: Text {
+        text: root.artifact.countdown-line;
+        color: Palette.muted;
+        font-size: ChatText.detail;
+        overflow: elide;
+    }
+}
+
+// One of a question's answers (iOS's radio rows): a fixed height, so
+// choosing never moves the chat.
+export component OptionRow inherits Rectangle {
+    in property <int> number;
+    in property <string> label;
+    in property <string> detail;
+    in property <bool> recommended;
+    in property <bool> chosen;
+    in property <bool> enabled;
+    in property <bool> show-number;
+    in property <bool> emphasised;
+    callback clicked();
+    height: root.detail != "" ? 38px : 26px;
+    border-radius: 6px;
+    background: root.chosen ? Palette.accent.with-alpha(0.14) : area.has-hover && root.enabled ? Palette.hover : transparent;
+    accessible-role: radio-button;
+    accessible-checked: root.chosen;
+    accessible-label: root.label;
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 8px;
+        Text {
+            width: 14px * ChatText.scale;
+            text: root.chosen ? (root.enabled ? "●" : "✓") : "○";
+            color: root.chosen ? Palette.accent : Palette.faint;
+            font-size: ChatText.detail;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                // Its key, only while it works.
+                if root.show-number: Text { text: root.number; color: root.emphasised ? Palette.accent : Palette.accent.with-alpha(0.6); font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
+                Text { text: root.label; color: root.enabled || root.chosen ? Palette.text : Palette.muted; font-size: ChatText.detail; font-weight: root.chosen ? 600 : 400; overflow: elide; }
+                // i18n: decision card in the chat, small tag after the answer option the agent recommends (adjective)
+                if root.recommended: Text { text: @tr("Recommended"); color: Palette.success; font-size: ChatText.caption; vertical-alignment: center; }
+            }
+            if root.detail != "": Text { text: root.detail; color: Palette.muted; font-size: ChatText.note; overflow: elide; }
+        }
+    }
+}
+
+// "Write my own answer": the last numbered answer, its field typing like
+// the composer (Enter sends, Escape goes back to the chat).
+export component OwnAnswer inherits HorizontalLayout {
+    in property <ArtifactItem> artifact;
+    // A copy measured off screen never takes the keyboard.
+    in property <bool> measuring;
+    in property <int> number;
+    property <bool> chosen: root.artifact.chosen == root.artifact.options.length;
+    height: 30px * ChatText.scale;
+    padding-left: 6px;
+    spacing: 8px;
+    Text {
+        width: 14px * ChatText.scale;
+        text: root.chosen ? (root.artifact.pending ? "●" : "✓") : "○";
+        color: root.chosen ? Palette.accent : Palette.faint;
+        font-size: ChatText.detail;
+        vertical-alignment: center;
+    }
+    // Its key, only while it works.
+    if root.artifact.pending && root.artifact.selected && Focus.mode == "pane": Text { text: root.number; color: Palette.accent; font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
+    // Asked once, after the row is in the window (focus during its
+    // creation is ignored); Escape gives the keyboard back for good.
+    property <bool> asked;
+    if root.artifact.pending: HorizontalLayout {
+        horizontal-stretch: 1;
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 26px * ChatText.scale;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: field.has-focus ? Palette.accent : Palette.border;
+            background: Palette.sunken;
+            if field.text == "": Text {
+                x: 8px;
+                height: parent.height;
+                // i18n: decision card in the chat, placeholder of the last option's text field, where the user types an answer of their own instead of picking one
+                text: @tr("Write my own answer");
+                color: Palette.faint;
+                font-size: ChatText.detail;
+                vertical-alignment: center;
+            }
+            field := TextInput {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                text: root.artifact.draft;
+                color: Palette.text;
+                font-size: ChatText.detail;
+                single-line: true;
+                vertical-alignment: center;
+                // i18n: decision card in the chat, accessibility label of the text field for an answer of the user's own
+                accessible-label: @tr("Write my own answer");
+                edited => {
+                    ArtifactBridge.draft-edited(root.artifact.id, self.text);
+                    if (!root.chosen) {
+                        ArtifactBridge.choose(root.artifact.id, root.artifact.options.length);
+                    }
+                }
+                // The keyboard leaves the field before sending: the answered
+                // card has no field, and a focused one must not be destroyed.
+                accepted => {
+                    self.clear-focus();
+                    ArtifactBridge.send(root.artifact.id);
+                }
+                changed has-focus => {
+                    ArtifactBridge.editing = self.has-focus;
+                    ArtifactBridge.editing-changed(root.artifact.id, self.has-focus);
+                }
+            }
+        }
+        Timer {
+            interval: 30ms;
+            running: root.artifact.editing && !root.asked && !root.measuring;
+            triggered => {
+                root.asked = true;
+                field.focus();
+            }
+        }
+    }
+    if !root.artifact.pending: Text {
+        text: root.chosen ? root.artifact.draft
+            // i18n: answered decision card in the chat, the last option (not chosen): an answer of the user's own
+            : @tr("Write my own answer");
+        color: root.chosen ? Palette.text : Palette.faint;
+        font-size: ChatText.detail;
+        overflow: elide;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+}
+
+// A decision's or question's body (iOS DecisionResponseView). Its height
+// is the same pending and answered, so a decision answered above a reader
+// who scrolled up does not move what they read: one line for why and how
+// urgent (then whether it was delivered), one row for the buttons (then
+// how it was answered), with the send's status beside them.
+export component DecisionBody inherits VerticalLayout {
+    in property <ArtifactItem> artifact;
+    in property <bool> measuring;
+    property <bool> question: !root.artifact.approval;
+    // Its digits work while it is selected and the chat has the keyboard.
+    property <bool> live: root.artifact.selected && Focus.mode == "pane";
+    spacing: 5px;
+    if root.artifact.question != "": Text { text: root.artifact.question; color: Palette.text; font-size: ChatText.label; font-weight: 600; wrap: word-wrap; }
+    if root.artifact.context != "": Text { text: root.artifact.context; color: Palette.muted; font-size: ChatText.detail; wrap: word-wrap; }
+    // Settled with nothing to say, a decision has no line to keep.
+    if root.artifact.keep-line: Text {
+        height: 15px * ChatText.scale;
+        text: root.artifact.pending ? root.artifact.meta : root.artifact.delivery;
+        color: root.artifact.pending ? Palette.warning : Palette.muted;
+        font-size: ChatText.note;
+        overflow: elide;
+    }
+    // A question's options, pending and answered alike (the answer marked).
+    if root.question: VerticalLayout {
+        spacing: 2px;
+        for option[index] in root.artifact.options: OptionRow {
+            number: index + 1;
+            label: option.label;
+            detail: option.detail;
+            recommended: option.recommended;
+            chosen: root.artifact.chosen == index;
+            enabled: root.artifact.pending;
+            show-number: root.artifact.pending && root.live;
+            emphasised: root.artifact.selected;
+            clicked => { ArtifactBridge.choose(root.artifact.id, index); }
+        }
+        if root.artifact.allow-custom: OwnAnswer {
+            artifact: root.artifact;
+            number: root.artifact.options.length + 1;
+            measuring: root.measuring;
+        }
+    }
+    if root.artifact.question != "" || root.artifact.resolved != "": HorizontalLayout {
+        height: 28px * ChatText.scale;
+        alignment: start;
+        spacing: 8px;
+        // Its keys: an approval's answers, send and discard.
+        if root.artifact.pending: HintRow { artifact: root.artifact; }
+        if !root.artifact.pending && root.artifact.resolved != "": HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.artifact.resolved-ok ? "✓" : "–";
+                color: root.artifact.resolved-ok ? Palette.success : Palette.muted;
+                font-size: ChatText.label;
+                vertical-alignment: center;
+            }
+            Text { text: root.artifact.resolved; color: root.artifact.resolved-ok ? Palette.success : Palette.muted; font-size: ChatText.detail; font-weight: 600; vertical-alignment: center; }
+            if root.artifact.answer != "": Text { text: "· " + root.artifact.answer; color: Palette.text; font-size: ChatText.detail; overflow: elide; vertical-alignment: center; }
+        }
+        if root.artifact.status-text != "": Text {
+            text: root.artifact.status-text;
+            color: root.artifact.status-tone == "danger" ? Palette.danger : Palette.muted;
+            font-size: ChatText.detail;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A video's poster (iOS plays it inline; the desktop opens it in the
+// system's player): 180 px tall before and after the poster lands.
+export component VideoBody inherits VerticalLayout {
+    in property <ArtifactItem> artifact;
+    in property <color> tint;
+    spacing: 4px;
+    Rectangle {
+        height: 180px;
+        border-radius: 6px;
+        clip: true;
+        background: Palette.sunken;
+        if root.artifact.has-poster: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.artifact.poster;
+            image-fit: contain;
+        }
+        if root.artifact.action != "": Rectangle {
+            width: 44px * ChatText.scale;
+            height: 44px * ChatText.scale;
+            border-radius: self.width / 2;
+            background: Palette.window.with-alpha(0.7);
+            Text { width: parent.width; height: parent.height; text: "▶"; color: root.tint; font-size: 18px * ChatText.scale; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if root.artifact.media-length != "": Text {
+            x: parent.width - self.width - 8px;
+            y: parent.height - self.height - 6px;
+            text: root.artifact.media-length;
+            color: Palette.text;
+            font-family: "JetBrains Mono";
+            font-size: ChatText.note;
+        }
+    }
+    if root.artifact.media-text != "": Text { text: root.artifact.media-text; color: Palette.warning; font-size: ChatText.note; }
+}
+
+// An audio card's player (iOS: play/pause, progress, m:ss / m:ss and a
+// status line), one row and one line, whatever its state.
+export component MediaBody inherits VerticalLayout {
+    in property <ArtifactItem> artifact;
+    in property <color> tint;
+    property <int> played: root.artifact.media-played + (root.artifact.media-started >= 0 ? Math.max(0, ArtifactBridge.now - root.artifact.media-started) : 0);
+    property <string> position: ArtifactBridge.media-position(root.artifact.media-played, root.artifact.media-started, ArtifactBridge.now);
+    spacing: 4px;
+    // Played from the keyboard (its hints): the bar and the clock.
+    if root.artifact.action != "": HorizontalLayout {
+        spacing: 10px;
+        height: 20px * ChatText.scale;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 4px;
+            horizontal-stretch: 1;
+            border-radius: 2px;
+            background: Palette.control;
+            Rectangle {
+                x: 0;
+                height: parent.height;
+                border-radius: 2px;
+                background: root.tint;
+                width: root.artifact.media-seconds <= 0 ? 0 : parent.width * Math.min(1, root.played / root.artifact.media-seconds);
+            }
+        }
+        Text {
+            text: root.position + (root.artifact.media-length != "" ? " / " + root.artifact.media-length : "");
+            color: Palette.muted;
+            font-family: "JetBrains Mono";
+            font-size: ChatText.note;
+            vertical-alignment: center;
+        }
+    }
+    Text {
+        height: 15px * ChatText.scale;
+        text: root.artifact.media-text;
+        color: root.artifact.media-state == "failed" || root.artifact.action == "" ? Palette.warning : Palette.muted;
+        font-size: ChatText.note;
+        overflow: elide;
+    }
+}
+
+// A plan's or run's progress (iOS's ProgressView and caption) and the
+// step under way, in two lines whatever its length.
+export component ProgressBody inherits VerticalLayout {
+    in property <ArtifactItem> artifact;
+    in property <color> tint;
+    spacing: 4px;
+    if root.artifact.progress-value >= 0 || root.artifact.progress-value < -1.5: HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 6px;
+            horizontal-stretch: 1;
+            border-radius: 3px;
+            background: Palette.control;
+            Rectangle {
+                x: 0;
+                height: parent.height;
+                // Under way without a count: a third, at rest.
+                width: parent.width * (root.artifact.progress-value < 0 ? 0.33 : Math.min(1, root.artifact.progress-value));
+                border-radius: 3px;
+                background: root.tint;
+            }
+        }
+        if root.artifact.progress-count != "": Text { text: root.artifact.progress-count; color: Palette.muted; font-family: "JetBrains Mono"; font-size: ChatText.note; vertical-alignment: center; }
+    }
+    // One line, there whenever the plan is known: a step finishing, the
+    // next beginning or the plan completing never changes the height.
+    if root.artifact.current != "" || root.artifact.progress-value >= 0: HorizontalLayout {
+        spacing: 6px;
+        if root.artifact.current != "" && root.artifact.progress-value >= 0: Text {
+            text: root.artifact.current-blocked ? "■" : "▶";
+            color: root.artifact.current-blocked ? Palette.danger : root.tint;
+            font-size: ChatText.caption;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.artifact.current != "" ? root.artifact.current
+                : root.artifact.progress-value >= 0.999
+                // i18n: plan or workflow card in the chat, line under the progress bar when every step is finished
+                ? @tr("All steps done")
+                // i18n: plan or workflow card in the chat, line under the progress bar when no step is running right now
+                : @tr("Nothing under way");
+            color: root.artifact.current == "" ? Palette.muted : root.artifact.progress-value >= 0 ? Palette.text : Palette.warning;
+            font-size: ChatText.detail;
+            overflow: elide;
+            height: 16px * ChatText.scale;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}

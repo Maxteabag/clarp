@@ -1,0 +1,107 @@
+use super::search::near;
+use super::*;
+
+fn ranked(query: &str) -> Vec<&'static str> {
+    let mut hits: Vec<(u32, usize, &str)> =
+        entries().iter().enumerate().filter_map(|(i, e)| score(query, e.label, e.aliases, e.description).map(|s| (s, i, e.id))).collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    hits.into_iter().map(|(_, _, id)| id).collect()
+}
+
+fn top3(query: &str, id: &str) {
+    let hits = ranked(query);
+    assert!(hits.iter().take(3).any(|h| *h == id), "{query:?} must find {id} in the top three: {hits:?}");
+}
+
+#[test]
+fn every_command_and_setting_has_a_description_and_two_aliases() {
+    let all = entries();
+    for entry in &all {
+        assert!(!entry.label.is_empty(), "{} has no label", entry.id);
+        assert!(entry.description.len() > 10 && !entry.description.contains('\n'), "{} needs a one-line description", entry.id);
+        assert!(entry.aliases.len() >= 2, "{} needs at least two aliases", entry.id);
+        assert_eq!(all.iter().filter(|other| other.id == entry.id).count(), 1, "{} is registered twice", entry.id);
+    }
+}
+
+#[test]
+fn every_setting_has_a_section_and_a_toggle_defaults_on_or_off() {
+    let sections = sections();
+    for setting in settings().iter() {
+        assert!(sections.contains(&setting.section), "{} has no section", setting.id());
+        if let (Some(default), Control::Toggle { .. }) = (&setting.default, &setting.control) {
+            assert!(default == "on" || default == "off", "{}: a toggle's default is on or off", setting.id());
+        }
+    }
+    for id in ["nav-rail", "font-size", "reading-theme", "connection"] {
+        assert!(setting(id).is_some(), "{id} is registered");
+    }
+}
+
+#[test]
+fn peters_words_find_the_activity_bar() {
+    for query in ["hide", "collapse", "toggle", "left bar", "icons", "rail", "activity", "colapse", "hdie", "navigation rail"] {
+        top3(query, "nav-rail");
+    }
+}
+
+#[test]
+fn the_label_beats_an_alias_and_an_alias_beats_the_description() {
+    assert_eq!(ranked("split")[..2], ["split-right", "split-down"]);
+    assert_eq!(ranked("theme")[0], "reading-theme");
+    assert_eq!(ranked("colour")[0], "reading-theme", "British spelling");
+    assert_eq!(ranked("color")[0], "reading-theme", "American spelling");
+    assert_eq!(ranked("mute")[0], "spoken-replies");
+    top3("sidebar", "explorer");
+    // The NOTIFICATIONS section answers "notifications"; its switch for
+    // the phone by its own words.
+    top3("notifications", "desktop-notifications");
+    top3("pause phone", "pause-mobile-push");
+    top3("double tap", "double-press");
+    // Zoom is the chat's; the window's own size is its scale.
+    assert_eq!(ranked("zoom in")[0], "chat-zoom-in");
+    assert_eq!(ranked("zoom out")[0], "chat-zoom-out");
+    assert_eq!(ranked("reset zoom")[0], "chat-zoom-reset");
+    top3("magnify", "chat-zoom-in");
+    top3("interface scale", "ui-scale");
+    assert_eq!(ranked("avatar")[0], "avatar-size");
+    assert_eq!(ranked("font size")[0], "font-size");
+    assert_eq!(ranked("text size")[0], "font-size");
+    top3("bigger text", "font-size");
+    top3("portrait size", "avatar-size");
+}
+
+#[test]
+fn a_number_steps_from_where_it_is_and_stays_in_range() {
+    assert_eq!(stepped(15.0, 1, 11.0, 28.0, 1.0), 16.0, "from the theme's 15, + is 16, not the first step");
+    assert_eq!(stepped(15.0, -1, 11.0, 28.0, 1.0), 14.0);
+    assert_eq!(stepped(28.0, 1, 11.0, 28.0, 1.0), 28.0, "clamped at the top");
+    assert_eq!(stepped(11.0, -3, 11.0, 28.0, 1.0), 11.0, "and the bottom");
+    assert_eq!(stepped(1.15, 1, 1.0, 1.4, 0.05), 1.2, "no float noise");
+    assert_eq!(stepped(1.1, 2, 1.0, 1.4, 0.1), 1.3);
+    assert_eq!(number_text(1.2000000001, 0.05), "1.20");
+    assert_eq!(number_text(16.0, 1.0), "16");
+    assert_eq!(number_text(12.5, 1.0), "12.5", "an off-step value keeps its own decimals");
+    assert_eq!(stepped(12.5, 1, 11.0, 28.0, 1.0), 13.5);
+    assert_eq!(steps(1.0, 1.2, 0.1, 1.0), [1.0, 1.1, 1.2]);
+    assert_eq!(steps(11.0, 13.0, 1.0, 12.5), [11.0, 12.0, 12.5, 13.0], "an off-step value is listed where it falls");
+    assert_eq!(with_unit("16", "px"), "16 px");
+    assert_eq!(with_unit("115", "%"), "115%");
+}
+
+#[test]
+fn every_word_must_match() {
+    assert_eq!(ranked("split right"), ["split-right"]);
+    assert!(ranked("split banana").is_empty());
+    assert!(score("", "Anything", &[], "").is_some());
+}
+
+#[test]
+fn typos_are_forgiven_only_so_far() {
+    assert!(near("colapse", "collapse"));
+    assert!(near("hdie", "hide"));
+    assert!(near("timstamps", "timestamps"));
+    assert!(!near("hid", "hide"), "three letters are matched exactly");
+    assert!(!near("zebra", "theme"));
+    assert!(!near("hide", "identity"), "a shorter start is not a typo");
+}
