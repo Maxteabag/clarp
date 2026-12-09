@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Fast isolated test runner for standalone Layer 3 feature domain crates.
+# Runs `cargo test --locked -p clarp-<feature>` without compiling `clarp-host`.
+#
+# Usage:
+#   server-rs/tools/test-feature <feature> [cargo test args...]
+#   server-rs/tools/test-feature --all [cargo test args...]
+#   server-rs/tools/test-feature --list
+#
+# Examples:
+#   server-rs/tools/test-feature stories
+#   server-rs/tools/test-feature clarp-oracle -- --nocapture
+#   server-rs/tools/test-feature --all
+set -euo pipefail
+
+STANDALONE_CRATES=(
+    clarp-stories
+    clarp-janitors
+    clarp-oracle
+    clarp-dashboards
+    clarp-intentions
+    clarp-teams
+)
+
+usage() {
+    cat <<'EOF'
+usage: test-feature <feature> [cargo test args...]
+       test-feature --all [cargo test args...]
+       test-feature --list
+
+Runs isolated `cargo test --locked` on standalone Layer 3 domain crates
+without compiling `clarp-host`.
+
+Standalone feature crates:
+  stories     (clarp-stories)
+  janitors    (clarp-janitors)
+  oracle      (clarp-oracle)
+  dashboards  (clarp-dashboards)
+  intentions  (clarp-intentions)
+  teams       (clarp-teams)
+EOF
+}
+
+if [ "$#" -lt 1 ]; then
+    usage >&2
+    exit 2
+fi
+
+case "$1" in
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
+    --list)
+        printf '%s\n' "${STANDALONE_CRATES[@]}"
+        exit 0
+        ;;
+esac
+
+server_rs="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pkgs=()
+
+if [ "$1" = "--all" ]; then
+    shift
+    for crate in "${STANDALONE_CRATES[@]}"; do
+        pkgs+=(-p "$crate")
+    done
+else
+    raw="$1"
+    shift
+    if [[ "$raw" == clarp-* ]]; then
+        pkg="$raw"
+    else
+        pkg="clarp-${raw}"
+    fi
+    known=0
+    for crate in "${STANDALONE_CRATES[@]}"; do
+        if [ "$crate" = "$pkg" ]; then
+            known=1
+            break
+        fi
+    done
+    if [ "$known" -ne 1 ]; then
+        echo "test-feature: '$raw' is not a standalone feature crate (expected one of: ${STANDALONE_CRATES[*]})" >&2
+        exit 2
+    fi
+    pkgs=(-p "$pkg")
+fi
+
+if [ "${CLARP_TEST_FEATURE_LOCAL:-0}" != "1" ] && command -v buildbox-cargo >/dev/null 2>&1; then
+    exec buildbox-cargo "$server_rs" test --locked "${pkgs[@]}" "$@"
+else
+    exec cargo test --manifest-path "$server_rs/Cargo.toml" --locked "${pkgs[@]}" "$@"
+fi

@@ -1,14 +1,14 @@
 # Rust Host Modularization Architecture
 
 **Status:** Canonical Host Reference  
-**Scope:** `server-rs/` (21-crate Cargo workspace)  
+**Scope:** `server-rs/` (24-crate Cargo workspace)  
 **Related:** [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `server-rs/REBUILD.md`, `docs/compatibility.md`
 
 ---
 
-## 1. Workspace Dependency Layers (21 Crates)
+## 1. Workspace Dependency Layers (24 Crates)
 
-`server-rs/` is organized as a 21-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
+`server-rs/` is organized as a 24-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
 
 ```mermaid
 flowchart TD
@@ -41,6 +41,9 @@ flowchart TD
         intentions["clarp-intentions"]
         dashboards["clarp-dashboards"]
         teams["clarp-teams"]
+        stories["clarp-stories"]
+        janitors["clarp-janitors"]
+        oracle["clarp-oracle"]
     end
 
     subgraph L4["Layer 4: Binaries & Composition Root"]
@@ -96,6 +99,9 @@ flowchart TD
     host --> intentions
     host --> dashboards
     host --> teams
+    host --> stories
+    host --> janitors
+    host --> oracle
 ```
 
 ### Crate Inventory by Layer
@@ -121,6 +127,9 @@ flowchart TD
 | 3 | `clarp-intentions` | `crates/clarp-intentions` | *(none)* | Standalone intentions domain: text classification, status/progress rules, records, payloads, and store operations |
 | 3 | `clarp-dashboards` | `crates/clarp-dashboards` | *(none)* | Standalone dashboards domain: models, schema validation, and storage rules |
 | 3 | `clarp-teams` | `crates/clarp-teams` | `clarp-kernel`, `clarp-ports` | Standalone multi-agent teams desk, state machine, and `teams.db` persistence |
+| 3 | `clarp-stories` | `crates/clarp-stories` | *(none)* | Standalone stories domain: CLI parsing, media/90s video-cap & split plans, slide/group builders, grouping/filtering/recap policies |
+| 3 | `clarp-janitors` | `crates/clarp-janitors` | *(none)* | Standalone janitors domain: config/scope/revision rules, per-table book diffing, runner sleep-budget scheduling, run-state transitions, CLI payload builders |
+| 3 | `clarp-oracle` | `crates/clarp-oracle` | *(none)* | Standalone oracle domain: primary/status config contracts, voice-provider picker projection & language normalization, context/roster privacy policies, session query contract, ElevenLabs Realtime state machine |
 | 4 | `clarp-shim` | `crates/clarp-shim` | `clarp-provider-hook`, `clarp-tool-args`, `clarp-acp`, `clarp-spool` | Detached per-turn and persistent-lane child supervisor (`clarp-shim`, `clarp-hook`) so Host restarts never interrupt running turns |
 | 4 | `clarp-host` | `crates/clarp-host` | All runtime workspace crates above | Main `clarp-host` binary: HTTP/SSE/WS edge, auth & pairing, agent threads, lane management, fleet, hub, and the `PodHostFeature` composition root |
 
@@ -199,7 +208,8 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/mod.rs` | Scans `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_workspace_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file across **all 21 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
+| `no_workspace_source_file_exceeds_1500_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file across **all 24 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,500 lines**. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/mod.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in every Layer 3 standalone feature crate (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in the five pure synchronous crates). |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/mod.rs` | Verifies every non-baseline `Module::ALL` variant has a `CATALOG` entry whose `id()`, `is_core()`, `capabilities()`, and `event_kinds()` match its static catalog metadata, and `every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered` asserts disjoint event ownership across all 14 entries. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
@@ -214,7 +224,7 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
    Add the new variant to `Module` in `server-rs/crates/clarp-protocol/src/modules.rs` (key, aliases, `Module::ALL` entry, and preset membership). `clarp-host::modules` re-exports these canonical types directly, and `ServerInfo.modules` serializes them automatically via `ModulesManifest`.
 
 2. **Create the domain logic (or domain crate) and `PodHostFeature` implementation.**  
-   Put pure domain rules in a standalone crate under `server-rs/crates/clarp-<feature>/` (when self-contained like `clarp-intentions`, `clarp-dashboards`, or `clarp-teams`) or in `clarp-kernel`, and add `server-rs/crates/clarp-host/src/features/<feature>/mod.rs` exporting:
+   Put pure domain rules in a standalone crate under `server-rs/crates/clarp-<feature>/` (when self-contained like `clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-intentions`, `clarp-dashboards`, or `clarp-teams`) with zero `clarp-host` or `axum` dependencies, or in `clarp-kernel`, and add `server-rs/crates/clarp-host/src/features/<feature>/mod.rs` exporting:
    - `pub const CAPABILITIES: &[&str]` (any `edge::FEATURES` keys owned by the module)
    - `pub const EVENT_KINDS: EventKinds` (disjoint hub event types/prefixes/roster/artifact sub-kinds)
    - `pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String>`
@@ -258,3 +268,31 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 - `clarp-shim/src/opencode_lane_runtime.rs` (1,593 LOC) → `opencode_lane_runtime/{mod,serve,steer,tests}.rs` (plus removal of its stale `Command::new` exemption in `clarp-host/tests/child_commands.rs`)
 - `clarp-store-sqlite/src/lib.rs` (1,837 LOC) → `lib.rs` + `compaction.rs` + `kv.rs` + `tests.rs` (zero public API breakage; all crate-root items preserved via re-exports)
 - Guard widened: `no_core_source_file_exceeds_1500_lines` → `no_workspace_source_file_exceeds_1500_lines` walking every crate `src/` directory under `server-rs/crates/` (all 21 crates, `<= 1,500 LOC`).
+
+---
+
+## 7. Fast Isolated Feature Test Workflow (24-Crate Workspace)
+
+Because all 6 Layer 3 feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, domain edits can be tested in seconds without recompiling `clarp-host`:
+
+```bash
+# Test one standalone feature domain crate
+server-rs/tools/test-feature stories
+server-rs/tools/test-feature janitors
+server-rs/tools/test-feature oracle
+
+# Test all 6 standalone feature domain crates in one pass
+server-rs/tools/test-feature --all
+
+# List supported standalone feature crates
+server-rs/tools/test-feature --list
+```
+
+`server-rs/tools/test-feature` runs `cargo test --locked -p clarp-<feature>` through `buildbox-cargo` when available (falling back to local `cargo` in standalone contributor environments or when `CLARP_TEST_FEATURE_LOCAL=1` is set).
+
+### Host Wave 1 Domain Extractions (21 → 24 Crates)
+
+- **`clarp-stories`** (zero `clarp-host`/`axum`/`tokio`): extracted CLI parsing, media/90s video-cap and split-segment planning, slide/group artifact payload builders, delete validation, and story grouping/filtering/recap policies out of `clarp-host/src/features/stories/tool.rs`.
+- **`clarp-janitors`** (zero `clarp-host`/`axum`/`tokio`): extracted per-table book diffing, scope/revision/config normalization, built-in janitor seeding rules, policy/frozen-model helpers, runner sleep-budget scheduling, turn-end run-state classification, and `clarp-admin janitor` CLI payload builders out of `clarp-host/src/janitors/` and `clarp-host/src/admin_tool/janitor.rs`.
+- **`clarp-oracle`** (zero `clarp-host`/`axum`/`tokio`): extracted primary/status configuration contracts, voice-provider picker projection & transcription language normalization, ElevenLabs Realtime client-secret/URL builders and full deterministic session state machine, roster ranking/cloud-speech privacy redaction, call query contract validation, and handoff principal resolution out of `clarp-host/src/oracle.rs` and `clarp-host/src/oracle/`.
+- **SOLID Isolation Guard:** added `standalone_feature_crates_never_depend_on_host_or_axum` in `crates/clarp-host/src/features/mod.rs` and tightened the workspace crate count check to `>= 24`.
