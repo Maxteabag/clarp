@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::modules::{MODULE_MANIFEST_FEATURE, Module, ModulesManifest};
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerInfo {
     pub server_id: String,
@@ -23,13 +25,36 @@ pub struct ServerInfo {
     pub capabilities: Capabilities,
     /// Sorted canonical module identifiers enabled on this Host (`module_manifest`, contract 233).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub modules: Option<Vec<String>>,
+    pub modules: Option<ModulesManifest>,
     pub contract: Contract,
     /// Present when the client said who it is: whether this Host can serve it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientCompatibility>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_connection: Option<LocalConnection>,
+}
+
+impl ServerInfo {
+    /// True when this Host advertises `module_manifest` and sent its `modules` array.
+    pub fn advertises_module_manifest(&self) -> bool {
+        self.capabilities.has(MODULE_MANIFEST_FEATURE) && self.modules.is_some()
+    }
+
+    /// True when `module` is available on this Host.
+    ///
+    /// Core modules are always available; Hosts that do not advertise `module_manifest` keep the
+    /// legacy default where every module is considered available.
+    pub fn has_module(&self, module: Module) -> bool {
+        if module.is_core() {
+            return true;
+        }
+        if !self.capabilities.has(MODULE_MANIFEST_FEATURE) {
+            return true;
+        }
+        self.modules
+            .as_ref()
+            .is_none_or(|manifest| manifest.has(module))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

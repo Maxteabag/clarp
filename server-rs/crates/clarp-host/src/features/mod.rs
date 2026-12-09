@@ -65,7 +65,7 @@ use tokio::sync::broadcast;
 use crate::config::Config;
 use crate::edge::App;
 use crate::hub::Published;
-use crate::modules::Module;
+use crate::modules::{Module, ModulesManifest};
 use crate::tools::{ToolAnswer, ToolCall};
 
 /// What a feature is built with: the Host's configuration, and the engine of its key-value
@@ -450,6 +450,12 @@ impl HostFeatureRegistry {
             .iter()
             .filter_map(|feature| feature.service())
             .find_map(|service| service.downcast::<T>().ok())
+    }
+
+    /// Typed wire manifest for `GET /server-info`'s `modules`: the enabled baseline modules and
+    /// every registered optional feature.
+    pub fn modules_manifest(&self) -> ModulesManifest {
+        ModulesManifest::from(self.manifest())
     }
 
     /// Sorted module keys for `GET /server-info`'s `modules`: the enabled baseline modules and
@@ -1066,11 +1072,11 @@ mod tests {
         }
     }
 
-    /// Non-test Rust source files in the four core Host crates stay below 3,000 lines so
+    /// Non-test Rust source files in the four core Host crates stay below 2,200 lines so
     /// monoliths do not grow back after modularization.
     #[test]
-    fn no_core_source_file_exceeds_3000_lines() {
-        const MAX_LINES: usize = 3_000;
+    fn no_core_source_file_exceeds_2200_lines() {
+        const MAX_LINES: usize = 2_200;
         let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap();

@@ -71,7 +71,7 @@ pub(crate) fn identity(app: &App) -> ServerInfo {
                 .map(|(feature, _)| (*feature).to_string())
                 .collect(),
         },
-        modules: Some(app.features.manifest()),
+        modules: Some(app.features.modules_manifest()),
         contract: Contract {
             host: HOST_CONTRACT,
             min_ios: MIN_IOS_CONTRACT,

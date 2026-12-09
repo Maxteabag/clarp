@@ -102,7 +102,7 @@ pub async fn compute(cwd: &str, base: Option<&str>) -> DiffResponse {
         return unavailable("working directory does not exist");
     }
 
-    let check = tokio::process::Command::new("git")
+    let check = crate::child::asynchronous("git")
         .args(["-C", cwd, "rev-parse", "--is-inside-work-tree"])
         .output()
         .await;
@@ -113,7 +113,7 @@ pub async fn compute(cwd: &str, base: Option<&str>) -> DiffResponse {
         return unavailable("working directory is not a git worktree");
     }
 
-    let branch = tokio::process::Command::new("git")
+    let branch = crate::child::asynchronous("git")
         .args(["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"])
         .output()
         .await
@@ -122,7 +122,7 @@ pub async fn compute(cwd: &str, base: Option<&str>) -> DiffResponse {
         .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
         .unwrap_or_default();
 
-    let output = tokio::process::Command::new("git")
+    let output = crate::child::asynchronous("git")
         .args([
             "-C",
             cwd,

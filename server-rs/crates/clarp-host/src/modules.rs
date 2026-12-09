@@ -12,160 +12,9 @@
 
 use std::collections::BTreeSet;
 
-/// A canonical Clarp product module advertised in `GET /server-info`'s `modules` manifest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Module {
-    Calls,
-    CarMode,
-    Chats,
-    Core,
-    Dashboards,
-    Flic,
-    Goals,
-    Intentions,
-    Janitors,
-    Meetings,
-    Notifications,
-    Oracle,
-    Podcasts,
-    Settings,
-    Stories,
-    Teams,
-    Updates,
-    Voice,
-    Watch,
-}
-
-impl Module {
-    /// All 19 canonical modules in alphabetical order by key.
-    pub const ALL: [Self; 19] = [
-        Self::Calls,
-        Self::CarMode,
-        Self::Chats,
-        Self::Core,
-        Self::Dashboards,
-        Self::Flic,
-        Self::Goals,
-        Self::Intentions,
-        Self::Janitors,
-        Self::Meetings,
-        Self::Notifications,
-        Self::Oracle,
-        Self::Podcasts,
-        Self::Settings,
-        Self::Stories,
-        Self::Teams,
-        Self::Updates,
-        Self::Voice,
-        Self::Watch,
-    ];
-
-    /// Always-on core modules that cannot be disabled.
-    pub const CORE: [Self; 3] = [Self::Chats, Self::Core, Self::Settings];
-
-    /// Lean standard baseline profile: `Chats + Settings + Core + Updates + Notifications`.
-    pub const STANDARD: [Self; 5] = [
-        Self::Chats,
-        Self::Core,
-        Self::Notifications,
-        Self::Settings,
-        Self::Updates,
-    ];
-
-    /// Canonical Host module identifier published in `/server-info`'s `modules` array.
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Calls => "calls",
-            Self::CarMode => "car_mode",
-            Self::Chats => "chats",
-            Self::Core => "core",
-            Self::Dashboards => "dashboards",
-            Self::Flic => "flic",
-            Self::Goals => "goals",
-            Self::Intentions => "intentions",
-            Self::Janitors => "janitors",
-            Self::Meetings => "meetings",
-            Self::Notifications => "notifications",
-            Self::Oracle => "oracle",
-            Self::Podcasts => "podcasts",
-            Self::Settings => "settings",
-            Self::Stories => "stories",
-            Self::Teams => "teams",
-            Self::Updates => "updates",
-            Self::Voice => "voice",
-            Self::Watch => "watch",
-        }
-    }
-
-    /// True for core modules (`chats`, `settings`, `core`) that always remain active.
-    pub const fn is_core(self) -> bool {
-        matches!(self, Self::Chats | Self::Settings | Self::Core)
-    }
-
-    /// Parses a case-insensitive module name or client alias.
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "calls" => Some(Self::Calls),
-            "car_mode" | "carmode" | "car-mode" => Some(Self::CarMode),
-            "chats" => Some(Self::Chats),
-            "core" => Some(Self::Core),
-            "dashboards" => Some(Self::Dashboards),
-            "flic" => Some(Self::Flic),
-            "goals" => Some(Self::Goals),
-            "intentions" => Some(Self::Intentions),
-            "janitors" => Some(Self::Janitors),
-            "meetings" | "meeting" => Some(Self::Meetings),
-            "notifications" => Some(Self::Notifications),
-            "oracle" => Some(Self::Oracle),
-            "podcasts" => Some(Self::Podcasts),
-            "settings" => Some(Self::Settings),
-            "stories" => Some(Self::Stories),
-            "teams" => Some(Self::Teams),
-            "updates" => Some(Self::Updates),
-            "voice" => Some(Self::Voice),
-            "watch" => Some(Self::Watch),
-            _ => None,
-        }
-    }
-}
-
-/// Curated module profile presets for a Clarp Host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Preset {
-    /// Core only (`chats`, `settings`, `core`).
-    Minimal,
-    /// Lean default profile (`chats`, `settings`, `core`, `updates`, `notifications`).
-    Standard,
-    /// Every canonical module enabled (default when `[modules]` is omitted).
-    Full,
-}
-
-impl Preset {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Minimal => "minimal",
-            Self::Standard => "standard",
-            Self::Full => "full",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "minimal" => Some(Self::Minimal),
-            "standard" => Some(Self::Standard),
-            "full" => Some(Self::Full),
-            _ => None,
-        }
-    }
-
-    pub fn modules(self) -> BTreeSet<Module> {
-        match self {
-            Self::Minimal => Module::CORE.into_iter().collect(),
-            Self::Standard => Module::STANDARD.into_iter().collect(),
-            Self::Full => Module::ALL.into_iter().collect(),
-        }
-    }
-}
+pub use clarp_protocol::modules::{
+    MODULE_MANIFEST_FEATURE, Module, ModulePreset, ModulesManifest, Preset,
+};
 
 /// Resolved module and subsystem toggles for a Host instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,15 +57,14 @@ impl ModulesConfig {
         self.search_enabled
     }
 
+    /// Typed wire manifest of enabled canonical module keys for `GET /server-info`'s `modules` field.
+    pub fn modules_manifest(&self) -> ModulesManifest {
+        ModulesManifest::from_modules(self.enabled.iter().copied())
+    }
+
     /// Sorted list of enabled canonical module keys for `GET /server-info`'s `modules` field.
     pub fn manifest(&self) -> Vec<String> {
-        let mut keys: Vec<String> = self
-            .enabled
-            .iter()
-            .map(|module| module.key().to_string())
-            .collect();
-        keys.sort();
-        keys
+        self.modules_manifest().into_keys()
     }
 
     /// Applies explicit enable/disable token lists on top of the active preset.
