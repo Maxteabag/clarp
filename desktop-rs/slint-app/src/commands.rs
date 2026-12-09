@@ -1009,7 +1009,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             app.engine.borrow_mut().set_narrator_enabled(!enabled);
         }
         "talk" => {
-            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Voice) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             let agent = !selected.is_empty() && !selected.starts_with("pair:");
@@ -1019,7 +1019,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             }
         }
         "mute" => {
-            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Voice) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             let muted = app.engine.borrow().muted();
@@ -1027,36 +1027,41 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         }
         // ---- updates and teams
         "updates" => {
-            if !app.engine.borrow().module_enabled_across_hosts(clarp_core::modules::ClarpModule::Updates) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             crate::updates_view::open(app, window);
         }
         "teams" => {
-            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Teams) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             crate::teams_view::open(app, window);
         }
         "intentions" => {
-            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Intentions) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             crate::intentions_view::open(app, window);
         }
         "dashboards" => {
-            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Dashboards) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             crate::dashboards_view::open(app, window);
         }
         "organization" => {
-            if !app.engine.borrow().module_enabled(clarp_core::modules::ClarpModule::Organization) {
+            if !app.features.borrow().is_command_allowed(action) {
                 return false;
             }
             crate::org_view::open(app, window);
         }
-        "next-attention" => crate::updates_view::next_attention(app, window),
+        "next-attention" => {
+            if !app.features.borrow().is_command_allowed(action) {
+                return false;
+            }
+            crate::updates_view::next_attention(app, window);
+        }
         "refresh" if window.get_surface() == "updates" => app.engine.borrow_mut().load_updates(),
         "refresh" if window.get_surface() == "intentions" => app.engine.borrow_mut().load_intentions(),
         "refresh" if window.get_surface() == "dashboards" => app.engine.borrow_mut().refresh_active_dashboard(),
@@ -1155,18 +1160,12 @@ fn focus_sidebar(app: &App, window: &AppWindow) {
 // ---- the quick switcher ------------------------------------------------------
 
 fn toggles(app: &App) -> switcher::Toggles {
-    use clarp_core::modules::ClarpModule;
-    let engine = app.engine.borrow();
-    switcher::Toggles {
-        preview_versions: crate::preview_view::enabled(),
-        queue_shown: crate::queue_strip::shown(&engine),
-        updates: engine.module_enabled_across_hosts(ClarpModule::Updates),
-        teams: engine.module_enabled(ClarpModule::Teams),
-        intentions: engine.module_enabled(ClarpModule::Intentions),
-        dashboards: engine.module_enabled(ClarpModule::Dashboards),
-        organization: engine.module_enabled(ClarpModule::Organization),
-        voice: engine.module_enabled(ClarpModule::Voice),
-    }
+    let queue_shown = crate::queue_strip::shown(&app.engine.borrow());
+    switcher::Toggles::from_registry(
+        &app.features.borrow(),
+        crate::preview_view::enabled(),
+        queue_shown,
+    )
 }
 
 /// Ctrl+Shift+X, its command and its setting: the Host's tool explanations

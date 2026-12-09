@@ -6,6 +6,7 @@ import { ProfileBridge } from "profile.slint";
 import { AgentAvatar, AvatarArt } from "avatar.slint";
 import { HostDownBridge, HostDownListRow } from "host_down.slint";
 import { Chip } from "kit/chips.slint";
+import { RailItem, RailIcon } from "navrail.slint";
 
 export struct ChatRow {
     session: string,
@@ -489,8 +490,7 @@ export component Sidebar inherits Rectangle {
     in property <bool> nav-rail-visible;
     in property <string> surface: "chats";
     in property <int> attention;
-    in property <bool> show-updates: true;
-    in property <bool> show-teams: true;
+    in property <[RailItem]> footer-nav-items;
     // The search shows only while in use: / opens it, and leaving it empty
     // hides it again.
     property <bool> searching;
@@ -918,9 +918,9 @@ export component Sidebar inherits Rectangle {
             clicked => { root.show-archive(false); }
         }
         // When the left navigation rail is hidden in Standard mode, keep
-        // one-click access to Updates, Teams, and Settings
+        // one-click access to active footer surfaces (from DesktopFeatureRegistry)
         // in a quiet footer strip with crisp hover tooltips.
-        if !Look.keyboard-focus && !root.nav-rail-visible: VerticalLayout {
+        if !Look.keyboard-focus && !root.nav-rail-visible && root.footer-nav-items.length > 0: VerticalLayout {
             vertical-stretch: 0;
             spacing: 6px;
             padding-left: 4px;
@@ -929,22 +929,21 @@ export component Sidebar inherits Rectangle {
             HorizontalLayout {
                 height: 34px;
                 spacing: 4px;
-                if root.show-updates: Rectangle {
+                for item[idx] in root.footer-nav-items: Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: root.surface == "updates" || foot-updates.has-hover ? 8px : 0px;
-                    background: root.surface == "updates" ? Palette.control : foot-updates.has-hover ? Palette.hover : transparent;
+                    border-radius: root.surface == item.action || foot-touch.has-hover ? 8px : 0px;
+                    background: root.surface == item.action ? Palette.control : foot-touch.has-hover ? Palette.hover : transparent;
                     accessible-role: button;
-                    accessible-id: "sidebar-updates";
-                    // i18n: sidebar footer, button that opens the updates page
-                    accessible-label: @tr("Updates");
-                    accessible-action-default => { root.open-surface(root.surface == "updates" ? "chats" : "updates"); }
-                    Image {
-                        source: @image-url("icons/rail-updates.svg");
+                    accessible-id: item.accessible-id;
+                    accessible-label: item.tip;
+                    accessible-action-default => { root.open-surface(root.surface == item.action ? "chats" : item.action); }
+                    RailIcon {
+                        icon-key: item.icon-key;
                         width: 17px;
                         height: 17px;
-                        colorize: root.surface == "updates" ? Palette.accent : foot-updates.has-hover ? Palette.text : Palette.muted;
+                        colorize: root.surface == item.action ? Palette.accent : foot-touch.has-hover ? Palette.text : Palette.muted;
                     }
-                    if root.attention > 0: Rectangle {
+                    if item.badge-kind == "attention" && root.attention > 0: Rectangle {
                         x: parent.width / 2 + 4px;
                         y: 3px;
                         width: 16px;
@@ -958,14 +957,14 @@ export component Sidebar inherits Rectangle {
                             font-weight: 700;
                         }
                     }
-                    foot-updates := TouchArea {
+                    foot-touch := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.open-surface(root.surface == "updates" ? "chats" : "updates"); }
+                        clicked => { root.open-surface(root.surface == item.action ? "chats" : item.action); }
                     }
-                    if foot-updates.has-hover: Rectangle {
-                        x: (parent.width - self.width) / 2;
+                    if foot-touch.has-hover: Rectangle {
+                        x: idx == root.footer-nav-items.length - 1 ? parent.width - self.width : (parent.width - self.width) / 2;
                         y: -30px;
-                        width: tip-up.preferred-width + 14px;
+                        width: tip-lbl.preferred-width + 14px;
                         height: 24px;
                         border-radius: 6px;
                         background: Palette.raised;
@@ -973,73 +972,7 @@ export component Sidebar inherits Rectangle {
                         border-color: Palette.border;
                         drop-shadow-blur: 10px;
                         drop-shadow-color: #00000038;
-                        tip-up := Text { text: @tr("Updates"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                }
-                if root.show-teams: Rectangle {
-                    horizontal-stretch: 1;
-                    border-radius: root.surface == "teams" || foot-teams.has-hover ? 8px : 0px;
-                    background: root.surface == "teams" ? Palette.control : foot-teams.has-hover ? Palette.hover : transparent;
-                    accessible-role: button;
-                    accessible-id: "sidebar-teams";
-                    // i18n: sidebar footer, button that opens the teams page
-                    accessible-label: @tr("Teams");
-                    accessible-action-default => { root.open-surface(root.surface == "teams" ? "chats" : "teams"); }
-                    Image {
-                        source: @image-url("icons/rail-teams.svg");
-                        width: 17px;
-                        height: 17px;
-                        colorize: root.surface == "teams" ? Palette.accent : foot-teams.has-hover ? Palette.text : Palette.muted;
-                    }
-                    foot-teams := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.open-surface(root.surface == "teams" ? "chats" : "teams"); }
-                    }
-                    if foot-teams.has-hover: Rectangle {
-                        x: (parent.width - self.width) / 2;
-                        y: -30px;
-                        width: tip-tm.preferred-width + 14px;
-                        height: 24px;
-                        border-radius: 6px;
-                        background: Palette.raised;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        drop-shadow-blur: 10px;
-                        drop-shadow-color: #00000038;
-                        tip-tm := Text { text: @tr("Teams"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                    border-radius: root.surface == "settings" || foot-settings.has-hover ? 8px : 0px;
-                    background: root.surface == "settings" ? Palette.control : foot-settings.has-hover ? Palette.hover : transparent;
-                    accessible-role: button;
-                    accessible-id: "sidebar-settings";
-                    // i18n: sidebar footer, button that opens Settings
-                    accessible-label: @tr("Settings");
-                    accessible-action-default => { root.open-surface(root.surface == "settings" ? "chats" : "settings"); }
-                    Image {
-                        source: @image-url("icons/rail-settings.svg");
-                        width: 17px;
-                        height: 17px;
-                        colorize: root.surface == "settings" ? Palette.accent : foot-settings.has-hover ? Palette.text : Palette.muted;
-                    }
-                    foot-settings := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.open-surface(root.surface == "settings" ? "chats" : "settings"); }
-                    }
-                    if foot-settings.has-hover: Rectangle {
-                        x: parent.width - self.width;
-                        y: -30px;
-                        width: tip-st.preferred-width + 14px;
-                        height: 24px;
-                        border-radius: 6px;
-                        background: Palette.raised;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        drop-shadow-blur: 10px;
-                        drop-shadow-color: #00000038;
-                        tip-st := Text { text: @tr("Settings"); color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
+                        tip-lbl := Text { text: item.tip; color: Palette.text; font-size: 11 * Look.unit; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }

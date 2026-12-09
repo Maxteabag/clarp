@@ -1,0 +1,444 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use clarp_core::features::{
+    DesktopFeatureRegistry, FeatureDataRequirement, FeatureDescriptor, FeatureRegistrar,
+    FeatureTeardown, NavPlacement, PodDesktopFeature, catalog,
+};
+use clarp_core::modules::{ClarpModule, HostModuleManifest, ModulePreset};
+use clarp_core::prefs;
+use clarp_core::settings::Settings;
+use serde_json::json;
+
+#[test]
+fn catalog_covers_all_canonical_modules_with_unique_nav_ids() {
+    let items = catalog();
+    assert_eq!(items.len(), ClarpModule::ALL.len());
+
+    let mut seen_modules = HashSet::new();
+    let mut seen_nav_ids = HashSet::new();
+    for feat in &items {
+        let id = feat.id();
+        assert!(seen_modules.insert(id), "duplicate feature for {id:?}");
+        let desc = feat.descriptor();
+        assert_eq!(desc.id, id);
+        assert_eq!(desc.is_core, id.is_core());
+        for nav in desc.all_nav_items() {
+            assert!(
+                seen_nav_ids.insert(nav.id),
+                "duplicate nav item id {}",
+                nav.id
+            );
+            assert_eq!(nav.feature, id);
+        }
+    }
+    for &module in ClarpModule::ALL {
+        assert!(seen_modules.contains(&module), "missing catalog entry for {module:?}");
+    }
+}
+
+#[test]
+fn full_preset_activates_all_nav_items_commands_and_settings_sections() {
+    let mut registry = DesktopFeatureRegistry::from_catalog();
+    let settings = Settings::in_memory(); // defaults to Full preset
+    let delta = registry.reconcile_for_settings(&settings, None, &[]);
+    assert!(delta.changed());
+    assert_eq!(registry.active_count(), ClarpModule::ALL.len());
+
+    let primary_ids: Vec<&str> = registry
+        .active_nav_items_for(NavPlacement::Primary)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(
+        primary_ids,
+        vec![
+            "nav.chats",
+            "nav.search",
+            "nav.artifacts",
+            "nav.updates",
+            "nav.intentions",
+            "nav.dashboards",
+            "nav.teams",
+            "nav.organization",
+        ]
+    );
+
+    let footer_ids: Vec<&str> = registry
+        .active_nav_items_for(NavPlacement::Footer)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(
+        footer_ids,
+        vec!["nav.voice", "nav.interaction-mode", "nav.settings"]
+    );
+
+    let sidebar_footer: Vec<(&str, &str)> = registry
+        .active_sidebar_footer_items()
+        .into_iter()
+        .map(|item| (item.id, item.sidebar_accessible_id))
+        .collect();
+    assert_eq!(
+        sidebar_footer,
+        vec![
+            ("nav.updates", "sidebar-updates"),
+            ("nav.teams", "sidebar-teams"),
+            ("nav.settings", "sidebar-settings"),
+        ]
+    );
+
+    for cmd in [
+        "chats",
+        "settings",
+        "updates",
+        "next-attention",
+        "teams",
+        "intentions",
+        "dashboards",
+        "organization",
+        "talk",
+        "mute",
+        "split-right",
+    ] {
+        assert!(registry.is_command_allowed(cmd), "command {cmd} should be allowed in full preset");
+    }
+    assert!(registry.inactive_command_ids().is_empty());
+    assert!(registry.is_settings_section_allowed("VOICE & AUDIO"));
+    assert!(registry.is_settings_section_allowed("NOTIFICATIONS"));
+    assert!(registry.has_data_requirement(FeatureDataRequirement::ArtifactsFeed));
+    assert!(registry.has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities));
+    assert!(registry.has_data_requirement(FeatureDataRequirement::VoicePlayback));
+    assert!(registry.active_sse_event_kinds().contains("intention-updated"));
+    assert!(registry.active_artifact_kinds().contains("dashboard"));
+}
+
+#[test]
+fn standard_preset_activates_baseline_features_only() {
+    let mut registry = DesktopFeatureRegistry::from_catalog();
+    let mut settings = Settings::in_memory();
+    prefs::set_text(&mut settings, "modulespreset", "standard").unwrap();
+
+    registry.reconcile_for_settings(&settings, None, &[]);
+    assert_eq!(registry.active_count(), ModulePreset::Standard.modules().len());
+
+    let primary_ids: Vec<&str> = registry
+        .active_nav_items_for(NavPlacement::Primary)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(
+        primary_ids,
+        vec![
+            "nav.chats",
+            "nav.search",
+            "nav.artifacts",
+            "nav.updates",
+            "nav.organization",
+        ]
+    );
+
+    let footer_ids: Vec<&str> = registry
+        .active_nav_items_for(NavPlacement::Footer)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(footer_ids, vec!["nav.interaction-mode", "nav.settings"]);
+
+    let sidebar_ids: Vec<&str> = registry
+        .active_sidebar_footer_items()
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(sidebar_ids, vec!["nav.updates", "nav.settings"]);
+
+    for allowed in ["chats", "settings", "updates", "next-attention", "organization"] {
+        assert!(registry.is_command_allowed(allowed), "{allowed} should be allowed in standard");
+    }
+    for blocked in ["teams", "intentions", "dashboards", "talk", "mute"] {
+        assert!(!registry.is_command_allowed(blocked), "{blocked} should be blocked in standard");
+        assert!(registry.inactive_command_ids().contains(blocked));
+    }
+
+    assert!(registry.is_settings_section_allowed("NOTIFICATIONS"));
+    assert!(!registry.is_settings_section_allowed("VOICE & AUDIO"));
+    assert!(registry.has_data_requirement(FeatureDataRequirement::ArtifactsFeed));
+    assert!(!registry.has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities));
+    assert!(!registry.has_data_requirement(FeatureDataRequirement::VoicePlayback));
+}
+
+#[test]
+fn minimal_preset_keeps_only_core_and_cannot_disable_core_modules() {
+    let mut registry = DesktopFeatureRegistry::from_catalog();
+    let mut settings = Settings::in_memory();
+    prefs::set_text(&mut settings, "modulespreset", "minimal").unwrap();
+
+    registry.reconcile_for_settings(&settings, None, &[]);
+    assert_eq!(registry.active_count(), ClarpModule::CORE.len());
+
+    // Passing an empty set must still retain all always-on core modules.
+    let delta = registry.reconcile(&HashSet::new());
+    assert!(!delta.changed(), "empty reconcile after minimal must be a strict no-op");
+    for &core in ClarpModule::CORE {
+        assert!(registry.is_feature_active(core), "core module {core:?} must stay active");
+    }
+
+    let primary_ids: Vec<&str> = registry
+        .active_nav_items_for(NavPlacement::Primary)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(primary_ids, vec!["nav.chats", "nav.search", "nav.artifacts"]);
+
+    let footer_ids: Vec<&str> = registry
+        .active_nav_items_for(NavPlacement::Footer)
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(footer_ids, vec!["nav.interaction-mode", "nav.settings"]);
+
+    let sidebar_ids: Vec<&str> = registry
+        .active_sidebar_footer_items()
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(sidebar_ids, vec!["nav.settings"]);
+
+    assert_eq!(registry.fallback_surface("chats"), None);
+    assert_eq!(registry.fallback_surface("settings"), None);
+    assert_eq!(registry.fallback_surface("updates"), Some("chats"));
+    assert_eq!(registry.fallback_surface("teams"), Some("chats"));
+    assert_eq!(registry.fallback_surface("intentions"), Some("chats"));
+    assert_eq!(registry.fallback_surface("dashboards"), Some("chats"));
+    assert_eq!(registry.fallback_surface("organization"), Some("chats"));
+
+    assert!(!registry.has_data_requirement(FeatureDataRequirement::ArtifactsFeed));
+    assert!(!registry.is_settings_section_allowed("NOTIFICATIONS"));
+    assert!(!registry.is_settings_section_allowed("VOICE & AUDIO"));
+}
+
+#[test]
+fn dynamic_reconciliation_when_host_disables_modules_and_multi_host_union() {
+    let mut registry = DesktopFeatureRegistry::from_catalog();
+    let settings = Settings::in_memory(); // Full client preset
+
+    // 1. Start on legacy host -> full catalog active.
+    registry.reconcile_for_settings(&settings, None, &[]);
+    assert!(registry.is_feature_active(ClarpModule::Teams));
+    assert!(registry.is_feature_active(ClarpModule::Intentions));
+    assert!(registry.is_feature_active(ClarpModule::Voice));
+
+    // 2. Host manifest restricts to baseline (updates + notifications only).
+    let restricted_host = HostModuleManifest::from_server_info(
+        json!({
+            "capabilities": { "features": ["module_manifest"] },
+            "modules": ["chats", "settings", "core", "updates", "notifications"]
+        })
+        .as_object()
+        .unwrap(),
+    );
+    let delta = registry.reconcile_for_settings(&settings, Some(&restricted_host), &[&restricted_host]);
+    assert!(delta.changed());
+    assert!(delta.disabled.contains(&ClarpModule::Teams));
+    assert!(delta.disabled.contains(&ClarpModule::Intentions));
+    assert!(delta.disabled.contains(&ClarpModule::Dashboards));
+    assert!(delta.disabled.contains(&ClarpModule::Voice));
+    assert!(registry.is_feature_active(ClarpModule::Updates));
+    assert!(registry.is_feature_active(ClarpModule::Notifications));
+    // Organization talks to standalone pod-org-host and is never gated by personal Host manifest.
+    assert!(registry.is_feature_active(ClarpModule::Organization));
+    assert!(!registry.is_surface_active("teams"));
+    assert_eq!(registry.fallback_surface("teams"), Some("chats"));
+    assert!(!registry.is_command_allowed("talk"));
+    assert!(!registry.is_command_allowed("intentions"));
+    assert!(!registry.active_sse_event_kinds().contains("team-message"));
+
+    // 3. Reconciling again with the same host is a strict no-op.
+    let noop = registry.reconcile_for_settings(&settings, Some(&restricted_host), &[&restricted_host]);
+    assert!(!noop.changed());
+
+    // 4. Multi-host: primary host omits updates, peer host supports updates -> Updates remains active.
+    let minimal_host = HostModuleManifest::from_server_info(
+        json!({
+            "capabilities": { "features": ["module_manifest"] },
+            "modules": ["chats", "settings", "core"]
+        })
+        .as_object()
+        .unwrap(),
+    );
+    registry.reconcile_for_settings(
+        &settings,
+        Some(&minimal_host),
+        &[&minimal_host, &restricted_host],
+    );
+    assert!(
+        registry.is_feature_active(ClarpModule::Updates),
+        "Updates is cross-host enabled when any connected Host supports it"
+    );
+    assert!(!registry.is_feature_active(ClarpModule::Notifications));
+}
+
+#[test]
+fn teardown_runs_in_reverse_registration_order_without_leaks() {
+    struct SpyTeardown {
+        module: ClarpModule,
+        log: Arc<Mutex<Vec<ClarpModule>>>,
+    }
+    impl FeatureTeardown for SpyTeardown {
+        fn teardown(self: Box<Self>) {
+            self.log.lock().unwrap().push(self.module);
+        }
+    }
+    struct SpyFeature {
+        id: ClarpModule,
+        log: Arc<Mutex<Vec<ClarpModule>>>,
+    }
+    impl PodDesktopFeature for SpyFeature {
+        fn id(&self) -> ClarpModule {
+            self.id
+        }
+        fn descriptor(&self) -> FeatureDescriptor {
+            FeatureDescriptor {
+                id: self.id,
+                is_core: self.id.is_core(),
+                nav_item: None,
+                extra_nav_items: Vec::new(),
+                commands: Vec::new(),
+                settings_section: None,
+                sse_event_kinds: &[],
+                artifact_kinds: &[],
+                data_requirements: &[],
+                cross_host_enabled: false,
+            }
+        }
+        fn register(&self, reg: &mut FeatureRegistrar) -> Box<dyn FeatureTeardown> {
+            reg.register_descriptor(&self.descriptor());
+            Box::new(SpyTeardown {
+                module: self.id,
+                log: Arc::clone(&self.log),
+            })
+        }
+    }
+
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let features: Vec<Box<dyn PodDesktopFeature>> = vec![
+        Box::new(SpyFeature { id: ClarpModule::Chats, log: Arc::clone(&log) }),
+        Box::new(SpyFeature { id: ClarpModule::Settings, log: Arc::clone(&log) }),
+        Box::new(SpyFeature { id: ClarpModule::Core, log: Arc::clone(&log) }),
+        Box::new(SpyFeature { id: ClarpModule::Updates, log: Arc::clone(&log) }),
+        Box::new(SpyFeature { id: ClarpModule::Teams, log: Arc::clone(&log) }),
+    ];
+    let mut reg = DesktopFeatureRegistry::new(features);
+    assert_eq!(reg.active_count(), 3);
+
+    // Enable Updates then Teams.
+    let both: HashSet<ClarpModule> = [ClarpModule::Updates, ClarpModule::Teams].into_iter().collect();
+    let d1 = reg.reconcile(&both);
+    assert_eq!(d1.enabled, vec![ClarpModule::Updates, ClarpModule::Teams]);
+    assert!(d1.disabled.is_empty());
+
+    // Reconcile same set -> zero teardowns.
+    let d2 = reg.reconcile(&both);
+    assert!(!d2.changed());
+    assert!(log.lock().unwrap().is_empty());
+
+    // Disable both -> torn down in reverse registration order (Teams then Updates), core untouched.
+    let d3 = reg.reconcile(&HashSet::new());
+    assert_eq!(d3.disabled, vec![ClarpModule::Teams, ClarpModule::Updates]);
+    assert_eq!(*log.lock().unwrap(), vec![ClarpModule::Teams, ClarpModule::Updates]);
+    assert_eq!(reg.active_count(), 3);
+}
+
+fn collect_files(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files(&path, ext, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some(ext) {
+            out.push(path);
+        }
+    }
+}
+
+/// Boundary gate (pod-feature-contract.md §7): verifies zero scattered
+/// `module_enabled` calls in core Slint UI Rust files outside `composition.rs`
+/// and settings, and zero hardcoded per-module visibility flags in `.slint` files.
+#[test]
+fn boundary_zero_scattered_module_enabled_in_core_ui() {
+    let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let slint_src = desktop_root.join("slint-app/src");
+    let slint_ui = desktop_root.join("slint-app/ui");
+
+    let mut rs_files = Vec::new();
+    collect_files(&slint_src, "rs", &mut rs_files);
+    assert!(rs_files.len() > 20, "expected slint-app/src files");
+
+    let mut violations = Vec::new();
+    for path in &rs_files {
+        let rel = path
+            .strip_prefix(&desktop_root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        // Allowed locations per pod-feature-contract.md §7:
+        // single Boot Composition Root, settings toggle UI, and tests/e2e.
+        if rel == "slint-app/src/composition.rs"
+            || rel.starts_with("slint-app/src/e2e/")
+            || rel == "slint-app/src/settings_view.rs"
+            || rel == "slint-app/src/catalogue/settings.rs"
+        {
+            continue;
+        }
+        let source = fs::read_to_string(path).expect("read rust source");
+        let prod = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        for (idx, line) in prod.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or(line);
+            if code.contains("module_enabled") {
+                violations.push(format!("{rel}:{}: {}", idx + 1, line.trim()));
+            }
+        }
+    }
+
+    let mut slint_files = Vec::new();
+    collect_files(&slint_ui, "slint", &mut slint_files);
+    assert!(slint_files.len() > 10, "expected slint-app/ui files");
+    let banned_ui_tokens = [
+        "show-updates",
+        "show-intentions",
+        "show-dashboards",
+        "show-teams",
+        "show-organization",
+        "show-voice",
+        "module-updates",
+        "module-teams",
+        "module-intentions",
+        "module-dashboards",
+        "module-organization",
+        "module-voice",
+    ];
+    for path in &slint_files {
+        let rel = path
+            .strip_prefix(&desktop_root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        let source = fs::read_to_string(path).expect("read slint source");
+        for (idx, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or(line);
+            for token in banned_ui_tokens {
+                if code.contains(token) {
+                    violations.push(format!("{rel}:{}: forbidden '{token}' in {}", idx + 1, line.trim()));
+                }
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Zero-if conformance violations found:\n{}",
+        violations.join("\n")
+    );
+}

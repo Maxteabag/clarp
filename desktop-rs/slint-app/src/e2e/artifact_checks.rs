@@ -2543,7 +2543,7 @@ fn big_report_stages(_out: &str) -> Vec<Stage> {
         })),
         launched("click", cells[1].clone(), "Agentretten"),
         ("from Updates", Box::new(|_, window, _| {
-            window.invoke_open_report("big-report".into());
+            window.global::<crate::UpdatesBridge>().invoke_open_report("big-report".into());
             true
         })),
         ("Updates previews", Box::new(|_, window, elapsed| {
@@ -2726,8 +2726,9 @@ pub(super) fn artifact_summary_check(out: String) {
             check(card(window, "big-report").is_some_and(|c| c.label == "REPORT" && c.action == "Open report"), "its card is whole without it");
             check(reads_since() == (0, 0), &format!("nothing is read before it is opened: {:?}", reads_since()));
             // Updates' Open, twice quickly.
-            window.invoke_open_report("big-report".into());
-            window.invoke_open_report("big-report".into());
+            let updates = window.global::<crate::UpdatesBridge>();
+            updates.invoke_open_report("big-report".into());
+            updates.invoke_open_report("big-report".into());
             true
         })),
         ("report shows", Box::new(|_, window, elapsed| {

@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use serde_json::json;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use slint::platform::Key;
 
 use super::{Stage, check, control, posts, report, requests, run_stages, shot};
@@ -358,7 +358,7 @@ pub fn processes_check(out: String) {
                 return false;
             }
             check(window.get_updates_focused(), "Escape twice: back to the list, then closed, the Updates keeping the keyboard");
-            window.invoke_job_output("w2".into());
+            window.global::<crate::UpdatesBridge>().invoke_job_output("w2".into());
             true
         })),
         ("output button", Box::new(|_, window, _| {

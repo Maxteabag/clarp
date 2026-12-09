@@ -1,7 +1,36 @@
 import { Palette, Look } from "theme.slint";
 
+export struct RailItem {
+    id: string,
+    action: string,
+    action-kind: string,
+    icon-key: string,
+    tip: string,
+    accessible-id: string,
+    badge-kind: string,
+    badge: int,
+    selected: bool,
+}
+
+export component RailIcon inherits Image {
+    in property <string> icon-key;
+    in property <bool> muted;
+    source: root.icon-key == "chats" ? @image-url("icons/rail-chats.svg")
+        : root.icon-key == "search" ? @image-url("icons/rail-search.svg")
+        : root.icon-key == "artifacts" ? @image-url("icons/artifacts.svg")
+        : root.icon-key == "updates" ? @image-url("icons/rail-updates.svg")
+        : root.icon-key == "intentions" ? @image-url("icons/rail-intentions.svg")
+        : root.icon-key == "dashboards" ? @image-url("icons/rail-dashboards.svg")
+        : root.icon-key == "teams" ? @image-url("icons/rail-teams.svg")
+        : root.icon-key == "organization" ? @image-url("icons/rail-org.svg")
+        : root.icon-key == "voice" ? (root.muted ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg"))
+        : root.icon-key == "interaction-mode" ? @image-url("icons/terminal.svg")
+        : @image-url("icons/rail-settings.svg");
+}
+
 component RailButton inherits Rectangle {
-    in property <image> icon;
+    in property <string> icon-key;
+    in property <bool> muted;
     in property <bool> selected;
     in property <int> badge;
     in property <string> tip;
@@ -14,8 +43,9 @@ component RailButton inherits Rectangle {
     accessible-label: root.tip;
     accessible-action-default => { root.clicked(); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    Image {
-        source: root.icon;
+    RailIcon {
+        icon-key: root.icon-key;
+        muted: root.muted;
         width: 20px;
         height: 20px;
         colorize: root.selected ? Palette.text : Palette.muted;
@@ -50,7 +80,7 @@ component RailButton inherits Rectangle {
     }
 }
 
-// The left rail (NavRail.qml): surfaces, voice, settings and the Host.
+// The left rail: data-driven feature navigation items, voice, settings, and Host status.
 export component NavRail inherits Rectangle {
     in property <string> surface: "chats";
     in property <int> attention;
@@ -60,19 +90,10 @@ export component NavRail inherits Rectangle {
     in property <bool> muted;
     in property <bool> keyboard-focus;
     in property <string> server-initial;
-    in property <bool> show-updates: true;
-    in property <bool> show-intentions: true;
-    in property <bool> show-dashboards: true;
-    in property <bool> show-teams: true;
-    in property <bool> show-organization: true;
-    in property <bool> show-voice: true;
-    callback select-surface(string);
+    in property <[RailItem]> primary-items;
+    in property <[RailItem]> footer-items;
+    callback item-clicked(string, string);
     callback new-agent();
-    // The magnifier: message search across chats (Ctrl+Shift+F).
-    callback open-message-search();
-    callback toggle-artifacts();
-    callback toggle-muted();
-    callback toggle-interaction-mode();
     callback open-connection();
     in property <bool> live: true;
     width: 56px;
@@ -120,49 +141,46 @@ export component NavRail inherits Rectangle {
                 }
             }
         }
-        // i18n: navigation rail on the left, tooltip of the button that shows the chat list (noun, plural)
-        RailButton { icon: @image-url("icons/rail-chats.svg"); tip: @tr("Chats"); selected: root.surface == "chats"; clicked => { root.select-surface("chats"); } }
-        // i18n: navigation rail, tooltip of the search button (verb phrase): searches every chat; Ctrl+Shift+F is its shortcut, key names left as is
-        RailButton { icon: @image-url("icons/rail-search.svg"); tip: @tr("Search messages (Ctrl+Shift+F)"); clicked => { root.open-message-search(); } }
-        // i18n: navigation rail, tooltip of the button that toggles the right-hand Artifacts side panel
-        RailButton { icon: @image-url("icons/artifacts.svg"); tip: @tr("Artifacts"); badge: root.artifacts-count; selected: root.artifacts-open; clicked => { root.toggle-artifacts(); } }
-        // i18n: navigation rail, tooltip of the button that shows the updates page (noun, plural: new things that need the user)
-        if root.show-updates: RailButton { icon: @image-url("icons/rail-updates.svg"); tip: @tr("Updates"); badge: root.attention; selected: root.surface == "updates"; clicked => { root.select-surface("updates"); } }
-        // i18n: navigation rail, tooltip of the button that shows tracked user intentions (noun, plural)
-        if root.show-intentions: RailButton { icon: @image-url("icons/rail-intentions.svg"); tip: @tr("Intentions"); badge: root.intentions-attention; selected: root.surface == "intentions"; clicked => { root.select-surface("intentions"); } }
-        // i18n: navigation rail, tooltip of the button that shows custom Host dashboards (noun, plural)
-        if root.show-dashboards: RailButton { icon: @image-url("icons/rail-dashboards.svg"); tip: @tr("Dashboards"); selected: root.surface == "dashboards"; clicked => { root.select-surface("dashboards"); } }
-        // i18n: navigation rail, tooltip of the button that shows the teams page (noun, plural: groups of agents)
-        if root.show-teams: RailButton { icon: @image-url("icons/rail-teams.svg"); tip: @tr("Teams"); selected: root.surface == "teams"; clicked => { root.select-surface("teams"); } }
-        // i18n: navigation rail, tooltip of the button that shows the Organization workspace (rooms, shared agents, artifacts, policies, MCP, audit)
-        if root.show-organization: RailButton { icon: @image-url("icons/rail-org.svg"); tip: @tr("Organization"); selected: root.surface == "organization"; clicked => { root.select-surface("organization"); } }
+        for item in root.primary-items: RailButton {
+            icon-key: item.icon-key;
+            tip: item.tip;
+            accessible-id: item.accessible-id;
+            badge: item.badge-kind == "artifacts" ? root.artifacts-count
+                : item.badge-kind == "attention" ? root.attention
+                : item.badge-kind == "intentions" ? root.intentions-attention
+                : item.badge;
+            selected: item.action-kind == "surface" ? root.surface == item.action
+                : item.action == "toggle-artifacts" ? root.artifacts-open
+                : item.selected;
+            clicked => { root.item-clicked(item.action-kind, item.action); }
+        }
     }
     VerticalLayout {
         y: parent.height - self.preferred-height;
         padding: 4px;
         spacing: 4px;
-        if root.show-voice: RailButton {
-            icon: root.muted ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
-            tip: root.muted
-                // i18n: navigation rail, tooltip of the speaker button while spoken replies are off (a state); Ctrl+M toggles it, key names left as is
-                ? @tr("Voice replies muted (Ctrl+M)")
-                // i18n: navigation rail, tooltip of the speaker button while spoken replies are on (a state); Ctrl+M toggles it, key names left as is
-                : @tr("Voice replies on (Ctrl+M)");
-            clicked => { root.toggle-muted(); }
+        for item in root.footer-items: RailButton {
+            icon-key: item.icon-key;
+            muted: root.muted;
+            accessible-id: item.accessible-id;
+            tip: item.icon-key == "voice"
+                ? (root.muted
+                    // i18n: navigation rail, tooltip of the speaker button while spoken replies are off (a state); Ctrl+M toggles it, key names left as is
+                    ? @tr("Voice replies muted (Ctrl+M)")
+                    // i18n: navigation rail, tooltip of the speaker button while spoken replies are on (a state); Ctrl+M toggles it, key names left as is
+                    : @tr("Voice replies on (Ctrl+M)"))
+                : item.icon-key == "interaction-mode"
+                ? (root.keyboard-focus
+                    // i18n: navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
+                    ? @tr("Keyboard focus mode")
+                    // i18n: navigation rail, tooltip of the interaction mode toggle while Standard mode is active
+                    : @tr("Standard mode"))
+                : item.tip;
+            selected: item.action-kind == "surface" ? root.surface == item.action
+                : item.action == "toggle-interaction-mode" ? root.keyboard-focus
+                : item.selected;
+            clicked => { root.item-clicked(item.action-kind, item.action); }
         }
-        RailButton {
-            icon: @image-url("icons/terminal.svg");
-            selected: root.keyboard-focus;
-            accessible-id: "rail-interaction-mode";
-            tip: root.keyboard-focus
-                // i18n: navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
-                ? @tr("Keyboard focus mode")
-                // i18n: navigation rail, tooltip of the interaction mode toggle while Standard mode is active
-                : @tr("Standard mode");
-            clicked => { root.toggle-interaction-mode(); }
-        }
-        // i18n: navigation rail, tooltip of the settings button (noun); Ctrl+, is its shortcut, key names left as is
-        RailButton { icon: @image-url("icons/rail-settings.svg"); tip: @tr("Settings (Ctrl+,)"); selected: root.surface == "settings"; clicked => { root.select-surface("settings"); } }
         Rectangle {
             width: 48px;
             height: 44px;

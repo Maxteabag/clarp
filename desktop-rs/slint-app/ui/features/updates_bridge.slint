@@ -1,0 +1,21 @@
+import { StoryBubble } from "../story_viewer.slint";
+import { AttentionView, JobView, ArtifactView } from "../updates.slint";
+
+// Feature bridge for the Updates surface (keeps AppWindow free of Updates props/callbacks).
+export global UpdatesBridge {
+    in property <[StoryBubble]> stories;
+    in property <[AttentionView]> attention;
+    in property <[JobView]> jobs;
+    in property <[ArtifactView]> artifacts;
+    in property <bool> loading;
+    in property <string> error;
+
+    callback refresh();
+    callback resolve-decision(string, string, int);
+    callback cancel-job(string);
+    callback job-output(string);
+    callback open-report(string);
+    callback open-chat(string);
+    callback delete-artifact(string);
+    callback cancel-delete-artifact();
+}

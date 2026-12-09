@@ -128,14 +128,15 @@ pub fn show() {
         let versions = &state.versions;
         let pinned = versions.catalog().get("pinned").and_then(Value::as_str).is_some_and(|p| !p.is_empty());
         if let Some(window) = crate::window() {
-            window.set_preview_enabled(versions.enabled());
-            window.set_preview_versions(ModelRc::new(VecModel::from(rows(versions))));
-            window.set_preview_busy(state.busy);
-            window.set_preview_pinned(pinned);
-            window.set_preview_error(versions.error().into());
-            window.set_preview_notice(versions.notice().into());
-            window.set_preview_update_label(update_label(versions).into());
-            window.set_preview_can_restart(versions.restart_allowed);
+            let bridge = window.global::<crate::PreviewBridge>();
+            bridge.set_enabled(versions.enabled());
+            bridge.set_versions(ModelRc::new(VecModel::from(rows(versions))));
+            bridge.set_busy(state.busy);
+            bridge.set_pinned(pinned);
+            bridge.set_error(versions.error().into());
+            bridge.set_notice(versions.notice().into());
+            bridge.set_update_label(update_label(versions).into());
+            bridge.set_can_restart(versions.restart_allowed);
         }
         if let Some(manager) = MANAGER.with(|m| m.borrow().as_ref().and_then(slint::Weak::upgrade)) {
             manager.set_versions(ModelRc::new(VecModel::from(rows(versions))));
@@ -299,8 +300,9 @@ pub fn run_manager() -> ! {
 
 /// Wires the main window's panel and banner.
 pub fn wire(window: &AppWindow) {
-    window.on_preview_choose(|hash| select(&hash));
-    window.on_preview_update(|| {
+    let bridge = window.global::<crate::PreviewBridge>();
+    bridge.on_choose(|hash| select(&hash));
+    bridge.on_update(|| {
         let current = STATE.with(|slot| {
             slot.borrow().as_ref().and_then(|s| s.versions.catalog().get("current").and_then(Value::as_str).map(str::to_owned))
         });
@@ -318,8 +320,9 @@ pub fn update_or_open(app: &Rc<App>, window: &AppWindow) -> bool {
     }
     follow(app);
     let label = STATE.with(|slot| slot.borrow().as_ref().map(|s| update_label(&s.versions)).unwrap_or_default());
-    if !label.is_empty() && window.get_preview_can_restart() && !window.get_preview_busy() {
-        window.invoke_preview_update();
+    let bridge = window.global::<crate::PreviewBridge>();
+    if !label.is_empty() && bridge.get_can_restart() && !bridge.get_busy() {
+        bridge.invoke_update();
     } else {
         open(app, window);
     }

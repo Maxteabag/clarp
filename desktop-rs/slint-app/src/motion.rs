@@ -264,9 +264,9 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
     let overlay = app.overlay.borrow().clone();
     let mut glow = false;
     let mut spin = (surface == "updates"
-        && (window.get_updates_loading()
-            || window.get_update_jobs().iter().any(|j| j.active)))
-        || (surface == "teams" && window.get_teams_loading())
+        && (window.global::<crate::UpdatesBridge>().get_loading()
+            || window.global::<crate::UpdatesBridge>().get_jobs().iter().any(|j| j.active)))
+        || (surface == "teams" && window.global::<crate::TeamsBridge>().get_loading())
         || (surface == "intentions"
             && (window.global::<crate::IntentionsBridge>().get_loading()
                 || window.global::<crate::IntentionsBridge>().get_mutating()))

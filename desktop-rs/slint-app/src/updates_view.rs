@@ -11,7 +11,10 @@ use clarp_engine::Change;
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc};
 
-use crate::{App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble, commands, pump_now};
+use crate::{
+    App, AppWindow, ArtifactView, AttentionView, JobView, MessageBlock, StoryBubble,
+    UpdatesBridge, commands, pump_now,
+};
 use clarp_core::tr;
 
 // i18n-screen: updates
@@ -187,6 +190,56 @@ fn updates_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
     objects(values).filter(|artifact| text(artifact, "type") != "workflow_run")
 }
 
+/// Wires `UpdatesBridge` callbacks to the engine and surface actions.
+pub fn wire(window: &AppWindow) {
+    let bridge = window.global::<UpdatesBridge>();
+    bridge.on_refresh(|| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().load_updates();
+            pump_now(&app);
+        }
+    });
+    bridge.on_resolve_decision(|id, choice, revision| {
+        if let Some(app) = crate::app() {
+            app.engine
+                .borrow_mut()
+                .resolve_decision(&id, &choice, i64::from(revision));
+            pump_now(&app);
+        }
+    });
+    // Updates' Cancel asks first, in the processes panel on that job.
+    bridge.on_cancel_job(|id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::processes_view::open_job(&app, &window, &id, true);
+        }
+    });
+    bridge.on_job_output(|id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::processes_view::open_job(&app, &window, &id, false);
+        }
+    });
+    bridge.on_open_report(|id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            open_report(&app, &window, &id);
+        }
+    });
+    bridge.on_open_chat(|session| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            open_chat(&app, &window, &session);
+        }
+    });
+    bridge.on_delete_artifact(|id| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            delete_artifact(&app, &window, &id);
+        }
+    });
+    bridge.on_cancel_delete_artifact(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            cancel_delete_artifact(&app, &window);
+        }
+    });
+}
+
 /// Drops the hidden Updates surface's item models so off-surface layout passes
 /// (triggered inside `WindowInner::ensure_tree_instantiated`) never re-shape
 /// hundreds of hidden `ArtifactCard`s.
@@ -194,10 +247,11 @@ pub fn clear_if_hidden(window: &AppWindow) {
     if window.get_surface() == "updates" {
         return;
     }
-    crate::model_sync::clear_model_rc(&window.get_update_stories(), |m| window.set_update_stories(m));
-    crate::model_sync::clear_model_rc(&window.get_update_attention(), |m| window.set_update_attention(m));
-    crate::model_sync::clear_model_rc(&window.get_update_jobs(), |m| window.set_update_jobs(m));
-    crate::model_sync::clear_model_rc(&window.get_update_artifacts(), |m| window.set_update_artifacts(m));
+    let bridge = window.global::<UpdatesBridge>();
+    crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
+    crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
+    crate::model_sync::clear_model_rc(&bridge.get_jobs(), |m| bridge.set_jobs(m));
+    crate::model_sync::clear_model_rc(&bridge.get_artifacts(), |m| bridge.set_artifacts(m));
 }
 
 /// Rebuilds the surface's lists from the engine when Updates is visible;
@@ -230,15 +284,16 @@ pub fn show(app: &App, window: &AppWindow) {
             count: g.slides.len() as i32,
         })
         .collect();
-    crate::model_sync::sync_model_rc(&window.get_update_stories(), stories, |m| window.set_update_stories(m));
-    crate::model_sync::sync_model_rc(&window.get_update_attention(), attention, |m| window.set_update_attention(m));
-    crate::model_sync::sync_model_rc(&window.get_update_jobs(), jobs, |m| window.set_update_jobs(m));
-    crate::model_sync::sync_model_rc(&window.get_update_artifacts(), artifacts, |m| window.set_update_artifacts(m));
-    if window.get_updates_loading() != loading {
-        window.set_updates_loading(loading);
+    let bridge = window.global::<UpdatesBridge>();
+    crate::model_sync::sync_model_rc(&bridge.get_stories(), stories, |m| bridge.set_stories(m));
+    crate::model_sync::sync_model_rc(&bridge.get_attention(), attention, |m| bridge.set_attention(m));
+    crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
+    crate::model_sync::sync_model_rc(&bridge.get_artifacts(), artifacts, |m| bridge.set_artifacts(m));
+    if bridge.get_loading() != loading {
+        bridge.set_loading(loading);
     }
-    if window.get_updates_error() != err.as_str() {
-        window.set_updates_error(err.into());
+    if bridge.get_error() != err.as_str() {
+        bridge.set_error(err.into());
     }
 }
 

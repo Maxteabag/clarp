@@ -1,0 +1,8 @@
+import { RailItem } from "../navrail.slint";
+
+// Data-driven navigation rail & sidebar footer models projected from DesktopFeatureRegistry.
+export global NavBridge {
+    in property <[RailItem]> primary-items;
+    in property <[RailItem]> footer-items;
+    in property <[RailItem]> sidebar-footer-items;
+}

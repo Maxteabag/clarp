@@ -213,6 +213,9 @@ fn rows_for_category(app: &App, category: &str) -> Vec<SettingRow> {
         if !section_in_category(name, category) {
             continue;
         }
+        if !app.features.borrow().is_settings_section_allowed(name) {
+            continue;
+        }
         let mut part: Vec<SettingRow> = settings.iter().filter(|s| s.section == name && s.is_shown(app)).map(|s| row(app, s)).collect();
         part.extend(information(app, name));
         if !part.is_empty() {

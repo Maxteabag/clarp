@@ -3,6 +3,9 @@
 //! none, commands do. The selection is kept by identity while results
 //! rebuild, so a streaming agent cannot move Enter onto another row.
 
+use std::collections::HashSet;
+
+use clarp_core::features::DesktopFeatureRegistry;
 use clarp_core::protocol::display_name;
 use clarp_engine::Engine;
 
@@ -80,30 +83,25 @@ fn command(action: &str, key: &str) -> Item {
 }
 
 /// What the commands depend on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Default)]
 pub struct Toggles {
     pub preview_versions: bool,
     /// The queue strip shows: its command says Hide queue, else Show queue.
     pub queue_shown: bool,
-    pub updates: bool,
-    pub teams: bool,
-    pub intentions: bool,
-    pub dashboards: bool,
-    pub organization: bool,
-    pub voice: bool,
+    /// Commands owned by currently inactive optional features (from [`DesktopFeatureRegistry`]).
+    pub inactive_commands: HashSet<&'static str>,
 }
 
-impl Default for Toggles {
-    fn default() -> Self {
+impl Toggles {
+    pub fn from_registry(
+        registry: &DesktopFeatureRegistry,
+        preview_versions: bool,
+        queue_shown: bool,
+    ) -> Self {
         Self {
-            preview_versions: false,
-            queue_shown: false,
-            updates: true,
-            teams: true,
-            intentions: true,
-            dashboards: true,
-            organization: true,
-            voice: true,
+            preview_versions,
+            queue_shown,
+            inactive_commands: registry.inactive_command_ids(),
         }
     }
 }
@@ -185,15 +183,9 @@ pub fn commands(toggles: Toggles) -> Vec<Item> {
     .into_iter()
     .map(|(action, key)| command(action, key))
     .collect();
-    rows.retain(|c| match c.target.as_str() {
-        "preview-versions" => toggles.preview_versions,
-        "updates" | "next-attention" => toggles.updates,
-        "teams" => toggles.teams,
-        "intentions" => toggles.intentions,
-        "dashboards" => toggles.dashboards,
-        "organization" => toggles.organization,
-        "talk" => toggles.voice,
-        _ => true,
+    rows.retain(|c| {
+        (c.target != "preview-versions" || toggles.preview_versions)
+            && !toggles.inactive_commands.contains(c.target.as_str())
     });
     if let Some(queue) = rows.iter_mut().find(|c| c.target == "toggle-queue") {
         queue.label = if toggles.queue_shown {
@@ -572,15 +564,8 @@ mod tests {
 
     #[test]
     fn disabled_module_commands_are_hidden_from_the_palette() {
-        let minimal = commands(Toggles {
-            updates: false,
-            teams: false,
-            intentions: false,
-            dashboards: false,
-            organization: false,
-            voice: false,
-            ..Toggles::default()
-        });
+        let registry = DesktopFeatureRegistry::from_catalog();
+        let minimal = commands(Toggles::from_registry(&registry, false, false));
         for hidden in ["updates", "next-attention", "teams", "intentions", "dashboards", "organization", "talk"] {
             assert!(minimal.iter().all(|c| c.target != hidden), "{hidden} should be omitted when disabled");
         }

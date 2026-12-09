@@ -1,7 +1,12 @@
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, ChatLook, Motion, Look, VimBridge, SendFlight, ChromeText } from "theme.slint";
 import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
-import { NavRail } from "navrail.slint";
+import { NavRail, RailItem } from "navrail.slint";
+import { NavBridge } from "features/nav_bridge.slint";
+import { UpdatesBridge } from "features/updates_bridge.slint";
+import { TeamsBridge } from "features/teams_bridge.slint";
+import { PreviewBridge } from "features/preview_bridge.slint";
+export { RailItem, NavBridge, UpdatesBridge, TeamsBridge, PreviewBridge }
 import { Attachment, MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption } from "composer.slint";
 export { MentionRow, MentionBridge, ComposerKeys, WaitingTurn, SendChoice, SendOption }
 import { MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, MeasureRow, ScrollBook } from "transcript.slint";
@@ -208,12 +213,6 @@ export component AppWindow inherits Window {
     in property <int> intentions-attention;
     in property <bool> muted;
     in property <string> server-initial;
-    in property <bool> module-updates: true;
-    in property <bool> module-teams: true;
-    in property <bool> module-intentions: true;
-    in property <bool> module-dashboards: true;
-    in property <bool> module-organization: true;
-    in property <bool> module-voice: true;
     in-out property <string> surface: "chats";
     out property <string> query: sidebar.query;
     out property <string> scope: sidebar.scope;
@@ -352,22 +351,8 @@ export component AppWindow inherits Window {
     callback run-command(string);
     // The dialog over the window ("" for none): Escape closes it.
     in property <string> overlay;
-    // ---- updates and teams
-    in property <[StoryBubble]> update-stories;
-    in property <[AttentionView]> update-attention;
-    in property <[JobView]> update-jobs;
-    in property <[ArtifactView]> update-artifacts;
-    in property <bool> updates-loading;
-    in property <string> updates-error;
+    // ---- updates and teams (state and callbacks live in UpdatesBridge / TeamsBridge)
     out property <bool> updates-focused: updates.focused;
-    callback updates-refresh();
-    callback resolve-decision(string, string, int);
-    callback cancel-job(string);
-    callback open-report(string);
-    // Opens a chat from a panel (and goes back to the chats).
-    callback open-chat(string);
-    callback delete-artifact(string);
-    callback cancel-delete-artifact();
     public function focus-updates() { updates.take-focus(); }
     in property <string> report-title;
     in property <string> report-summary;
@@ -420,27 +405,7 @@ export component AppWindow inherits Window {
             report-view.focus-body();
         }
     }
-    in property <[TeamView]> team-list;
-    in property <[TeamMessageView]> team-messages;
-    in property <[TeamMemberView]> team-members;
-    in property <string> team-selected;
-    in property <string> team-title;
-    in property <string> team-subtitle;
-    in property <bool> team-nudging;
-    in property <bool> teams-loading;
-    in property <string> teams-error;
-    in property <bool> teams-grouped: true;
-    in property <[string]> team-leaders;
-    in-out property <int> team-leader-index;
-    in property <[string]> team-agents;
-    in-out property <int> team-agent-index;
     out property <bool> teams-focused: teams.focused;
-    // select, refresh, grouping, create, edit, nudging, delete, add-member, remove-member
-    callback team-action(string, string);
-    callback team-created(string);
-    callback team-saved(string, string, int);
-    callback team-member-added(int);
-    callback team-deleted();
     public function focus-teams() { teams.take-focus(); }
     public function focus-intentions() { intentions-surface.take-focus(); }
     public function focus-dashboards() { dashboards-surface.take-focus(); }
@@ -475,8 +440,6 @@ export component AppWindow inherits Window {
     callback process-job-opened(string);
     callback process-stop-asked(string, string);
     callback process-answered(bool);
-    // An Updates job's Output.
-    callback job-output(string);
     public function focus-processes() { processes.take-focus(); }
     // ---- launch dialogs: the switcher's contacts-only mode
     // i18n: quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
@@ -522,18 +485,7 @@ export component AppWindow inherits Window {
     public function open-connection-page() { connection-page.open-for(root.base-url, ""); }
     public function open-host-action(url: string, action: string) { connection-page.open-for(url, action); }
     public function open-font-picker() { font-picker.open(); }
-    // ---- preview versions
-    in property <bool> preview-enabled;
-    in property <[PreviewVersion]> preview-versions;
-    in property <bool> preview-busy;
-    in property <bool> preview-pinned;
-    in property <string> preview-error;
-    in property <string> preview-notice;
-    in property <string> preview-update-label;
-    in property <bool> preview-can-restart: true;
-    in-out property <int> preview-current;
-    callback preview-choose(string);
-    callback preview-update();
+    // ---- preview versions (state and callbacks live in PreviewBridge)
     public function open-preview() { preview-panel.open(); }
     in property <bool> switcher-open;
     in property <[SwitcherRow]> switcher-rows;
@@ -601,18 +553,20 @@ export component AppWindow inherits Window {
                 muted: root.muted;
                 keyboard-focus: Look.keyboard-focus;
                 server-initial: root.server-initial;
-                show-updates: root.module-updates;
-                show-intentions: root.module-intentions;
-                show-dashboards: root.module-dashboards;
-                show-teams: root.module-teams;
-                show-organization: root.module-organization;
-                show-voice: root.module-voice;
-                select-surface(surface) => { root.surface-chosen(surface); }
+                primary-items: NavBridge.primary-items;
+                footer-items: NavBridge.footer-items;
+                item-clicked(kind, action) => {
+                    if (kind == "surface") {
+                        root.surface-chosen(action);
+                    } else if (action == "toggle-artifacts") {
+                        ArtifactPanelBridge.toggle-panel();
+                    } else if (action == "mute") {
+                        root.toggle-muted();
+                    } else {
+                        root.run-command(action);
+                    }
+                }
                 new-agent => { root.run-command("new"); }
-                toggle-artifacts => { ArtifactPanelBridge.toggle-panel(); }
-                toggle-muted => { root.toggle-muted(); }
-                toggle-interaction-mode => { root.run-command("toggle-interaction-mode"); }
-                open-message-search => { root.run-command("search-messages"); }
                 open-connection => { root.run-command("connection"); }
                 live: root.connection == "live";
             }
@@ -635,8 +589,7 @@ export component AppWindow inherits Window {
                 nav-rail-visible: root.nav-rail-visible;
                 surface: root.surface;
                 attention: root.attention;
-                show-updates: root.module-updates;
-                show-teams: root.module-teams;
+                footer-nav-items: NavBridge.sidebar-footer-items;
                 hide => { root.run-command("sidebar"); }
                 new-agent => { root.run-command("new"); }
                 open-surface(surface) => { root.surface-chosen(surface); }
@@ -654,12 +607,12 @@ export component AppWindow inherits Window {
                 horizontal-stretch: 1;
                 // No network on this device at all: said once, here.
                 if HostDownBridge.device-offline: DeviceOfflineBanner { }
-                if root.preview-enabled && (root.preview-update-label != "" || root.preview-pinned || root.preview-error != ""): PreviewBanner {
-                    update-label: root.preview-update-label;
-                    pinned: root.preview-pinned;
-                    error: root.preview-error;
-                    can-update: root.preview-can-restart && !root.preview-busy;
-                    update => { root.preview-update(); }
+                if PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
+                    update-label: PreviewBridge.update-label;
+                    pinned: PreviewBridge.pinned;
+                    error: PreviewBridge.error;
+                    can-update: PreviewBridge.can-restart && !PreviewBridge.busy;
+                    update => { PreviewBridge.update(); }
                     versions => { root.run-command("preview-versions"); }
                 }
                 // The surfaces share this area; the workspace stays alive
@@ -730,21 +683,21 @@ export component AppWindow inherits Window {
                     visible: root.surface == "updates";
                     width: parent.width;
                     height: parent.height;
-                    stories: root.update-stories;
-                    attention: root.update-attention;
-                    jobs: root.update-jobs;
-                    artifacts: root.update-artifacts;
-                    loading: root.updates-loading;
-                    error: root.updates-error;
+                    stories: UpdatesBridge.stories;
+                    attention: UpdatesBridge.attention;
+                    jobs: UpdatesBridge.jobs;
+                    artifacts: UpdatesBridge.artifacts;
+                    loading: UpdatesBridge.loading;
+                    error: UpdatesBridge.error;
                     open-story(session) => { root.story-opened(session); }
-                    refresh => { root.updates-refresh(); }
-                    resolve(id, choice, revision) => { root.resolve-decision(id, choice, revision); }
-                    cancel-job(id) => { root.cancel-job(id); }
-                    job-output(id) => { root.job-output(id); }
-                    open-report(id) => { root.open-report(id); }
-                    open-chat(session) => { root.open-chat(session); }
-                    delete-artifact(id) => { root.delete-artifact(id); }
-                    cancel-delete-artifact => { root.cancel-delete-artifact(); }
+                    refresh => { UpdatesBridge.refresh(); }
+                    resolve(id, choice, revision) => { UpdatesBridge.resolve-decision(id, choice, revision); }
+                    cancel-job(id) => { UpdatesBridge.cancel-job(id); }
+                    job-output(id) => { UpdatesBridge.job-output(id); }
+                    open-report(id) => { UpdatesBridge.open-report(id); }
+                    open-chat(session) => { UpdatesBridge.open-chat(session); }
+                    delete-artifact(id) => { UpdatesBridge.delete-artifact(id); }
+                    cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                     close => { root.surface-chosen("chats"); }
                 }
                 // The only Host does not answer and nothing is cached: its
@@ -758,26 +711,26 @@ export component AppWindow inherits Window {
                     visible: root.surface == "teams";
                     width: parent.width;
                     height: parent.height;
-                    teams: root.team-list;
-                    messages: root.team-messages;
-                    members: root.team-members;
-                    selected: root.team-selected;
-                    title: root.team-title;
-                    subtitle: root.team-subtitle;
-                    nudging: root.team-nudging;
-                    loading: root.teams-loading;
-                    error: root.teams-error;
-                    grouped: root.teams-grouped;
-                    select(id) => { root.team-action("select", id); }
-                    refresh => { root.team-action("refresh", ""); }
-                    toggle-grouping => { root.team-action("grouping", ""); }
-                    create => { root.team-action("create", ""); }
-                    edit => { root.team-action("edit", ""); }
-                    toggle-nudging => { root.team-action("nudging", ""); }
-                    delete => { root.team-action("delete", ""); }
-                    add-member => { root.team-action("add-member", ""); }
-                    remove-member(id) => { root.team-action("remove-member", id); }
-                    open-chat(session) => { root.open-chat(session); }
+                    teams: TeamsBridge.list;
+                    messages: TeamsBridge.messages;
+                    members: TeamsBridge.members;
+                    selected: TeamsBridge.selected;
+                    title: TeamsBridge.title;
+                    subtitle: TeamsBridge.subtitle;
+                    nudging: TeamsBridge.nudging;
+                    loading: TeamsBridge.loading;
+                    error: TeamsBridge.error;
+                    grouped: TeamsBridge.grouped;
+                    select(id) => { TeamsBridge.action("select", id); }
+                    refresh => { TeamsBridge.action("refresh", ""); }
+                    toggle-grouping => { TeamsBridge.action("grouping", ""); }
+                    create => { TeamsBridge.action("create", ""); }
+                    edit => { TeamsBridge.action("edit", ""); }
+                    toggle-nudging => { TeamsBridge.action("nudging", ""); }
+                    delete => { TeamsBridge.action("delete", ""); }
+                    add-member => { TeamsBridge.action("add-member", ""); }
+                    remove-member(id) => { TeamsBridge.action("remove-member", id); }
+                    open-chat(session) => { TeamsBridge.open-chat(session); }
                     close => { root.surface-chosen("chats"); }
                 }
                 intentions-surface := Intentions {
@@ -1091,31 +1044,31 @@ export component AppWindow inherits Window {
             visible: root.overlay == "team-create";
             width: parent.width;
             height: parent.height;
-            create(name) => { root.team-created(name); }
+            create(name) => { TeamsBridge.created(name); }
             done => { root.overlay-closed(); }
         }
         team-edit := TeamEditDialog {
             visible: root.overlay == "team-edit";
             width: parent.width;
             height: parent.height;
-            leaders: root.team-leaders;
-            leader-index <=> root.team-leader-index;
-            save(name, colour, leader) => { root.team-saved(name, colour, leader); }
+            leaders: TeamsBridge.leaders;
+            leader-index <=> TeamsBridge.leader-index;
+            save(name, colour, leader) => { TeamsBridge.saved(name, colour, leader); }
             done => { root.overlay-closed(); }
         }
         if root.overlay == "team-member": TeamMemberDialog {
             width: parent.width;
             height: parent.height;
-            agents: root.team-agents;
-            agent-index <=> root.team-agent-index;
-            add(index) => { root.team-member-added(index); }
+            agents: TeamsBridge.agents;
+            agent-index <=> TeamsBridge.agent-index;
+            add(index) => { TeamsBridge.member-added(index); }
             done => { root.overlay-closed(); }
         }
         if root.overlay == "team-delete": TeamDeleteDialog {
             width: parent.width;
             height: parent.height;
-            team: root.team-title;
-            confirm => { root.team-deleted(); }
+            team: TeamsBridge.title;
+            confirm => { TeamsBridge.deleted(); }
             done => { root.overlay-closed(); }
         }
         processes := ProcessPopover {
@@ -1190,14 +1143,14 @@ export component AppWindow inherits Window {
             visible: root.overlay == "preview";
             width: parent.width;
             height: parent.height;
-            versions: root.preview-versions;
-            can-restart: root.preview-can-restart;
-            busy: root.preview-busy;
-            pinned: root.preview-pinned;
-            error: root.preview-error;
-            notice: root.preview-notice;
-            current <=> root.preview-current;
-            choose(hash) => { root.preview-choose(hash); }
+            versions: PreviewBridge.versions;
+            can-restart: PreviewBridge.can-restart;
+            busy: PreviewBridge.busy;
+            pinned: PreviewBridge.pinned;
+            error: PreviewBridge.error;
+            notice: PreviewBridge.notice;
+            current <=> PreviewBridge.current;
+            choose(hash) => { PreviewBridge.choose(hash); }
             done => { root.overlay-closed(); }
         }
         // ---- profile and agent overlays (lazily mounted)

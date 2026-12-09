@@ -2229,19 +2229,21 @@ fn preview_check(out: String) {
     let out2 = out.clone();
     let stages: Vec<Stage> = vec![
         ("banner", Box::new(move |_, window, elapsed| {
-            if !window.get_preview_enabled() || elapsed < Duration::from_millis(500) {
+            let preview = window.global::<crate::PreviewBridge>();
+            if !preview.get_enabled() || elapsed < Duration::from_millis(500) {
                 return false;
             }
-            check(window.get_preview_update_label() == "v1.1.3 · abcd1234", &format!("a newer installed build is offered: {:?}", window.get_preview_update_label()));
+            check(preview.get_update_label() == "v1.1.3 · abcd1234", &format!("a newer installed build is offered: {:?}", preview.get_update_label()));
             shot(&out2, "preview-01-banner");
             headless::press_with(&[Key::Control, Key::Alt], "u");
             true
         })),
         ("update asked", Box::new(|_, window, _| {
-            if window.get_preview_notice().is_empty() {
+            let preview = window.global::<crate::PreviewBridge>();
+            if preview.get_notice().is_empty() {
                 return false;
             }
-            check(window.get_preview_notice() == "Fixture captured restart request", "Ctrl+Alt+U asks to reopen on the newer build");
+            check(preview.get_notice() == "Fixture captured restart request", "Ctrl+Alt+U asks to reopen on the newer build");
             window.invoke_run_command("preview-versions".into());
             true
         })),
@@ -2249,14 +2251,15 @@ fn preview_check(out: String) {
             if window.get_overlay() != "preview" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            let labels: Vec<String> = window.get_preview_versions().iter().map(|v| v.label.to_string()).collect();
+            let preview = window.global::<crate::PreviewBridge>();
+            let labels: Vec<String> = preview.get_versions().iter().map(|v| v.label.to_string()).collect();
             check(labels.len() == 2 && labels[0].contains("installed") && labels[1].contains("running"), &format!("the panel lists the builds: {labels:?}"));
             headless::press(Key::DownArrow);
             headless::press(Key::Return);
             true
         })),
         ("pinned", Box::new(|_, window, _| {
-            if window.get_preview_current() != 1 {
+            if window.global::<crate::PreviewBridge>().get_current() != 1 {
                 return false;
             }
             check(true, "Down and Enter choose a build");
@@ -3551,14 +3554,15 @@ fn updates_check(out: String) {
         })),
         ("open", Box::new(|app, window, elapsed| {
             let engine = app.engine.borrow();
-            let loaded = !engine.updates_loading() && engine.update_artifacts().len() == 4 && window.get_update_attention().row_count() == 2;
+            let updates = window.global::<crate::UpdatesBridge>();
+            let loaded = !engine.updates_loading() && engine.update_artifacts().len() == 4 && updates.get_attention().row_count() == 2;
             if window.get_surface() != "updates" || !loaded || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(window.get_updates_focused() && window.get_keyboard_mode() == "UPDATES", &format!("Ctrl+2 opens the Updates with the keyboard in them ({}, {})", window.get_updates_focused(), window.get_keyboard_mode()));
-            let jobs: Vec<crate::JobView> = window.get_update_jobs().iter().collect();
+            let jobs: Vec<crate::JobView> = updates.get_jobs().iter().collect();
             check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status == "RUNNING", "the job shows running with its progress");
-            let artifacts: Vec<crate::ArtifactView> = window.get_update_artifacts().iter().collect();
+            let artifacts: Vec<crate::ArtifactView> = updates.get_artifacts().iter().collect();
             check(
                 artifacts.iter().filter(|a| a.readable).count() == 2 && artifacts[1].title == "Findings" && artifacts[1].kind == "DOCUMENT",
                 "the artifacts list, the document and the page readable",
@@ -3649,12 +3653,14 @@ fn updates_check(out: String) {
         })),
         ("drawn", Box::new(move |_, window, _| {
             shot(&out2, "updates-02-panel");
-            window.invoke_resolve_decision("d1".into(), "yes".into(), 3);
-            check(window.get_update_attention().row_data(0).is_some_and(|d| d.pending), "a decision being resolved shows it");
+            let updates = window.global::<crate::UpdatesBridge>();
+            updates.invoke_resolve_decision("d1".into(), "yes".into(), 3);
+            check(updates.get_attention().row_data(0).is_some_and(|d| d.pending), "a decision being resolved shows it");
             true
         })),
         ("resolved", Box::new(|_, window, _| {
-            if window.get_update_attention().row_count() != 1 || window.get_attention() != 1 {
+            let updates = window.global::<crate::UpdatesBridge>();
+            if updates.get_attention().row_count() != 1 || window.get_attention() != 1 {
                 return false;
             }
             let posted = posts("/decisions/d1/resolve");
@@ -3662,15 +3668,15 @@ fn updates_check(out: String) {
                 posted.len() == 1 && posted[0]["body"] == serde_json::json!({"choice": "accepted", "expected_revision": 3}),
                 &format!("Deploy accepts the decision at the revision shown: {posted:?}"),
             );
-            window.invoke_cancel_job("j1".into());
+            updates.invoke_cancel_job("j1".into());
             check(window.get_overlay() == "processes" && window.get_process_confirm().contains("Index the docs"), &format!("Cancel asks first: {:?}", window.get_process_confirm()));
             check(requests("DELETE", "/background-jobs/j1").is_empty(), "nothing is cancelled before the answer");
             headless::press(Key::Return);
-            check(window.get_update_jobs().row_data(0).is_some_and(|j| j.pending), "the job's cancel is in flight");
+            check(updates.get_jobs().row_data(0).is_some_and(|j| j.pending), "the job's cancel is in flight");
             true
         })),
         ("cancelled", Box::new(move |_, window, _| {
-            if requests("DELETE", "/background-jobs/j1").len() != 1 || window.get_update_jobs().row_data(0).is_some_and(|j| j.pending) {
+            if requests("DELETE", "/background-jobs/j1").len() != 1 || window.global::<crate::UpdatesBridge>().get_jobs().row_data(0).is_some_and(|j| j.pending) {
                 return false;
             }
             check(true, "the cancel reaches the Host");
@@ -3691,7 +3697,7 @@ fn updates_check(out: String) {
                 return false;
             }
             check(true, "F5 reloads the updates");
-            window.invoke_open_report("doc1".into());
+            window.global::<crate::UpdatesBridge>().invoke_open_report("doc1".into());
             true
         })),
         ("report", Box::new(move |_, window, elapsed| {
@@ -3710,7 +3716,7 @@ fn updates_check(out: String) {
                 return false;
             }
             check(window.get_surface() == "updates" && window.get_updates_focused(), "Escape closes the report, back on the Updates");
-            window.invoke_open_report("html1".into());
+            window.global::<crate::UpdatesBridge>().invoke_open_report("html1".into());
             let heading = window.get_report_blocks().row_data(0);
             check(window.get_report_html() && heading.is_some_and(|b| b.kind == "heading"), "an HTML report reads as its headings and text");
             if window.global::<crate::ArtifactPanelBridge>().get_open() {
@@ -3764,42 +3770,45 @@ fn teams_check(out: String) {
             true
         })),
         ("open", Box::new(move |_, window, elapsed| {
-            if window.get_surface() != "teams" || window.get_team_messages().row_count() != 1 || window.get_teams_loading() || elapsed < Duration::from_millis(300) {
+            let teams = window.global::<crate::TeamsBridge>();
+            if window.get_surface() != "teams" || teams.get_messages().row_count() != 1 || teams.get_loading() || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(window.get_teams_focused() && window.get_keyboard_mode() == "TEAMS", "Ctrl+3 opens the Teams with the keyboard in them");
-            let members: Vec<crate::TeamMemberView> = window.get_team_members().iter().collect();
+            let members: Vec<crate::TeamMemberView> = teams.get_members().iter().collect();
             check(
-                window.get_team_selected() == "t1" && window.get_team_title() == "Core" && members.len() == 1 && members[0].name == "Rachel",
+                teams.get_selected() == "t1" && teams.get_title() == "Core" && members.len() == 1 && members[0].name == "Rachel",
                 "the first team shows with its member",
             );
-            check(window.get_team_messages().row_data(0).is_some_and(|m| m.text == "Standup at 9"), "and its messages");
+            check(teams.get_messages().row_data(0).is_some_and(|m| m.text == "Standup at 9"), "and its messages");
             shot(&out1, "teams-01-panel");
-            window.invoke_team_action("grouping".into(), "".into());
-            check(!window.get_teams_grouped(), "the list can go flat");
-            window.invoke_team_action("grouping".into(), "".into());
-            window.invoke_team_action("create".into(), "".into());
+            teams.invoke_action("grouping".into(), "".into());
+            check(!teams.get_grouped(), "the list can go flat");
+            teams.invoke_action("grouping".into(), "".into());
+            teams.invoke_action("create".into(), "".into());
             check(window.get_overlay() == "team-create", "New team opens the create dialog");
             headless::type_text("Ops");
             headless::press(Key::Return);
             true
         })),
         ("created", Box::new(|_, window, _| {
-            if window.get_team_list().row_count() != 2 || window.get_teams_loading() {
+            let teams = window.global::<crate::TeamsBridge>();
+            if teams.get_list().row_count() != 2 || teams.get_loading() {
                 return false;
             }
             let posted = posts("/teams");
             check(window.get_overlay().is_empty() && posted.len() == 1 && posted[0]["body"]["name"] == "Ops", &format!("Enter creates the team: {posted:?}"));
-            window.invoke_team_action("select".into(), "t2".into());
+            teams.invoke_action("select".into(), "t2".into());
             true
         })),
         ("selected", Box::new(|_, window, _| {
-            if window.get_team_selected() != "t2" || window.get_teams_loading() {
+            let teams = window.global::<crate::TeamsBridge>();
+            if teams.get_selected() != "t2" || teams.get_loading() {
                 return false;
             }
-            check(window.get_team_title() == "Ops" && window.get_team_messages().row_count() == 0, "choosing it shows it, with no messages yet");
-            window.invoke_team_action("edit".into(), "".into());
-            check(window.get_overlay() == "team-edit" && window.get_team_leaders().row_count() == 1, "Edit opens the dialog; with no members only No leader");
+            check(teams.get_title() == "Ops" && teams.get_messages().row_count() == 0, "choosing it shows it, with no messages yet");
+            teams.invoke_action("edit".into(), "".into());
+            check(window.get_overlay() == "team-edit" && teams.get_leaders().row_count() == 1, "Edit opens the dialog; with no members only No leader");
             headless::press(Key::End);
             headless::type_text(" crew");
             headless::press(Key::Tab);
@@ -3820,9 +3829,10 @@ fn teams_check(out: String) {
                 return false;
             }
             check(posted[0]["body"] == serde_json::json!({"name": "Ops crew", "color": "#2a7", "leader": ""}), &format!("Enter saves the name and colour: {:?}", posted[0]["body"]));
-            window.invoke_team_action("add-member".into(), "".into());
-            check(window.get_overlay() == "team-member" && window.get_team_agents().row_count() == 2, "+ member offers the roster's agents");
-            window.set_team_agent_index(1);
+            let teams = window.global::<crate::TeamsBridge>();
+            teams.invoke_action("add-member".into(), "".into());
+            check(window.get_overlay() == "team-member" && teams.get_agents().row_count() == 2, "+ member offers the roster's agents");
+            teams.set_agent_index(1);
             true
         })),
         ("member drawn", Box::new(move |_, window, elapsed| {
@@ -3830,25 +3840,28 @@ fn teams_check(out: String) {
                 return false;
             }
             shot(&out3, "teams-03-member");
-            window.invoke_team_member_added(window.get_team_agent_index());
+            let teams = window.global::<crate::TeamsBridge>();
+            teams.invoke_member_added(teams.get_agent_index());
             true
         })),
         ("member added", Box::new(|_, window, _| {
-            let members: Vec<crate::TeamMemberView> = window.get_team_members().iter().collect();
-            if members.len() != 1 || window.get_team_title() != "Ops crew" {
+            let teams = window.global::<crate::TeamsBridge>();
+            let members: Vec<crate::TeamMemberView> = teams.get_members().iter().collect();
+            if members.len() != 1 || teams.get_title() != "Ops crew" {
                 return false;
             }
             check(members[0].name == "Mike" && posts("/teams/t2/members")[0]["body"]["agent_id"] == "a2", "Mike joins the renamed team");
-            window.invoke_team_action("remove-member".into(), "a2".into());
+            teams.invoke_action("remove-member".into(), "a2".into());
             true
         })),
         ("member removed", Box::new(|_, window, _| {
-            if window.get_team_members().row_count() != 0 || requests("DELETE", "/teams/t2/members/a2").is_empty() {
+            let teams = window.global::<crate::TeamsBridge>();
+            if teams.get_members().row_count() != 0 || requests("DELETE", "/teams/t2/members/a2").is_empty() {
                 return false;
             }
             check(true, "removing him reaches the Host");
-            window.invoke_team_action("nudging".into(), "".into());
-            window.invoke_team_action("delete".into(), "".into());
+            teams.invoke_action("nudging".into(), "".into());
+            teams.invoke_action("delete".into(), "".into());
             check(window.get_overlay() == "team-delete", "Delete asks first");
             true
         })),
@@ -3861,15 +3874,17 @@ fn teams_check(out: String) {
             shot(&out4, "teams-04-delete");
             headless::press(Key::Escape);
             check(window.get_overlay().is_empty() && window.get_teams_focused(), "Escape closes the dialog, back on the Teams");
-            window.invoke_team_action("delete".into(), "".into());
+            let teams = window.global::<crate::TeamsBridge>();
+            teams.invoke_action("delete".into(), "".into());
             click_at(window, 60.0, 400.0);
             check(window.get_overlay().is_empty(), "so does a click outside");
-            window.invoke_team_action("delete".into(), "".into());
-            window.invoke_team_deleted();
+            teams.invoke_action("delete".into(), "".into());
+            teams.invoke_deleted();
             true
         })),
         ("deleted", Box::new(|_, window, _| {
-            if window.get_team_list().row_count() != 1 || window.get_teams_loading() || window.get_team_selected() != "t1" {
+            let teams = window.global::<crate::TeamsBridge>();
+            if teams.get_list().row_count() != 1 || teams.get_loading() || teams.get_selected() != "t1" {
                 return false;
             }
             check(requests("DELETE", "/teams/t2").len() == 1, "the team is deleted and the first one shows again");

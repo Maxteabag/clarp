@@ -1,0 +1,27 @@
+import { TeamView, TeamMessageView, TeamMemberView } from "../teams.slint";
+
+// Feature bridge for the Teams surface and dialogs (keeps AppWindow free of Teams props/callbacks).
+export global TeamsBridge {
+    in property <[TeamView]> list;
+    in property <[TeamMessageView]> messages;
+    in property <[TeamMemberView]> members;
+    in property <string> selected;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> nudging;
+    in property <bool> loading;
+    in property <string> error;
+    in property <bool> grouped: true;
+    in property <[string]> leaders;
+    in-out property <int> leader-index;
+    in property <[string]> agents;
+    in-out property <int> agent-index;
+
+    // select, refresh, grouping, create, edit, nudging, delete, add-member, remove-member
+    callback action(string, string);
+    callback created(string);
+    callback saved(string, string, int);
+    callback member-added(int);
+    callback deleted();
+    callback open-chat(string);
+}

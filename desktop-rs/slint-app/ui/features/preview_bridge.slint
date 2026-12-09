@@ -1,0 +1,17 @@
+import { PreviewVersion } from "../preview.slint";
+
+// Feature bridge for preview-build updates and version switching.
+export global PreviewBridge {
+    in property <bool> enabled;
+    in property <[PreviewVersion]> versions;
+    in property <bool> busy;
+    in property <bool> pinned;
+    in property <string> error;
+    in property <string> notice;
+    in property <string> update-label;
+    in property <bool> can-restart: true;
+    in-out property <int> current;
+
+    callback choose(string);
+    callback update();
+}

@@ -16,6 +16,7 @@ mod agent_terminal;
 mod catalogue;
 mod chat_menu;
 mod commands;
+mod composition;
 #[cfg(feature = "e2e")]
 mod e2e;
 #[cfg(feature = "e2e")]
@@ -155,6 +156,8 @@ pub struct App {
     /// Chats whose sub-agents show in the explorer; the rest fold them.
     pub unfolded: RefCell<std::collections::HashSet<String>>,
     pub prefs: RefCell<Prefs>,
+    /// Active desktop feature registrations and slot snapshot (`composition.rs`).
+    pub features: RefCell<clarp_core::features::DesktopFeatureRegistry>,
     pub switcher: RefCell<SwitcherState>,
     /// The dialog over the window ("" for none).
     pub overlay: RefCell<String>,
@@ -1582,6 +1585,7 @@ fn main() {
         list_frozen: std::cell::Cell::new(false),
         workspaces: RefCell::new(clarp_core::workspace::WorkspaceContext::default()),
         prefs: RefCell::new(prefs),
+        features: RefCell::new(composition::new_registry()),
         switcher: RefCell::new(SwitcherState::default()),
         overlay: RefCell::new(String::new()),
         auto_connection_page: std::cell::Cell::new(false),
@@ -2167,30 +2171,7 @@ fn main() {
         }
     });
     // ---- updates and teams
-    window.on_updates_refresh(|| {
-        with_window(|app, _| {
-            app.engine.borrow_mut().load_updates();
-            pump_now(app);
-        })
-    });
-    window.on_resolve_decision(|id, choice, revision| {
-        with_window(|app, _| {
-            app.engine
-                .borrow_mut()
-                .resolve_decision(&id, &choice, i64::from(revision));
-            pump_now(app);
-        })
-    });
-    // Updates' Cancel asks first, in the processes panel on that job.
-    window.on_cancel_job(|id| {
-        with_window(|app, window| processes_view::open_job(app, window, &id, true))
-    });
-    window.on_job_output(|id| {
-        with_window(|app, window| processes_view::open_job(app, window, &id, false))
-    });
-    window.on_open_report(|id| {
-        with_window(|app, window| updates_view::open_report(app, window, &id))
-    });
+    updates_view::wire(&window);
     window.on_report_link(updates_view::open_report_link);
     window.on_report_open_browser(|| {
         with_window(|app, window| {
@@ -2199,15 +2180,6 @@ fn main() {
     });
     window.on_image_view_moved(|delta| {
         with_window(|app, window| artifacts_view::image_view_moved(app, window, delta))
-    });
-    window.on_open_chat(|session| {
-        with_window(|app, window| updates_view::open_chat(app, window, &session))
-    });
-    window.on_delete_artifact(|id| {
-        with_window(|app, window| updates_view::delete_artifact(app, window, &id))
-    });
-    window.on_cancel_delete_artifact(|| {
-        with_window(|app, window| updates_view::cancel_delete_artifact(app, window))
     });
     window.on_show_processes(|session, x, y| {
         with_window(|app, window| processes_view::open_at(app, window, &session, x, y))
@@ -2227,22 +2199,11 @@ fn main() {
             pump_now(app);
         })
     });
-    window.on_team_action(|action, argument| {
-        with_window(|app, window| teams_view::action(app, window, &action, &argument))
-    });
+    teams_view::wire(&window);
     artifacts_view::bind(&window);
     artifact_panel::bind(&window);
     block_view::bind(&window);
     form_view::bind(&window);
-    window
-        .on_team_created(|name| with_window(|app, window| teams_view::created(app, window, &name)));
-    window.on_team_saved(|name, colour, leader| {
-        with_window(|app, window| teams_view::saved(app, window, &name, &colour, leader))
-    });
-    window.on_team_member_added(|index| {
-        with_window(|app, window| teams_view::member_added(app, window, index))
-    });
-    window.on_team_deleted(|| with_window(|app, window| teams_view::deleted(app, window)));
     // ---- profile and agent overlays
     profile_view::wire(&window);
     publications_view::wire(&window);

@@ -216,53 +216,10 @@ pub fn apply(app: &App, window: &AppWindow) {
     crate::mention_view::sync_policy_badge(app, window);
 }
 
-/// Applies module visibility (local preset intersected with Host module
-/// manifest) to navigation controls and retreats from any surface that was
-/// just disabled.
+/// Applies active feature registrations (local preset intersected with Host
+/// module manifests) via the single Desktop composition root.
 pub fn sync_modules(app: &App, window: &AppWindow) {
-    use clarp_core::modules::ClarpModule;
-    let engine = app.engine.borrow();
-    let updates = engine.module_enabled_across_hosts(ClarpModule::Updates);
-    let teams = engine.module_enabled(ClarpModule::Teams);
-    let intentions = engine.module_enabled(ClarpModule::Intentions);
-    let dashboards = engine.module_enabled(ClarpModule::Dashboards);
-    let organization = engine.module_enabled(ClarpModule::Organization);
-    let voice = engine.module_enabled(ClarpModule::Voice);
-    drop(engine);
-
-    if window.get_module_updates() != updates {
-        window.set_module_updates(updates);
-    }
-    if window.get_module_teams() != teams {
-        window.set_module_teams(teams);
-    }
-    if window.get_module_intentions() != intentions {
-        window.set_module_intentions(intentions);
-    }
-    if window.get_module_dashboards() != dashboards {
-        window.set_module_dashboards(dashboards);
-    }
-    if window.get_module_organization() != organization {
-        window.set_module_organization(organization);
-    }
-    if window.get_module_voice() != voice {
-        window.set_module_voice(voice);
-    }
-
-    let surface = window.get_surface();
-    let disabled = (surface == "updates" && !updates)
-        || (surface == "teams" && !teams)
-        || (surface == "intentions" && !intentions)
-        || (surface == "dashboards" && !dashboards)
-        || (surface == "organization" && !organization);
-    if disabled {
-        window.set_surface("chats".into());
-        crate::updates_view::clear_if_hidden(window);
-        crate::teams_view::clear_if_hidden(window);
-        crate::intentions_view::clear_if_hidden(window);
-        crate::dashboards_view::clear_if_hidden(window);
-        crate::org_view::clear_if_hidden(window);
-    }
+    crate::composition::reconcile(app, window);
 }
 
 /// After a setting changed: the engine's own copies, the window, and the

@@ -12,7 +12,10 @@ use clarp_engine::Change;
 use serde_json::Value;
 use slint::{ComponentHandle, SharedString};
 
-use crate::{App, AppWindow, Palette, TeamMemberView, TeamMessageView, TeamView, commands, pump_now};
+use crate::{
+    App, AppWindow, Palette, TeamMemberView, TeamMessageView, TeamView, TeamsBridge, commands,
+    pump_now,
+};
 use clarp_core::tr;
 
 // i18n-screen: teams
@@ -78,6 +81,41 @@ pub fn ordered(teams: &[Value], grouped: bool) -> Vec<(Object, usize)> {
     out
 }
 
+/// Wires `TeamsBridge` callbacks to the engine and surface actions.
+pub fn wire(window: &AppWindow) {
+    let bridge = window.global::<TeamsBridge>();
+    bridge.on_action(|act, arg| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            action(&app, &window, &act, &arg);
+        }
+    });
+    bridge.on_created(|name| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            created(&app, &window, &name);
+        }
+    });
+    bridge.on_saved(|name, colour, leader| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            saved(&app, &window, &name, &colour, leader);
+        }
+    });
+    bridge.on_member_added(|index| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            member_added(&app, &window, index);
+        }
+    });
+    bridge.on_deleted(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            deleted(&app, &window);
+        }
+    });
+    bridge.on_open_chat(|session| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            crate::updates_view::open_chat(&app, &window, &session);
+        }
+    });
+}
+
 /// Drops the hidden Teams surface's models so off-surface layout passes do not
 /// rebuild hidden team rows on every `Change::Roster`.
 pub fn clear_if_hidden(window: &AppWindow) {
@@ -85,9 +123,10 @@ pub fn clear_if_hidden(window: &AppWindow) {
         return;
     }
     POLL.with(|p| p.borrow_mut().take());
-    crate::model_sync::clear_model_rc(&window.get_team_list(), |m| window.set_team_list(m));
-    crate::model_sync::clear_model_rc(&window.get_team_members(), |m| window.set_team_members(m));
-    crate::model_sync::clear_model_rc(&window.get_team_messages(), |m| window.set_team_messages(m));
+    let bridge = window.global::<TeamsBridge>();
+    crate::model_sync::clear_model_rc(&bridge.get_list(), |m| bridge.set_list(m));
+    crate::model_sync::clear_model_rc(&bridge.get_members(), |m| bridge.set_members(m));
+    crate::model_sync::clear_model_rc(&bridge.get_messages(), |m| bridge.set_messages(m));
 }
 
 pub fn show(app: &App, window: &AppWindow) {
@@ -153,16 +192,17 @@ pub fn show(app: &App, window: &AppWindow) {
             session: text(m, "source_session").into(),
         })
         .collect();
-    crate::model_sync::sync_model_rc(&window.get_team_list(), rows, |m| window.set_team_list(m));
-    window.set_team_selected(if team.is_some() { SharedString::from(selected) } else { SharedString::new() });
-    window.set_team_title(title.into());
-    window.set_team_subtitle(subtitle.into());
-    crate::model_sync::sync_model_rc(&window.get_team_members(), members, |m| window.set_team_members(m));
-    window.set_team_nudging(nudging);
-    crate::model_sync::sync_model_rc(&window.get_team_messages(), messages, |m| window.set_team_messages(m));
-    window.set_teams_loading(engine.teams_loading());
-    window.set_teams_error(engine.teams_error().into());
-    window.set_teams_grouped(grouped);
+    let bridge = window.global::<TeamsBridge>();
+    crate::model_sync::sync_model_rc(&bridge.get_list(), rows, |m| bridge.set_list(m));
+    bridge.set_selected(if team.is_some() { SharedString::from(selected) } else { SharedString::new() });
+    bridge.set_title(title.into());
+    bridge.set_subtitle(subtitle.into());
+    crate::model_sync::sync_model_rc(&bridge.get_members(), members, |m| bridge.set_members(m));
+    bridge.set_nudging(nudging);
+    crate::model_sync::sync_model_rc(&bridge.get_messages(), messages, |m| bridge.set_messages(m));
+    bridge.set_loading(engine.teams_loading());
+    bridge.set_error(engine.teams_error().into());
+    bridge.set_grouped(grouped);
 }
 
 fn first_or(value: &str, fallback: &str) -> String {
@@ -230,8 +270,9 @@ pub fn action(app: &Rc<App>, window: &AppWindow, action: &str, argument: &str) {
             let choices = app.engine.borrow().team_agent_choices();
             let text = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
             AGENTS.with(|a| *a.borrow_mut() = choices.iter().map(|c| text(c, "id")).collect());
-            crate::model_sync::sync_model_rc(&window.get_team_agents(), choices.iter().map(|c| SharedString::from(text(c, "name"))).collect(), |m| window.set_team_agents(m));
-            window.set_team_agent_index(0);
+            let bridge = window.global::<TeamsBridge>();
+            crate::model_sync::sync_model_rc(&bridge.get_agents(), choices.iter().map(|c| SharedString::from(text(c, "name"))).collect(), |m| bridge.set_agents(m));
+            bridge.set_agent_index(0);
             commands::open_overlay(app, window, "team-member");
         }
         "remove-member" => app.engine.borrow_mut().remove_team_member(&selected, argument),
@@ -255,8 +296,9 @@ fn open_edit(app: &App, window: &AppWindow) {
     drop(engine);
     let leader = text(&team, "leader_agent_id");
     let index = choices.iter().position(|(id, _)| *id == leader).unwrap_or(0);
-    crate::model_sync::sync_model_rc(&window.get_team_leaders(), choices.iter().map(|(_, name)| SharedString::from(name.as_str())).collect(), |m| window.set_team_leaders(m));
-    window.set_team_leader_index(index as i32);
+    let bridge = window.global::<TeamsBridge>();
+    crate::model_sync::sync_model_rc(&bridge.get_leaders(), choices.iter().map(|(_, name)| SharedString::from(name.as_str())).collect(), |m| bridge.set_leaders(m));
+    bridge.set_leader_index(index as i32);
     LEADERS.with(|l| *l.borrow_mut() = choices.into_iter().map(|(id, _)| id).collect());
     commands::open_overlay(app, window, "team-edit");
     window.invoke_open_team_edit(text(&team, "name").into(), text(&team, "color").into());
