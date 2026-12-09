@@ -836,7 +836,7 @@ pub struct App {
     pub tool_calls: Arc<crate::tools::CallLedger>,
 }
 
-// ---- the caches of the read routes: `edge/caches.rs` ----
+// ---- the caches of the read routes: `edge/caches/` ----
 
 /// What the door keeps count of.
 pub struct Door {
