@@ -4,17 +4,18 @@
 
 use std::rc::Rc;
 
-use clarp_engine::{Change, Engine};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use clarp_engine::Change;
+use slint::{Model, ModelRc, VecModel};
 
-use crate::view::{RowCache, Shown, attachment, sync_rows};
-use crate::{App, AppWindow, Attachment, MessageRow, PaneView, SplitView, WorkspaceTab};
+use crate::view::{RowCache, Shown};
+use crate::{MessageRow, PaneView};
 
 mod layout;
 mod live;
 mod thinking;
 mod transcript;
 
+#[allow(unused_imports)]
 pub(crate) use thinking::{ThinkingGroupSummary, ThinkingStep, summarize_thinking_group};
 
 /// What a pane last told the window.

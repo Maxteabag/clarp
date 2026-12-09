@@ -1,6 +1,6 @@
 //! Keyboard card navigation, viewport seeking, live toggles, and lightbox stepping.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clarp_core::tr;
 use clarp_engine::Change;
@@ -440,7 +440,7 @@ pub fn step(app: &App, direction: i32) {
 /// how often it has been placed. The list estimates the rows it has not
 /// drawn and corrects them as they draw, so a scroll can land elsewhere
 /// than asked: the card is placed until its own report says it is in view.
-struct Seek {
+pub(super) struct Seek {
     id: String,
     direction: i32,
     since_seq: u64,

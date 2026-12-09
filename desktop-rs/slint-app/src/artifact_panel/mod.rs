@@ -7,7 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -16,9 +16,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::panel_webview::{self, MountOutcome, PreviewBounds};
 use crate::{
-    App, AppWindow, ArtifactPanelBridge, CitationChip, LinkHints, MessageBlock, MessageImage,
-    PanelArtifactItem, PanelDiffLine, PanelFileDiffItem, PanelSourceItem, PanelTerminalEntry,
-    PanelVersionItem, PdfPageItem, PlaybackBridge, TableRow,
+    App, AppWindow, ArtifactPanelBridge, LinkHints, MessageBlock, PanelArtifactItem,
+    PlaybackBridge, TableRow,
 };
 
 const MAX_INLINE_PDF_PAGES: usize = 40;
@@ -31,12 +30,15 @@ mod zoom;
 #[cfg(test)]
 mod tests;
 
+#[allow(unused_imports)]
 pub use canvas::{compute_unified_diff, excerpt_around_offset, format_steer_prompt};
+#[allow(unused_imports)]
 pub use citations::{
     extract_citations, message_sources_chips, message_sources_count, open_message_sources,
     open_source_target, parse_file_url, sync_aux_tabs, update_pane_citations,
 };
 pub use pdf::{open_pdf, settle_inline_fetches};
+#[allow(unused_imports)]
 pub use zoom::{
     normalize_zoom, pointer_in_panel, set_zoom, should_handle_zoom, step_zoom, zoom_in,
     zoom_label, zoom_out, zoom_reset,

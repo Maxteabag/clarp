@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use slint::ComponentHandle;
 
-use clarp_engine::{Change, Engine, TranscriptImageReply, TranscriptImageRequest};
+use clarp_engine::{Change, Engine};
 use slint::Model;
 
 use crate::{App, AppWindow, ArtifactBridge, ArtifactItem, ArtifactOption, CardHint};
@@ -23,6 +23,7 @@ mod pictures;
 #[cfg(test)]
 mod tests;
 
+#[allow(unused_imports)]
 pub use browser::{
     html_report, open, open_in_browser, open_in_browser_here, rich_html, serve_html_url,
     settle_hydration,
@@ -34,6 +35,7 @@ pub use navigation::{
     image_view_moved, leave, nudge, on_screen, open_image, receipt_linked, seeking, selectables,
     selected, selected_hints, show_decision, show_work, step, stop, take_return, tile, toggle_live,
 };
+#[cfg(test)]
 pub(crate) use navigation::work_target;
 pub use pictures::{pictures_landed, with_images};
 pub(crate) use pictures::{give_back_freed_memory, matches_media_path, trim_caches};

@@ -1,7 +1,7 @@
 //! Pane headers, composer projection, message/live/history splicing, and fast live updates.
 
 use clarp_engine::Engine;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString};
 
 use crate::view::{Shown, attachment, sync_rows};
 use crate::{App, Attachment, MessageRow, PaneView};

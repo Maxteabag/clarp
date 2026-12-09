@@ -1,7 +1,7 @@
 //! Live ticking, picture decode refreshes, and workspace pane tree synchronization.
 
 use clarp_engine::Change;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, VecModel};
 
 use crate::{App, AppWindow, PaneView, SplitView, WorkspaceTab};
 

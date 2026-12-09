@@ -806,6 +806,7 @@ fn render_pdf_pages_progressive(
     })
 }
 
+#[cfg(test)]
 pub(super) fn render_pdf_pages(bytes: &[u8], cached_path: Option<&Path>) -> Result<RenderedPdf, String> {
     render_pdf_pages_progressive(bytes, cached_path, |_| {})
 }

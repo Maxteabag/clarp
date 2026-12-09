@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use crate::{
     App, AppWindow, ArtifactPanelBridge, PanelDiffLine, PanelVersionItem,

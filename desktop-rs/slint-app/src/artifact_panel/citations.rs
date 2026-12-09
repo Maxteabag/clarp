@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc};
 
 use crate::{
     App, AppWindow, ArtifactPanelBridge, CitationChip, PanelFileDiffItem, PanelSourceItem,

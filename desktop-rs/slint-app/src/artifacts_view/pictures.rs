@@ -1,7 +1,6 @@
 //! In-memory picture cache, async downsampled decoding, and inline chat/lightbox image blocks.
 
 use clarp_engine::{TranscriptImageReply, TranscriptImageRequest};
-use slint::Model;
 
 use crate::App;
 

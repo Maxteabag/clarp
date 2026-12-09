@@ -2,8 +2,7 @@
 
 use std::rc::Rc;
 
-use clarp_engine::Change;
-use slint::{ComponentHandle, Model, SharedString, VecModel};
+use slint::{Model, SharedString, VecModel};
 
 use crate::{App, MessageRow, PaneView};
 
