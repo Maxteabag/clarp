@@ -1,0 +1,229 @@
+# Rust Host Modularization Architecture
+
+**Status:** Canonical Host Reference  
+**Scope:** `server-rs/` (21-crate Cargo workspace)  
+**Related:** [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `server-rs/REBUILD.md`, `docs/compatibility.md`
+
+---
+
+## 1. Workspace Dependency Layers (21 Crates)
+
+`server-rs/` is organized as a 21-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
+
+```mermaid
+flowchart TD
+    subgraph L0["Layer 0: Foundation & Wire Types"]
+        protocol["clarp-protocol"]
+        ports["clarp-ports"]
+        child["clarp-child"]
+        tool_args["clarp-tool-args"]
+        acp["clarp-acp"]
+        spool["clarp-spool"]
+        hook["clarp-provider-hook"]
+        sealed["clarp-sealed (dev)"]
+    end
+
+    subgraph L1["Layer 1: Storage, Codec & Media Adapters"]
+        codec["clarp-codec"]
+        store_mem["clarp-store-mem"]
+        store_sqlite["clarp-store-sqlite"]
+        store_files["clarp-store-files"]
+        speech["clarp-speech"]
+    end
+
+    subgraph L2["Layer 2: Pure Core & Execution"]
+        kernel["clarp-kernel"]
+        backend["clarp-backend"]
+        actor["clarp-actor"]
+    end
+
+    subgraph L3["Layer 3: Standalone Domain Crates"]
+        intentions["clarp-intentions"]
+        dashboards["clarp-dashboards"]
+        teams["clarp-teams"]
+    end
+
+    subgraph L4["Layer 4: Binaries & Composition Root"]
+        host["clarp-host"]
+        shim["clarp-shim"]
+    end
+
+    codec --> ports
+    store_mem --> ports
+    store_sqlite --> ports
+    store_files --> ports
+    speech --> child
+
+    kernel --> ports
+    kernel --> child
+    kernel --> tool_args
+    kernel --> hook
+    kernel --> speech
+    kernel --> spool
+
+    backend --> kernel
+    backend --> child
+    backend --> speech
+    backend --> spool
+    backend --> acp
+
+    actor --> backend
+    actor --> kernel
+    actor --> ports
+    actor --> spool
+
+    teams --> kernel
+    teams --> ports
+
+    shim --> hook
+    shim --> tool_args
+    shim --> acp
+    shim --> spool
+
+    host --> protocol
+    host --> actor
+    host --> backend
+    host --> kernel
+    host --> ports
+    host --> codec
+    host --> store_sqlite
+    host --> store_files
+    host --> store_mem
+    host --> speech
+    host --> spool
+    host --> child
+    host --> shim
+    host --> intentions
+    host --> dashboards
+    host --> teams
+```
+
+### Crate Inventory by Layer
+
+| Layer | Crate | Path | Internal Dependencies | Responsibility |
+| --- | --- | --- | --- | --- |
+| 0 | `clarp-protocol` | `crates/clarp-protocol` | *(none)* | Typed client wire contract (`ServerInfo`, `Module`, `ModulePreset`/`Preset`, `ModulesManifest`, events, snapshots, requests/responses) shared with Rust clients |
+| 0 | `clarp-ports` | `crates/clarp-ports` | *(none)* | Storage, blob, key-value, codec, and clock traits plus port conformance suites |
+| 0 | `clarp-child` | `crates/clarp-child` | *(none)* | Canonical child-process command builder and sanitized child environment |
+| 0 | `clarp-tool-args` | `crates/clarp-tool-args` | *(none)* | Shared CLI flag and argument builders for managed agent tool processes |
+| 0 | `clarp-acp` | `crates/clarp-acp` | *(none)* | Agent Client Protocol framing and message types |
+| 0 | `clarp-spool` | `crates/clarp-spool` | *(none)* | Append-only turn output spool format written by `clarp-shim` and tailed by `clarp-actor` |
+| 0 | `clarp-provider-hook` | `crates/clarp-kernel/provider-hook` | *(none)* | Provider pre-tool hook payload/binding protocol shared between kernel and shim |
+| 0 | `clarp-sealed` | `crates/clarp-sealed` | *(none)* | Test-only clean-environment process builder (`dev-dependency` of `clarp-host` and `clarp-shim`) |
+| 1 | `clarp-codec` | `crates/clarp-codec` | `clarp-ports` | Body compression codecs (`none`, `zstd`, dictionary-backed `zstd`) |
+| 1 | `clarp-store-mem` | `crates/clarp-store-mem` | `clarp-ports` | In-memory log, key-value, and blob engines for unit tests and the deterministic simulator |
+| 1 | `clarp-store-sqlite` | `crates/clarp-store-sqlite` | `clarp-ports` | Production SQLite log (`agents/<id>/log.db`), fleet key-value (`fleet.db`), and FTS5 search index (`search.db`) |
+| 1 | `clarp-store-files` | `crates/clarp-store-files` | `clarp-ports` | Content-addressed blob storage on disk (`media/<prefix>/<name>`) |
+| 1 | `clarp-speech` | `crates/clarp-speech` | `clarp-child` | Audio/speech text normalization, listening utilities, and speech command helpers |
+| 2 | `clarp-kernel` | `crates/clarp-kernel` | `clarp-child`, `clarp-tool-args`, `clarp-provider-hook`, `clarp-ports`, `clarp-speech`, `clarp-spool` | Pure, I/O-free state machines: turns, journal, live projection, account pools, goals, artifacts, calls, rings, router flow, janitors, notifications, privacy |
+| 2 | `clarp-backend` | `crates/clarp-backend` | `clarp-child`, `clarp-kernel`, `clarp-speech`, `clarp-spool`, `clarp-acp` | Backend port and tool interpreters (Claude, Codex, Grok, Muse, OpenCode, scripted test backend) plus cross-backend transit |
+| 2 | `clarp-actor` | `crates/clarp-actor` | `clarp-backend`, `clarp-kernel`, `clarp-ports`, `clarp-spool` | Single-agent actor loop (without OS threads): admission, spool pumping, paging, conversation splitting, restart rejoin |
+| 3 | `clarp-intentions` | `crates/clarp-intentions` | *(none)* | Standalone intentions domain: text classification, status/progress rules, records, payloads, and store operations |
+| 3 | `clarp-dashboards` | `crates/clarp-dashboards` | *(none)* | Standalone dashboards domain: models, schema validation, and storage rules |
+| 3 | `clarp-teams` | `crates/clarp-teams` | `clarp-kernel`, `clarp-ports` | Standalone multi-agent teams desk, state machine, and `teams.db` persistence |
+| 4 | `clarp-shim` | `crates/clarp-shim` | `clarp-provider-hook`, `clarp-tool-args`, `clarp-acp`, `clarp-spool` | Detached per-turn and persistent-lane child supervisor (`clarp-shim`, `clarp-hook`) so Host restarts never interrupt running turns |
+| 4 | `clarp-host` | `crates/clarp-host` | All runtime workspace crates above | Main `clarp-host` binary: HTTP/SSE/WS edge, auth & pairing, agent threads, lane management, fleet, hub, and the `PodHostFeature` composition root |
+
+---
+
+## 2. Optional Features: `PodHostFeature`, `HostFeatureRegistry`, `CATALOG`, and `SharedPart`
+
+All optional product capabilities in `clarp-host` are composed through **Inversion of Control** in `crates/clarp-host/src/features/mod.rs`.
+
+### Baseline vs. Optional Modules
+
+The Host recognizes 19 canonical modules (`clarp_protocol::modules::Module::ALL`, re-exported from `clarp_host::modules`):
+
+- **5 Baseline modules (`Module::STANDARD`):** `chats`, `core`, `settings` (always-on core) plus `updates` and `notifications`. These stay wired directly by the Host core and are tracked in `HostFeatureRegistry.baseline` when enabled.
+- **14 Optional modules (`features::CATALOG`):** Every non-baseline module has exactly one `FeatureEntry` in `features::CATALOG`. There is zero legacy fallback.
+
+### `PodHostFeature` Trait
+
+Each optional module implements `PodHostFeature: Send + Sync`:
+
+- **Identity & metadata:** `id()`, `is_core()`, `capabilities()` (entries in `edge::FEATURES` withheld from `GET /server-info` while disabled), and `event_kinds()` (`EventKinds` used by `hub` / `/events` filtering even when disabled).
+- **Typed service export:** `service() -> Option<Arc<dyn Any + Send + Sync>>`, looked up by type through `HostFeatureRegistry::service::<T>()` (e.g. `clarp_teams::Desk`, `calls::opening_launch::Gate`).
+- **HTTP mounting:** `routes() -> Router<App>`, merged into the Axum router inside all core auth/scope/privacy middleware. Disabled features mount zero routes and fall through to 404.
+- **Lifecycle hooks (in boot order):**
+  1. `FeatureEntry::build(&FeatureBuild)` — runs once at boot inside `HostFeatureRegistry::compose` **only if enabled**. Disabled features are never constructed and open no databases or channels.
+  2. `at_start(&FeatureContext)` — preparation before the Host waits for all agent rows (e.g. installing built-in janitors).
+  3. `recover(&FeatureContext)` — restart recovery after the Host passes the door (e.g. rebinding live calls); an error aborts boot.
+  4. `start_workers(&FeatureContext)` — spawns background tasks/timers once agents are open.
+- **Hub event dispatch:** `listens()` and `on_event(&HostEvent)`. A single hub dispatcher task is spawned only if at least one registered feature returns `listens() == true`.
+- **CLI & tool dispatch:** `admin_command()` / `run_admin_command()` for `clarp-admin <command>` and `agent_tool()` / `run_agent_tool()` for dedicated agent tools (e.g. `clarp-story`).
+
+### `SharedPart` (`GENERATION` and `SPEECH`)
+
+Capabilities shared by multiple optional features live in `crates/clarp-host/src/features/speech.rs` behind the `SharedPart` trait (`key`, `prepare`, `at_door`, `start_workers`). The registry deduplicates all declared shared parts across enabled catalog entries in catalog order; if none of the owning features are enabled, the part never prepares, runs, or spawns workers.
+
+| `SharedPart` | Key | Declared By | Lifecycle Actions |
+| --- | --- | --- | --- |
+| `speech::GENERATION` | `"listen-first-generation"` | `calls`, `voice` | `prepare`: bootstraps the listen-first generation directory (`calls::generation::bootstrap`) before stores open |
+| `speech::SPEECH` | `"speech"` | `calls`, `meetings`, `voice` | `at_door`: loads voice names (`app.mouth.start_voice_names()`); `start_workers`: spawns hourly sweep of orphaned transcription model staging |
+
+Before the registry is built, early boot code can query `features::wants_shared(&config, key)` without naming individual modules.
+
+### `features::CATALOG` (All 14 Optional Modules)
+
+| Module (`Module::*`) | Feature Module | Shared Parts | Routes | Lifecycle / Workers / Listeners | Commands, Tools & Services | Withheld `FEATURES` Capabilities |
+| --- | --- | --- | --- | --- | --- | --- |
+| `calls` | `features::calls` | `GENERATION`, `SPEECH` | *(core)* | `recover` (call bindings), `start_workers` (ring resume, 60s opening prune, opening launch) | Service: `calls::opening_launch::Gate` | *(none)* |
+| `car_mode` | `features::events_only` | — | — | — | — | *(none)* |
+| `dashboards` | `features::dashboards` | — | Yes | — | — | *(none)* |
+| `flic` | `features::events_only` | — | — | — | — | *(none)* |
+| `goals` | `features::goals` | — | *(core)* | `start_workers` | — | *(none)* |
+| `intentions` | `features::intentions` | — | Yes | `start_workers`, `listens` + `on_event` | `clarp-admin intention` | *(none)* |
+| `janitors` | `features::janitors` | — | Yes | `at_start` (install built-ins), `start_workers` | — | `janitor_scheduled_tasks`, `janitor_adaptive_intervals` |
+| `meetings` | `features::meetings` | `SPEECH` | *(core)* | — | — | *(none)* |
+| `oracle` | `features::oracle` | — | Yes | `start_workers` | — | `oracle`, `oracle_contact`, `oracle_direct_contact`, `oracle_context_memory`, `oracle_earcons`, `oracle_handoff`, `oracle_gemini_voice`, `oracle_internal_primary`, `oracle_eleven_realtime`, `oracle_eleven_norwegian_transcription` |
+| `podcasts` | `features::events_only` | — | — | — | — | *(none)* |
+| `stories` | `features::stories` | — | *(core)* | — | Agent tool: `clarp-story` | *(none)* |
+| `teams` | `features::teams` | — | Yes | `start_workers` | `clarp-admin leader-decision`; Service: `clarp_teams::Desk` | `teams` |
+| `voice` | `features::voice` | `GENERATION`, `SPEECH` | *(core)* | — | — | *(none)* |
+| `watch` | `features::events_only` | — | — | — | — | *(none)* |
+
+### `HostFeatureRegistry` Composition Flow
+
+1. `HostFeatureRegistry::compose(&FeatureBuild { config, tables })` computes deduplicated `shared` parts from `CATALOG` and runs `part.prepare(build)` for each.
+2. Iterates `Module::ALL`: enabled catalog entries are built via `(entry.build)(build)?`; disabled catalog entries contribute their `capabilities` to `withheld`; enabled `Module::STANDARD` entries are recorded in `baseline`.
+3. `GET /server-info` (`edge/server_info.rs`) publishes `registry.modules_manifest()` (`clarp_protocol::modules::ModulesManifest`) as `modules` and filters `edge::FEATURES` through `registry.advertises(name)`.
+4. `edge::router` merges `registry.routes()` without checking any module names.
+5. `hub::event_module` delegates to `features::event_module`, which classifies hub events from `CATALOG` declarations regardless of whether the owning feature is active, so `/events` strips disabled feature traffic.
+
+---
+
+## 3. Automated Boundary & Lint Guards
+
+Architectural boundaries in `server-rs/` are enforced by automated tests and workspace-level lints rather than convention alone:
+
+| Guard | Location | What It Enforces |
+| --- | --- | --- |
+| `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/mod.rs` | Scans `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
+| `no_core_source_file_exceeds_1800_lines` | `crates/clarp-host/src/features/mod.rs` | Walks every non-test `.rs` file in `clarp-host`, `clarp-actor`, `clarp-kernel`, and `clarp-backend` (`src/**`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,800 lines**. |
+| `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/mod.rs` | Verifies every non-baseline `Module::ALL` variant has a `CATALOG` entry whose `id()`, `is_core()`, `capabilities()`, and `event_kinds()` match its static catalog metadata, and `every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered` asserts disjoint event ownership across all 14 entries. |
+| `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
+| `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
+| `test_rust_contract.py` | `server-rs/tools/tests/test_rust_contract.py` | Keeps `HOST_CONTRACT` and `FEATURES` in `crates/clarp-host/src/edge.rs` in lockstep with `docs/compatibility.md`: newest Rust row equals `HOST_CONTRACT`, rows are strictly descending and unique, no feature exceeds `HOST_CONTRACT`, and every Rust feature from contract 145 onward is named in its row. |
+| Workspace lints | `server-rs/Cargo.toml` | `[workspace.lints.rust] unsafe_code = "forbid"` and `[workspace.lints.clippy] unwrap_used = "deny"`, `expect_used = "deny"` across all production code. |
+
+---
+
+## 4. Adding a New Host Feature Module in 4 Steps
+
+1. **Declare the canonical module key in `clarp-protocol`.**  
+   Add the new variant to `Module` in `server-rs/crates/clarp-protocol/src/modules.rs` (key, aliases, `Module::ALL` entry, and preset membership). `clarp-host::modules` re-exports these canonical types directly, and `ServerInfo.modules` serializes them automatically via `ModulesManifest`.
+
+2. **Create the domain logic (or domain crate) and `PodHostFeature` implementation.**  
+   Put pure domain rules in a standalone crate under `server-rs/crates/clarp-<feature>/` (when self-contained like `clarp-intentions`, `clarp-dashboards`, or `clarp-teams`) or in `clarp-kernel`, and add `server-rs/crates/clarp-host/src/features/<feature>/mod.rs` exporting:
+   - `pub const CAPABILITIES: &[&str]` (any `edge::FEATURES` keys owned by the module)
+   - `pub const EVENT_KINDS: EventKinds` (disjoint hub event types/prefixes/roster/artifact sub-kinds)
+   - `pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String>`
+   - A struct implementing `PodHostFeature` with only the slots it needs (`routes`, `service`, `at_start`, `recover`, `start_workers`, `listens`/`on_event`, `admin_command`, `agent_tool`). Keep every non-test file well below the 1,800-LOC guard.
+
+3. **Register one `FeatureEntry` in `features::CATALOG`.**  
+   Add `pub mod <feature>;` and a single `FeatureEntry` in `CATALOG` inside `server-rs/crates/clarp-host/src/features/mod.rs` (declaring any `SharedPart` references in `shared`). Do **not** add `is_enabled(Module::...)` checks to `main.rs`, `edge.rs`, or `edge/**`.
+
+4. **Update contract, privacy class, tests, and skills.**  
+   - If the feature adds client-visible routes or capabilities, bump `HOST_CONTRACT`, add the feature entry in `edge::FEATURES`, and add the top row in `docs/compatibility.md` (verified by `test_rust_contract.py`).
+   - Classify any new HTTP routes in `bound_privacy::CLASSES`.
+   - Update `OPTIONAL` and event-classification assertions in `features/mod.rs` tests, and ship matching agent skill documentation under `skills/` (plus `skills/manifest.json` if new) in the same change.

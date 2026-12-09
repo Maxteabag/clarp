@@ -1072,11 +1072,11 @@ mod tests {
         }
     }
 
-    /// Non-test Rust source files in the four core Host crates stay below 2,200 lines so
+    /// Non-test Rust source files in the four core Host crates stay below 1,800 lines so
     /// monoliths do not grow back after modularization.
     #[test]
-    fn no_core_source_file_exceeds_2200_lines() {
-        const MAX_LINES: usize = 2_200;
+    fn no_core_source_file_exceeds_1800_lines() {
+        const MAX_LINES: usize = 1_800;
         let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap();
