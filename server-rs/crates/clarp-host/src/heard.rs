@@ -197,9 +197,9 @@ impl Ears {
             .recover(fleet, &inventory)
             .await
             .map_err(|e| format!("reconciling model installs: {e:?}"))?;
-        let speech_modules_enabled = config.modules.is_enabled(crate::modules::Module::Voice)
-            || config.modules.is_enabled(crate::modules::Module::Calls)
-            || config.modules.is_enabled(crate::modules::Module::Meetings);
+        // Only a Host with a feature that speaks (Voice, Calls, Meetings) runs its own worker.
+        let speech_modules_enabled =
+            crate::features::wants_shared(config, crate::features::speech::SPEECH_KEY);
         let own = (speech_modules_enabled && !config.whisper_python.is_empty()).then(|| {
             let worker = Worker {
                 args: vec![config.whisper_worker.to_string_lossy().to_string()],

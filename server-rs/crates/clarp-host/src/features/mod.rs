@@ -8,9 +8,13 @@
 //!
 //! - the router merges [`HostFeatureRegistry::routes`], so a disabled feature has no route and its
 //!   paths fall through to the Host's 404;
-//! - the start calls [`HostFeatureRegistry::at_start`] before it waits for the agents' rows, and
-//!   [`HostFeatureRegistry::start_workers`] once it has opened them, so a disabled feature
-//!   prepares and spawns nothing;
+//! - the start calls [`HostFeatureRegistry::at_start`] before it waits for the agents' rows,
+//!   [`HostFeatureRegistry::at_door`] and [`HostFeatureRegistry::recover`] once it has passed
+//!   the door, and [`HostFeatureRegistry::start_workers`] once it has opened them, so a disabled
+//!   feature prepares, recovers and spawns nothing;
+//! - what several features need once (the speech Voice, Calls and Meetings share) is a
+//!   [`SharedPart`] each of them declares in its catalog entry: it is prepared, started and
+//!   run once when any of them is on, and not at all when none is;
 //! - hub events reach [`PodHostFeature::on_event`] through one dispatcher task, spawned only when
 //!   a registered feature listens;
 //! - `clarp-admin <command>` is offered to the feature that claims the command, and an agent's
@@ -30,14 +34,21 @@
 //! The modules that are not features yet are carried as they were (`legacy` below): enabled by
 //! `[modules]` and published in the manifest, with their routes and workers still wired by the
 //! core. Each one moves into the catalog as it becomes a feature.
+//!
+//! The Host's boot (`main.rs`) and router (`edge.rs`) never ask `[modules]` whether a module is
+//! enabled: a test below fails if one does.
 
+pub mod calls;
 pub mod dashboards;
 pub mod goals;
 pub mod intentions;
 pub mod janitors;
+pub mod meetings;
 pub mod oracle;
+pub mod speech;
 pub mod stories;
 pub mod teams;
+pub mod voice;
 
 use std::any::Any;
 use std::collections::{BTreeSet, HashSet};
@@ -183,6 +194,13 @@ pub trait PodHostFeature: Send + Sync {
         Box::pin(async {})
     }
 
+    /// Recovers what the feature kept across a restart (the calls that were bound). Called once,
+    /// after the start has passed the door and the core has recovered the agents' voices and
+    /// portraits, and before the Host tells that calls are recovered. A failure stops the start.
+    fn recover<'a>(&'a self, _ctx: &'a FeatureContext<'a>) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Starts the feature's background loops and timers. Called once, after the Host has opened
     /// its agents.
     fn start_workers(&self, _ctx: &FeatureContext<'_>) {}
@@ -217,9 +235,34 @@ pub trait PodHostFeature: Send + Sync {
     }
 
     /// Answers a call of [`PodHostFeature::agent_tool`].
-    fn run_agent_tool<'a>(&'a self, _app: &'a App, _call: &'a ToolCall) -> BoxFuture<'a, ToolAnswer> {
+    fn run_agent_tool<'a>(
+        &'a self,
+        _app: &'a App,
+        _call: &'a ToolCall,
+    ) -> BoxFuture<'a, ToolAnswer> {
         Box::pin(async { ToolAnswer::said(2, "this feature has no tool") })
     }
+}
+
+/// Something several features need once, whichever of them are on: declared by each in its
+/// catalog entry, prepared, started and run once by the registry when any of them is
+/// registered, and never when none is.
+pub trait SharedPart: Sync {
+    /// Names the part, so that several features declaring it get it once.
+    fn key(&self) -> &'static str;
+
+    /// Prepares what the part needs before any feature is built, on the composition's thread
+    /// (beside the Host's own stores being opened).
+    fn prepare(&self, _build: &FeatureBuild<'_>) {}
+
+    /// Called once the start has passed the door, before the core recovers what reads the part
+    /// (the agents' voices read the voices' names).
+    fn at_door<'a>(&'a self, _ctx: &'a FeatureContext<'a>) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    /// Starts the part's background loops, with the features' workers.
+    fn start_workers(&self, _ctx: &FeatureContext<'_>) {}
 }
 
 /// One feature this build can run: what the registry knows of it without building it.
@@ -232,6 +275,8 @@ pub struct FeatureEntry {
     /// The hub events it owns, filtered from `/events` while it is off. The same declaration
     /// its [`PodHostFeature::event_kinds`] answers.
     pub event_kinds: &'static EventKinds,
+    /// The parts it shares with other features (`speech.rs`).
+    pub shared: &'static [&'static dyn SharedPart],
     /// Builds the feature; called only when its module is enabled. A feature that cannot open
     /// what it keeps stops the start, as the Host's own stores do.
     pub build: fn(&FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String>,
@@ -241,46 +286,74 @@ pub struct FeatureEntry {
 /// and its module of this folder; nothing else in the core names it.
 pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
+        module: Module::Calls,
+        capabilities: calls::CAPABILITIES,
+        event_kinds: &calls::EVENT_KINDS,
+        shared: &[&speech::GENERATION, &speech::SPEECH],
+        build: calls::build,
+    },
+    FeatureEntry {
         module: Module::Dashboards,
         capabilities: dashboards::CAPABILITIES,
         event_kinds: &dashboards::EVENT_KINDS,
+        shared: &[],
         build: dashboards::build,
     },
     FeatureEntry {
         module: Module::Goals,
         capabilities: goals::CAPABILITIES,
         event_kinds: &goals::EVENT_KINDS,
+        shared: &[],
         build: goals::build,
     },
     FeatureEntry {
         module: Module::Intentions,
         capabilities: intentions::CAPABILITIES,
         event_kinds: &intentions::EVENT_KINDS,
+        shared: &[],
         build: intentions::build,
     },
     FeatureEntry {
         module: Module::Janitors,
         capabilities: janitors::CAPABILITIES,
         event_kinds: &janitors::EVENT_KINDS,
+        shared: &[],
         build: janitors::build,
+    },
+    FeatureEntry {
+        module: Module::Meetings,
+        capabilities: meetings::CAPABILITIES,
+        event_kinds: &meetings::EVENT_KINDS,
+        shared: &[&speech::SPEECH],
+        build: meetings::build,
     },
     FeatureEntry {
         module: Module::Oracle,
         capabilities: oracle::CAPABILITIES,
         event_kinds: &oracle::EVENT_KINDS,
+        shared: &[],
         build: oracle::build,
     },
     FeatureEntry {
         module: Module::Stories,
         capabilities: stories::CAPABILITIES,
         event_kinds: &stories::EVENT_KINDS,
+        shared: &[],
         build: stories::build,
     },
     FeatureEntry {
         module: Module::Teams,
         capabilities: teams::CAPABILITIES,
         event_kinds: &teams::EVENT_KINDS,
+        shared: &[],
         build: teams::build,
+    },
+    FeatureEntry {
+        module: Module::Voice,
+        capabilities: voice::CAPABILITIES,
+        event_kinds: &voice::EVENT_KINDS,
+        shared: &[&speech::GENERATION, &speech::SPEECH],
+        build: voice::build,
     },
 ];
 
@@ -288,6 +361,8 @@ pub const CATALOG: &[FeatureEntry] = &[
 #[derive(Default)]
 pub struct HostFeatureRegistry {
     features: Vec<Arc<dyn PodHostFeature>>,
+    /// The parts the registered features share, each once, in the order first declared.
+    shared: Vec<&'static dyn SharedPart>,
     /// Enabled modules that are not features yet, published as they were.
     legacy: BTreeSet<Module>,
     /// Capabilities claimed by catalogued features that are not registered.
@@ -301,7 +376,13 @@ impl HostFeatureRegistry {
     }
 
     fn compose_from(catalog: &[FeatureEntry], build: &FeatureBuild<'_>) -> Result<Self, String> {
-        let mut registry = Self::default();
+        let mut registry = Self {
+            shared: shared_parts(catalog, build.config),
+            ..Self::default()
+        };
+        for part in &registry.shared {
+            part.prepare(build);
+        }
         for module in Module::ALL {
             let enabled = build.config.modules.is_enabled(module);
             match catalog.iter().find(|entry| entry.module == module) {
@@ -314,6 +395,11 @@ impl HostFeatureRegistry {
             }
         }
         Ok(registry)
+    }
+
+    /// Whether a registered feature declared the shared part `key`.
+    pub fn shares(&self, key: &str) -> bool {
+        self.shared.iter().any(|part| part.key() == key)
     }
 
     /// The registered features, in the order of `Module::ALL`.
@@ -370,9 +456,31 @@ impl HostFeatureRegistry {
         }
     }
 
-    /// Starts every registered feature's workers, then the event dispatcher when one listens.
+    /// Runs, once the start has passed the door, what the shared parts do there (the voices'
+    /// names read before the agents' voices are).
+    pub async fn at_door(&self, app: &App) {
+        let ctx = FeatureContext { app };
+        for part in &self.shared {
+            part.at_door(&ctx).await;
+        }
+    }
+
+    /// Runs every registered feature's recovery, in order; the first failure stops the start.
+    pub async fn recover(&self, app: &App) -> Result<(), String> {
+        let ctx = FeatureContext { app };
+        for feature in &self.features {
+            feature.recover(&ctx).await?;
+        }
+        Ok(())
+    }
+
+    /// Starts every shared part's and every registered feature's workers, then the event
+    /// dispatcher when one listens.
     pub fn start_workers(&self, app: &App) {
         let ctx = FeatureContext { app };
+        for part in &self.shared {
+            part.start_workers(&ctx);
+        }
         for feature in &self.features {
             feature.start_workers(&ctx);
         }
@@ -402,6 +510,31 @@ impl HostFeatureRegistry {
             .iter()
             .find(|feature| feature.agent_tool() == Some(tool))
     }
+}
+
+/// The distinct shared parts of `catalog`'s features that `config` enables, in catalog order.
+fn shared_parts(catalog: &[FeatureEntry], config: &Config) -> Vec<&'static dyn SharedPart> {
+    let mut parts: Vec<&'static dyn SharedPart> = Vec::new();
+    for entry in catalog {
+        if !config.modules.is_enabled(entry.module) {
+            continue;
+        }
+        for part in entry.shared {
+            if !parts.iter().any(|kept| kept.key() == part.key()) {
+                parts.push(*part);
+            }
+        }
+    }
+    parts
+}
+
+/// Whether `config` enables a catalogued feature that declares the shared part `key`: asked by
+/// what is made before the registry is (the Host's own transcription worker is started only
+/// for the speaking features).
+pub fn wants_shared(config: &Config, key: &str) -> bool {
+    shared_parts(CATALOG, config)
+        .iter()
+        .any(|part| part.key() == key)
 }
 
 /// Hands every hub event to the features that listen, until the hub closes.
@@ -434,7 +567,8 @@ mod tests {
 
     /// A Host's configuration over its own folder, with `modules`.
     fn config_with(name: &str, modules: ModulesConfig) -> Config {
-        let dir = std::env::temp_dir().join(format!("clarp-features-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("clarp-features-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let at = dir.to_str().unwrap();
@@ -483,18 +617,22 @@ mod tests {
         module: Module::Teams,
         capabilities: &["teams"],
         event_kinds: &EventKinds::NONE,
+        shared: &[],
         build: build_probe,
     }];
 
-    /// The modules Wave 2 moved behind the registry, with what each must leave when it is off.
-    const MIGRATED: [Module; 7] = [
+    /// The modules moved behind the registry, with what each must leave when it is off.
+    const MIGRATED: [Module; 10] = [
+        Module::Calls,
         Module::Dashboards,
         Module::Goals,
         Module::Intentions,
         Module::Janitors,
+        Module::Meetings,
         Module::Oracle,
         Module::Stories,
         Module::Teams,
+        Module::Voice,
     ];
 
     #[test]
@@ -531,6 +669,13 @@ mod tests {
         assert!(registry.agent_tool("clarp-admin").is_none());
         assert!(registry.service::<clarp_teams::Desk>().is_some());
         assert!(config.data_dir.join("teams.db").is_file());
+        assert!(
+            registry
+                .service::<crate::calls::opening_launch::Gate>()
+                .is_some()
+        );
+        assert!(registry.shares(speech::SPEECH_KEY));
+        assert!(registry.shares(speech::GENERATION_KEY));
         for capability in teams::CAPABILITIES
             .iter()
             .chain(oracle::CAPABILITIES)
@@ -553,10 +698,7 @@ mod tests {
 
     #[test]
     fn disabled_dashboards_teams_and_stories_are_never_registered_and_open_nothing() {
-        let config = config_with(
-            "no-dts",
-            without(&["dashboards", "teams", "stories"]),
-        );
+        let config = config_with("no-dts", without(&["dashboards", "teams", "stories"]));
         let registry = compose(&config);
         for key in ["dashboards", "teams", "stories"] {
             assert!(!registry.has(key), "{key}");
@@ -643,6 +785,7 @@ mod tests {
             module: Module::Teams,
             capabilities: &[],
             event_kinds: &EventKinds::NONE,
+            shared: &[],
             build: refuses,
         }];
         let tables = MemKeyValue::new();
@@ -659,17 +802,43 @@ mod tests {
     fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered() {
         for (event, module) in [
             (json!({"type": "dashboard-updated"}), Module::Dashboards),
-            (json!({"type": "artifact-updated", "artifact_type": "dashboard"}), Module::Dashboards),
+            (
+                json!({"type": "artifact-updated", "artifact_type": "dashboard"}),
+                Module::Dashboards,
+            ),
             (json!({"type": "team-updated"}), Module::Teams),
-            (json!({"type": "agent-roster", "kind": "teams-x"}), Module::Teams),
+            (
+                json!({"type": "agent-roster", "kind": "teams-x"}),
+                Module::Teams,
+            ),
             (json!({"type": "story-published"}), Module::Stories),
-            (json!({"type": "artifact-updated", "artifact_type": "story"}), Module::Stories),
+            (
+                json!({"type": "artifact-updated", "artifact_type": "story"}),
+                Module::Stories,
+            ),
             (json!({"type": "intention-updated"}), Module::Intentions),
             (json!({"type": "goal-updated"}), Module::Goals),
             (json!({"type": "task-plan-updated"}), Module::Goals),
-            (json!({"type": "agent-roster", "kind": "janitor-changed"}), Module::Janitors),
+            (
+                json!({"type": "agent-roster", "kind": "janitor-changed"}),
+                Module::Janitors,
+            ),
             (json!({"type": "orchestrator-decision"}), Module::Oracle),
             (json!({"type": "oracle_v2.session"}), Module::Oracle),
+            (json!({"type": "agent-ring"}), Module::Calls),
+            (json!({"type": "group-call"}), Module::Calls),
+            (json!({"type": "call_ended"}), Module::Calls),
+            (json!({"type": "call-opened"}), Module::Calls),
+            (json!({"type": "agent_live.turn"}), Module::Calls),
+            (json!({"type": "audio"}), Module::Voice),
+            (json!({"type": "tts-error"}), Module::Voice),
+            (
+                json!({"type": "agent-roster", "kind": "voice-changed"}),
+                Module::Voice,
+            ),
+            (json!({"type": "meeting-started"}), Module::Meetings),
+            (json!({"type": "meetings-changed"}), Module::Meetings),
+            (json!({"type": "meeting_ended"}), Module::Meetings),
         ] {
             assert_eq!(event_module(&event), Some(module), "{event}");
         }
@@ -678,11 +847,12 @@ mod tests {
         for event in [
             json!({"type": "transcript-updated"}),
             json!({"type": "agent-roster", "kind": "agent-created"}),
-            json!({"type": "agent-roster", "kind": "voice-changed"}),
             json!({"type": "artifact-updated", "artifact_type": "podcast"}),
             json!({"type": "artifact-updated", "artifact_id": "a1"}),
-            json!({"type": "agent-ring"}),
+            json!({"type": "car_mode_on"}),
             json!({"type": "goals"}),
+            json!({"type": "calls"}),
+            json!({"type": "audio-x"}),
         ] {
             assert_eq!(event_module(&event), None, "{event}");
         }
@@ -699,6 +869,98 @@ mod tests {
                     assert!(!b.event_kinds.owns_artifact(kind), "{kind}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn disabled_calls_voice_and_meetings_are_never_registered_and_prepare_no_speech() {
+        let config = config_with("no-cvm", without(&["calls", "voice", "meetings"]));
+        assert!(!wants_shared(&config, speech::SPEECH_KEY));
+        let registry = compose(&config);
+        for key in ["calls", "voice", "meetings"] {
+            assert!(!registry.has(key), "{key}");
+            assert!(!registry.manifest().contains(&key.to_string()), "{key}");
+        }
+        assert_eq!(registry.manifest(), config.modules.manifest());
+        assert!(
+            registry
+                .service::<crate::calls::opening_launch::Gate>()
+                .is_none()
+        );
+        assert!(!registry.shares(speech::SPEECH_KEY));
+        assert!(!registry.shares(speech::GENERATION_KEY));
+        assert!(
+            !config.data_dir.join("backups").exists(),
+            "the listen-first generation must not be made while Calls and Voice are off"
+        );
+        // Their events are still theirs, so `/events` leaves them out while they are off.
+        assert_eq!(
+            event_module(&json!({"type": "agent-ring"})),
+            Some(Module::Calls)
+        );
+        assert_eq!(event_module(&json!({"type": "audio"})), Some(Module::Voice));
+        assert!(registry.has("teams") && registry.has("goals"));
+    }
+
+    #[test]
+    fn a_shared_part_is_prepared_once_for_every_feature_that_declares_it() {
+        // Calls and Voice both declare the generation; Meetings only the speech.
+        let config = config_with("speech-full", ModulesConfig::full());
+        let registry = compose(&config);
+        assert_eq!(registry.shared.len(), 2);
+        assert!(config.data_dir.join("backups").is_dir());
+
+        let config = config_with("meetings-only", without(&["calls", "voice"]));
+        assert!(wants_shared(&config, speech::SPEECH_KEY));
+        let registry = compose(&config);
+        assert!(registry.has("meetings"));
+        assert!(registry.shares(speech::SPEECH_KEY));
+        assert!(!registry.shares(speech::GENERATION_KEY));
+        assert!(!config.data_dir.join("backups").exists());
+        assert!(
+            registry
+                .service::<crate::calls::opening_launch::Gate>()
+                .is_none()
+        );
+
+        let config = config_with("voice-only", without(&["calls", "meetings"]));
+        let registry = compose(&config);
+        assert!(registry.shares(speech::SPEECH_KEY));
+        assert!(registry.shares(speech::GENERATION_KEY));
+        assert!(config.data_dir.join("backups").is_dir());
+    }
+
+    /// The Host's boot and router never ask `[modules]` whether a module is on: what an optional
+    /// module adds is a feature of the catalog, mounted, started and recovered through the
+    /// registry. Fails as soon as a check of a module comes back into either.
+    #[test]
+    fn the_boot_and_the_router_never_check_a_module() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![src.join("main.rs"), src.join("edge.rs")];
+        let mut sliced: Vec<_> = std::fs::read_dir(src.join("edge"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+            .collect();
+        sliced.sort();
+        assert!(!sliced.is_empty());
+        files.extend(sliced);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for (at, _) in text.match_indices("is_enabled(") {
+                let call = &text[at..];
+                let call = &call[..call.find(')').unwrap_or(call.len())];
+                assert!(
+                    !call.contains("Module::"),
+                    "{} checks a module ({call}): make it a PodHostFeature in features::CATALOG",
+                    file.display()
+                );
+            }
+            assert!(
+                !text.contains("modules.is_enabled("),
+                "{} asks [modules] directly: ask the feature registry",
+                file.display()
+            );
         }
     }
 }

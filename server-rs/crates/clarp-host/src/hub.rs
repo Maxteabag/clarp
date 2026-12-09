@@ -126,22 +126,11 @@ pub fn event_module(event: &Value) -> Option<Module> {
 fn legacy_event_module(event: &Value) -> Option<Module> {
     let kind = event["type"].as_str().unwrap_or("");
     match kind {
-        "agent-ring" | "group-call" => Some(Module::Calls),
-        k if k.starts_with("agent_live.") || k.starts_with("call-") || k.starts_with("call_") => {
-            Some(Module::Calls)
-        }
-        "audio" | "tts-error" => Some(Module::Voice),
         k if k.starts_with("podcast-")
             || k.starts_with("podcasts-")
             || k.starts_with("podcast_") =>
         {
             Some(Module::Podcasts)
-        }
-        k if k.starts_with("meeting-")
-            || k.starts_with("meetings-")
-            || k.starts_with("meeting_") =>
-        {
-            Some(Module::Meetings)
         }
         k if k.starts_with("car-mode-")
             || k.starts_with("car_mode-")
@@ -151,10 +140,6 @@ fn legacy_event_module(event: &Value) -> Option<Module> {
         }
         k if k.starts_with("watch-") || k.starts_with("watch_") => Some(Module::Watch),
         k if k.starts_with("flic-") || k.starts_with("flic_") => Some(Module::Flic),
-        "agent-roster" => {
-            let sub = event["kind"].as_str().unwrap_or("");
-            sub.starts_with("voice-").then_some(Module::Voice)
-        }
         "artifact-updated" => {
             let sub = event["artifact_type"]
                 .as_str()
@@ -1547,19 +1532,40 @@ mod tests {
         for (event, module) in [
             (json!({"type": "teams-changed"}), Module::Teams),
             (json!({"type": "team_message"}), Module::Teams),
-            (json!({"type": "agent-roster", "kind": "team-joined"}), Module::Teams),
-            (json!({"type": "agent-roster", "kind": "story-seen"}), Module::Stories),
-            (json!({"type": "artifact-updated", "kind": "story"}), Module::Stories),
+            (
+                json!({"type": "agent-roster", "kind": "team-joined"}),
+                Module::Teams,
+            ),
+            (
+                json!({"type": "agent-roster", "kind": "story-seen"}),
+                Module::Stories,
+            ),
+            (
+                json!({"type": "artifact-updated", "kind": "story"}),
+                Module::Stories,
+            ),
             (json!({"type": "dashboards-changed"}), Module::Dashboards),
-            (json!({"type": "agent-roster", "kind": "dashboard-x"}), Module::Dashboards),
-            (json!({"type": "artifact-updated", "artifact_type": "dashboard"}), Module::Dashboards),
+            (
+                json!({"type": "agent-roster", "kind": "dashboard-x"}),
+                Module::Dashboards,
+            ),
+            (
+                json!({"type": "artifact-updated", "artifact_type": "dashboard"}),
+                Module::Dashboards,
+            ),
             (json!({"type": "intention_captured"}), Module::Intentions),
-            (json!({"type": "agent-roster", "kind": "intentions-x"}), Module::Intentions),
+            (
+                json!({"type": "agent-roster", "kind": "intentions-x"}),
+                Module::Intentions,
+            ),
             (json!({"type": "janitors-changed"}), Module::Janitors),
             (json!({"type": "janitor_run"}), Module::Janitors),
             (json!({"type": "goal_due"}), Module::Goals),
             (json!({"type": "oracle-handoff"}), Module::Oracle),
-            (json!({"type": "artifact-updated", "artifact_type": "podcast"}), Module::Podcasts),
+            (
+                json!({"type": "artifact-updated", "artifact_type": "podcast"}),
+                Module::Podcasts,
+            ),
             (json!({"type": "meeting-started"}), Module::Meetings),
             (json!({"type": "car_mode_on"}), Module::CarMode),
             (json!({"type": "watch-x"}), Module::Watch),

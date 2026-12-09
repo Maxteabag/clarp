@@ -16,7 +16,6 @@ use clarp_host::fleet::{self, Works};
 use clarp_host::hub::Hub;
 use clarp_host::ids;
 use clarp_host::launcher::Launcher;
-use clarp_host::modules::Module;
 use clarp_host::owner::OwnerFile;
 use clarp_host::pairing::{self, SERVER_ID};
 use clarp_host::pusher;
@@ -252,16 +251,6 @@ async fn serve(config: Config) -> Result<(), String> {
     clarp_host::data_flags::tell(&clarp_host::data_flags::at_start_roots(&config.data_dir));
     steps.mark("directories");
 
-    if (config.modules.is_enabled(Module::Calls) || config.modules.is_enabled(Module::Voice))
-        && let Err(reason) = clarp_host::calls::generation::bootstrap(&config.data_dir)
-    {
-        eprintln!(
-            "clarp-host: listen-first generation unavailable ({})",
-            reason.kind()
-        );
-    }
-
-    steps.mark("generation");
     clarp_host::once::sweep_routing(&config.run_dir, std::time::SystemTime::now());
     steps.mark("routing");
     let blobs = blob_engine(&config.blobs)
@@ -270,7 +259,8 @@ async fn serve(config: Config) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     // Open the independent SQLite stores (`fleet.db`, `gallery.db`) concurrently with the
     // composition of the optional features, which open what they keep (`teams.db` when Teams is
-    // on), so warm boot pays the slowest of them instead of their sum.
+    // on, the listen-first generation when Calls or Voice is), so warm boot pays the slowest of
+    // them instead of their sum.
     let tables_ref = tables.as_ref();
     let data_dir = &config.data_dir;
     let (store_res, gallery_res, features_res) = std::thread::scope(|scope| {
@@ -394,10 +384,17 @@ async fn serve(config: Config) -> Result<(), String> {
         } else {
             Vec::new()
         };
-    let (opening_gate, opening_requests) = clarp_host::calls::opening_launch::channel();
     let gallery =
         clarp_host::gallery::Writer::start(gallery_res?).map_err(|error| error.to_string())?;
     let features = Arc::new(features_res?);
+    // The gate an agent's turn asks to launch a call's opening through, which the Calls feature
+    // listens to; while Calls is off, a gate nobody listens to, which refuses every ask.
+    let opening_gate = features
+        .service::<clarp_host::calls::opening_launch::Gate>()
+        .map_or_else(
+            || clarp_host::calls::opening_launch::channel().0,
+            |gate| (*gate).clone(),
+        );
     // The Teams desk the Teams feature opened, read by every agent's turn boundary and by the
     // snapshot; an empty one when the feature is off.
     let team_desk = features.service::<clarp_teams::Desk>();
@@ -745,71 +742,23 @@ async fn serve(config: Config) -> Result<(), String> {
                 );
             });
         }
-        let speech_modules_enabled = app.config.modules.is_enabled(Module::Voice)
-            || app.config.modules.is_enabled(Module::Calls)
-            || app.config.modules.is_enabled(Module::Meetings);
-        if speech_modules_enabled {
-            app.mouth.start_voice_names().await;
-        }
+        // The voices' names are read, where a feature that speaks is on, before the agents'
+        // voices are.
+        app.features.at_door(&app).await;
         steps.mark("voice_names");
         clarp_host::profile::migrate_at_start(&app).await;
         steps.mark("voice_shapes");
         clarp_host::portrait_generation::recover(&app)
             .await
             .map_err(|e| e.0)?;
-        // A ring that rang when the Host stopped has its time again, or is missed now: the apps
-        // and its agent are told without anybody having to ask first.
-        // Repair admissions before speech queued by surviving shims can be voiced.
-        // What recovers, later, the call of an agent that does not answer now.
-        if app.config.modules.is_enabled(Module::Calls) {
-            let recovering = clarp_host::calls::opening::Recovering(app.clone());
-            app.mouth.held.recovered_by(Arc::new(recovering));
-            steps.mark("rings");
-            app.calls.recover_bindings(&app).await.map_err(|e| e.0)?;
-            steps.mark("calls");
-        }
+        // What the optional features kept across the restart is recovered (the calls that were
+        // bound, when Calls is on): repair admissions before speech queued by surviving shims
+        // can be voiced.
+        app.features.recover(&app).await?;
+        steps.mark("calls");
         // A ring on an event stream is judged by these from now on (issue 935).
         app.start.recovered_calls();
         app.mouth.bindings_ready.notify_one();
-        if app.config.modules.is_enabled(Module::Calls) {
-            clarp_host::calls::resume(&app);
-        }
-        if speech_modules_enabled {
-            let staging = app.clone();
-            tokio::spawn(async move {
-                let hour = std::time::Duration::from_secs(3600);
-                let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + hour, hour);
-                loop {
-                    tick.tick().await;
-                    if staging
-                        .ears
-                        .sweep_model_staging(&staging.fleet)
-                        .await
-                        .is_err()
-                    {
-                        eprintln!("clarp-host: could not sweep orphaned transcription staging");
-                    }
-                }
-            });
-        }
-        if app.config.modules.is_enabled(Module::Calls) {
-            let pruning = app.clone();
-            tokio::spawn(async move {
-                let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
-                loop {
-                    tick.tick().await;
-                    if let Err(why) = pruning.calls.prune_openings(&pruning).await {
-                        eprintln!("clarp-host: opening retention: {}", why.0);
-                    }
-                }
-            });
-            tokio::spawn(clarp_host::calls::opening_launch::run(
-                app.clone(),
-                opening_requests,
-            ));
-        } else {
-            drop(opening_requests);
-        }
         // And the chips of the phones are kept current from now on.
         clarp_host::chip::run(&app, is_limited);
         tokio::spawn(clarp_host::android_chip::run(app.clone()));
@@ -832,7 +781,8 @@ async fn serve(config: Config) -> Result<(), String> {
         clarp_host::heartbeat::run(&app);
         // And the optional features it was composed with start their workers (the Oracle's
         // handoff deadlines, the Teams leader checks, the Goals listener and keeper, the
-        // Janitors runner, ...); one that is off was never built and starts nothing.
+        // Janitors runner, the rings and openings of Calls, the staging sweep of the speaking
+        // features, ...); one that is off was never built and starts nothing.
         app.features.start_workers(&app);
         clarp_host::seats::start_switcher(&app);
         // And whether an account is used up or near a limit is looked at again as it may change.
