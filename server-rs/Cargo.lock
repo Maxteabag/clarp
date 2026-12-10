@@ -283,6 +283,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-feature-sdk"
+version = "0.0.1"
+dependencies = [
+ "clarp-protocol",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-goals-domain"
 version = "0.0.1"
 dependencies = [
@@ -304,6 +313,7 @@ dependencies = [
  "clarp-child",
  "clarp-codec",
  "clarp-dashboards",
+ "clarp-feature-sdk",
  "clarp-goals-domain",
  "clarp-intentions",
  "clarp-janitors",

@@ -30,6 +30,7 @@ members = [
     "crates/clarp-artifacts",
     "crates/clarp-voice",
     "crates/clarp-goals-domain",
+    "crates/clarp-feature-sdk",
 ]
 
 [workspace.package]
@@ -65,6 +66,7 @@ clarp-meetings = { path = "crates/clarp-meetings" }
 clarp-artifacts = { path = "crates/clarp-artifacts" }
 clarp-voice = { path = "crates/clarp-voice" }
 clarp-goals-domain = { path = "crates/clarp-goals-domain" }
+clarp-feature-sdk = { path = "crates/clarp-feature-sdk" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "io-util"] }

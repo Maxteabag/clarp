@@ -1,0 +1,16 @@
+[package]
+name = "clarp-feature-sdk"
+description = "Host-independent SDK for plug-and-play Clarp features: descriptors, event prefix policies, registry resolution, and contract boundary audits"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+clarp-protocol.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

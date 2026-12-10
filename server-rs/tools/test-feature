@@ -14,6 +14,7 @@
 set -euo pipefail
 
 STANDALONE_CRATES=(
+    clarp-feature-sdk
     clarp-stories
     clarp-janitors
     clarp-oracle
@@ -33,10 +34,11 @@ usage: test-feature <feature> [cargo test args...]
        test-feature --all [cargo test args...]
        test-feature --list
 
-Runs isolated `cargo test --locked` on standalone Layer 3 domain crates
-without compiling `clarp-host`.
+Runs isolated `cargo test --locked` on the feature SDK and standalone Layer 3
+domain crates without compiling `clarp-host`.
 
 Standalone feature crates:
+  sdk           (clarp-feature-sdk)
   stories       (clarp-stories)
   janitors      (clarp-janitors)
   oracle        (clarp-oracle)
@@ -78,7 +80,9 @@ if [ "$1" = "--all" ]; then
 else
     raw="$1"
     shift
-    if [ "$raw" = "goals" ]; then
+    if [ "$raw" = "sdk" ] || [ "$raw" = "feature-sdk" ]; then
+        pkg="clarp-feature-sdk"
+    elif [ "$raw" = "goals" ]; then
         pkg="clarp-goals-domain"
     elif [[ "$raw" == clarp-* ]]; then
         pkg="$raw"

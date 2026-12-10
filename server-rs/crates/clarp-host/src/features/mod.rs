@@ -1,10 +1,11 @@
 //! Optional Host features, composed once at boot (`PodHostFeature`, `HostFeatureRegistry`).
 //!
-//! An optional product module of the Host (one of the `[modules]` keys of `modules.rs`) that has
-//! been made a feature implements [`PodHostFeature`] and has one entry in [`CATALOG`], the single
-//! composition root. At boot [`HostFeatureRegistry::compose`] reads the resolved `[modules]`
-//! once and builds the features whose module is enabled. From then on the core asks the
-//! registry, never a module's name:
+//! Static feature metadata, hub event ownership policies, and pure registry resolution live in
+//! the Host-independent [`clarp_feature_sdk`] crate. An optional product module of the Host (one
+//! of the `[modules]` keys of `modules.rs`) that has been made a feature implements
+//! [`PodHostFeature`] and has one entry in [`CATALOG`], the single composition root. At boot
+//! [`HostFeatureRegistry::compose`] reads the resolved `[modules]` once and builds the features
+//! whose module is enabled. From then on the core asks the registry, never a module's name:
 //!
 //! - the router merges [`HostFeatureRegistry::routes`], so a disabled feature has no route and its
 //!   paths fall through to the Host's 404;
@@ -28,13 +29,12 @@
 //!   ([`HostFeatureRegistry::advertises`]).
 //!
 //! A disabled feature is never constructed: the catalog holds a function that builds it and the
-//! static facts the registry needs about it while it is off (its module and the capabilities it
-//! claims), and nothing else.
+//! static [`FeatureDescriptor`] the registry needs about it while it is off, and nothing else.
 //!
 //! Every optional product module (all 14 non-baseline modules of `modules.rs`) is in [`CATALOG`].
 //! The 5 baseline modules (`Module::STANDARD`: `chats`, `core`, `settings`, `updates`,
-//! `notifications`) stay wired by the core and are carried in `HostFeatureRegistry.baseline`
-//! when enabled; there is no legacy fallback.
+//! `notifications`) stay wired by the core and are carried in `HostFeatureRegistry.spec` when
+//! enabled; there is no legacy fallback.
 //!
 //! The Host's boot (`main.rs`) and router (`edge.rs` and `edge/**`) never ask `[modules]` whether
 //! a module is enabled: a test below fails if one does.
@@ -53,10 +53,12 @@ pub mod teams;
 pub mod voice;
 
 use std::any::Any;
-use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use axum::Router;
+pub use clarp_feature_sdk::{
+    EventKinds, EventPrefixPolicy, FeatureDescriptor, FeatureManifestEntry, RegistrySpec,
+};
 use clarp_ports::kv::KeyValueEngine;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
@@ -80,70 +82,16 @@ pub struct FeatureContext<'a> {
     pub app: &'a App,
 }
 
-/// The hub events a feature owns, by their `type` (and, for the two core types that carry
-/// several modules' changes, by their sub-kind): `/events` leaves them out of a stream that
-/// excludes the feature, or of every stream while the feature is off.
-#[derive(Debug, PartialEq, Eq)]
-pub struct EventKinds {
-    /// Whole `type`s.
-    pub exact: &'static [&'static str],
-    /// `type` prefixes.
-    pub prefixes: &'static [&'static str],
-    /// Prefixes of the `kind` of an `agent-roster` event.
-    pub roster_prefixes: &'static [&'static str],
-    /// `artifact_type` (or `kind`) values of an `artifact-updated` event.
-    pub artifact_types: &'static [&'static str],
-}
-
-impl EventKinds {
-    /// A feature that owns no event.
-    pub const NONE: Self = Self {
-        exact: &[],
-        prefixes: &[],
-        roster_prefixes: &[],
-        artifact_types: &[],
-    };
-
-    fn owns_type(&self, kind: &str) -> bool {
-        self.exact.contains(&kind) || self.prefixes.iter().any(|p| kind.starts_with(p))
-    }
-
-    fn owns_roster(&self, sub: &str) -> bool {
-        self.roster_prefixes.iter().any(|p| sub.starts_with(p))
-    }
-
-    fn owns_artifact(&self, sub: &str) -> bool {
-        self.artifact_types.contains(&sub)
-    }
-}
-
 /// The catalogued feature that owns a hub event, whether or not it is registered: the hub
 /// tags the event with it when it is published, and `/events` filters by that tag. `None` for
 /// a core event that no catalogued feature declares.
 pub fn event_module(event: &Value) -> Option<Module> {
     let kind = event["type"].as_str().unwrap_or("");
-    match kind {
-        "agent-roster" => {
-            let sub = event["kind"].as_str().unwrap_or("");
-            owner_of(|kinds| kinds.owns_roster(sub))
-        }
-        "artifact-updated" => {
-            let sub = event["artifact_type"]
-                .as_str()
-                .or_else(|| event["kind"].as_str())
-                .unwrap_or("");
-            owner_of(|kinds| kinds.owns_artifact(sub))
-        }
-        _ => owner_of(|kinds| kinds.owns_type(kind)),
-    }
-}
-
-/// The first catalogued feature whose declared events `owns` accepts.
-fn owner_of(owns: impl Fn(&EventKinds) -> bool) -> Option<Module> {
-    CATALOG
-        .iter()
-        .find(|entry| owns(entry.event_kinds))
-        .map(|entry| entry.module)
+    let roster_kind = event["kind"].as_str();
+    let artifact_type = event["artifact_type"]
+        .as_str()
+        .or_else(|| event["kind"].as_str());
+    clarp_feature_sdk::classify_event(&CATALOG_DESCRIPTORS, kind, roster_kind, artifact_type)
 }
 
 /// A change the core announces to every feature that listens, without knowing who does.
@@ -266,16 +214,11 @@ pub trait SharedPart: Sync {
     fn start_workers(&self, _ctx: &FeatureContext<'_>) {}
 }
 
-/// One feature this build can run: what the registry knows of it without building it.
+/// One feature this build can run: its static Host-independent [`FeatureDescriptor`] plus its
+/// Host shared parts and builder function.
 pub struct FeatureEntry {
-    /// The `[modules]` module the feature is.
-    pub module: Module,
-    /// The `FEATURES` entries it owns, withheld from `GET /server-info` while it is off. The
-    /// same list its [`PodHostFeature::capabilities`] answers.
-    pub capabilities: &'static [&'static str],
-    /// The hub events it owns, filtered from `/events` while it is off. The same declaration
-    /// its [`PodHostFeature::event_kinds`] answers.
-    pub event_kinds: &'static EventKinds,
+    /// Static Host-independent contract descriptor (`clarp-feature-sdk`).
+    pub descriptor: FeatureDescriptor,
     /// The parts it shares with other features (`speech.rs`).
     pub shared: &'static [&'static dyn SharedPart],
     /// Builds the feature; called only when its module is enabled. A feature that cannot open
@@ -287,104 +230,185 @@ pub struct FeatureEntry {
 /// and its module of this folder; nothing else in the core names it.
 pub const CATALOG: &[FeatureEntry] = &[
     FeatureEntry {
-        module: Module::Calls,
-        capabilities: calls::CAPABILITIES,
-        event_kinds: &calls::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Calls,
+            capabilities: calls::CAPABILITIES,
+            event_kinds: &calls::EVENT_KINDS,
+            shared_parts: &[speech::GENERATION_KEY, speech::SPEECH_KEY],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[&speech::GENERATION, &speech::SPEECH],
         build: calls::build,
     },
     FeatureEntry {
-        module: Module::CarMode,
-        capabilities: events_only::CAPABILITIES,
-        event_kinds: &events_only::CAR_MODE_EVENTS,
+        descriptor: FeatureDescriptor {
+            module: Module::CarMode,
+            capabilities: events_only::CAPABILITIES,
+            event_kinds: &events_only::CAR_MODE_EVENTS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: events_only::build_car_mode,
     },
     FeatureEntry {
-        module: Module::Dashboards,
-        capabilities: dashboards::CAPABILITIES,
-        event_kinds: &dashboards::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Dashboards,
+            capabilities: dashboards::CAPABILITIES,
+            event_kinds: &dashboards::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: dashboards::build,
     },
     FeatureEntry {
-        module: Module::Flic,
-        capabilities: events_only::CAPABILITIES,
-        event_kinds: &events_only::FLIC_EVENTS,
+        descriptor: FeatureDescriptor {
+            module: Module::Flic,
+            capabilities: events_only::CAPABILITIES,
+            event_kinds: &events_only::FLIC_EVENTS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: events_only::build_flic,
     },
     FeatureEntry {
-        module: Module::Goals,
-        capabilities: goals::CAPABILITIES,
-        event_kinds: &goals::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Goals,
+            capabilities: goals::CAPABILITIES,
+            event_kinds: &goals::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: goals::build,
     },
     FeatureEntry {
-        module: Module::Intentions,
-        capabilities: intentions::CAPABILITIES,
-        event_kinds: &intentions::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Intentions,
+            capabilities: intentions::CAPABILITIES,
+            event_kinds: &intentions::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: Some("intention"),
+            agent_tool: None,
+        },
         shared: &[],
         build: intentions::build,
     },
     FeatureEntry {
-        module: Module::Janitors,
-        capabilities: janitors::CAPABILITIES,
-        event_kinds: &janitors::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Janitors,
+            capabilities: janitors::CAPABILITIES,
+            event_kinds: &janitors::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: janitors::build,
     },
     FeatureEntry {
-        module: Module::Meetings,
-        capabilities: meetings::CAPABILITIES,
-        event_kinds: &meetings::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Meetings,
+            capabilities: meetings::CAPABILITIES,
+            event_kinds: &meetings::EVENT_KINDS,
+            shared_parts: &[speech::SPEECH_KEY],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[&speech::SPEECH],
         build: meetings::build,
     },
     FeatureEntry {
-        module: Module::Oracle,
-        capabilities: oracle::CAPABILITIES,
-        event_kinds: &oracle::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Oracle,
+            capabilities: oracle::CAPABILITIES,
+            event_kinds: &oracle::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: oracle::build,
     },
     FeatureEntry {
-        module: Module::Podcasts,
-        capabilities: events_only::CAPABILITIES,
-        event_kinds: &events_only::PODCASTS_EVENTS,
+        descriptor: FeatureDescriptor {
+            module: Module::Podcasts,
+            capabilities: events_only::CAPABILITIES,
+            event_kinds: &events_only::PODCASTS_EVENTS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: events_only::build_podcasts,
     },
     FeatureEntry {
-        module: Module::Stories,
-        capabilities: stories::CAPABILITIES,
-        event_kinds: &stories::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Stories,
+            capabilities: stories::CAPABILITIES,
+            event_kinds: &stories::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: Some("clarp-story"),
+        },
         shared: &[],
         build: stories::build,
     },
     FeatureEntry {
-        module: Module::Teams,
-        capabilities: teams::CAPABILITIES,
-        event_kinds: &teams::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Teams,
+            capabilities: teams::CAPABILITIES,
+            event_kinds: &teams::EVENT_KINDS,
+            shared_parts: &[],
+            admin_command: Some("leader-decision"),
+            agent_tool: None,
+        },
         shared: &[],
         build: teams::build,
     },
     FeatureEntry {
-        module: Module::Voice,
-        capabilities: voice::CAPABILITIES,
-        event_kinds: &voice::EVENT_KINDS,
+        descriptor: FeatureDescriptor {
+            module: Module::Voice,
+            capabilities: voice::CAPABILITIES,
+            event_kinds: &voice::EVENT_KINDS,
+            shared_parts: &[speech::GENERATION_KEY, speech::SPEECH_KEY],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[&speech::GENERATION, &speech::SPEECH],
         build: voice::build,
     },
     FeatureEntry {
-        module: Module::Watch,
-        capabilities: events_only::CAPABILITIES,
-        event_kinds: &events_only::WATCH_EVENTS,
+        descriptor: FeatureDescriptor {
+            module: Module::Watch,
+            capabilities: events_only::CAPABILITIES,
+            event_kinds: &events_only::WATCH_EVENTS,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: events_only::build_watch,
     },
 ];
+
+/// Compile-time slice of [`FeatureDescriptor`]s projected directly from [`CATALOG`].
+pub const CATALOG_DESCRIPTORS: [FeatureDescriptor; CATALOG.len()] = {
+    let mut out = [CATALOG[0].descriptor; CATALOG.len()];
+    let mut i = 0;
+    while i < CATALOG.len() {
+        out[i] = CATALOG[i].descriptor;
+        i += 1;
+    }
+    out
+};
 
 /// The features this Host runs, decided once at boot from its `[modules]`.
 #[derive(Default)]
@@ -392,11 +416,9 @@ pub struct HostFeatureRegistry {
     features: Vec<Arc<dyn PodHostFeature>>,
     /// The parts the registered features share, each once, in the order first declared.
     shared: Vec<&'static dyn SharedPart>,
-    /// Enabled baseline modules (`Module::STANDARD`: always-on core + updates/notifications),
-    /// wired by the core rather than registered as optional features.
-    baseline: BTreeSet<Module>,
-    /// Capabilities claimed by catalogued features that are not registered.
-    withheld: HashSet<&'static str>,
+    /// Host-independent resolution of enabled/baseline modules, withheld capabilities, and
+    /// structured manifest entries from `clarp-feature-sdk`.
+    spec: RegistrySpec,
 }
 
 impl HostFeatureRegistry {
@@ -406,26 +428,26 @@ impl HostFeatureRegistry {
     }
 
     fn compose_from(catalog: &[FeatureEntry], build: &FeatureBuild<'_>) -> Result<Self, String> {
-        let mut registry = Self {
-            shared: shared_parts(catalog, build.config),
-            ..Self::default()
-        };
-        for part in &registry.shared {
+        let descriptors: Vec<FeatureDescriptor> =
+            catalog.iter().map(|entry| entry.descriptor).collect();
+        let spec = RegistrySpec::resolve(&descriptors, |module| {
+            build.config.modules.is_enabled(module)
+        });
+        let shared = shared_parts(catalog, build.config);
+        for part in &shared {
             part.prepare(build);
         }
-        for module in Module::ALL {
-            let enabled = build.config.modules.is_enabled(module);
-            if let Some(entry) = catalog.iter().find(|entry| entry.module == module) {
-                if enabled {
-                    registry.features.push((entry.build)(build)?);
-                } else {
-                    registry.withheld.extend(entry.capabilities.iter().copied());
-                }
-            } else if enabled && Module::STANDARD.contains(&module) {
-                registry.baseline.insert(module);
+        let mut features = Vec::with_capacity(spec.enabled_modules.len());
+        for &module in &spec.enabled_modules {
+            if let Some(entry) = catalog.iter().find(|entry| entry.descriptor.module == module) {
+                features.push((entry.build)(build)?);
             }
         }
-        Ok(registry)
+        Ok(Self {
+            features,
+            shared,
+            spec,
+        })
     }
 
     /// Whether a registered feature declared the shared part `key`.
@@ -452,30 +474,27 @@ impl HostFeatureRegistry {
             .find_map(|service| service.downcast::<T>().ok())
     }
 
+    /// Structured feature manifest entries resolved by `clarp-feature-sdk`.
+    pub fn manifest_entries(&self) -> &[FeatureManifestEntry] {
+        &self.spec.entries
+    }
+
     /// Typed wire manifest for `GET /server-info`'s `modules`: the enabled baseline modules and
     /// every registered optional feature.
     pub fn modules_manifest(&self) -> ModulesManifest {
-        ModulesManifest::from(self.manifest())
+        self.spec.modules_manifest()
     }
 
     /// Sorted module keys for `GET /server-info`'s `modules`: the enabled baseline modules and
     /// every registered optional feature.
     pub fn manifest(&self) -> Vec<String> {
-        let mut keys: Vec<String> = self
-            .baseline
-            .iter()
-            .map(|module| module.key())
-            .chain(self.features.iter().map(|feature| feature.id()))
-            .map(str::to_owned)
-            .collect();
-        keys.sort();
-        keys
+        self.spec.manifest_keys()
     }
 
     /// Whether `GET /server-info` may advertise this entry of `FEATURES`: not when a feature
     /// that is not registered owns it.
     pub fn advertises(&self, capability: &str) -> bool {
-        !self.withheld.contains(capability)
+        self.spec.advertises(capability)
     }
 
     /// The routes of every registered feature, to be merged into the Host's router.
@@ -553,7 +572,7 @@ impl HostFeatureRegistry {
 fn shared_parts(catalog: &[FeatureEntry], config: &Config) -> Vec<&'static dyn SharedPart> {
     let mut parts: Vec<&'static dyn SharedPart> = Vec::new();
     for entry in catalog {
-        if !config.modules.is_enabled(entry.module) {
+        if !config.modules.is_enabled(entry.descriptor.module) {
             continue;
         }
         for part in entry.shared {
@@ -569,9 +588,10 @@ fn shared_parts(catalog: &[FeatureEntry], config: &Config) -> Vec<&'static dyn S
 /// what is made before the registry is (the Host's own transcription worker is started only
 /// for the speaking features).
 pub fn wants_shared(config: &Config, key: &str) -> bool {
-    shared_parts(CATALOG, config)
-        .iter()
-        .any(|part| part.key() == key)
+    let spec = RegistrySpec::resolve(&CATALOG_DESCRIPTORS, |module| {
+        config.modules.is_enabled(module)
+    });
+    spec.shares(key)
 }
 
 /// Hands every hub event to the features that listen, until the hub closes.
