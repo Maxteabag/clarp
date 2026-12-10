@@ -30,10 +30,8 @@ type Params = Query<HashMap<String, String>>;
 const TURN_HEADER: &str = "x-clarp-turn";
 
 fn session_of(query: &HashMap<String, String>) -> Result<&str, ApiError> {
-    match query.get("session").map(|given| given.trim()) {
-        Some(session) if !session.is_empty() => Ok(session),
-        _ => Err(ApiError::new(StatusCode::BAD_REQUEST, "session required")),
-    }
+    clarp_goals_domain::validation::validate_session_query(query.get("session").map(String::as_str))
+        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))
 }
 
 /// The agent a plan belongs to, when the Host has it.
@@ -77,12 +75,8 @@ async fn document(State(app): State<App>, Query(query): Params) -> Result<Json<V
     let not_found = |why: String| ApiError::new(StatusCode::NOT_FOUND, why);
     let given = |key: &str| query.get(key).map_or("", String::as_str);
     let revision =
-        match query.get("revision") {
-            None => None,
-            Some(raw) => Some(raw.trim().parse::<i64>().map_err(|_| {
-                not_found(format!("invalid literal for int() with base 10: '{raw}'"))
-            })?),
-        };
+        clarp_goals_domain::validation::parse_document_revision(query.get("revision").map(String::as_str))
+            .map_err(not_found)?;
     let plan_id = given("plan_id");
     let Some(member) = owner(&app, plan_id) else {
         return Err(not_found("goal document not found".to_string()));
@@ -97,15 +91,6 @@ async fn document(State(app): State<App>, Query(query): Params) -> Result<Json<V
     }
 }
 
-/// A field as the text it is, where what says nothing is no text.
-fn said(data: &serde_json::Map<String, Value>, key: &str) -> String {
-    match data.get(key) {
-        Some(Value::String(text)) => text.clone(),
-        Some(Value::Null | Value::Bool(false)) | None => String::new(),
-        Some(other) => other.to_string(),
-    }
-}
-
 /// What the user does to a goal: `{plan_id, revision, action, data}`. Answers the plan as it
 /// then is, or 409 with the rule that refused.
 async fn action(
@@ -114,19 +99,19 @@ async fn action(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let given: Value = if body.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_slice(&body).unwrap_or(Value::Null)
-    };
-    let Some(given) = given.as_object() else {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad json"));
-    };
     let conflict = |why: &str| ApiError::new(StatusCode::CONFLICT, why);
-    let plan_id = said(given, "plan_id");
-    let Some(revision) = given.get("revision").and_then(Value::as_i64) else {
-        return Err(conflict("revision required"));
-    };
+    let parsed = clarp_goals_domain::validation::parse_plan_action_request(&body).map_err(|err| {
+        match err {
+            clarp_goals_domain::validation::PlanRequestError::BadRequest(why) => {
+                ApiError::new(StatusCode::BAD_REQUEST, why)
+            }
+            clarp_goals_domain::validation::PlanRequestError::Conflict(why) => conflict(why),
+        }
+    })?;
+    let plan_id = parsed.plan_id;
+    let revision = parsed.revision;
+    let action = parsed.action;
+    let data = parsed.data;
     let caller = match headers.get(TURN_HEADER) {
         Some(value) => {
             crate::turn_identity::presented(&app, Some(value.to_str().unwrap_or(""))).await?
@@ -134,7 +119,6 @@ async fn action(
         None => None,
     };
     let member = owner(&app, &plan_id);
-    let action = said(given, "action");
     if principal == Principal::Tools {
         let reader = match &caller {
             Some(caller) => crate::bound_privacy::Reader::agent(&caller.record),
@@ -151,7 +135,6 @@ async fn action(
             return Err(crate::bound_privacy::words_refused(&member.record.persona));
         }
     }
-    let data = given.get("data").cloned().unwrap_or(Value::Null);
     let (ask, attribution) = match caller {
         Some(who) => (
             Ask::Act {
@@ -190,7 +173,7 @@ pub(crate) async fn ledger_page(
     after: i64,
     limit: i128,
 ) -> Result<Value, ApiError> {
-    let limit = limit.clamp(1, 500) as usize;
+    let limit = clarp_goals_domain::validation::clamp_ledger_limit(limit);
     let (events, more) = match owner(app, plan_id) {
         None => app.fleet.past_ledger(plan_id.into(), after, limit).await?,
         Some(member) => {
@@ -242,7 +225,13 @@ async fn ledger(State(app): State<App>, Query(query): Params) -> Result<Json<Val
         )
     })?;
     Ok(Json(
-        ledger_page(&app, id, after, integer("limit", 200)?).await?,
+        ledger_page(
+            &app,
+            id,
+            after,
+            integer("limit", clarp_goals_domain::validation::DEFAULT_LEDGER_LIMIT)?,
+        )
+        .await?,
     ))
 }
 

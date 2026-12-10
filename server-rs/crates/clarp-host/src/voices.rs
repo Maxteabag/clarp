@@ -131,55 +131,28 @@ async fn engines_told(State(app): State<App>) -> Json<Value> {
     let directory = app.fleet.directory();
     let owners = app.mouth.owners_shared(&directory);
     let has_key = |provider: &str| app.mouth.has_key(provider, &owners);
-    let mut told = engines(&owners, &has_key);
+    let told = engines(&owners, &has_key);
     let refusal = app.mouth.google_refusal().await;
-    for row in told["providers"].as_array_mut().into_iter().flatten() {
-        let id = row["id"].as_str().unwrap_or("");
-        if id == "google"
-            && let Some(code) = refusal
-        {
-            row["error"] = json!(code);
-            row["available"] = json!(false);
-        } else if id != "none" && !BUILT.contains(&id) {
-            row["available"] = json!(false);
-        }
-    }
-    Json(told)
+    Json(clarp_voice::catalog::project_engines_status(
+        told, &BUILT, refusal,
+    ))
 }
 
 /// `POST /tts/providers`: choosing the engine from an app. Who speaks is read from the
 /// owner's file here.
 async fn choose(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
     let data: Value = serde_json::from_slice(&body).map_err(|_| bad("bad json"))?;
-    let word = |key: &str, default: &str| {
-        data[key]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .unwrap_or(default)
-            .trim()
-            .to_string()
-    };
-    let provider = word("provider", "").to_lowercase();
-    let fallback = word("fallback", "none").to_lowercase();
-    if (provider == "google" || fallback == "google")
-        && let Some(code) = app.mouth.google_refusal().await
-    {
-        return Err(ApiError::new(StatusCode::CONFLICT, code));
-    }
-    if [&provider, &fallback]
-        .iter()
-        .any(|p| p.as_str() != "none" && !BUILT.contains(&p.as_str()))
-    {
-        return Err(bad("unsupported TTS provider or fallback"));
-    }
-    let mut changes = vec![
-        ("speech.provider".into(), provider),
-        ("speech.fallback".into(), fallback),
-    ];
-    let voice = word("voice", "");
-    if !voice.is_empty() {
-        changes.push(("speech.local_voice".into(), voice));
-    }
+    let google_refusal = app.mouth.google_refusal().await;
+    let validated =
+        clarp_voice::profile::validate_provider_selection(&data, google_refusal, &BUILT).map_err(
+            |err| match err {
+                clarp_voice::profile::SpeechSettingsError::Conflict(code) => {
+                    ApiError::new(StatusCode::CONFLICT, code)
+                }
+                clarp_voice::profile::SpeechSettingsError::BadRequest(msg) => bad(msg),
+            },
+        )?;
+    let changes = validated.into_directory_changes();
     app.fleet.set(changes).await.map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -196,17 +169,9 @@ async fn choose(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiE
 
 /// The same catalogue as this Host tells it: an engine it has not built cannot be used
 /// here, and whether there is a voice at all is counted again.
-fn here(mut catalogue: Value) -> Value {
-    let mut speaks = false;
-    for row in catalogue["providers"].as_array_mut().into_iter().flatten() {
-        let built = row["id"].as_str().is_some_and(|id| BUILT.contains(&id));
-        if !built {
-            row["available"] = json!(false);
-        }
-        speaks |= row["available"] == true && (row["selected"] == true || row["fallback"] == true);
-    }
-    catalogue["voice_available"] = json!(speaks);
-    catalogue
+#[cfg(test)]
+fn here(catalogue: Value) -> Value {
+    clarp_voice::catalog::project_host_catalog(catalogue, &BUILT, None)
 }
 
 const CATALOG_CACHE_MAX: usize = 32;
@@ -287,16 +252,8 @@ fn catalogue_with(
 ) -> Value {
     let agents = agents_of(directory);
     let has_key = |provider: &str| app.mouth.has_key(provider, owners);
-    let mut found = told(owners, &agents, current, &has_key, cartesia);
-    if let Some(code) = google_refusal
-        && let Some(row) = found["providers"]
-            .as_array_mut()
-            .and_then(|rows| rows.iter_mut().find(|r| r["id"] == "google"))
-    {
-        row["error"] = json!(code);
-        row["available"] = json!(false);
-    }
-    here(found)
+    let found = told(owners, &agents, current, &has_key, cartesia);
+    clarp_voice::catalog::project_host_catalog(found, &BUILT, google_refusal)
 }
 
 /// `GET /voice-catalog?for=<session>`.
@@ -427,38 +384,46 @@ async fn agent_voice(
     };
     let session = crate::edge::body_text(&said, "session")?;
     let voice = crate::edge::body_text(&said, "voice_id")?;
-    let provider = crate::edge::body_text(&said, "provider")?.to_lowercase();
+    let raw_provider = crate::edge::body_text(&said, "provider")?;
     if session.is_empty() || voice.is_empty() {
         return Err(bad("session and voice_id required"));
     }
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
-    let provider = if provider.is_empty() {
-        said::infer_provider(voice)
-            .unwrap_or(said::ELEVENLABS)
-            .to_owned()
+    let inferred = said::infer_provider(voice);
+    let needs_google =
+        raw_provider.eq_ignore_ascii_case("google")
+            || (raw_provider.is_empty() && inferred == Some("google"));
+    let google_refusal = if needs_google {
+        app.mouth.google_refusal().await
     } else {
-        provider
+        None
     };
-    if provider == "google" {
-        if let Some(code) = app.mouth.google_refusal().await {
-            return Err(ApiError::new(StatusCode::CONFLICT, code));
+    let validated = clarp_voice::profile::validate_agent_voice_request(
+        session,
+        voice,
+        raw_provider,
+        inferred,
+        google_refusal,
+        voices::google_has,
+    )
+    .map_err(|err| match err {
+        clarp_voice::profile::AgentVoiceError::BadRequest(msg) => bad(msg),
+        clarp_voice::profile::AgentVoiceError::Conflict(code) => {
+            ApiError::new(StatusCode::CONFLICT, code)
         }
-        if !voices::google_has(voice) {
-            return Err(bad("unknown voice"));
-        }
-    }
+    })?;
     let directory = app.fleet.directory();
-    let Some(target) = directory.by_session(session) else {
+    let Some(target) = directory.by_session(&validated.session) else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such agent"));
     };
     by.require_readable(&target.record)?;
     match app
         .fleet
         .amend(
-            session.to_string(),
+            validated.session.clone(),
             Amend::Voice {
-                provider,
-                voice: voice.to_string(),
+                provider: validated.provider,
+                voice: validated.voice_id,
                 target_id: target.record.agent_id.clone(),
                 by_agent: by.agent_id().map(str::to_owned),
             },
@@ -477,7 +442,7 @@ async fn agent_voice(
         Err(_) => return Err(ApiError::new(StatusCode::NOT_FOUND, "no such agent")),
     }
     // Open apps show the voice the agent now speaks with (its profile is added as it is told).
-    let changed = json!({ "type": "agent-roster", "kind": "voice-changed", "session": session });
+    let changed = clarp_voice::herald::voice_changed_roster_event(&validated.session);
     app.hub.publish(changed, app.clock.now_ms());
     Ok(Json(json!({ "ok": true })).into_response())
 }
@@ -546,21 +511,18 @@ async fn preview(
     let Some(name) = preview_voice_name(&app, &owners, &provider, voice).await else {
         return ApiError::plain(StatusCode::NOT_FOUND, "voice unavailable").into_response();
     };
-    let said = format!("Hello, I'm {name}. This is how I'll sound in Clarp.");
+    let said = clarp_voice::preview::preview_prompt(&name);
     // What can change the sound is in the name the preview is kept under.
-    let kept_as: String = Sha256::digest(format!("v3\0{provider}\0{voice}\0\0{said}").as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let kept_as: String = Sha256::digest(
+        clarp_voice::preview::catalogue_preview_hash_input(&provider, voice, &said).as_bytes(),
+    )
+    .iter()
+    .map(|byte| format!("{byte:02x}"))
+    .collect();
     let range = header_text(&headers, "range");
-    let etag = if provider == said::CARTESIA {
-        format!(
-            "{kept_as}-{}",
-            app.mouth.cartesia_preview_language(&directory, &owners)
-        )
-    } else {
-        kept_as.clone()
-    };
+    let cartesia_lang = (provider == said::CARTESIA)
+        .then(|| app.mouth.cartesia_preview_language(&directory, &owners));
+    let etag = clarp_voice::preview::preview_etag(&kept_as, &provider, cartesia_lang.as_deref());
     if range.is_empty() && crate::voice::etag_matches(&headers, &etag) {
         return crate::voice::preview_not_modified(&etag, crate::tagged::KEEP);
     }
@@ -634,26 +596,7 @@ async fn cartesia_voices(
         rows.iter()
             .filter_map(|r| {
                 let id = r["id"].as_str().filter(|s| !s.is_empty())?;
-                let mut row = json!({
-                    "id": id,
-                    "name": r["name"].as_str().filter(|s| !s.is_empty()).unwrap_or(id),
-                    "taken_by": occupied.get(id),
-                    "selection_value": json!({"cartesia": id}).to_string()
-                });
-                let mut quoted = String::with_capacity(id.len());
-                use std::fmt::Write as _;
-                for byte in id.bytes() {
-                    if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) {
-                        quoted.push(byte.into());
-                    } else {
-                        let _ = write!(quoted, "%{byte:02X}");
-                    }
-                }
-                row["preview_url"] = json!(format!("/cartesia-voice-preview?id={quoted}"));
-                for key in ["tagline", "description", "gender", "language", "country"] {
-                    row[key] = json!(r[key].as_str().unwrap_or(""));
-                }
-                Some(row)
+                clarp_voice::catalog::build_cartesia_voice_row(r, occupied.get(id).copied())
             })
             .collect::<Vec<_>>()
     } else {
@@ -755,26 +698,21 @@ async fn cartesia_preview(
     let Some(row) = rows.iter().find(|r| r["id"] == id) else {
         return ApiError::plain(StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let name: String = row["name"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("this voice")
-        .chars()
-        .take(80)
-        .collect();
-    let prompt = format!("Hello, I'm {name}. This is how I'll sound in Clarp.");
+    let name = clarp_voice::preview::cartesia_preview_display_name(row["name"].as_str());
+    let prompt = clarp_voice::preview::preview_prompt(&name);
     let directory = app.fleet.directory();
     let owners = app.mouth.owners_shared(&directory);
     let model = owner::cartesia_model(&owners);
     let key = format!(
         "{:x}",
-        Sha256::digest(format!("v1\0{id}\0{name}\0{model}\0{prompt}").as_bytes())
+        Sha256::digest(
+            clarp_voice::preview::cartesia_preview_hash_input(id, &name, &model, &prompt)
+                .as_bytes()
+        )
     );
     let range = header_text(&headers, "range");
-    let etag = format!(
-        "{key}-{}",
-        app.mouth.cartesia_preview_language(&directory, &owners)
-    );
+    let lang = app.mouth.cartesia_preview_language(&directory, &owners);
+    let etag = clarp_voice::preview::preview_etag(&key, "cartesia", Some(&lang));
     if range.is_empty() && crate::voice::etag_matches(&headers, &etag) {
         return crate::voice::preview_not_modified(&etag, crate::tagged::KEEP);
     }
@@ -802,7 +740,7 @@ async fn legacy_preview(State(app): State<App>, body: Bytes) -> Result<Json<Valu
         return Err(bad("voice_id required"));
     }
     let text = if text.is_empty() {
-        "Hi there, this is what I sound like."
+        clarp_voice::preview::LEGACY_PREVIEW_DEFAULT_TEXT
     } else {
         text
     };
@@ -817,13 +755,15 @@ async fn legacy_preview(State(app): State<App>, body: Bytes) -> Result<Json<Valu
     };
     let name = app
         .mouth
-        .legacy_preview(session, voice, clarp_kernel::python::first(text, 200))
+        .legacy_preview(
+            session,
+            voice,
+            clarp_kernel::python::first(text, clarp_voice::preview::LEGACY_PREVIEW_MAX_CHARS),
+        )
         .await
         .map_err(|e| {
             ApiError::new(
-                if matches!(e.as_str(), "google_id_collision" | "google_id_unverifiable")
-                    || e == crate::voice::CLOUD_SPEECH_OFF
-                {
+                if clarp_voice::preview::legacy_preview_error_is_conflict(&e) {
                     StatusCode::CONFLICT
                 } else {
                     StatusCode::INTERNAL_SERVER_ERROR

@@ -6,16 +6,15 @@ use clarp_kernel::said::{self, Who};
 use clarp_kernel::voice_profile;
 use toml::Table;
 
-use super::{BUILT, Mouth, SPEECH_OFF};
+use super::{BUILT, Mouth};
 use crate::fleet::{AgentRecord, Directory};
 use crate::owner;
 
 /// Google's own code for a failure, when an engine's error begins with one.
 pub(super) fn google_code(why: &str) -> Option<String> {
-    let code = why.split(':').next().unwrap_or("").trim().to_lowercase();
-    let known = voice_profile::google_words(&code).is_some()
-        || voice_profile::google_reason(&code).is_some();
-    known.then_some(code)
+    clarp_voice::profile::extract_google_error_code(why, |code| {
+        voice_profile::google_words(code).is_some() || voice_profile::google_reason(code).is_some()
+    })
 }
 
 /// The voice the one resolver hands `provider` for this agent (`voice_profile::provider_voice`),
@@ -66,7 +65,7 @@ pub(super) fn speech_view_with(
     voice_profile::HostView {
         voices,
         deepgram_model: owner::text_at(file, &["deepgram", "model"])
-            .unwrap_or_else(|| "flux-haley-en".into()),
+            .unwrap_or_else(|| clarp_voice::profile::DEFAULT_DEEPGRAM_MODEL.into()),
         keys: BUILT
             .iter()
             .filter(|provider| has_key(provider))
@@ -125,16 +124,12 @@ pub(super) fn chosen(view: &voice_profile::HostView, file: &Table, agent: voice_
         Err(unheard) => {
             let persona = python::text(agent.who.persona);
             let provider = unheard.provider;
-            let why = match unheard.reason {
-                voice_profile::PROVIDER_OFF => SPEECH_OFF.to_string(),
-                voice_profile::NOT_CONFIGURED if !BUILT.contains(&provider.as_str()) => {
-                    format!("the engine {provider} is not built into this Host")
-                }
-                voice_profile::NOT_CONFIGURED => {
-                    format!("the {provider} api_key is not configured")
-                }
-                _ => format!("no {provider} voice configured for {persona}"),
-            };
+            let why = clarp_voice::profile::format_unheard_reason(
+                &provider,
+                unheard.reason,
+                &persona,
+                &BUILT,
+            );
             Chosen::Nobody {
                 why,
                 reason: unheard.reason,
@@ -145,7 +140,8 @@ pub(super) fn chosen(view: &voice_profile::HostView, file: &Table, agent: voice_
 }
 
 pub(super) fn eleven_model(file: &Table) -> String {
-    owner::text_at(file, &["elevenlabs", "model"]).unwrap_or_else(|| "eleven_flash_v2_5".into())
+    owner::text_at(file, &["elevenlabs", "model"])
+        .unwrap_or_else(|| clarp_voice::profile::DEFAULT_ELEVEN_MODEL.into())
 }
 
 /// The configured primary voice, before checking credentials or constructing a speaker.
@@ -197,12 +193,5 @@ pub(crate) fn phrase_voices(
 
 /// The name of the key an engine needs, as the owner's file is asked for it.
 pub(super) fn key_of(provider: &str, file: &Table) -> &'static str {
-    match provider {
-        said::CARTESIA => "cartesia",
-        "deepgram" => "deepgram",
-        said::ELEVENLABS => "elevenlabs",
-        said::GEMINI if owner::gemini(file).vertex => "vertex",
-        said::GEMINI => "gemini",
-        _ => "",
-    }
+    clarp_voice::catalog::key_name_for_provider(provider, owner::gemini(file).vertex)
 }

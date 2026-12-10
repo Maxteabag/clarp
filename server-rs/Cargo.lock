@@ -283,6 +283,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-goals-domain"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-host"
 version = "0.0.1"
 dependencies = [
@@ -296,6 +304,7 @@ dependencies = [
  "clarp-child",
  "clarp-codec",
  "clarp-dashboards",
+ "clarp-goals-domain",
  "clarp-intentions",
  "clarp-janitors",
  "clarp-kernel",
@@ -312,6 +321,7 @@ dependencies = [
  "clarp-store-sqlite",
  "clarp-stories",
  "clarp-teams",
+ "clarp-voice",
  "flate2",
  "futures-util",
  "h2",
@@ -331,7 +341,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "subtle",
- "syn 2.0.119",
+ "syn 3.0.10",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
@@ -508,6 +518,14 @@ dependencies = [
 name = "clarp-tool-args"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "clarp-voice"
+version = "0.0.1"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

@@ -133,17 +133,17 @@ impl Mouth {
             said::ELEVENLABS => Some(Box::new(clarp_speech::eleven_voice::ElevenVoice {
                 key: read,
                 model: if usage == SpeechUse::VoicePreview {
-                    "eleven_multilingual_v2".into()
+                    clarp_voice::profile::PREVIEW_ELEVEN_MODEL.into()
                 } else {
                     eleven_model(file)
                 },
                 speed: if usage == SpeechUse::VoicePreview {
-                    1.0
+                    clarp_voice::profile::PREVIEW_ELEVEN_SPEED
                 } else {
                     file.get("elevenlabs")
                         .and_then(|v| v.get("speed"))
                         .and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)))
-                        .unwrap_or(1.2)
+                        .unwrap_or(clarp_voice::profile::DEFAULT_ELEVEN_SPEED)
                 },
                 base: self.eleven_at.clone(),
                 file: usage == SpeechUse::TextPreview,

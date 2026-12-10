@@ -15,6 +15,7 @@ clarp-backend.workspace = true
 clarp-calls.workspace = true
 clarp-codec.workspace = true
 clarp-dashboards.workspace = true
+clarp-goals-domain.workspace = true
 clarp-intentions.workspace = true
 clarp-janitors.workspace = true
 clarp-kernel.workspace = true
@@ -30,6 +31,7 @@ clarp-store-mem.workspace = true
 clarp-store-sqlite.workspace = true
 clarp-stories.workspace = true
 clarp-teams.workspace = true
+clarp-voice.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 brotli.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
@@ -66,7 +68,7 @@ zstd.workspace = true
 [dev-dependencies]
 clarp-sealed.workspace = true
 proc-macro2 = "1"
-syn = { version = "2", features = ["full", "visit"] }
+syn = { version = "3", features = ["full", "visit"] }
 
 [lints]
 workspace = true

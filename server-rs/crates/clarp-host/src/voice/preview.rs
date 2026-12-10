@@ -11,9 +11,7 @@ use axum::response::{IntoResponse, Response};
 use clarp_kernel::media::{self, Part};
 use clarp_kernel::said::{self, Who};
 use clarp_speech::speak::Mute;
-use serde_json::json;
 use toml::Table;
-
 use super::profile::resolved_voice;
 use super::serve::{answer, chunked_body, no_such_part, part_of, read_from_open};
 use super::{CHUNK, CLOUD_SPEECH_OFF, Mouth, SpeechUse};
@@ -54,7 +52,10 @@ impl Mouth {
         .await
         .map_err(|_| "preview writer ended".to_string())?;
         write.map_err(|e| e.to_string())?;
-        self.hub.publish(json!({"type":"audio","url":format!("/audio/{name}"),"name":name,"session":session,"preview":true}),self.now_ms());
+        self.hub.publish(
+            clarp_voice::herald::legacy_preview_audio_event(&name, session),
+            self.now_ms(),
+        );
         Ok(name)
     }
     /// Only the requested voice can populate its cache. When another voice
@@ -104,21 +105,17 @@ impl Mouth {
         let cartesia = (provider == said::CARTESIA || voices.fallback == said::CARTESIA)
             .then(|| self.cartesia_language(&directory, who, &owner::cartesia_model(owners)));
 
-        let prefix = if matches!(audition, Audition::Narration(_)) {
-            "narration-"
-        } else {
-            ""
-        };
-        let cache_filename =
-            name.map(
-                |key| match cartesia.as_ref().filter(|_| provider == said::CARTESIA) {
-                    Some(language) => format!("{prefix}{key}-{}.mp3", language.code),
-                    None => format!("{prefix}{key}.mp3"),
-                },
-            );
+        let cache_filename = name.map(|key| {
+            clarp_voice::preview::preview_cache_filename(
+                key,
+                matches!(audition, Audition::Narration(_)),
+                provider,
+                cartesia.as_ref().map(|language| language.code),
+            )
+        });
         let _lock = if let Some(name) = name {
             let bucket =
-                name.bytes().next().unwrap_or_default() as usize % self.preview_locks.len();
+                clarp_voice::preview::preview_lock_bucket(name, self.preview_locks.len());
             Some(self.preview_locks[bucket].lock().await)
         } else {
             None
@@ -234,10 +231,8 @@ impl Mouth {
                 let why = match error {
                     Mute::Unavailable(why) | Mute::Failed { why, .. } => why,
                 };
-                if !matches!(
-                    why.as_str(),
-                    "voice_unavailable" | "google_id_collision" | "google_id_unverifiable"
-                ) && let Some((engine, voice)) = fallback
+                if clarp_voice::preview::should_try_preview_fallback(&why)
+                    && let Some((engine, voice)) = fallback
                 {
                     bytes.clear();
                     if engine

@@ -12,7 +12,7 @@ use toml::Table;
 
 use super::profile::{Chosen, chosen, speaker};
 use super::{
-    HERALD_FILE, HeldClip, Mouth, OutsideClip, SpeechUse, member_by_agent_id, save_outside_clip,
+    HeldClip, Mouth, OutsideClip, SpeechUse, member_by_agent_id, save_outside_clip,
 };
 use crate::fleet::{AgentRecord, Directory, Member};
 use crate::wire;
@@ -20,11 +20,7 @@ use crate::wire;
 // ---- the herald --------------------------------------------------------------------------------
 
 pub(super) fn add_opening_tag(event: &mut Value, tag: &Value) {
-    if let Some(fields) = tag["tag"].as_object() {
-        for (k, v) in fields {
-            event[k] = v.clone();
-        }
-    }
+    clarp_voice::herald::merge_opening_tag(event, tag);
 }
 
 /// The session of the agent that is open; empty when none is.
@@ -185,10 +181,9 @@ impl Mouth {
             }
         };
         let mut agent = speaker(record);
-        let prefix = match purpose {
+        match purpose {
             OutsideClip::Herald => {
                 agent.stored = Some(herald::voice_input(&record.voice_id));
-                HERALD_FILE
             }
             OutsideClip::RingOpening if !said::has_voice(agent.stored) => {
                 // A voice named by the agent's route speaks even when its stored map is empty.
@@ -196,11 +191,11 @@ impl Mouth {
                     .route(agent.who)
                     .voice
                     .filter(|voice| !voice.is_empty())?;
-                ""
             }
             OutsideClip::Announcement if !said::has_voice(agent.stored) => return None,
-            OutsideClip::RingOpening | OutsideClip::Announcement => "",
-        };
+            OutsideClip::RingOpening | OutsideClip::Announcement => {}
+        }
+        let prefix = purpose.file_prefix();
         let Chosen::By(by) = chosen(&view, &owners, agent) else {
             return None;
         };

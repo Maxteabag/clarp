@@ -1,0 +1,13 @@
+[package]
+name = "clarp-goals-domain"
+description = "Goals domain: plan/step/criterion/checkpoint/budget validation, status transitions, keeper receipt retention & summary projections, hub event constants, and clarp-goal CLI parsing without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

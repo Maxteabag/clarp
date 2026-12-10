@@ -72,19 +72,24 @@ async fn mutate(app: App, body: &[u8], action: GoalAction) -> Result<Json<Value>
     }
     let member = member(&app, session)?;
     let backend = &member.record.backend;
-    if backend != "codex" {
-        let declared = clarp_backend::catalogue::declared(backend);
-        let label = declared["shown"]["label"].as_str().unwrap_or(backend);
-        return Err(ApiError::new(
-            StatusCode::NOT_IMPLEMENTED,
-            format!("{label} has no goal control Clarp can drive yet."),
-        ));
-    }
-    if member.agent.view().status.backend_session.is_none() {
-        return Err(bad(
-            "Send the agent a message first; a goal needs a conversation to run in.",
-        ));
-    }
+    let declared = clarp_backend::catalogue::declared(backend);
+    let label = declared["shown"]["label"].as_str().unwrap_or(backend);
+    clarp_goals_domain::validation::validate_native_goal_action(
+        session,
+        &objective,
+        action == GoalAction::Start,
+        backend,
+        label,
+        member.agent.view().status.backend_session.is_some(),
+    )
+    .map_err(|err| match err {
+        clarp_goals_domain::validation::NativeGoalError::BadRequest(msg) => {
+            ApiError::new(StatusCode::BAD_REQUEST, &msg)
+        }
+        clarp_goals_domain::validation::NativeGoalError::NotImplemented(msg) => {
+            ApiError::new(StatusCode::NOT_IMPLEMENTED, &msg)
+        }
+    })?;
     let goal = member
         .agent
         .native_goal(action, objective)

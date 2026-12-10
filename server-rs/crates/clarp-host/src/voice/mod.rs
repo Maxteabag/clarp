@@ -88,9 +88,9 @@ const RECENT_CLIPS_MAX_BYTES: usize = 8 * 1024 * 1024;
 const RECENT_CLIP_ENTRY_MAX: usize = 2 * 1024 * 1024;
 
 /// Cache-Control header for completed immutable clips under `/audio/<name>`.
-const AUDIO_IMMUTABLE_CACHE: &str = "private, max-age=86400, immutable";
+const AUDIO_IMMUTABLE_CACHE: &str = clarp_voice::herald::AUDIO_IMMUTABLE_CACHE;
 /// Cache-Control header for content-addressed router phrase blobs under `/audio/phrase-*.mp3`.
-const PHRASE_IMMUTABLE_CACHE: &str = "private, max-age=604800, immutable";
+const PHRASE_IMMUTABLE_CACHE: &str = clarp_voice::herald::PHRASE_IMMUTABLE_CACHE;
 
 /// Maximum entries in the bounded `clip_id -> agent_id` lookup hint table.
 const CLIP_OWNER_CAP: usize = 4096;
@@ -102,19 +102,13 @@ const SWEPT_EVERY: Duration = Duration::from_secs(60 * 60);
 const KEPT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// What is written of a line on a Host whose owner turned speech off.
-const SPEECH_OFF: &str = "speech out is turned off on this Host";
+const SPEECH_OFF: &str = clarp_voice::profile::SPEECH_OFF_MESSAGE;
 /// What is written of a line of an agent whose words are kept from speech providers in the
 /// cloud (`cloud_speech` off): every engine this Host has is one, so it is not spoken.
-pub(crate) const CLOUD_SPEECH_OFF: &str = "cloud speech is turned off for this agent";
+pub(crate) const CLOUD_SPEECH_OFF: &str = clarp_voice::profile::CLOUD_SPEECH_OFF_MESSAGE;
 
 /// The engines that speak which are built into this Host.
-pub(crate) const BUILT: [&str; 5] = [
-    said::CARTESIA,
-    said::GEMINI,
-    "deepgram",
-    said::ELEVENLABS,
-    "google",
-];
+pub(crate) const BUILT: [&str; 5] = clarp_voice::catalog::BUILT_PROVIDERS;
 
 /// The way to the one that speaks. Telling it never waits.
 type QueueCounts = Arc<Mutex<HashMap<String, (usize, usize)>>>;
@@ -347,13 +341,9 @@ struct HeldClip {
 
 /// What the herald's own clips are called, before what any clip is called (the Python
 /// Host's name for them).
-const HERALD_FILE: &str = "herald-internal-";
+const HERALD_FILE: &str = clarp_voice::herald::HERALD_FILE_PREFIX;
 
-enum OutsideClip {
-    Herald,
-    RingOpening,
-    Announcement,
-}
+use clarp_voice::herald::OutsideClipKind as OutsideClip;
 
 /// The one that speaks, and where its clips are.
 pub struct Mouth {
@@ -414,26 +404,11 @@ pub struct Mouth {
 const LIST_KEPT: Duration = Duration::from_secs(15 * 60);
 
 pub(crate) fn env_keys_mask() -> u8 {
-    const VARS: [&str; 8] = [
-        "TYPESAFE_API_KEY",
-        "ELEVEN_API_KEY",
-        "CARTESIA_API_KEY",
-        "DEEPGRAM_API_KEY",
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_VERTEX_API_KEY",
-    ];
-    let mut mask = 0u8;
-    for (bit, name) in VARS.iter().enumerate() {
-        if std::env::var(name)
+    clarp_voice::catalog::env_keys_mask_from(|name| {
+        std::env::var(name)
             .ok()
             .is_some_and(|value| !value.trim().is_empty())
-        {
-            mask |= 1u8 << bit;
-        }
-    }
-    mask
+    })
 }
 
 /// Zero-allocation `If-None-Match` check against an unquoted ETag value.
@@ -459,14 +434,14 @@ fn member_by_agent_id<'a>(directory: &'a Directory, agent_id: &str) -> Option<&'
 }
 
 fn google_named_in(voices: &said::Voices) -> bool {
-    let google = |text: &str| text == "google";
-    google(&voices.provider)
-        || google(&voices.fallback)
-        || voices.agents.iter().any(|(_, entry)| {
-            entry
-                .iter()
-                .any(|(key, value)| key == "provider" && google(value))
-        })
+    clarp_voice::profile::is_google_named(
+        &voices.provider,
+        &voices.fallback,
+        voices
+            .agents
+            .iter()
+            .map(|(_, entry)| entry.iter().map(|(k, v)| (k.as_str(), v.as_str()))),
+    )
 }
 
 
@@ -552,7 +527,7 @@ fn sweep(audio: &FilePath, now_ms: i64) {
     let Ok(entries) = std::fs::read_dir(audio) else {
         return;
     };
-    let mut clips: Vec<(i64, u64, PathBuf)> = entries
+    let clips: Vec<(i64, u64, PathBuf)> = entries
         .flatten()
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
@@ -561,13 +536,14 @@ fn sweep(audio: &FilePath, now_ms: i64) {
             Some((made, entry.metadata().ok()?.len(), entry.path()))
         })
         .collect();
-    clips.sort_by_key(|clip| std::cmp::Reverse(clip.0));
-    let mut kept = 0_u64;
-    for (made, bytes, path) in clips {
-        kept = kept.saturating_add(bytes);
-        if now_ms - made > spoken::KEPT_FOR_MS || kept > KEPT_BYTES {
-            let _ = std::fs::remove_file(path);
-        }
+    let meta: Vec<(i64, u64)> = clips.iter().map(|&(made, bytes, _)| (made, bytes)).collect();
+    for idx in clarp_voice::herald::clip_retention_evictions(
+        &meta,
+        now_ms,
+        spoken::KEPT_FOR_MS,
+        KEPT_BYTES,
+    ) {
+        let _ = std::fs::remove_file(&clips[idx].2);
     }
 }
 

@@ -19,8 +19,8 @@ pub const CAPABILITIES: &[&str] = &[];
 
 /// The hub events that belong to Goals.
 pub const EVENT_KINDS: EventKinds = EventKinds {
-    exact: &["goal-updated", "task-plan-updated"],
-    prefixes: &["goal-", "goal_"],
+    exact: clarp_goals_domain::events::GOAL_EVENT_EXACT,
+    prefixes: clarp_goals_domain::events::GOAL_EVENT_PREFIXES,
     roster_prefixes: &[],
     artifact_types: &[],
 };

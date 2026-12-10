@@ -79,7 +79,7 @@ async fn tick(app: &App, row: &Listener, window: &mut Window) -> Result<(), Unav
     };
     let pending = &mut window.pending;
     let view = helper.agent.view();
-    let job_id = format!("bookkeeping-{}", row.id);
+    let job_id = clarp_goals_domain::events::bookkeeping_job_id(&row.id);
     let job = view.jobs.iter().find(|job| job.id == job_id);
     if job.is_some_and(|j| j.status == JobStatus::Cancelled) {
         app.fleet
@@ -89,7 +89,10 @@ async fn tick(app: &App, row: &Listener, window: &mut Window) -> Result<(), Unav
         return Ok(());
     }
     let job_handle = if let Some(job) = job.filter(|job| job.status.is_active()) {
-        if now.saturating_sub(job.heartbeat_at_ms.unwrap_or(job.started_at_ms)) >= 60_000 {
+        if clarp_goals_domain::events::listener_heartbeat_due(
+            now,
+            job.heartbeat_at_ms.unwrap_or(job.started_at_ms),
+        ) {
             helper
                 .agent
                 .job(JobCommand::Heartbeat {
@@ -128,7 +131,7 @@ async fn tick(app: &App, row: &Listener, window: &mut Window) -> Result<(), Unav
             .ok_or_else(|| Unavailable::new("listener job unavailable".into()))?
             .handle()
     };
-    let prefix = format!("bookkeeping-{}-", row.id);
+    let prefix = clarp_goals_domain::events::bookkeeping_wake_prefix(&row.id);
     let live = view.status.live.as_ref();
     let queued = live.is_some_and(|l| l.parked.is_some() && l.client_id.starts_with(&prefix))
         || (!view.status.waiting.is_empty()
@@ -223,7 +226,7 @@ pub fn run(app: &App) {
                             && job.status.is_active()
                             && let Some(id) =
                                 job.metadata.get("delegation_id").and_then(|v| v.as_str())
-                            && job.id == format!("bookkeeping-{id}")
+                            && clarp_goals_domain::events::is_bookkeeping_job_for(&job.id, id)
                             && !active.contains(id)
                         {
                             windows.entry(id.into()).or_insert_with(|| {
@@ -244,7 +247,7 @@ pub fn run(app: &App) {
                     continue;
                 };
                 if let Some(member) = app.fleet.directory().anyone(delegate) {
-                    let job_id = format!("bookkeeping-{id}");
+                    let job_id = clarp_goals_domain::events::bookkeeping_job_id(&id);
                     if let Some(job) = member
                         .agent
                         .view()

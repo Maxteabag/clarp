@@ -40,7 +40,7 @@ impl Mouth {
 
     /// Shared view of `config.toml` with zero cloning when no `speech.*` directory settings override it.
     pub(crate) fn owners_shared(&self, directory: &Directory) -> Arc<Table> {
-        let has_override = ["speech.provider", "speech.fallback", "speech.local_voice"]
+        let has_override = clarp_voice::catalog::SPEECH_SETTING_OVERRIDE_KEYS
             .iter()
             .any(|key| directory.setting(key).is_some());
         if !has_override && let Some(shared) = self.owner.read_shared() {
@@ -240,11 +240,10 @@ impl Mouth {
     }
 
     pub(super) fn cartesia_list_at(&self) -> String {
-        match self.cartesia_at.as_str() {
-            "" => clarp_speech::cartesia::VOICES.to_string(),
-            // A stand-in for the engine lists its voices beside where it speaks.
-            stand_in => stand_in.replace("/tts/bytes", "/voices"),
-        }
+        clarp_voice::catalog::cartesia_list_endpoint(
+            self.cartesia_at.as_str(),
+            clarp_speech::cartesia::VOICES,
+        )
     }
 
     pub(crate) fn cached_voice_names(
@@ -291,15 +290,7 @@ impl Mouth {
             tokio::task::spawn_blocking(move || clarp_speech::cartesia::voices(&key, &list_at));
         match fetched.await {
             Ok(Ok(voices)) => {
-                let names: BTreeMap<String, String> = voices
-                    .iter()
-                    .filter_map(|voice| {
-                        Some((
-                            voice["id"].as_str()?.to_string(),
-                            voice["name"].as_str()?.to_string(),
-                        ))
-                    })
-                    .collect();
+                let names = clarp_voice::catalog::extract_cartesia_names(&voices);
                 let voices = Arc::new(voices);
                 let now = (std::time::Instant::now(), Arc::clone(&voices), names);
                 *self

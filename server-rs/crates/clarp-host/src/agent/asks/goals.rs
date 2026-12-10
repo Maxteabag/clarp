@@ -143,9 +143,13 @@ impl Worker {
                 answer,
             } => {
                 let page = actor.next_goal_event_id().and_then(|next| {
-                    let after = after.clamp(0, next - 1);
+                    let after = clarp_goals_domain::events::clamp_keeper_event_cursor(after, next);
                     actor
-                        .goal_events(&plan, after, 500)
+                        .goal_events(
+                            &plan,
+                            after,
+                            clarp_goals_domain::events::KEEPER_EVENTS_PAGE_LIMIT,
+                        )
                         .map(|(events, more)| (after, events, more))
                 });
                 read(page, answer)?;

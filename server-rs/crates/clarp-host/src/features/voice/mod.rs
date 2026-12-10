@@ -16,9 +16,9 @@ pub const CAPABILITIES: &[&str] = &[];
 
 /// The hub events that belong to Voice.
 pub const EVENT_KINDS: EventKinds = EventKinds {
-    exact: &["audio", "tts-error"],
+    exact: clarp_voice::herald::VOICE_EVENT_EXACT,
     prefixes: &[],
-    roster_prefixes: &["voice-"],
+    roster_prefixes: clarp_voice::herald::VOICE_EVENT_ROSTER_PREFIXES,
     artifact_types: &[],
 };
 
