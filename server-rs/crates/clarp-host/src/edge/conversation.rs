@@ -63,14 +63,20 @@ pub(super) async fn log(
                 let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
                 let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
                 let include_automated = !query.include_automated.as_deref().is_some_and(|said| {
-                    matches!(said.to_lowercase().as_str(), "0" | "false" | "no")
+                    said == "0"
+                        || said.eq_ignore_ascii_case("false")
+                        || said.eq_ignore_ascii_case("no")
                 });
                 let include_tool_details =
                     !query.include_tool_details.as_deref().is_some_and(|said| {
-                        matches!(said.to_lowercase().as_str(), "0" | "false" | "no")
+                        said == "0"
+                            || said.eq_ignore_ascii_case("false")
+                            || said.eq_ignore_ascii_case("no")
                     });
                 let budget = query.budget.as_deref().is_some_and(|said| {
-                    matches!(said.to_lowercase().as_str(), "1" | "true" | "yes")
+                    said == "1"
+                        || said.eq_ignore_ascii_case("true")
+                        || said.eq_ignore_ascii_case("yes")
                 });
                 Some((
                     LogCacheKey {
@@ -117,7 +123,7 @@ pub(super) async fn log(
                         && weak_arc_eq(&entry.view, view)
                         && weak_arc_eq(&entry.directory, directory)
                 })
-                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+                .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
         };
         if let Some((etag, exact_digest, body)) = hit {
             if if_none_match_hits(&headers, &etag) {
@@ -158,6 +164,7 @@ pub(super) async fn log(
                 .await
             };
             if let Some((etag, exact_digest)) = digested {
+                let etag: Arc<str> = Arc::from(etag);
                 let post_view = member.agent.view();
                 let view_ok = Arc::ptr_eq(&post_view, &view)
                     || (!post_view.glanced
@@ -208,7 +215,7 @@ pub(super) async fn log(
                         key,
                         view: Arc::downgrade(&post_view),
                         directory: Arc::downgrade(&directory),
-                        etag: etag.clone(),
+                        etag: Arc::clone(&etag),
                         exact_digest,
                         body: bytes.clone(),
                     });

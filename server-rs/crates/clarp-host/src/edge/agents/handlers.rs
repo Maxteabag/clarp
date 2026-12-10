@@ -117,7 +117,7 @@ pub(in crate::edge) async fn one_agent(
                             && now_ms >= entry.cached_at_ms
                             && now_ms - entry.cached_at_ms < entry.ttl_ms
                     })
-                    .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+                    .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
             };
             if let Some((etag, exact_digest, body)) = hit {
                 if if_none_match_hits(&headers, &etag) {
@@ -233,7 +233,7 @@ pub(in crate::edge) async fn one_agent(
                 limited,
             };
             let raw = crate::tagged::tag_raw(&caller, &serialized);
-            let etag = crate::tagged::hex16(&raw);
+            let etag: Arc<str> = Arc::from(crate::tagged::hex16(&raw));
             let exact_digest = crate::tagged::ExactDigest(raw);
             let bytes = axum::body::Bytes::from(serialized);
             if ttl_ms > 0
@@ -268,7 +268,7 @@ pub(in crate::edge) async fn one_agent(
                     cartesia_voices: cartesia_voices.as_ref().map(Arc::downgrade),
                     view: Arc::downgrade(&view),
                     descendants,
-                    etag: etag.clone(),
+                    etag: Arc::clone(&etag),
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: now_ms,
@@ -564,7 +564,10 @@ pub(in crate::edge) async fn snapshot(
                     limited,
                 };
                 let raw = crate::tagged::tag_raw(&caller, &serialized);
-                (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+                (
+                    Arc::<str>::from(crate::tagged::hex16(&raw)),
+                    crate::tagged::ExactDigest(raw),
+                )
             });
             Some((axum::body::Bytes::from(serialized), digested))
         })
@@ -610,7 +613,7 @@ pub(in crate::edge) async fn snapshot(
                         cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
                         views,
                         alive_hash,
-                        etag: etag.clone(),
+                        etag: Arc::clone(&etag),
                         exact_digest,
                         body: bytes.clone(),
                         cached_at_ms: now_ms,

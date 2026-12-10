@@ -1,14 +1,14 @@
 # Rust Host Modularization Architecture
 
 **Status:** Canonical Host Reference  
-**Scope:** `server-rs/` (30-crate Cargo workspace)  
+**Scope:** `server-rs/` (32-crate Cargo workspace)  
 **Related:** [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `server-rs/REBUILD.md`, `docs/compatibility.md`
 
 ---
 
-## 1. Workspace Dependency Layers (30 Crates)
+## 1. Workspace Dependency Layers (32 Crates)
 
-`server-rs/` is organized as a 30-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-feature-sdk` owns the pure feature descriptor, event-prefix policy, registry-spec resolution, and boundary audit contracts (depending only on `clarp-protocol` + `serde`); Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
+`server-rs/` is organized as a 32-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-feature-sdk` owns the pure feature descriptor, event-prefix policy, registry-spec resolution, and boundary audit contracts (depending only on `clarp-protocol` + `serde`); Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
 
 ```mermaid
 flowchart TD
@@ -50,6 +50,8 @@ flowchart TD
         artifacts["clarp-artifacts"]
         voice["clarp-voice"]
         goals_domain["clarp-goals-domain"]
+        org["clarp-org"]
+        vocabulary["clarp-vocabulary"]
     end
 
     subgraph L4["Layer 4: Binaries & Composition Root"]
@@ -115,6 +117,8 @@ flowchart TD
     host --> artifacts
     host --> voice
     host --> goals_domain
+    host --> org
+    host --> vocabulary
 ```
 
 ### Crate Inventory by Layer
@@ -149,6 +153,8 @@ flowchart TD
 | 3 | `clarp-artifacts` | `crates/clarp-artifacts` | *(none)* | Standalone artifacts domain: artifact/html-form/report/decision/render-spec models & field typing, HTTPS origin allowlist normalization, immutable report revision checks, list truncation/plan slimming serializers, `clarp-agent-artifacts` CLI parsing |
 | 3 | `clarp-voice` | `crates/clarp-voice` | *(none)* | Standalone voice domain: built-in provider registry & key-name mapping, host catalogue/engine availability projection, voice profile & settings validation, preview/narration prompt & cache-key policies, herald prefixes & clip retention eviction rules |
 | 3 | `clarp-goals-domain` | `crates/clarp-goals-domain` | *(none)* | Standalone goals domain: `clarp-goal` CLI parsing, plan/step/criterion/budget/checkpoint validation & state transitions, `/task-plan/*` & `/agent-goal*` request validation, keeper receipt retention & plan summary projections, Goals hub event constants |
+| 3 | `clarp-org` | `crates/clarp-org` | *(none)* | Standalone organization policy & governance domain: signed bundle models, canonical JSON & Ed25519 signature verification, skill SHA-256 verification, `EffectivePolicy` tool/domain/STT enforcement, strict MCP config materialization, 3-layer Room prompt shield, egress DLP scrubber, human attribution |
+| 3 | `clarp-vocabulary` | `crates/clarp-vocabulary` | *(none)* | Standalone vocabulary & transcription-judgment domain: provider resolution & circuit breaker, LLM chat request/response framing, `/judgments/settings` validation/status projection, diagnostic audio-clip framing & retention eviction, run audit indexing & git workspace parsers |
 | 4 | `clarp-shim` | `crates/clarp-shim` | `clarp-provider-hook`, `clarp-tool-args`, `clarp-acp`, `clarp-spool` | Detached per-turn and persistent-lane child supervisor (`clarp-shim`, `clarp-hook`) so Host restarts never interrupt running turns |
 | 4 | `clarp-host` | `crates/clarp-host` | All runtime workspace crates above | Main `clarp-host` binary: HTTP/SSE/WS edge, auth & pairing, agent threads, lane management, fleet, hub, and the `PodHostFeature` composition root |
 
@@ -227,8 +233,8 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
 | `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_no_module_checks` over `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_workspace_source_file_exceeds_1000_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 30, 1_000)` across **all 30 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,000 lines**. |
-| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 11 Layer 3 standalone feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 11 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
+| `no_workspace_source_file_exceeds_1000_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 32, 1_000)` across **all 32 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,000 lines**. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 13 Layer 3 standalone feature/domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 13 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
 | `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Runs `clarp_feature_sdk::FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS)` (1:1 `Module::OPTIONAL` coverage, disjoint event prefix policies, unique capability/command/tool ownership) and verifies every built feature matches its static `FeatureDescriptor` and shared part keys. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
@@ -299,9 +305,9 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 
 ---
 
-## 7. Fast Isolated Feature Test Workflow (30-Crate Workspace)
+## 7. Fast Isolated Feature Test Workflow (32-Crate Workspace)
 
-Because `clarp-feature-sdk` and all 11 Layer 3 feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
+Because `clarp-feature-sdk` and all 13 Layer 3 standalone domain crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-org`, `clarp-vocabulary`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
 
 ```bash
 # Test the feature SDK or one standalone feature domain crate
@@ -314,8 +320,10 @@ server-rs/tools/test-feature meetings
 server-rs/tools/test-feature artifacts
 server-rs/tools/test-feature voice
 server-rs/tools/test-feature goals
+server-rs/tools/test-feature org
+server-rs/tools/test-feature vocabulary
 
-# Test the feature SDK + all 11 standalone feature domain crates in one pass
+# Test the feature SDK + all 13 standalone feature domain crates in one pass (14 crates)
 server-rs/tools/test-feature --all
 
 # List supported standalone feature crates
@@ -371,3 +379,20 @@ server-rs/tools/test-feature --list
   - **Batched single-transaction `SearchIndex::forget_many` & cached maintenance statements (`clarp-store-sqlite/src/search/index.rs`, `clarp-host/src/search/{mod,indexer}.rs`):** switched `maintain`, `compact`, and `forget` FTS5 SQL to `prepare_cached` and batched `Indexer::sweep` purge chunks (up to 16 gone agents) into one SQLite transaction + one FTS5 merge/vacuum/checkpoint instead of up to 16 separate transactions and checkpoints.
   - **O(1) search result enrichment (`clarp-host/src/search/query.rs`):** replaced per-hit linear `searched.iter().find(...)` (`O(hits * agents)`) with an `O(1)` `HashMap<&str, &Arc<Member>>` index and exact-capacity `snippet`/`parts`/`positions` builders.
   - **Zero-alloc `client_events` `RETURNING` & `Usage::add`, cached compaction probes, and zero-`Vec<char>` `above()` (`clarp-store-sqlite`):** `expire()`/`trim()` borrow `device` directly from `ValueRef`, `Usage::add` avoids cloning `device` on existing map keys, `probe_log_compaction`/`compact_log` reuse `prepare_cached` across `superseded_kinds` loops, and `above(prefix)` walks `char_indices().rev()` in one allocation.
+
+### Host Wave 5: `clarp-org`, `clarp-vocabulary`, SOLID Zero-Disk HTTP Router Ports & Wire/Cache Hot Paths (30 → 32 Crates)
+
+- **`clarp-org` (31st crate; zero `clarp-host`/`axum`/`tokio`/`ureq`):** extracted organization bundle models (`OrgConfig`, `OrgError`, `OrgRule`, `OrgSkill`, `OrgMcpServer`, `PolicyBundle`, `BundleFetchOutcome`), canonical JSON & Ed25519 signature verification, flexible RFC-4648 base64 codec, SHA-256 skill verification, `EffectivePolicy` tool/domain/STT enforcement, strict MCP config materialization, 3-layer Room prompt shield, outbound egress DLP scrubber, and human attribution formatting out of `clarp-host/src/org/mod.rs` (leaving only the thin `ureq`-backed `OrgBundleClient` poller in `clarp-host`).
+- **`clarp-vocabulary` (32nd crate; depends ONLY on `serde` + `serde_json`, zero `clarp-host`/`axum`/`tokio`):** extracted decision-model provider resolution & circuit breaker (`Judge`, `Provider`, `Resolved`), OpenAI/Anthropic/Gemini chat JSON request/response framing, `/judgments/settings` validation & status projection, diagnostic audio-clip binary framing & `(max_count, max_age)` retention eviction, run audit indexing (`Run`, `SessionIndex`, `remember_id`), pack totals, stream audit builder, and git workspace metadata parsers out of `clarp-host/src/vocabulary/{judge,audio,store,compile,workspace}.rs`.
+- **SOLID Isolation Guard & Runner (14 Isolated Crates):** bumped `no_workspace_source_file_exceeds_1000_lines` floor to `>= 32` crates, expanded `standalone_feature_crates_never_depend_on_host_or_axum` to enforce all **14** standalone crates (13 zero-Tokio pure sync crates), and registered `org` and `vocabulary` in `server-rs/tools/test-feature`.
+- **SOLID Dependency Inversion for Zero-Disk Feature HTTP Router Tests (`tower::ServiceExt::oneshot`):**
+  - Inverted 4 optional feature routers behind narrow async port traits with thin `impl ...Port for App` production adapters and generic `routes_for<P: ...Port>() -> Router<P>` builders:
+    - `DashboardsPort` (`features/dashboards/routes.rs`) — `/dashboards*`
+    - `IntentionsPort` (`features/intentions/routes.rs`) — `/intentions*`
+    - `TeamsPort` (`features/teams/routes.rs`) — `/teams*`, `/team-nudging`
+    - `OracleHandoffsPort` (`oracle/handoffs.rs`) — `/oracle/handoff`, `/oracle/connect`, `/oracle/handoffs/ack`
+  - Added `crates/clarp-host/src/features/router_port_tests.rs` executing real Axum routers against in-memory mock ports via `tower::ServiceExt::oneshot` with **0 disk I/O, 0 SQLite, and 0 live sockets** to verify HTTP status codes, JSON wire contracts, validation errors, auth refusals, 503 storage mapping, and 404 disabled-feature fallthrough in milliseconds.
+- **Hot-Path Wire & Cache Performance (Zero Behavior Change):**
+  - **Zero-allocation `/log?...&budget=1` byte sizing & in-place truncation (`wire/messages.rs`):** replaced per-row `serde_json::to_vec(row)` heap allocations with a stack `ByteCounter` (`io::Write`) writer, mutated oversized fields and 240-char tool headers in place (`String::truncate`), and eliminated redundant `trace_id.clone()` / placeholder overwrites in `wire::messages::row`.
+  - **Zero-allocation `/log` boolean query parsing (`edge/conversation.rs`):** replaced `to_lowercase()` `String` allocations on `include_automated`, `include_tool_details`, and `budget` with `eq_ignore_ascii_case`.
+  - **Zero-allocation `Arc<str>` ETags on cached reads (`edge/caches/{snapshot,log,hot_routes,models}.rs`, `edge/{conversation,jobs,agents/handlers}.rs`):** switched cached ETag storage from `String` to `Arc<str>` across all 6 read caches (`CachedSnapshot`, `ScopedCachedSnapshot`, `CachedOneAgent`, `CachedBackgroundJobs`, `CachedLogEntry`, `CachedHotRoute`), removing per-hit heap `String` clones on `/agents/snapshot`, `/agents/{id}`, `/log`, `/background-jobs`, and hot metadata routes, and deduplicated `by_session_any` lookups in `snapshot_ttl_ms`.

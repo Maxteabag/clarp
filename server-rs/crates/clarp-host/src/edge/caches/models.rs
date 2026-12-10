@@ -183,7 +183,7 @@ pub(in crate::edge) fn spawn_model_options_refresh_notify(
     key: HotRouteKey,
     directory: Arc<Directory>,
     availability_quota: Arc<crate::quota::Rows>,
-) -> Option<tokio::sync::oneshot::Receiver<(String, crate::tagged::ExactDigest, axum::body::Bytes)>>
+) -> Option<tokio::sync::oneshot::Receiver<(Arc<str>, crate::tagged::ExactDigest, axum::body::Bytes)>>
 {
     if app
         .snapshot_cache
@@ -228,7 +228,7 @@ pub(in crate::edge) fn spawn_model_options_refresh_notify(
             limited: false,
         };
         let raw = crate::tagged::tag_raw(&caller, &bytes);
-        let etag = crate::tagged::hex16(&raw);
+        let etag: Arc<str> = Arc::from(crate::tagged::hex16(&raw));
         let exact_digest = crate::tagged::ExactDigest(raw);
         let after_limits = app.limits.version();
         let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
@@ -247,7 +247,7 @@ pub(in crate::edge) fn spawn_model_options_refresh_notify(
                     from_disk: false,
                     directory: Arc::downgrade(&directory),
                     availability_quota: Arc::downgrade(&availability_quota),
-                    etag: etag.clone(),
+                    etag: Arc::clone(&etag),
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: filled_at_ms,

@@ -37,7 +37,7 @@ pub(in crate::edge) struct CachedHotRoute {
     pub(in crate::edge) from_disk: bool,
     pub(in crate::edge) directory: std::sync::Weak<Directory>,
     pub(in crate::edge) availability_quota: std::sync::Weak<crate::quota::Rows>,
-    pub(in crate::edge) etag: String,
+    pub(in crate::edge) etag: Arc<str>,
     pub(in crate::edge) exact_digest: crate::tagged::ExactDigest,
     pub(in crate::edge) body: axum::body::Bytes,
     pub(in crate::edge) cached_at_ms: i64,
@@ -316,7 +316,10 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
     let caller_for_hash = caller.clone();
     let Some((etag, exact_digest)) = crate::packed::run_heavy(move || {
         let raw = crate::tagged::tag_raw(&caller_for_hash, &hashed);
-        (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+        (
+            Arc::<str>::from(crate::tagged::hex16(&raw)),
+            crate::tagged::ExactDigest(raw),
+        )
     })
     .await
     else {
@@ -343,7 +346,7 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
                 cartesia_voices: probe.cartesia_voices.as_ref().map(Arc::downgrade),
                 views,
                 alive_hash,
-                etag: etag.clone(),
+                etag: Arc::clone(&etag),
                 exact_digest,
                 body: bytes.clone(),
                 cached_at_ms: hint.cached_at_ms,
@@ -560,8 +563,8 @@ pub(in crate::edge) async fn hot_route_cache(
         stamps,
     });
     enum HotLookup {
-        Fresh(String, crate::tagged::ExactDigest, axum::body::Bytes),
-        StaleModelOptions(String, crate::tagged::ExactDigest, axum::body::Bytes),
+        Fresh(Arc<str>, crate::tagged::ExactDigest, axum::body::Bytes),
+        StaleModelOptions(Arc<str>, crate::tagged::ExactDigest, axum::body::Bytes),
         Miss,
     }
     let lookup = |key: &HotRouteKey,
@@ -575,7 +578,7 @@ pub(in crate::edge) async fn hot_route_cache(
             .hot_routes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut stale: Option<(String, crate::tagged::ExactDigest, axum::body::Bytes)> = None;
+        let mut stale: Option<(Arc<str>, crate::tagged::ExactDigest, axum::body::Bytes)> = None;
         for entry in entries.iter() {
             if entry.key != *key || !weak_arc_eq(&entry.directory, directory) {
                 continue;
@@ -597,19 +600,27 @@ pub(in crate::edge) async fn hot_route_cache(
             };
             if !limits_match {
                 if kind == HotRouteKind::ModelOptions && entry.from_disk && stale.is_none() {
-                    stale = Some((entry.etag.clone(), entry.exact_digest, entry.body.clone()));
+                    stale = Some((
+                        Arc::clone(&entry.etag),
+                        entry.exact_digest,
+                        entry.body.clone(),
+                    ));
                 }
                 continue;
             }
             if now_ms >= entry.cached_at_ms && now_ms - entry.cached_at_ms < entry.ttl_ms {
                 return HotLookup::Fresh(
-                    entry.etag.clone(),
+                    Arc::clone(&entry.etag),
                     entry.exact_digest,
                     entry.body.clone(),
                 );
             }
             if kind == HotRouteKind::ModelOptions && stale.is_none() {
-                stale = Some((entry.etag.clone(), entry.exact_digest, entry.body.clone()));
+                stale = Some((
+                    Arc::clone(&entry.etag),
+                    entry.exact_digest,
+                    entry.body.clone(),
+                ));
             }
         }
         match stale {
@@ -710,7 +721,7 @@ pub(in crate::edge) async fn hot_route_cache(
                     limited: false,
                 };
                 let raw = crate::tagged::tag_raw(&caller, &bytes);
-                let etag = crate::tagged::hex16(&raw);
+                let etag: Arc<str> = Arc::from(crate::tagged::hex16(&raw));
                 let exact_digest = crate::tagged::ExactDigest(raw);
                 let current_limits = app.limits.version();
                 let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
@@ -723,7 +734,7 @@ pub(in crate::edge) async fn hot_route_cache(
                         from_disk: true,
                         directory: Arc::downgrade(&directory),
                         availability_quota: Arc::downgrade(&availability_quota),
-                        etag: etag.clone(),
+                        etag: Arc::clone(&etag),
                         exact_digest,
                         body: bytes.clone(),
                         cached_at_ms: saved_at_ms,
@@ -775,7 +786,7 @@ pub(in crate::edge) async fn hot_route_cache(
                     limited: false,
                 };
                 let raw = crate::tagged::tag_raw(&caller, &bytes);
-                let etag = crate::tagged::hex16(&raw);
+                let etag: Arc<str> = Arc::from(crate::tagged::hex16(&raw));
                 let exact_digest = crate::tagged::ExactDigest(raw);
                 let current_limits = app.limits.version();
                 let quota_content_epoch = app.snapshot_cache.quota_content_epoch();
@@ -796,7 +807,7 @@ pub(in crate::edge) async fn hot_route_cache(
                             from_disk: true,
                             directory: Arc::downgrade(&directory),
                             availability_quota: Arc::downgrade(&availability_quota),
-                            etag: etag.clone(),
+                            etag: Arc::clone(&etag),
                             exact_digest,
                             body: bytes.clone(),
                             cached_at_ms: filled_at_ms,
@@ -843,12 +854,15 @@ pub(in crate::edge) async fn hot_route_cache(
         reader: crate::bound_privacy::Reader::Owner,
         limited: kind == HotRouteKind::BackendUsage && !accounts,
     };
-    let (etag, exact_digest) = if kind == HotRouteKind::BackendUsage {
+    let (etag, exact_digest): (Arc<str>, _) = if kind == HotRouteKind::BackendUsage {
         let tag = tag_ignoring_json_fields(&caller, &bytes, &[b"\"observed_at\":"]);
-        (tag, crate::tagged::body_exact_digest(&bytes))
+        (Arc::from(tag), crate::tagged::body_exact_digest(&bytes))
     } else {
         let raw = crate::tagged::tag_raw(&caller, &bytes);
-        (crate::tagged::hex16(&raw), crate::tagged::ExactDigest(raw))
+        (
+            Arc::from(crate::tagged::hex16(&raw)),
+            crate::tagged::ExactDigest(raw),
+        )
     };
     let filled_at_ms = app.clock.now_ms();
     let after_limits = app.limits.version();
@@ -881,7 +895,7 @@ pub(in crate::edge) async fn hot_route_cache(
                     from_disk: false,
                     directory: Arc::downgrade(&directory),
                     availability_quota: Arc::downgrade(&availability_quota),
-                    etag: etag.clone(),
+                    etag: Arc::clone(&etag),
                     exact_digest,
                     body: bytes.clone(),
                     cached_at_ms: filled_at_ms,

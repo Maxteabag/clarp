@@ -132,7 +132,10 @@ pub(super) fn card(call: &ToolCall) -> Value {
         ToolStatus::Running => {}
         ToolStatus::Interrupted => card["status"] = json!("interrupted"),
         ToolStatus::Ok | ToolStatus::Error => {
-            let came_back = Value::from(call.output.clone().unwrap_or_default());
+            let came_back = match call.output.as_deref() {
+                Some(out) => Value::String(out.to_owned()),
+                None => Value::String(String::new()),
+            };
             tools::returned(&mut card, &came_back, call.status == ToolStatus::Error);
         }
     }
@@ -182,6 +185,7 @@ pub fn row(version: &Versioned) -> Value {
         }
         return row;
     }
+    let kind = version.entry.automation_kind();
     let mut row = json!({
         "id": version.entry.id(),
         "role": "assistant",
@@ -195,8 +199,8 @@ pub fn row(version: &Versioned) -> Value {
         "tool_name": null,
         "tools": [],
         "display_cells": [],
-        "automated": false,
-        "automation_kind": "",
+        "automated": !kind.is_empty(),
+        "automation_kind": kind,
         "sender_agent_id": "",
         "sender_name": "",
         "sender_session": "",
@@ -205,10 +209,6 @@ pub fn row(version: &Versioned) -> Value {
         "reply_to_session": "",
         "audience": coordination::USER,
     });
-    // What a watcher or the Host's own routine began is marked, for an app to fold away.
-    let kind = version.entry.automation_kind();
-    row["automated"] = json!(!kind.is_empty());
-    row["automation_kind"] = json!(kind);
     match &version.entry {
         Entry::Message(message) => {
             row["role"] = json!("user");
@@ -219,7 +219,9 @@ pub fn row(version: &Versioned) -> Value {
                 Some(shown) => json!(shown),
                 None => json!(markup::strip_hidden_blocks(&message.text)),
             };
-            row["trace_id"] = json!(message.trace_id.clone().unwrap_or_default());
+            if let Some(trace_id) = message.trace_id.as_deref().filter(|s| !s.is_empty()) {
+                row["trace_id"] = json!(trace_id);
+            }
             // Read into a turn other than its own: that turn's trace (its `turn_id`) and number
             // (feature `read_into`), and how (`at`, feature `read_into_at`): `start`, with the
             // turn's own message in the prompt it began with, so it stands above the turn's work
@@ -230,7 +232,9 @@ pub fn row(version: &Versioned) -> Value {
                     "trace_id": into.trace_id, "turn": into.turn, "at": into.at.name(),
                 });
             }
-            row["origin"] = json!(message.origin.name());
+            if message.origin.name() != "user" {
+                row["origin"] = json!(message.origin.name());
+            }
             if let Some(sender) = &message.sender {
                 row["sender_agent_id"] = json!(sender.agent_id);
                 row["sender_name"] = json!(sender.name);
@@ -245,8 +249,12 @@ pub fn row(version: &Versioned) -> Value {
                 Some(shown) => json!(shown),
                 None => json!(said),
             };
-            row["trace_id"] = json!(reply.trace_id.clone().unwrap_or_default());
-            row["origin"] = json!(reply.origin.name());
+            if let Some(trace_id) = reply.trace_id.as_deref().filter(|s| !s.is_empty()) {
+                row["trace_id"] = json!(trace_id);
+            }
+            if reply.origin.name() != "user" {
+                row["origin"] = json!(reply.origin.name());
+            }
             // An answer to another agent says whom it answers. It never names that agent
             // as its sender: the answer is this agent's own. The name and the session are
             // filled in by whoever knows the fleet ([`reply_to`]).
@@ -254,17 +262,19 @@ pub fn row(version: &Versioned) -> Value {
                 row["reply_to_agent_id"] = json!(agent_id);
             }
             // The tools its message calls, a card each, in the message's order.
-            row["tools"] = version
-                .tools
-                .iter()
-                .filter(|c| c.cell.is_none())
-                .map(card)
-                .collect();
-            row["display_cells"] = version
-                .tools
-                .iter()
-                .filter_map(|c| c.cell.as_ref().map(|cell| cell_shown(cell, c)))
-                .collect();
+            if !version.tools.is_empty() {
+                row["tools"] = version
+                    .tools
+                    .iter()
+                    .filter(|c| c.cell.is_none())
+                    .map(card)
+                    .collect();
+                row["display_cells"] = version
+                    .tools
+                    .iter()
+                    .filter_map(|c| c.cell.as_ref().map(|cell| cell_shown(cell, c)))
+                    .collect();
+            }
             // What a message said, it said along the way when tool work came after it in
             // its turn, and at the end otherwise. One that said nothing has no phase, and
             // neither has one that is still being written.
@@ -284,8 +294,12 @@ pub fn row(version: &Versioned) -> Value {
         // A call no message of the agent carries is a row by itself.
         Entry::Tool(call) => {
             row["kind"] = json!("tool");
-            row["trace_id"] = json!(call.trace_id.clone().unwrap_or_default());
-            row["origin"] = json!(call.origin.name());
+            if let Some(trace_id) = call.trace_id.as_deref().filter(|s| !s.is_empty()) {
+                row["trace_id"] = json!(trace_id);
+            }
+            if call.origin.name() != "user" {
+                row["origin"] = json!(call.origin.name());
+            }
             row["tool_name"] = json!(call.name);
             // Shown as its tool's own reader shows it where that is a cell, and as a card
             // otherwise: never both, since an app shows each.
@@ -302,14 +316,15 @@ pub fn row(version: &Versioned) -> Value {
             row["origin"] = json!("system");
             row["kind"] = json!(Notice::TRANSIT);
             row["text"] = json!(notice.text);
-            row["trace_id"] = json!("");
         }
         Entry::Notice(notice)
             if matches!(notice.code.as_str(), Notice::TURN_FAILED | Notice::SYSTEM) =>
         {
             row["origin"] = json!("system");
             row["text"] = json!(notice.text);
-            row["trace_id"] = json!(notice.trace_id.clone().unwrap_or_default());
+            if let Some(trace_id) = notice.trace_id.as_deref().filter(|s| !s.is_empty()) {
+                row["trace_id"] = json!(trace_id);
+            }
             // The failure's kind (`failure_kind`), as the turn's end has it in `turn.kind`. Not
             // the row's `kind`, which says what sort of row it is.
             if let Some(kind) = &notice.kind {
@@ -319,14 +334,18 @@ pub fn row(version: &Versioned) -> Value {
         Entry::Notice(notice) => {
             row["kind"] = json!("notice");
             row["text"] = json!(notice.text);
-            row["trace_id"] = json!(notice.trace_id.clone().unwrap_or_default());
+            if let Some(trace_id) = notice.trace_id.as_deref().filter(|s| !s.is_empty()) {
+                row["trace_id"] = json!(trace_id);
+            }
         }
         // What the agent left for its user: an ordinary reply to every app, kind `note`.
         Entry::Note(note) => {
             row["kind"] = json!(clarp_kernel::coordination::NOTE_KIND);
             row["origin"] = json!(clarp_kernel::coordination::NOTE_ORIGIN);
             row["text"] = json!(note.text);
-            row["trace_id"] = json!(note.trace_id.clone().unwrap_or_default());
+            if let Some(trace_id) = note.trace_id.as_deref().filter(|s| !s.is_empty()) {
+                row["trace_id"] = json!(trace_id);
+            }
         }
         // Served as it came, above.
         Entry::Imported(_) => {}
@@ -338,8 +357,12 @@ pub fn row(version: &Versioned) -> Value {
     }
     // A row of a turn that answers another agent is for the agents; a note never is. Whether
     // the agent's rows are shown so at all is its page's to say ([`log_response`]).
-    let marked = version.coordination.as_ref().map(|_| coordination::AGENTS);
-    row["audience"] = json!(coordination::row_audience(row["kind"].as_str(), marked));
+    if version.coordination.is_some() {
+        let audience = coordination::row_audience(row["kind"].as_str(), Some(coordination::AGENTS));
+        if audience != coordination::USER {
+            row["audience"] = json!(audience);
+        }
+    }
     row
 }
 
@@ -510,15 +533,23 @@ pub fn log_response(
 }
 
 /// A text as a card's header shows it: 240 signs at most, the last of them an ellipsis.
+/// Truncates in place to avoid allocating intermediate `String` buffers.
 fn compact_owned(value: Value) -> Value {
     match value {
-        Value::String(text) => {
-            if text.len() <= 240 || text.chars().count() <= 240 {
-                Value::String(text)
-            } else {
-                let cut: String = text.chars().take(239).collect();
-                json!(format!("{}…", cut.trim_end()))
+        Value::String(mut text) => {
+            if text.len() <= 240 {
+                return Value::String(text);
             }
+            let mut indices = text.char_indices();
+            if let Some((cut_at, _)) = indices.nth(239)
+                && indices.next().is_some()
+            {
+                text.truncate(cut_at);
+                let trimmed = text.trim_end().len();
+                text.truncate(trimmed);
+                text.push('…');
+            }
+            Value::String(text)
         }
         other => other,
     }
@@ -571,13 +602,36 @@ fn cut_utf8_bytes(text: &str, max_bytes: usize) -> &str {
     &text[..end]
 }
 
+struct ByteCounter(usize);
+
+impl std::io::Write for ByteCounter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Computes the exact compact JSON byte length of `value` with zero heap allocation.
+pub(crate) fn serialized_json_len(value: &Value) -> usize {
+    let mut counter = ByteCounter(0);
+    if serde_json::to_writer(&mut counter, value).is_ok() {
+        counter.0
+    } else {
+        0
+    }
+}
+
 fn truncate_large_fields_in_object(obj: &mut Map<String, Value>, keys: &[&str], limit: usize) {
     for &key in keys {
         if let Some(Value::String(text)) = obj.get_mut(key)
             && text.len() > limit
         {
-            let cut = cut_utf8_bytes(text, limit).to_owned();
-            *text = cut;
+            let end = cut_utf8_bytes(text, limit).len();
+            text.truncate(end);
         }
     }
 }
@@ -594,7 +648,7 @@ pub fn apply_log_budget(response: &mut Value, is_delta: bool) {
     };
     let mut sizes = Vec::with_capacity(rows.len());
     for row in rows.iter_mut() {
-        let full_bytes = serde_json::to_vec(row).map_or(0, |buf| buf.len());
+        let full_bytes = serialized_json_len(row);
         if full_bytes > LOG_ROW_PREVIEW_THRESHOLD_BYTES {
             if let Some(obj) = row.as_object_mut() {
                 truncate_large_fields_in_object(
@@ -627,8 +681,12 @@ pub fn apply_log_budget(response: &mut Value, is_delta: bool) {
                 obj.insert("truncated".to_owned(), Value::Bool(true));
                 obj.insert("full_bytes".to_owned(), json!(full_bytes));
             }
-            let preview_bytes = serde_json::to_vec(row).map_or(full_bytes, |buf| buf.len());
-            sizes.push(preview_bytes);
+            let preview_bytes = serialized_json_len(row);
+            sizes.push(if preview_bytes > 0 {
+                preview_bytes
+            } else {
+                full_bytes
+            });
         } else {
             sizes.push(full_bytes);
         }

@@ -736,7 +736,7 @@ fn hot_route_cache_replaces_same_slot_and_enforces_byte_budget() {
         from_disk: false,
         directory: Arc::downgrade(&dir),
         availability_quota: Arc::downgrade(&quota),
-        etag: tag.to_owned(),
+        etag: Arc::from(tag),
         exact_digest: crate::tagged::ExactDigest([0u8; 16]),
         body: axum::body::Bytes::from(vec![b'x'; bytes]),
         cached_at_ms: 1000,
@@ -746,7 +746,7 @@ fn hot_route_cache_replaces_same_slot_and_enforces_byte_budget() {
     // Replacing same (kind, query, accounts) overwrites in place.
     store_hot_route(&cache, make(HotRouteKind::ModelOptions, "", 2 << 20, "t2"));
     assert_eq!(cache.hot_routes.lock().unwrap().len(), 1);
-    assert_eq!(cache.hot_routes.lock().unwrap()[0].etag, "t2");
+    assert_eq!(cache.hot_routes.lock().unwrap()[0].etag.as_ref(), "t2");
     // Adding 3 MiB evicts the 2 MiB entry to stay under 4 MiB total.
     store_hot_route(
         &cache,
@@ -754,7 +754,7 @@ fn hot_route_cache_replaces_same_slot_and_enforces_byte_budget() {
     );
     let entries = cache.hot_routes.lock().unwrap();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].etag, "t3");
+    assert_eq!(entries[0].etag.as_ref(), "t3");
 }
 
 #[test]
@@ -840,7 +840,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
         cartesia_voices: None,
         views: Vec::new(),
         alive_hash: 0,
-        etag: tag.to_owned(),
+        etag: Arc::from(tag),
         exact_digest: crate::tagged::ExactDigest([0u8; 16]),
         body: axum::body::Bytes::from(vec![b'x'; bytes]),
         cached_at_ms: 1000,
@@ -876,12 +876,12 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
         assert!(
             entries
                 .iter()
-                .any(|e| e.caller == agent_a && e.etag == "tag-a")
+                .any(|e| e.caller == agent_a && e.etag.as_ref() == "tag-a")
         );
         assert!(
             entries
                 .iter()
-                .any(|e| e.caller == agent_b && e.etag == "tag-b")
+                .any(|e| e.caller == agent_b && e.etag.as_ref() == "tag-b")
         );
         assert!(!entries.iter().any(|e| e.caller == unknown));
     }
@@ -890,7 +890,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
     let entries = cache.scoped_snapshots.lock().unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].caller, unknown);
-    assert_eq!(entries[0].etag, "tag-u");
+    assert_eq!(entries[0].etag.as_ref(), "tag-u");
 }
 
 #[tokio::test]

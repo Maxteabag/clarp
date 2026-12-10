@@ -56,7 +56,7 @@ pub(in crate::edge) struct CachedSnapshot {
     pub(in crate::edge) cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
     pub(in crate::edge) views: Vec<std::sync::Weak<crate::agent::View>>,
     pub(in crate::edge) alive_hash: u64,
-    pub(in crate::edge) etag: String,
+    pub(in crate::edge) etag: Arc<str>,
     pub(in crate::edge) exact_digest: crate::tagged::ExactDigest,
     pub(in crate::edge) body: axum::body::Bytes,
     pub(in crate::edge) cached_at_ms: i64,
@@ -74,7 +74,7 @@ pub(in crate::edge) struct ScopedCachedSnapshot {
     pub(in crate::edge) cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
     pub(in crate::edge) views: Vec<std::sync::Weak<crate::agent::View>>,
     pub(in crate::edge) alive_hash: u64,
-    pub(in crate::edge) etag: String,
+    pub(in crate::edge) etag: Arc<str>,
     pub(in crate::edge) exact_digest: crate::tagged::ExactDigest,
     pub(in crate::edge) body: axum::body::Bytes,
     pub(in crate::edge) cached_at_ms: i64,
@@ -117,7 +117,7 @@ pub(in crate::edge) struct CachedOneAgent {
     pub(in crate::edge) cartesia_voices: Option<std::sync::Weak<Vec<Value>>>,
     pub(in crate::edge) view: std::sync::Weak<crate::agent::View>,
     pub(in crate::edge) descendants: Vec<(usize, std::sync::Weak<crate::agent::View>)>,
-    pub(in crate::edge) etag: String,
+    pub(in crate::edge) etag: Arc<str>,
     pub(in crate::edge) exact_digest: crate::tagged::ExactDigest,
     pub(in crate::edge) body: axum::body::Bytes,
     pub(in crate::edge) cached_at_ms: i64,
@@ -128,7 +128,7 @@ pub(in crate::edge) struct CachedBackgroundJobs {
     pub(in crate::edge) limited: bool,
     pub(in crate::edge) snapshot_revision: u64,
     pub(in crate::edge) directory: std::sync::Weak<Directory>,
-    pub(in crate::edge) etag: String,
+    pub(in crate::edge) etag: Arc<str>,
     pub(in crate::edge) exact_digest: crate::tagged::ExactDigest,
     pub(in crate::edge) body: axum::body::Bytes,
     pub(in crate::edge) cached_at_ms: i64,
@@ -324,10 +324,14 @@ pub(in crate::edge) fn snapshot_ttl_ms(
     let mut ttl = SNAPSHOT_TTL_QUIET_MS;
     for row in agents {
         let busy = row.busy.unwrap_or(false);
+        let has_pending = row.pending_decision_count.unwrap_or(0) > 0;
+        let member = if busy || has_pending {
+            directory.by_session_any(&row.session)
+        } else {
+            None
+        };
         let last_alive = if busy {
-            directory
-                .by_session_any(&row.session)
-                .and_then(|member| member.agent.last_alive_ms())
+            member.and_then(|m| m.agent.last_alive_ms())
         } else {
             None
         };
@@ -337,8 +341,8 @@ pub(in crate::edge) fn snapshot_ttl_ms(
                 break;
             }
         }
-        if row.pending_decision_count.unwrap_or(0) > 0
-            && let Some(member) = directory.by_session_any(&row.session)
+        if has_pending
+            && let Some(member) = member
             && let Some(expires_at) = member
                 .agent
                 .view()
@@ -452,7 +456,7 @@ pub(in crate::edge) fn lookup_owner_snapshot(
     probe: &SnapshotCacheProbe,
     directory: &Arc<Directory>,
     now_ms: i64,
-) -> Option<(String, crate::tagged::ExactDigest, axum::body::Bytes)> {
+) -> Option<(Arc<str>, crate::tagged::ExactDigest, axum::body::Bytes)> {
     let entries = app
         .snapshot_cache
         .snapshots
@@ -472,7 +476,7 @@ pub(in crate::edge) fn lookup_owner_snapshot(
                 )
                 && views_and_alive_match(&entry.views, entry.alive_hash, directory, now_ms)
         })
-        .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+        .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
 }
 
 pub(in crate::edge) fn lookup_scoped_snapshot(
@@ -481,7 +485,7 @@ pub(in crate::edge) fn lookup_scoped_snapshot(
     probe: &SnapshotCacheProbe,
     directory: &Arc<Directory>,
     now_ms: i64,
-) -> Option<(String, crate::tagged::ExactDigest, axum::body::Bytes)> {
+) -> Option<(Arc<str>, crate::tagged::ExactDigest, axum::body::Bytes)> {
     let entries = app
         .snapshot_cache
         .scoped_snapshots
@@ -502,7 +506,7 @@ pub(in crate::edge) fn lookup_scoped_snapshot(
                 )
                 && views_and_alive_match(&entry.views, entry.alive_hash, directory, now_ms)
         })
-        .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+        .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
 }
 
 pub(in crate::edge) fn store_scoped_snapshot(cache: &SnapshotCache, entry: ScopedCachedSnapshot) {

@@ -2062,3 +2062,71 @@ fn a_job_that_ended_is_told_once_per_run_and_end_and_never_a_helpers_mirror() {
         );
     }
 }
+
+#[test]
+fn zero_alloc_serialized_json_len_matches_serde_json_to_vec_exactly() {
+    let samples = [
+        json!(null),
+        json!({"id": "row-1", "text": "Hello \"world\" \n\t — æøå 🚀", "nested": [1, 2.5, true, {"a": "b"}]}),
+        json!({"turns": [{"text": "a".repeat(20_000), "tools": [{"output": "é".repeat(5_000)}]}]}),
+    ];
+    for sample in &samples {
+        assert_eq!(
+            messages::serialized_json_len(sample),
+            serde_json::to_vec(sample).unwrap().len()
+        );
+    }
+}
+
+#[test]
+fn log_budget_in_place_truncation_and_header_compaction_preserve_utf8_wire_parity() {
+    // 140 KiB of 2-byte UTF-8 chars triggers >128 KiB preview truncation across a UTF-8 boundary.
+    let big_utf8 = "ø".repeat(75_000);
+    let mut response = json!({
+        "has_more": false,
+        "turns": [
+            { "id": "old", "text": "x".repeat(120_000), "tools": [], "display_cells": [] },
+            { "id": "mid", "text": "y".repeat(120_000), "tools": [], "display_cells": [] },
+            {
+                "id": "huge",
+                "text": big_utf8,
+                "tools": [{ "output": "z".repeat(30_000) }],
+                "display_cells": [{ "detail": "w".repeat(30_000) }]
+            }
+        ]
+    });
+    let expected_huge_full = serde_json::to_vec(&response["turns"][2]).unwrap().len();
+    apply_log_budget(&mut response, false);
+    assert_eq!(response["has_more"], true);
+    let turns = response["turns"].as_array().unwrap();
+    let huge = turns.last().unwrap();
+    assert_eq!(huge["id"], "huge");
+    assert_eq!(huge["truncated"], true);
+    assert_eq!(huge["full_bytes"], expected_huge_full);
+    assert!(huge["text"].as_str().unwrap().len() <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES);
+    assert!(huge["tools"][0]["output"].as_str().unwrap().len() <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES);
+    assert!(
+        huge["display_cells"][0]["detail"].as_str().unwrap().len()
+            <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES
+    );
+
+    // Compact header preserves exact 240-char cap with trailing space trimmed and ellipsis appended.
+    let long_summary = format!("{}   extra", "å".repeat(236));
+    let mut details = json!({
+        "turns": [{
+            "tools": [{
+                "id": "t1",
+                "name": "Bash",
+                "summary": long_summary,
+                "action": "run",
+                "status": "ok"
+            }],
+            "display_cells": []
+        }]
+    });
+    without_tool_details(&mut details);
+    let summary = details["turns"][0]["tools"][0]["summary"].as_str().unwrap();
+    assert!(summary.ends_with('…'));
+    assert_eq!(summary.chars().count(), 237);
+    assert_eq!(summary, format!("{}…", "å".repeat(236)));
+}

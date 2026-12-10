@@ -91,7 +91,7 @@ async fn background_jobs(
                         && now >= entry.cached_at_ms
                         && now - entry.cached_at_ms < entry.ttl_ms
                 })
-                .map(|entry| (entry.etag.clone(), entry.exact_digest, entry.body.clone()))
+                .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
         };
         if let Some((etag, exact_digest, body)) = hit {
             if if_none_match_hits(&headers, &etag) {
@@ -187,7 +187,7 @@ async fn background_jobs(
             reader: crate::bound_privacy::Reader::Owner,
             limited,
         };
-        let etag = tag_ignoring_json_fields(
+        let etag: Arc<str> = Arc::from(tag_ignoring_json_fields(
             &caller,
             &serialized,
             &[
@@ -195,7 +195,7 @@ async fn background_jobs(
                 b"\"elapsed_ms\":",
                 b"\"heartbeat_age_ms\":",
             ],
-        );
+        ));
         let exact_digest = crate::tagged::body_exact_digest(&serialized);
         let bytes = axum::body::Bytes::from(serialized);
         if ttl_ms > 0 && after_revision == revision {
@@ -212,7 +212,7 @@ async fn background_jobs(
                 limited,
                 snapshot_revision: revision,
                 directory: Arc::downgrade(&directory),
-                etag: etag.clone(),
+                etag: Arc::clone(&etag),
                 exact_digest,
                 body: bytes.clone(),
                 cached_at_ms: now,
