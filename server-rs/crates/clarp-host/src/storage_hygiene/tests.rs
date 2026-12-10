@@ -147,7 +147,7 @@ fn sub_agents_prunes_stale_and_excess_groups_while_preserving_active_and_latest_
 fn upload_staging_prunes_only_stale_hidden_temp_files_and_preserves_attachments() {
     let dir = TempDir::new("uploads");
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000_000);
-    let session_dir = dir.path().join("neon-fixer");
+    let session_dir = dir.path().join("builder-agent");
     let records_dir = dir.path().join(".upload-records");
     fs::create_dir_all(&session_dir).unwrap();
     fs::create_dir_all(&records_dir).unwrap();

@@ -742,6 +742,10 @@ fn no_personal_or_corp_identifiers_in_tracked_files() {
         concat!("xp", "s15"),
         concat!("xp", "s-15"),
         concat!("xp", "s 15"),
+        concat!("ha", "zel-74f6"),
+        concat!("ar", "nie-85ef"),
+        concat!("jas", "per-050b"),
+        concat!("maxi", "mus-6c37"),
     ];
 
     fn collect_text_files(dir: &Path, out: &mut Vec<PathBuf>) {

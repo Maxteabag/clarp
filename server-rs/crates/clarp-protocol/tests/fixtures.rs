@@ -113,7 +113,7 @@ fn an_event_from_a_newer_host_is_unknown_and_an_unknown_field_is_ignored() {
 
 #[test]
 fn an_agent_state_writes_the_wire_names() {
-    let text = r#"{"type":"agent-state","session":"maximus-6c37","agent_id":"a1","kind":"thinking","ts":5}"#;
+    let text = r#"{"type":"agent-state","session":"lead-agent-1a2b","agent_id":"a1","kind":"thinking","ts":5}"#;
     let envelope: Envelope = serde_json::from_str(text).unwrap();
     let Event::AgentState(ref state) = envelope.event else {
         panic!("an agent-state reads as one")

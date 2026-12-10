@@ -164,7 +164,7 @@ Owner policy (22 Nov 2026), after 30 real issues had lain unowned for weeks: "Ha
 GitHub issuene? Hvorfor var de ute?" Found it, filed it, moved on is not allowed.
 
 - When you file an issue, give it an owner and a target date in the same step: the label
-  `owner:<agent session>` (the agent who will fix it, e.g. `owner:maximus-6c37`; all agents act
+  `owner:<agent-session>` (the agent who will fix it, e.g. `owner:host-lead`; all agents act
   as one GitHub account, so an assignee names no one) and a line `Target: YYYY-MM-DD` in the body.
   If you can't name an owner, it goes to the area's owner (the Rust Host, iOS, Android, the Rust
   desktop) and you tell them in the same turn.
@@ -174,10 +174,9 @@ GitHub issuene? Hvorfor var de ute?" Found it, filed it, moved on is not allowed
   date, for more than 3 days: the owner, or for an unowned issue its area owner (below). The
   front desk hears only about issues no area owns. It is the `clarp-issue-owners` timer
   in the owner's dotfiles, running on the primary workstation at 09:30.
-- Area owners, when no one else takes it: the Rust Host `owner:maximus-6c37`; iOS
-  `owner:arnie-85ef`; Android `owner:ethan`; the Rust desktop `owner:jasper-050b`; everything
-  else in this repository, and issues filed by a person rather than an agent, `owner:arnold`
-  (the release owner), who triages them.
+- Area owners, when no one else takes it: use the area's `owner:<agent-session>` label for the
+  active area maintainer (Rust Host, iOS, Android, Rust desktop), or `owner:<release-owner>` for
+  everything else in this repository and issues filed by a person rather than an agent.
 - Create the label if it doesn't exist yet (`gh label create owner:<session>`). An owner whose
   session is archived or gone hands the issue to the area owner; the release owner moves such
   labels when he finds them.

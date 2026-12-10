@@ -143,16 +143,18 @@ impl Drop for Finish {
 
 impl Forking {
     fn new(name: &str) -> Self {
+        Self::with_config(name, Some("[conversation_forks]\nagents = [\"oak\"]\n"))
+    }
+
+    fn with_config(name: &str, config_toml: Option<&str>) -> Self {
         let place = Place::new(name);
         let claude = place.root.join("claude");
         program(&claude, CLAUDE);
         let xdg = place.root.join("xdg");
         std::fs::create_dir_all(xdg.join("clarp-host")).unwrap();
-        std::fs::write(
-            xdg.join("clarp-host/config.toml"),
-            "[conversation_forks]\nagents = [\"oak\"]\n",
-        )
-        .unwrap();
+        if let Some(config_toml) = config_toml {
+            std::fs::write(xdg.join("clarp-host/config.toml"), config_toml).unwrap();
+        }
         let world = [
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
             ("XDG_CONFIG_HOME", xdg.to_str().unwrap()),
@@ -468,4 +470,129 @@ fn a_stopped_fork_that_had_not_answered_settles_its_message_as_stopped_in_what_a
     assert_eq!(runs, 1, "only the fork's: {:?}", forking.launches());
     assert!(log_row(host, "oak", "u-1").is_some());
     forking.grace();
+}
+
+#[test]
+fn conversation_forks_are_enabled_by_default_and_honor_opt_out_and_allowlist_configs() {
+    // 1. Absent [conversation_forks]: enabled by default for compatible backends in Conversation
+    // view, off for unsupported backends, and never forks in Session view.
+    {
+        let forking = Forking::with_config("fork-default-on", None);
+        let host = &forking.host;
+        host.post(
+            "/agents",
+            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
+        );
+        host.post(
+            "/agent-chat-view",
+            json!({"session": "birch", "chat_view": "session"}),
+        );
+        host.post(
+            "/agents",
+            json!({"name": "MuseOne", "session": "muse-one", "backend": "muse"}),
+        );
+        assert_eq!(row(host, "oak")["conversation_fork"], true);
+        assert_eq!(row(host, "birch")["conversation_fork"], true);
+        assert_eq!(row(host, "muse-one")["conversation_fork"], false);
+
+        // Oak (Conversation view) actually forks without any config.toml entry.
+        forking.busy_for_an_agent();
+        host.send("oak", "U: default fork check", "u-def-1");
+        waited(host, "default-on fork reply", || {
+            host.get("/log?session=oak&limit=100")["turns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|turn| turn["text"] == "Here, from the fork.")
+        });
+        assert!(forking.at("fork-running").exists());
+        std::fs::write(forking.at("finish"), "").unwrap();
+        waited(host, "default-on turns to finish", || {
+            forking.at("main-gone").exists() && forking.at("fork-gone").exists()
+        });
+    }
+
+    // Session view STILL never forks even with absent [conversation_forks].
+    {
+        let forking = Forking::with_config("fork-default-session-view", None);
+        let host = &forking.host;
+        host.post(
+            "/agent-chat-view",
+            json!({"session": "oak", "chat_view": "session"}),
+        );
+        forking.busy_for_an_agent();
+        host.send("oak", "U: session view stays direct", "u-sess-1");
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(
+            !forking.at("fork-running").exists(),
+            "Session view must never launch a fork: {:?}",
+            forking.launches()
+        );
+        std::fs::write(forking.at("finish"), "").unwrap();
+    }
+
+    // 2. enabled = false -> disabled for all.
+    {
+        let forking = Forking::with_config(
+            "fork-disabled",
+            Some("[conversation_forks]\nenabled = false\n"),
+        );
+        let host = &forking.host;
+        host.post(
+            "/agents",
+            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
+        );
+        assert_eq!(row(host, "oak")["conversation_fork"], false);
+        assert_eq!(row(host, "birch")["conversation_fork"], false);
+    }
+
+    // 3. agents = ["*"] -> enabled for all compatible backends.
+    {
+        let forking = Forking::with_config(
+            "fork-wildcard",
+            Some("[conversation_forks]\nagents = [\"*\"]\n"),
+        );
+        let host = &forking.host;
+        host.post(
+            "/agents",
+            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
+        );
+        host.post(
+            "/agents",
+            json!({"name": "MuseOne", "session": "muse-one", "backend": "muse"}),
+        );
+        assert_eq!(row(host, "oak")["conversation_fork"], true);
+        assert_eq!(row(host, "birch")["conversation_fork"], true);
+        assert_eq!(row(host, "muse-one")["conversation_fork"], false);
+    }
+
+    // 4. agents = ["oak"] -> only "oak" enabled; "birch" disabled.
+    {
+        let forking = Forking::with_config(
+            "fork-narrow",
+            Some("[conversation_forks]\nagents = [\"oak\"]\n"),
+        );
+        let host = &forking.host;
+        host.post(
+            "/agents",
+            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
+        );
+        assert_eq!(row(host, "oak")["conversation_fork"], true);
+        assert_eq!(row(host, "birch")["conversation_fork"], false);
+    }
+
+    // 5. agents = [] -> disabled for all.
+    {
+        let forking = Forking::with_config(
+            "fork-empty-list",
+            Some("[conversation_forks]\nagents = []\n"),
+        );
+        let host = &forking.host;
+        host.post(
+            "/agents",
+            json!({"name": "Birch", "session": "birch", "backend": "claude"}),
+        );
+        assert_eq!(row(host, "oak")["conversation_fork"], false);
+        assert_eq!(row(host, "birch")["conversation_fork"], false);
+    }
 }

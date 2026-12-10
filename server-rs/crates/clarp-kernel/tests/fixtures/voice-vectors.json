@@ -330,19 +330,19 @@
     "session": ""
    },
    {
-    "name": "1794800000000__maximus-6c37.mp3",
+    "name": "1794800000000__lead-agent-1a2b.mp3",
     "now_ms": 1794800000000,
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    {
-    "name": "0__maximus-6c37.mp3",
+    "name": "0__lead-agent-1a2b.mp3",
     "now_ms": 0,
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    {
-    "name": "7__maximus-6c37.mp3",
+    "name": "7__lead-agent-1a2b.mp3",
     "now_ms": 7,
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    {
     "name": "1794800000000__hasspace.mp3",
@@ -472,8 +472,8 @@
     "ts": 1794800000000
    },
    {
-    "name": "1794800000000__maximus-6c37.mp3",
-    "session": "maximus-6c37",
+    "name": "1794800000000__lead-agent-1a2b.mp3",
+    "session": "lead-agent-1a2b",
     "ts": 1794800000000
    },
    {
@@ -6312,7 +6312,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {},
@@ -6357,7 +6357,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {},
@@ -6420,7 +6420,7 @@
    "fallback": "none",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6445,7 +6445,7 @@
    "fallback": "none",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6469,7 +6469,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {
@@ -6477,7 +6477,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6508,7 +6508,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6539,7 +6539,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6562,7 +6562,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {
@@ -6570,7 +6570,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6601,7 +6601,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6632,7 +6632,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6660,7 +6660,7 @@
    "fallback": "none",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6708,7 +6708,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {},
@@ -6753,7 +6753,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {},
@@ -6816,7 +6816,7 @@
    "fallback": "",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6841,7 +6841,7 @@
    "fallback": "",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6865,7 +6865,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {
@@ -6873,7 +6873,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6904,7 +6904,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6935,7 +6935,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6958,7 +6958,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {
@@ -6966,7 +6966,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -6997,7 +6997,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7028,7 +7028,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7056,7 +7056,7 @@
    "fallback": "",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7104,7 +7104,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {},
@@ -7149,7 +7149,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {},
@@ -7212,7 +7212,7 @@
    "fallback": "cartesia",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7237,7 +7237,7 @@
    "fallback": "cartesia",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7261,7 +7261,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {
@@ -7269,7 +7269,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7300,7 +7300,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7331,7 +7331,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7354,7 +7354,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {
@@ -7362,7 +7362,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7393,7 +7393,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7424,7 +7424,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7452,7 +7452,7 @@
    "fallback": "cartesia",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7500,7 +7500,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {},
@@ -7545,7 +7545,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {},
@@ -7608,7 +7608,7 @@
    "fallback": "gemini",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7633,7 +7633,7 @@
    "fallback": "gemini",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7657,7 +7657,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {
@@ -7665,7 +7665,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7696,7 +7696,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7727,7 +7727,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7750,7 +7750,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {
@@ -7758,7 +7758,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7789,7 +7789,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7820,7 +7820,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7848,7 +7848,7 @@
    "fallback": "gemini",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -7896,7 +7896,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {},
@@ -7941,7 +7941,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {},
@@ -8004,7 +8004,7 @@
    "fallback": "elevenlabs",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8029,7 +8029,7 @@
    "fallback": "elevenlabs",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8053,7 +8053,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {
@@ -8061,7 +8061,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8092,7 +8092,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8123,7 +8123,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8146,7 +8146,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {
@@ -8154,7 +8154,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8185,7 +8185,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8216,7 +8216,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8244,7 +8244,7 @@
    "fallback": "elevenlabs",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8292,7 +8292,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {},
@@ -8337,7 +8337,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {},
@@ -8400,7 +8400,7 @@
    "fallback": "none",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8425,7 +8425,7 @@
    "fallback": "none",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8449,7 +8449,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {
@@ -8457,7 +8457,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8488,7 +8488,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8519,7 +8519,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8542,7 +8542,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "none",
    "override": {
@@ -8550,7 +8550,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8581,7 +8581,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8612,7 +8612,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8640,7 +8640,7 @@
    "fallback": "none",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8688,7 +8688,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {},
@@ -8733,7 +8733,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {},
@@ -8796,7 +8796,7 @@
    "fallback": "",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8821,7 +8821,7 @@
    "fallback": "",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8845,7 +8845,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {
@@ -8853,7 +8853,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8884,7 +8884,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8915,7 +8915,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8938,7 +8938,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "",
    "override": {
@@ -8946,7 +8946,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8977,7 +8977,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -8991,1986 +8991,6 @@
     }
    },
    "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "cartesia",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "gemini",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "gemini",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "gemini",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "gemini",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "gemini",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "none",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "none",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "none",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "none",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
    "route": {
     "fallback": "",
     "provider": "gemini",
@@ -10988,7 +9008,1987 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "cartesia",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "gemini",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "gemini",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "gemini",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "gemini",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "gemini",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "none",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "none",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "none",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "none",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11016,7 +11016,7 @@
    "fallback": "",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11064,7 +11064,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {},
@@ -11109,7 +11109,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {},
@@ -11172,7 +11172,7 @@
    "fallback": "cartesia",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11197,7 +11197,7 @@
    "fallback": "cartesia",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11221,7 +11221,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {
@@ -11229,7 +11229,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11260,7 +11260,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11291,7 +11291,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11314,7 +11314,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "cartesia",
    "override": {
@@ -11322,7 +11322,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11353,7 +11353,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11384,7 +11384,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11412,7 +11412,7 @@
    "fallback": "cartesia",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11460,7 +11460,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {},
@@ -11505,7 +11505,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {},
@@ -11568,7 +11568,7 @@
    "fallback": "gemini",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11593,7 +11593,7 @@
    "fallback": "gemini",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11617,7 +11617,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {
@@ -11625,7 +11625,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11656,7 +11656,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11687,7 +11687,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11710,7 +11710,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "gemini",
    "override": {
@@ -11718,7 +11718,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11749,7 +11749,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -11763,1986 +11763,6 @@
     }
    },
    "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "gemini",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "gemini",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {},
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "elevenlabs",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "elevenlabs",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "elevenlabs",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "elevenlabs",
-   "route": {
-    "fallback": "",
-    "provider": "elevenlabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "none",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "none",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "none",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "none",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "none",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "none",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "none",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "cartesia",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "cartesia",
-   "override": {
-    "cartesia_voice": "ca-arnold"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "cartesia",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "cartesia",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Arnold",
-    "persona": "Somebody Else",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Claude-5628",
-    "session": "claude-5628"
-   },
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {},
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": null,
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {},
-   "fallback": "gemini",
-   "override": {},
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "none",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "name": "Maximus",
-    "persona": "Maximus",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": "Ingrid",
-    "session": "ingrid"
-   },
-   "fallback": "gemini",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "INGRID",
-    "session": "other"
-   },
-   "fallback": "gemini",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "",
-    "provider": "gemini",
-    "voice": "Charon"
-   }
-  },
-  {
-   "agent": {
-    "persona": "Nobody",
-    "session": "maximus-6c37"
-   },
-   "fallback": "gemini",
-   "override": {
-    "elevenlabs_voice": "el-max",
-    "provider": "ElevenLabs"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
-   "route": {
-    "fallback": "gemini",
-    "provider": "ElevenLabs",
-    "voice": null
-   }
-  },
-  {
-   "agent": {
-    "persona": " Ingrid ",
-    "session": ""
-   },
-   "fallback": "gemini",
-   "override": {
-    "gemini_voice": "Charon",
-    "provider": "gemini"
-   },
-   "overrides": {
-    " maximus-6c37 ": {
-     "Provider": " ElevenLabs ",
-     "elevenlabs_voice": "el-max"
-    },
-    "Arnold": {
-     "cartesia_voice": "ca-arnold"
-    },
-    "Ingrid": {
-     "cartesia_voice": "",
-     "gemini_voice": "Charon",
-     "provider": "gemini"
-    }
-   },
-   "provider": "none",
    "route": {
     "fallback": "",
     "provider": "gemini",
@@ -13760,7 +11780,1987 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "gemini",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "gemini",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {},
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "elevenlabs",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "elevenlabs",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "elevenlabs",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "elevenlabs",
+   "route": {
+    "fallback": "",
+    "provider": "elevenlabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "none",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "none",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "none",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "none",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "none",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "none",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "none",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "cartesia",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "cartesia",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "cartesia",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "cartesia",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Claude-5628",
+    "session": "claude-5628"
+   },
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {},
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": null,
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {},
+   "fallback": "gemini",
+   "override": {},
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "none",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "name": "Maximus",
+    "persona": "Maximus",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": "Ingrid",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "INGRID",
+    "session": "other"
+   },
+   "fallback": "gemini",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "persona": "Nobody",
+    "session": "lead-agent-1a2b"
+   },
+   "fallback": "gemini",
+   "override": {
+    "elevenlabs_voice": "el-max",
+    "provider": "ElevenLabs"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "gemini",
+    "provider": "ElevenLabs",
+    "voice": null
+   }
+  },
+  {
+   "agent": {
+    "persona": " Ingrid ",
+    "session": ""
+   },
+   "fallback": "gemini",
+   "override": {
+    "gemini_voice": "Charon",
+    "provider": "gemini"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
+     "Provider": " ElevenLabs ",
+     "elevenlabs_voice": "el-max"
+    },
+    "Arnold": {
+     "cartesia_voice": "ca-arnold"
+    },
+    "Ingrid": {
+     "cartesia_voice": "",
+     "gemini_voice": "Charon",
+     "provider": "gemini"
+    }
+   },
+   "provider": "none",
+   "route": {
+    "fallback": "",
+    "provider": "gemini",
+    "voice": "Charon"
+   }
+  },
+  {
+   "agent": {
+    "name": "Arnold",
+    "persona": "Somebody Else",
+    "session": "ingrid"
+   },
+   "fallback": "gemini",
+   "override": {
+    "cartesia_voice": "ca-arnold"
+   },
+   "overrides": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -13788,7 +13788,7 @@
    "fallback": "gemini",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -13836,7 +13836,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {},
@@ -13881,7 +13881,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {},
@@ -13944,7 +13944,7 @@
    "fallback": "elevenlabs",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -13969,7 +13969,7 @@
    "fallback": "elevenlabs",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -13993,7 +13993,7 @@
    "agent": {
     "name": "Maximus",
     "persona": "Maximus",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {
@@ -14001,7 +14001,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -14032,7 +14032,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -14063,7 +14063,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -14086,7 +14086,7 @@
   {
    "agent": {
     "persona": "Nobody",
-    "session": "maximus-6c37"
+    "session": "lead-agent-1a2b"
    },
    "fallback": "elevenlabs",
    "override": {
@@ -14094,7 +14094,7 @@
     "provider": "ElevenLabs"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -14125,7 +14125,7 @@
     "provider": "gemini"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -14156,7 +14156,7 @@
     "cartesia_voice": "ca-arnold"
    },
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },
@@ -14184,7 +14184,7 @@
    "fallback": "elevenlabs",
    "override": {},
    "overrides": {
-    " maximus-6c37 ": {
+    " lead-agent-1a2b ": {
      "Provider": " ElevenLabs ",
      "elevenlabs_voice": "el-max"
     },

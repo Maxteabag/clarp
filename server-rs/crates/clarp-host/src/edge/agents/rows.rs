@@ -265,11 +265,9 @@ pub(crate) fn agent_row_typed(
         moved,
         coordination_visibility: visibility,
         coordination_override: choice,
-        conversation_fork: keep_bool(forks.allows(
-            &record.backend,
-            &record.agent_id,
-            &record.session,
-        )),
+        conversation_fork: keep_bool(
+            !archived && forks.allows(&record.backend, &record.agent_id, &record.session),
+        ),
         chat_view: crate::chat_view::preference(directory, &record.agent_id),
         working_audience,
         working_with,

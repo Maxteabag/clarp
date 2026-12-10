@@ -1,7 +1,7 @@
 # The Clarp Host in Rust: the brief
 
 Read this whole file before you touch `server-rs/`. It is the single source of truth for every agent in the
-program. The lead is **Maximus** (Clarp session `maximus-6c37`); Ask the lead, not the owner.
+program. The lead is **the lead** (Clarp session `lead-agent`); ask the lead, not the owner.
 Only the lead edits this file.
 
 ## 1. What the owner asked for
@@ -38,7 +38,7 @@ the Python server as the reference for behaviour the clients can observe.
 
 Owner rule, given through Hazel on 21 Nov 2026 at 12:39:
 
-> Remove all tests from the pipeline. We will do one single test at the very end when Maximus considers the work 100% done. Make this a rule also for future agents. Avoid making tests the bottleneck in developing.
+> Remove all tests from the pipeline. We will do one single test at the very end when the lead considers the work 100% done. Make this a rule also for future agents. Avoid making tests the bottleneck in developing.
 
 The lead gathers the evidence below once, in one full test pass when he considers the Rust Host complete.
 He fixes what the pass finds before putting the Host in front of the owner or installing it on a machine the owner
@@ -3902,7 +3902,7 @@ connection relay under the name the phone is paired with. Each of these is true 
 
 | Role | Session | Owns |
 |---|---|---|
-| Lead | `maximus-6c37` | this brief, the ports, the workspace, decisions; the split of what is left, the briefs, review, integration, landings, the final pass and the installed Host |
+| Lead | `lead-agent` | this brief, the ports, the workspace, decisions; the split of what is left, the briefs, review, integration, landings, the final pass and the installed Host |
 | Builders | helper agents of the lead, one for each piece | their piece, on a branch and in a worktree of their own, to the lead's brief |
 
 Stage 1 was built by the lead alone (Owner decision of 15 Nov 2026), and so was most of what followed.
@@ -3913,7 +3913,7 @@ into pieces. Each is built by a helper on Codex (`gpt-6.2-astra`, effort high), 
 (`~/GIT/clarp-worktrees/<piece>`, branch `rebuild/<piece>`). The lead writes the brief, reviews what comes
 back, puts the pieces together and lands them. He runs the final pass and owns the installation. A helper
 pushes its own branch and nothing else, installs nothing, messages nobody but the lead, and asks him when its
-brief does not say. The helpers' guide is `/var/tmp/maximus/helpers/GUIDE.md` on workstation. Where it and
+brief does not say. The helpers' guide is `/var/tmp/lead-agent/helpers/GUIDE.md` on workstation. Where it and
 this document differ, the guide is the newer.
 
 Out of scope by the owner's word of the same day: dreaming ("discard dreaming. It's an old feature"). In
@@ -3936,7 +3936,7 @@ come ("We will wait with reviewers", 16 Nov 2026).
   stage or train. `Server (Rust)`, the planted rules and conformance belong to the final pass in section 2.
   A quick local run can help understand a failure being fixed. It has no bearing on review or landing.
 - Report the branch, head, what it does and any blockers to the lead with `clarp-admin prompt --to
-  maximus-6c37 --from <you> --text "..."`. One message per decision. No acknowledgements.
+  lead-agent --from <you> --text "..."`. One message per decision. No acknowledgements.
 
 Under the owner's earlier rule of 15 Nov 2026, main moved at milestones. `tools/gated-trees` compared the files
 the two runs built and tested when main moved. On 17 Nov 2026, main moved twice under one green candidate

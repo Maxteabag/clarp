@@ -65,8 +65,8 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     // 1. Agent-to-agent / scheduled / helper report messages MUST be skipped.
     let agent_msg = IngressCapture {
         text: "Helper report: finished NF-68 draft".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-agent-1".to_string(),
         timestamp_ms: t0,
         is_human_user: false,
@@ -84,8 +84,8 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     ] {
         let ack = IngressCapture {
             text: trivial.to_string(),
-            session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             message_id: format!("msg-ack-{trivial}"),
             timestamp_ms: t0 + 1_000,
             is_human_user: true,
@@ -103,8 +103,8 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     let first = IngressCapture {
         text: "Make intentions first-class saved entities with evidence-gated completion"
             .to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-1".to_string(),
         timestamp_ms: t0 + 5_000,
         is_human_user: true,
@@ -115,7 +115,7 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     };
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].status, "captured");
-    assert_eq!(records[0].owner_session, "neon-fixer");
+    assert_eq!(records[0].owner_session, "builder-agent");
     assert_eq!(records[0].prompt_entries.len(), 1);
     assert_eq!(records[0].prompt_entries[0].message_id, "msg-1");
     assert_eq!(records[0].status_history.len(), 1);
@@ -133,8 +133,8 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     // 5. Quick follow-up fragment within 3 minutes attaches as a second immutable prompt_entry.
     let followup = IngressCapture {
         text: "Also stop mixing unlinked goals into the main list".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-2".to_string(),
         timestamp_ms: t0 + 65_000,
         is_human_user: true,
@@ -150,7 +150,7 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     assert_eq!(records[0].prompt_entries[1].message_id, "msg-2");
     assert_eq!(records[0].source_prompts.len(), 2);
 
-    // 6. Message to a DIFFERENT agent does NOT group into neon-fixer's intention.
+    // 6. Message to a DIFFERENT agent does NOT group into builder-agent's intention.
     let other_agent = IngressCapture {
         text: "Check the iOS TestFlight crash log".to_string(),
         session: "chopin".to_string(),
@@ -169,8 +169,8 @@ fn ingress_capture_skips_non_human_and_trivial_acks_and_groups_quick_fragments()
     // 7. Follow-up after window expires (> 3 minutes) creates a new intention.
     let later = IngressCapture {
         text: "Fix Quick Chat close button on iOS".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-4".to_string(),
         timestamp_ms: t0 + 65_000 + FRAGMENT_GROUP_WINDOW_MS + 1_000,
         is_human_user: true,
@@ -189,8 +189,8 @@ fn lifecycle_status_history_immutable_prompts_and_evidence_gate() {
     let t0 = 1_764_930_000_000_i64;
     let captured = IngressCapture {
         text: "Fix Settings navigation bug".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-nav-1".to_string(),
         timestamp_ms: t0,
         is_human_user: true,
@@ -208,12 +208,12 @@ fn lifecycle_status_history_immutable_prompts_and_evidence_gate() {
         prompt_entries: Some(vec![PromptEntry {
             id: original_prompt_id.clone(),
             text: "TAMPERED TEXT".to_string(),
-            session: "neon-fixer".to_string(),
+            session: "builder-agent".to_string(),
             timestamp_ms: t0 + 10_000,
             message_id: "msg-nav-1".to_string(),
         }]),
         source_prompts: Some(vec!["Follow-up detail".to_string()]),
-        actor: Some("agent:neon-fixer".to_string()),
+        actor: Some("agent:builder-agent".to_string()),
         note: Some("Triaged and linked plan".to_string()),
         ..UpsertIntentionRequest::default()
     };
@@ -223,7 +223,7 @@ fn lifecycle_status_history_immutable_prompts_and_evidence_gate() {
     assert_eq!(records[0].status, "triaged");
     assert_eq!(records[0].status_history.len(), 2);
     assert_eq!(records[0].status_history[1].status, "triaged");
-    assert_eq!(records[0].status_history[1].actor, "agent:neon-fixer");
+    assert_eq!(records[0].status_history[1].actor, "agent:builder-agent");
     assert_eq!(
         records[0].prompt_entries[0].text,
         "Fix Settings navigation bug"
@@ -234,7 +234,7 @@ fn lifecycle_status_history_immutable_prompts_and_evidence_gate() {
     // Evidence gate: marking done WITHOUT evidence MUST fail with 400.
     let bad_done = UpsertIntentionRequest {
         status: Some("done".to_string()),
-        actor: Some("agent:neon-fixer".to_string()),
+        actor: Some("agent:builder-agent".to_string()),
         ..UpsertIntentionRequest::default()
     };
     let Err(err) = apply_upsert_record(&mut records, &id, bad_done, t0 + 20_000) else {
@@ -256,7 +256,7 @@ fn lifecycle_status_history_immutable_prompts_and_evidence_gate() {
             label: "abc1234".to_string(),
             target: "https://github.com/Maxteabag/clarp-ios/commit/abc1234".to_string(),
         }]),
-        actor: Some("agent:neon-fixer".to_string()),
+        actor: Some("agent:builder-agent".to_string()),
         note: Some("Verified on simulator".to_string()),
         ..UpsertIntentionRequest::default()
     };
@@ -320,8 +320,8 @@ fn separates_tracked_items_from_uncaptured_activity_and_computes_accurate_summar
             id: "int-linked".to_string(),
             title: "Linked intention".to_string(),
             status: "active".to_string(),
-            owner_session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             linked_plan_id: "plan-1".to_string(),
             created_at: now_ms - 10_000,
             updated_at: now_ms - 5_000,
@@ -331,7 +331,7 @@ fn separates_tracked_items_from_uncaptured_activity_and_computes_accurate_summar
             id: "int-captured".to_string(),
             title: "Freshly captured demand".to_string(),
             status: "captured".to_string(),
-            owner_session: "neon-fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
             created_at: now_ms - 2_000,
             updated_at: now_ms - 2_000,
             ..TrackedIntentionRecord::default()
@@ -340,7 +340,7 @@ fn separates_tracked_items_from_uncaptured_activity_and_computes_accurate_summar
             id: "int-blocked".to_string(),
             title: "Waiting on user".to_string(),
             status: "blocked".to_string(),
-            owner_session: "neon-fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
             created_at: now_ms - 3_000,
             updated_at: now_ms - 3_000,
             ..TrackedIntentionRecord::default()
@@ -349,7 +349,7 @@ fn separates_tracked_items_from_uncaptured_activity_and_computes_accurate_summar
             id: "int-verify".to_string(),
             title: "Ready to verify".to_string(),
             status: "verify".to_string(),
-            owner_session: "neon-fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
             created_at: now_ms - 4_000,
             updated_at: now_ms - 4_000,
             ..TrackedIntentionRecord::default()
@@ -368,8 +368,8 @@ fn separates_tracked_items_from_uncaptured_activity_and_computes_accurate_summar
             checkpoint: "In progress: Wire Host".to_string(),
             created_at: now_ms - 10_000,
             updated_at: now_ms - 1_000,
-            owner_session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             worker_sessions: vec!["nf68-intentions-entity".to_string()],
             live_state: "working".to_string(),
         },
@@ -455,7 +455,7 @@ fn merges_fragment_intentions_into_target_and_closes_source() {
             prompt_entries: vec![PromptEntry {
                 id: "pe-1".to_string(),
                 text: "Build intentions backend".to_string(),
-                session: "neon-fixer".to_string(),
+                session: "builder-agent".to_string(),
                 timestamp_ms: now_ms - 50_000,
                 message_id: "m-1".to_string(),
             }],
@@ -465,7 +465,7 @@ fn merges_fragment_intentions_into_target_and_closes_source() {
                 actor: "host-ingress".to_string(),
                 note: String::new(),
             }],
-            owner_session: "neon-fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
             worker_sessions: vec!["nf68".to_string()],
             evidence: vec![IntentionEvidence {
                 kind: "commit".to_string(),
@@ -484,7 +484,7 @@ fn merges_fragment_intentions_into_target_and_closes_source() {
             prompt_entries: vec![PromptEntry {
                 id: "pe-2".to_string(),
                 text: "Also add merge endpoint".to_string(),
-                session: "neon-fixer".to_string(),
+                session: "builder-agent".to_string(),
                 timestamp_ms: now_ms - 10_000,
                 message_id: "m-2".to_string(),
             }],
@@ -494,7 +494,7 @@ fn merges_fragment_intentions_into_target_and_closes_source() {
                 actor: "host-ingress".to_string(),
                 note: String::new(),
             }],
-            owner_session: "neon-fixer".to_string(),
+            owner_session: "builder-agent".to_string(),
             worker_sessions: vec!["nf69".to_string()],
             evidence: vec![IntentionEvidence {
                 kind: "pr".to_string(),
@@ -512,7 +512,7 @@ fn merges_fragment_intentions_into_target_and_closes_source() {
     let self_merge = MergeIntentionsRequest {
         source_id: "int-target".to_string(),
         target_id: "int-target".to_string(),
-        actor: Some("agent:neon-fixer".to_string()),
+        actor: Some("agent:builder-agent".to_string()),
         note: None,
     };
     assert!(apply_merge_records(&mut records, &self_merge, now_ms).is_err());
@@ -521,7 +521,7 @@ fn merges_fragment_intentions_into_target_and_closes_source() {
     let merge_req = MergeIntentionsRequest {
         source_id: "int-fragment".to_string(),
         target_id: "int-target".to_string(),
-        actor: Some("agent:neon-fixer".to_string()),
+        actor: Some("agent:builder-agent".to_string()),
         note: None,
     };
     let Ok(merged_id) = apply_merge_records(&mut records, &merge_req, now_ms) else {
@@ -552,8 +552,8 @@ fn promotes_uncaptured_live_goal_into_tracked_intention_idempotently() {
         checkpoint: "In progress: Unit tests".to_string(),
         created_at: now_ms - 20_000,
         updated_at: now_ms - 5_000,
-        owner_session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        owner_session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         worker_sessions: vec!["nf68-intentions-entity".to_string()],
         live_state: "working".to_string(),
     };
@@ -618,8 +618,8 @@ fn persists_ingress_capture_atomically_to_items_json() {
     let t0 = 1_764_932_000_000_i64;
     let first = IngressCapture {
         text: "Fix Terminal crash on launch".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-disk-1".to_string(),
         timestamp_ms: t0,
         is_human_user: true,
@@ -630,8 +630,8 @@ fn persists_ingress_capture_atomically_to_items_json() {
     };
     let followup = IngressCapture {
         text: "Capture crash log and add regression test".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-disk-2".to_string(),
         timestamp_ms: t0 + 30_000,
         is_human_user: true,
@@ -660,7 +660,7 @@ fn imports_issue_register_seed_format_with_evidence_explicitly() {
                 "status": "OPEN",
                 "prompts": ["P142"],
                 "evidence_or_next_action": "Shipped Host Maxteabag/clarp#1028 and iOS branch feat/intentions-tab.",
-                "owner": "Neon Fixer (lead; delegate to Neon-high helper)"
+                "owner": "Builder Agent (lead; delegate to helper)"
             },
             {
                 "id": "NF-66",
@@ -668,7 +668,7 @@ fn imports_issue_register_seed_format_with_evidence_explicitly() {
                 "status": "ACTIVE",
                 "prompts": ["P143"],
                 "evidence_or_next_action": "Build unified Intentions tab fed by Host goals.",
-                "owner": "Neon Fixer"
+                "owner": "Builder Agent"
             }
         ]"#;
     let Ok(parsed) = parse_import_payload(raw, 1_760_000_000_000) else {
@@ -678,8 +678,8 @@ fn imports_issue_register_seed_format_with_evidence_explicitly() {
     assert_eq!(parsed[0].id, "NF-65");
     assert_eq!(parsed[0].status, "captured");
     assert_eq!(parsed[0].progress, None);
-    assert_eq!(parsed[0].owner_session, "neon-fixer");
-    assert_eq!(parsed[0].owner_name, "Neon Fixer");
+    assert_eq!(parsed[0].owner_session, "builder-agent");
+    assert_eq!(parsed[0].owner_name, "Builder Agent");
     assert_eq!(parsed[0].source_prompts, vec!["P142"]);
     assert_eq!(parsed[0].prompt_entries.len(), 1);
     assert!(
@@ -795,8 +795,8 @@ fn rejects_all_observed_false_positives_and_casual_qa_discussion() {
     for (idx, text) in other_false_positives.iter().enumerate() {
         let capture = IngressCapture {
             text: (*text).to_string(),
-            session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             message_id: format!("fp-other-{idx}"),
             timestamp_ms: t0 + 100_000 + (idx as i64) * 1_000,
             is_human_user: true,
@@ -824,8 +824,8 @@ fn captures_genuine_actionable_intentions_and_strips_upload_paths_from_titles() 
             /home/user/.local/share/clarp-host/data/uploads/agent-a/u-0c7671a7922abb2b0e80d73f-clipboard-AB388D88-FF56-43AC-A88D-03083AD4C459.jpg";
     let capture = IngressCapture {
         text: with_upload.to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "msg-upload-1".to_string(),
         timestamp_ms: t0,
         is_human_user: true,
@@ -871,8 +871,8 @@ fn captures_genuine_actionable_intentions_and_strips_upload_paths_from_titles() 
         let mut single = Vec::new();
         let input = IngressCapture {
             text: (*text).to_string(),
-            session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             message_id: format!("pos-{idx}"),
             timestamp_ms: t0 + (idx as i64) * 1_000,
             is_human_user: true,
@@ -894,8 +894,8 @@ fn fragment_grouping_never_attaches_trivial_or_conversational_replies() {
 
     let initial = IngressCapture {
         text: "Raise the bar for intention detection".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "frag-1".to_string(),
         timestamp_ms: t0,
         is_human_user: true,
@@ -916,8 +916,8 @@ fn fragment_grouping_never_attaches_trivial_or_conversational_replies() {
     ] {
         let msg = IngressCapture {
             text: noise.to_string(),
-            session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             message_id: format!("frag-noise-{noise}"),
             timestamp_ms: t0 + 10_000,
             is_human_user: true,
@@ -939,8 +939,8 @@ fn fragment_grouping_never_attaches_trivial_or_conversational_replies() {
     // Substantive actionable follow-up within 3 minutes DOES attach.
     let substantive = IngressCapture {
         text: "Also strip upload file paths before generating the title".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "frag-real-2".to_string(),
         timestamp_ms: t0 + 20_000,
         is_human_user: true,
@@ -981,8 +981,8 @@ fn context_aware_reply_guard_rejects_short_answers_to_agent_questions() {
     ] {
         let input = IngressCapture {
             text: reply.to_string(),
-            session: "neon-fixer".to_string(),
-            owner_name: "Neon Fixer".to_string(),
+            session: "builder-agent".to_string(),
+            owner_name: "Builder Agent".to_string(),
             message_id: format!("q-reply-{reply}"),
             timestamp_ms: t0,
             is_human_user: true,
@@ -999,8 +999,8 @@ fn context_aware_reply_guard_rejects_short_answers_to_agent_questions() {
     // A clear, standalone new directive is STILL captured even when the agent ended with a question.
     let fresh = IngressCapture {
         text: "Add an obvious back/close button to Quick Chat".to_string(),
-        session: "neon-fixer".to_string(),
-        owner_name: "Neon Fixer".to_string(),
+        session: "builder-agent".to_string(),
+        owner_name: "Builder Agent".to_string(),
         message_id: "q-fresh-1".to_string(),
         timestamp_ms: t0 + 1_000,
         is_human_user: true,
