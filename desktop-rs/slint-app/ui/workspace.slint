@@ -23,7 +23,7 @@ component Handle inherits Rectangle {
     width: root.split.vertical ? root.gap : root.sw;
     height: root.split.vertical ? root.sh : root.gap;
     background: drag.pressed ? Palette.accent.with-alpha(0.22) : drag.has-hover ? Palette.accent.with-alpha(0.12) : transparent;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     // Always-visible crisp split boundary line between panes; widens and
     // highlights in accent color while hovered or dragged.
     Rectangle {
@@ -31,8 +31,8 @@ component Handle inherits Rectangle {
         y: root.split.vertical ? 0px : (parent.height - self.height) / 2;
         width: root.split.vertical ? (drag.pressed || drag.has-hover ? 2px : 1px) : parent.width;
         height: root.split.vertical ? parent.height : (drag.pressed || drag.has-hover ? 2px : 1px);
-        background: drag.pressed || drag.has-hover ? Palette.accent : Palette.border;
-        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+        background: drag.pressed || drag.has-hover ? Palette.accent : Palette.rule;
+        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     // Subtle center drag grip pill on hover/drag.
     if drag.has-hover || drag.pressed: Rectangle {
@@ -100,6 +100,9 @@ export component Workspace inherits Rectangle {
     callback talk(string);
     callback toggle-sidebar();
     property <length> gap: Math.clamp(Look.pane-gap, 0px, 24px);
+    // Keep a single Standard-mode pane flush at y=0 so its 44px header hairline
+    // aligns pixel-for-pixel with the sidebar and artifact panel headers.
+    property <length> active-gap: (root.splits.length > 0 || Look.keyboard-focus) ? root.gap : 0px;
     // In Standard mode, hide the top workspace tab strip while there is only
     // a single workspace; show it automatically once a second workspace exists,
     // or always in Keyboard focus mode.
@@ -118,24 +121,24 @@ export component Workspace inherits Rectangle {
         alignment: start;
         for tab in root.workspaces: Rectangle {
             width: tab-label.preferred-width + 20px;
-            border-radius: tab.active || tab-touch.has-hover ? 3px : 0px;
-            background: tab.active ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
+            border-radius: tab.active || tab-touch.has-hover ? Look.r-chip : 0px;
+            background: tab-touch.pressed ? Palette.control.darker(0.08) : tab.active ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
             border-width: tab.active ? 1px : 0px;
             border-color: Palette.border;
-            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             tab-label := Text {
                 text: tab.name;
                 color: tab.active ? Palette.text : Palette.muted;
                 font-size: 12 * Look.unit;
-                animate color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             }
             tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.switch-workspace(tab.id); } }
         }
         if root.workspaces.length < 8: Rectangle {
             width: 28px;
-            border-radius: plus-touch.has-hover ? 3px : 0px;
-            background: plus-touch.has-hover ? Palette.hover : transparent;
-            animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+            border-radius: plus-touch.has-hover ? Look.r-chip : 0px;
+            background: plus-touch.pressed ? Palette.control : plus-touch.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             // i18n: workspace tab bar, accessibility label of the + button (an action: create a new workspace, a set of chat panes)
             accessible-label: @tr("New workspace");
@@ -182,10 +185,10 @@ export component Workspace inherits Rectangle {
     for pane in root.panes: Pane {
         visible: pane.shown;
         multi-pane: root.splits.length > 0;
-        x: Math.round(pane.x * root.width / 1px) * 1px + root.gap / 2;
-        y: root.top + Math.round(pane.y * root.area-height / 1px) * 1px + root.gap / 2;
-        width: Math.max(1px, Math.round(pane.width * root.width / 1px) * 1px - root.gap);
-        height: Math.max(1px, Math.round(pane.height * root.area-height / 1px) * 1px - root.gap);
+        x: Math.round(pane.x * root.width / 1px) * 1px + root.active-gap / 2;
+        y: root.top + Math.round(pane.y * root.area-height / 1px) * 1px + root.active-gap / 2;
+        width: Math.max(1px, Math.round(pane.width * root.width / 1px) * 1px - root.active-gap);
+        height: Math.max(1px, Math.round(pane.height * root.area-height / 1px) * 1px - root.active-gap);
         pane: pane;
         activate => { root.activate(pane.id); }
         new-agent => { root.new-agent(); }

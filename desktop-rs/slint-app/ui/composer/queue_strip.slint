@@ -13,7 +13,8 @@ component ChipAction inherits Rectangle {
     width: action-row.preferred-width;
     height: 20px;
     border-radius: 10px;
-    background: touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+    background: touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.text;
     accessible-description: root.tip;

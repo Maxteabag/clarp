@@ -1,11 +1,12 @@
 import { PlainEditor } from "fields.slint";
-import { Palette, Look, RevealText, ChatLook } from "theme.slint";
+import { Palette, Look, ChatLook } from "theme.slint";
 import {
     Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
     SendOption, SendChoice, TipButton, AttachmentChip,
 } from "composer/models.slint";
 import { QueueStrip } from "composer/queue_strip.slint";
 import { ComposerPlusMenuBody, ComposerModelMenuBody } from "composer/popovers.slint";
+import { ComposerNotices } from "composer/notices.slint";
 
 export {
     Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
@@ -143,8 +144,14 @@ export component Composer inherits FocusScope {
         SendChoice.once = "";
     }
     property <int> choice;
+    property <bool> typing: root.draft != "";
     property <string> effective-model-pill: root.model-pill != "" ? root.model-pill : MentionBridge.model-pill-label;
     property <bool> any-mode-active: MentionBridge.mode-plan || MentionBridge.mode-canvas || MentionBridge.mode-research;
+    property <bool> has-notices: root.starting != "" || root.recording || root.transcribing > 0
+        || root.quota-notice != "" || root.read-only-note != "" || root.stop-notice != ""
+        || (root.queued > 0 && !root.strip-shown)
+        || (!Look.keyboard-focus && (root.any-mode-active || MentionBridge.policy-label != ""))
+        || root.route != "";
 
     // Universal "+" context & mode menu popover above the left "+" button.
     plus-menu := PopupWindow {
@@ -161,9 +168,9 @@ export component Composer inherits FocusScope {
         }
     }
 
-    // Inline Model & Effort popover directly above the composer's model pill.
+    // Inline Model & Effort popover directly above the quiet model selector.
     model-menu := PopupWindow {
-        x: Math.max(4px, root.width - 284px);
+        x: Math.max(4px, Math.min(12px, root.width - 284px));
         y: -self.height - 6px;
         width: 280px;
         close-policy: close-on-click-outside;
@@ -180,7 +187,7 @@ export component Composer inherits FocusScope {
         close-policy: close-on-click-outside;
         Rectangle {
             background: Palette.raised;
-            border-radius: Look.keyboard-focus ? 3px : 10px;
+            border-radius: Look.r-card;
             border-width: 1px;
             border-color: Palette.border;
             drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
@@ -199,12 +206,13 @@ export component Composer inherits FocusScope {
                     reject
                 }
                 VerticalLayout {
-                    padding: Look.keyboard-focus ? 3px : 5px;
+                    padding: Look.keyboard-focus ? 3px : 6px;
                     spacing: Look.keyboard-focus ? 0px : 2px;
                     for option[index] in SendChoice.options: Rectangle {
                         height: 40px;
-                        border-radius: Look.keyboard-focus ? 2px : 6px;
-                        background: index == root.choice ? Palette.hover : option-touch.has-hover ? Palette.hover : transparent;
+                        border-radius: Look.r-chip;
+                        background: option-touch.pressed ? Palette.control : (index == root.choice || option-touch.has-hover) ? Palette.hover : transparent;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
                         accessible-id: "send-choice:" + option.value;
                         accessible-label: option.label;
@@ -223,122 +231,48 @@ export component Composer inherits FocusScope {
             }
         }
     }
-    // In Standard mode, present the composer as a sleek compact iOS-style
-    // rounded pill (42px single line with 21px capsule corners + concentric
-    // 32px circular buttons inset 5px; grows smoothly for multiline);
-    // in Keyboard focus mode, keep the compact inline layout framed by [i] Insert.
-    Rectangle {
-        border-radius: Look.keyboard-focus ? 0px : 21px;
-        background: Look.keyboard-focus ? transparent : Palette.raised;
-        border-width: Look.keyboard-focus ? 0px : 1px;
-        border-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent : Palette.border);
-        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 130ms; easing: ease-out; }
+    // Standard mode: calm transient notices above, a sleek concentric 44px pill
+    // capsule in the center (22px radius with 6px inset and 32px / 16px-radius
+    // circular controls), and an ultra-quiet borderless micro-row beneath that
+    // fades away while typing so your eyes stay 100% on your words.
+    // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
     VerticalLayout {
-        padding-left: Look.keyboard-focus ? 4px : 5px;
-        padding-right: Look.keyboard-focus ? 4px : 5px;
-        padding-top: Look.keyboard-focus ? 2px : 5px;
-        padding-bottom: Look.keyboard-focus ? 2px : 5px;
-        spacing: Look.keyboard-focus ? 6px : 5px;
-        if root.starting != "": Text {
-            // i18n: composer, notice above the editor while an agent starts; {} is the agent's name
-            text: @tr("Starting {}…", root.starting);
-            color: Palette.muted;
-            font-size: 12 * Look.unit;
-        }
-        if root.recording: Text {
-            // i18n: composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
-            text: @tr("● Recording · Ctrl+Shift+Space sends");
-            color: Palette.danger;
-            font-size: 12 * Look.unit;
-        }
-        if root.transcribing > 0: HorizontalLayout {
-            spacing: 8px;
-            Text {
-                text: root.transcribing == 1
-                    // i18n: composer, notice above the editor while one voice recording is turned into text
-                    ? @tr("Transcribing…")
-                    // i18n: composer, notice above the editor while several voice recordings are turned into text; {n} is how many (always 2 or more)
-                    : @tr("{n} transcribing…" | "{n} transcribing…" % root.transcribing);
-                color: Palette.muted;
-                font-size: 12 * Look.unit;
-                overflow: elide;
-                horizontal-stretch: 1;
-            }
-            Rectangle {
-                height: 24px;
-                width: cancel-tx.preferred-width + 10px;
-                border-radius: Look.r-chip;
-                background: cancel-tx-touch.has-hover ? Palette.hover : transparent;
-                accessible-role: button;
-                // i18n: composer, link beside the transcribing notice (an action: cancel the transcription)
-                accessible-label: @tr("Cancel transcription");
-                accessible-action-default => { root.cancel-transcription(); }
-                cancel-tx := Text {
-                    // i18n: composer, link beside the transcribing notice (an action: cancel the transcription)
-                    text: @tr("Cancel");
-                    color: Palette.link;
-                    font-size: 12 * Look.unit;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                cancel-tx-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel-transcription(); } }
-            }
-        }
-        if root.quota-notice != "": Text {
-            text: "! " + root.quota-notice;
-            color: Palette.warning;
-            font-size: 12 * Look.unit;
-            overflow: elide;
-            accessible-label: root.quota-notice;
-        }
-        if root.read-only-note != "": Text {
-            text: root.read-only-note;
-            color: Palette.muted;
-            font-size: 12 * Look.unit;
-            overflow: elide;
-            accessible-role: text;
-            accessible-id: "composer-read-only";
-            accessible-label: root.read-only-note;
-        }
-        // What Stop did: never what happens next (Stop does not resume).
-        if root.stop-notice != "": Text {
-            text: "■ " + root.stop-notice;
-            color: Palette.muted;
-            font-size: 12 * Look.unit;
-            overflow: elide;
-            accessible-label: root.stop-notice;
-        }
-        // The count waits the grace period after a rise (view.rs
-        // queued_shown) and fades in. A paused queue's messages wait until
-        // sent: its dialog sends one now (the queue stays paused until empty).
-        if root.queued > 0 && !root.strip-shown: RevealText {
-            // i18n: composer, line above the editor: how many messages wait to be sent after the running turn; {n} is the count; tapping opens the queue
-            text: @tr("{n} queued" | "{n} queued" % root.queued)
-                // i18n: composer, added after "{n} queued" when the queue is paused (adjective: the queue is paused)
-                + (root.queue-paused ? " · " + @tr("paused") : "");
-            color: Palette.muted;
-            font-size: 12 * Look.unit;
-            overflow: elide;
-            accessible-role: button;
-            // Opens the queue dialog (launch dialogs).
-            TouchArea { mouse-cursor: pointer; clicked => { root.queue-requested(); } }
+        spacing: Look.keyboard-focus ? 5px : 6px;
+        if root.has-notices: ComposerNotices {
+            starting: root.starting;
+            recording: root.recording;
+            transcribing: root.transcribing;
+            quota-notice: root.quota-notice;
+            read-only-note: root.read-only-note;
+            stop-notice: root.stop-notice;
+            queued: root.queued;
+            queue-paused: root.queue-paused;
+            strip-shown: root.strip-shown;
+            any-mode-active: root.any-mode-active;
+            route: root.route;
+            max-pill-width: root.width;
+            cancel-transcription => { root.cancel-transcription(); }
+            queue-requested => { root.queue-requested(); }
         }
         if root.mentions.length > 0: Rectangle {
-          border-radius: Look.keyboard-focus ? 3px : 10px;
-          background: Look.keyboard-focus ? transparent : Palette.sunken;
+          border-radius: Look.r-card;
+          background: Look.keyboard-focus ? transparent : Palette.raised;
           border-width: Look.keyboard-focus ? 0px : 1px;
-          border-color: Palette.rule;
+          border-color: Palette.border;
+          drop-shadow-blur: Look.keyboard-focus ? 0px : 16px;
+          drop-shadow-offset-y: Look.keyboard-focus ? 0px : 4px;
+          drop-shadow-color: #00000028;
           accessible-role: list;
           // i18n: composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
           accessible-label: root.mentions.length > 0 && root.mentions[0].prefix == "/" ? @tr("Skills") : @tr("Agents to mention");
           VerticalLayout {
-            padding: Look.keyboard-focus ? 0px : 4px;
+            padding: Look.keyboard-focus ? 0px : 6px;
             spacing: 2px;
             for row[index] in root.mentions: Rectangle {
                 height: 28px;
-                border-radius: Look.keyboard-focus ? 3px : 6px;
-                background: index == root.mention-current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-                animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                border-radius: Look.r-chip;
+                background: touch.pressed ? Palette.control : index == root.mention-current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 accessible-role: list-item;
                 accessible-id: (row.prefix == "/" ? "skill:" : "mention:") + row.session;
                 accessible-label: row.name;
@@ -377,378 +311,330 @@ export component Composer inherits FocusScope {
             }
           }
         }
-        // Active mode toggle chips (Plan / Canvas / Deep Research) and quiet
-        // Organization Policy badge (only shown when active).
-        if !Look.keyboard-focus && (root.any-mode-active || MentionBridge.policy-label != ""): HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            padding-top: 2px;
-            spacing: 6px;
-            alignment: start;
-            if MentionBridge.mode-plan: Rectangle {
-                height: 22px;
-                width: mp-row.preferred-width;
-                border-radius: 11px;
-                background: Palette.accent.with-alpha(0.15);
-                border-width: 1px;
-                border-color: Palette.accent.with-alpha(0.4);
-                accessible-role: button;
-                accessible-id: "active-chip-plan";
-                accessible-label: @tr("Remove Plan mode");
-                mp-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 7px;
-                    spacing: 5px;
-                    Text { text: "✦ " + @tr("Plan"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
-                    Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
-                }
-                TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = false; } }
-            }
-            if MentionBridge.mode-canvas: Rectangle {
-                height: 22px;
-                width: mc-row.preferred-width;
-                border-radius: 11px;
-                background: Palette.accent.with-alpha(0.15);
-                border-width: 1px;
-                border-color: Palette.accent.with-alpha(0.4);
-                accessible-role: button;
-                accessible-id: "active-chip-canvas";
-                accessible-label: @tr("Remove Canvas mode");
-                mc-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 7px;
-                    spacing: 5px;
-                    Text { text: "◫ " + @tr("Canvas"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
-                    Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
-                }
-                TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = false; } }
-            }
-            if MentionBridge.mode-research: Rectangle {
-                height: 22px;
-                width: mr-row.preferred-width;
-                border-radius: 11px;
-                background: Palette.accent.with-alpha(0.15);
-                border-width: 1px;
-                border-color: Palette.accent.with-alpha(0.4);
-                accessible-role: button;
-                accessible-id: "active-chip-research";
-                accessible-label: @tr("Remove Deep Research mode");
-                mr-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 7px;
-                    spacing: 5px;
-                    Text { text: "◎ " + @tr("Deep Research"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
-                    Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
-                }
-                TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = false; } }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if MentionBridge.policy-label != "": Rectangle {
-                height: 22px;
-                width: Math.min(pol-row.preferred-width, 180px);
-                border-radius: 11px;
-                background: Palette.control;
-                border-width: 1px;
-                border-color: Palette.rule;
-                accessible-role: text;
-                accessible-id: "composer-policy-badge";
-                accessible-label: MentionBridge.policy-label;
-                accessible-description: MentionBridge.policy-tooltip;
-                pol-row := HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 4px;
-                    Text { text: "🔒"; font-size: 10.5 * Look.unit; vertical-alignment: center; }
-                    Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: 10.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
-                }
-                pol-touch := TouchArea { }
-                if pol-touch.has-hover && MentionBridge.policy-tooltip != "": Rectangle {
-                    width: Math.min(pol-tip.preferred-width + 16px, 320px);
-                    height: pol-tip.preferred-height + 10px;
-                    x: parent.width - self.width;
-                    y: -self.height - 6px;
-                    border-radius: 6px;
-                    background: Palette.raised;
-                    border-width: 1px;
-                    border-color: Palette.border;
-                    drop-shadow-blur: 10px;
-                    drop-shadow-color: #00000038;
-                    pol-tip := Text {
-                        x: 8px;
-                        y: 5px;
-                        width: parent.width - 16px;
-                        text: MentionBridge.policy-tooltip;
-                        color: Palette.text;
-                        font-size: 11 * Look.unit;
-                        wrap: word-wrap;
+        // The calm typing capsule itself: concentric 22px pill with 6px inset and
+        // 32px (16px-radius) circular controls.
+        Rectangle {
+            border-radius: Look.r-composer;
+            background: Look.keyboard-focus ? transparent : Palette.raised;
+            border-width: Look.keyboard-focus ? 0px : 1px;
+            border-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent.with-alpha(0.85) : Palette.border);
+            drop-shadow-blur: Look.keyboard-focus ? 0px : (editor.has-focus ? 14px : 4px);
+            drop-shadow-offset-y: Look.keyboard-focus ? 0px : (editor.has-focus ? 2px : 1px);
+            drop-shadow-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent.with-alpha(0.18) : #00000018);
+            animate border-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate drop-shadow-blur { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate drop-shadow-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            VerticalLayout {
+                padding-left: Look.keyboard-focus ? 4px : 6px;
+                padding-right: Look.keyboard-focus ? 4px : 6px;
+                padding-top: Look.keyboard-focus ? 2px : 6px;
+                padding-bottom: Look.keyboard-focus ? 2px : 6px;
+                spacing: Look.keyboard-focus ? 6px : 6px;
+                if root.attachments.length > 0: HorizontalLayout {
+                    padding-left: Look.keyboard-focus ? 0px : 6px;
+                    padding-right: Look.keyboard-focus ? 0px : 6px;
+                    padding-top: Look.keyboard-focus ? 0px : 4px;
+                    padding-bottom: Look.keyboard-focus ? 0px : 2px;
+                    spacing: 8px;
+                    alignment: start;
+                    for item in root.attachments: AttachmentChip {
+                        item: item;
+                        remove => { root.remove-attachment(item.id); }
                     }
                 }
-            }
-        }
-        // Where Enter sends: another agent's chat, named in the draft.
-        if root.route != "": HorizontalLayout {
-            alignment: start;
-            Rectangle {
-                height: 22px;
-                border-radius: 11px;
-                background: Palette.accent.with-alpha(0.18);
-                accessible-role: text;
-                accessible-id: "route-chip";
-                // i18n: composer, accessibility label of the chip that shows where Enter sends the draft; {} is the other agent's name
-                accessible-label: @tr("Sends to {}", root.route);
                 HorizontalLayout {
-                    padding-left: 9px;
-                    padding-right: 9px;
-                    Text { text: "→ " + root.route; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; }
-                }
-            }
-        }
-        if root.attachments.length > 0: HorizontalLayout {
-            padding-left: Look.keyboard-focus ? 0px : 8px;
-            padding-right: Look.keyboard-focus ? 0px : 8px;
-            padding-top: Look.keyboard-focus ? 0px : 6px;
-            padding-bottom: Look.keyboard-focus ? 0px : 4px;
-            spacing: 8px;
-            alignment: start;
-            for item in root.attachments: AttachmentChip {
-                item: item;
-                remove => { root.remove-attachment(item.id); }
-            }
-        }
-        HorizontalLayout {
-        spacing: Look.keyboard-focus ? 4px : 8px;
-        // Standard mode: concentric 32px circular "+" universal context button on the left.
-        if !Look.keyboard-focus && root.active: VerticalLayout {
-            horizontal-stretch: 0;
-            alignment: end;
-            TipButton {
-                width: 32px;
-                height: 32px;
-                corner-radius: 16px;
-                icon-size: 16px;
-                tip-start: true;
-                icon: @image-url("icons/plus.svg");
-                // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
-                label: @tr("Add context, files, or modes");
-                tip: @tr("Add context, files, or modes");
-                tint: root.any-mode-active ? Palette.accent : Palette.muted;
-                accessible-id: "composer-attach";
-                clicked => { plus-menu.show(); }
-            }
-        }
-        editor := PlainEditor {
-            horizontal-stretch: 1;
-            center-single-line: !Look.keyboard-focus;
-            vertical-pad: Look.keyboard-focus ? 0px : 6px;
-            text <=> root.draft;
-            placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
-                // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
-                ? @tr("Message {}…", root.agent-name)
-                // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
-                : @tr("Reply…"));
-            // The editor wraps to the pane: it never sets the pane's width.
-            min-width: 0px;
-            enabled: root.active;
-            wrap: word-wrap;
-            font-size: Palette.body-size;
-            font-family: Palette.body-family;
-            // Compact one-line pill to start (32px row -> 42px pill); grows smoothly up to 180px.
-            height: clamp(
-                self.text-height + (Look.keyboard-focus ? 0px : 12px),
-                Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(32px, Palette.body-size * 1.6 + 6px),
-                Look.keyboard-focus ? 240px : 180px
-            );
-            // i18n: composer, accessibility label of the message editor; {} is the agent's name
-            accessible-label: @tr("Message to {}", root.agent-name);
-            accessible-id: "composer-editor";
-            edited(text) => {
-                root.edited(text);
-                MentionBridge.scan(root.pane-id, text, self.cursor);
-            }
-            cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
-        }
-        // Standard mode: compact inline meter, voice, stop, and circular accent send on the right.
-        if !Look.keyboard-focus && root.active: VerticalLayout {
-            horizontal-stretch: 0;
-            alignment: end;
-            HorizontalLayout {
-                spacing: 4px;
-                height: 32px;
-                if root.meter != "" && root.width > 520px: Rectangle {
-                    horizontal-stretch: 0;
-                    width: meter-text.preferred-width + 4px;
-                    height: 32px;
-                    meter-text := Text {
-                        x: 0px;
-                        width: self.preferred-width;
-                        height: 32px;
-                        text: root.meter;
-                        color: root.meter-warn ? Palette.warning : Palette.faint;
-                        font-size: 11 * Look.unit;
-                        vertical-alignment: center;
-                        accessible-id: "composer-meter:" + root.pane-id;
-                        accessible-label: root.meter;
+                    spacing: Look.keyboard-focus ? 4px : 8px;
+                    // Standard mode: concentric 32px circular "+" universal context button on the left.
+                    if !Look.keyboard-focus && root.active: VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: end;
+                        TipButton {
+                            width: 32px;
+                            height: 32px;
+                            corner-radius: 16px;
+                            icon-size: 16px;
+                            tip-start: true;
+                            icon: @image-url("icons/plus.svg");
+                            // i18n: composer, accessibility label and tooltip of the universal "+" context menu button
+                            label: @tr("Add context, files, or modes");
+                            tip: @tr("Add context, files, or modes");
+                            tint: root.any-mode-active ? Palette.accent : Palette.muted;
+                            accessible-id: "composer-attach";
+                            clicked => { plus-menu.show(); }
+                        }
+                    }
+                    editor := PlainEditor {
+                        horizontal-stretch: 1;
+                        center-single-line: !Look.keyboard-focus;
+                        vertical-pad: Look.keyboard-focus ? 0px : 6px;
+                        text <=> root.draft;
+                        placeholder-text: Look.keyboard-focus ? "" : (root.agent-name != ""
+                            // i18n: composer, placeholder of the message editor in Standard mode; {} is the agent's name
+                            ? @tr("Message {}…", root.agent-name)
+                            // i18n: composer, placeholder of the message editor in Standard mode when no agent name is set
+                            : @tr("Reply…"));
+                        // The editor wraps to the pane: it never sets the pane's width.
+                        min-width: 0px;
+                        enabled: root.active;
+                        wrap: word-wrap;
+                        font-size: Palette.body-size;
+                        font-family: Palette.body-family;
+                        // Compact one-line pill to start (32px row -> 44px capsule); grows smoothly up to 180px.
+                        height: clamp(
+                            self.text-height + (Look.keyboard-focus ? 0px : 12px),
+                            Look.keyboard-focus ? Palette.body-size * 1.6 : Math.max(32px, Palette.body-size * 1.6 + 6px),
+                            Look.keyboard-focus ? 240px : 180px
+                        );
+                        // i18n: composer, accessibility label of the message editor; {} is the agent's name
+                        accessible-label: @tr("Message to {}", root.agent-name);
+                        accessible-id: "composer-editor";
+                        edited(text) => {
+                            root.edited(text);
+                            MentionBridge.scan(root.pane-id, text, self.cursor);
+                        }
+                        cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
+                    }
+                    // Standard mode right slot: pure zen while typing ([↑] only),
+                    // calm [🎙] when empty & idle, crisp [🎙] + circular [■] when empty & busy.
+                    if !Look.keyboard-focus && root.active: VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: end;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            height: 32px;
+                            if (!root.typing || root.recording) && (!root.busy || root.width >= 320px): TipButton {
+                                width: 32px;
+                                height: 32px;
+                                corner-radius: 16px;
+                                icon-size: 16px;
+                                icon: @image-url("icons/voice.svg");
+                                // i18n: composer, accessibility label and tooltip of the voice dictation button
+                                label: root.recording ? @tr("Stop recording") : @tr("Voice input");
+                                tip: root.recording ? @tr("Stop recording") : @tr("Voice input");
+                                tint: root.recording ? Palette.danger : Palette.muted;
+                                accessible-id: "composer-voice";
+                                clicked => { root.talk(); }
+                            }
+                            if !root.typing && root.busy: Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 16px;
+                                background: stop-touch.pressed ? Palette.danger.darker(0.14)
+                                    : stop-touch.has-hover ? Palette.danger.with-alpha(0.24)
+                                    : Palette.danger-surface;
+                                border-width: 1px;
+                                border-color: stop-touch.has-hover ? Palette.danger.with-alpha(0.75) : Palette.danger.with-alpha(0.45);
+                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                accessible-role: button;
+                                accessible-id: "composer-stop";
+                                accessible-label: @tr("Stop");
+                                accessible-action-default => { root.stop(); }
+                                Image {
+                                    source: @image-url("icons/stop.svg");
+                                    width: 13px;
+                                    height: 13px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: stop-touch.pressed ? Palette.accent-text : Palette.danger;
+                                    animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                }
+                                stop-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.stop(); }
+                                }
+                                if stop-touch.has-hover: Rectangle {
+                                    width: stop-tip.preferred-width + 14px;
+                                    height: 24px;
+                                    x: parent.width - self.width;
+                                    y: -self.height - 6px;
+                                    border-radius: Look.r-chip;
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: Palette.border;
+                                    drop-shadow-blur: 8px;
+                                    drop-shadow-color: #00000038;
+                                    stop-tip := Text {
+                                        text: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
+                                        color: Palette.text;
+                                        font-size: 11 * Look.unit;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            if root.sendable: Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 16px;
+                                background: send-touch.pressed ? Palette.accent.darker(0.14)
+                                    : send-touch.has-hover ? Palette.accent.brighter(10%)
+                                    : Palette.accent;
+                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                accessible-role: button;
+                                accessible-id: "composer-send";
+                                accessible-label: @tr("Send");
+                                accessible-action-default => { if (root.sendable) { root.submit(false); } }
+                                Image {
+                                    source: @image-url("icons/send.svg");
+                                    width: 16px;
+                                    height: 16px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: Palette.accent-text;
+                                }
+                                send-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.submit(false); }
+                                    pointer-event(event) => {
+                                        if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.open-send-choices(); }
+                                    }
+                                }
+                                if send-touch.has-hover: Rectangle {
+                                    width: send-tip.preferred-width + 14px;
+                                    height: 24px;
+                                    x: parent.width - self.width;
+                                    y: -self.height - 6px;
+                                    border-radius: Look.r-chip;
+                                    background: Palette.raised;
+                                    border-width: 1px;
+                                    border-color: Palette.border;
+                                    drop-shadow-blur: 8px;
+                                    drop-shadow-color: #00000038;
+                                    send-tip := Text {
+                                        // i18n: composer, hover tooltip on the Standard-mode Send button
+                                        text: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
+                                        color: Palette.text;
+                                        font-size: 11 * Look.unit;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // Keyboard focus mode: inline Stop and Send right beside the editor.
+                    if Look.keyboard-focus && root.busy && root.active: VerticalLayout {
+                        alignment: end;
+                        TipButton {
+                            width: self.captioned-width;
+                            height: Palette.body-size * 1.6;
+                            icon: @image-url("icons/stop.svg");
+                            // i18n: composer, caption on the button that stops the agent's running turn (verb)
+                            caption: @tr("Stop");
+                            // i18n: composer, accessibility label of the button that stops the agent's running turn (verb)
+                            label: @tr("Stop");
+                            tip: ComposerKeys.stop == ""
+                                // i18n: composer, tooltip of the stop button (verb: stop the running turn)
+                                ? @tr("Stop")
+                                // i18n: composer, tooltip of the stop button (verb: stop the running turn); {} is its key binding, e.g. Ctrl+.
+                                : @tr("Stop · {}", ComposerKeys.stop);
+                            tint: Palette.danger;
+                            accessible-id: "composer-stop";
+                            clicked => { root.stop(); }
+                        }
+                    }
+                    if Look.keyboard-focus && root.sendable && root.active: VerticalLayout {
+                        alignment: end;
+                        TipButton {
+                            width: Palette.body-size * 1.6;
+                            height: Palette.body-size * 1.6;
+                            icon: @image-url("icons/send.svg");
+                            // i18n: composer, accessibility label of the send button (verb: send the typed message)
+                            label: @tr("Send");
+                            // i18n: composer, tooltip of the send button (verb: send the typed message); {} is its key binding, e.g. Enter
+                            tip: @tr("Send · {}", ComposerKeys.send)
+                                // i18n: composer, added to the send button's tooltip during a turn: right-clicking the button opens other ways to send
+                                + (root.busy && SendChoice.options.length > 0 ? " · " + @tr("right-click for other ways") : "");
+                            tint: Palette.accent;
+                            accessible-id: "composer-send";
+                            clicked => { root.submit(false); }
+                            context => { root.open-send-choices(); }
+                        }
                     }
                 }
-                if root.effective-model-pill != "" && root.width >= 390px: Rectangle {
+            }
+        }
+        // Ultra-quiet, borderless micro-row tucked flush beneath the capsule
+        // (Standard mode only): Model selector on the left, context meter on the
+        // right; smoothly fades out once typing starts so eyes stay on your words.
+        if !Look.keyboard-focus && root.active && (root.effective-model-pill != "" || root.meter != ""): Rectangle {
+            property <bool> quiet-hidden: root.typing && !root.meter-warn;
+            height: 20px;
+            opacity: self.quiet-hidden ? 0.0 : 1.0;
+            animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                if root.effective-model-pill != "": Rectangle {
                     horizontal-stretch: 0;
-                    y: 3px;
-                    height: 26px;
-                    width: Math.min(model-pill-row.preferred-width, 146px);
-                    border-radius: 13px;
-                    background: model-pill-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: 1px;
-                    border-color: model-pill-touch.has-hover ? Palette.border : Palette.rule;
-                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                    height: 20px;
+                    width: Math.min(model-pill-row.preferred-width, Math.max(80px, root.width * 0.55));
+                    border-radius: 5px;
+                    opacity: root.typing ? 0.0 : 1.0;
+                    background: model-pill-touch.pressed ? Palette.control : model-pill-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-id: "composer-model:" + root.pane-id;
                     // i18n: composer, accessibility label of the inline model & effort selector pill
                     accessible-label: @tr("Model: {}", root.effective-model-pill);
                     accessible-action-default => { MentionBridge.open-model-popover(root.pane-id); model-menu.show(); }
                     model-pill-row := HorizontalLayout {
-                        padding-left: 9px;
-                        padding-right: 7px;
+                        padding-left: 4px;
+                        padding-right: 5px;
                         spacing: 4px;
                         Text {
                             text: root.effective-model-pill;
-                            color: model-pill-touch.has-hover ? Palette.text : Palette.muted;
-                            font-size: 11 * Look.unit;
+                            color: model-pill-touch.has-hover ? Palette.chrome-text : Palette.faint;
+                            animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            font-size: 10.5 * Look.unit;
                             font-weight: 500;
                             vertical-alignment: center;
                             overflow: elide;
                         }
                         Text {
                             text: "▾";
-                            color: Palette.faint;
-                            font-size: 10 * Look.unit;
+                            color: model-pill-touch.has-hover ? Palette.muted : Palette.faint.with-alpha(0.75);
+                            font-size: 9.5 * Look.unit;
                             vertical-alignment: center;
                         }
                     }
                     model-pill-touch := TouchArea {
-                        mouse-cursor: pointer;
+                        enabled: !root.typing;
+                        mouse-cursor: !root.typing ? pointer : default;
                         clicked => {
                             MentionBridge.open-model-popover(root.pane-id);
                             model-menu.show();
                         }
                     }
                 }
-                TipButton {
-                    width: 32px;
-                    height: 32px;
-                    corner-radius: 16px;
-                    icon-size: 16px;
-                    icon: @image-url("icons/voice.svg");
-                    // i18n: composer, accessibility label and tooltip of the voice dictation button
-                    label: root.recording ? @tr("Stop recording") : @tr("Voice input");
-                    tip: root.recording ? @tr("Stop recording") : @tr("Voice input");
-                    tint: root.recording ? Palette.danger : Palette.muted;
-                    accessible-id: "composer-voice";
-                    clicked => { root.talk(); }
-                }
-                if root.busy: TipButton {
-                    width: self.captioned-width;
-                    height: 32px;
-                    corner-radius: 16px;
-                    icon: @image-url("icons/stop.svg");
-                    caption: @tr("Stop");
-                    label: @tr("Stop");
-                    tip: ComposerKeys.stop == "" ? @tr("Stop") : @tr("Stop · {}", ComposerKeys.stop);
-                    tint: Palette.danger;
-                    accessible-id: "composer-stop";
-                    clicked => { root.stop(); }
-                }
-                Rectangle {
-                    width: 32px;
-                    height: 32px;
-                    border-radius: 16px;
-                    background: root.sendable
-                        ? (send-touch.pressed ? Palette.accent.darker(0.14) : send-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent)
-                        : Palette.control;
-                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                    accessible-role: button;
-                    accessible-id: "composer-send";
-                    accessible-label: @tr("Send");
-                    accessible-action-default => { if (root.sendable) { root.submit(false); } }
-                    Image {
-                        source: @image-url("icons/send.svg");
-                        width: 16px;
-                        height: 16px;
-                        x: (parent.width - self.width) / 2;
+                Rectangle { horizontal-stretch: 1; min-width: 4px; }
+                if root.meter != "": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 5px;
+                    alignment: end;
+                    if root.meter-warn: Rectangle {
+                        width: 5px;
+                        height: 5px;
                         y: (parent.height - self.height) / 2;
-                        colorize: root.sendable ? Palette.accent-text : Palette.faint;
+                        border-radius: 2.5px;
+                        background: Palette.warning;
                     }
-                    send-touch := TouchArea {
-                        enabled: root.sendable;
-                        mouse-cursor: root.sendable ? pointer : default;
-                        clicked => { root.submit(false); }
-                        pointer-event(event) => {
-                            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.down) { root.open-send-choices(); }
-                        }
-                    }
-                    if send-touch.has-hover && root.sendable: Rectangle {
-                        width: send-tip.preferred-width + 14px;
-                        height: 24px;
-                        x: parent.width - self.width;
-                        y: -self.height - 6px;
-                        border-radius: Look.r-chip;
-                        background: Palette.raised;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        drop-shadow-blur: 8px;
-                        drop-shadow-color: #00000038;
-                        send-tip := Text {
-                            // i18n: composer, hover tooltip on the Standard-mode Send button
-                            text: root.busy ? @tr("Send · right-click to steer or queue") : @tr("Send");
-                            color: Palette.text;
-                            font-size: 11 * Look.unit;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                    Text {
+                        height: 20px;
+                        text: root.meter;
+                        color: root.meter-warn ? Palette.warning : Palette.faint;
+                        font-size: 10.5 * Look.unit;
+                        font-weight: root.meter-warn ? 500 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        accessible-id: "composer-meter:" + root.pane-id;
+                        accessible-label: root.meter;
                     }
                 }
             }
         }
-        // Keyboard focus mode: inline Stop and Send right beside the editor.
-        if Look.keyboard-focus && root.busy && root.active: VerticalLayout {
-            alignment: end;
-            TipButton {
-                width: self.captioned-width;
-                height: Palette.body-size * 1.6;
-                icon: @image-url("icons/stop.svg");
-                // i18n: composer, caption on the button that stops the agent's running turn (verb)
-                caption: @tr("Stop");
-                // i18n: composer, accessibility label of the button that stops the agent's running turn (verb)
-                label: @tr("Stop");
-                tip: ComposerKeys.stop == ""
-                    // i18n: composer, tooltip of the stop button (verb: stop the running turn)
-                    ? @tr("Stop")
-                    // i18n: composer, tooltip of the stop button (verb: stop the running turn); {} is its key binding, e.g. Ctrl+.
-                    : @tr("Stop · {}", ComposerKeys.stop);
-                tint: Palette.danger;
-                accessible-id: "composer-stop";
-                clicked => { root.stop(); }
-            }
-        }
-        if Look.keyboard-focus && root.sendable && root.active: VerticalLayout {
-            alignment: end;
-            TipButton {
-                width: Palette.body-size * 1.6;
-                height: Palette.body-size * 1.6;
-                icon: @image-url("icons/send.svg");
-                // i18n: composer, accessibility label of the send button (verb: send the typed message)
-                label: @tr("Send");
-                // i18n: composer, tooltip of the send button (verb: send the typed message); {} is its key binding, e.g. Enter
-                tip: @tr("Send · {}", ComposerKeys.send)
-                    // i18n: composer, added to the send button's tooltip during a turn: right-clicking the button opens other ways to send
-                    + (root.busy && SendChoice.options.length > 0 ? " · " + @tr("right-click for other ways") : "");
-                tint: Palette.accent;
-                accessible-id: "composer-send";
-                clicked => { root.submit(false); }
-                context => { root.open-send-choices(); }
-            }
-        }
-        }
-    }
     }
 }

@@ -15,11 +15,12 @@ export component PaneHeader inherits Rectangle {
     property <bool> show-profile-icon: !Look.keyboard-focus && self.width >= 355px;
     property <bool> show-terminal-icon: !Look.keyboard-focus && self.width >= 305px;
     property <length> right-icons-width: Look.keyboard-focus ? 8px
-        : (44px + (self.show-terminal-icon ? 36px : 0px) + (self.show-profile-icon ? 36px : 0px));
+        : (42px + (self.show-terminal-icon ? 36px : 0px) + (self.show-profile-icon ? 36px : 0px));
     property <length> actions-width: self.right-icons-width + header-artifacts.width + 12px;
     if !Look.keyboard-focus: TipButton {
       x: 8px;
       y: (parent.height - self.height) / 2;
+      corner-radius: Look.r-control;
       tip-below: true;
       tip-start: true;
       icon: @image-url("../icons/sidebar.svg");
@@ -32,13 +33,13 @@ export component PaneHeader inherits Rectangle {
     }
     header-profile-hit := Rectangle {
       property <bool> lit: !Look.keyboard-focus && (profile-area.has-hover || name-touch.has-hover);
-      x: Look.keyboard-focus ? 6px : 42px;
+      x: Look.keyboard-focus ? 6px : 44px;
       y: (parent.height - self.height) / 2;
       width: Look.keyboard-focus ? 0px : Math.min(header-name.preferred-width + 40px, Math.max(32px, parent.width - self.x - root.actions-width));
-      height: 28px;
-      border-radius: self.lit ? 6px : 0px;
-      background: self.lit ? Palette.hover : transparent;
-      animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+      height: 32px;
+      border-radius: self.lit ? Look.r-control : 0px;
+      background: (profile-area.pressed || name-touch.pressed) ? Palette.control : self.lit ? Palette.hover : transparent;
+      animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
       profile-area := TouchArea {
         enabled: !Look.keyboard-focus;
         mouse-cursor: pointer;
@@ -46,7 +47,7 @@ export component PaneHeader inherits Rectangle {
       }
     }
     header-avatar := AgentAvatar {
-      x: Look.keyboard-focus ? 8px : 46px;
+      x: Look.keyboard-focus ? 8px : 48px;
       y: (parent.height - self.height) / 2;
       size: Look.keyboard-focus ? 22px : 24px;
       portrait: root.pane.portrait;
@@ -57,13 +58,13 @@ export component PaneHeader inherits Rectangle {
     }
     header-name := Text {
       x: header-avatar.x + header-avatar.width + 8px;
-      // Centered cleanly when single-line; compact top when a host/availability note shows.
-      y: root.header-info != "" ? 2px : (parent.height - self.height) / 2;
+      // Centered cleanly when single-line; optically balanced top when a host/availability note shows.
+      y: root.header-info != "" ? (Look.keyboard-focus ? 1px : 5px) : (parent.height - self.height) / 2;
       height: Look.keyboard-focus ? 16px : 18px;
       width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
       text: root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
-      animate color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+      animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
       font-size: (Look.keyboard-focus ? 12 : 13) * Look.unit;
       font-weight: 700;
       vertical-alignment: center;
@@ -122,7 +123,7 @@ export component PaneHeader inherits Rectangle {
     }
     if root.header-info != "": Text {
       x: header-name.x;
-      y: 19px;
+      y: Look.keyboard-focus ? 17px : 24px;
       height: 14px;
       width: Math.max(0px, parent.width - self.x - root.actions-width);
       text: root.header-info;
@@ -141,13 +142,13 @@ export component PaneHeader inherits Rectangle {
       x: Math.max(header-avatar.x + header-avatar.width + 8px, parent.width - root.right-icons-width - self.width - (Look.keyboard-focus ? 0px : 4px));
       y: (parent.height - self.height) / 2;
       width: header-art-row.preferred-width;
-      height: 24px;
-      border-radius: self.lit ? Look.r-chip : 0px;
+      height: 28px;
+      border-radius: self.lit ? Look.r-control : 0px;
       border-width: self.lit ? 1px : 0px;
       border-color: self.lit ? Palette.border : transparent;
-      background: self.active-bg ? Palette.control : art-touch.has-hover ? Palette.hover : transparent;
-      animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-      animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+      background: art-touch.pressed ? Palette.control.darker(0.08) : self.active-bg ? Palette.control : art-touch.has-hover ? Palette.hover : transparent;
+      animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+      animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
       accessible-role: button;
       accessible-id: "pane-artifacts:" + root.pane.id;
       // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel
@@ -196,11 +197,12 @@ export component PaneHeader inherits Rectangle {
       }
     }
     if !Look.keyboard-focus: HorizontalLayout {
-      x: parent.width - self.preferred-width - 10px;
-      y: (parent.height - 28px) / 2;
-      height: 28px;
+      x: parent.width - self.preferred-width - 8px;
+      y: (parent.height - 32px) / 2;
+      height: 32px;
       spacing: 4px;
       if root.show-terminal-icon: TipButton {
+        corner-radius: Look.r-control;
         tip-below: true;
         icon: @image-url("../icons/terminal.svg");
         // i18n: chat header, tooltip and accessibility label for opening the agent terminal
@@ -211,6 +213,7 @@ export component PaneHeader inherits Rectangle {
         clicked => { root.open-terminal(); }
       }
       if root.show-profile-icon: TipButton {
+        corner-radius: Look.r-control;
         tip-below: true;
         icon: @image-url("../icons/agent.svg");
         // i18n: chat header, tooltip and accessibility label for opening the agent profile
@@ -221,6 +224,7 @@ export component PaneHeader inherits Rectangle {
         clicked => { ProfileBridge.open-for-pane(root.pane.id); }
       }
       TipButton {
+        corner-radius: Look.r-control;
         tip-below: true;
         icon: @image-url("../icons/more.svg");
         // i18n: chat header, tooltip and accessibility label for opening the chat menu

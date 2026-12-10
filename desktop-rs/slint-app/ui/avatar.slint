@@ -139,27 +139,31 @@ export component StatusPill inherits Rectangle {
         : root.status == "error" ? @tr("error")
         : root.status;
     property <bool> quiet: root.status == "live" || root.status == "done" || root.status == "idle" || root.status == "spawned";
+    property <bool> is-interrupted: root.status == "interrupted";
     property <color> tone: root.status == "thinking" || root.status == "tool" || root.status == "compacting" ? Palette.success
-        : root.status == "waiting" || root.status == "interrupted" ? Palette.warning
+        : root.is-interrupted ? Palette.warning.with-alpha(0.86)
+        : root.status == "waiting" ? Palette.warning
         : root.status == "error" ? Palette.danger
         : Palette.faint;
     visible: !root.quiet;
     width: root.quiet ? 0px : pill-row.preferred-width;
     height: root.quiet ? 0px : 22px;
     border-radius: 11px;
-    background: root.quiet ? transparent : root.tone.with-alpha(0.12);
+    background: root.quiet ? transparent : root.tone.with-alpha(root.is-interrupted ? 0.10 : 0.12);
     border-width: root.quiet ? 0px : 1px;
-    border-color: root.tone.with-alpha(0.28);
+    border-color: root.tone.with-alpha(root.is-interrupted ? 0.24 : 0.28);
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     pill-row := HorizontalLayout {
         padding-left: 8px;
-        padding-right: 9px;
+        padding-right: 8px;
         spacing: 5px;
         alignment: center;
         if !root.quiet: Rectangle {
-            width: 6px;
-            height: 6px;
+            width: root.is-interrupted ? 5.5px : 6px;
+            height: root.is-interrupted ? 5.5px : 6px;
             y: (parent.height - self.height) / 2;
-            border-radius: 3px;
+            border-radius: root.is-interrupted ? 1.5px : 3px;
             background: root.tone;
         }
         if !root.quiet: Text {

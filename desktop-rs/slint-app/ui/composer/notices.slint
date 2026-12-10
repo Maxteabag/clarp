@@ -1,0 +1,290 @@
+import { Palette, Look, RevealText } from "../theme.slint";
+import { MentionBridge } from "models.slint";
+
+// Calm transient notices, refined stop whisper pill, active mode chips,
+// org policy badge, and route chip rendered cleanly above the composer capsule.
+export component ComposerNotices inherits VerticalLayout {
+    in property <string> starting;
+    in property <bool> recording;
+    in property <int> transcribing;
+    in property <string> quota-notice;
+    in property <string> read-only-note;
+    in property <string> stop-notice;
+    in property <int> queued;
+    in property <bool> queue-paused;
+    in property <bool> strip-shown;
+    in property <bool> any-mode-active;
+    in property <string> route;
+    in property <length> max-pill-width: 600px;
+
+    callback cancel-transcription();
+    callback queue-requested();
+
+    spacing: Look.keyboard-focus ? 5px : 6px;
+
+    if root.starting != "": HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 10px;
+        padding-right: Look.keyboard-focus ? 4px : 10px;
+        Text {
+            // i18n: composer, notice above the editor while an agent starts; {} is the agent's name
+            text: @tr("Starting {}…", root.starting);
+            color: Palette.muted;
+            font-size: 12 * Look.unit;
+        }
+    }
+    if root.recording: HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 10px;
+        padding-right: Look.keyboard-focus ? 4px : 10px;
+        Text {
+            // i18n: composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
+            text: @tr("● Recording · Ctrl+Shift+Space sends");
+            color: Palette.danger;
+            font-size: 12 * Look.unit;
+        }
+    }
+    if root.transcribing > 0: HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 10px;
+        padding-right: Look.keyboard-focus ? 4px : 10px;
+        spacing: 8px;
+        Text {
+            text: root.transcribing == 1
+                // i18n: composer, notice above the editor while one voice recording is turned into text
+                ? @tr("Transcribing…")
+                // i18n: composer, notice above the editor while several voice recordings are turned into text; {n} is how many (always 2 or more)
+                : @tr("{n} transcribing…" | "{n} transcribing…" % root.transcribing);
+            color: Palette.muted;
+            font-size: 12 * Look.unit;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            height: 24px;
+            width: cancel-tx.preferred-width + 12px;
+            border-radius: Look.r-chip;
+            background: cancel-tx-touch.pressed ? Palette.control : cancel-tx-touch.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            accessible-role: button;
+            // i18n: composer, link beside the transcribing notice (an action: cancel the transcription)
+            accessible-label: @tr("Cancel transcription");
+            accessible-action-default => { root.cancel-transcription(); }
+            cancel-tx := Text {
+                // i18n: composer, link beside the transcribing notice (an action: cancel the transcription)
+                text: @tr("Cancel");
+                color: Palette.link;
+                font-size: 12 * Look.unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            cancel-tx-touch := TouchArea { mouse-cursor: pointer; clicked => { root.cancel-transcription(); } }
+        }
+    }
+    if root.quota-notice != "": HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 10px;
+        padding-right: Look.keyboard-focus ? 4px : 10px;
+        Text {
+            text: "! " + root.quota-notice;
+            color: Palette.warning;
+            font-size: 12 * Look.unit;
+            overflow: elide;
+            accessible-label: root.quota-notice;
+        }
+    }
+    if root.read-only-note != "": HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 10px;
+        padding-right: Look.keyboard-focus ? 4px : 10px;
+        Text {
+            text: root.read-only-note;
+            color: Palette.muted;
+            font-size: 12 * Look.unit;
+            overflow: elide;
+            accessible-role: text;
+            accessible-id: "composer-read-only";
+            accessible-label: root.read-only-note;
+        }
+    }
+    // What Stop did: calm whisper pill above the composer (no harsh Unicode square).
+    if root.stop-notice != "": HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 6px;
+        padding-right: Look.keyboard-focus ? 4px : 6px;
+        alignment: start;
+        Rectangle {
+            height: Look.keyboard-focus ? 22px : 26px;
+            width: Math.min(stop-notice-row.preferred-width, Math.max(80px, root.max-pill-width - 12px));
+            border-radius: Look.keyboard-focus ? 3px : 13px;
+            background: Look.keyboard-focus ? transparent : Palette.warning.with-alpha(0.08);
+            border-width: Look.keyboard-focus ? 0px : 1px;
+            border-color: Palette.warning.with-alpha(0.24);
+            accessible-role: text;
+            accessible-label: root.stop-notice;
+            stop-notice-row := HorizontalLayout {
+                padding-left: Look.keyboard-focus ? 0px : 10px;
+                padding-right: Look.keyboard-focus ? 0px : 11px;
+                spacing: 7px;
+                Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 1.5px;
+                    background: Palette.warning.with-alpha(0.85);
+                }
+                Text {
+                    text: root.stop-notice;
+                    color: Palette.muted;
+                    font-size: 11.5 * Look.unit;
+                    font-weight: 500;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    // The count waits the grace period after a rise (view.rs
+    // queued_shown) and fades in. A paused queue's messages wait until
+    // sent: its dialog sends one now (the queue stays paused until empty).
+    if root.queued > 0 && !root.strip-shown: HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 10px;
+        padding-right: Look.keyboard-focus ? 4px : 10px;
+        RevealText {
+            // i18n: composer, line above the editor: how many messages wait to be sent after the running turn; {n} is the count; tapping opens the queue
+            text: @tr("{n} queued" | "{n} queued" % root.queued)
+                // i18n: composer, added after "{n} queued" when the queue is paused (adjective: the queue is paused)
+                + (root.queue-paused ? " · " + @tr("paused") : "");
+            color: Palette.muted;
+            font-size: 12 * Look.unit;
+            overflow: elide;
+            accessible-role: button;
+            // Opens the queue dialog (launch dialogs).
+            TouchArea { mouse-cursor: pointer; clicked => { root.queue-requested(); } }
+        }
+    }
+    // Active mode toggle chips (Plan / Canvas / Deep Research) and quiet
+    // Organization Policy badge (only shown when active).
+    if !Look.keyboard-focus && (root.any-mode-active || MentionBridge.policy-label != ""): HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 6px;
+        alignment: start;
+        if MentionBridge.mode-plan: Rectangle {
+            height: 22px;
+            width: mp-row.preferred-width;
+            border-radius: 11px;
+            background: mp-touch.pressed ? Palette.accent.with-alpha(0.26) : mp-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Palette.accent.with-alpha(0.4);
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            accessible-role: button;
+            accessible-id: "active-chip-plan";
+            accessible-label: @tr("Remove Plan mode");
+            mp-row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 5px;
+                Text { text: "✦ " + @tr("Plan"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+            }
+            mp-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = false; } }
+        }
+        if MentionBridge.mode-canvas: Rectangle {
+            height: 22px;
+            width: mc-row.preferred-width;
+            border-radius: 11px;
+            background: mc-touch.pressed ? Palette.accent.with-alpha(0.26) : mc-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Palette.accent.with-alpha(0.4);
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            accessible-role: button;
+            accessible-id: "active-chip-canvas";
+            accessible-label: @tr("Remove Canvas mode");
+            mc-row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 5px;
+                Text { text: "◫ " + @tr("Canvas"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+            }
+            mc-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = false; } }
+        }
+        if MentionBridge.mode-research: Rectangle {
+            height: 22px;
+            width: mr-row.preferred-width;
+            border-radius: 11px;
+            background: mr-touch.pressed ? Palette.accent.with-alpha(0.26) : mr-touch.has-hover ? Palette.accent.with-alpha(0.20) : Palette.accent.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Palette.accent.with-alpha(0.4);
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            accessible-role: button;
+            accessible-id: "active-chip-research";
+            accessible-label: @tr("Remove Deep Research mode");
+            mr-row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 5px;
+                Text { text: "◎ " + @tr("Deep Research"); color: Palette.text; font-size: 11 * Look.unit; font-weight: 600; vertical-alignment: center; }
+                Text { text: "×"; color: Palette.muted; font-size: 11.5 * Look.unit; vertical-alignment: center; }
+            }
+            mr-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = false; } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if MentionBridge.policy-label != "": Rectangle {
+            height: 22px;
+            width: Math.min(pol-row.preferred-width, 180px);
+            border-radius: 11px;
+            background: Palette.control;
+            border-width: 1px;
+            border-color: Palette.rule;
+            accessible-role: text;
+            accessible-id: "composer-policy-badge";
+            accessible-label: MentionBridge.policy-label;
+            accessible-description: MentionBridge.policy-tooltip;
+            pol-row := HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 4px;
+                Text { text: "🔒"; font-size: 10.5 * Look.unit; vertical-alignment: center; }
+                Text { text: MentionBridge.policy-label; color: Palette.muted; font-size: 10.5 * Look.unit; font-weight: 500; vertical-alignment: center; overflow: elide; }
+            }
+            pol-touch := TouchArea { }
+            if pol-touch.has-hover && MentionBridge.policy-tooltip != "": Rectangle {
+                width: Math.min(pol-tip.preferred-width + 16px, 320px);
+                height: pol-tip.preferred-height + 10px;
+                x: parent.width - self.width;
+                y: -self.height - 6px;
+                border-radius: Look.r-chip;
+                background: Palette.raised;
+                border-width: 1px;
+                border-color: Palette.border;
+                drop-shadow-blur: 10px;
+                drop-shadow-color: #00000038;
+                pol-tip := Text {
+                    x: 8px;
+                    y: 5px;
+                    width: parent.width - 16px;
+                    text: MentionBridge.policy-tooltip;
+                    color: Palette.text;
+                    font-size: 11 * Look.unit;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    // Where Enter sends: another agent's chat, named in the draft.
+    if root.route != "": HorizontalLayout {
+        padding-left: Look.keyboard-focus ? 4px : 6px;
+        alignment: start;
+        Rectangle {
+            height: 22px;
+            border-radius: 11px;
+            background: Palette.accent.with-alpha(0.18);
+            accessible-role: text;
+            accessible-id: "route-chip";
+            // i18n: composer, accessibility label of the chip that shows where Enter sends the draft; {} is the other agent's name
+            accessible-label: @tr("Sends to {}", root.route);
+            HorizontalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                Text { text: "→ " + root.route; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; }
+            }
+        }
+    }
+}

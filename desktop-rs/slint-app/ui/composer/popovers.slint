@@ -9,7 +9,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
     callback trigger-skills();
 
     background: Palette.raised;
-    border-radius: Look.keyboard-focus ? 3px : 12px;
+    border-radius: Look.r-card;
     border-width: 1px;
     border-color: Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
@@ -24,8 +24,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Upload / Attach file
         Rectangle {
             height: 32px;
-            border-radius: 7px;
-            background: pm-file.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-file.pressed ? Palette.control : pm-file.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-attach-file";
             accessible-label: @tr("Attach file");
@@ -42,8 +43,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Attach folder / workspace path
         Rectangle {
             height: 32px;
-            border-radius: 7px;
-            background: pm-folder.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-folder.pressed ? Palette.control : pm-folder.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-attach-folder";
             accessible-label: @tr("Attach folder or workspace path");
@@ -60,8 +62,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Paste image / Capture screenshot
         Rectangle {
             height: 32px;
-            border-radius: 7px;
-            background: pm-img.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-img.pressed ? Palette.control : pm-img.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-capture-image";
             accessible-label: @tr("Paste image or capture screenshot");
@@ -78,8 +81,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Browse "/" Skills
         Rectangle {
             height: 32px;
-            border-radius: 7px;
-            background: pm-skills.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-skills.pressed ? Palette.control : pm-skills.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "plus-browse-skills";
             accessible-label: @tr("Insert skill");
@@ -105,8 +109,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Plan mode toggle
         Rectangle {
             height: 30px;
-            border-radius: 7px;
-            background: MentionBridge.mode-plan ? Palette.accent.with-alpha(0.14) : pm-plan.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-plan.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-plan ? Palette.accent.with-alpha(0.14) : pm-plan.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
             accessible-id: "mode-toggle-plan";
             accessible-label: @tr("Plan mode");
@@ -127,8 +132,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Canvas mode toggle
         Rectangle {
             height: 30px;
-            border-radius: 7px;
-            background: MentionBridge.mode-canvas ? Palette.accent.with-alpha(0.14) : pm-canvas.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-canvas.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-canvas ? Palette.accent.with-alpha(0.14) : pm-canvas.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
             accessible-id: "mode-toggle-canvas";
             accessible-label: @tr("Canvas mode");
@@ -149,8 +155,9 @@ export component ComposerPlusMenuBody inherits Rectangle {
         // Deep Research mode toggle
         Rectangle {
             height: 30px;
-            border-radius: 7px;
-            background: MentionBridge.mode-research ? Palette.accent.with-alpha(0.14) : pm-research.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: pm-research.pressed ? Palette.accent.with-alpha(0.22) : MentionBridge.mode-research ? Palette.accent.with-alpha(0.14) : pm-research.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: checkbox;
             accessible-id: "mode-toggle-research";
             accessible-label: @tr("Deep Research mode");
@@ -176,7 +183,7 @@ export component ComposerModelMenuBody inherits Rectangle {
     callback close-requested();
 
     background: Palette.raised;
-    border-radius: Look.keyboard-focus ? 3px : 12px;
+    border-radius: Look.r-card;
     border-width: 1px;
     border-color: Palette.border;
     drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
@@ -186,7 +193,7 @@ export component ComposerModelMenuBody inherits Rectangle {
     // i18n: composer, accessibility label of the inline model & effort picker popover
     accessible-label: @tr("Switch model and effort");
     VerticalLayout {
-        padding: 8px;
+        padding: 6px;
         spacing: 6px;
         if MentionBridge.can-switch-backend && MentionBridge.backend-labels.length > 1: VerticalLayout {
             spacing: 4px;
@@ -198,10 +205,12 @@ export component ComposerModelMenuBody inherits Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     height: 26px;
-                    border-radius: 7px;
-                    background: bi == MentionBridge.backend-index ? Palette.accent.with-alpha(0.18) : b-touch.has-hover ? Palette.hover : Palette.control;
+                    border-radius: Look.r-chip;
+                    background: b-touch.pressed ? Palette.control.darker(0.12) : bi == MentionBridge.backend-index ? Palette.accent.with-alpha(0.18) : b-touch.has-hover ? Palette.hover : Palette.control;
                     border-width: 1px;
                     border-color: bi == MentionBridge.backend-index ? Palette.accent : Palette.rule;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-label: b-label;
                     Text {
@@ -223,8 +232,9 @@ export component ComposerModelMenuBody inherits Rectangle {
             Text { text: @tr("MODEL"); color: Palette.faint; font-size: 10 * Look.unit; font-weight: 700; letter-spacing: 0.7px; }
             for m-label[mi] in MentionBridge.model-labels: Rectangle {
                 height: 28px;
-                border-radius: 6px;
-                background: mi == MentionBridge.model-index ? Palette.accent.with-alpha(0.15) : m-touch.has-hover ? Palette.hover : transparent;
+                border-radius: Look.r-chip;
+                background: m-touch.pressed ? Palette.control : mi == MentionBridge.model-index ? Palette.accent.with-alpha(0.15) : m-touch.has-hover ? Palette.hover : transparent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 accessible-role: button;
                 accessible-id: "composer-model-choice:" + mi;
                 accessible-label: m-label;
@@ -269,10 +279,12 @@ export component ComposerModelMenuBody inherits Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     height: 26px;
-                    border-radius: 7px;
-                    background: ei == MentionBridge.effort-index ? Palette.accent.with-alpha(0.18) : e-touch.has-hover ? Palette.hover : Palette.control;
+                    border-radius: Look.r-chip;
+                    background: e-touch.pressed ? Palette.control.darker(0.12) : ei == MentionBridge.effort-index ? Palette.accent.with-alpha(0.18) : e-touch.has-hover ? Palette.hover : Palette.control;
                     border-width: 1px;
                     border-color: ei == MentionBridge.effort-index ? Palette.accent : Palette.rule;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-id: "composer-effort-choice:" + ei;
                     accessible-label: e-label;
@@ -303,8 +315,9 @@ export component ComposerModelMenuBody inherits Rectangle {
         Rectangle { height: 1px; background: Palette.rule; }
         Rectangle {
             height: 26px;
-            border-radius: 6px;
-            background: prof-touch.has-hover ? Palette.hover : transparent;
+            border-radius: Look.r-chip;
+            background: prof-touch.pressed ? Palette.control : prof-touch.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             // i18n: composer model popover footer link to full Agent Profile
             accessible-label: @tr("Agent profile…");

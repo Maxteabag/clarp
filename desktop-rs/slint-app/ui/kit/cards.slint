@@ -25,14 +25,15 @@ export component Card inherits Rectangle {
     in property <image> icon;
 
     background: Palette.window;
-    border-radius: Look.keyboard-focus ? 3px : 10px;
+    border-radius: Look.r-card;
     border-width: 1px;
     border-color: Palette.rule;
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     VerticalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        padding-top: 13px;
+        padding-top: 14px;
         padding-bottom: 14px;
         spacing: 10px;
         if root.title != "": HorizontalLayout {

@@ -26,10 +26,12 @@ export component Chip inherits Rectangle {
         : area.has-hover ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     background: root.solid
-        ? (root.active ? Palette.accent : area.has-hover ? Palette.hover : Palette.control)
-        : (root.active ? Palette.accent.with-alpha(0.18) : area.has-hover ? Palette.hover : Palette.control);
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+        ? (area.pressed ? (root.active ? Palette.accent.darker(0.14) : Palette.control.darker(0.12))
+            : root.active ? Palette.accent : area.has-hover ? Palette.hover : Palette.control)
+        : (area.pressed ? (root.active ? Palette.accent.with-alpha(0.26) : Palette.control.darker(0.12))
+            : root.active ? Palette.accent.with-alpha(0.18) : area.has-hover ? Palette.hover : Palette.control);
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.words;
     accessible-checked: root.active;
@@ -125,8 +127,8 @@ export component KeyHint inherits Rectangle {
     min-width: key-text.preferred-width + 12px * root.scale;
     preferred-width: row.preferred-width;
     border-radius: 4px;
-    background: area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    background: area.pressed ? Palette.control : area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: "key-hint";
     accessible-label: root.key + " " + root.label;

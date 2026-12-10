@@ -17,13 +17,14 @@ export component Modal inherits Rectangle {
         height: Math.min(root.card-height, root.height - 40px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
-        border-radius: Look.keyboard-focus ? 3px : 14px;
+        border-radius: Look.r-panel;
         background: Palette.raised;
         border-width: 1px;
         border-color: Palette.border;
         drop-shadow-blur: Look.keyboard-focus ? 0px : 32px;
         drop-shadow-offset-y: Look.keyboard-focus ? 0px : 10px;
         drop-shadow-color: #00000038;
+        animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         clip: true;
         // Clicks on the card stay on it.
         TouchArea { }
@@ -94,7 +95,8 @@ export component KeymapEditor inherits Modal {
                         width: 28px;
                         border-top-left-radius: Look.r-control;
                         border-bottom-left-radius: Look.r-control;
-                        background: ctx-prev.pressed ? Palette.border : ctx-prev.has-hover ? Palette.hover : transparent;
+                        background: ctx-prev.pressed ? Palette.control.darker(0.12) : ctx-prev.has-hover ? Palette.hover : transparent;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
                         // i18n: Key bindings editor, button that steps to the previous context
                         accessible-label: @tr("Previous context");
@@ -119,7 +121,8 @@ export component KeymapEditor inherits Modal {
                         width: 28px;
                         border-top-right-radius: Look.r-control;
                         border-bottom-right-radius: Look.r-control;
-                        background: ctx-next.pressed ? Palette.border : ctx-next.has-hover ? Palette.hover : transparent;
+                        background: ctx-next.pressed ? Palette.control.darker(0.12) : ctx-next.has-hover ? Palette.hover : transparent;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
                         // i18n: Key bindings editor, button that steps to the next context
                         accessible-label: @tr("Next context");
@@ -170,7 +173,8 @@ export component KeymapEditor inherits Modal {
                         width: parent.width - 12px;
                         height: 32px;
                         border-radius: Look.r-chip;
-                        background: row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
+                        background: area.pressed ? Palette.control : row.current ? Palette.accent.with-alpha(0.16) : area.has-hover ? Palette.hover : transparent;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: list-item;
                         // i18n: Key bindings editor, accessibility label of a row; {0} is the action, {1} its keys (only the colon is text)
                         accessible-label: @tr("{0}: {1}", row.label, row.keys);
@@ -234,7 +238,8 @@ export component KeymapEditor inherits Modal {
                 height: 26px;
                 width: json-toggle-row.preferred-width + 12px;
                 border-radius: Look.r-chip;
-                background: json-toggle.has-hover ? Palette.hover : transparent;
+                background: json-toggle.pressed ? Palette.control : json-toggle.has-hover ? Palette.hover : transparent;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 accessible-role: button;
                 // i18n: Key bindings editor, disclosure button that shows or hides the raw Profile JSON editor
                 accessible-label: @tr("Profile JSON");

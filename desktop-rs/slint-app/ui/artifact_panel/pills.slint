@@ -29,14 +29,15 @@ export component TabPill inherits Rectangle {
     height: 22px;
     width: pill-text.preferred-width + 14px;
     border-radius: 4px;
-    background: root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    background: touch.pressed ? Palette.control.darker(0.10) : root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     pill-text := Text {
         text: root.label;
-        color: root.active ? Palette.chrome-text : Palette.muted;
+        color: root.active ? Palette.chrome-text : touch.has-hover ? Palette.text : Palette.muted;
+        animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         font-size: 11 * Look.unit;
         font-weight: root.active ? 600 : 400;
         horizontal-alignment: center;
@@ -55,13 +56,14 @@ export component AuxTabPill inherits Rectangle {
     in property <bool> active;
     in property <string> key-id;
     callback clicked();
-    height: 24px;
+    height: 26px;
     width: inner.preferred-width;
-    border-radius: 6px;
-    background: root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
+    border-radius: Look.r-chip;
+    background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
     border-width: root.active ? 1px : 0px;
     border-color: Palette.accent.with-alpha(0.4);
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: root.key-id;
     accessible-label: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
@@ -72,7 +74,8 @@ export component AuxTabPill inherits Rectangle {
         spacing: 4px;
         Text {
             text: root.label;
-            color: root.active ? Palette.accent : Palette.muted;
+            color: root.active ? Palette.accent : touch.has-hover ? Palette.chrome-text : Palette.muted;
+            animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             font-size: 11 * Look.unit;
             font-weight: root.active ? 600 : 500;
             vertical-alignment: center;
@@ -108,16 +111,16 @@ export component CanvasActionPill inherits Rectangle {
     callback clicked();
     height: 24px;
     width: lbl.preferred-width + 16px;
-    border-radius: 6px;
+    border-radius: Look.r-chip;
     background: root.primary
-        ? (touch.pressed ? Palette.accent.darker(0.15) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
+        ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.brighter(0.08) : Palette.accent)
         : root.active
-            ? Palette.accent.with-alpha(0.18)
-            : (touch.has-hover ? Palette.hover : Palette.control);
+            ? (touch.pressed ? Palette.accent.with-alpha(0.26) : Palette.accent.with-alpha(0.18))
+            : (touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control);
     border-width: root.primary ? 0px : 1px;
-    border-color: root.active ? Palette.accent.with-alpha(0.5) : Palette.border;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    border-color: root.active ? Palette.accent.with-alpha(0.5) : touch.has-hover ? Palette.accent.with-alpha(0.4) : Palette.border;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: root.key-id;
     accessible-label: root.label;

@@ -35,7 +35,7 @@ export component Pane inherits Rectangle {
     property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
     property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
     property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
-    property <length> header-height: (root.agent-header ? (Look.keyboard-focus ? 34px : 36px) : 0px) + root.down-height;
+    property <length> header-height: (root.agent-header ? Look.header-height : 0px) + root.down-height;
     // The Host-down panel under the header (and its gap).
     property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
     pure function join-info(a: string, b: string) -> string {
@@ -80,13 +80,13 @@ export component Pane inherits Rectangle {
         ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
         : Palette.border;
     border-radius: Look.keyboard-focus ? 3px : (root.multi-pane ? 6px : 0px);
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 130ms; easing: ease-out; }
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
     // Dim an inactive chat pane subtly with a translucent scrim (skip on
     // artifact panes so embedded HTML/PDF content stays crisp).
     property <float> dim-alpha: (root.pane.active || root.pane.is-artifact) ? 0.0 : 0.14;
-    animate dim-alpha { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+    animate dim-alpha { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
     function report() {
         root.reported(transcript.follow, transcript.at-end, transcript.offset, transcript.has-focus, composer.editor-focused, transcript.top-row);
@@ -396,7 +396,7 @@ export component Pane inherits Rectangle {
     }
     VerticalLayout {
         visible: !root.pane.is-artifact;
-        padding: 2px;
+        padding: (Look.keyboard-focus || root.multi-pane) ? 2px : 0px;
         // [c] Chat and [i] Insert: the pane's two keyboard regions, framed
         // as sqlit frames its panes.
         Rectangle {
@@ -490,8 +490,8 @@ export component Pane inherits Rectangle {
                         width: empty-new-row.preferred-width;
                         height: 36px;
                         border-radius: 18px;
-                        background: empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
-                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        background: empty-new-touch.pressed ? Palette.accent.darker(0.14) : empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: button;
                         accessible-id: "empty-pane-new-chat";
                         // i18n: empty pane welcome button that starts a new chat
@@ -661,15 +661,15 @@ export component Pane inherits Rectangle {
           // visible and ready to click or type into.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
           property <length> card-width: Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px);
-          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 16px);
+          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 12px);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
           composer := Composer {
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
-            y: Look.keyboard-focus ? Frame.top : 6px;
+            y: Look.keyboard-focus ? Frame.top : 4px;
             width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
-            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 16px);
+            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 12px);
             init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
             attachments: root.pane.attachments;
             queued: root.pane.queued;

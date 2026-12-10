@@ -29,23 +29,21 @@ export component OrgView inherits Rectangle {
         height: parent.height;
     }
 
-    // Centered column <= 1240px inside full-bleed Palette.window background
-    Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: 0px;
-        width: Math.min(parent.width, 1240px);
+    VerticalLayout {
+        width: parent.width;
         height: parent.height;
-        clip: true;
+        spacing: 0px;
 
-        VerticalLayout {
-            padding-left: 20px;
-            padding-right: 20px;
-            padding-top: 16px;
-            padding-bottom: 14px;
-            spacing: 12px;
-
-            // ---- Header bar
+        // ---- Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
+        Rectangle {
+            height: Look.header-height;
+            vertical-stretch: 0;
             HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: Math.min(parent.width, 1240px);
+                height: parent.height;
+                padding-left: 20px;
+                padding-right: 20px;
                 spacing: 10px;
                 alignment: space-between;
                 HorizontalLayout {
@@ -54,8 +52,8 @@ export component OrgView inherits Rectangle {
                     Text {
                         text: OrgBridge.org-name != "" ? OrgBridge.org-name : @tr("Organization");
                         color: Palette.text;
-                        font-size: ChromeText.title;
-                        font-weight: 700;
+                        font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                        font-weight: 600;
                         vertical-alignment: center;
                     }
                     Badge {
@@ -74,16 +72,42 @@ export component OrgView inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     if OrgBridge.signed-in: TextButton {
+                        y: (parent.height - self.height) / 2;
+                        height: Look.keyboard-focus ? 24px : 30px;
                         text: @tr("Sign out");
                         clicked => { OrgBridge.sign-out(); }
                     }
                     IconButton {
+                        y: (parent.height - self.height) / 2;
+                        size: Look.keyboard-focus ? 26px : 30px;
                         icon: @image-url("icons/close.svg");
                         tip: @tr("Back to chats");
                         clicked => { root.close(); }
                     }
                 }
             }
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.rule;
+            }
+        }
+
+        // Centered column <= 1240px inside full-bleed Palette.window background
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            VerticalLayout {
+                x: (parent.width - self.width) / 2;
+                width: Math.min(parent.width, 1240px);
+                height: parent.height;
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 12px;
 
             // ---- Status / Error banner
             if OrgBridge.error-message != "": Rectangle {
@@ -167,6 +191,7 @@ export component OrgView inherits Rectangle {
             if OrgBridge.active-tab == "policies": OrgPoliciesTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "mcp": OrgMcpTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "audit": OrgAuditTab { vertical-stretch: 1; }
+            }
         }
     }
 }

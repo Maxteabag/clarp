@@ -26,7 +26,8 @@ export component DisplayCellCard inherits Rectangle {
         : root.cell.status == "running" || root.cell.status == "ok" ? Palette.chrome-text : Palette.muted;
     property <color> phase-color: root.cell.phase == "failed" ? Palette.danger : root.cell.phase == "finished" ? Palette.muted : Palette.link;
     background: touch.has-hover ? Palette.control : transparent;
-    border-radius: touch.has-hover ? 2px : 0px;
+    border-radius: touch.has-hover ? 4px : 0px;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: list-item;
     accessible-label: root.cell.title + " " + root.cell.summary;
     touch := TouchArea {

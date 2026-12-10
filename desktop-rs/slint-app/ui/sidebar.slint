@@ -153,39 +153,151 @@ export component Sidebar inherits Rectangle {
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
     VerticalLayout {
-        padding-top: Look.keyboard-focus ? (2px + Frame.top) : 10px;
-        padding-left: 8px;
-        padding-right: 8px;
-        padding-bottom: Look.keyboard-focus ? (8px + Frame.bottom) : 8px;
-        spacing: 8px;
-        if !Look.keyboard-focus || !root.minimal: HorizontalLayout {
+        padding-top: Look.keyboard-focus ? (2px + Frame.top) : 0px;
+        padding-left: 0px;
+        padding-right: 0px;
+        padding-bottom: 0px;
+        spacing: 0px;
+        // Unified 44px top header bar in Standard mode so the bottom hairline
+        // aligns pixel-for-pixel with PaneHeader, NavRail, and ArtifactPanel.
+        if !Look.keyboard-focus: Rectangle {
+            height: Look.header-height;
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 6px;
+                alignment: stretch;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 32px;
+                    horizontal-stretch: 1;
+                    border-radius: Look.r-control;
+                    background: new-touch.pressed ? Palette.accent.with-alpha(0.28)
+                        : new-touch.has-hover ? Palette.accent.with-alpha(0.22)
+                        : Palette.accent.with-alpha(0.13);
+                    border-width: 1px;
+                    border-color: new-touch.has-hover ? Palette.accent.with-alpha(0.6) : Palette.accent.with-alpha(0.35);
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    accessible-role: button;
+                    accessible-id: "sidebar-new-chat";
+                    // i18n: chat list, top button that starts a new chat (noun phrase)
+                    accessible-label: @tr("New chat");
+                    accessible-action-default => { root.new-agent(); }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 7px;
+                        alignment: root.width < 135px ? center : start;
+                        Image {
+                            source: @image-url("icons/plus.svg");
+                            width: 14px;
+                            height: 14px;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Palette.accent;
+                        }
+                        if root.width >= 135px: Text {
+                            // i18n: chat list, prominent button at the top of the sidebar that starts a new conversation
+                            text: @tr("New chat");
+                            color: Palette.text;
+                            font-size: 13 * Look.unit;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+                }
+                if root.minimal || root.compact: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 32px;
+                    height: 32px;
+                    border-radius: Look.r-control;
+                    background: filter-touch.pressed ? Palette.control.darker(0.10)
+                        : root.searching || search.text != "" ? Palette.accent.with-alpha(0.16)
+                        : filter-touch.has-hover ? Palette.hover : Palette.control;
+                    border-width: 1px;
+                    border-color: root.searching || search.text != "" ? Palette.accent : Palette.border;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    accessible-role: button;
+                    accessible-id: "sidebar-filter-toggle";
+                    // i18n: chat list, icon button beside New chat that toggles the chat filter box
+                    accessible-label: @tr("Filter chats");
+                    accessible-action-default => {
+                        if (root.searching || search.text != "") {
+                            root.clear-search();
+                            root.searching = false;
+                            list.focus();
+                        } else {
+                            root.focus-search();
+                        }
+                    }
+                    Image {
+                        source: @image-url("icons/rail-search.svg");
+                        width: 15px;
+                        height: 15px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        colorize: root.searching || search.text != "" ? Palette.accent : Palette.muted;
+                    }
+                    filter-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (root.searching || search.text != "") {
+                                root.clear-search();
+                                root.searching = false;
+                                list.focus();
+                            } else {
+                                root.focus-search();
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.rule;
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding-top: Look.keyboard-focus ? 0px : 8px;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-bottom: Look.keyboard-focus ? (8px + Frame.bottom) : 8px;
+            spacing: 8px;
+        if Look.keyboard-focus && !root.minimal: HorizontalLayout {
             padding-left: 4px;
             padding-right: 4px;
             spacing: 6px;
             vertical-stretch: 0;
             Rectangle {
-                height: 36px;
+                height: 32px;
                 horizontal-stretch: 1;
-                border-radius: Look.keyboard-focus ? 4px : 9px;
-                background: new-touch.has-hover ? Palette.accent.with-alpha(0.22) : Palette.accent.with-alpha(0.13);
+                border-radius: 4px;
+                background: kf-new-touch.pressed ? Palette.accent.with-alpha(0.28) : kf-new-touch.has-hover ? Palette.accent.with-alpha(0.22) : Palette.accent.with-alpha(0.13);
                 border-width: 1px;
-                border-color: new-touch.has-hover ? Palette.accent.with-alpha(0.6) : Palette.accent.with-alpha(0.35);
-                animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                border-color: kf-new-touch.has-hover ? Palette.accent.with-alpha(0.6) : Palette.accent.with-alpha(0.35);
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 accessible-role: button;
                 accessible-id: "sidebar-new-chat";
                 // i18n: chat list, top button that starts a new chat (noun phrase)
                 accessible-label: @tr("New chat");
                 accessible-action-default => { root.new-agent(); }
                 HorizontalLayout {
-                    padding-left: 11px;
-                    padding-right: 11px;
+                    padding-left: 10px;
+                    padding-right: 10px;
                     spacing: 7px;
                     alignment: root.width < 135px ? center : start;
                     Image {
                         source: @image-url("icons/plus.svg");
-                        width: 15px;
-                        height: 15px;
+                        width: 14px;
+                        height: 14px;
                         y: (parent.height - self.height) / 2;
                         colorize: Palette.accent;
                     }
@@ -199,49 +311,7 @@ export component Sidebar inherits Rectangle {
                         overflow: elide;
                     }
                 }
-                new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
-            }
-            if !Look.keyboard-focus && (root.minimal || root.compact): Rectangle {
-                width: 36px;
-                height: 36px;
-                border-radius: 9px;
-                background: root.searching || search.text != "" ? Palette.accent.with-alpha(0.16)
-                    : filter-touch.has-hover ? Palette.hover : Palette.control;
-                border-width: 1px;
-                border-color: root.searching || search.text != "" ? Palette.accent : Palette.border;
-                animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                accessible-role: button;
-                accessible-id: "sidebar-filter-toggle";
-                // i18n: chat list, icon button beside New chat that toggles the chat filter box
-                accessible-label: @tr("Filter chats");
-                accessible-action-default => {
-                    if (root.searching || search.text != "") {
-                        root.clear-search();
-                        root.searching = false;
-                        list.focus();
-                    } else {
-                        root.focus-search();
-                    }
-                }
-                Image {
-                    source: @image-url("icons/rail-search.svg");
-                    width: 15px;
-                    height: 15px;
-                    colorize: root.searching || search.text != "" ? Palette.accent : Palette.muted;
-                }
-                filter-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        if (root.searching || search.text != "") {
-                            root.clear-search();
-                            root.searching = false;
-                            list.focus();
-                        } else {
-                            root.focus-search();
-                        }
-                    }
-                }
+                kf-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
             }
         }
         HorizontalLayout {
@@ -538,9 +608,9 @@ export component Sidebar inherits Rectangle {
                 spacing: 4px;
                 for item[idx] in root.footer-nav-items: Rectangle {
                     horizontal-stretch: 1;
-                    border-radius: root.surface == item.action || foot-touch.has-hover ? 8px : 0px;
-                    background: root.surface == item.action ? Palette.control : foot-touch.has-hover ? Palette.hover : transparent;
-                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                    border-radius: root.surface == item.action || foot-touch.has-hover || foot-touch.pressed ? Look.r-control : 0px;
+                    background: foot-touch.pressed ? Palette.control.darker(0.10) : root.surface == item.action ? Palette.control : foot-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-id: item.accessible-id;
                     accessible-label: item.tip;
@@ -585,6 +655,15 @@ export component Sidebar inherits Rectangle {
                 }
             }
         }
+        }
+    }
+    // Single crisp vertical separator on the sidebar's trailing edge (Standard mode).
+    if !Look.keyboard-focus: Rectangle {
+        x: parent.width - 1px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Palette.rule;
     }
     // Level with the panes' frames (their pane pads 2px); Standard mode uses
     // borderless surface elevation (Palette.raised vs Palette.window).
@@ -647,9 +726,9 @@ export component Sidebar inherits Rectangle {
                 }
                 for choice in RowMenu.choices: Rectangle {
                     height: 28px;
-                    border-radius: 4px;
-                    background: item-touch.has-hover ? Palette.hover : transparent;
-                    animate background { duration: ChatLook.reduced-motion ? 0ms : 90ms; easing: ease-out; }
+                    border-radius: Look.r-chip;
+                    background: item-touch.pressed ? Palette.control : item-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-id: "row-menu:" + choice.value;
                     accessible-label: choice.label;

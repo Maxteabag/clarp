@@ -207,12 +207,19 @@ export global Look {
     // Settings → Interaction mode: true for Keyboard focus (modal Esc/Insert,
     // inline key hints, monospace chrome), false for Standard desktop mode.
     in property <bool> keyboard-focus: false;
-    // Semantic corner radii: crisp rounded hierarchy in Standard mode,
-    // tight geometric radii in Keyboard focus mode.
+    // Unified top header bar height across all chrome surfaces (4px/8px grid).
+    out property <length> header-height: self.keyboard-focus ? 32px : 44px;
+    // Semantic concentric corner radii: crisp rounded hierarchy in Standard mode
+    // (outer = inner + inset padding), tight geometric radii in Keyboard focus mode.
     out property <length> r-panel: self.keyboard-focus ? 3px : 14px;
-    out property <length> r-card: self.keyboard-focus ? 3px : 10px;
+    out property <length> r-card: self.keyboard-focus ? 3px : 12px;
     out property <length> r-control: self.keyboard-focus ? 3px : 8px;
     out property <length> r-chip: self.keyboard-focus ? 2px : 6px;
+    out property <length> r-composer: self.keyboard-focus ? 0px : 22px;
+    // Snappy deceleration animation durations (always 0ms when Reduce Motion is on).
+    out property <duration> t-fast: ChatLook.reduced-motion ? 0ms : 110ms;
+    out property <duration> t-normal: ChatLook.reduced-motion ? 0ms : 160ms;
+    out property <duration> t-panel: ChatLook.reduced-motion ? 0ms : 220ms;
     // Settings → Attention queue numbers: show Ctrl+J order numbers in sidebar.
     in property <bool> show-attention-numbers: false;
     // Changes whenever something that changes a row's height does, so the
@@ -291,8 +298,8 @@ export component FocusRing inherits Rectangle {
     border-color: Palette.focus;
     border-radius: Look.radius;
     opacity: root.shown && Look.keyboard-focus ? 1 : 0;
-    animate opacity { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 }
 
 // A keyboard region as sqlit draws its panes: a rounded grey outline with
@@ -334,7 +341,7 @@ export component PaneFrame inherits Rectangle {
         border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? 1px : 1px);
         border-color: Look.keyboard-focus ? root.tone : Palette.rule;
         border-radius: Look.radius;
-        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if Look.keyboard-focus: Rectangle {
         x: 10px;
@@ -350,7 +357,7 @@ export component PaneFrame inherits Rectangle {
             font-size: 11 * Look.unit;
             font-weight: root.active ? 700 : 400;
             vertical-alignment: center;
-            animate color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+            animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         }
     }
     // Sized from its two texts' own widths (not from a layout sized by
@@ -374,7 +381,7 @@ export component PaneFrame inherits Rectangle {
         width: Math.min(self.preferred-width, root.info-room);
         text: root.info-name;
         color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
-        animate color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+        animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         font-size: 11 * Look.unit;
         font-weight: 700;
         vertical-alignment: center;

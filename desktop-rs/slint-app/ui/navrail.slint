@@ -32,16 +32,17 @@ component RailButton inherits Rectangle {
     in property <string> icon-key;
     in property <bool> muted;
     in property <bool> selected;
+    in property <bool> show-indicator: true;
     in property <int> badge;
     in property <string> tip;
     callback clicked();
     width: 48px;
-    height: 44px;
-    border-radius: root.selected || touch.has-hover ? 8px : 0px;
-    background: root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-    // Left accent indicator pill on the active navigation surface.
-    Rectangle {
+    height: 40px;
+    border-radius: root.selected || touch.has-hover || touch.pressed ? Look.r-control : 0px;
+    background: touch.pressed ? Palette.control.darker(0.10) : root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    // Left accent indicator pill (used by footer items; primary items share the gliding rail pill).
+    if root.show-indicator: Rectangle {
         x: 0px;
         width: 3px;
         height: root.selected ? 20px : 6px;
@@ -49,9 +50,9 @@ component RailButton inherits Rectangle {
         border-radius: 1.5px;
         background: Palette.accent;
         opacity: root.selected ? 1 : 0;
-        animate opacity { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-        animate height { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
-        animate y { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate height { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate y { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     accessible-role: button;
     accessible-label: root.tip;
@@ -60,10 +61,12 @@ component RailButton inherits Rectangle {
     RailIcon {
         icon-key: root.icon-key;
         muted: root.muted;
-        width: 20px;
-        height: 20px;
-        colorize: root.selected ? Palette.text : Palette.muted;
-        animate colorize { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+        width: 19px;
+        height: 19px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: root.selected ? Palette.text : touch.has-hover ? Palette.chrome-text : Palette.muted;
+        animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if root.badge > 0: Rectangle {
         x: parent.width - 18px;
@@ -113,18 +116,46 @@ export component NavRail inherits Rectangle {
     in property <bool> live: true;
     width: 56px;
     background: Palette.sunken;
-    VerticalLayout {
-        padding: 4px;
-        spacing: 4px;
-        alignment: start;
+
+    pure function is-primary-active(i: int) -> bool {
+        if (i < 0 || i >= root.primary-items.length) { return false; }
+        if (root.primary-items[i].action-kind == "surface") {
+            return root.surface == root.primary-items[i].action;
+        }
+        if (root.primary-items[i].action == "toggle-artifacts") {
+            return root.artifacts-open;
+        }
+        return root.primary-items[i].selected;
+    }
+    property <int> active-primary-index:
+        root.is-primary-active(0) ? 0
+        : root.is-primary-active(1) ? 1
+        : root.is-primary-active(2) ? 2
+        : root.is-primary-active(3) ? 3
+        : root.is-primary-active(4) ? 4
+        : root.is-primary-active(5) ? 5
+        : root.is-primary-active(6) ? 6
+        : root.is-primary-active(7) ? 7 : -1;
+
+    // Unified top header slot matching Look.header-height (44px Standard / 32px Keyboard).
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: Look.header-height;
         Rectangle {
-            width: 48px;
-            height: 44px;
-            border-radius: 8px;
-            background: rail-new-touch.has-hover ? Palette.accent.with-alpha(0.24) : Palette.accent.with-alpha(0.14);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Look.keyboard-focus ? 36px : 32px;
+            height: Look.keyboard-focus ? 24px : 32px;
+            border-radius: Look.r-control;
+            background: rail-new-touch.pressed ? Palette.accent.with-alpha(0.30)
+                : rail-new-touch.has-hover ? Palette.accent.with-alpha(0.24)
+                : Palette.accent.with-alpha(0.14);
             border-width: 1px;
-            border-color: Palette.accent.with-alpha(0.35);
-            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+            border-color: rail-new-touch.has-hover ? Palette.accent.with-alpha(0.55) : Palette.accent.with-alpha(0.35);
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             accessible-role: button;
             accessible-id: "rail-new-chat";
             // i18n: navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
@@ -132,17 +163,19 @@ export component NavRail inherits Rectangle {
             accessible-action-default => { root.new-agent(); }
             Image {
                 source: @image-url("icons/plus.svg");
-                width: 18px;
-                height: 18px;
+                width: 16px;
+                height: 16px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
                 colorize: Palette.accent;
             }
             rail-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
             if rail-new-touch.has-hover: Rectangle {
-                x: parent.width + 8px;
+                x: parent.width + 12px;
                 y: (parent.height - self.height) / 2;
                 width: rail-new-tip.preferred-width + 16px;
                 height: 26px;
-                border-radius: 6px;
+                border-radius: Look.r-chip;
                 background: Palette.raised;
                 border-width: 1px;
                 border-color: Palette.border;
@@ -157,18 +190,48 @@ export component NavRail inherits Rectangle {
                 }
             }
         }
-        for item in root.primary-items: RailButton {
-            icon-key: item.icon-key;
-            tip: item.tip;
-            accessible-id: item.accessible-id;
-            badge: item.badge-kind == "artifacts" ? root.artifacts-count
-                : item.badge-kind == "attention" ? root.attention
-                : item.badge-kind == "intentions" ? root.intentions-attention
-                : item.badge;
-            selected: item.action-kind == "surface" ? root.surface == item.action
-                : item.action == "toggle-artifacts" ? root.artifacts-open
-                : item.selected;
-            clicked => { root.item-clicked(item.action-kind, item.action); }
+        Rectangle {
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Palette.rule;
+        }
+    }
+    Rectangle {
+        x: 0px;
+        y: Look.header-height;
+        width: parent.width;
+        height: primary-col.preferred-height;
+        primary-col := VerticalLayout {
+            padding: 4px;
+            spacing: 4px;
+            alignment: start;
+            for item in root.primary-items: RailButton {
+                icon-key: item.icon-key;
+                tip: item.tip;
+                show-indicator: false;
+                accessible-id: item.accessible-id;
+                badge: item.badge-kind == "artifacts" ? root.artifacts-count
+                    : item.badge-kind == "attention" ? root.attention
+                    : item.badge-kind == "intentions" ? root.intentions-attention
+                    : item.badge;
+                selected: item.action-kind == "surface" ? root.surface == item.action
+                    : item.action == "toggle-artifacts" ? root.artifacts-open
+                    : item.selected;
+                clicked => { root.item-clicked(item.action-kind, item.action); }
+            }
+        }
+        // Gliding active accent indicator pill across primary navigation items.
+        Rectangle {
+            x: 4px;
+            width: 3px;
+            height: 20px;
+            y: 4px + Math.max(0, root.active-primary-index) * 44px + 10px;
+            border-radius: 1.5px;
+            background: Palette.accent;
+            opacity: root.active-primary-index >= 0 ? 1 : 0;
+            animate y { duration: ChatLook.reduced-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         }
     }
     VerticalLayout {
@@ -199,17 +262,19 @@ export component NavRail inherits Rectangle {
         }
         Rectangle {
             width: 48px;
-            height: 44px;
-            border-radius: host-touch.has-hover ? 8px : 0px;
-            background: host-touch.has-hover ? Palette.hover : transparent;
-            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+            height: 40px;
+            border-radius: host-touch.has-hover || host-touch.pressed ? Look.r-control : 0px;
+            background: host-touch.pressed ? Palette.control : host-touch.has-hover ? Palette.hover : transparent;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             Rectangle {
-                width: 30px;
-                height: 30px;
-                border-radius: 15px;
+                width: 28px;
+                height: 28px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 14px;
                 border-width: 1.5px;
                 border-color: root.live ? Palette.success : Palette.warning;
-                Text { text: root.server-initial; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 600; }
+                Text { text: root.server-initial; color: Palette.chrome-text; font-size: 12.5 * Look.unit; font-weight: 600; }
             }
             accessible-role: button;
             // i18n: navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
@@ -220,7 +285,7 @@ export component NavRail inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: host-tip.preferred-width + 16px;
                 height: 26px;
-                border-radius: 6px;
+                border-radius: Look.r-chip;
                 background: Palette.raised;
                 border-width: 1px;
                 border-color: Palette.border;
@@ -235,5 +300,13 @@ export component NavRail inherits Rectangle {
                 }
             }
         }
+    }
+    // Single crisp vertical separator on the rail's trailing edge.
+    Rectangle {
+        x: parent.width - 1px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Palette.rule;
     }
 }

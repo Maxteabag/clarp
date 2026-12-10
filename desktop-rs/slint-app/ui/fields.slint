@@ -21,11 +21,11 @@ export component Field inherits Rectangle {
     property <bool> show-clear: root.clearable && root.enabled && !root.read-only && root.text != "";
     forward-focus: inner;
     accessible-role: none;
-    border-radius: Look.keyboard-focus ? 4px : 8px;
+    border-radius: Look.r-control;
     background: root.enabled ? Palette.control : Palette.sunken;
     border-width: 1px;
     border-color: inner.has-focus ? Palette.accent : Palette.border;
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
     min-height: 34px;
     preferred-height: 36px;
@@ -45,7 +45,7 @@ export component Field inherits Rectangle {
         height: 14px;
         source: @image-url("icons/rail-search.svg");
         colorize: inner.has-focus ? Palette.accent : Palette.muted;
-        animate colorize { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: none;
     }
     Rectangle {
@@ -90,8 +90,8 @@ export component Field inherits Rectangle {
         width: 20px;
         height: 20px;
         border-radius: 10px;
-        background: clear-touch.has-hover ? Palette.hover : transparent;
-        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+        background: clear-touch.pressed ? Palette.control.darker(0.10) : clear-touch.has-hover ? Palette.hover : transparent;
+        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: button;
         // i18n: text input clear button accessibility label
         accessible-label: @tr("Clear");

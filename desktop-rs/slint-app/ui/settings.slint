@@ -95,44 +95,69 @@ export component Settings inherits Rectangle {
             reject
         }
         VerticalLayout {
-            width: Math.min(parent.width, 1040px);
+            width: parent.width;
             height: parent.height;
-            x: (parent.width - self.width) / 2;
-            y: 0;
-            padding-left: 28px;
-            padding-right: 28px;
-            padding-top: 20px;
-            padding-bottom: 16px;
-            spacing: 10px;
-            HorizontalLayout {
-                spacing: 16px;
-                // i18n: Settings page, title at the top (noun)
-                Text {
-                    text: Look.keyboard-focus ? @tr("SETTINGS") : @tr("Settings");
-                    color: Palette.text;
-                    font-size: Look.keyboard-focus ? 16 * Look.unit : 20 * Look.unit;
-                    font-weight: Look.keyboard-focus ? 700 : 600;
-                    vertical-alignment: center;
+            spacing: 0px;
+            // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
+            Rectangle {
+                height: Look.header-height;
+                vertical-stretch: 0;
+                HorizontalLayout {
+                    width: Math.min(parent.width, 1040px);
+                    height: parent.height;
+                    x: (parent.width - self.width) / 2;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 14px;
+                    // i18n: Settings page, title at the top (noun)
+                    Text {
+                        text: Look.keyboard-focus ? @tr("SETTINGS") : @tr("Settings");
+                        color: Palette.text;
+                        font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                        font-weight: 600;
+                        letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                        vertical-alignment: center;
+                    }
+                    if Look.keyboard-focus: Text {
+                        text: search.has-focus
+                            // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
+                            ? @tr("↓ / Enter results · Esc clear")
+                            // i18n: Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
+                            : @tr("↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back");
+                        color: Palette.muted;
+                        font-size: 11 * Look.unit;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if !Look.keyboard-focus: Rectangle { horizontal-stretch: 1; }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        size: Look.keyboard-focus ? 26px : 30px;
+                        icon: @image-url("icons/close.svg");
+                        // i18n: Settings page, close button that returns to chats
+                        tip: @tr("Back to chats");
+                        clicked => { root.close(); }
+                    }
                 }
-                if Look.keyboard-focus: Text {
-                    text: search.has-focus
-                        // i18n: Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
-                        ? @tr("↓ / Enter results · Esc clear")
-                        // i18n: Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
-                        : @tr("↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back");
-                    color: Palette.muted;
-                    font-size: 11 * Look.unit;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/close.svg");
-                    // i18n: Settings page, close button that returns to chats
-                    tip: @tr("Back to chats");
-                    clicked => { root.close(); }
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Palette.rule;
                 }
             }
+            Rectangle {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    width: Math.min(parent.width, 1040px);
+                    height: parent.height;
+                    x: (parent.width - self.width) / 2;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 14px;
+                    padding-bottom: 16px;
+                    spacing: 10px;
             search := Field {
                 height: 36px;
                 search-icon: true;
@@ -165,10 +190,10 @@ export component Settings inherits Rectangle {
                     border-width: 1px;
                     border-color: self.selected ? Palette.accent : Palette.border;
                     background: self.selected ? Palette.accent.with-alpha(0.16)
-                        : cat-touch.pressed ? Palette.border
+                        : cat-touch.pressed ? Palette.control.darker(0.12)
                         : cat-touch.has-hover ? Palette.hover : Palette.control;
-                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: tab;
                     accessible-label: cat.label;
                     accessible-item-selected: self.selected;
@@ -205,10 +230,11 @@ export component Settings inherits Rectangle {
                             list.content-y = Math.min(Math.max(list.content-y, -self.y), list.visible-height - self.y - self.height);
                         }
                     }
-                    border-radius: Look.keyboard-focus ? 3px : 8px;
+                    border-radius: Look.r-control;
                     background: index == root.current && keys.has-focus && Look.keyboard-focus ? Focus.cursor
+                        : touch.pressed && root.actionable(index) ? Palette.control
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
-                    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     touch := TouchArea {
                         enabled: root.actionable(index);
                         mouse-cursor: root.actionable(index) ? pointer : default;
@@ -300,8 +326,8 @@ export component Settings inherits Rectangle {
                                     height: 26px;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.r-chip;
-                                    background: prev-touch.pressed ? Palette.border : prev-touch.has-hover ? Palette.hover : transparent;
-                                    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                                    background: prev-touch.pressed ? Palette.control.darker(0.12) : prev-touch.has-hover ? Palette.hover : transparent;
+                                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
                                     // i18n: Settings stepper, accessibility label for stepping backward; {} is the setting label
                                     accessible-label: @tr("Previous {}", row.label);
@@ -326,8 +352,8 @@ export component Settings inherits Rectangle {
                                     height: 26px;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.r-chip;
-                                    background: next-touch.pressed ? Palette.border : next-touch.has-hover ? Palette.hover : transparent;
-                                    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                                    background: next-touch.pressed ? Palette.control.darker(0.12) : next-touch.has-hover ? Palette.hover : transparent;
+                                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                     accessible-role: button;
                                     // i18n: Settings stepper, accessibility label for stepping forward; {} is the setting label
                                     accessible-label: @tr("Next {}", row.label);
@@ -404,8 +430,8 @@ export component Settings inherits Rectangle {
                             background: row.on ? Palette.accent : Palette.control;
                             border-width: 1px;
                             border-color: row.on ? Palette.accent : Palette.border;
-                            animate background { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
-                            animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+                            animate background { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            animate border-color { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             accessible-role: switch;
                             accessible-checked: row.on;
                             accessible-label: row.label;
@@ -416,7 +442,7 @@ export component Settings inherits Rectangle {
                                 border-radius: 7px;
                                 x: row.on ? parent.width - self.width - 3px : 3px;
                                 background: row.on ? Palette.accent-text : Palette.muted;
-                                animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+                                animate x { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             }
                         }
                     }
@@ -459,6 +485,8 @@ export component Settings inherits Rectangle {
                         preferred-height: 56px;
                         max-height: 60px;
                     }
+                }
+            }
                 }
             }
         }

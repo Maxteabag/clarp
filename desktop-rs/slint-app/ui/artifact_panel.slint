@@ -41,7 +41,7 @@ export component ArtifactSidePanel inherits Rectangle {
     property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
     width: root.pane-mode ? root.workspace-width : (root.visible ? root.target-width : 0px);
-    animate width { duration: ChatLook.reduced-motion || root.resizing || root.pane-mode || !root.docked ? 0ms : 140ms; easing: ease-out; }
+    animate width { duration: ChatLook.reduced-motion || root.resizing || root.pane-mode || !root.docked ? 0ms : 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     function emit-panel-bounds() {
         if (root.visible && root.width > 16px && root.height > 16px) {
             ArtifactPanelBridge.panel-bounds-changed(
@@ -298,14 +298,14 @@ export component ArtifactSidePanel inherits Rectangle {
         width: 4px;
         height: parent.height;
         background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent.with-alpha(0.55) : transparent;
-        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         Rectangle {
             x: 0;
             y: 0;
             width: 1px;
             height: parent.height;
-            background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent : Palette.border;
-            animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+            background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent : Palette.rule;
+            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         }
         sash-touch := TouchArea {
             mouse-cursor: col-resize;
@@ -356,7 +356,6 @@ export component ArtifactSidePanel inherits Rectangle {
             export-menu-open <=> root.export-menu-open;
             version-menu-open <=> root.version-menu-open;
         }
-        Rectangle { height: 1px; background: Palette.border; }
 
         // ---- Canvas Sub-Header (visible on Canvas tab) ----
         if root.on-canvas: ArtifactPanelCanvasHeader {
@@ -367,7 +366,7 @@ export component ArtifactSidePanel inherits Rectangle {
             show-toolbar: root.show-toolbar;
             show-switcher: root.show-switcher;
         }
-        if root.on-canvas: Rectangle { height: 1px; background: Palette.border; }
+        if root.on-canvas: Rectangle { height: 1px; background: Palette.rule; }
 
         // =====================================================================
         // TAB 1: CANVAS BODY
@@ -411,12 +410,12 @@ export component ArtifactSidePanel inherits Rectangle {
                     padding-bottom: 2px;
                     Rectangle {
                         property <bool> is-selected: index == ArtifactPanelBridge.selected-index;
-                        border-radius: 6px;
+                        border-radius: Look.r-control;
                         border-width: (item.active || self.is-selected) ? 2px : 1px;
-                        border-color: (item.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.border;
-                        background: (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
-                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
-                        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        border-color: (item.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.rule;
+                        background: item-touch.pressed ? Palette.control : (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                         accessible-role: list-item;
                         accessible-id: "panel-artifact:" + item.id;
                         accessible-label: item.title;
@@ -647,10 +646,10 @@ export component ArtifactSidePanel inherits Rectangle {
                             height: 24px;
                             width: open-br-lbl.preferred-width + 16px;
                             border-radius: 5px;
-                            background: open-br-touch.has-hover ? Palette.hover : Palette.control;
+                            background: open-br-touch.pressed ? Palette.control.darker(0.12) : open-br-touch.has-hover ? Palette.hover : Palette.control;
                             border-width: 1px;
                             border-color: Palette.border;
-                            animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                             accessible-role: button;
                             // i18n: artifact side panel fallback banner, button to open HTML in system browser
                             accessible-label: @tr("Open in browser");

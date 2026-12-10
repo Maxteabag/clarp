@@ -19,11 +19,11 @@ export component IconButton inherits Rectangle {
 
     width: root.size;
     height: root.size;
-    border-radius: Look.keyboard-focus ? 3px : 7px;
-    background: touch.pressed && root.enabled ? Palette.control
+    border-radius: Look.r-control;
+    background: touch.pressed && root.enabled ? (root.danger ? Palette.danger-surface.darker(0.10) : Palette.control.darker(0.10))
         : touch.has-hover && root.enabled ? (root.danger ? Palette.danger-surface : Palette.hover)
         : transparent;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.tooltip-text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -32,7 +32,10 @@ export component IconButton inherits Rectangle {
         source: root.icon;
         width: root.icon-size;
         height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
         colorize: !root.enabled ? Palette.faint : root.danger ? Palette.danger : root.tint;
+        animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
 
     touch := TouchArea {
@@ -75,18 +78,18 @@ export component IconTextButton inherits Rectangle {
 
     height: 32px;
     min-width: row.preferred-width;
-    border-radius: Look.keyboard-focus ? 3px : 8px;
+    border-radius: Look.r-control;
     border-width: 1px;
     border-color: root.primary ? Palette.accent
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     background: !root.enabled ? Palette.sunken
-        : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
-        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
-        : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+        : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
+        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
+        : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.tip;
     accessible-enabled: root.enabled;
@@ -136,18 +139,18 @@ export component TextButton inherits Rectangle {
 
     height: 32px;
     min-width: label.preferred-width + 24px;
-    border-radius: Look.keyboard-focus ? 3px : 8px;
+    border-radius: Look.r-control;
     border-width: 1px;
     border-color: root.primary ? (root.enabled ? Palette.accent : Palette.border)
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     background: !root.enabled ? (root.primary ? Palette.accent.with-alpha(0.35) : Palette.sunken)
-        : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
-        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
-        : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
-    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
-    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+        : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
+        : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
+        : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;

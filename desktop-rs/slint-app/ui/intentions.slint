@@ -38,58 +38,69 @@ export component Intentions inherits Rectangle {
         height: parent.height;
         x: root.content-x;
         y: 0;
-        // Header bar
-        HorizontalLayout {
-            height: 54px;
-            padding-left: 16px;
-            padding-right: 12px;
-            spacing: 10px;
-            Text {
-                text: Look.keyboard-focus ? @tr("INTENTIONS") : @tr("Intentions");
-                color: Palette.text;
-                font-size: Look.keyboard-focus ? 17 * Look.unit : ChromeText.title;
-                font-weight: 600;
-                letter-spacing: Look.keyboard-focus ? 1.5px : 0px;
-                vertical-alignment: center;
+        // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
+        Rectangle {
+            height: Look.header-height;
+            vertical-stretch: 0;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+                Text {
+                    text: Look.keyboard-focus ? @tr("INTENTIONS") : @tr("Intentions");
+                    color: Palette.text;
+                    font-size: Look.keyboard-focus ? 14 * Look.unit : 15 * Look.unit;
+                    font-weight: 600;
+                    letter-spacing: Look.keyboard-focus ? 1.2px : 0px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: @tr("{n} tracked" | "{n} tracked" % IntentionsBridge.count-all);
+                    color: Palette.muted;
+                    font-size: 11.5 * Look.unit;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                search-field := Field {
+                    y: (parent.height - self.height) / 2;
+                    height: Look.keyboard-focus ? 24px : 30px;
+                    width: 240px;
+                    horizontal-stretch: 0;
+                    search-icon: true;
+                    clearable: true;
+                    text <=> IntentionsBridge.query;
+                    placeholder-text: @tr("Filter intentions, owners, prompts…");
+                    accessible-label: @tr("Search intentions");
+                    edited(q) => { IntentionsBridge.set-query(q); }
+                }
+                if root.visible && (IntentionsBridge.loading || IntentionsBridge.mutating): Spinner {
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    indeterminate: true;
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: Look.keyboard-focus ? 26px : 30px;
+                    icon: @image-url("icons/refresh.svg");
+                    label: @tr("Refresh intentions");
+                    clicked => { IntentionsBridge.refresh(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    size: Look.keyboard-focus ? 26px : 30px;
+                    icon: @image-url("icons/close.svg");
+                    label: @tr("Back to chats");
+                    clicked => { root.close(); }
+                }
             }
-            Text {
-                text: @tr("{n} tracked" | "{n} tracked" % IntentionsBridge.count-all);
-                color: Palette.muted;
-                font-size: 11.5 * Look.unit;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            search-field := Field {
-                y: 9px;
-                width: 240px;
-                horizontal-stretch: 0;
-                search-icon: true;
-                clearable: true;
-                text <=> IntentionsBridge.query;
-                placeholder-text: @tr("Filter intentions, owners, prompts…");
-                accessible-label: @tr("Search intentions");
-                edited(q) => { IntentionsBridge.set-query(q); }
-            }
-            if root.visible && (IntentionsBridge.loading || IntentionsBridge.mutating): Spinner {
-                width: 18px;
-                height: 18px;
-                y: 18px;
-                indeterminate: true;
-            }
-            IconButton {
-                y: 13px;
-                icon: @image-url("icons/refresh.svg");
-                label: @tr("Refresh intentions");
-                clicked => { IntentionsBridge.refresh(); }
-            }
-            IconButton {
-                y: 13px;
-                icon: @image-url("icons/close.svg");
-                label: @tr("Back to chats");
-                clicked => { root.close(); }
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Palette.rule;
             }
         }
-        Rectangle { height: 1px; background: Palette.border; }
 
         // Filter bar
         Rectangle {

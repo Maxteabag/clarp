@@ -141,15 +141,22 @@ pub fn buttons_check(out: String) {
             check(set.is_ok(), &format!("Rachel works: {set:?}"));
             true
         })),
-        ("stop shown", Box::new(move |_, _, elapsed| {
+        ("stop shown", Box::new(move |_, window, elapsed| {
             if !drawn("composer-stop") {
                 check(elapsed < Duration::from_secs(5), "while the agent works the composer shows Stop");
                 return elapsed >= Duration::from_secs(5);
             }
-            // It says Stop in words, in the composer's one line.
+            // Standard mode uses a sleek circular Stop icon button; Keyboard
+            // focus mode keeps the captioned "Stop" pill beside its icon.
             let stop = element("composer-stop").map(|e| e.size()).unwrap_or_default();
             let editor = element("composer-editor").map(|e| e.size()).unwrap_or_default();
-            check(stop.width >= stop.height * 2.0, &format!("Stop shows its word beside the icon: {}x{}", stop.width, stop.height));
+            let keyboard_focus = window.global::<crate::Look>().get_keyboard_focus();
+            if keyboard_focus {
+                check(stop.width >= stop.height * 2.0, &format!("Stop shows its word beside the icon: {}x{}", stop.width, stop.height));
+            } else {
+                check(stop.width >= 28.0 && (stop.width - stop.height).abs() <= 2.0, &format!("Standard mode Stop is a sleek circular button: {}x{}", stop.width, stop.height));
+                check(!drawn("composer-send"), "while busy with an empty draft, Send stays hidden");
+            }
             check(stop.height <= editor.height + 0.5, &format!("and keeps the composer one line high: Stop {} tall, the line {}", stop.height, editor.height));
             shot(&out2, "buttons-02-stop");
             check(press("composer-stop"), "Stop is pressed");

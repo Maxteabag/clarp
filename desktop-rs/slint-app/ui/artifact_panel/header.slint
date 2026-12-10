@@ -9,9 +9,9 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
     in-out property <bool> version-menu-open;
     vertical-stretch: 0;
     background: Palette.window;
-    height: 36px;
+    height: Look.header-height;
     HorizontalLayout {
-        padding-left: 10px;
+        padding-left: 8px;
         padding-right: 8px;
         spacing: 4px;
         Rectangle {
@@ -119,6 +119,12 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
             }
         }
     }
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Palette.rule;
+    }
 }
 
 // Canvas Sub-Header (visible on Canvas tab)
@@ -146,10 +152,12 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 24px;
                 width: back-row.preferred-width;
-                border-radius: 6px;
-                background: back-touch.has-hover ? Palette.hover : Palette.control;
+                border-radius: Look.r-chip;
+                background: back-touch.pressed ? Palette.control.darker(0.10) : back-touch.has-hover ? Palette.hover : Palette.control;
                 border-width: 1px;
-                border-color: Palette.border;
+                border-color: back-touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.border;
+                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 accessible-role: button;
                 accessible-id: "artifact-panel-back";
                 // i18n: artifact side panel, button to return to the chat's artifacts list
@@ -255,11 +263,12 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
 
         // Collapsible overflow menu strip (inside header layout so embedded WebView adjusts cleanly)
         if root.export-menu-open && ArtifactPanelBridge.mode != "list": Rectangle {
-            border-radius: 6px;
+            border-radius: Look.r-control;
             background: Palette.sunken;
             border-width: 1px;
-            border-color: Palette.border;
+            border-color: Palette.rule;
             height: export-col.preferred-height;
+            animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             export-col := VerticalLayout {
                 padding: 6px;
                 spacing: 6px;
@@ -284,7 +293,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 height: 20px;
                                 y: 2px;
                                 border-radius: 4px;
-                                background: zoom-out-touch.has-hover ? Palette.hover : transparent;
+                                background: zoom-out-touch.pressed ? Palette.control.darker(0.10) : zoom-out-touch.has-hover ? Palette.hover : transparent;
+                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 accessible-role: button;
                                 accessible-id: "artifact-panel-zoom-out";
                                 // i18n: artifact side panel, zoom out
@@ -298,7 +308,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 y: 2px;
                                 width: zoom-pct.preferred-width + 8px;
                                 border-radius: 4px;
-                                background: zoom-reset-touch.has-hover ? Palette.hover : transparent;
+                                background: zoom-reset-touch.pressed ? Palette.control.darker(0.10) : zoom-reset-touch.has-hover ? Palette.hover : transparent;
+                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 accessible-role: button;
                                 accessible-id: "artifact-panel-zoom-reset";
                                 // i18n: artifact side panel, reset artifact zoom to 100%
@@ -319,7 +330,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 height: 20px;
                                 y: 2px;
                                 border-radius: 4px;
-                                background: zoom-in-touch.has-hover ? Palette.hover : transparent;
+                                background: zoom-in-touch.pressed ? Palette.control.darker(0.10) : zoom-in-touch.has-hover ? Palette.hover : transparent;
+                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                                 accessible-role: button;
                                 accessible-id: "artifact-panel-zoom-in";
                                 // i18n: artifact side panel, zoom in
@@ -678,5 +690,11 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
             }
         }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Palette.rule;
     }
 }
