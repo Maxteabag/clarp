@@ -30,8 +30,8 @@ pub use io::{
     validate,
 };
 pub use schema::{
-    export, import, keys, palette, problems, readability_warnings, reference, schema,
-    search_words, set_color, themed,
+    export, import, is_portable_key, keys, palette, problems, readability_warnings, reference,
+    schema, search_words, set_color, themed,
 };
 pub use specs::specs;
 

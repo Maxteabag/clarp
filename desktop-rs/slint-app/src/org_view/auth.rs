@@ -6,8 +6,9 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgBridge, OrgScimUserItem, model_sync};
 
 use super::{
-    STATE, apply_profile_to_bridge, current_client, format_role_map, parse_role_map, set_busy,
-    set_error, set_status, split_csv, sync_config_to_bridge,
+    STATE, apply_profile_to_bridge, current_client, format_role_map, parse_role_map,
+    persist_org_secrets, remove_org_secrets, set_busy, set_error, set_status, split_csv,
+    sync_config_to_bridge,
 };
 use super::rooms::stop_room_stream;
 
@@ -76,6 +77,7 @@ pub(super) fn save_auth_session(window: &AppWindow, session: org_client::OrgAuth
         st.config.role = session.user.role.clone();
         if let Some(app) = crate::app() {
             st.config.save(app.engine.borrow_mut().settings_mut());
+            persist_org_secrets(&app, &st.config);
         }
         sync_config_to_bridge(window, &st.config);
     });
@@ -115,6 +117,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             st.config.refresh_token = rotated.refresh_token;
                             if let Some(app) = crate::app() {
                                 st.config.save(app.engine.borrow_mut().settings_mut());
+                                persist_org_secrets(&app, &st.config);
                             }
                             sync_config_to_bridge(&window, &st.config);
                         });
@@ -146,8 +149,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         stop_room_stream();
                         STATE.with(|s| {
                             let mut st = s.borrow_mut();
+                            let prev_base = st.config.effective_base_url();
                             if let Some(app) = crate::app() {
                                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
+                                remove_org_secrets(&app, &prev_base);
                             }
                             sync_config_to_bridge(&window, &st.config);
                         });
@@ -164,8 +169,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         stop_room_stream();
         STATE.with(|s| {
             let mut st = s.borrow_mut();
+            let prev_base = st.config.effective_base_url();
             if let Some(app) = crate::app() {
                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
+                remove_org_secrets(&app, &prev_base);
             }
             st.rooms.clear();
             st.room_messages.clear();
@@ -225,12 +232,22 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             set_error(&window, "Paste an invite code or pod://org-join link.");
             return;
         }
-        if let Some(url) = parsed.server_url {
-            b.set_server_url(url.into());
-        }
-        let Some((runtime, client, _)) = current_client(&window) else {
-            return;
-        };
+        let Some(app) = crate::app() else { return };
+        let runtime = app.engine.borrow().runtime();
+        let target_url = parsed
+            .server_url
+            .clone()
+            .unwrap_or_else(|| {
+                let current = org_client::normalize_org_base_url(&b.get_server_url());
+                if current.is_empty() {
+                    org_client::DEFAULT_ORG_BASE_URL.to_owned()
+                } else {
+                    current
+                }
+            });
+        // Use an unauthenticated client for invite redemption and do not overwrite
+        // active org base_url or leak old org tokens before join_invite succeeds.
+        let client = clarp_net::org::OrgHttpClient::new(target_url.clone(), "");
         set_busy(&window, true);
         runtime.spawn(async move {
             let dev = if device.trim().is_empty() {
@@ -243,9 +260,18 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(session) => {
-                        window
-                            .global::<OrgBridge>()
-                            .set_join_input(SharedString::new());
+                        if let Some(app) = crate::app() {
+                            STATE.with(|s| {
+                                let mut st = s.borrow_mut();
+                                st.config.switch_base_url(
+                                    &target_url,
+                                    app.engine.borrow_mut().settings_mut(),
+                                );
+                            });
+                        }
+                        let bridge = window.global::<OrgBridge>();
+                        bridge.set_server_url(target_url.into());
+                        bridge.set_join_input(SharedString::new());
                         save_auth_session(&window, session, "Joined organization successfully.");
                     }
                     Err(err) => set_error(&window, err),
@@ -468,6 +494,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             st.config.scim_token = tok.scim_token;
                             if let Some(app) = crate::app() {
                                 st.config.save(app.engine.borrow_mut().settings_mut());
+                                persist_org_secrets(&app, &st.config);
                             }
                         });
                         set_status(&window, "Generated new SCIM 2.0 bearer token.");

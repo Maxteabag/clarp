@@ -123,6 +123,10 @@ msgstr "音频"
 msgid "AUTONOMY & NOTIFICATIONS"
 msgstr "自主与通知"
 
+#. Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
+msgid "About Slint"
+msgstr "关于 Slint"
+
 #. decision card, how long answering takes
 msgid "About a minute"
 msgstr "大约一分钟"
@@ -851,14 +855,6 @@ msgstr "选择字体…"
 #. form card in the chat, accessibility description of the button the user pressed as their answer (past participle: this one was chosen)
 msgid "Chosen"
 msgstr "已选择"
-
-#. preview versions window, the window's title in the window manager; Clarp is the product name
-msgid "Pod preview versions"
-msgstr "Pod 预览版本"
-
-#. the system media controls' title while Clarp reads a reply aloud
-msgid "Pod voice reply"
-msgstr "Pod 语音回复"
 
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
@@ -3835,6 +3831,18 @@ msgstr "播放/暂停"
 msgid "Playing"
 msgstr "正在播放"
 
+#. Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
+msgid "Pod Desktop uses Slint under the Royalty-Free 2.0 license."
+msgstr "Pod Desktop 根据 Royalty-Free 2.0 许可证使用 Slint。"
+
+#. preview versions window, the window's title in the window manager; Clarp is the product name
+msgid "Pod preview versions"
+msgstr "Pod 预览版本"
+
+#. the system media controls' title while Clarp reads a reply aloud
+msgid "Pod voice reply"
+msgstr "Pod 语音回复"
+
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
 msgstr "播放位置"
@@ -4629,13 +4637,13 @@ msgstr "显示"
 msgid "Show / hide sidebar"
 msgstr "显示 / 隐藏侧栏"
 
-#. tray icon menu: bring the Clarp window forward
-msgid "Show Pod"
-msgstr "显示 Pod"
-
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
 msgstr "在列表行和标题上显示 Host 标记。"
+
+#. tray icon menu: bring the Clarp window forward
+msgid "Show Pod"
+msgstr "显示 Pod"
 
 #. Settings page and Ctrl+K, the line under the preference “Preview on move” saying what it does.
 msgid "Show a chat as the explorer's cursor moves onto it, before Enter"
@@ -5285,10 +5293,6 @@ msgstr "强调色上的文字"
 msgid "Text weight"
 msgstr "文字粗细"
 
-#. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-msgid "The Pod Host this window talks to, and its address and state."
-msgstr "此窗口连接的 Pod Host，及其地址和状态。"
-
 #. agent terminal window, error: {0} is the Host's address, {1} a number of seconds
 msgid "The Host at {0} did not answer within {1} seconds."
 msgstr "位于 {0} 的 Host 未在 {1} 秒内响应。"
@@ -5360,6 +5364,10 @@ msgstr "Host 对每条工具记录的通俗说明。"
 #. Settings page and Ctrl+K, the line under the setting “Voice provider” saying what it does
 msgid "The Host's text-to-speech service; opens a list to pick one."
 msgstr "Host 的文本转语音服务；打开列表进行选择。"
+
+#. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
+msgid "The Pod Host this window talks to, and its address and state."
+msgstr "此窗口连接的 Pod Host，及其地址和状态。"
 
 #. agent profile, error banner: the agent's working folder is on another machine
 msgid "The agent directory is not available on this desktop"
@@ -5682,6 +5690,10 @@ msgstr "轮次"
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "输入以查找字体"
+
+#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+msgid "UI Toolkit Attribution"
+msgstr "UI 工具包致谢"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -6082,8 +6094,8 @@ msgid "Write my own answer"
 msgstr "自己写回答"
 
 #. Settings page and Ctrl+K, the line under the setting “Export settings” saying what it does
-msgid "Writes every preference to ~/Downloads/clarp-settings.json to keep or share."
-msgstr "将所有偏好设置写入 ~/Downloads/clarp-settings.json，便于保存或分享。"
+msgid "Writes every preference to ~/Downloads/pod-settings.json to keep or share."
+msgstr "将所有偏好设置写入 ~/Downloads/pod-settings.json，便于保存或分享。"
 
 #. chat list and Running box, the agent is writing its reply (verb, ongoing)
 msgid "Writing"
@@ -6946,6 +6958,10 @@ msgstr "{}前"
 #. Settings > Processes, held line: how many of a tool's processes work now; {} is the number
 msgid "{} busy"
 msgstr "{} 个忙碌"
+
+#. Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is a local-only setting key (code) that is refused on import for security
+msgid "{} cannot be imported for security; skipped"
+msgstr "出于安全原因无法导入 {}；已跳过"
 
 #. Settings > Line length, a length in characters; {} is the number, "ch" is characters
 msgid "{} ch"

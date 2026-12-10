@@ -15,7 +15,7 @@ use clarp_core::stories::{StepOutcome, StorySlide, StoryViewerNavigator};
 use clarp_engine::Change;
 use clarp_presenter::stories::{
     self as presenter, StoryKeyAction, host_relative_path, is_external_http_url, media_cache_key,
-    safe_video_components, video_filename,
+    video_filename,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -633,12 +633,19 @@ fn settle_fetches(app: &App, window: &AppWindow) {
 
 fn save_and_open_video(artifact_id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
     let root = clarp_core::media::cache_dir().ok_or_else(|| tr!("no cache folder"))?;
-    let (dir_name, file) = safe_video_components(artifact_id, name);
-    let folder = root.join("stories").join(dir_name);
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let path = folder.join(file);
+    let path = clarp_core::links::safe_cache_file_path(&root, "stories", artifact_id, name, "story.mp4")?;
+    let folder = path.parent().ok_or_else(|| "invalid cache path".to_owned())?;
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    crate::view::open_file(&path)
+    let safe_to_open = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| clarp_core::links::is_safe_openable_artifact(n, bytes));
+    if safe_to_open {
+        crate::view::open_file(&path)
+    } else {
+        crate::view::open_file(folder)
+    }
 }
 
 type DecodedFrame = (slint::SharedPixelBuffer<slint::Rgba8Pixel>, Duration);

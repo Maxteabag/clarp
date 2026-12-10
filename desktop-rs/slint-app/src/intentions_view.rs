@@ -143,7 +143,7 @@ pub fn wire(window: &AppWindow) {
     bridge.on_open_evidence(|target| {
         let trimmed = target.trim();
         if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-            crate::platform::opener::open(trimmed, false);
+            crate::view::open_link(trimmed);
         }
     });
     bridge.on_clear_notice(|| {

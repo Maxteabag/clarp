@@ -54,9 +54,12 @@ impl Engine {
                 eprintln!("Engine: event stream: {message}");
                 self.outage_failed(&message);
             }
-            SseSignal::Rejected { message, .. } => {
-                // The Host itself refused (a token it no longer knows): said
-                // at once; a stream that connects again clears it, as before.
+            SseSignal::Rejected { status, message } => {
+                // The Host itself refused (a token it no longer knows): stop
+                // spinning on 401/403 until re-authentication.
+                if matches!(status, 401 | 403) {
+                    self.sse.stop();
+                }
                 self.set_error(&message);
                 self.error_is_transport = true;
             }

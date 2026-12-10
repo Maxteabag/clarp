@@ -256,7 +256,7 @@ pub fn customize_check(out: String) {
         })),
         ("exported", Box::new(|_, window, _| {
             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
-            let file = std::fs::read_to_string(home.join("clarp-settings.json")).or_else(|_| std::fs::read_to_string(home.join("Downloads").join("clarp-settings.json")));
+            let file = std::fs::read_to_string(home.join("pod-settings.json")).or_else(|_| std::fs::read_to_string(home.join("Downloads").join("pod-settings.json")));
             let Ok(file) = file else { return false };
             check(file.contains("layout/radius") && file.contains("#ff8800") && !file.contains("keymap/bindings"), "the export holds the preferences only");
             run(window, "pref-reset-all");
@@ -274,7 +274,7 @@ pub fn customize_check(out: String) {
             if window.get_overlay() != crate::look::EDITOR || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(window.global::<crate::PrefEditor>().get_text().ends_with("clarp-settings.json"), "Import offers the exported file");
+            check(window.global::<crate::PrefEditor>().get_text().ends_with("pod-settings.json"), "Import offers the exported file");
             headless::press(Key::Return);
             true
         })),

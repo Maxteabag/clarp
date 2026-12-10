@@ -406,7 +406,7 @@ fn the_orchestrator_loads_and_saves_clamped_settings() {
     let body = &host.requests("POST", "/orchestrator/settings")[0]["body"];
     assert_eq!(
         *body,
-        json!({"enabled": true, "fallback_only": false, "confidence_threshold": 0.5, "provider": "openai",
+        json!({"enabled": true, "fallback_only": false, "confidence_threshold": 0.5, "provider": "claude",
                "model": "gpt-5", "effort": "high", "timeout_ms": 250})
     );
     assert_eq!(d.engine.orchestrator_settings()["enabled"], true);

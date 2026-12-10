@@ -108,11 +108,11 @@ pub(super) fn register() -> Vec<Setting> {
         Setting::action(
             e(
                 "pref-export",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Writes every preference to ~/Downloads/clarp-settings.json to keep or share.
+                // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Writes every preference to ~/Downloads/pod-settings.json to keep or share.
                 en::tr!("Export settings"),
                 "settings",
                 // i18n: Settings page and Ctrl+K, the line under the setting “Export settings” saying what it does
-                en::tr!("Writes every preference to ~/Downloads/clarp-settings.json to keep or share."),
+                en::tr!("Writes every preference to ~/Downloads/pod-settings.json to keep or share."),
                 &["backup", "save settings", "share settings", "copy settings"],
             ),
             "ALL SETTINGS",

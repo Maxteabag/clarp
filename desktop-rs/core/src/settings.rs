@@ -132,7 +132,7 @@ impl Settings {
             }
             let mut lock_path = path.clone().into_os_string();
             lock_path.push(".lock");
-            let lock = std::fs::File::options().create(true).truncate(false).write(true).open(&lock_path)?;
+            let lock = open_private_file(&std::path::PathBuf::from(&lock_path), false)?;
             lock.lock()?;
             let mut current = Self::read(&path);
             match &value {
@@ -141,10 +141,20 @@ impl Settings {
             };
             let mut temporary = path.clone().into_os_string();
             temporary.push(format!(".tmp.{}", std::process::id()));
+            let temp_path = std::path::PathBuf::from(&temporary);
             // Pretty, so the file reads well in an editor.
             let text = serde_json::to_string_pretty(&Value::Object(current.clone())).map_err(std::io::Error::other)?;
-            std::fs::write(&temporary, text + "\n")?;
-            std::fs::rename(&temporary, &path)?;
+            {
+                use std::io::Write;
+                let mut file = open_private_file(&temp_path, true)?;
+                file.write_all((text + "\n").as_bytes())?;
+            }
+            std::fs::rename(&temp_path, &path)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+            }
             self.values = current;
             Ok(())
         })();
@@ -154,18 +164,39 @@ impl Settings {
     }
 }
 
+fn open_private_file(path: &std::path::Path, truncate: bool) -> std::io::Result<std::fs::File> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(truncate);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let file = opts.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(file)
+}
+
 pub fn config_home() -> Option<PathBuf> {
     crate::dirs::config_home()
 }
 
+/// The default local Rust Host URL.
+pub const DEFAULT_BASE_URL: &str = "http://127.0.0.1:7690";
+
 /// Trim and drop trailing slashes; empty means the local default Host.
 pub fn normalized_base_url(value: &str) -> String {
     let trimmed = value.trim().trim_end_matches('/');
-    if trimmed.is_empty() { "http://127.0.0.1:7682".into() } else { trimmed.to_owned() }
+    if trimmed.is_empty() { DEFAULT_BASE_URL.into() } else { trimmed.to_owned() }
 }
 
-/// The Host token from `~/.config/clarp/config.toml` (`auth_token = "..."`),
-/// used when the Host runs on this machine.
+/// The Host token from `~/.config/clarp-host/config.toml` (falling back to
+/// `~/.config/clarp/config.toml`), `auth_token = "..."`, used when the Host
+/// runs on this machine.
 pub fn token_from_config(contents: &str) -> String {
     static TOKEN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"(?m)^\s*auth_token\s*=\s*"([^"]*)""#).expect("pattern"));
@@ -188,6 +219,23 @@ pub fn is_loopback_url(base_url: &str) -> bool {
     }
 }
 
+/// Reads the local Host admin token from `config_home/clarp-host/config.toml`,
+/// falling back to the legacy `config_home/clarp/config.toml` when only the
+/// legacy config file exists.
+pub fn default_token_in(config_home: &std::path::Path) -> String {
+    let primary = config_home.join("clarp-host").join("config.toml");
+    if primary.is_file() {
+        return std::fs::read_to_string(&primary)
+            .ok()
+            .map(|contents| token_from_config(&contents))
+            .unwrap_or_default();
+    }
+    std::fs::read_to_string(config_home.join("clarp").join("config.toml"))
+        .ok()
+        .map(|contents| token_from_config(&contents))
+        .unwrap_or_default()
+}
+
 /// The administrator token in config.toml belongs to the Host on this
 /// machine. Sending it to a remote Host would leak it and would hide that
 /// Host's own paired device credential, so only loopback URLs get it
@@ -197,8 +245,7 @@ pub fn default_token(base_url: &str) -> String {
         return String::new();
     }
     config_home()
-        .and_then(|config| std::fs::read_to_string(config.join("clarp").join("config.toml")).ok())
-        .map(|contents| token_from_config(&contents))
+        .map(|config| default_token_in(&config))
         .unwrap_or_default()
 }
 

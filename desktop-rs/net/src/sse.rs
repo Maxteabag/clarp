@@ -5,7 +5,7 @@
 //! an `Error`; any other HTTP status is the Host's refusal, `Rejected`.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clarp_core::endpoint::{SseCursor, SseTiming, normalize_base};
 use clarp_core::json::Object;
@@ -18,6 +18,16 @@ use url::Url;
 
 use crate::USER_AGENT;
 use crate::api::auth_headers;
+
+/// Minimum connected lifetime required before resetting SSE reconnect backoff
+/// when no valid event was received (prevents 200-then-EOF reconnect storms).
+pub const HEALTHY_STREAM_UPTIME: Duration = Duration::from_secs(5);
+
+/// Whether a disconnected SSE stream stayed healthy long enough (or delivered
+/// at least one valid event) to reset reconnect backoff back to attempt 0.
+pub fn should_reset_backoff(uptime: Duration, received_event: bool) -> bool {
+    received_event || uptime >= HEALTHY_STREAM_UPTIME
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SseSignal {
@@ -65,6 +75,7 @@ impl SseClient {
     pub fn new(runtime: Handle, timing: SseTiming, sink: impl Fn(SseSignal) + Send + Sync + 'static) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .redirect(reqwest::redirect::Policy::none())
             .tcp_nodelay(true)
             .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
@@ -229,6 +240,7 @@ async fn stream_loop(state: Arc<Mutex<State>>, http: reqwest::Client, timing: Ss
                 }
             (http.get(url).headers(headers), guard.query.clone())
         };
+        let mut reset_backoff = false;
         let failure = match tokio::time::timeout(timing.watchdog, request.send()).await {
             Err(_) => Some(SseSignal::Error("Event stream timed out".to_owned())),
             Ok(Err(error)) => Some(SseSignal::Error(error.to_string())),
@@ -244,32 +256,46 @@ async fn stream_loop(state: Arc<Mutex<State>>, http: reqwest::Client, timing: Ss
                 if !emit(&state, &sink, run, |s| std::mem::take(&mut s.resubscribing).then_some(SseSignal::Resubscribed)) {
                     return;
                 }
-                attempt = 0;
+                let connected_at = Instant::now();
+                let mut received_event = false;
                 let mut parser = SseParser::default();
-                loop {
+                let outcome = loop {
                     match tokio::time::timeout(timing.watchdog, response.chunk()).await {
                         Err(_) => break Some(SseSignal::Error("Event stream went silent".to_owned())),
                         Ok(Err(error)) => break Some(SseSignal::Error(error.to_string())),
                         Ok(Ok(None)) => break Some(SseSignal::Error("Event stream closed".to_owned())),
-                        Ok(Ok(Some(bytes))) => {
-                            for message in parser.feed(&bytes) {
-                                let alive = emit(&state, &sink, run, |s| Some(SseSignal::Event(stamped(s.cursor.accept_named(message), &opened))));
-                                if !alive {
-                                    return;
+                        Ok(Ok(Some(bytes))) => match parser.try_feed(&bytes) {
+                            Ok(messages) => {
+                                for message in messages {
+                                    received_event = true;
+                                    let alive = emit(&state, &sink, run, |s| Some(SseSignal::Event(stamped(s.cursor.accept_named(message), &opened))));
+                                    if !alive {
+                                        return;
+                                    }
                                 }
                             }
-                        }
+                            Err(err) => break Some(SseSignal::Error(format!("Event stream error: {err}"))),
+                        },
                     }
-                }
+                };
+                reset_backoff = should_reset_backoff(connected_at.elapsed(), received_event);
+                outcome
             }
         };
         if !set_connected(&state, &sink, run, false) {
             return;
         }
+        let fatal_rejection = matches!(failure, Some(SseSignal::Rejected { status: 401 | 403, .. }));
         if let Some(signal) = failure
             && !emit(&state, &sink, run, |_| Some(signal)) {
                 return;
             }
+        if fatal_rejection {
+            return;
+        }
+        if reset_backoff {
+            attempt = 0;
+        }
         tokio::select! {
             () = tokio::time::sleep(timing.offline_jittered_delay(attempt)) => {
                 attempt = attempt.saturating_add(1);

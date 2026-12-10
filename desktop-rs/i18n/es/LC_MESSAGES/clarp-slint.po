@@ -128,6 +128,10 @@ msgstr "AUDIO"
 msgid "AUTONOMY & NOTIFICATIONS"
 msgstr "AUTONOMÍA Y NOTIFICACIONES"
 
+#. Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
+msgid "About Slint"
+msgstr "Acerca de Slint"
+
 #. decision card, how long answering takes
 msgid "About a minute"
 msgstr "Cerca de un minuto"
@@ -867,14 +871,6 @@ msgstr "Elegir fuente…"
 #. form card in the chat, accessibility description of the button the user pressed as their answer (past participle: this one was chosen)
 msgid "Chosen"
 msgstr "Elegida"
-
-#. preview versions window, the window's title in the window manager; Clarp is the product name
-msgid "Pod preview versions"
-msgstr "Versiones preliminares de Pod"
-
-#. the system media controls' title while Clarp reads a reply aloud
-msgid "Pod voice reply"
-msgstr "Respuesta de voz de Pod"
 
 #. Settings, row title: every chat shows only messages and replies (noun phrase, a setting's name)
 msgid "Clean chat"
@@ -3894,6 +3890,18 @@ msgstr "Reproducir/pausar"
 msgid "Playing"
 msgstr "Reproduciendo"
 
+#. Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
+msgid "Pod Desktop uses Slint under the Royalty-Free 2.0 license."
+msgstr "Pod Desktop usa Slint bajo la licencia Royalty-Free 2.0."
+
+#. preview versions window, the window's title in the window manager; Clarp is the product name
+msgid "Pod preview versions"
+msgstr "Versiones preliminares de Pod"
+
+#. the system media controls' title while Clarp reads a reply aloud
+msgid "Pod voice reply"
+msgstr "Respuesta de voz de Pod"
+
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
 msgstr "Posición"
@@ -4693,13 +4701,13 @@ msgstr "Mostrar"
 msgid "Show / hide sidebar"
 msgstr "Mostrar / ocultar barra lateral"
 
-#. tray icon menu: bring the Clarp window forward
-msgid "Show Pod"
-msgstr "Mostrar Pod"
-
 #. Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
 msgid "Show Host badge on rows and headers."
 msgstr "Muestra la etiqueta del Host en las filas y cabeceras."
+
+#. tray icon menu: bring the Clarp window forward
+msgid "Show Pod"
+msgstr "Mostrar Pod"
 
 #. Settings page and Ctrl+K, the line under the preference “Preview on move” saying what it does.
 msgid "Show a chat as the explorer's cursor moves onto it, before Enter"
@@ -5363,10 +5371,6 @@ msgstr "Texto sobre el acento"
 msgid "Text weight"
 msgstr "Grosor del texto"
 
-#. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-msgid "The Pod Host this window talks to, and its address and state."
-msgstr "El Host de Pod con el que habla esta ventana, su dirección y su estado."
-
 #. agent terminal window, error: {0} is the Host's address, {1} a number of seconds
 msgid "The Host at {0} did not answer within {1} seconds."
 msgstr "El Host en {0} no respondió en {1} segundos."
@@ -5441,6 +5445,10 @@ msgstr ""
 #. Settings page and Ctrl+K, the line under the setting “Voice provider” saying what it does
 msgid "The Host's text-to-speech service; opens a list to pick one."
 msgstr "El servicio de texto a voz del Host; abre una lista para elegir uno."
+
+#. Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
+msgid "The Pod Host this window talks to, and its address and state."
+msgstr "El Host de Pod con el que habla esta ventana, su dirección y su estado."
 
 #. agent profile, error banner: the agent's working folder is on another machine
 msgid "The agent directory is not available on this desktop"
@@ -5772,6 +5780,10 @@ msgstr "Turnos"
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "Escribe para buscar una fuente"
+
+#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+msgid "UI Toolkit Attribution"
+msgstr "Atribución de la interfaz"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -6176,9 +6188,9 @@ msgid "Write my own answer"
 msgstr "Escribir mi propia respuesta"
 
 #. Settings page and Ctrl+K, the line under the setting “Export settings” saying what it does
-msgid "Writes every preference to ~/Downloads/clarp-settings.json to keep or share."
+msgid "Writes every preference to ~/Downloads/pod-settings.json to keep or share."
 msgstr ""
-"Guarda todas las preferencias en ~/Downloads/clarp-settings.json para conservarlas o compartirlas."
+"Guarda todas las preferencias en ~/Downloads/pod-settings.json para conservarlas o compartirlas."
 
 #. chat list and Running box, the agent is writing its reply (verb, ongoing)
 msgid "Writing"
@@ -7088,6 +7100,10 @@ msgstr "hace {}"
 #. Settings > Processes, held line: how many of a tool's processes work now; {} is the number
 msgid "{} busy"
 msgstr "{} ocupados"
+
+#. Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is a local-only setting key (code) that is refused on import for security
+msgid "{} cannot be imported for security; skipped"
+msgstr "No se puede importar {} por seguridad; omitido"
 
 #. Settings > Line length, a length in characters; {} is the number, "ch" is characters
 msgid "{} ch"

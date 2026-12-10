@@ -69,8 +69,11 @@ impl OrgConfig {
     pub fn save(&self, settings: &mut Settings) {
         let base = normalize_org_base_url(&self.base_url);
         settings.set(ORG_BASE_URL_KEY, base);
-        settings.set(ORG_ACCESS_TOKEN_KEY, self.access_token.clone());
-        settings.set(ORG_REFRESH_TOKEN_KEY, self.refresh_token.clone());
+        // Never persist bearer, refresh, or SCIM secrets in plaintext settings.json;
+        // remove any legacy plaintext entries on save.
+        settings.remove(ORG_ACCESS_TOKEN_KEY);
+        settings.remove(ORG_REFRESH_TOKEN_KEY);
+        settings.remove(ORG_SCIM_TOKEN_KEY);
         settings.set(ORG_NAME_KEY, self.org_name.clone());
         settings.set(ORG_ID_KEY, self.org_id.clone());
         settings.set(ORG_USER_ID_KEY, self.user_id.clone());
@@ -80,24 +83,62 @@ impl OrgConfig {
         } else {
             settings.remove(ORG_DEVICE_ID_KEY);
         }
-        if !self.scim_token.is_empty() {
-            settings.set(ORG_SCIM_TOKEN_KEY, self.scim_token.clone());
-        } else {
-            settings.remove(ORG_SCIM_TOKEN_KEY);
-        }
     }
 
     pub fn clear_auth(&mut self, settings: &mut Settings) {
         self.access_token.clear();
         self.refresh_token.clear();
+        self.scim_token.clear();
         self.user_id.clear();
         self.role.clear();
         self.device_id.clear();
         settings.remove(ORG_ACCESS_TOKEN_KEY);
         settings.remove(ORG_REFRESH_TOKEN_KEY);
+        settings.remove(ORG_SCIM_TOKEN_KEY);
         settings.remove(ORG_USER_ID_KEY);
         settings.remove(ORG_ROLE_KEY);
         settings.remove(ORG_DEVICE_ID_KEY);
+    }
+
+    /// Switches `base_url` to `new_url` when different, clearing all active
+    /// authentication and SCIM tokens so credentials can never leak to another server.
+    pub fn switch_base_url(&mut self, new_url: &str, settings: &mut Settings) -> bool {
+        let norm = normalize_org_base_url(new_url);
+        if norm.is_empty() || normalize_org_base_url(&self.base_url) == norm {
+            return false;
+        }
+        self.clear_auth(settings);
+        self.org_name.clear();
+        self.org_id.clear();
+        self.base_url = norm;
+        self.save(settings);
+        true
+    }
+
+    /// Returns whether this config has any secret tokens loaded in memory.
+    pub fn has_secrets(&self) -> bool {
+        !self.access_token.is_empty() || !self.refresh_token.is_empty() || !self.scim_token.is_empty()
+    }
+
+    /// Encodes in-memory org secrets as a JSON payload for the OS credential store.
+    pub fn encode_secrets(&self) -> String {
+        serde_json::json!({
+            "access_token": self.access_token,
+            "refresh_token": self.refresh_token,
+            "scim_token": self.scim_token,
+        })
+        .to_string()
+    }
+
+    /// Hydrates in-memory org secrets from a JSON payload retrieved from the OS credential store.
+    pub fn apply_secrets_json(&mut self, raw: &str) -> bool {
+        let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) else {
+            return false;
+        };
+        self.access_token = string(&obj, "access_token");
+        self.refresh_token = string(&obj, "refresh_token");
+        self.scim_token = string(&obj, "scim_token");
+        true
     }
 
     pub fn effective_base_url(&self) -> String {
@@ -125,6 +166,13 @@ impl OrgConfig {
 /// Trims whitespace and trailing slashes from an org server URL.
 pub fn normalize_org_base_url(raw: &str) -> String {
     raw.trim().trim_end_matches('/').to_owned()
+}
+
+/// Credential-store key bound to a specific normalized organization server URL.
+pub fn org_credential_key(base_url: &str) -> String {
+    let norm = normalize_org_base_url(base_url);
+    let base = if norm.is_empty() { DEFAULT_ORG_BASE_URL } else { &norm };
+    format!("org-session:{base}")
 }
 
 /// Computes lowercase hex SHA-256 of `bytes` (used for versioned skills).
@@ -166,7 +214,15 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
                 "code" | "invite" => out.code = val.to_owned(),
                 "org_id" | "org" => out.org_id = Some(val.to_owned()),
                 "url" | "server" | "base_url" | "baseUrl" => {
-                    out.server_url = Some(normalize_org_base_url(val));
+                    let candidate = normalize_org_base_url(val);
+                    if let Ok(u) = Url::parse(&candidate)
+                        && matches!(u.scheme(), "http" | "https")
+                        && u.host_str().is_some_and(|h| !h.is_empty())
+                        && u.username().is_empty()
+                        && u.password().is_none()
+                    {
+                        out.server_url = Some(candidate);
+                    }
                 }
                 _ => {}
             }
@@ -218,8 +274,9 @@ pub fn format_api_error(status: u16, body: &str) -> String {
     let snippet = body.trim();
     if snippet.is_empty() {
         format!("Server returned error code {status}")
-    } else if snippet.len() > 160 {
-        format!("Server error ({status}): {}...", &snippet[..160])
+    } else if snippet.chars().count() > 160 {
+        let truncated: String = snippet.chars().take(160).collect();
+        format!("Server error ({status}): {truncated}...")
     } else {
         format!("Server error ({status}): {snippet}")
     }

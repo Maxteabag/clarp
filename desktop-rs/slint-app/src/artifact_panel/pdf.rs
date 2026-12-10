@@ -540,15 +540,10 @@ pub(super) fn sanitize_path_part(s: &str) -> String {
 
 fn write_cached_pdf(artifact_id: &str, file_name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     let root = clarp_core::media::cache_dir().unwrap_or_else(std::env::temp_dir);
-    let safe_id = sanitize_path_part(artifact_id);
-    let file = Path::new(file_name)
-        .file_name()
-        .map(|n| sanitize_path_part(&n.to_string_lossy()))
-        .filter(|n| !n.is_empty() && n != "." && n != "..")
-        .unwrap_or_else(|| "document.pdf".into());
-    let folder = root.join("artifacts").join(safe_id);
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let path = folder.join(file);
+    let path = clarp_core::links::safe_cache_file_path(&root, "artifacts", artifact_id, file_name, "document.pdf")?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path)
 }

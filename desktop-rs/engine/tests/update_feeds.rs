@@ -164,6 +164,8 @@ fn form_submits_and_decision_answers_ask_for_voice_where_the_host_offers_it() {
     host.control("/__control/spoken-when-asked", json!({"on": true}));
     let mut d = Driver::new(&host.base);
     d.connect();
+    assert!(d.engine.muted(), "spoken replies default off");
+    d.engine.set_muted(false);
     d.engine.resolve_decision("d-1", "yes", 1);
     d.engine.submit_html_form("a-1", json!(1), json!({"q": "a"}));
     wait_for(&host, &mut d, "/decisions/d-1/resolve", 1);

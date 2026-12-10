@@ -1,6 +1,6 @@
-# Clarp desktop (Rust, Slint)
+# Pod desktop (Rust, Slint)
 
-The native Clarp desktop client: a Rust app with a Slint UI, no Qt.
+The native Pod desktop client: a Rust app with a Slint UI, no Qt.
 
 | Crate | What it is |
 |---|---|
@@ -83,17 +83,10 @@ net/tests/run-keyring-tests.sh           # keyring against a throwaway gnome-key
 `check.sh` prints `ok`/`FAIL` lines; read those, not the exit code alone.
 Screenshots land in `slint-app/docs/checks/` by default.
 
-## Install
-
-On the owner's machines `clarpd` (in dotfiles) builds `main`'s `desktop-rs` in a
-private worktree when the installed build is older, installs the stripped
-binary to `~/.local/lib/clarp-slint/clarp-slint`, and opens it.
-`clarpd --no-update` opens the installed build.
-
 ## macOS (Apple Silicon)
 
 `desktop.yml` publishes `Clarp.app`, ad-hoc signed and zipped, to the
-[`desktop-builds`](https://github.com/Maxteabag/clarp/releases/tag/desktop-builds)
+[`desktop-builds`](https://github.com/Maxteabag/pod/releases/tag/desktop-builds)
 release as `clarp-slint-<sha>-aarch64-macos.zip` (with a `.sha256`) for every
 desktop change on `main`. Install it, then pair it with a Host over SSH, no
 screen needed (`--pair` exchanges the Host's one-time code and exits):

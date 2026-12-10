@@ -411,10 +411,31 @@ pub fn project_surface(
     }
 }
 
+/// Strict Content-Security-Policy for served HTML dashboards on the desktop loopback bridge.
+// ui-text: allow (HTTP Content-Security-Policy header value, not drawn UI text)
+pub const DASHBOARD_CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 /// Validates loopback `Host` header against DNS rebinding for served HTML dashboards.
+/// Missing or mismatched `Host` headers are rejected.
 pub fn is_allowed_loopback_host(host: Option<&str>, port: u16) -> bool {
-    let Some(host) = host else { return true };
-    host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+    host.is_some_and(|h| h == format!("127.0.0.1:{port}"))
+}
+
+/// Validates `Origin` header on state-changing `POST` requests to the loopback dashboard bridge.
+pub fn is_allowed_loopback_origin(origin: Option<&str>, port: u16) -> bool {
+    origin.is_some_and(|o| o == format!("http://127.0.0.1:{port}"))
+}
+
+/// Validates `Content-Type` header on `POST` requests to the loopback dashboard bridge.
+pub fn is_json_content_type(content_type: Option<&str>) -> bool {
+    let Some(raw) = content_type else { return false };
+    let media_type = raw.split(';').next().unwrap_or("").trim();
+    media_type.eq_ignore_ascii_case("application/json")
+}
+
+/// Validates the per-dashboard bridge token header on `POST` requests.
+pub fn is_valid_bridge_token(header: Option<&str>, expected: &str) -> bool {
+    !expected.is_empty() && header.is_some_and(|h| h == expected)
 }
 
 /// Injects the `window.clarpDashboard` JS bridge script into a served HTML page.
@@ -424,10 +445,14 @@ pub fn inject_bridge_script(html: &str, token: &str) -> String {
         r#"<script>
 (function(){{
   const base = "/dashboard/{token}";
+  const bridgeToken = "{token}";
   async function post(ep, body) {{
     const res = await fetch(base + ep, {{
       method: "POST",
-      headers: {{ "Content-Type": "application/json" }},
+      headers: {{
+        "Content-Type": "application/json",
+        "X-Pod-Dashboard-Token": bridgeToken
+      }},
       body: JSON.stringify(body || {{}})
     }});
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -576,13 +601,36 @@ mod tests {
 
     #[test]
     fn loopback_host_validation_and_bridge_injection_work() {
-        assert!(is_allowed_loopback_host(None, 8123));
+        assert!(!is_allowed_loopback_host(None, 8123), "missing Host must be rejected");
         assert!(is_allowed_loopback_host(Some("127.0.0.1:8123"), 8123));
-        assert!(is_allowed_loopback_host(Some("localhost:8123"), 8123));
+        assert!(!is_allowed_loopback_host(Some("127.0.0.1:9999"), 8123));
+        assert!(!is_allowed_loopback_host(Some("localhost:8123"), 8123));
         assert!(!is_allowed_loopback_host(Some("evil.example:8123"), 8123));
+
+        assert!(!is_allowed_loopback_origin(None, 8123));
+        assert!(is_allowed_loopback_origin(Some("http://127.0.0.1:8123"), 8123));
+        assert!(!is_allowed_loopback_origin(Some("http://127.0.0.1:9999"), 8123));
+        assert!(!is_allowed_loopback_origin(Some("https://evil.example"), 8123));
+
+        assert!(is_json_content_type(Some("application/json")));
+        assert!(is_json_content_type(Some("application/json; charset=utf-8")));
+        assert!(!is_json_content_type(Some("text/plain")));
+        assert!(!is_json_content_type(None));
+
+        assert!(is_valid_bridge_token(Some("tok1"), "tok1"));
+        assert!(!is_valid_bridge_token(Some("tok2"), "tok1"));
+        assert!(!is_valid_bridge_token(None, "tok1"));
+        assert!(!is_valid_bridge_token(Some(""), ""));
+
+        assert!(DASHBOARD_CSP.contains("default-src 'none'"));
+        assert!(DASHBOARD_CSP.contains("frame-src 'none'"));
+        assert!(DASHBOARD_CSP.contains("object-src 'none'"));
+        assert!(DASHBOARD_CSP.contains("base-uri 'none'"));
+        assert!(DASHBOARD_CSP.contains("form-action 'none'"));
 
         let injected = inject_bridge_script("<html><HEAD><title>T</title></HEAD></html>", "tok1");
         assert!(injected.contains("/dashboard/tok1"));
+        assert!(injected.contains("X-Pod-Dashboard-Token"));
         assert!(injected.find("<script>").unwrap() > injected.find("<HEAD>").unwrap());
     }
 }

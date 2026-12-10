@@ -67,7 +67,7 @@ fn an_idle_contact_quick_starts_with_the_launch_values() {
     let body = &posts[0]["body"];
     assert_eq!(
         (&body["name"], &body["cwd"], &body["backend"], &body["model"], &body["effort"], &body["synthesize_audio"]),
-        (&json!("Paula"), &json!("/tmp"), &json!("grok"), &json!("grok-4"), &json!("high"), &json!(true))
+        (&json!("Paula"), &json!("/tmp"), &json!("grok"), &json!("grok-4"), &json!("high"), &json!(false))
     );
     assert!(body.get("session").is_none() && body.get("replace_sid").is_none() && body.get("resume_session_id").is_none());
     assert_eq!(d.engine.selected_session(), "paula-new", "the new agent opens");

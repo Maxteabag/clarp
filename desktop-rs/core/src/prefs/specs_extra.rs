@@ -367,7 +367,7 @@ pub(super) const SPECS_B: &[Spec] = &[
         description: en::tr!("Read agents' answers aloud"),
         aliases: &["voice", "speech", "mute", "unmute", "tts", "read aloud", "sound"],
         section: BEHAVIOUR,
-        kind: Kind::Toggle { default: true, inverted: true },
+        kind: Kind::Toggle { default: false, inverted: true },
         scope: G,
     },
     Spec {

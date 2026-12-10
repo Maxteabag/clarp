@@ -438,7 +438,7 @@ impl Engine {
     /// tool activity and detail) from the settings again: they were changed
     /// through `clarp_core::prefs` or by editing the settings file.
     pub fn reload_preferences(&mut self) {
-        let muted = self.settings.boolean("audio/muted", false);
+        let muted = self.settings.boolean("audio/muted", true);
         if self.muted != muted {
             self.muted = muted;
         }

@@ -30,6 +30,8 @@ struct Editing {
     before: Option<Value>,
 }
 
+type ConfirmCallback = Box<dyn FnOnce(&Rc<App>, &AppWindow)>;
+
 thread_local! {
     static EDITING: RefCell<Option<Editing>> = const { RefCell::new(None) };
     /// What changes a row's height, as last applied: when it changes, the
@@ -42,6 +44,7 @@ thread_local! {
     pub(super) static NOTICES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// An action the confirmation is for, and whether it was confirmed.
     pub(super) static CONFIRMING: RefCell<String> = const { RefCell::new(String::new()) };
+    pub(super) static CONFIRMING_CB: RefCell<Option<ConfirmCallback>> = const { RefCell::new(None) };
     pub(super) static CONFIRMED: Cell<bool> = const { Cell::new(false) };
     /// The settings file could not be read the last time it changed.
     static BROKEN: Cell<bool> = const { Cell::new(false) };
@@ -618,6 +621,7 @@ pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
         }
     }
     CONFIRMING.with(|c| c.borrow_mut().clear());
+    CONFIRMING_CB.with(|c| c.borrow_mut().take());
     crate::commands::close_overlay(app, window);
     refresh_views(app, window);
 }

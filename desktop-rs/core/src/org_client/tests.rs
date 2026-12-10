@@ -3,8 +3,13 @@ use serde_json::json;
 use crate::sse::SseParser;
 
 #[test]
-fn org_config_persists_and_clears_auth_in_settings() {
+fn org_config_strips_plaintext_tokens_and_clears_scim_on_sign_out_and_url_switch() {
     let mut settings = Settings::in_memory();
+    // Simulate legacy plaintext tokens written by an older version.
+    settings.set(ORG_ACCESS_TOKEN_KEY, "legacy_at");
+    settings.set(ORG_REFRESH_TOKEN_KEY, "legacy_rt");
+    settings.set(ORG_SCIM_TOKEN_KEY, "legacy_scim");
+
     let mut cfg = OrgConfig {
         base_url: "https://org.acme.test///".into(),
         access_token: "pod_at_123".into(),
@@ -19,26 +24,47 @@ fn org_config_persists_and_clears_auth_in_settings() {
     cfg.save(&mut settings);
 
     assert_eq!(settings.string(ORG_BASE_URL_KEY, ""), "https://org.acme.test");
-    assert_eq!(settings.string(ORG_ACCESS_TOKEN_KEY, ""), "pod_at_123");
-    assert_eq!(settings.string(ORG_REFRESH_TOKEN_KEY, ""), "pod_rt_456");
+    assert_eq!(settings.get(ORG_ACCESS_TOKEN_KEY), None, "access_token must never be serialized to plaintext settings.json");
+    assert_eq!(settings.get(ORG_REFRESH_TOKEN_KEY), None, "refresh_token must never be serialized to plaintext settings.json");
+    assert_eq!(settings.get(ORG_SCIM_TOKEN_KEY), None, "scim_token must never be serialized to plaintext settings.json");
     assert_eq!(settings.string(ORG_NAME_KEY, ""), "Acme Corp");
     assert_eq!(settings.string(ORG_ID_KEY, ""), "org_abc");
     assert_eq!(settings.string(ORG_USER_ID_KEY, ""), "usr_1");
     assert_eq!(settings.string(ORG_ROLE_KEY, ""), "org_owner");
 
-    let reloaded = OrgConfig::load(&settings);
+    // Secrets round-trip via the keyring payload helper, bound to the normalized base URL.
+    assert_eq!(org_credential_key("https://org.acme.test/"), "org-session:https://org.acme.test");
+    let encoded = cfg.encode_secrets();
+    let mut reloaded = OrgConfig::load(&settings);
     assert_eq!(reloaded.base_url, "https://org.acme.test");
+    assert!(reloaded.access_token.is_empty());
+    assert!(reloaded.refresh_token.is_empty());
+    assert!(reloaded.scim_token.is_empty());
+    assert!(reloaded.apply_secrets_json(&encoded));
     assert_eq!(reloaded.access_token, "pod_at_123");
-    assert_eq!(reloaded.role, "org_owner");
+    assert_eq!(reloaded.refresh_token, "pod_rt_456");
+    assert_eq!(reloaded.scim_token, "pod_scim_xyz");
     assert!(reloaded.is_org_owner());
     assert!(reloaded.is_org_admin());
 
+    // Switching base_url must clear stale tokens so credentials cannot leak to another server.
+    assert!(reloaded.switch_base_url("https://other.example/", &mut settings));
+    assert_eq!(reloaded.base_url, "https://other.example");
+    assert!(reloaded.access_token.is_empty());
+    assert!(reloaded.refresh_token.is_empty());
+    assert!(reloaded.scim_token.is_empty());
+    assert!(reloaded.user_id.is_empty());
+    assert!(reloaded.org_id.is_empty());
+
+    // Sign out / revoke device must also clear scim_token in memory and settings.
     cfg.clear_auth(&mut settings);
-    let cleared = OrgConfig::load(&settings);
-    assert_eq!(cleared.base_url, "https://org.acme.test");
-    assert!(!cleared.has_session());
-    assert!(cleared.user_id.is_empty());
-    assert!(cleared.role.is_empty());
+    assert!(cfg.access_token.is_empty());
+    assert!(cfg.refresh_token.is_empty());
+    assert!(cfg.scim_token.is_empty(), "scim_token must be cleared on sign out / revoke");
+    assert!(cfg.user_id.is_empty());
+    assert!(cfg.role.is_empty());
+    assert!(cfg.device_id.is_empty());
+    assert_eq!(settings.get(ORG_SCIM_TOKEN_KEY), None);
 }
 
 #[test]
@@ -49,6 +75,12 @@ fn pod_org_join_deep_link_and_raw_code_parser() {
     assert_eq!(deep.code, "code_abcdef");
     assert_eq!(deep.org_id.as_deref(), Some("org_123"));
     assert_eq!(deep.server_url.as_deref(), Some("https://org.acme.test"));
+
+    // Unsafe URL schemes or userinfo in org-join links are rejected.
+    let bad_scheme = parse_org_join_link("pod://org-join?code=c1&url=file%3A%2F%2F%2Fetc%2Fpasswd");
+    assert_eq!(bad_scheme.server_url, None);
+    let userinfo = parse_org_join_link("pod://org-join?code=c1&url=https%3A%2F%2Fuser%3Apass%40evil.test");
+    assert_eq!(userinfo.server_url, None);
 
     let no_url = parse_org_join_link("pod://org-join?org_id=org_999&code=code_xyz");
     assert_eq!(no_url.code, "code_xyz");

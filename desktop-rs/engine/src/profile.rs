@@ -267,7 +267,7 @@ impl Engine {
         self.changes.push(Change::Orchestrator);
         let body = json!({
             "enabled": enabled, "fallback_only": fallback_only, "confidence_threshold": confidence.clamp(0.5, 0.99),
-            "provider": if provider.is_empty() { "openai" } else { provider },
+            "provider": if provider.is_empty() || provider == "openai" { "claude" } else { provider },
             "model": model.trim(), "effort": effort.trim(), "timeout_ms": timeout_ms.clamp(250, 60_000),
         });
         self.api.post_json("orchestrator-save", "/orchestrator/settings", body, None);

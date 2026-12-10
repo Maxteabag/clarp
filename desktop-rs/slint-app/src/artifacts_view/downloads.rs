@@ -114,19 +114,23 @@ pub fn settle_downloads(app: &App, session: &str) {
 pub(super) fn save_and_open(id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
     // i18n: artifact card status after "Couldn't open it:": this computer has no cache folder (lowercase)
     let root = clarp_core::media::cache_dir().ok_or_else(|| tr!("no cache folder"))?;
-    let safe = |s: &str| s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' }).collect::<String>();
-    let file = std::path::Path::new(name).file_name().map(|n| safe(&n.to_string_lossy())).filter(|n| !n.is_empty() && n != "." && n != "..").unwrap_or_else(|| "artifact".into());
-    let folder = root.join("artifacts").join(safe(id));
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    let path = folder.join(file);
+    let path = clarp_core::links::safe_cache_file_path(&root, "artifacts", id, name, "artifact")?;
+    let folder = path.parent().ok_or_else(|| "invalid cache path".to_owned())?;
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    let safe_to_open = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| clarp_core::links::is_safe_openable_artifact(n, bytes));
+    // Reveal executable/script/HTML/unknown artifacts in the file manager instead of executing them.
+    let target = if safe_to_open { path.as_path() } else { folder };
     #[cfg(any(debug_assertions, feature = "e2e"))]
     if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
         use std::io::Write;
         let mut log = std::fs::OpenOptions::new().create(true).append(true).open(record).map_err(|e| e.to_string())?;
-        return writeln!(log, "file://{}", path.display()).map_err(|e| e.to_string());
+        return writeln!(log, "file://{}", target.display()).map_err(|e| e.to_string());
     }
-    crate::platform::opener::open(&path.to_string_lossy(), false);
+    crate::platform::opener::open(&target.to_string_lossy(), false);
     Ok(())
 }
 

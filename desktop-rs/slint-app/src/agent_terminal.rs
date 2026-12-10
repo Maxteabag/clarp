@@ -41,7 +41,7 @@ pub fn arguments(args: &[String], settings: &Settings) -> Option<Result<(String,
 
 /// The Host the app connects to: `CLARP_BASE_URL`, else the saved one.
 fn primary_host(settings: &Settings) -> String {
-    let saved = settings.string("connection/baseUrl", "http://127.0.0.1:7682");
+    let saved = settings.string("connection/baseUrl", clarp_core::settings::DEFAULT_BASE_URL);
     normalized_base_url(&std::env::var("CLARP_BASE_URL").unwrap_or(saved))
 }
 

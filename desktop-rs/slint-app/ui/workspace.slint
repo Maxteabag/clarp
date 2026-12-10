@@ -97,7 +97,7 @@ export component Workspace inherits Rectangle {
     callback open-terminal(string);
     callback talk(string);
     callback toggle-sidebar();
-    property <length> gap: Math.max(6px, Look.pane-gap);
+    property <length> gap: Math.clamp(Look.pane-gap, 0px, 24px);
     // In Standard mode, hide the top workspace tab strip while there is only
     // a single workspace; show it automatically once a second workspace exists,
     // or always in Keyboard focus mode.
@@ -208,7 +208,7 @@ export component Workspace inherits Rectangle {
         area-width: root.width;
         area-height: root.area-height;
         top: root.top;
-        gap: root.gap;
+        gap: Math.max(6px, root.gap);
         resized(id, ratio) => { root.resize-split(id, ratio); }
         balance => { root.balance(); }
     }

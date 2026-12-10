@@ -18,7 +18,7 @@ export global OrchestratorBridge {
     in property <bool> loading;
     in property <bool> loaded;
     in property <string> last-decision;
-    in property <[string]> providers: ["openai", "claude", "codex", "agy"];
+    in property <[string]> providers: ["claude", "codex", "agy", "opencode"];
     // The first effort is the provider's own (QML's empty entry).
     // The wire values below are indexed on save; only the display model is translated.
     in property <[string]> effort-labels: [

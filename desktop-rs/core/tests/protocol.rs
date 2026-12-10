@@ -349,6 +349,26 @@ fn sse_parser_joins_multiline_data_and_survives_a_split_crlf() {
 }
 
 #[test]
+fn sse_parser_caps_buffer_size_and_recovers_after_overflow() {
+    use clarp_core::sse::{EventTooLarge, MAX_EVENT_BYTES};
+    assert_eq!(SseParser::default().max_bytes(), MAX_EVENT_BYTES);
+
+    let mut parser = SseParser::with_max_bytes(128);
+    // Split `\n\n` across chunks works with incremental scan_pos.
+    assert_eq!(parser.try_feed(b"data: {\"ok\":true}\n").unwrap().len(), 0);
+    let ok = parser.try_feed(b"\n").unwrap();
+    assert_eq!(ok.len(), 1);
+    assert_eq!(ok[0].data["ok"], true);
+
+    // Unterminated frame exceeding max_bytes fails with EventTooLarge and clears buffer.
+    let big = vec![b'a'; 200];
+    assert_eq!(parser.try_feed(&big), Err(EventTooLarge));
+    let after = parser.try_feed(b"data: {\"recovered\":1}\n\n").unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].data["recovered"], 1);
+}
+
+#[test]
 fn only_web_and_mail_links_are_openable() {
     for ok in ["https://example.com/a?b=1#c", "http://example.com", "  https://example.com/padded  ",
                "HTTPS://Example.com/upper", "mailto:team@example.com"] {

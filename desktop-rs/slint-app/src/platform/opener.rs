@@ -14,7 +14,11 @@ use std::process::Command;
 /// Opens `target` (a URL or a path); `own_window` opens a web page in a
 /// browser window of its own when the default browser is one we know.
 pub fn open(target: &str, own_window: bool) {
-    let target = target.to_owned();
+    if !clarp_core::links::is_safe_opener_target(target) {
+        eprintln!("clarp-slint: refused unsafe opener target");
+        return;
+    }
+    let target = target.trim().to_owned();
     let spawned = std::thread::Builder::new().name("opener".into()).spawn(move || {
         let window = if own_window { browser_window(&target) } else { None };
         let mut command = window.unwrap_or_else(|| {
@@ -109,6 +113,9 @@ fn exec_line(desktop: &str) -> Option<String> {
 fn new_window(exec: &str, url: &str) -> Option<(String, Vec<String>)> {
     const KNOWN: &[&str] = &["google-chrome", "chromium", "brave", "microsoft-edge", "vivaldi", "firefox", "librewolf", "zen-browser"];
     if exec.contains(['"', '\'', '\\']) {
+        return None;
+    }
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.starts_with('-') {
         return None;
     }
     let mut words = exec.split_whitespace();

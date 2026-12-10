@@ -43,11 +43,13 @@ impl OrgHttpClient {
     pub fn new(base_url: impl Into<String>, access_token: impl Into<String>) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(20))
             .build()
             .expect("org HTTP client builds");
         let stream_http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
+            .redirect(reqwest::redirect::Policy::none())
             .tcp_nodelay(true)
             .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
@@ -566,29 +568,39 @@ impl OrgHttpClient {
                                 return;
                             }
                         } else {
-                            backoff_ms = 500;
+                            let connected_at = std::time::Instant::now();
+                            let mut received_event = false;
                             sink(OrgRoomStreamSignal::Connected(true));
                             let mut parser = SseParser::default();
                             loop {
                                 match resp.chunk().await {
-                                    Ok(Some(chunk)) => {
-                                        for msg in parser.feed(&chunk) {
-                                            if let Ok(seq) = msg.id.trim().parse::<i64>()
-                                                && seq > last_seq
-                                            {
-                                                last_seq = seq;
-                                            }
-                                            if let Some(ev) = org_client::parse_room_stream_event(&msg)
-                                            {
-                                                if let OrgRoomStreamEvent::Message(ref m) = ev
-                                                    && m.seq > last_seq
+                                    Ok(Some(chunk)) => match parser.try_feed(&chunk) {
+                                        Ok(messages) => {
+                                            for msg in messages {
+                                                received_event = true;
+                                                if let Ok(seq) = msg.id.trim().parse::<i64>()
+                                                    && seq > last_seq
                                                 {
-                                                    last_seq = m.seq;
+                                                    last_seq = seq;
                                                 }
-                                                sink(OrgRoomStreamSignal::Event(ev));
+                                                if let Some(ev) = org_client::parse_room_stream_event(&msg)
+                                                {
+                                                    if let OrgRoomStreamEvent::Message(ref m) = ev
+                                                        && m.seq > last_seq
+                                                    {
+                                                        last_seq = m.seq;
+                                                    }
+                                                    sink(OrgRoomStreamSignal::Event(ev));
+                                                }
                                             }
                                         }
-                                    }
+                                        Err(err) => {
+                                            sink(OrgRoomStreamSignal::Error(format!(
+                                                "Live room stream error: {err}"
+                                            )));
+                                            break;
+                                        }
+                                    },
                                     Ok(None) => break,
                                     Err(e) => {
                                         sink(OrgRoomStreamSignal::Error(format!(
@@ -597,6 +609,9 @@ impl OrgHttpClient {
                                         break;
                                     }
                                 }
+                            }
+                            if crate::sse::should_reset_backoff(connected_at.elapsed(), received_event) {
+                                backoff_ms = 500;
                             }
                             sink(OrgRoomStreamSignal::Connected(false));
                         }

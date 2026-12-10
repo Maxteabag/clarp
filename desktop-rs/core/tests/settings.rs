@@ -3,7 +3,25 @@ use clarp_core::settings::*;
 #[test]
 fn base_urls_normalise_like_the_cpp_client() {
     assert_eq!(normalized_base_url("  https://host:7699//  "), "https://host:7699");
-    assert_eq!(normalized_base_url(""), "http://127.0.0.1:7682");
+    assert_eq!(normalized_base_url(""), "http://127.0.0.1:7690");
+}
+
+#[test]
+fn default_token_prefers_clarp_host_config_and_falls_back_to_legacy_clarp() {
+    let dir = std::env::temp_dir().join(format!("clarp-config-discovery-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let legacy = dir.join("clarp");
+    let rust_host = dir.join("clarp-host");
+    std::fs::create_dir_all(&legacy).unwrap();
+    std::fs::write(legacy.join("config.toml"), "auth_token = \"legacy_tok\"\n").unwrap();
+
+    assert_eq!(default_token_in(&dir), "legacy_tok", "falls back to legacy config when clarp-host does not exist");
+
+    std::fs::create_dir_all(&rust_host).unwrap();
+    std::fs::write(rust_host.join("config.toml"), "auth_token = \"rust_tok\"\n").unwrap();
+    assert_eq!(default_token_in(&dir), "rust_tok", "prefers clarp-host config over legacy config");
+
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -91,5 +109,19 @@ fn scroll_on_send_defaults_to_false_and_survives_reload() {
     let reloaded = Settings::at(&path);
     assert!(clarp_core::prefs::flag(&reloaded, "scrollonsend"));
     assert!(reloaded.boolean("conversation/scrollOnSend", false));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn settings_file_is_written_with_0600_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("clarp-settings-perms-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("settings.json");
+    let mut settings = Settings::at(&path);
+    settings.set("connection/baseUrl", "http://127.0.0.1:7690");
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "settings.json must be owner-only 0600, got {mode:#o}");
     std::fs::remove_dir_all(dir).unwrap();
 }

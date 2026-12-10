@@ -90,3 +90,168 @@ pub fn local_report_path(link: &str) -> Option<PathBuf> {
     };
     looks_right.then_some(canonical)
 }
+
+/// Validates an artifact identifier against path traversal, separators, and
+/// NUL/control characters before using it in cache paths or URLs.
+pub fn validate_artifact_id(id: &str) -> Result<&str, String> {
+    if id.is_empty()
+        || id == "."
+        || id == ".."
+        || id.contains("..")
+        || id.contains('/')
+        || id.contains('\\')
+        || id.bytes().any(|b| b == 0 || b < 0x20 || b == 0x7f)
+    {
+        return Err("invalid artifact identifier".into());
+    }
+    Ok(id)
+}
+
+/// Returns a collision-resistant SHA-256 hex subdirectory name for a validated
+/// `artifact_id`, preventing any directory traversal in cache trees.
+pub fn safe_cache_subdir(artifact_id: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let valid = validate_artifact_id(artifact_id)?;
+    Ok(Sha256::digest(valid.as_bytes()).iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Sanitizes a single filename component (no separators, traversal, NUL, or
+/// leading `-`), returning `fallback` if nothing safe remains.
+pub fn safe_cache_filename(raw: &str, fallback: &str) -> String {
+    let base = Path::new(raw)
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches(['.', '-']);
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        fallback.to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Resolves a safe cache file path `root/<category>/<sha256(artifact_id)>/<safe_file>`,
+/// rejecting invalid/traversal `artifact_id`s and guaranteeing containment under `root/<category>`.
+pub fn safe_cache_file_path(
+    root: &Path,
+    category: &str,
+    artifact_id: &str,
+    file_name: &str,
+    fallback_name: &str,
+) -> Result<PathBuf, String> {
+    let subdir = safe_cache_subdir(artifact_id)?;
+    let safe_file = safe_cache_filename(file_name, fallback_name);
+    let base = root.join(category);
+    let path = base.join(subdir).join(safe_file);
+    if !path.starts_with(&base) {
+        return Err("cache path escaped root".into());
+    }
+    Ok(path)
+}
+
+const SAFE_ARTIFACT_EXTENSIONS: &[&str] = &[
+    "pdf", "txt", "md", "csv", "tsv", "log", "json", "yaml", "yml", "xml",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp",
+    "mp4", "mov", "webm", "mkv", "m4v",
+    "mp3", "wav", "ogg", "m4a", "flac", "aac",
+    "rtf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub",
+];
+
+/// Whether a downloaded artifact file is safe to hand to the OS opener:
+/// extension must be in the non-executable document/media allowlist, and the
+/// content prefix must not match executable binaries, shebangs, or desktop entries.
+pub fn is_safe_openable_artifact(file_name: &str, bytes: &[u8]) -> bool {
+    let Some(ext) = Path::new(file_name).extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    if !SAFE_ARTIFACT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    let prefix = &bytes[..bytes.len().min(4096)];
+    let contains = |needle: &[u8]| prefix.windows(needle.len()).any(|w| w == needle);
+    if prefix.starts_with(b"#!")
+        || prefix.starts_with(b"\x7fELF")
+        || prefix.starts_with(b"MZ")
+        || prefix.starts_with(b"\xfe\xed\xfa\xce")
+        || prefix.starts_with(b"\xfe\xed\xfa\xcf")
+        || prefix.starts_with(b"\xce\xfa\xed\xfe")
+        || prefix.starts_with(b"\xcf\xfa\xed\xfe")
+        || prefix.starts_with(b"\xca\xfe\xba\xbe")
+        || contains(b"[Desktop Entry]")
+    {
+        return false;
+    }
+    true
+}
+
+/// Centralized gate before passing any URL or local path to the OS opener:
+/// rejects empty targets, control/NUL bytes, leading `-` (CLI flag injection),
+/// and unsafe URI schemes.
+pub fn is_safe_opener_target(target: &str) -> bool {
+    let trimmed = target.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return false;
+    }
+    // Any scheme-like prefix before a path separator must be explicitly allowlisted.
+    let before_slash = trimmed.split('/').next().unwrap_or(trimmed);
+    if before_slash.contains(':') {
+        let Ok(url) = url::Url::parse(trimmed) else {
+            return false;
+        };
+        return match url.scheme() {
+            "https" | "http" => url.host_str().is_some_and(|h| !h.is_empty()),
+            "mailto" => true,
+            "file" => url.host_str().is_none_or(str::is_empty) && url.to_file_path().is_ok(),
+            _ => false,
+        };
+    }
+    // Local filesystem paths must be absolute (never relative or option-like).
+    Path::new(trimmed).is_absolute()
+}
+
+/// Navigation decision for embedded WebViews (`wry`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebViewNavigation {
+    Allow,
+    OpenExternal,
+    Deny,
+}
+
+/// Decides whether an embedded WebView displaying `allowed_url` may navigate to `target`.
+/// Only the exact assigned loopback artifact URL (or `about:blank`) may load inside the
+/// WebView; external `http(s)` links are routed to the system browser; all other schemes
+/// (`file://`, `javascript:`, `data:`, custom handlers) are denied.
+pub fn classify_webview_navigation(target: &str, allowed_url: &str) -> WebViewNavigation {
+    let trimmed = target.trim();
+    if trimmed == "about:blank" {
+        return WebViewNavigation::Allow;
+    }
+    let Ok(dest) = url::Url::parse(trimmed) else {
+        return WebViewNavigation::Deny;
+    };
+    if !matches!(dest.scheme(), "http" | "https") || dest.host_str().is_none_or(str::is_empty) {
+        return WebViewNavigation::Deny;
+    }
+    if let Ok(allowed) = url::Url::parse(allowed_url.trim())
+        && dest.scheme() == allowed.scheme()
+        && dest.host_str() == allowed.host_str()
+        && dest.port_or_known_default() == allowed.port_or_known_default()
+        && dest.path() == allowed.path()
+    {
+        return WebViewNavigation::Allow;
+    }
+    WebViewNavigation::OpenExternal
+}

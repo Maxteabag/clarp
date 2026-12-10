@@ -1,51 +1,72 @@
 # Contributing
 
-Thanks for looking at Clarp. This page covers the development loop; the
-design is in [ARCHITECTURE.md](ARCHITECTURE.md) and the client contract in
-[docs/protocol.md](docs/protocol.md).
+Thanks for contributing to Pod. This guide covers the local development and test workflows. For system architecture see [ARCHITECTURE.md](ARCHITECTURE.md), and for the Host wire protocol see [docs/protocol.md](docs/protocol.md).
 
 ## Setup
 
 ```bash
-git clone https://github.com/Maxteabag/clarp
-cd clarp
-npm ci                   # the web app's Svelte, Vite and vitest, from the lockfile
+git clone https://github.com/Maxteabag/pod
+cd pod
 ```
 
-The Host is in `server-rs/`; read [server-rs/REBUILD.md](server-rs/REBUILD.md)
-before changing it. Its Rust compiles on the build machine through
-`server-rs/tools/build` (`check`, `test`, `release`), one build at a time. The
-web app hot-reloads with `npm run dev`, which proxies API calls to a Host
-(`CLARP_UPSTREAM`).
+You will need a recent Rust toolchain (`rustup` / `cargo`). Node.js (`npm`) is only needed if you are working on the Cloudflare Worker relay under `relay/`.
 
-## Tests
+## Repository Layout
 
-- `server-rs/tools/final-pass`: the one short pass before a Host is installed.
-- `server-rs/tools/build test [filter]`: the Rust tests, on the build machine.
-- `npm test`: the web app's JavaScript tests (vitest).
-- The desktop app's checks run in GitHub Actions only (`desktop-checks.yml`).
+- `server-rs/` — The Pod Host (`clarp-host`, `clarp-shim`, `clarp-admin` / `pod-admin`) in Rust.
+- `desktop-rs/` — The native Rust desktop client (Slint UI + headless `core`, `net`, `engine`, `input`, and `presenter` crates).
+- `org-rs/` — Self-hosted organization control plane (`pod-org-host` and `pod-bridge-mcp`).
+- `relay/` — Optional Cloudflare Workers relay for remote access without VPN.
+- `docs/` — Protocol, compatibility, and architecture documentation.
 
-## Making changes
+## Building & Testing
 
-- **Wire constants** live in the Host (`server-rs/crates/clarp-protocol`) and
-  `static/lib/protocol.js`. Change them together.
-- **Endpoints**: add the route to `docs/protocol.md` if a client is meant to
-  call it, and a row to `docs/compatibility.md` when the Host contract moves.
-- **The web app bundle** (`static/app/`) is built, not committed. After a change
-  under `web/src` or `static/lib`, run `npm run build` and have the release owner
-  place `static/` on the Rust Hosts (`~/.local/share/clarp-host/static`).
-- **Compatibility is deliberate.** The Host and the native clients release
-  independently: the external core contract is additive, unknown response
-  fields are ignored, and optional features use capabilities. Breaking
-  changes require a protocol version and an explicit upgrade path.
+### Pod Host (`server-rs/`)
 
-## Commits and pull requests
+Run targeted feature tests with the Host test runner:
 
-Write the commit message for the person reading `git log` in a year: what
-changed and why, in plain sentences. Keep pull request descriptions short and
-concrete. A change lands once it builds and a reviewer has read it; tests run once, when
-the work is complete and before it is installed (see AGENTS.md). No workflow
-starts by itself; the full suite runs only when someone starts it on GitHub.
+```bash
+server-rs/tools/test-feature <feature-or-filter>
+```
 
-Contributions are accepted under the [CLA](CLA.md); the project is licensed
-under [PolyForm Shield 1.0.0](LICENSE.md).
+Or run the workspace tests directly with Cargo:
+
+```bash
+cargo test --manifest-path server-rs/Cargo.toml --workspace
+```
+
+### Pod Desktop (`desktop-rs/`)
+
+Run the fast headless Desktop test suite (tests the toolkit-free `clarp-core`, `clarp-net`, `clarp-engine`, `clarp-input`, and `clarp-presenter` crates without `slint-build` overhead):
+
+```bash
+desktop-rs/tools/test-fast
+```
+
+To verify the full Slint UI binary and lints:
+
+```bash
+cargo check --manifest-path desktop-rs/Cargo.toml -p clarp-slint
+cargo clippy --manifest-path desktop-rs/Cargo.toml --workspace --all-targets -- -D warnings
+```
+
+If you add or change user-facing strings (`@tr(...)` or `tr!(...)`), include a `// i18n:` translator note above the string and keep the catalogs under `desktop-rs/i18n/` in sync using `desktop-rs/tools/i18n-export` and `desktop-rs/tools/i18n-import`.
+
+### Pod Org (`org-rs/`) & Relay (`relay/`)
+
+```bash
+cargo test --manifest-path org-rs/Cargo.toml --workspace
+npm --prefix relay test
+```
+
+## Making Changes
+
+- **Client contract & compatibility:** The Host and native clients release independently. Keep the wire contract additive, ignore unknown response fields, and gate new capabilities behind `FEATURES` in `server-rs/crates/clarp-host/src/edge.rs`. When adding or changing a client-visible endpoint or capability, update `docs/protocol.md`, bump `HOST_CONTRACT`, and add a row to `docs/compatibility.md`.
+- **No personal or machine-specific references:** Never commit personal hostnames, tailnet domains, local home paths, or credentials in code, tests, fixtures, or docs.
+- **Security:** See [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
+
+## Commits & Pull Requests
+
+Write clear, concrete commit messages explaining what changed and why. Keep pull requests focused on one logical change, include regression tests for bug fixes, and confirm that the relevant tests and clippy checks pass before submitting.
+
+Contributions are accepted under the [CLA](CLA.md); the project is licensed under [PolyForm Shield 1.0.0](LICENSE.md).

@@ -133,24 +133,13 @@ pub fn is_external_http_url(raw: &str) -> bool {
 }
 
 /// Sanitizes an artifact ID and filename into safe cache subdirectory and file names.
+/// Rejects path traversal (`..`, `.`, separators, control chars) by hashing unsafe IDs.
 pub fn safe_video_components(artifact_id: &str, name: &str) -> (String, String) {
-    let safe = |s: &str| -> String {
-        s.chars()
-            .map(|c| {
-                if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .collect()
+    let folder = match clarp_core::links::safe_cache_subdir(artifact_id) {
+        Ok(hashed) => hashed,
+        Err(_) => clarp_core::org_client::sha256_hex(artifact_id.as_bytes()),
     };
-    let folder = safe(artifact_id);
-    let file = std::path::Path::new(name)
-        .file_name()
-        .map(|n| safe(&n.to_string_lossy()))
-        .filter(|n| !n.is_empty() && n != "." && n != "..")
-        .unwrap_or_else(|| "story.mp4".into());
+    let file = clarp_core::links::safe_cache_filename(name, "story.mp4");
     (folder, file)
 }
 
@@ -316,14 +305,19 @@ mod tests {
 
     #[test]
     fn safe_video_components_sanitizes_traversal_and_special_chars() {
-        assert_eq!(
-            safe_video_components("art/1:2", "../../clip?v=1.mp4"),
-            ("art_1_2".to_owned(), "clip_v_1.mp4".to_owned())
-        );
-        assert_eq!(
-            safe_video_components("ok-id", ".."),
-            ("ok-id".to_owned(), "story.mp4".to_owned())
-        );
+        let (dir1, file1) = safe_video_components("art/1:2", "../../clip?v=1.mp4");
+        assert!(!dir1.contains('/') && !dir1.contains("..") && dir1.len() == 64);
+        assert_eq!(file1, "clip_v_1.mp4");
+
+        let (dir2, file2) = safe_video_components("..", "..");
+        assert_ne!(dir2, "..");
+        assert_ne!(dir2, ".");
+        assert_eq!(dir2.len(), 64);
+        assert_eq!(file2, "story.mp4");
+
+        let (dir3, file3) = safe_video_components("ok-id", "-flag.mp4");
+        assert_eq!(dir3.len(), 64);
+        assert_eq!(file3, "flag.mp4");
     }
 
     #[test]

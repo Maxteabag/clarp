@@ -42,14 +42,41 @@ pub fn confirm_first(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     editor.set_confirm_verb(verb.into());
     editor.set_confirm_danger(danger);
     CONFIRMING.with(|c| *c.borrow_mut() = action.to_owned());
+    CONFIRMING_CB.with(|c| c.borrow_mut().take());
     crate::commands::open_overlay(app, window, CONFIRM);
     editor.set_confirm_request(editor.get_confirm_request() + 1);
     true
 }
 
+/// Shows the native confirmation modal and runs `on_confirm` only when the user approves.
+pub fn confirm_callback(
+    app: &Rc<App>,
+    window: &AppWindow,
+    title: String,
+    message: String,
+    verb: String,
+    danger: bool,
+    on_confirm: impl FnOnce(&Rc<App>, &AppWindow) + 'static,
+) {
+    let editor = window.global::<PrefEditor>();
+    editor.set_confirm_title(title.into());
+    editor.set_confirm_message(message.into());
+    editor.set_confirm_verb(verb.into());
+    editor.set_confirm_danger(danger);
+    CONFIRMING.with(|c| c.borrow_mut().clear());
+    CONFIRMING_CB.with(|c| *c.borrow_mut() = Some(Box::new(on_confirm)));
+    crate::commands::open_overlay(app, window, CONFIRM);
+    editor.set_confirm_request(editor.get_confirm_request() + 1);
+}
+
 fn confirmed(app: &Rc<App>, window: &AppWindow) {
+    let cb = CONFIRMING_CB.with(|c| c.borrow_mut().take());
     let action = CONFIRMING.with(|c| std::mem::take(&mut *c.borrow_mut()));
     crate::commands::close_overlay(app, window);
+    if let Some(cb) = cb {
+        cb(app, window);
+        return;
+    }
     if action.is_empty() {
         return;
     }
@@ -118,12 +145,12 @@ pub(crate) fn edit_file(app: &App) -> bool {
     }
 }
 
-/// Where an export goes: `~/Downloads/clarp-settings.json` (or the home
+/// Where an export goes: `~/Downloads/pod-settings.json` (or the home
 /// folder without a Downloads folder).
 pub(crate) fn export_path() -> std::path::PathBuf {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/tmp".into());
     let downloads = home.join("Downloads");
-    if downloads.is_dir() { downloads } else { home }.join("clarp-settings.json")
+    if downloads.is_dir() { downloads } else { home }.join("pod-settings.json")
 }
 
 pub(crate) fn export(app: &Rc<App>, window: &AppWindow) -> bool {

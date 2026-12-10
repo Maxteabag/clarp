@@ -266,7 +266,7 @@ impl Config {
     /// From the environment, like the desktop: `CLARP_BASE_URL`,
     /// `CLARP_TOKEN`, else the saved Host and a keyring lookup.
     pub fn from_env(settings: Settings) -> Self {
-        let saved = settings.string("connection/baseUrl", "http://127.0.0.1:7682");
+        let saved = settings.string("connection/baseUrl", clarp_core::settings::DEFAULT_BASE_URL);
         let base_url = normalized_base_url(&std::env::var("CLARP_BASE_URL").unwrap_or(saved));
         let token = std::env::var("CLARP_TOKEN").unwrap_or_default();
         let keyring = std::env::var("CLARP_KEYRING").map_or(true, |v| v != "off");
@@ -560,7 +560,7 @@ impl Engine {
         let sse = SseClient::new(runtime.handle().clone(), clarp_core::endpoint::SseTiming::default(), move |signal| {
             sse_post(Message::Sse(signal))
         });
-        let muted = config.settings.boolean("audio/muted", false);
+        let muted = config.settings.boolean("audio/muted", true);
         let workspace_store = config.workspace_store.clone();
         let keyring = config.keyring;
         let narrator = narrator::new(&config.settings);

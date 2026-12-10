@@ -151,6 +151,7 @@ mod imp {
     struct LiveWebView {
         webview: WebView,
         url: String,
+        allowed_url: std::sync::Arc<std::sync::Mutex<String>>,
         phys: PhysicalBounds,
         zoom: f64,
         visible: bool,
@@ -527,6 +528,9 @@ mod imp {
                 return false;
             };
             if live.url != url {
+                if let Ok(mut guard) = live.allowed_url.lock() {
+                    *guard = url.to_owned();
+                }
                 if let Err(error) = live.webview.load_url(url) {
                     eprintln!("clarp-slint: webview load_url failed: {error}");
                 } else {
@@ -570,15 +574,36 @@ mod imp {
             return MountOutcome::Fallback(UNAVAILABLE_HINT);
         }
 
+        let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(url.to_owned()));
+        let nav_allowed = allowed_url.clone();
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             window.window().with_winit_window(|w| {
                 WebViewBuilder::new()
+                    .with_incognito(true)
                     .with_url(url)
                     .with_bounds(to_rect(phys))
                     .with_transparent(false)
                     .with_background_color((255, 255, 255, 255))
                     .with_focused(false)
                     .with_visible(true)
+                    .with_navigation_handler(move |target| {
+                        let current = nav_allowed
+                            .lock()
+                            .map(|g| g.clone())
+                            .unwrap_or_default();
+                        match clarp_core::links::classify_webview_navigation(&target, &current) {
+                            clarp_core::links::WebViewNavigation::Allow => true,
+                            clarp_core::links::WebViewNavigation::OpenExternal => {
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    crate::view::open_link(&target);
+                                });
+                                false
+                            }
+                            clarp_core::links::WebViewNavigation::Deny => false,
+                        }
+                    })
+                    .with_new_window_req_handler(|_url, _features| wry::NewWindowResponse::Deny)
+                    .with_download_started_handler(|_url, _path| false)
                     .build_as_child(w)
             })
         }));
@@ -595,6 +620,7 @@ mod imp {
                     *l.borrow_mut() = Some(LiveWebView {
                         webview,
                         url: url.to_owned(),
+                        allowed_url,
                         phys,
                         zoom: applied_zoom,
                         visible: true,

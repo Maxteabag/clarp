@@ -185,7 +185,7 @@ fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDash
         "open_url" => {
             let trimmed = action.url.trim();
             if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
-                crate::platform::opener::open(trimmed, false);
+                crate::view::open_link(trimmed);
             }
         }
         _ => {
@@ -503,9 +503,13 @@ mod html_bridge {
         Ok(format!("http://127.0.0.1:{port}/dashboard/{token}"))
     }
 
-    fn respond(mut stream: TcpStream, status: &str, content_type: &str, body: &[u8]) {
+    fn respond(stream: TcpStream, status: &str, content_type: &str, body: &[u8]) {
+        respond_with(stream, status, content_type, "", body);
+    }
+
+    fn respond_with(mut stream: TcpStream, status: &str, content_type: &str, extra: &str, body: &[u8]) {
         let head = format!(
-            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n{extra}Connection: close\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(head.as_bytes());
@@ -532,7 +536,7 @@ mod html_bridge {
                 headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
             }
         }
-        // Reject DNS rebinding attempts.
+        // Reject missing or mismatched Host headers (DNS rebinding protection).
         if !presenter::is_allowed_loopback_host(headers.get("host").map(String::as_str), port) {
             respond(stream, "403 Forbidden", "text/plain", b"Forbidden host");
             return;
@@ -564,11 +568,23 @@ mod html_bridge {
 
         if method == "GET" && sub.is_empty() {
             let page = presenter::inject_bridge_script(&html, token);
-            respond(stream, "200 OK", "text/html; charset=utf-8", page.as_bytes());
+            let csp = format!("Content-Security-Policy: {}\r\n", presenter::DASHBOARD_CSP);
+            respond_with(stream, "200 OK", "text/html; charset=utf-8", &csp, page.as_bytes());
             return;
         }
         if method != "POST" {
             respond(stream, "405 Method Not Allowed", "text/plain", b"Method not allowed");
+            return;
+        }
+        // Require exact loopback Origin, JSON Content-Type, and per-page bridge token on POST.
+        if !presenter::is_allowed_loopback_origin(headers.get("origin").map(String::as_str), port)
+            || !presenter::is_valid_bridge_token(headers.get("x-pod-dashboard-token").map(String::as_str), token)
+        {
+            respond(stream, "403 Forbidden", "text/plain", b"Forbidden origin or token");
+            return;
+        }
+        if !presenter::is_json_content_type(headers.get("content-type").map(String::as_str)) {
+            respond(stream, "415 Unsupported Media Type", "text/plain", b"Content-Type must be application/json");
             return;
         }
         let parsed: Value = serde_json::from_slice(&body).unwrap_or_else(|_| json!({}));
@@ -576,7 +592,9 @@ mod html_bridge {
             "refresh" => {
                 let id = dash_id.clone();
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(app) = crate::app() {
+                    if let Some(app) = crate::app()
+                        && app.engine.borrow().selected_dashboard_id() == id
+                    {
                         app.engine.borrow_mut().select_dashboard(&id);
                         pump_now(&app);
                     }
@@ -585,9 +603,12 @@ mod html_bridge {
             }
             "open-chat" => {
                 let session = parsed["session"].as_str().unwrap_or("").to_owned();
+                let id = dash_id.clone();
                 if !session.is_empty() {
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+                        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+                            && app.engine.borrow().selected_dashboard_id() == id
+                        {
                             crate::updates_view::open_chat(&app, &window, &session);
                         }
                     });
@@ -597,38 +618,60 @@ mod html_bridge {
             "send-agent" => {
                 let session = parsed["session"].as_str().unwrap_or("").to_owned();
                 let text = parsed["text"].as_str().unwrap_or("").to_owned();
+                let id = dash_id.clone();
                 if !session.is_empty() && !text.is_empty() {
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(app) = crate::app() {
-                            app.engine.borrow_mut().send_to(&session, &text, true);
-                            pump_now(&app);
+                        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+                            && app.engine.borrow().selected_dashboard_id() == id
+                        {
+                            let name = app.engine.borrow().chat_name(&session);
+                            let preview: String = text.chars().take(120).collect();
+                            // ui-text: allow (dashboard confirmation modal title)
+                            let title = format!("Send dashboard message to {name}?");
+                            // ui-text: allow (dashboard confirmation modal body)
+                            let msg = format!("The open dashboard wants to send this message to {name}: \"{preview}\"");
+                            // ui-text: allow (dashboard confirmation modal action verb)
+                            let verb = "Send".to_owned();
+                            crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
+                                app.engine.borrow_mut().send_to(&session, &text, true);
+                                pump_now(app);
+                            });
                         }
                     });
                 }
-                respond(stream, "200 OK", "application/json", br#"{"ok":true}"#);
+                respond(stream, "202 Accepted", "application/json", br#"{"ok":true,"pending_confirmation":true}"#);
             }
             "action" => {
                 let action = parsed["action"].as_str().unwrap_or("").to_owned();
                 let payload = parsed.get("payload").cloned().unwrap_or_else(|| json!({}));
                 let id = dash_id.clone();
                 let act_copy = action.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(app) = crate::app() {
-                        app.engine
-                            .borrow_mut()
-                            .run_dashboard_action(&id, &act_copy, payload);
-                        pump_now(&app);
-                    }
-                });
+                if !act_copy.is_empty() {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+                            && app.engine.borrow().selected_dashboard_id() == id
+                        {
+                            // ui-text: allow (dashboard action confirmation modal title)
+                            let title = format!("Run dashboard action \"{act_copy}\"?");
+                            // ui-text: allow (dashboard action confirmation modal body)
+                            let msg = "This dashboard requested running a Host action. Confirm to proceed.".to_owned();
+                            // ui-text: allow (dashboard action confirmation modal verb)
+                            let verb = "Run".to_owned();
+                            crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
+                                app.engine.borrow_mut().run_dashboard_action(&id, &act_copy, payload);
+                                pump_now(app);
+                            });
+                        }
+                    });
+                }
                 let resp = json!({
                     "ok": true,
                     "action": action,
-                    "message": "Action dispatched",
-                    "refresh": true,
+                    "pending_confirmation": true,
                 });
                 respond(
                     stream,
-                    "200 OK",
+                    "202 Accepted",
                     "application/json",
                     resp.to_string().as_bytes(),
                 );

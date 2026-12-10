@@ -88,12 +88,22 @@ pub fn keys() -> Vec<&'static str> {
     keys
 }
 
-/// The preferences as a file to keep or share: every key this registry
+/// Whether a setting key may be exported or imported from a shared settings
+/// JSON file. Credential backend / shell command settings are local-only to
+/// prevent arbitrary command execution when importing untrusted settings files.
+pub fn is_portable_key(key: &str) -> bool {
+    !key.starts_with("credentials/")
+}
+
+/// The preferences as a file to keep or share: every portable key this registry
 /// owns that is set, plus a version and where it came from.
 pub fn export(settings: &Settings) -> Value {
     let mut out = Map::new();
     out.insert("clarpSettingsVersion".into(), json!(1));
     for key in keys() {
+        if !is_portable_key(key) {
+            continue;
+        }
         if let Some(value) = settings.get(key) {
             out.insert(key.to_owned(), value.clone());
         }
@@ -114,6 +124,11 @@ pub fn import(settings: &mut Settings, file: &Value) -> (usize, Vec<String>) {
     let mut applied = 0;
     for (key, value) in object {
         if key == "clarpSettingsVersion" || key == "$schema" {
+            continue;
+        }
+        if !is_portable_key(key) {
+            // i18n: Settings > Import settings…, a problem with the imported file, listed on the settings page; {} is a local-only setting key (code) that is refused on import for security
+            problems.push(tr!("{} cannot be imported for security; skipped", key));
             continue;
         }
         if !keys().contains(&key.as_str()) {

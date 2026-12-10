@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { AboutSlint, ListView } from "std-widgets.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton } from "kit/buttons.slint";
@@ -396,6 +396,45 @@ export component Settings inherits Rectangle {
                                 animate x { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
                             }
                         }
+                    }
+                }
+            }
+            if root.category == "host" || (Look.keyboard-focus && root.query == ""): Rectangle {
+                height: 76px;
+                border-radius: Look.keyboard-focus ? 3px : 8px;
+                border-width: 1px;
+                border-color: Palette.border;
+                background: Palette.control;
+                accessible-role: text;
+                // i18n: Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
+                accessible-label: @tr("About Slint");
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 12px;
+                    alignment: space-between;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            // i18n: Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+                            text: @tr("UI Toolkit Attribution");
+                            color: Palette.text;
+                            font-size: 12.5 * Look.unit;
+                            font-weight: 600;
+                        }
+                        Text {
+                            // i18n: Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
+                            text: @tr("Pod Desktop uses Slint under the Royalty-Free 2.0 license.");
+                            color: Palette.muted;
+                            font-size: 11.5 * Look.unit;
+                        }
+                    }
+                    AboutSlint {
+                        preferred-height: 56px;
+                        max-height: 60px;
                     }
                 }
             }

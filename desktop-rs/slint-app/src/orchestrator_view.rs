@@ -37,7 +37,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool)
     bridge.set_fallback_only(settings.get("fallback_only").and_then(Value::as_bool) != Some(false));
     bridge.set_confidence(settings.get("confidence_threshold").and_then(Value::as_f64).filter(|c| *c != 0.0).unwrap_or(0.78) as f32);
     let provider = text("provider");
-    bridge.set_provider_index(index_in(bridge.get_providers(), if provider.is_empty() { "openai" } else { &provider }));
+    bridge.set_provider_index(index_in(bridge.get_providers(), if provider.is_empty() || provider == "openai" { "claude" } else { &provider }));
     let effort = text("effort");
     bridge.set_effort_index(if effort.is_empty() { 0 } else { index_in(bridge.get_efforts(), &effort) });
     bridge.set_model(text("model").into());

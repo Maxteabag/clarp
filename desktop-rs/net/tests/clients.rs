@@ -314,11 +314,11 @@ async fn refused_connections_back_off_and_report_errors() {
     client.stop();
 }
 
-/// A gateway's 502 while the Host restarts is a failure on the way (the
-/// engine keeps it quiet for a while); the Host's own 401 is a refusal. The
-/// stream comes back by itself, resuming from the last event id.
+/// A gateway's 502 while the Host restarts is a transient error that resumes
+/// from `Last-Event-ID`; the Host's own 401/403 refusal emits `Rejected` and
+/// stops the stream cleanly instead of spinning forever.
 #[tokio::test]
-async fn gateway_failures_are_errors_refusals_are_rejected_and_the_stream_resumes() {
+async fn gateway_failures_resume_and_401_stops_stream_cleanly() {
     let (server, url) = listen().await;
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = requests.clone();
@@ -346,22 +346,68 @@ async fn gateway_failures_are_errors_refusals_are_rejected_and_the_stream_resume
     let mut seen_signals = Vec::new();
     loop {
         let signal = next(&mut signals).await;
-        let done = matches!(&signal, SseSignal::Event(e) if e["event_id"] == 8);
+        let done = matches!(&signal, SseSignal::Rejected { status: 401, .. });
         seen_signals.push(signal);
         if done {
             break;
         }
     }
+    // Wait briefly to prove SseClient stopped and does NOT spin after 401.
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let count_after_401 = requests.lock().unwrap().len();
+    assert_eq!(count_after_401, 4, "stream must stop after 401 without spinning");
+
     let errors: Vec<&SseSignal> = seen_signals.iter().filter(|s| matches!(s, SseSignal::Error(_) | SseSignal::Rejected { .. })).collect();
     assert!(matches!(errors[0], SseSignal::Error(m) if m.contains("closed")), "{errors:?}");
     assert!(matches!(errors[1], SseSignal::Error(m) if m.contains("HTTP 502")), "{errors:?}");
     assert!(matches!(errors[2], SseSignal::Error(m) if m.contains("HTTP 502")), "{errors:?}");
     assert!(matches!(errors[3], SseSignal::Rejected { status: 401, .. }), "{errors:?}");
-    let requests = requests.lock().unwrap();
-    for resumed in &requests[1..] {
+    for resumed in &requests.lock().unwrap()[1..] {
         assert_eq!(header(resumed, "last-event-id"), Some("7"));
     }
-    drop(requests);
+
+    // Re-starting after re-authentication resumes cleanly from event 7.
+    client.start();
+    loop {
+        let signal = next(&mut signals).await;
+        if matches!(&signal, SseSignal::Event(e) if e["event_id"] == 8) {
+            break;
+        }
+    }
+    assert_eq!(header(&requests.lock().unwrap()[4], "last-event-id"), Some("7"));
+    client.stop();
+}
+
+/// Returning HTTP 200 and closing immediately with zero events must NOT reset
+/// backoff (prevents tight 200-then-EOF reconnect storms).
+#[tokio::test]
+async fn immediate_200_eof_does_not_reset_reconnect_backoff() {
+    use clarp_net::{HEALTHY_STREAM_UPTIME, should_reset_backoff};
+    assert!(!should_reset_backoff(Duration::from_millis(100), false));
+    assert!(should_reset_backoff(Duration::from_millis(10), true));
+    assert!(should_reset_backoff(HEALTHY_STREAM_UPTIME, false));
+
+    let (server, url) = listen().await;
+    tokio::spawn(async move {
+        for _ in 0..3 {
+            if let Ok((mut socket, _)) = server.accept().await {
+                let _ = read_request(&mut socket).await;
+                let _ = socket.write_all(SSE_HEADERS.as_bytes()).await;
+            }
+        }
+    });
+    let (mut client, mut signals) = sse_client();
+    client.set_endpoint(url, "tok");
+    let started = std::time::Instant::now();
+    client.start();
+    let mut closes = 0;
+    while closes < 3 {
+        if matches!(next(&mut signals).await, SseSignal::Error(m) if m.contains("closed")) {
+            closes += 1;
+        }
+    }
+    // Attempt 0 sleeps 20ms, attempt 1 sleeps 40ms => >= 60ms (would be ~40ms if reset to 20ms each time).
+    assert!(started.elapsed() >= Duration::from_millis(55), "elapsed: {:?}", started.elapsed());
     client.stop();
 }
 
