@@ -110,9 +110,9 @@ tts adapters install		usage: clarp-admin tts adapters install [-h] [--replace] p
 tts adapters test		usage: clarp-admin tts adapters test [-h] provider
 tts adapters remove		usage: clarp-admin tts adapters remove [-h] provider
 backup		usage: clarp-admin backup [-h] {create,verify,restore} ...
-backup create		usage: clarp-admin backup create [-h] [path]
+backup create	--out	usage: clarp-admin backup create [-h] [--db-only] [path]
 backup verify		usage: clarp-admin backup verify [-h] path
-backup restore		usage: clarp-admin backup restore [-h] path
+backup restore	--data	usage: clarp-admin backup restore [-h] [--data DIR] [--json] path
 update	--ref	usage: clarp-admin update [-h] [--ref REF] [--allow-older-schema]
 rollback		usage: clarp-admin rollback [-h] [--allow-older-schema] [version]
 uninstall		usage: clarp-admin uninstall [-h] [--purge-data] [--force-network-cleanup]

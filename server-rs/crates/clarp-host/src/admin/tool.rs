@@ -112,6 +112,14 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
             };
         }
     };
+    // Offline backup restore must run while clarp-host is stopped, so handle it locally
+    // before attempting any HTTP connection to a running Host.
+    if name == "clarp-admin"
+        && argv.first().map(String::as_str) == Some("backup")
+        && argv.get(1).map(String::as_str) == Some("restore")
+    {
+        return crate::admin_ops::offline_restore_cli(&argv[2..]);
+    }
     // Job monitors stop their workers on exit 1. Only a valid Host answer may name
     // a terminal or superseded job. A failure to get that answer leaves it unknown.
     let job_active = name == "clarp-agent-bg" && argv.get(1).is_some_and(|arg| arg == "job-active");

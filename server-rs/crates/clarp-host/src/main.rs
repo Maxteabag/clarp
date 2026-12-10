@@ -54,6 +54,7 @@ async fn serve(config: Config) -> Result<(), String> {
     clarp_host::crash_hook::ensure_private_dir(&config.data_dir)
         .and_then(|()| clarp_host::crash_hook::ensure_private_dir(&config.run_dir))
         .map_err(|error| format!("the Host's directories cannot be made: {error}"))?;
+    let _host_lock = clarp_host::admin_ops::acquire_host_lock(&config.data_dir)?;
     // Mark the root data/agents/search folders synchronously so every newly created file or
     // agent folder inherits no-compression / no-CoW immediately (issue 848); existing per-agent
     // folders are marked in a low-priority background task once startup is ready.

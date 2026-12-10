@@ -5,9 +5,11 @@ coredumpctl are stand-ins on the front of the path, so no live install, unit or 
 each test checks that before it runs install-host.
 """
 import hashlib
+import json
 import os
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import time
 
@@ -225,3 +227,62 @@ def test_judge_says_how_long_is_left(machine):
     record = (machine.releases / "steady").read_text()
     assert "restarts_at_start=0" in record and "core_dumps=0" in record
     assert os.stat(machine.releases / "steady").st_mode & 0o077 == 0
+
+
+def test_pre_upgrade_db_backup_snapshots_stores_and_retains_last_three(machine):
+    builds(machine, "abcd")
+    data = machine.share / "data"
+    (data / "agents/a1").mkdir(parents=True)
+    manual = data / "backups/backup-manual"
+    manual.mkdir(parents=True)
+    (manual / "keep.txt").write_text("manual")
+
+    def seed(rel: str, val: str):
+        conn = sqlite3.connect(str(data / rel))
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE IF NOT EXISTS t (k TEXT PRIMARY KEY, v TEXT)")
+        conn.execute("INSERT OR REPLACE INTO t (k, v) VALUES ('ver', ?)", (val,))
+        conn.commit()
+        conn.close()
+
+    for rel in ("fleet.db", "playback-receipts.sqlite", "accepted.db", "agents/a1/log.db"):
+        seed(rel, "v0")
+
+    paths = []
+    for idx, letter in enumerate("abcd", start=1):
+        seed("fleet.db", f"before-{letter}")
+        out = machine.install(letter).stdout
+        line = next((l for l in out.splitlines() if l.startswith("pre-upgrade backup: ")), None)
+        assert line is not None, out
+        snap = pathlib.Path(line.split("pre-upgrade backup: ", 1)[1].strip())
+        assert snap.is_dir(), snap
+        paths.append(snap)
+        time.sleep(0.01)
+
+    backups = data / "backups"
+    pre_upgrades = sorted(p for p in backups.iterdir() if p.is_dir() and p.name.startswith("pre-upgrade-"))
+    assert len(pre_upgrades) == 3, pre_upgrades
+    assert not paths[0].exists(), "oldest pre-upgrade snapshot should be pruned"
+    assert pre_upgrades == paths[1:], (pre_upgrades, paths)
+    assert (manual / "keep.txt").read_text() == "manual"
+
+    latest = pre_upgrades[-1]
+    assert os.stat(latest).st_mode & 0o777 == 0o700
+    manifest_path = latest / "manifest.json"
+    assert os.stat(manifest_path).st_mode & 0o777 == 0o600
+    manifest = json.loads(manifest_path.read_text())
+    assert manifest["format"] == 2
+    assert manifest["includes_files"] is False
+    rels = {entry["relpath"]: entry for entry in manifest["databases"]}
+    assert set(rels) == {"fleet.db", "playback-receipts.sqlite", "accepted.db", "agents/a1/log.db"}
+    for rel, entry in rels.items():
+        fp = latest / rel
+        assert os.stat(fp).st_mode & 0o777 == 0o600
+        raw = fp.read_bytes()
+        assert len(raw) == entry["bytes"]
+        assert hashlib.sha256(raw).hexdigest() == entry["sha256"]
+        assert entry["integrity"] == "ok"
+
+    conn = sqlite3.connect(str(latest / "fleet.db"))
+    assert conn.execute("SELECT v FROM t WHERE k = 'ver'").fetchone()[0] == "before-d"
+    conn.close()

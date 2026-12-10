@@ -14,7 +14,7 @@
 
 pub mod accepted;
 pub mod admin;
-mod admin_ops;
+pub mod admin_ops;
 mod admin_pair;
 pub mod admin_tool;
 pub mod agent;

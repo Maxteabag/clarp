@@ -1,13 +1,16 @@
 //! Operational `clarp-admin` verbs on the Rust Host (issue 911):
 //! `doctor`, `backup create|verify|restore`, `skills repair-links`, `update`, and `rollback`.
 
-use std::io::Read as _;
-use std::path::{Component, Path, PathBuf};
+mod backup;
+mod restore;
 
-use rusqlite::{Connection, OpenFlags};
-use serde::{Deserialize, Serialize};
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests;
+
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use crate::VERSION;
 use crate::artifact_tool::parse;
@@ -16,8 +19,7 @@ use crate::edge::{App, HOST_CONTRACT};
 use crate::owner::OwnerFile;
 use crate::tools::ToolAnswer;
 
-const BACKUP_FORMAT: u32 = 1;
-const MANIFEST_FILE: &str = "manifest.json";
+pub use restore::{HOST_LOCK_FILE, HostDataLock, acquire_host_lock, offline_restore_cli};
 
 /// `clarp-admin doctor [--json]`: health read covering version, data folder and free disk,
 /// open file descriptors, push configuration, connection relays, live lanes, and broken agents.
@@ -313,7 +315,17 @@ fn apns_doctor_summary(
     }
 }
 
-/// `clarp-admin backup create|verify|restore`: consistent online SQLite backups and verification.
+fn same_directory(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
+/// `clarp-admin backup create|verify|restore`: consistent backups, verification, and offline restore.
 pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
     let Some((action, rest)) = args.split_first() else {
         return ToolAnswer::said(
@@ -329,13 +341,13 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                     "clarp-admin backup create: requires the Host's administrator token",
                 );
             }
-            let parsed = match parse(rest, &["--out"], &[], &["[path]"]) {
+            let parsed = match parse(rest, &["--out"], &["--db-only"], &["[path]"]) {
                 Ok(parsed) => parsed,
                 Err(why) => {
                     return ToolAnswer::said(
                         2,
                         format!(
-                            "usage: clarp-admin backup create [-h] [path]\n\
+                            "usage: clarp-admin backup create [-h] [--db-only] [path]\n\
                              clarp-admin backup create: error: {why}"
                         ),
                     );
@@ -351,11 +363,12 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                         .join("backups")
                         .join(format!("backup-{}", app.clock.now_ms()))
                 });
+            let include_files = !parsed.flags.contains("--db-only");
             let data_dir = app.config.data_dir.clone();
             let server_id = app.server_id.clone();
             let now_ms = app.clock.now_ms();
             let created = tokio::task::spawn_blocking(move || {
-                create_backup(&data_dir, &dest, &server_id, now_ms)
+                backup::create_backup_with_options(&data_dir, &dest, &server_id, now_ms, include_files)
             })
             .await;
             match created {
@@ -393,7 +406,7 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                      clarp-admin backup verify: error: the following arguments are required: path",
                 );
             };
-            let verified = tokio::task::spawn_blocking(move || verify_backup(&src)).await;
+            let verified = tokio::task::spawn_blocking(move || backup::verify_backup(&src)).await;
             match verified {
                 Ok(Ok(summary)) => {
                     let ok = summary["ok"].as_bool().unwrap_or(false);
@@ -407,16 +420,69 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
                 Err(why) => ToolAnswer::said(1, format!("clarp-admin backup verify: {why}")),
             }
         }
-        "restore" => ToolAnswer::said(
-            2,
-            format!(
-                "clarp-admin backup restore: restoring live SQLite stores requires exclusive \
-                 offline access. Stop clarp-host.service, verify the backup with \
-                 `clarp-admin backup verify <dir>`, replace the stores under {}, and start \
-                 clarp-host.service again.",
-                app.config.data_dir.display()
-            ),
-        ),
+        "restore" => {
+            if !owner_token {
+                return ToolAnswer::said(
+                    1,
+                    "clarp-admin backup restore: requires the Host's administrator token",
+                );
+            }
+            let parsed = match parse(rest, &["--data"], &["--json"], &["path"]) {
+                Ok(parsed) => parsed,
+                Err(why) => {
+                    return ToolAnswer::said(
+                        2,
+                        format!(
+                            "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n\
+                             clarp-admin backup restore: error: {why}"
+                        ),
+                    );
+                }
+            };
+            let Some(src) = parsed.positional.first().map(PathBuf::from) else {
+                return ToolAnswer::said(
+                    2,
+                    "usage: clarp-admin backup restore [-h] [--data DIR] [--json] path\n\
+                     clarp-admin backup restore: error: the following arguments are required: path",
+                );
+            };
+            let target_dir = parsed
+                .option("--data")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| app.config.data_dir.clone());
+            if same_directory(&target_dir, &app.config.data_dir) {
+                return ToolAnswer::said(
+                    1,
+                    format!(
+                        "clarp-admin backup restore: cannot restore into live data directory {} \
+                         while clarp-host is running. Stop clarp-host.service first (e.g. \
+                         `systemctl --user stop clarp-host.service`), then run \
+                         `clarp-admin backup restore {}`.",
+                        app.config.data_dir.display(),
+                        src.display()
+                    ),
+                );
+            }
+            let as_json = parsed.flags.contains("--json");
+            let now_ms = app.clock.now_ms();
+            let restored = tokio::task::spawn_blocking(move || {
+                restore::restore_backup(&src, &target_dir, now_ms)
+            })
+            .await;
+            match restored {
+                Ok(Ok(summary)) => {
+                    let body = if as_json {
+                        serde_json::to_string_pretty(&summary)
+                            .unwrap_or_else(|_| summary.to_string())
+                    } else {
+                        restore::format_restore_summary(&summary)
+                    };
+                    ToolAnswer::printed(0, body)
+                }
+                Ok(Err(why)) => ToolAnswer::said(1, format!("clarp-admin backup restore: {why}")),
+                Err(why) => ToolAnswer::said(1, format!("clarp-admin backup restore: {why}")),
+            }
+        }
         other => ToolAnswer::said(
             2,
             format!(
@@ -501,238 +567,3 @@ pub(crate) fn rollback() -> ToolAnswer {
         "clarp-admin rollback: roll back the Rust Host with `server-rs/tools/install-host --rollback`.",
     )
 }
-
-#[derive(Debug, Serialize, Deserialize)]
-struct BackupManifest {
-    format: u32,
-    created_at_ms: i64,
-    server_id: String,
-    host_version: String,
-    databases: Vec<BackupDbEntry>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct BackupDbEntry {
-    relpath: String,
-    bytes: u64,
-    sha256: String,
-    integrity: String,
-}
-
-fn collect_databases(data_dir: &Path) -> Vec<PathBuf> {
-    let mut rels = Vec::new();
-    for top in ["fleet.db", "gallery.db", "teams.db", "client-events.sqlite"] {
-        if data_dir.join(top).is_file() {
-            rels.push(PathBuf::from(top));
-        }
-    }
-    let agents_dir = data_dir.join("agents");
-    if let Ok(entries) = std::fs::read_dir(&agents_dir) {
-        let mut agent_dbs = Vec::new();
-        for entry in entries.flatten() {
-            let log_db = entry.path().join("log.db");
-            if log_db.is_file()
-                && let Some(name) = entry.file_name().to_str()
-            {
-                agent_dbs.push(PathBuf::from("agents").join(name).join("log.db"));
-            }
-        }
-        agent_dbs.sort();
-        rels.extend(agent_dbs);
-    }
-    rels
-}
-
-fn sha256_file(path: &Path) -> Result<(u64, String), String> {
-    let mut file = std::fs::File::open(path)
-        .map_err(|why| format!("cannot read {}: {why}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|why| format!("cannot read {}: {why}", path.display()))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-        total = total.saturating_add(n as u64);
-    }
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    Ok((total, hex))
-}
-
-fn sqlite_integrity_check(path: &Path) -> Result<String, String> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|why| format!("cannot open {} for integrity check: {why}", path.display()))?;
-    let result: String = conn
-        .query_row("PRAGMA integrity_check", [], |row| row.get(0))
-        .map_err(|why| format!("integrity_check failed on {}: {why}", path.display()))?;
-    Ok(result)
-}
-
-fn vacuum_into(src: &Path, dst: &Path) -> Result<(), String> {
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|why| format!("cannot create {}: {why}", parent.display()))?;
-    }
-    let conn = Connection::open_with_flags(
-        src,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(|why| format!("cannot open {}: {why}", src.display()))?;
-    let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
-    let dst_str = dst
-        .to_str()
-        .ok_or_else(|| format!("non-UTF-8 backup destination path: {}", dst.display()))?;
-    conn.execute("VACUUM INTO ?1", rusqlite::params![dst_str])
-        .map_err(|why| format!("VACUUM INTO {} failed: {why}", dst.display()))?;
-    Ok(())
-}
-
-fn create_backup(
-    data_dir: &Path,
-    dest: &Path,
-    server_id: &str,
-    now_ms: i64,
-) -> Result<Value, String> {
-    if dest.exists() {
-        let non_empty = std::fs::read_dir(dest)
-            .map(|mut it| it.next().is_some())
-            .unwrap_or(true);
-        if non_empty {
-            return Err(format!(
-                "destination {} already exists and is not empty",
-                dest.display()
-            ));
-        }
-    }
-    std::fs::create_dir_all(dest)
-        .map_err(|why| format!("cannot create {}: {why}", dest.display()))?;
-
-    let dbs = collect_databases(data_dir);
-    let mut entries = Vec::with_capacity(dbs.len());
-    for rel in dbs {
-        let src = data_dir.join(&rel);
-        let dst = dest.join(&rel);
-        vacuum_into(&src, &dst)?;
-        let integrity = sqlite_integrity_check(&dst)?;
-        if integrity != "ok" {
-            return Err(format!(
-                "backed-up database {} failed integrity_check: {integrity}",
-                rel.display()
-            ));
-        }
-        let (bytes, sha256) = sha256_file(&dst)?;
-        entries.push(BackupDbEntry {
-            relpath: rel.to_string_lossy().into_owned(),
-            bytes,
-            sha256,
-            integrity,
-        });
-    }
-
-    let manifest = BackupManifest {
-        format: BACKUP_FORMAT,
-        created_at_ms: now_ms,
-        server_id: server_id.to_string(),
-        host_version: VERSION.to_string(),
-        databases: entries,
-    };
-    let manifest_bytes = serde_json::to_vec_pretty(&manifest)
-        .map_err(|why| format!("cannot serialize manifest: {why}"))?;
-    std::fs::write(dest.join(MANIFEST_FILE), manifest_bytes)
-        .map_err(|why| format!("cannot write {MANIFEST_FILE}: {why}"))?;
-
-    let total_bytes: u64 = manifest.databases.iter().map(|d| d.bytes).sum();
-    Ok(json!({
-        "ok": true,
-        "path": dest.display().to_string(),
-        "databases": manifest.databases.len(),
-        "bytes": total_bytes,
-    }))
-}
-
-fn is_safe_relpath(rel: &str) -> bool {
-    let path = Path::new(rel);
-    !rel.is_empty()
-        && !path.is_absolute()
-        && path
-            .components()
-            .all(|comp| matches!(comp, Component::Normal(_)))
-}
-
-fn verify_backup(src: &Path) -> Result<Value, String> {
-    let manifest_path = src.join(MANIFEST_FILE);
-    let raw = std::fs::read(&manifest_path)
-        .map_err(|why| format!("cannot read {}: {why}", manifest_path.display()))?;
-    let manifest: BackupManifest = serde_json::from_slice(&raw)
-        .map_err(|why| format!("invalid {}: {why}", manifest_path.display()))?;
-    if manifest.format != BACKUP_FORMAT {
-        return Err(format!(
-            "unsupported backup manifest format {}",
-            manifest.format
-        ));
-    }
-    let mut errors = Vec::new();
-    let mut verified = 0usize;
-    for entry in &manifest.databases {
-        if !is_safe_relpath(&entry.relpath) {
-            errors.push(format!("unsafe path in manifest: {}", entry.relpath));
-            continue;
-        }
-        let path = src.join(&entry.relpath);
-        if !path.is_file() {
-            errors.push(format!("missing file: {}", entry.relpath));
-            continue;
-        }
-        match sha256_file(&path) {
-            Ok((bytes, sha256)) => {
-                if bytes != entry.bytes {
-                    errors.push(format!(
-                        "{}: size mismatch (expected {}, got {bytes})",
-                        entry.relpath, entry.bytes
-                    ));
-                    continue;
-                }
-                if sha256 != entry.sha256 {
-                    errors.push(format!(
-                        "{}: sha256 mismatch (expected {}, got {sha256})",
-                        entry.relpath, entry.sha256
-                    ));
-                    continue;
-                }
-            }
-            Err(why) => {
-                errors.push(why);
-                continue;
-            }
-        }
-        match sqlite_integrity_check(&path) {
-            Ok(status) if status == "ok" => verified += 1,
-            Ok(status) => errors.push(format!("{}: integrity_check={status}", entry.relpath)),
-            Err(why) => errors.push(why),
-        }
-    }
-    Ok(json!({
-        "ok": errors.is_empty(),
-        "path": src.display().to_string(),
-        "verified": verified,
-        "total": manifest.databases.len(),
-        "errors": errors,
-    }))
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-#[path = "admin_ops_tests.rs"]
-mod tests;
