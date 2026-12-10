@@ -146,13 +146,19 @@ impl SearchIndex {
                             delete_hit.execute([existing.id])?;
                             continue;
                         }
-                        let existing_text: Option<String> = select_word
-                            .query_row([existing.id], |found| found.get(0))
-                            .optional()?;
-                        let same_text = existing_text.as_deref() == Some(text.as_str());
+                        let same_text: bool = select_word
+                            .query_row([existing.id], |found| {
+                                Ok(found
+                                    .get_ref(0)?
+                                    .as_str()
+                                    .ok()
+                                    .is_some_and(|stored| stored == text.as_ref()))
+                            })
+                            .optional()?
+                            .unwrap_or(false);
                         if !same_text {
                             delete_word.execute([existing.id])?;
-                            insert_word.execute(params![existing.id, text])?;
+                            insert_word.execute(params![existing.id, text.as_ref()])?;
                         }
                         if !same_text
                             || existing.role != row.role
@@ -196,7 +202,7 @@ impl SearchIndex {
                             row.ts_ms,
                             signed(row.revision)
                         ])?;
-                        insert_word.execute(params![id, text])?;
+                        insert_word.execute(params![id, text.as_ref()])?;
                     }
                 }
                 upsert_agent.execute(params![
@@ -217,10 +223,10 @@ impl SearchIndex {
     pub fn maintain(&mut self) -> Result<(), SearchError> {
         // Positive merge count advances only eligible/in-progress FTS5 merges without spawning
         // redundant partial segments.
-        let _ = self.db.execute(
-            "INSERT INTO words(words, rank) VALUES('merge', ?1)",
-            [FTS_MERGE_STEP_PAGES],
-        );
+        let _ = self
+            .db
+            .prepare_cached("INSERT INTO words(words, rank) VALUES('merge', ?1)")
+            .and_then(|mut stmt| stmt.execute([FTS_MERGE_STEP_PAGES]));
         let _ = crate::vacuum::drain_incremental_vacuum(
             &self.db,
             crate::vacuum::DEFAULT_INCREMENTAL_VACUUM_PAGES,
@@ -245,20 +251,20 @@ impl SearchIndex {
     pub fn compact(&mut self) -> Result<(), SearchError> {
         let fragmented_segments: i64 = self
             .db
-            .query_row(
+            .prepare_cached(
                 "SELECT count(*) FROM (SELECT DISTINCT (id >> 32) FROM words_data WHERE id > 10 LIMIT ?1)",
-                [COMPACT_SEGMENT_THRESHOLD + 1],
-                |row| row.get(0),
             )
+            .and_then(|mut stmt| stmt.query_row([COMPACT_SEGMENT_THRESHOLD + 1], |row| row.get(0)))
             .unwrap_or(0);
         if fragmented_segments > COMPACT_SEGMENT_THRESHOLD {
             self.db
-                .execute("INSERT INTO words(words) VALUES('optimize')", [])?;
+                .prepare_cached("INSERT INTO words(words) VALUES('optimize')")?
+                .execute([])?;
         } else {
-            let _ = self.db.execute(
-                "INSERT INTO words(words, rank) VALUES('merge', ?1)",
-                [FTS_MERGE_STEP_PAGES],
-            );
+            let _ = self
+                .db
+                .prepare_cached("INSERT INTO words(words, rank) VALUES('merge', ?1)")
+                .and_then(|mut stmt| stmt.execute([FTS_MERGE_STEP_PAGES]));
         }
         let _ = crate::vacuum::drain_incremental_vacuum(&self.db, COMPACT_VACUUM_PAGES);
         self.db
@@ -318,29 +324,43 @@ impl SearchIndex {
     /// Takes everything of an agent out of the index: it was removed, moved away, or its
     /// conversation began again. Reclaims freed FTS5 segments and pages incrementally.
     pub fn forget(&mut self, agent_id: &str) -> Result<(), SearchError> {
+        let _ = self.forget_many(&[agent_id])?;
+        Ok(())
+    }
+
+    /// Removes every row and mark of all `agent_ids` in a single SQLite transaction, followed by
+    /// one bounded FTS5 merge, incremental vacuum, and WAL truncation when any hit was removed.
+    pub fn forget_many(&mut self, agent_ids: &[&str]) -> Result<usize, SearchError> {
+        if agent_ids.is_empty() {
+            return Ok(0);
+        }
         let tx = self.db.transaction()?;
-        tx.prepare_cached(
-            "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = ?1)",
-        )?
-        .execute([agent_id])?;
-        let removed_hits = tx
-            .prepare_cached("DELETE FROM hit WHERE agent_id = ?1")?
-            .execute([agent_id])?;
-        tx.prepare_cached("DELETE FROM agent WHERE agent_id = ?1")?
-            .execute([agent_id])?;
+        let mut removed_hits = 0usize;
+        {
+            let mut del_words = tx.prepare_cached(
+                "DELETE FROM words WHERE rowid IN (SELECT id FROM hit WHERE agent_id = ?1)",
+            )?;
+            let mut del_hits = tx.prepare_cached("DELETE FROM hit WHERE agent_id = ?1")?;
+            let mut del_agent = tx.prepare_cached("DELETE FROM agent WHERE agent_id = ?1")?;
+            for &agent_id in agent_ids {
+                del_words.execute([agent_id])?;
+                removed_hits += del_hits.execute([agent_id])?;
+                del_agent.execute([agent_id])?;
+            }
+        }
         tx.commit()?;
         if removed_hits > 0 {
             // Positive merge count advances only eligible/in-progress FTS5 merges. A negative
             // count would force-start a brand-new partial merge of the lowest level on every
             // forget, piling up duplicate inverted-index segments.
-            let _ = self.db.execute(
-                "INSERT INTO words(words, rank) VALUES('merge', ?1)",
-                [FTS_MERGE_STEP_PAGES],
-            );
+            let _ = self
+                .db
+                .prepare_cached("INSERT INTO words(words, rank) VALUES('merge', ?1)")
+                .and_then(|mut stmt| stmt.execute([FTS_MERGE_STEP_PAGES]));
             let _ = crate::vacuum::drain_incremental_vacuum(&self.db, FORGET_VACUUM_PAGES);
             let _ = crate::vacuum::checkpoint_wal_truncate(&self.db);
         }
-        Ok(())
+        Ok(removed_hits)
     }
 }
 

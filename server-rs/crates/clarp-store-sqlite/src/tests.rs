@@ -463,3 +463,18 @@ fn sqlite_log_drop_and_compact_truncate_wal_and_kv_uses_bounded_cache_tiers() {
     assert_eq!(pragma(&check_conn, "user_version"), KV_SCHEMA_VERSION);
     assert_eq!(pragma(&check_conn, "auto_vacuum"), 0);
 }
+
+#[test]
+fn above_computes_exact_utf8_prefix_upper_bounds() {
+    use crate::above;
+
+    assert_eq!(above(""), None);
+    assert_eq!(above("goal-"), Some("goal.".to_string()));
+    assert_eq!(above("mø"), Some("mù".to_string()));
+    let max_only = char::MAX.to_string();
+    assert_eq!(above(&max_only), None);
+    let with_max = format!("a{}", char::MAX);
+    assert_eq!(above(&with_max), Some("b".to_string()));
+    let before_surrogate = "\u{D7FF}";
+    assert_eq!(above(before_surrogate), Some("\u{E000}".to_string()));
+}

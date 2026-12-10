@@ -1242,3 +1242,67 @@ fn compact_collapses_fragmented_fts5_segments_and_reclaims_freelist() {
     assert_eq!(uv, 0, "compact() must never alter user_version");
     assert_eq!(ids(&mut index, "word77z", &["kept"]), ["k-77"]);
 }
+
+#[test]
+fn kept_text_borrows_clean_input_and_scrubs_sentinels() {
+    let clean = "plain UTF-8 text with ø æ å and emoji";
+    let kept = kept_text(clean);
+    assert!(matches!(kept, std::borrow::Cow::Borrowed(_)));
+    assert_eq!(kept.as_ref(), clean);
+
+    let dirty = format!("before{OPEN}marked{CLOSE}after");
+    let scrubbed = kept_text(&dirty);
+    assert!(matches!(scrubbed, std::borrow::Cow::Owned(_)));
+    assert_eq!(scrubbed.as_ref(), "before marked after");
+}
+
+#[test]
+fn parts_and_json_list_preserve_utf8_and_control_escaping() {
+    let snippet = format!("hei {OPEN}Oslofjorden{CLOSE} i dag og {OPEN}møte{CLOSE}");
+    assert_eq!(
+        parts(&snippet),
+        vec![
+            ("hei ".to_string(), false),
+            ("Oslofjorden".to_string(), true),
+            (" i dag og ".to_string(), false),
+            ("møte".to_string(), true),
+        ]
+    );
+    assert_eq!(parts(""), Vec::<(String, bool)>::new());
+
+    let encoded = json_list(&["a1".to_string(), "b\"\\c\n".to_string()]);
+    assert_eq!(encoded, r#"["a1","b\"\\c\u000a"]"#);
+}
+
+#[test]
+fn forget_many_purges_multiple_agents_atomically_and_preserves_others() {
+    let (mut index, _scratch) = index();
+    index
+        .apply(
+            "keep",
+            &[row("k1", 1000, 1, "beacon signal")],
+            &mark(1),
+        )
+        .unwrap();
+    for name in ["gone-1", "gone-2", "gone-3"] {
+        index
+            .apply(
+                name,
+                &[
+                    row("r1", 2000, 1, "beacon ephemeral one"),
+                    row("r2", 2001, 2, "beacon ephemeral two"),
+                ],
+                &mark(2),
+            )
+            .unwrap();
+    }
+    let removed = index.forget_many(&["gone-1", "gone-2", "gone-3"]).unwrap();
+    assert_eq!(removed, 6);
+    assert_eq!(index.forget_many(&[]).unwrap(), 0);
+    let marks = index.marks().unwrap();
+    assert!(marks.contains_key("keep"));
+    assert!(!marks.contains_key("gone-1"));
+    assert!(!marks.contains_key("gone-2"));
+    assert!(!marks.contains_key("gone-3"));
+    assert_eq!(ids(&mut index, "beacon", &["keep", "gone-1", "gone-2"]), ["k1"]);
+}

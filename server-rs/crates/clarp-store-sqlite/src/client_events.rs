@@ -383,9 +383,12 @@ impl Usage {
     fn add(&mut self, device: &str, count: i64, bytes: i64) {
         self.total.0 += count;
         self.total.1 += bytes;
-        let entry = self.by_device.entry(device.to_owned()).or_insert((0, 0));
-        entry.0 += count;
-        entry.1 += bytes;
+        if let Some(entry) = self.by_device.get_mut(device) {
+            entry.0 += count;
+            entry.1 += bytes;
+        } else {
+            self.by_device.insert(device.to_owned(), (count, bytes));
+        }
     }
 
     fn sub(&mut self, device: &str, count: i64, bytes: i64) {
@@ -425,9 +428,9 @@ fn expire(db: &Connection, now: i64, usage: &mut Usage) -> rusqlite::Result<()> 
         )?;
         let mut rows = stmt.query([now.saturating_sub(MAX_AGE_MS)])?;
         while let Some(row) = rows.next()? {
-            let dev: String = row.get(0)?;
+            let dev = row.get_ref(0)?.as_str()?;
             let sz: i64 = row.get(1)?;
-            usage.sub(&dev, 1, sz);
+            usage.sub(dev, 1, sz);
         }
     }
     {
@@ -436,9 +439,9 @@ fn expire(db: &Connection, now: i64, usage: &mut Usage) -> rusqlite::Result<()> 
         )?;
         let mut rows = stmt.query([now.saturating_sub(CONTEXT_MS)])?;
         while let Some(row) = rows.next()? {
-            let dev: String = row.get(0)?;
+            let dev = row.get_ref(0)?.as_str()?;
             let sz: i64 = row.get(1)?;
-            usage.sub(&dev, 1, sz);
+            usage.sub(dev, 1, sz);
         }
     }
     Ok(())
@@ -485,9 +488,9 @@ fn trim(
         let mut delete = db.prepare_cached(delete_sql)?;
         let mut rows = delete.query(params![device, cutoff])?;
         while let Some(row) = rows.next()? {
-            let dev: String = row.get(0)?;
+            let dev = row.get_ref(0)?.as_str()?;
             let sz: i64 = row.get(1)?;
-            usage.sub(&dev, 1, sz);
+            usage.sub(dev, 1, sz);
         }
     }
     Ok(())

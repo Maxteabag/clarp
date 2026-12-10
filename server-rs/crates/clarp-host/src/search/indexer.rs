@@ -320,14 +320,15 @@ impl Indexer {
             .collect();
         self.unread
             .retain(|agent_id| here.contains(agent_id.as_str()));
-        // Purge removed, janitor, and archived ephemeral helper agents in bounded chunks so
-        // upgrade cleanups never starve live searches or indexing on the background thread.
+        // Purge removed, janitor, and archived ephemeral helper agents in bounded chunks, each
+        // chunk committed as one SQLite transaction so upgrade cleanups do not trigger per-agent
+        // FTS5 merges and WAL checkpoints or starve live searches.
         const PURGE_CHUNK: usize = 16;
-        for (idx, agent_id) in gone.into_iter().enumerate() {
-            if !self.forget(&agent_id).await && self.reread {
+        for (chunk_idx, chunk) in gone.chunks(PURGE_CHUNK).enumerate() {
+            if !self.forget_chunk(chunk).await && self.reread {
                 return;
             }
-            if (idx + 1).is_multiple_of(PURGE_CHUNK) {
+            if (chunk_idx + 1) * PURGE_CHUNK < gone.len() {
                 tokio::time::sleep(BREATH).await;
             }
         }
@@ -338,6 +339,29 @@ impl Indexer {
                 }
                 Some(mark) if mark.revision < head => self.mark_due(agent_id),
                 Some(_) => {}
+            }
+        }
+    }
+
+    /// Answers whether all agents in `agent_ids` are out of the index now.
+    async fn forget_chunk(&mut self, agent_ids: &[String]) -> bool {
+        if agent_ids.is_empty() {
+            return true;
+        }
+        match self.app.search.forget_many(agent_ids.to_vec()).await {
+            Ok(()) => {
+                for agent_id in agent_ids {
+                    self.marks.remove(agent_id);
+                    self.due.remove(agent_id);
+                    self.read_at.remove(agent_id);
+                    self.stalled.remove(agent_id);
+                    self.done_with_history(agent_id);
+                }
+                true
+            }
+            Err(why) => {
+                self.failed(&why);
+                false
             }
         }
     }

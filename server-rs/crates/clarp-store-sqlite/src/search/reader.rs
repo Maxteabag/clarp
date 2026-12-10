@@ -91,7 +91,7 @@ impl SearchReader {
             }
             self.tables_ready.set(true);
         }
-        let mut hits = Vec::new();
+        let mut hits = Vec::with_capacity(limit + 1);
         {
             let sql = if single.is_some() {
                 "SELECT h.id, h.agent_id, h.row_id, h.role, h.ts_ms, h.revision, \
@@ -119,6 +119,7 @@ impl SearchReader {
                     i64::try_from(limit + 1).unwrap_or(i64::MAX),
                 ],
                 |row| {
+                    let snippet = row.get_ref(6)?.as_str()?;
                     Ok((
                         row.get::<_, i64>(0)?,
                         Hit {
@@ -127,7 +128,7 @@ impl SearchReader {
                             role: row.get(3)?,
                             ts_ms: row.get(4)?,
                             revision: unsigned(row.get(5)?),
-                            parts: parts(&row.get::<_, String>(6)?),
+                            parts: parts(snippet),
                         },
                     ))
                 },
@@ -204,7 +205,8 @@ fn whole(
     let mut rows = statement.query(params![query, filter_param])?;
     let mut total: u64 = 0;
     // The newest `keep` in chat order so far, the oldest of them on top.
-    let mut newest: BinaryHeap<Reverse<(i64, u64, String)>> = BinaryHeap::new();
+    let mut newest: BinaryHeap<Reverse<(i64, u64, String)>> =
+        BinaryHeap::with_capacity(keep.min(64));
     while let Some(row) = rows.next()? {
         total += 1;
         let place = (row.get::<_, i64>(2)?, unsigned(row.get(1)?));

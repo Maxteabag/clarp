@@ -134,17 +134,20 @@ pub fn probe_log_compaction(
         .map_or(0, |meta| meta.len());
 
     let mut has_superseded = false;
-    for &kind in superseded_kinds {
-        let (total, distinct): (i64, i64) = conn
-            .query_row(
+    if !superseded_kinds.is_empty() {
+        let mut count_stmt = conn
+            .prepare_cached(
                 "SELECT COUNT(*), COUNT(DISTINCT key) FROM item WHERE kind = ?1 AND key IS NOT NULL",
-                [i64::from(kind)],
-                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .map_err(storage)?;
-        if total > distinct {
-            has_superseded = true;
-            break;
+        for &kind in superseded_kinds {
+            let (total, distinct): (i64, i64) = count_stmt
+                .query_row([i64::from(kind)], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(storage)?;
+            if total > distinct {
+                has_superseded = true;
+                break;
+            }
         }
     }
 
@@ -259,11 +262,11 @@ where
     for &kind in spec.superseded_kinds {
         let kind_i64 = i64::from(kind);
         let (total, distinct): (i64, i64) = conn
-            .query_row(
+            .prepare_cached(
                 "SELECT COUNT(*), COUNT(DISTINCT key) FROM item WHERE kind = ?1 AND key IS NOT NULL",
-                [kind_i64],
-                |row| Ok((row.get(0)?, row.get(1)?)),
             )
+            .map_err(storage)?
+            .query_row([kind_i64], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(storage)?;
         if total <= distinct {
             continue;
@@ -299,7 +302,9 @@ where
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         let tx_max: i64 = tx
-            .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+            .prepare_cached(SQL_MAX_SEQ)
+            .map_err(storage)?
+            .query_row([], |row| row.get(0))
             .map_err(storage)?;
         if tx_max != expected_i64 {
             return Ok(report);
@@ -397,7 +402,9 @@ where
                         .transaction_with_behavior(TransactionBehavior::Immediate)
                         .map_err(storage)?;
                     let tx_max: i64 = tx
-                        .query_row(SQL_MAX_SEQ, [], |row| row.get(0))
+                        .prepare_cached(SQL_MAX_SEQ)
+                        .map_err(storage)?
+                        .query_row([], |row| row.get(0))
                         .map_err(storage)?;
                     if tx_max != expected_i64 {
                         return Ok(report);

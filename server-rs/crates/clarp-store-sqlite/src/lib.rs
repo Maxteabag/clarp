@@ -681,11 +681,12 @@ fn reclaim_log_space(conn: &Connection) -> (bool, u32) {
 /// one higher, since keys compare byte by byte and UTF-8 keeps the order of the characters.
 /// `None` when no key is above them all: the empty prefix, or one of the highest characters.
 fn above(prefix: &str) -> Option<String> {
-    let mut chars: Vec<char> = prefix.chars().collect();
-    while let Some(last) = chars.pop() {
+    for (idx, last) in prefix.char_indices().rev() {
         if let Some(next) = (u32::from(last) + 1..=u32::from(char::MAX)).find_map(char::from_u32) {
-            chars.push(next);
-            return Some(chars.into_iter().collect());
+            let mut out = String::with_capacity(idx + next.len_utf8());
+            out.push_str(&prefix[..idx]);
+            out.push(next);
+            return Some(out);
         }
     }
     None

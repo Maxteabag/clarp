@@ -96,6 +96,10 @@ enum Command {
         agent_id: String,
         answer: Answer<()>,
     },
+    ForgetMany {
+        agent_ids: Vec<String>,
+        answer: Answer<()>,
+    },
     /// One-time background migration of a legacy `auto_vacuum = NONE` index to `INCREMENTAL`.
     MigrateLegacyAutoVacuum(Answer<bool>),
     /// Periodic off-boot WAL truncation checkpoint, incremental vacuum, and `PRAGMA shrink_memory`.
@@ -237,6 +241,14 @@ impl Desk {
     async fn forget(&self, agent_id: &str) -> Result<(), SearchError> {
         let agent_id = agent_id.to_string();
         self.ask(|answer| Command::Forget { agent_id, answer })
+            .await
+    }
+
+    async fn forget_many(&self, agent_ids: Vec<String>) -> Result<(), SearchError> {
+        if agent_ids.is_empty() {
+            return Ok(());
+        }
+        self.ask(|answer| Command::ForgetMany { agent_ids, answer })
             .await
     }
 
@@ -463,6 +475,14 @@ impl Writer {
                 }
                 Command::Forget { agent_id, answer } => {
                     let done = self.index().and_then(|index| index.forget(&agent_id));
+                    let _ = answer.send(self.done(done));
+                    dirty_since_shrink = true;
+                }
+                Command::ForgetMany { agent_ids, answer } => {
+                    let done = self.index().and_then(|index| {
+                        let refs: Vec<&str> = agent_ids.iter().map(String::as_str).collect();
+                        index.forget_many(&refs).map(|_| ())
+                    });
                     let _ = answer.send(self.done(done));
                     dirty_since_shrink = true;
                 }

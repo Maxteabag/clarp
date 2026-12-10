@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::{Extension, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -104,32 +106,34 @@ pub(crate) async fn find(app: &App, reader: &Reader, asking: Asking) -> Result<V
                 ApiError::retryable(StatusCode::SERVICE_UNAVAILABLE, format!("search: {why}"))
             }
         })?;
-    let hits: Vec<Value> = found
-        .hits
+    let by_agent: HashMap<&str, &std::sync::Arc<Member>> = searched
         .iter()
-        .filter_map(|hit| {
-            let member = searched
-                .iter()
-                .find(|member| member.record.agent_id == hit.agent_id)?;
-            let snippet: String = hit.parts.iter().map(|(text, _)| text.as_str()).collect();
-            let parts: Vec<Value> = hit
-                .parts
-                .iter()
-                .map(|(text, matched)| json!({ "text": text, "match": matched }))
-                .collect();
-            Some(json!({
-                "session": member.record.session,
-                "agent_id": member.record.agent_id,
-                "name": member.record.persona,
-                "message_id": hit.row_id,
-                "role": hit.role,
-                "timestamp": wire::iso(hit.ts_ms),
-                "revision": hit.revision,
-                "snippet": snippet,
-                "parts": parts,
-            }))
-        })
+        .map(|member| (member.record.agent_id.as_str(), *member))
         .collect();
+    let mut hits: Vec<Value> = Vec::with_capacity(found.hits.len());
+    for hit in &found.hits {
+        let Some(member) = by_agent.get(hit.agent_id.as_str()) else {
+            continue;
+        };
+        let snippet_len: usize = hit.parts.iter().map(|(text, _)| text.len()).sum();
+        let mut snippet = String::with_capacity(snippet_len);
+        let mut parts: Vec<Value> = Vec::with_capacity(hit.parts.len());
+        for (text, matched) in &hit.parts {
+            snippet.push_str(text);
+            parts.push(json!({ "text": text, "match": matched }));
+        }
+        hits.push(json!({
+            "session": member.record.session,
+            "agent_id": member.record.agent_id,
+            "name": member.record.persona,
+            "message_id": hit.row_id,
+            "role": hit.role,
+            "timestamp": wire::iso(hit.ts_ms),
+            "revision": hit.revision,
+            "snippet": snippet,
+            "parts": parts,
+        }));
+    }
     let mut answer = json!({
         "q": words,
         "hits": hits,
@@ -147,16 +151,14 @@ pub(crate) async fn find(app: &App, reader: &Reader, asking: Asking) -> Result<V
             Matched::Positions { newest, .. } => newest,
             Matched::Not | Matched::Count(_) => Vec::new(),
         };
-        let positions: Vec<Value> = newest
-            .iter()
-            .map(|at| {
-                json!({
-                    "message_id": at.row_id,
-                    "revision": at.revision,
-                    "timestamp": wire::iso(at.ts_ms),
-                })
-            })
-            .collect();
+        let mut positions: Vec<Value> = Vec::with_capacity(newest.len());
+        for at in &newest {
+            positions.push(json!({
+                "message_id": at.row_id,
+                "revision": at.revision,
+                "timestamp": wire::iso(at.ts_ms),
+            }));
+        }
         answer["positions"] = json!(positions);
         answer["positions_truncated"] = json!(truncated);
     }

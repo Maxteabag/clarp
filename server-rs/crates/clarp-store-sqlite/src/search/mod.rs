@@ -16,7 +16,8 @@
 //! their own and stay). Every word asked for must be in a row, each as the start of a word, so
 //! "møte" finds "møtet" and "Oslo" finds "Oslofjorden".
 
-use std::fmt;
+use std::borrow::Cow;
+use std::fmt::{self, Write as _};
 use std::path::Path;
 
 use rusqlite::ErrorCode;
@@ -285,7 +286,9 @@ pub fn discard(path: &Path) {
 
 /// Texts as a JSON array, for `json_each`.
 fn json_list(texts: &[String]) -> String {
-    let mut list = String::from("[");
+    let estimated: usize = 2 + texts.iter().map(|t| t.len() + 3).sum::<usize>();
+    let mut list = String::with_capacity(estimated);
+    list.push('[');
     for (at, text) in texts.iter().enumerate() {
         if at > 0 {
             list.push(',');
@@ -296,7 +299,7 @@ fn json_list(texts: &[String]) -> String {
                 '"' => list.push_str("\\\""),
                 '\\' => list.push_str("\\\\"),
                 sign if u32::from(sign) < 0x20 => {
-                    list.push_str(&format!("\\u{:04x}", u32::from(sign)));
+                    let _ = write!(list, "\\u{:04x}", u32::from(sign));
                 }
                 sign => list.push(sign),
             }
@@ -322,8 +325,14 @@ fn signed(value: u64) -> i64 {
 }
 
 /// A text as it is kept: without the signs that mark a match.
-fn kept_text(text: &str) -> String {
-    text.replace([OPEN, CLOSE], " ")
+///
+/// Borrows `text` with zero allocation on the common path when neither sentinel byte (`\x01`,
+/// `\x02`) is present.
+fn kept_text(text: &str) -> Cow<'_, str> {
+    if !text.as_bytes().iter().any(|&b| b == 1 || b == 2) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(text.replace([OPEN, CLOSE], " "))
 }
 
 /// The words typed, as an FTS5 query: each word a quoted term, every one the start of a word
@@ -349,28 +358,28 @@ fn cursor(text: &str) -> Result<i64, SearchError> {
 }
 
 /// A snippet as SQLite marks it, in parts: what matched and what stands between.
+///
+/// Slices directly between `\x01`/`\x02` sentinel byte boundaries instead of pushing char-by-char.
 fn parts(snippet: &str) -> Vec<(String, bool)> {
     let mut parts: Vec<(String, bool)> = Vec::new();
     let mut matched = false;
-    let mut part = String::new();
-    for sign in snippet.chars() {
-        let flip = match sign {
-            OPEN => Some(true),
-            CLOSE => Some(false),
+    let mut start = 0usize;
+    for (idx, &byte) in snippet.as_bytes().iter().enumerate() {
+        let flip = match byte {
+            1 => Some(true),
+            2 => Some(false),
             _ => None,
         };
-        match flip {
-            Some(now) => {
-                if !part.is_empty() {
-                    parts.push((std::mem::take(&mut part), matched));
-                }
-                matched = now;
+        if let Some(now) = flip {
+            if idx > start {
+                parts.push((snippet[start..idx].to_owned(), matched));
             }
-            None => part.push(sign),
+            matched = now;
+            start = idx + 1;
         }
     }
-    if !part.is_empty() {
-        parts.push((part, matched));
+    if start < snippet.len() {
+        parts.push((snippet[start..].to_owned(), matched));
     }
     parts
 }
