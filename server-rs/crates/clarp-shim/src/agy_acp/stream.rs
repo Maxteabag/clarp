@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 /// swarms, schedules, or daemon commands), where `session/cancel` could kill the background child.
 ///
 /// Note: `agy acp` sets `title` to the shell command line for `execute` calls (e.g.
-/// `sleep 3 && echo build-vm-done`) or file path for `read`/`edit` calls, so we must not
+/// `sleep 3 && echo swarm-job-done`) or file path for `read`/`edit` calls, so we must not
 /// substring-match `"swarm"` / `"subagent"` / `"schedule"` on ordinary command or file titles.
 pub(super) fn may_outlive_prompt(call: &schema::ToolCall) -> bool {
     if let Some(input) = call.raw_input.as_ref() {

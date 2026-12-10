@@ -266,7 +266,7 @@ fn a_box_whose_reply_is_not_drawn_leaves_its_rows_alone() {
     assert_eq!(edges, [Edge::None, Edge::None]);
 }
 
-/// Peter's own message stays in the conversation from send to read-back:
+/// The user's own message stays in the conversation from send to read-back:
 /// pending, then delivered (the /send answer) while the Host has not sent
 /// the row back yet (a message steered into a running turn comes back only
 /// when the turn reads it), then as the Host's tagged row.

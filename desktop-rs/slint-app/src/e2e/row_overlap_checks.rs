@@ -1067,7 +1067,7 @@ pub(super) fn row_overlap_check(out: String) {
         }),
         // Font size scales every chat row (tool calls, the fold, thinking,
         // the plan, prompts, stamps) from the reading size, and Interface
-        // size only the chrome (Peter, 2026-10-07).
+        // size only the chrome (2026-10-07).
         moment("its thinking opens to long paragraphs", 1000, || live_row("live:ov-think").is_some_and(|r| r.live.expanded), |app, window| {
             crate::artifacts_view::toggle_live(app, "live:fold:t-b");
             set(window, "timestamps");

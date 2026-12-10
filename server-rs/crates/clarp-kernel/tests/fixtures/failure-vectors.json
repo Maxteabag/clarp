@@ -7614,36 +7614,36 @@
    "account_wait": false,
    "explained": "",
    "kind": "usage_limit",
-   "provider_message": "Account peter-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
+   "provider_message": "Account acct-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
    "resets": false,
-   "text": "Account peter-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
+   "text": "Account acct-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
    "told": {
     "message": "Usage limit reached",
-    "row": "Usage limit reached.\n\nAccount peter-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices."
+    "row": "Usage limit reached.\n\nAccount acct-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices."
    }
   },
   {
    "account_wait": false,
    "explained": "",
    "kind": "usage_limit",
-   "provider_message": "ACCOUNT PETER-X IS SUSPENDED, POSSIBLY DUE TO REACHING THE MONTHLY SPENDING LIMIT OR FAILURE TO PAY PAST INVOICES.",
+   "provider_message": "ACCOUNT ACCT-X IS SUSPENDED, POSSIBLY DUE TO REACHING THE MONTHLY SPENDING LIMIT OR FAILURE TO PAY PAST INVOICES.",
    "resets": false,
-   "text": "ACCOUNT PETER-X IS SUSPENDED, POSSIBLY DUE TO REACHING THE MONTHLY SPENDING LIMIT OR FAILURE TO PAY PAST INVOICES.",
+   "text": "ACCOUNT ACCT-X IS SUSPENDED, POSSIBLY DUE TO REACHING THE MONTHLY SPENDING LIMIT OR FAILURE TO PAY PAST INVOICES.",
    "told": {
     "message": "Usage limit reached",
-    "row": "Usage limit reached.\n\nACCOUNT PETER-X IS SUSPENDED, POSSIBLY DUE TO REACHING THE MONTHLY SPENDING LIMIT OR FAILURE TO PAY PAST INVOICES."
+    "row": "Usage limit reached.\n\nACCOUNT ACCT-X IS SUSPENDED, POSSIBLY DUE TO REACHING THE MONTHLY SPENDING LIMIT OR FAILURE TO PAY PAST INVOICES."
    }
   },
   {
    "account_wait": false,
    "explained": "",
    "kind": "usage_limit",
-   "provider_message": "claude exited rc=1: Account peter-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
+   "provider_message": "claude exited rc=1: Account acct-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
    "resets": false,
-   "text": "claude exited rc=1: Account peter-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
+   "text": "claude exited rc=1: Account acct-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices.",
    "told": {
     "message": "Usage limit reached",
-    "row": "Usage limit reached.\n\nclaude exited rc=1: Account peter-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices."
+    "row": "Usage limit reached.\n\nclaude exited rc=1: Account acct-x is suspended, possibly due to reaching the monthly spending limit or failure to pay past invoices."
    }
   },
   {

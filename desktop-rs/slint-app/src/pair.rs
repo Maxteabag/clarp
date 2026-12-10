@@ -140,7 +140,7 @@ mod tests {
         for list in [&["--pair"][..], &["--pair", "https://host"], &["--pair", "https://host", "--headless"], &["--pair", "https://host", "  "]] {
             assert!(matches!(arguments(&args(list)), Some(Err(message)) if message.starts_with("usage:")), "{list:?}");
         }
-        for url in ["workstation-b", "ftp://host", "https://"] {
+        for url in ["studio", "ftp://host", "https://"] {
             assert!(matches!(arguments(&args(&["--pair", url, "123456"])), Some(Err(message)) if message.contains("not a Pod server URL")), "{url}");
         }
     }

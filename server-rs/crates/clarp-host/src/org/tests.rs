@@ -39,7 +39,7 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
         org_id: "org-acme".to_string(),
         revision,
         issued_at: 1_765_000_000_000,
-        user_id: "usr-peter".to_string(),
+        user_id: "usr-alice".to_string(),
         groups: vec!["sales".to_string()],
         effective_classification: classification.to_string(),
         require_local_stt: false,
@@ -295,8 +295,8 @@ fn prompt_shield_and_egress_dlp_protect_external_peers_and_secrets() {
         id: "msg-2".to_string(),
         room_id: "room-eng".to_string(),
         seq: 8,
-        from_user_id: "usr-peter".to_string(),
-        from_display_name: "Peter".to_string(),
+        from_user_id: "usr-alice".to_string(),
+        from_display_name: "Alice".to_string(),
         from_agent: None,
         trust_tier: "internal".to_string(),
         body: "Please summarize the Q4 roadmap.".to_string(),
@@ -307,7 +307,7 @@ fn prompt_shield_and_egress_dlp_protect_external_peers_and_secrets() {
     assert_eq!(clean.capability_profile, CapabilityProfile::full());
     assert_eq!(
         clean.framed_prompt,
-        "[Peter]: Please summarize the Q4 roadmap."
+        "[Alice]: Please summarize the Q4 roadmap."
     );
 
     let pem_begin = concat!("-----", "BEGIN RSA PRIVATE KEY", "-----");
@@ -330,7 +330,7 @@ fn prompt_shield_and_egress_dlp_protect_external_peers_and_secrets() {
     assert!(!scrubbed.scrubbed.contains("MIIEowIBAAKCAQEA"));
 
     assert_eq!(
-        format_attributed_turn("Peter [Admin]\n", "Ship it"),
-        "[Peter Admin]: Ship it"
+        format_attributed_turn("Alice [Admin]\n", "Ship it"),
+        "[Alice Admin]: Ship it"
     );
 }

@@ -357,7 +357,7 @@ under 3 s, both deliberately not built before the demo:
   the real reply follows through the normal queue. It hides the wait but
   does not shorten it. Make it an opt-in per ring (`clarp-admin call ring
   --ack "Et øyeblikk."`), off by default. Build it only after a yes from
-  Peter or Koko: Peter has banned fillers elsewhere.
+  the owner or Koko: the owner has banned fillers elsewhere.
 - **Warm provider process for the call.** Keep the agent's provider process
   running (stream-json) while its call is live, so each turn skips the
   spawn/resume. A related lever: start TTS on the first finished sentence

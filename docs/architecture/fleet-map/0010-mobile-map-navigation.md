@@ -4,7 +4,7 @@ Status: Accepted. Explicit owner request, 2026-09-06.
 
 ## Context
 
-Peter now asks for a mobile-friendly map after receiving tailnet links. This
+The owner now asks for a mobile-friendly map after receiving tailnet links. This
 supersedes the desktop-only 900 × 600 gate in ADR 0005 and the earlier vision.
 The other runtime, evidence and stability requirements remain in force.
 

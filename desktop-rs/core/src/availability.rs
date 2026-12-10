@@ -14,7 +14,7 @@
 //! agent's answer arrives. An older Host sends neither and shows nothing new.
 //!
 //! The open chat's header says it shorter and only while the agent cannot
-//! answer the user now ([`header_line`]; Peter, 26 Nov 2026: no banner, one
+//! answer the user now ([`header_line`]; owner decision, 26 Nov 2026: no banner, one
 //! short calm line in the subtitle, never while it works visibly on the
 //! user's own message): "Answering other agents · 1 ahead of you",
 //! "Restarting · ~20 s", "Switching account", "Host updating", "No sign of
@@ -486,7 +486,7 @@ mod tests {
         header_line(&of(value).expect("an availability"), audience, at(NOW))
     }
 
-    /// Peter, 26 Nov 2026: the header shows it only while the agent cannot
+    /// Owner decision (26 Nov 2026): the header shows it only while the agent cannot
     /// answer the user now, never while it works visibly on the user's own
     /// message; work for other agents still keeps the user waiting.
     #[test]

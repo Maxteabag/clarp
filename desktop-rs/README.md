@@ -85,7 +85,7 @@ Screenshots land in `slint-app/docs/checks/` by default.
 
 ## Install
 
-On Peter's machines `clarpd` (in dotfiles) builds `main`'s `desktop-rs` in a
+On the owner's machines `clarpd` (in dotfiles) builds `main`'s `desktop-rs` in a
 private worktree when the installed build is older, installs the stripped
 binary to `~/.local/lib/clarp-slint/clarp-slint`, and opens it.
 `clarpd --no-update` opens the installed build.

@@ -14,7 +14,7 @@ fn phones_can_use_both_relay_names_and_an_extra_refusal_leaves_the_primary_up() 
     let extra_credential = extra_dir.join("relay.json");
     let contents = json!({
         "url": "https://old-relay.example",
-        "host_id": "workstation-a-old",
+        "host_id": "workstation-old",
         "key": extra_key,
     });
     std::fs::write(&extra_credential, contents.to_string()).unwrap();
@@ -34,12 +34,12 @@ fn phones_can_use_both_relay_names_and_an_extra_refusal_leaves_the_primary_up() 
     );
     let mut primary = worker.session();
     let mut extra = worker.session();
-    let extra_dial = "/connect?host=workstation-a-old";
+    let extra_dial = "/connect?host=workstation-old";
     if primary.dialled == extra_dial {
         std::mem::swap(&mut primary, &mut extra);
     }
     let primary_key = "ab".repeat(32);
-    assert_eq!(primary.dialled, "/connect?host=workstation-a-test");
+    assert_eq!(primary.dialled, "/connect?host=workstation-test");
     assert_eq!(
         primary.authorization.as_deref(),
         Some(format!("Bearer {primary_key}").as_str())
@@ -61,10 +61,10 @@ fn phones_can_use_both_relay_names_and_an_extra_refusal_leaves_the_primary_up() 
     assert!(before.json()["server_id"].is_string());
 
     let status = host.get("/network/relay");
-    assert_eq!(status["host_id"], "workstation-a-test");
-    assert_eq!(status["connections"][0]["host_id"], "workstation-a-test");
+    assert_eq!(status["host_id"], "workstation-test");
+    assert_eq!(status["connections"][0]["host_id"], "workstation-test");
     assert_eq!(status["connections"][0]["state"], "connected");
-    assert_eq!(status["connections"][1]["host_id"], "workstation-a-old");
+    assert_eq!(status["connections"][1]["host_id"], "workstation-old");
     assert_eq!(status["connections"][1]["state"], "connected");
     assert!(!status.to_string().contains(&primary_key));
     assert!(!status.to_string().contains(&extra_key));
@@ -72,7 +72,7 @@ fn phones_can_use_both_relay_names_and_an_extra_refusal_leaves_the_primary_up() 
         "/pairing/issue",
         json!({ "device_name": "New phone", "scope": "full", "relay": true }),
     );
-    assert_eq!(issued["url"], "https://relay.example/h/workstation-a-test");
+    assert_eq!(issued["url"], "https://relay.example/h/workstation-test");
 
     drop(extra);
     let stream = worker

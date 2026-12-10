@@ -25,7 +25,7 @@ open; how glibc keeps its memory (`MALLOC_ARENA_MAX`). And like that unit, this 
 the Host writes and what a turn makes is its user's alone.
 
 On that path, every tool of the Python Host has this Host's tool of the same name in front of it. Other
-programs whose names begin with `clarp` may be on it too: on workstation-a, ten helpers of the owner's own
+programs whose names begin with `clarp` may be on it too: on workstation, ten helpers of the owner's own
 (`clarp-prompt`, `clarp-contacts`, `clarpd`, `clarp-master` and others, linked into `~/.local/bin` from his
 dotfiles). They are not a Host's tools and are left as they are; `clarp-prompt` calls `clarp-admin` by name,
 which is this Host's.
@@ -44,7 +44,7 @@ paired the Host is installed with `--push-relay off`, so that it speaks to nobod
 installer keeps what an installation was told (`~/.config/clarp-host/install.conf`), so an update leaves the
 relay off; `--push-relay default` turns it on when a phone is paired.
 
-## The installation on workstation-a
+## The installation on workstation
 
 Installed on 15 Nov 2026 at 17:14 CET from the release build of `d9868bea`, with
 `tools/install-host --push-relay off --start`. One agent lives there: `Soak` (session `soak`), Claude Code on
@@ -53,12 +53,12 @@ lead's own agent on the Python Host (`rust-host-soak-1`), so that the owner sees
 does not come back by itself after the machine is started again: the lead looks after it, and a run that is
 started again goes on counting where the evidence ends.
 
-The soak stopped for good at 09:37 on 22 Nov 2026 and must never be scheduled again. Peter's
+The soak stopped for good at 09:37 on 22 Nov 2026 and must never be scheduled again. The owner's
 21 Nov rule in [AGENTS.md](../../AGENTS.md) forbids tests that start automatically or on a schedule.
 The record ends at 285 rounds over 159.5 hours (15 Nov 17:15 to 22 Nov 08:47), with no messages lost
 or doubled and 107 Host restarts between rounds, zero during a round. The week of real use is measured
 on agents using the Rust Host, starting with Mochi (since 21 Nov at 18:49) and including any agent
-Peter moves, with one audit of their conversations at the end.
+the owner moves, with one audit of their conversations at the end.
 
 Since 16 Nov 2026, 18:23, the agents of this test are Codex agents, by the owner's word that day: "if he's
 going to test live agents on the host use codex. Use Claude only if testing Claude. But use sonnet." The
@@ -506,7 +506,7 @@ path a turn's commands run with. At 20:46:17 a Codex agent of the check above ra
 through a login shell (`bash -lc`, which a Codex model starts when it likes). A login shell runs the user's
 profile first; the profile on this machine puts `~/.local/bin` in front; the Python Host's `clarp-admin`
 is there, and it sets its own Host's environment before it runs, whatever the turn's said. The request went
-to the Python Host on workstation-a. Measured there, with that Host's own tool and nothing changed: one entry in
+to the Python Host on workstation. Measured there, with that Host's own tool and nothing changed: one entry in
 its trail of rings, refused, `agent required`. No ring was placed and no phone rang. A probe a few minutes
 later read that Host's ring status the same wrong way and wrote nothing. The release owner of the Python
 Host was told the same hour.
@@ -529,7 +529,7 @@ all of them, which is what the hand-over reads.
 ## The fence holds
 
 The release owner installed the wrappers that hand over (issue 388, PR 390) on both machines on 17 Nov at
-01:54, and said so at 13:42. Shown from this side on workstation-a at 13:46, on the installed Host
+01:54, and said so at 13:42. Shown from this side on workstation at 13:46, on the installed Host
 (`4581f4bd`), with `verify-wrappers.py`: first what is installed, then the wrapper without a model, then one
 real turn of Codex by an agent of the check's own.
 
@@ -550,13 +550,13 @@ real turn of Codex by an agent of the check's own.
 One of the check's 25 points failed, and it was the check's own: it looked for a label of four words on
 the agent's row, where a label an agent gives itself is cut to three words and twenty signs, as the Python
 tool cuts it. The call had ended well; the same write was then shown without a model, with a label that
-fits. Not shown: zsh (the wrapper is a `/bin/sh` script whatever starts it), and workstation-b, which has no
+fits. Not shown: zsh (the wrapper is a `/bin/sh` script whatever starts it), and studio, which has no
 Rust Host. The release owner was told what it showed, to close the issue on it.
 
 ## Through the connection relay
 
 On 16 Nov 2026 at 21:54 the installed Host (`6390a692`) was told to use the relay (`tools/install-host
---relay on --start`) under a name of the battle test's own, `workstation-a-rust`, which whoever keeps the relay
+--relay on --start`) under a name of the battle test's own, `workstation-rust`, which whoever keeps the relay
 had made for it; no phone is paired under that name. It dialled by itself: connected after 143 ms, one line
 in the journal (`relayConnectionOpened`), and `clarp-host network relay status` showed the relay's address,
 the name, the address a phone would be paired with, and `connected`.
@@ -584,7 +584,7 @@ on the real relay and the dial after it (shown against the stand-in), and the ow
 
 **Voice, as the owner's phone uses it** (16 Nov, 23:19, on the build of `a60c7839`). Counted on his Hosts over
 three days, his voice goes as clips: what he says is sent to be heard (`POST /transcribe`, 56 times on
-workstation-a), and what an agent says aloud is fetched as a clip; the sockets of live voice were asked not once,
+workstation), and what an agent says aloud is fetched as a clip; the sockets of live voice were asked not once,
 on either Host. So that is what was shown through the relay's public address, by a device of the check's own
 that was paired through the relay: it asked a Codex agent for a spoken reply; the clip was announced to it
 four seconds after its message; the whole clip came through the relay in 0.52 seconds (39,750 bytes of
@@ -949,7 +949,7 @@ main is ahead of it. The owner was told by a card at 11:03, and the release owne
 Codex agents share the account, by a message.
 
 How it ended: the owner answered the card within a minute ("see if you can redeem usage or move some codex
-hotseat accounts to workstation-a from workstation-b"). The machine's two saved accounts were both used up with
+hotseat accounts to workstation from studio"). The machine's two saved accounts were both used up with
 no reset to redeem (the business seat until 23 Nov), so one idle seat was moved over from the other machine
 with the owner's own tool at 11:36:04; the Python Host's account selector made it the machine's login
 eleven seconds later, and Codex answered again. The four waiting turns were not left to go on: they had
@@ -1021,7 +1021,7 @@ and a goal read from its start, which need days to pass (the rules for both are 
 ## Antigravity, the real tool, outside a Host
 
 Not a test of an installed Host: what the port of Antigravity assumes of the tool, asked of the tool itself
-before the port was landed. agy 1.5.10 on workstation-a, 17 Nov at 14:01, two calls on its cheapest model
+before the port was landed. agy 1.5.10 on workstation, 17 Nov at 14:01, two calls on its cheapest model
 (`gemini-3.8-flash-low`), each started as the Host starts it and in a home made for the two (its login
 linked, its settings copied), so that nothing was added to its user's own conversations.
 
@@ -1036,7 +1036,7 @@ its directory replaced), and the reader takes what a command printed out of what
 
 ## Antigravity through the installed Host
 
-The Host installed on workstation-a from main `01252f59` (17 Nov at 15:42, back on the relay after 86 ms, its
+The Host installed on workstation from main `01252f59` (17 Nov at 15:42, back on the relay after 86 ms, its
 23 agents as before), with the real agy 1.5.10 as the installer found it. One check
 (`verify-agy.py`, 26 points, all held, eight seconds), which ran ONE turn of a model: an agent of the
 check's own on agy's cheapest model (`gemini-3.8-flash-low`), in a directory of the kind both Hosts take
@@ -1059,7 +1059,7 @@ the only other process in it is the worker that listens (speech in, its model lo
 
 ## A conversation made shorter, through the installed Host
 
-The Host installed on workstation-a from main `374ed321` (17 Nov at 16:36, back on the relay after 93 ms, its
+The Host installed on workstation from main `374ed321` (17 Nov at 16:36, back on the relay after 93 ms, its
 23 agents as before), with the real Claude Code 2.1.321 on Sonnet: Claude is what is tried here. One
 check (`verify-compact.py`, 23 seconds), three short turns of a model and the compaction, in a directory
 of the kind both Hosts take for their own scratch.
@@ -1146,7 +1146,7 @@ was near either).
 
 ## The desk of the account seats, read with the owner's real tool
 
-18 Nov 2026, 00:26, on workstation-a, build `4163b344` installed half a minute before (the installer found the
+18 Nov 2026, 00:26, on workstation, build `4163b344` installed half a minute before (the installer found the
 owner's tool and named it to the Host: `--seats-tool`; the Host runs beside the Python Host, so it
 tells the tool to renew no login).
 
@@ -1169,7 +1169,7 @@ fails on the real tool.
 
 ## The Host's own terminal, at its door and through the real relay
 
-18 Nov 2026, 03:05, on workstation-a, build `94021214` installed a minute before. The check opens the
+18 Nov 2026, 03:05, on workstation, build `94021214` installed a minute before. The check opens the
 terminal as an app does, twice: at the Host's door with the administrator's token, and through the
 real connection relay with a device of the check's own (two were paired through the relay's address,
 one of full scope and one of limited scope, and both were revoked at the end). The shell is the owner's
@@ -1199,7 +1199,7 @@ held by the Host's tests against a stand-in for the relay.
 
 ## An agent's own terminal, with the real tool, and a turn that waits for it
 
-18 Nov 2026, 03:57, on workstation-a, build `3fab2d7b` installed a minute before. The check makes an agent
+18 Nov 2026, 03:57, on workstation, build `3fab2d7b` installed a minute before. The check makes an agent
 of its own that Codex runs (the owner's rule for live test agents), opens its terminal at the Host's door
 with the administrator's token as an app does, and types nothing into the tool: a prompt typed there
 would be a turn of a model. What the tool asks of the terminal itself (where the cursor is) is answered
@@ -1432,18 +1432,18 @@ It is run by hand, once, at the end of the week, on each Host. It is never sched
 of 21 Nov 2026 forbids tests that start by themselves.
 
 ```sh
-# the first agent moved to the workstation-a Host, a week from when it came:
+# the first agent moved to the workstation Host, a week from when it came:
 server-rs/tools/week-audit --session <its session> --since 2026-11-21T18:49+01:00 --until 2026-11-28T18:49+01:00
-# the whole fleet, on workstation-a and (by ssh, the same script) on workstation-b, on 29 Nov at 20:00:
+# the whole fleet, on workstation and (by ssh, the same script) on studio, on 29 Nov at 20:00:
 server-rs/tools/week-audit --since 2026-11-22T20:00+01:00 --until 2026-11-29T20:00+01:00
 ```
 
 The method was proved on 23 Nov 2026 over the last 24 hours of both Hosts, on the build of
-`49595e92`. workstation-a: 98 agents with activity, 2,820 messages, 2,791 turns ended (2,770 completed,
+`49595e92`. workstation: 98 agents with activity, 2,820 messages, 2,791 turns ended (2,770 completed,
 5 failed with the Host's sentence, 16 interrupted), 28 follow-ups read into running turns; no message
 doubled, none stuck, and one lost: a probe agent's message sent a few seconds after the agent was moved
 to Codex. It waited for a Codex account, the account selector answered that none served it, and the
-message ended with no turn end and no sentence. The lead was told. workstation-b: 51 agents,
+message ended with no turn end and no sentence. The lead was told. studio: 51 agents,
 556 messages, 556 turns ended (281 completed, 273 failed, 2 interrupted); none lost, doubled or stuck. Of
 the failed turns, 255 were automated heartbeat checks that waited for a Claude account and ended when the
 selector answered that none served them; the Host wrote no sentence under them.

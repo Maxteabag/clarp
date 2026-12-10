@@ -40,7 +40,7 @@ Pod does **not** re-implement an LLM MCP tool-execution loop. Native harnesses k
 
 ### D. 4 Unified Collaboration & Runtime Modes
 1. **Personal Host Joined to Org (`pod-host --org <url>`):** Private personal agents stay strictly local/invisible; org-scoped agents inherit mandatory rules, group skills, and approved MCPs.
-2. **Shared Org Agents (on Dedicated Isolated Runners):** Always-on shared team agents running in containers with org credentials only, **multi-user attribution** (`[Peter]: ...` / `[Sara]: ...`), shared memory, and shared artifacts.
+2. **Shared Org Agents (on Dedicated Isolated Runners):** Always-on shared team agents running in containers with org credentials only, **multi-user attribution** (`[Alice]: ...` / `[Sara]: ...`), shared memory, and shared artifacts.
 3. **Transfer / Graduate Local Agent -> Shared Org Agent:** Built on `moving-an-agent` + Transit with a mandatory **Pre-Transfer Privacy & DLP Gate** (choose Clean Handoff vs Full Scrubbed History; strips local paths, `.env`/tokens, and private turns; shows diff preview before upload).
 4. **Group Chats & Cross-Colleague Rooms (Open Room Protocol `v1`):** Hosted on `pod-org-server` via 5 HTTP+SSE endpoints (`POST /v1/rooms/:id/messages`, `GET /v1/rooms/:id/events`, `GET /v1/rooms/:id/history`, `POST /v1/rooms/:id/stop`, `GET /v1/peers/:id/card`) + `pod-bridge-mcp` (~200 LOC) for non-Pod colleagues, protected by 3-layer Host-enforced Prompt Shields (signed untrusted framing, pre-delivery screening, structural capability downgrade + egress DLP + `max_hops = 2`).
 

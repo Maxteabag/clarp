@@ -64,7 +64,7 @@ lost. The fence lasts only for that check, never minutes; there are no
 attempts, budget or backoff. Status shows `mode: "natural"` and phase
 `waiting_idle` with the live blockers, and `last_event` `seal_missed` when a
 check found something. Users see "Waiting for the Clarp update" only during
-that brief check. A fully idle runtime still hands over at once. Peter asked
+that brief check. A fully idle runtime still hands over at once. The owner asked
 for this (via Solu, rda0af9c6fdc2) after the fenced retries held messages for
 up to 15 minutes again and again.
 

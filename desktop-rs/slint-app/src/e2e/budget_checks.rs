@@ -42,7 +42,7 @@ const SETTLE: Duration = Duration::from_millis(1500);
 const MEASURE: Duration = Duration::from_secs(5);
 
 /// The display's rate: 60 Hz, or CLARP_BUDGET_HZ (120 for a laptop panel
-/// like Peter's).
+/// like the owner's).
 fn hz() -> u32 {
     std::env::var("CLARP_BUDGET_HZ").ok().and_then(|v| v.parse().ok()).filter(|hz| *hz > 0).unwrap_or(60)
 }

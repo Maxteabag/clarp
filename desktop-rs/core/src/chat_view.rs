@@ -155,7 +155,7 @@ pub fn set_own(settings: &mut crate::settings::Settings, key: &str, view: Option
 /// pending, failed, or delivered but not yet sent back by the Host
 /// (`sent_here`). A message steered into a running turn is answered 2xx at
 /// once but comes back tagged only when the turn reads it; hiding it
-/// meanwhile made Peter's own message vanish (23 Nov 2026).
+/// meanwhile made the user's own message vanish (23 Nov 2026).
 pub fn in_conversation(row: &Message) -> bool {
     if row.view.is_empty() {
         return row.role == "user" && (row.pending || row.delivery_failed || row.sent_here);

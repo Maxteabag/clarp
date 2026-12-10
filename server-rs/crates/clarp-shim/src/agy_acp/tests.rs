@@ -110,11 +110,11 @@ fn a_driver_line_carries_its_own_fields() {
 fn may_outlive_prompt_ignores_shell_commands_and_files_mentioning_swarm_or_subagent() {
     let shell_swarm = schema::ToolCall {
         tool_call_id: "c1".into(),
-        title: Some("sleep 3 && echo build-vm-done".into()),
+        title: Some("sleep 3 && echo swarm-job-done".into()),
         kind: Some("execute".into()),
         status: Some("in_progress".into()),
         raw_input: Some(json!({
-            "CommandLine": "sleep 3 && echo build-vm-done",
+            "CommandLine": "sleep 3 && echo swarm-job-done",
             "WaitMsBeforeAsync": 5000
         })),
         ..schema::ToolCall::default()

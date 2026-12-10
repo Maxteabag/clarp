@@ -1,5 +1,5 @@
 //! A Host that does not answer, per Host (the shared "Host not answering"
-//! spec, Peter's go of 28 Nov 2026). The primary engine watches every Host it
+//! spec, approved 28 Nov 2026). The primary engine watches every Host it
 //! reads, itself and each peer: once one is out of reach it probes that Host
 //! alone (`GET /server-info`, 8 s at most, off the UI thread) on a 2, 5, 10,
 //! 30 s, then once a minute backoff, names the most likely reason

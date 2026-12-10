@@ -6,7 +6,7 @@ Status: Accepted. Owner instruction, 2026-09-06.
 
 A large selected workspace beside miniaturized nearby workspaces made identical
 repositories and agents appear intrinsically different in size or importance.
-Peter explicitly asked to remove single-object focus and show an overall map.
+The owner explicitly asked to remove single-object focus and show an overall map.
 This resolves the sizing exploration in ADR 0008 and supersedes focus promotion
 in the initial Flow prototype, while preserving the goals of ADR 0007.
 

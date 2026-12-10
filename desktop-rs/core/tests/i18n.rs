@@ -99,7 +99,7 @@ fn lists_join_in_the_language() {
     assert_eq!(format::and_list::<&str>("en", &[]), "");
     assert_eq!(format::and_list("en", &["Arnold"]), "Arnold");
     assert_eq!(format::and_list("en", &["Arnold", "Hazel"]), "Arnold and Hazel");
-    assert_eq!(format::and_list("en", &["laptop", "studio", "workstation-a"]), "laptop, studio and workstation-a");
+    assert_eq!(format::and_list("en", &["laptop", "studio", "workstation"]), "laptop, studio and workstation");
     assert_eq!(format::and_list("es", &["Arnold", "Iris"]), "Arnold e Iris");
     assert_eq!(format::and_list("es", &["Arnold", "Hazel"]), "Arnold y Hazel");
     assert_eq!(format::and_list("nb", &["Arnold", "Hazel"]), "Arnold og Hazel");

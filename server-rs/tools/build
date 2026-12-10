@@ -29,7 +29,7 @@
 # A build that needs another free-space floor sets CLARP_BUILD_MIN_FREE_BYTES to its own byte count,
 # higher or lower.
 #
-# Peter, 26 Nov 2026: no queue and no arbitrary limits. This script copies this checkout's server-rs/
+# Owner policy (26 Nov 2026): no queue and no arbitrary limits. This script copies this checkout's server-rs/
 # to the build machine and runs cargo there at once, at ordinary priority, in that checkout's copy
 # with a target directory per checkout, so a second run is incremental. Only a job of the same
 # checkout waits, for the copy (build-queue.py's own_copy), which it holds from publishing its

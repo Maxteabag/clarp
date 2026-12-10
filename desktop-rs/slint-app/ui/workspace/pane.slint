@@ -28,7 +28,7 @@ export component Pane inherits Rectangle {
         root.pane.availability != "" ? root.pane.availability : root.clean-status);
     // An agent's chat has a header inside its frame: its avatar, its name
     // and under the name the quiet line (`header-info`), where why it
-    // cannot answer now shows (#918; Peter, 26 Nov 2026). A pair room and
+    // cannot answer now shows (#918; 26 Nov 2026). A pair room and
     // an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
     property <bool> agent-header: root.pane.session != "" && !root.pane.pair && !root.instant-here;

@@ -143,7 +143,7 @@ fn speaker_thread(inbox: std::sync::mpsc::Receiver<Command>, device: bool) {
     let mut playing: Option<Sink> = None;
     // Since when the open device has had nothing to play. A quiet app holds
     // no stream: an open sink keeps a running playback stream in the sound
-    // server (mixing silence, resampled), which Peter heard as noise
+    // server (mixing silence, resampled), which was audible as noise
     // (23 Nov 2026). It closes after IDLE_CLOSE and opens again for the next clip.
     let mut idle_since: Option<std::time::Instant> = None;
     loop {

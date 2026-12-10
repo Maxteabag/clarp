@@ -27,7 +27,7 @@ fn an_agents_message_is_a_prompt_with_its_sender_first_line_and_key() {
 #[test]
 fn the_users_own_words_and_replies_are_not_prompts() {
     assert!(agent_prompt::of(&message(json!({"id": "u1", "role": "user", "text": "Hello"}))).is_none());
-    assert!(agent_prompt::of(&message(json!({"id": "u2", "role": "user", "origin": "user", "sender_name": "Peter", "text": "Hi"}))).is_none());
+    assert!(agent_prompt::of(&message(json!({"id": "u2", "role": "user", "origin": "user", "sender_name": "Alice", "text": "Hi"}))).is_none());
     assert!(agent_prompt::of(&message(json!({"id": "a1", "role": "assistant", "origin": "agent", "sender_name": "Rachel", "text": "Done"}))).is_none());
 }
 

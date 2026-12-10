@@ -543,7 +543,7 @@ fn a_stopped_turn_keeps_earlier_output_and_discards_output_from_retirement() {
     let mut world = World::new("stop-output");
     let mut actor = world.open();
     world.send(&mut actor, "u-1", "stop this", Admission::Queue);
-    let (_, out) = actor.stop("peter", world.tick()).unwrap();
+    let (_, out) = actor.stop("alice", world.tick()).unwrap();
     world.carry_out(&mut actor, out);
     world.says(1, "An answer printed after Stop.");
     world.exits(1, Some(0), None);
@@ -559,7 +559,7 @@ fn a_stopped_turn_keeps_earlier_output_and_discards_output_from_retirement() {
 
     world.send(&mut actor, "u-2", "stop this too", Admission::Queue);
     world.says(2, "Words printed before Stop.");
-    let (_, out) = actor.stop("peter", world.tick()).unwrap();
+    let (_, out) = actor.stop("alice", world.tick()).unwrap();
     world.carry_out(&mut actor, out);
     world.says(2, "More words printed after Stop.");
     world.exits(2, Some(0), None);
@@ -584,7 +584,7 @@ fn a_stop_is_passed_to_the_shim_and_a_direct_message_takes_the_place_of_the_live
     assert_eq!(actor.status().waiting, vec![TurnId(2)]);
 
     let now = world.tick();
-    let (told, out) = actor.stop("peter", now).unwrap();
+    let (told, out) = actor.stop("alice", now).unwrap();
     assert_eq!(told, 1);
     assert!(matches!(
         &out.actions[..],
@@ -599,7 +599,7 @@ fn a_stop_is_passed_to_the_shim_and_a_direct_message_takes_the_place_of_the_live
     let status = actor.status();
     assert_eq!(
         status.last.unwrap().outcome,
-        Outcome::stopped(clarp_kernel::control::Control::by("peter"))
+        Outcome::stopped(clarp_kernel::control::Control::by("alice"))
     );
     assert_eq!(
         (status.live, status.waiting),
@@ -631,13 +631,13 @@ fn a_stop_is_passed_to_the_shim_and_a_direct_message_takes_the_place_of_the_live
         "still held, until a resume"
     );
     let now = world.tick();
-    let (was_held, out) = actor.resume("peter", now).unwrap();
+    let (was_held, out) = actor.resume("alice", now).unwrap();
     assert!(was_held);
     world.carry_out(&mut actor, out);
     assert_eq!(world.took, vec![1, 3, 4, 2]);
     let now = world.tick();
     assert!(
-        !actor.resume("peter", now).unwrap().0,
+        !actor.resume("alice", now).unwrap().0,
         "a mailbox that is not held cannot be resumed"
     );
     assert_eq!(world.stopped, vec![1, 3]);
@@ -2612,7 +2612,7 @@ fn a_restart_rejoins_a_running_turn_and_starts_one_that_no_shim_took() {
     // A stop that was decided and maybe never heard is told again.
     let mut actor = actor;
     let now = world.tick();
-    let (_, unheard) = actor.stop("peter", now).unwrap();
+    let (_, unheard) = actor.stop("alice", now).unwrap();
     assert!(matches!(&unheard.actions[..], [Action::Stop { .. }]));
     drop(actor);
     let actor = world.open();
@@ -3011,7 +3011,7 @@ fn what_became_of_the_turn_of_a_message_is_told_by_the_messages_id() {
     assert_eq!(fate(&actor, "u-3"), TurnFate::Waits);
     // One that is taken back before its turn began is gone: it will never run.
     let now = world.tick();
-    let (was_waiting, out) = actor.withdraw(TurnId(3), "peter", now).unwrap();
+    let (was_waiting, out) = actor.withdraw(TurnId(3), "alice", now).unwrap();
     assert!(was_waiting);
     world.carry_out(&mut actor, out);
     assert_eq!(fate(&actor, "u-3"), TurnFate::Gone);
@@ -3069,7 +3069,7 @@ fn what_became_of_the_turn_of_a_message_is_told_by_the_messages_id() {
     // A turn that is stopped ends with no words of its own.
     world.send(&mut actor, "u-5", "go on", Admission::Queue);
     let now = world.tick();
-    let (told, out) = actor.stop("peter", now).unwrap();
+    let (told, out) = actor.stop("alice", now).unwrap();
     assert_eq!(told, 1);
     world.carry_out(&mut actor, out);
     assert_eq!(
@@ -3150,7 +3150,7 @@ fn what_an_agent_last_finished_for_its_user_is_the_end_of_the_turn_their_newest_
     world.send(&mut actor, "u-3", "and then?", Admission::Later);
     assert_eq!(finished(&actor), None);
     let now = world.tick();
-    let (was_waiting, out) = actor.withdraw(TurnId(4), "peter", now).unwrap();
+    let (was_waiting, out) = actor.withdraw(TurnId(4), "alice", now).unwrap();
     assert!(was_waiting);
     world.carry_out(&mut actor, out);
     assert_eq!(finished(&actor), the("u-1", "the first answer", first));
@@ -3183,7 +3183,7 @@ fn what_an_agent_last_finished_for_its_user_is_the_end_of_the_turn_their_newest_
     world.says(7, r#"{"reply": "as far as I got"}"#);
     world.hint(&mut actor);
     let now = world.tick();
-    let (_, out) = actor.stop("peter", now).unwrap();
+    let (_, out) = actor.stop("alice", now).unwrap();
     world.carry_out(&mut actor, out);
     world.exits(7, None, Some(15));
     world.hint(&mut actor);
@@ -3192,7 +3192,7 @@ fn what_an_agent_last_finished_for_its_user_is_the_end_of_the_turn_their_newest_
     assert_ne!(stopped.closes, "u-5b");
     assert_eq!(finished(&actor), None);
     let now = world.tick();
-    let (_, out) = actor.resume("peter", now).unwrap();
+    let (_, out) = actor.resume("alice", now).unwrap();
     world.carry_out(&mut actor, out);
     // Nor did one that ran to its end and said nothing.
     world.send(&mut actor, "u-6", "say nothing", Admission::Queue);
@@ -7744,7 +7744,7 @@ fn a_stop_after_the_answer_ends_the_process_and_not_the_turn() {
     world.says(1, ANSWERED);
     world.hint(&mut actor);
 
-    let (told, out) = actor.stop("peter", world.tick()).unwrap();
+    let (told, out) = actor.stop("alice", world.tick()).unwrap();
     assert_eq!(told, 0, "no turn is told to end");
     assert!(
         out.actions.iter().any(|action| matches!(
@@ -7919,7 +7919,7 @@ fn a_stopped_claude_turn_ends_at_its_result_and_the_next_waits_for_the_exit() {
     claude_message(&mut world, 1, "a", "Halfway.", &["t1"]);
     world.hint(&mut actor);
 
-    let (told, out) = actor.stop("peter", world.tick()).unwrap();
+    let (told, out) = actor.stop("alice", world.tick()).unwrap();
     assert_eq!(told, 1);
     world.carry_out(&mut actor, out);
     // Interrupted, Claude Code says at once that its turn is over, and exits later.
@@ -7932,7 +7932,7 @@ fn a_stopped_claude_turn_ends_at_its_result_and_the_next_waits_for_the_exit() {
     assert!(status.live.is_none(), "over at its result");
     assert_eq!(
         status.last.unwrap().outcome,
-        Outcome::stopped(clarp_kernel::control::Control::by("peter"))
+        Outcome::stopped(clarp_kernel::control::Control::by("alice"))
     );
     assert_eq!(
         turn_ends(&actor),
@@ -8244,7 +8244,7 @@ fn what_a_stopped_turn_showed_is_what_its_conversation_keeps() {
     world.says(1, r#"{"tool": "Bash", "id": "t-1"}"#);
     world.says(1, r#"{"say": "Still waiting for it"}"#);
     world.hint(&mut actor);
-    let (_, out) = actor.stop("peter", world.tick()).unwrap();
+    let (_, out) = actor.stop("alice", world.tick()).unwrap();
     world.carry_out(&mut actor, out);
     world.exits(1, None, Some(15));
     world.hint(&mut actor);

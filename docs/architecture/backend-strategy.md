@@ -1,7 +1,7 @@
 # Backends as strategies
 
 Status: accepted 2026-09-25, implemented in five slices on
-`refactor/backend-strategy`. Owner: Peter. This document is the contract for
+`refactor/backend-strategy`. Owner: project owner. This document is the contract for
 every backend added after it.
 
 ## The rule

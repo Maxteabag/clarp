@@ -168,7 +168,7 @@ Pausing freezes a running step's clock: `active_ms` takes the elapsed time and `
 
 ## Receipts
 
-Every run leaves a receipt for every goal it handled, written or not (Peter, 14 Nov: "a receipt of every action it does"; feature `goal_keeper_receipts`, Host contract 97). A receipt is a row in `goal_keeper_receipts` (schema step v127). It holds the run and goal ids, the goal's title, the outcome and why, the steps changed (`{item_id, from, to, note}`, with a `held` entry where a completed claim without evidence was left in progress), the checkpoint text written, the source refs (message ids, job handles, goal events it read), the model, input and output tokens, the duration and any error. It never holds the prompt or transcript text.
+Every run leaves a receipt for every goal it handled, written or not (owner requirement, 14 Nov: "a receipt of every action it does"; feature `goal_keeper_receipts`, Host contract 97). A receipt is a row in `goal_keeper_receipts` (schema step v127). It holds the run and goal ids, the goal's title, the outcome and why, the steps changed (`{item_id, from, to, note}`, with a `held` entry where a completed claim without evidence was left in progress), the checkpoint text written, the source refs (message ids, job handles, goal events it read), the model, input and output tokens, the duration and any error. It never holds the prompt or transcript text.
 
 | Outcome | When |
 |---|---|

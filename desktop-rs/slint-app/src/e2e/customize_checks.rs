@@ -1,5 +1,5 @@
 //! `--check customize --out DIR`: every preference reached the ways people
-//! reach it (Peter, 2026-10-06: "customise everything… font size is missing
+//! reach it (owner feedback, 2026-10-06: "customise everything… font size is missing
 //! in Ctrl+K"). Ctrl+K finds "font size" with its description and value,
 //! + steps it in place and the chat is drawn again at the new size without
 //! rows overlapping or the reader's place moving; Backspace in Settings

@@ -8,7 +8,7 @@ Supersedes: Boat markers for agents in The Lantern Works.
 
 ## Context
 
-Peter explicitly asked for agent avatars instead of boats. This is a focused
+The owner explicitly asked for agent avatars instead of boats. This is a focused
 change to agent identity, not a request to replace the workshop/harbor world.
 
 ## Decision

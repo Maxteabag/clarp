@@ -8,7 +8,7 @@ Refines: 0007 (relevance and legible interactions), 0004 (existing portraits).
 
 ## Context
 
-Peter asked why the focused Stickline workspace is much larger than nearby
+The owner asked why the focused Stickline workspace is much larger than nearby
 workspaces and why the other agents appear so small. The Flow prototype expands
 one selected workspace and compresses other workspaces into navigation previews.
 It initially selects a workspace using recent activity, current occupants and
@@ -16,7 +16,7 @@ available file evidence. This is a focus/context display policy, not a statement
 about storage size, intrinsic importance or the scale of the agents' actual work.
 Its purpose was not sufficiently self-explanatory.
 
-Peter also asked that future procedurally generated visuals minimize reading and
+The owner also asked that future procedurally generated visuals minimize reading and
 redundancy. His concrete examples were the GitHub logo in place of a GitHub text
 heading, Maxteabag's actual profile image in place of a repeated owner name, and
 avoiding a “JS” badge when the displayed filename already ends in “.js”.

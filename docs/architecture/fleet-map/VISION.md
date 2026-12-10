@@ -1,6 +1,6 @@
 # The owner's vision
 
-Recorded from Peter's instructions on 2026-09-05 and 2026-09-06.
+Recorded from the owner's instructions on 2026-09-05 and 2026-09-06.
 
 The fleet map should let a person understand what their agents are doing by
 exploring a living world. It should be intuitive, expressive, fun and visually

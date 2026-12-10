@@ -14,7 +14,7 @@
         "tests": "2482",
         "time": "180.248",
         "timestamp": "2026-09-28T15:11:28.169976+02:00",
-        "hostname": "workstation-a"
+        "hostname": "workstation"
       },
       "failures": [
         "tests/unit/test_module_state_guard.py::test_no_new_module_state - Asse..."
@@ -30,7 +30,7 @@
         "tests": "2522",
         "time": "231.228",
         "timestamp": "2026-09-28T15:14:30.780943+02:00",
-        "hostname": "workstation-a"
+        "hostname": "workstation"
       },
       "failures": []
     },
@@ -44,7 +44,7 @@
         "tests": "375",
         "time": "156.473",
         "timestamp": "2026-09-28T15:18:25.294110+02:00",
-        "hostname": "workstation-a"
+        "hostname": "workstation"
       },
       "failures": []
     }

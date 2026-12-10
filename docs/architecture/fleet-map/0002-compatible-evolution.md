@@ -11,7 +11,7 @@ Supersedes: The earlier interpretation that routine novelty authorizes whole-wor
 Astra changed The Lantern Works' boats and workshops into a moth-and-loom world
 after observing additional paths, a checkout and actions. No evidence required
 boats to become moths. The prompt had conflated creative freedom with a request
-to redesign everything. Peter rejected that disruption and clarified the balance.
+to redesign everything. The owner rejected that disruption and clarified the balance.
 
 ## Decision
 

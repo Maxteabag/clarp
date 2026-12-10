@@ -516,7 +516,7 @@ fn a_stop_ends_the_live_turn_holds_the_mailbox_and_forgets_nothing() {
     a.user(12);
     assert_eq!(
         a.send(Command::Stop {
-            by: Control::by("peter"),
+            by: Control::by("alice"),
         })
         .unwrap(),
         vec![Effect::StopTurn { turn: TurnId(1) }]
@@ -530,7 +530,7 @@ fn a_stop_ends_the_live_turn_holds_the_mailbox_and_forgets_nothing() {
     // The process goes; whatever it reports, it went because it was told to.
     assert_eq!(a.finish(1), vec![], "the mailbox is held: nothing starts");
     assert!(
-        matches!(a.history.last(), Some(AgentEvent::Turn { change: TurnEvent::Settled { outcome: Outcome::Stopped { by, .. }, .. }, .. }) if by == "peter")
+        matches!(a.history.last(), Some(AgentEvent::Turn { change: TurnEvent::Settled { outcome: Outcome::Stopped { by, .. }, .. }, .. }) if by == "alice")
     );
     assert_eq!((a.live(), a.waiting()), (None, vec![2, 3]));
     // Background work that comes now is held with the rest.
@@ -540,7 +540,7 @@ fn a_stop_ends_the_live_turn_holds_the_mailbox_and_forgets_nothing() {
     // A resume lets them run, the oldest first.
     assert_eq!(
         a.send(Command::Resume {
-            by: "peter".to_string()
+            by: "alice".to_string()
         })
         .unwrap(),
         vec![Effect::StartTurn {
@@ -911,7 +911,7 @@ fn what_is_said_after_a_stop_runs_and_what_was_held_stays_held() {
     a.user(10);
     a.user(11);
     a.send(Command::Stop {
-        by: Control::by("peter"),
+        by: Control::by("alice"),
     })
     .unwrap();
     assert_eq!(a.finish(1), vec![], "held");
@@ -945,7 +945,7 @@ fn what_is_said_after_a_stop_runs_and_what_was_held_stays_held() {
     a.user(14);
     assert!(!a.agent.holds(TurnId(5)));
     a.send(Command::Stop {
-        by: Control::by("peter"),
+        by: Control::by("alice"),
     })
     .unwrap();
     assert!(a.agent.holds(TurnId(5)));
@@ -953,7 +953,7 @@ fn what_is_said_after_a_stop_runs_and_what_was_held_stays_held() {
     assert_eq!(a.waiting(), vec![2, 5]);
     assert_eq!(
         a.send(Command::Resume {
-            by: "peter".to_string()
+            by: "alice".to_string()
         })
         .unwrap(),
         vec![Effect::StartTurn {
@@ -1012,13 +1012,13 @@ fn the_words_of_a_waiting_message_are_written_anew_and_it_keeps_its_place() {
 fn by_hand(turn: u64) -> Command {
     Command::SendNow {
         turn: TurnId(turn),
-        by: "peter".to_string(),
+        by: "alice".to_string(),
     }
 }
 
 fn stop() -> Command {
     Command::Stop {
-        by: Control::by("peter"),
+        by: Control::by("alice"),
     }
 }
 
@@ -1322,7 +1322,7 @@ fn a_hold_ends_when_the_last_thing_it_held_is_taken_back() {
     a.finish(1);
     let take_back = |turn: u64| Command::Withdraw {
         turn: TurnId(turn),
-        by: "peter".to_string(),
+        by: "alice".to_string(),
     };
     a.send(take_back(2)).unwrap();
     assert!(a.agent.is_paused(), "one still waits");
@@ -1334,7 +1334,7 @@ fn a_hold_ends_when_the_last_thing_it_held_is_taken_back() {
         revision + 2,
         "taken back, and the hold ended"
     );
-    assert!(matches!(a.history.last(), Some(AgentEvent::Resumed { by, .. }) if by == "peter"));
+    assert!(matches!(a.history.last(), Some(AgentEvent::Resumed { by, .. }) if by == "alice"));
     assert_eq!((a.live(), a.waiting()), (None, vec![]));
     // Taken back where nothing is held, nothing else changes.
     a.user(13);
@@ -1525,7 +1525,7 @@ fn only_what_goes_before_the_owners_word_is_ahead_of_him() {
     assert_eq!(a.agent.ahead_of_owner(), 1);
 }
 
-/// Peter, 25 Nov 2026: the owner's message is steered into a running turn that is not his
+/// Owner rule (25 Nov 2026): the owner's message is steered into a running turn that is not his
 /// where that turn can read it now; only where it cannot does the turn make way.
 #[test]
 fn the_owners_words_steer_into_another_agents_turn_only_where_it_can_take_them() {
@@ -1986,7 +1986,7 @@ fn the_queue_has_a_revision_that_counts_only_what_waited() {
     a.user(11);
     assert_eq!(a.agent.queue_revision(), 1, "a message joined the queue");
     a.send(Command::Stop {
-        by: Control::by("peter"),
+        by: Control::by("alice"),
     })
     .unwrap();
     assert_eq!(a.agent.queue_revision(), 2, "the queue is held");
@@ -1997,7 +1997,7 @@ fn the_queue_has_a_revision_that_counts_only_what_waited() {
         "a turn that ends changes nothing about the queue"
     );
     a.send(Command::Resume {
-        by: "peter".to_string(),
+        by: "alice".to_string(),
     })
     .unwrap();
     assert_eq!(
@@ -2008,7 +2008,7 @@ fn the_queue_has_a_revision_that_counts_only_what_waited() {
     a.user(12);
     a.send(Command::Withdraw {
         turn: TurnId(3),
-        by: "peter".to_string(),
+        by: "alice".to_string(),
     })
     .unwrap();
     assert_eq!(a.agent.queue_revision(), 6, "joined, and was taken back");
@@ -2090,7 +2090,7 @@ fn a_direct_message_runs_past_a_stop_and_leaves_the_rest_held() {
     a.user(10);
     a.user(11);
     a.send(Command::Stop {
-        by: Control::by("peter"),
+        by: Control::by("alice"),
     })
     .unwrap();
     assert_eq!(a.finish(1), vec![], "held");
@@ -2111,7 +2111,7 @@ fn a_direct_message_runs_past_a_stop_and_leaves_the_rest_held() {
     assert_eq!(a.waiting(), vec![2]);
     assert_eq!(
         a.send(Command::Resume {
-            by: "peter".to_string()
+            by: "alice".to_string()
         })
         .unwrap(),
         vec![Effect::StartTurn {
@@ -2125,7 +2125,7 @@ fn a_direct_message_runs_past_a_stop_and_leaves_the_rest_held() {
 fn background_work_does_not_get_past_a_stop_but_a_resume_lets_it_run() {
     let mut a = Driven::new();
     a.send(Command::Stop {
-        by: Control::by("peter"),
+        by: Control::by("alice"),
     })
     .unwrap();
     assert_eq!(a.background(20), vec![], "accepted, and held");
@@ -2134,7 +2134,7 @@ fn background_work_does_not_get_past_a_stop_but_a_resume_lets_it_run() {
     assert_eq!(a.agent.queue_revision(), 3, "held, and two joined");
     assert_eq!(
         a.send(Command::Resume {
-            by: "peter".to_string()
+            by: "alice".to_string()
         })
         .unwrap(),
         vec![Effect::StartTurn {
@@ -2144,7 +2144,7 @@ fn background_work_does_not_get_past_a_stop_but_a_resume_lets_it_run() {
     );
     assert_eq!(
         a.send(Command::Resume {
-            by: "peter".to_string()
+            by: "alice".to_string()
         }),
         Err(Refusal::NotPaused)
     );
@@ -2221,7 +2221,7 @@ fn a_waiting_message_can_be_taken_back_and_a_live_one_cannot() {
     assert_eq!(
         a.send(Command::Withdraw {
             turn: TurnId(2),
-            by: "peter".to_string()
+            by: "alice".to_string()
         })
         .unwrap(),
         vec![]
@@ -2230,14 +2230,14 @@ fn a_waiting_message_can_be_taken_back_and_a_live_one_cannot() {
     assert_eq!(
         a.send(Command::Withdraw {
             turn: TurnId(1),
-            by: "peter".to_string()
+            by: "alice".to_string()
         }),
         Err(Refusal::NotWaiting(TurnId(1)))
     );
     assert_eq!(
         a.send(Command::Withdraw {
             turn: TurnId(9),
-            by: "peter".to_string()
+            by: "alice".to_string()
         }),
         Err(Refusal::NotWaiting(TurnId(9)))
     );
@@ -2336,14 +2336,14 @@ fn under_any_order_of_commands_nothing_is_lost_and_nothing_runs_twice() {
                     }
                 }
                 3 => Command::Stop {
-                    by: Control::by("peter"),
+                    by: Control::by("alice"),
                 },
                 4 => Command::Resume {
-                    by: "peter".to_string(),
+                    by: "alice".to_string(),
                 },
                 5 => Command::Withdraw {
                     turn: TurnId(next(accepted + 2)),
-                    by: "peter".to_string(),
+                    by: "alice".to_string(),
                 },
                 6 => Command::TurnStarted {
                     turn: live.unwrap_or(TurnId(999)),
@@ -2360,7 +2360,7 @@ fn under_any_order_of_commands_nothing_is_lost_and_nothing_runs_twice() {
                 },
                 9 => Command::SendNow {
                     turn: TurnId(next(accepted + 2)),
-                    by: "peter".to_string(),
+                    by: "alice".to_string(),
                 },
                 10 => Command::Reword {
                     turn: TurnId(next(accepted + 2)),

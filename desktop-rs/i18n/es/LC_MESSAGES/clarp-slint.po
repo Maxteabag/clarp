@@ -6694,7 +6694,7 @@ msgstr "{0} no se guardó: {1}"
 msgid "{0} of {1}"
 msgstr "{0} de {1}"
 
-#. chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation-b")
+#. chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
 msgid "{0} on {1}"
 msgstr "{0} en {1}"
 

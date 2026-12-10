@@ -1,4 +1,4 @@
-//! `--check send --out DIR`: a send as it is drawn (Peter, 2026-10-07),
+//! `--check send --out DIR`: a send as it is drawn (2026-10-07),
 //! timed as the iPhone's (clarp-ios 7bdc0d3; SendFlight, SEND_STATUS_GRACE).
 //! Benefit of the doubt: the new bubble is drawn at its final size at once,
 //! with no "Sending…" line while the Host takes under the grace period to

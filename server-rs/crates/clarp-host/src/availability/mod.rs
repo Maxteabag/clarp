@@ -19,7 +19,7 @@
 //! - `ok`: it can answer now. That includes a turn at work that the owner's send, as his apps
 //!   make it with the `while_busy` setting, is read into or takes the place of
 //!   (`Worker::owner_waits`): ordinary work is the chat's preview and activity to show, not a
-//!   reason the agent cannot answer (Peter via Hazel, 26 Nov 2026).
+//!   reason the agent cannot answer (owner decision, 26 Nov 2026).
 //!
 //! `queue_ahead` counts what runs before a message of the owner's said now
 //! (`Agent::ahead_of_owner`): his own earlier words, a front desk's relay of them, a card he

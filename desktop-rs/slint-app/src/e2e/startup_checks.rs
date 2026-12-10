@@ -17,8 +17,8 @@ use super::{Stage, check, control, run_stages, shot};
 use crate::perf::{self, Event, ms};
 
 /// Budgets for a debug build (the checks' build) with 100 agents, with
-/// room for a slower machine than the one measured (workstation-a; xps is
-/// about 1.6 times slower). 7d5286a7 and a56deecb exceed all but the
+/// room for a slower machine than the one measured (primary workstation; older
+/// laptop is about 1.6 times slower). 7d5286a7 and a56deecb exceed all but the
 /// first by far (see the commit adding this check).
 ///
 /// The explorer lists every agent this soon after launch: the fake Host

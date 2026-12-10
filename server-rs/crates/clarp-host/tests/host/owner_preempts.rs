@@ -104,7 +104,7 @@ fn peer_at_work(place: &Place, host: &Host, target: &str, backend: &str) -> Stri
     peer
 }
 
-/// Peter, 25 Nov 2026: the owner's message is steered into the running turn of another agent's
+/// Owner rule (25 Nov 2026): the owner's message is steered into the running turn of another agent's
 /// message, which nothing cuts; from its reading on the turn is his, and its answer is shown in
 /// his chat. The peer's message stays the agents'.
 #[test]

@@ -1,6 +1,6 @@
 # State, boundaries and abstractions
 
-Status: accepted 2026-09-26. Owner: Peter. This is the contract for the
+Status: accepted 2026-09-26. Owner: project owner. This is the contract for the
 `refactor/architecture-program` change and for code written after it. It
 follows the backend strategy contract (`backend-strategy.md`): same tone, same
 rule that the host never spells what an owner already knows.

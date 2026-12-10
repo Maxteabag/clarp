@@ -1,5 +1,5 @@
 //! `--check chat-zoom --out DIR`: the chat zooms apart from the window
-//! (Peter, 2026-10-06: "zoom in and out dynamically so the heights of the
+//! (owner feedback, 2026-10-06: "zoom in and out dynamically so the heights of the
 //! conversation rows change"). Ctrl+= and Ctrl+wheel zoom in, Ctrl+- out,
 //! Ctrl+K "Reset zoom" back to 100%, a step at a time with a brief "120%"
 //! indicator; at every step the rows tile (the row-overlap watch runs all

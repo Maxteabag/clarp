@@ -115,7 +115,7 @@ fn script() -> Vec<Step> {
         Box::new(|r, t| {
             r.handle(
                 Command::Stop {
-                    by: Control::by("peter"),
+                    by: Control::by("alice"),
                 },
                 t,
             )
@@ -132,7 +132,7 @@ fn script() -> Vec<Step> {
         Box::new(|r, t| {
             r.handle(
                 Command::Resume {
-                    by: "peter".to_string(),
+                    by: "alice".to_string(),
                 },
                 t,
             )
@@ -192,7 +192,7 @@ fn script() -> Vec<Step> {
         Box::new(|r, t| {
             r.handle(
                 Command::Stop {
-                    by: Control::by("peter"),
+                    by: Control::by("alice"),
                 },
                 t,
             )

@@ -134,7 +134,7 @@ Roles: `org_owner`, `org_admin`, `group_admin`, `member`, `external_guest`.
      - Enforces `org_rules` + `denied_tools` + `effective_classification == "confidential_local"` (`cloud_speech = false` / local STT enforcement!).
      - Materializes org-approved MCP configs cleanly for harnesses (e.g. Claude Code `--strict-mcp-config` JSON generator) with unit tests.
      - Applies **3-Layer Host Prompt Shield** to inbound Room messages (`trust_tier == "external_peer"` -> untrusted framing, deterministic injection-pattern screening, structural capability downgrade + outbound Egress DLP scrubber).
-     - Adds multi-user `display_name` attribution formatting on shared-runner turns (`[Peter]: ...`).
+     - Adds multi-user `display_name` attribution formatting on shared-runner turns (`[Alice]: ...`).
 3. **Self-Hosted Deployment:** `Dockerfile` + `docker-compose.yml` + `systemd` unit example for running `pod-org-host` 100% self-hosted.
 
 ---

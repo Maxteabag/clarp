@@ -207,9 +207,9 @@ mod tests {
 
     #[test]
     fn a_code_becomes_a_device_with_a_token_the_host_does_not_keep() {
-        let (issued, pending) = issue("  Peter's   iPhone ", Scope::Limited, 600, 1_000).unwrap();
+        let (issued, pending) = issue("  Alice's   iPhone ", Scope::Limited, 600, 1_000).unwrap();
         assert!(looks_like_a_code(&issued.code) && issued.code.starts_with("clp_"));
-        assert_eq!(issued.device_name, "Peter's iPhone");
+        assert_eq!(issued.device_name, "Alice's iPhone");
         assert_eq!(issued.expires_at, 601_000);
         assert_eq!(
             (pending.scope, pending.expires_at),
@@ -218,7 +218,7 @@ mod tests {
 
         let (paired, device) = redeem(&pending, "", 2_000).unwrap();
         assert!(looks_like_a_token(&paired.token) && paired.token.starts_with("cld_"));
-        assert_eq!(paired.device_name, "Peter's iPhone");
+        assert_eq!(paired.device_name, "Alice's iPhone");
         assert_eq!(
             (paired.scope, device.scope),
             (Scope::Limited, Scope::Limited)

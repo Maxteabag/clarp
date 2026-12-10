@@ -115,7 +115,7 @@ expect "a reply without a token fails" status tokenless 1
 expect "and says so" said tokenless err "did not contain a device credential"
 expect "and saves nothing" unsaved tokenless
 
-pair hostless workstation-b 123456
+pair hostless studio 123456
 expect "a URL that is not one fails" status hostless 1
 expect "and names it" said hostless err "is not a Pod server URL"
 

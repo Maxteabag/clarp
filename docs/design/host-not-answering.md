@@ -1,6 +1,6 @@
 # Host not answering: shared spec (all Clarp apps)
 
-Owner: clarp-host-down. Peter, 28 Nov 2026: "Egen side når Host ikke svarer: Enig.
+Owner: clarp-host-down. Approved 28 Nov 2026: "Egen side når Host ikke svarer: Enig.
 La oss fikse det." UX report idea 7 (Happy's offline page is the reference).
 Applies to iOS, Android, desktop-rs and web.
 
@@ -39,7 +39,7 @@ stale lists or raw error text, with:
 - Nothing about Host B may route through Host A. In particular, media/image/avatar
   URLs, auth tokens and proxies for a chat must come from the chat's own Host,
   never from the "primary"/first/selected Host. (desktop-rs today: the primary
-  Host workstation-b being offline broke image loading on workstation-a Host chats; fix
+  Host studio being offline broke image loading on workstation Host chats; fix
   that root cause.)
 - A down Host never blocks app start, the chat list or switching chats. Requests to
   it have a short timeout and run off the main path.
@@ -125,7 +125,7 @@ The copied diagnostics text itself is always English and not localized (it is fo
 agent or support); do not put it in the catalog.
 
 Reference translation for clarp-i18n (do not put in code): title «{host} svarer ikke»,
-copy button «Kopier diagnose» (Peter's own words), «Prøv igjen», «Detaljer».
+copy button «Kopier diagnose» (the owner's wording), «Prøv igjen», «Detaljer».
 
 ## Files owned by clarp-errors: do not edit
 

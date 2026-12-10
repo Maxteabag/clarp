@@ -41,7 +41,7 @@ const LINE_END_WITHIN: Duration = Duration::from_secs(1);
 /// prompt all the same, and agy takes it as it takes any prompt sent while one runs.
 const CUT_ANSWER_WITHIN: Duration = Duration::from_secs(8);
 
-/// A message held to cut the reply agy is writing (Peter's ask of 24 Nov 2026, clarp #753).
+/// A message held to cut the reply agy is writing (owner request of 24 Nov 2026, clarp #753).
 /// agy 1.5 reads a prompt sent while it writes only once it has written its whole answer: a
 /// list of fifty goes on to the end before a "stop" is read. So the reply is cut at its next
 /// line end: the prompt is cancelled there, and the message goes as the next prompt on the

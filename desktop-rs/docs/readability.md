@@ -1,6 +1,6 @@
 # Maximum readability for the Clarp desktop app, and themes to match
 
-Branch `slint-readability-research` (from origin/main 85a54ab4). Not pushed to main: Peter picks the themes first.
+Branch `slint-readability-research` (from origin/main 85a54ab4). Not pushed to main: the owner picks the themes first.
 Screenshots are in `/var/tmp/slint-readability-shots/`. The rules are enforced by
 `desktop-rs/core/tests/readability.rs` (`cargo test -p clarp-core`), and
 `desktop-rs/tools/theme-audit.sh` prints the full audit.
@@ -28,7 +28,7 @@ Screenshots are in `/var/tmp/slint-readability-shots/`. The rules are enforced b
     message. This bug is pre-existing; see §7.
 - **Prose line spacing can't be set from the theme yet.** Slint 1.18's `StyledText`, which draws all
   prose, has no `line-height-factor`, so the leading comes from the font itself: Atkinson 1.24em, Noto
-  1.36em, JetBrains Mono 1.32em. Peter's "generous line spacing" is therefore a font choice until Slint
+  1.36em, JetBrains Mono 1.32em. The owner's "generous line spacing" is therefore a font choice until Slint
   adds it.
 
 ## 1. How this app actually renders text (from the code)
@@ -242,14 +242,14 @@ so the theme stays calm.
 | **studio** | dense explorer and chrome, big monitor | **Noto Sans** → Inter → IBM Plex Sans → sans-serif | 15px / 680px (~91 ch) | `#1d1e22` on `#f3f3f0`, Lc 96.3 / 15.0:1 | Lc 66 / 55 / 64 |
 
 **Rationale**
-- **Sepia.** Peter's terminal combination (Atkinson + sepia), tuned to the rules.
+- **Sepia.** The owner's terminal combination (Atkinson + sepia), tuned to the rules.
   - The page is slightly darker and less saturated than Paper's, for less glare.
   - Text is a warm brown-black (`#2a2016`), not black, because naive sRGB blending already thickens dark
     glyphs (§1).
   - The status colours are a teal-green, an ochre and a brick red. They separate by lightness as well as
     hue, so they stay apart for every dichromat (min ΔE 14.6).
   - Caveat: Atkinson's natural leading is the tightest of the installed faces (1.24em). Paragraph gaps (§6)
-    compensate. If Peter wants more air before Slint gets line-height, iA Writer Quattro S (installed,
+    compensate. If the owner wants more air before Slint gets line-height, iA Writer Quattro S (installed,
     1.30em) or Noto Sans (1.36em) are drop-in alternatives.
 - **Graphite.** A dark theme that is not pure black: L* about 12, slightly warm, against a warm off-white
   `#e2ddd4`.

@@ -8,7 +8,7 @@ Supersedes: Generic Reading room, Revision press, Engine house and other action-
 
 ## Context
 
-Peter proposed moving an agent to the file or repository it is actually working
+The owner proposed moving an agent to the file or repository it is actually working
 on and showing the activity there. He approved the implementation plan. Separate
 rooms for reading or editing obscure where the work occurs and collect unrelated
 agents at generic stations.

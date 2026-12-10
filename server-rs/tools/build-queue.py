@@ -183,7 +183,7 @@ def holding(name):
 @contextmanager
 def own_copy(name, description):
     """Hold this checkout's copy for one job: its sources, its target and its stamps. Another job of the same
-    checkout waits here; jobs of other checkouts do not (Peter, 26 Nov 2026: no queue)."""
+    checkout waits here; jobs of other checkouts do not (owner policy, 26 Nov 2026: no queue)."""
     fd = open_lock(lock_of(name))
     try:
         try:

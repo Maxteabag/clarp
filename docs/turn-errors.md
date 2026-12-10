@@ -1,6 +1,6 @@
 # Turn errors: one plain sentence, the right buttons
 
-Peter, 28 Nov 2026: "Menneskelige feilmeldinger i chatten. 100% enig. La oss bli absolutt best på
+Owner decision (28 Nov 2026): "Menneskelige feilmeldinger i chatten. 100% enig. La oss bli absolutt best på
 dette."
 
 When a turn fails, the Host says what happened and what the user can do in one short sentence, in

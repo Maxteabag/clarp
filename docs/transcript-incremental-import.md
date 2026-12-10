@@ -146,7 +146,7 @@ the mark.
 
 A tail reads every row of the session three times: at the guard, under the
 write lock, and at publication. On a Host whose database fits its memory map
-that is nearly free. On one whose database is larger (workstation-b: 7 GB
+that is nearly free. On one whose database is larger (studio: 7 GB
 against a 1 GiB map and an 8 MB cache) every row fetched from the table is a
 counted read of a page, about 4 KB a row, so a session of 9,500 rows is
 37 MB a pass.

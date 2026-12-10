@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The one final pass before the Rust Host is installed (issue 704; Peter's rule of 22 Nov 2026: "skip long checks in
-# iOS and all other things", a few minutes at most). The focused tests of what Peter touches all the time (sending,
+# The one final pass before the Rust Host is installed (issue 704; owner rule of 22 Nov 2026: "skip long checks in
+# iOS and all other things", a few minutes at most). The focused tests of what the owner touches all the time (sending,
 # Stop, the queue: stop, paused, delivery), run once in one call of the build tool (the test compile included, one
 # slot of the build machine's queue), under one hard time budget of five minutes. The list is here and nowhere else, so nothing an agent adds can extend the pass. The test compile
 # cannot be shared with the release build: the two use different profiles and share no compiled artifacts, and the

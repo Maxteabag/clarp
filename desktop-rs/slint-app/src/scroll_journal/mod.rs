@@ -533,7 +533,7 @@ pub fn unasked_detail(chat: &str, pane: &str, found: &crate::unasked::Found, tal
     }
 }
 
-/// Settings → Diagnostics → "Scroll dashcam" (Peter, 23 Nov 2026, via Hazel:
+/// Settings → Diagnostics → "Scroll dashcam" (owner feedback, 23 Nov 2026:
 /// keep it, behind a diagnostics setting, off by default). While off the
 /// dashcam keeps no frames and posts nothing; the journal's log lines stay.
 pub const SETTING: &str = "diagnostics/scrollDashcam";

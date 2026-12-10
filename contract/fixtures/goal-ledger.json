@@ -44,24 +44,24 @@
         "new": {
           "actor_verified": true,
           "detail": {
-            "outcome": "Peter's Number Ninja form (v5) logs events live to the Host"
+            "outcome": "Alice's Number Ninja form (v5) logs events live to the Host"
           },
           "goal": {
             "criteria": [
               {
                 "evidence": "",
                 "id": "criterion-1",
-                "text": "form-events for v5 returns real events from Peter's play"
+                "text": "form-events for v5 returns real events from Alice's play"
               },
               {
                 "evidence": "",
                 "id": "criterion-2",
-                "text": "Peter has the corrected status without asking"
+                "text": "Alice has the corrected status without asking"
               }
             ],
             "limits": "No tests, probes or redeploys",
             "native_session_id": "native-pip",
-            "outcome": "Peter's Number Ninja form (v5) logs events live to the Host"
+            "outcome": "Alice's Number Ninja form (v5) logs events live to the Host"
           }
         },
         "plan_id": "agent-pip:number-ninja:0000000a",
@@ -89,30 +89,30 @@
           "actor_verified": true,
           "detail": {
             "evidence": {
-              "criterion-2": "Told Peter build 2741 is required"
+              "criterion-2": "Told Alice build 2741 is required"
             },
-            "next_work": "Wait for Peter to play on build 2741",
+            "next_work": "Wait for Alice to play on build 2741",
             "progress": "v5 published with draft-key capture"
           },
           "goal": {
             "checkpoint": {
               "at": 1791160006000,
               "evidence": {
-                "criterion-2": "Told Peter build 2741 is required"
+                "criterion-2": "Told Alice build 2741 is required"
               },
-              "next_work": "Wait for Peter to play on build 2741",
+              "next_work": "Wait for Alice to play on build 2741",
               "progress": "v5 published with draft-key capture"
             },
             "criteria": [
               {
                 "evidence": "",
                 "id": "criterion-1",
-                "text": "form-events for v5 returns real events from Peter's play"
+                "text": "form-events for v5 returns real events from Alice's play"
               },
               {
-                "evidence": "Told Peter build 2741 is required",
+                "evidence": "Told Alice build 2741 is required",
                 "id": "criterion-2",
-                "text": "Peter has the corrected status without asking"
+                "text": "Alice has the corrected status without asking"
               }
             ]
           }
@@ -125,12 +125,12 @@
             {
               "evidence": "",
               "id": "criterion-1",
-              "text": "form-events for v5 returns real events from Peter's play"
+              "text": "form-events for v5 returns real events from Alice's play"
             },
             {
               "evidence": "",
               "id": "criterion-2",
-              "text": "Peter has the corrected status without asking"
+              "text": "Alice has the corrected status without asking"
             }
           ]
         },
@@ -177,7 +177,7 @@
                 "required": 1,
                 "started_at": null,
                 "status": "pending",
-                "title": "Report to Peter"
+                "title": "Report to Alice"
               }
             ]
           }
@@ -209,7 +209,7 @@
               },
               {
                 "id": "report",
-                "title": "Report to Peter"
+                "title": "Report to Alice"
               }
             ]
           }
@@ -238,7 +238,7 @@
           "intent": "The original acceptance is real play on his phone",
           "owner": "",
           "status": "active",
-          "title": "Events arrive from Peter's phone"
+          "title": "Events arrive from Alice's phone"
         },
         "plan_id": "agent-pip:number-ninja:0000000a",
         "plan_revision": 2,
@@ -301,8 +301,8 @@
         "event_id": 8,
         "kind": "subgoal_updated",
         "new": {
-          "current_action": "Waiting for Peter to install 2741 and play v6",
-          "next_dependency": "Peter updates Clarp on his phone"
+          "current_action": "Waiting for Alice to install 2741 and play v6",
+          "next_dependency": "Alice updates Clarp on his phone"
         },
         "plan_id": "agent-pip:number-ninja:0000000a",
         "plan_revision": 2,
@@ -437,7 +437,7 @@
               "status": "exact"
             }
           ],
-          "text": "Pip says Peter was told build 2741 is required"
+          "text": "Pip says Alice was told build 2741 is required"
         },
         "plan_id": "agent-pip:number-ninja:0000000a",
         "plan_revision": 4,
@@ -460,7 +460,7 @@
         "new": {
           "observed_at": 1791160060000,
           "sources": [],
-          "text": "Whether 2741 is installed on Peter's phone"
+          "text": "Whether 2741 is installed on Alice's phone"
         },
         "plan_id": "agent-pip:number-ninja:0000000a",
         "plan_revision": 4,
@@ -483,7 +483,7 @@
             {
               "basis": "observed",
               "source_refs": [
-                "message:u-peter-asks@1"
+                "message:u-alice-asks@1"
               ],
               "text": "Last phone report was build 2738"
             }
@@ -516,7 +516,7 @@
           "intent": "Criterion 2",
           "owner": "pip",
           "status": "proposed",
-          "title": "Peter hears the corrected status"
+          "title": "Alice hears the corrected status"
         },
         "plan_id": "agent-pip:number-ninja:0000000a",
         "plan_revision": 4,
@@ -566,14 +566,14 @@
               "reason": "Waiting for Avana to answer"
             },
             "next_work": "Read her answer, then report",
-            "progress": "Asked Avana which build Peter runs"
+            "progress": "Asked Avana which build Alice runs"
           },
           "goal": {
             "checkpoint": {
               "at": 1791160054000,
               "evidence": {},
               "next_work": "Read her answer, then report",
-              "progress": "Asked Avana which build Peter runs"
+              "progress": "Asked Avana which build Alice runs"
             }
           }
         },
@@ -583,9 +583,9 @@
           "checkpoint": {
             "at": 1791160006000,
             "evidence": {
-              "criterion-2": "Told Peter build 2741 is required"
+              "criterion-2": "Told Alice build 2741 is required"
             },
-            "next_work": "Wait for Peter to play on build 2741",
+            "next_work": "Wait for Alice to play on build 2741",
             "progress": "v5 published with draft-key capture"
           }
         },
@@ -618,7 +618,7 @@
         "at": 1791160054000,
         "evidence": {},
         "next_work": "Read her answer, then report",
-        "progress": "Asked Avana which build Peter runs"
+        "progress": "Asked Avana which build Alice runs"
       },
       "continuation": {
         "attempts": 0,
@@ -641,12 +641,12 @@
         {
           "evidence": "",
           "id": "criterion-1",
-          "text": "form-events for v5 returns real events from Peter's play"
+          "text": "form-events for v5 returns real events from Alice's play"
         },
         {
-          "evidence": "Told Peter build 2741 is required",
+          "evidence": "Told Alice build 2741 is required",
           "id": "criterion-2",
-          "text": "Peter has the corrected status without asking"
+          "text": "Alice has the corrected status without asking"
         }
       ],
       "documents": [],
@@ -654,7 +654,7 @@
         {
           "at": 1791160001000,
           "detail": {
-            "outcome": "Peter's Number Ninja form (v5) logs events live to the Host"
+            "outcome": "Alice's Number Ninja form (v5) logs events live to the Host"
           },
           "kind": "created",
           "revision": 0
@@ -663,9 +663,9 @@
           "at": 1791160006000,
           "detail": {
             "evidence": {
-              "criterion-2": "Told Peter build 2741 is required"
+              "criterion-2": "Told Alice build 2741 is required"
             },
-            "next_work": "Wait for Peter to play on build 2741",
+            "next_work": "Wait for Alice to play on build 2741",
             "progress": "v5 published with draft-key capture"
           },
           "kind": "checkpoint",
@@ -701,7 +701,7 @@
                 "required": 1,
                 "started_at": null,
                 "status": "pending",
-                "title": "Report to Peter"
+                "title": "Report to Alice"
               }
             ]
           },
@@ -719,7 +719,7 @@
               },
               {
                 "id": "report",
-                "title": "Report to Peter"
+                "title": "Report to Alice"
               }
             ]
           },
@@ -761,7 +761,7 @@
               "reason": "Waiting for Avana to answer"
             },
             "next_work": "Read her answer, then report",
-            "progress": "Asked Avana which build Peter runs"
+            "progress": "Asked Avana which build Alice runs"
           },
           "kind": "checkpoint",
           "revision": 5
@@ -769,7 +769,7 @@
       ],
       "limits": "No tests, probes or redeploys",
       "native_session_id": "native-pip",
-      "outcome": "Peter's Number Ninja form (v5) logs events live to the Host",
+      "outcome": "Alice's Number Ninja form (v5) logs events live to the Host",
       "owner_agent_id": "agent-pip",
       "recovery_limit": 5
     },
@@ -824,7 +824,7 @@
         "started_at": null,
         "status": "pending",
         "subtasks": [],
-        "title": "Report to Peter"
+        "title": "Report to Alice"
       }
     ],
     "ledger": {
@@ -839,7 +839,7 @@
           "observed_at": 1791160060000,
           "source_refs": [],
           "subject": "subgoal:phone",
-          "text": "Whether 2741 is installed on Peter's phone"
+          "text": "Whether 2741 is installed on Alice's phone"
         },
         {
           "actor_agent_id": "agent-pip-accountant",
@@ -853,7 +853,7 @@
             "goal_event:2"
           ],
           "subject": "criterion:criterion-2",
-          "text": "Pip says Peter was told build 2741 is required"
+          "text": "Pip says Alice was told build 2741 is required"
         },
         {
           "actor_agent_id": "agent-pip-accountant",
@@ -932,24 +932,24 @@
           "Build 2741 or later is installed",
           "form-events returns his rows"
         ],
-        "current_action": "Waiting for Peter to install 2741 and play v6",
+        "current_action": "Waiting for Alice to install 2741 and play v6",
         "evidence": [
           {
             "basis": "observed",
             "source_refs": [
-              "message:u-peter-asks@1"
+              "message:u-alice-asks@1"
             ],
             "text": "Last phone report was build 2738"
           }
         ],
         "intent": "The original acceptance is real play on his phone",
         "last_observed_at": 1791160060000,
-        "next_dependency": "Peter updates Clarp on his phone",
+        "next_dependency": "Alice updates Clarp on his phone",
         "owner": "",
         "revision": 3,
         "status": "unknown",
         "subgoal_id": "phone",
-        "title": "Events arrive from Peter's phone",
+        "title": "Events arrive from Alice's phone",
         "updated_at": 1791160042000
       },
       {
@@ -987,7 +987,7 @@
         "revision": 1,
         "status": "proposed",
         "subgoal_id": "report",
-        "title": "Peter hears the corrected status",
+        "title": "Alice hears the corrected status",
         "updated_at": 1791160044000
       }
     ],

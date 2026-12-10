@@ -105,7 +105,7 @@ fn the_bar_names_stop_while_the_agent_works() {
     assert_eq!(action_for("pane", "Ctrl+.", &none, idle), Some("stop-agent"), "the key works idle as before");
 }
 
-fn peter() -> Overrides {
+fn custom_profile() -> Overrides {
     // Ctrl+J is next attention's: taking it over leaves N for that.
     let clash = add(&Overrides::new(), "next-agent", "main", "Ctrl+J").unwrap_err();
     let Refusal::Clash(found) = clash.clone() else { panic!("Ctrl+J is next attention's: {clash:?}") };
@@ -135,7 +135,7 @@ fn keys_parse_and_spell_doubles() {
 
 #[test]
 fn several_bindings_per_action_save_and_load() {
-    let overrides = peter();
+    let overrides = custom_profile();
     assert_eq!(keys_in("pane", "next-agent", &overrides), ["Ctrl+J", "Right Right"]);
     assert_eq!(from_settings(&to_settings(&overrides)), overrides, "kept in settings as is");
     assert_eq!(import(&export(&overrides)).unwrap(), overrides, "and in an exported profile");
@@ -154,7 +154,7 @@ fn several_bindings_per_action_save_and_load() {
 
 #[test]
 fn user_bindings_reach_child_contexts_and_add_to_defaults() {
-    let overrides = peter();
+    let overrides = custom_profile();
     for state in ["main", "workspace", "navigation", "pane", "sidebar", "settings", "updates", "composer"] {
         assert_eq!(action_for(state, "Ctrl+J", &overrides, all()), Some("next-agent"), "Ctrl+J in {state}");
     }
@@ -169,7 +169,7 @@ fn user_bindings_reach_child_contexts_and_add_to_defaults() {
     assert_eq!(action_for("sidebar", "N", &gone, all()), None);
     assert_eq!(action_for("sidebar", "Ctrl+J", &gone, all()), Some("next-attention"));
     assert!(reset(&gone, "next-attention", "navigation").is_empty());
-    let both = remove(&peter(), "next-agent", "main", "Ctrl+J");
+    let both = remove(&custom_profile(), "next-agent", "main", "Ctrl+J");
     assert_eq!(keys_in("pane", "next-agent", &both), ["Right Right"]);
     // The user's own keys come first, for the bar.
     let extra = add(&Overrides::new(), "switcher", "main", "Ctrl+P").unwrap();
@@ -179,7 +179,7 @@ fn user_bindings_reach_child_contexts_and_add_to_defaults() {
 
 #[test]
 fn typing_keys_from_outside_never_reach_the_composer() {
-    let overrides = peter();
+    let overrides = custom_profile();
     assert!(!keys_in("composer", "next-agent", &overrides).contains(&"Right Right".to_owned()));
     assert_eq!(double_action("composer", "Right", &overrides, all()), None, "Right Right moves the cursor twice");
     let letters = add(&Overrides::new(), "mute", "main", "M").unwrap();
@@ -208,9 +208,9 @@ fn clashes_are_found_refused_and_taken_over() {
     // A double press is not its single press.
     assert!(add(&Overrides::new(), "next-agent", "sidebar", "Right Right").is_ok());
     assert!(clashes(&Overrides::new()).is_empty(), "the defaults agree");
-    let clash = add(&peter(), "mute", "pane", "Right Right").unwrap_err();
+    let clash = add(&custom_profile(), "mute", "pane", "Right Right").unwrap_err();
     assert!(matches!(clash, Refusal::Clash(_)), "inherited from everywhere: {clash:?}");
-    assert!(import(&export(&add_unchecked(&peter(), "mute", "pane", "Right Right"))).unwrap_err().contains("Right ×2"), "a clashing profile is refused");
+    assert!(import(&export(&add_unchecked(&custom_profile(), "mute", "pane", "Right Right"))).unwrap_err().contains("Right ×2"), "a clashing profile is refused");
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn a_double_press_is_its_second_press_within_the_window() {
 
 #[test]
 fn a_single_press_keeps_its_meaning() {
-    let overrides = peter();
+    let overrides = custom_profile();
     let nothing = Facts { rows: true, ..Facts::default() };
     // Nothing is on Right in the chat: the second Right is the next agent.
     assert_eq!(action_for("pane", "Right", &overrides, nothing), None);
@@ -294,8 +294,8 @@ fn question_mark_is_help_outside_text_fields() {
     }
     assert_eq!(action_for("composer", "?", &none, all()), None, "? types in the composer");
     assert_eq!(action_for("search", "?", &none, all()), None);
-    assert_eq!(user_keys("pane", "next-agent", &peter()), ["Ctrl+J", "Right Right"]);
-    assert!(user_keys("pane", "switcher", &peter()).is_empty(), "defaults are not the user's");
+    assert_eq!(user_keys("pane", "next-agent", &custom_profile()), ["Ctrl+J", "Right Right"]);
+    assert!(user_keys("pane", "switcher", &custom_profile()).is_empty(), "defaults are not the user's");
 }
 
 #[test]

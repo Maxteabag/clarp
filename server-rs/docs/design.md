@@ -11,7 +11,7 @@ wins: it carries the decisions taken since, such as the binary's name.
 
 ### 4.1 The load, and five rules
 
-I design from the load the system carries, as measured or as you have described it: one owner; two or three machines; hundreds of agents per Host (292 rows on workstation-a, 165 not archived) of which a few work at any moment (six when measured); millions of messages (2.26 million on workstation-b); voice in real time; and a codebase changed by several agents every day (37 pull requests merged in two days by three agents). It is not a multi-tenant service and it does not need to scale out. It needs to be exact, cheap per agent, and safe to change.
+I design from the load the system carries, as measured or as you have described it: one owner; two or three machines; hundreds of agents per Host (292 rows on workstation, 165 not archived) of which a few work at any moment (six when measured); millions of messages (2.26 million on studio); voice in real time; and a codebase changed by several agents every day (37 pull requests merged in two days by three agents). It is not a multi-tenant service and it does not need to scale out. It needs to be exact, cheap per agent, and safe to change.
 
 1.  **An accepted message is never lost and never runs twice.**
 2.  **A running turn survives any restart of the server.**
@@ -76,7 +76,7 @@ A small agent log can stay below SQLite’s automatic checkpoint threshold. Its 
 
 #### The storage experiment \[measured\]
 
-A helper rebuilt workstation-a's 224,589 messages in the proposed layout on a copy of the database (report in `/var/tmp/maximus/reports/storage-experiment.md`). Read costs are SQLite page-cache misses in a fresh process with the memory map off and an 8 MiB cache, so they do not depend on the operating system's cache.
+A helper rebuilt workstation's 224,589 messages in the proposed layout on a copy of the database (report in `/var/tmp/maximus/reports/storage-experiment.md`). Read costs are SQLite page-cache misses in a fresh process with the memory map off and an 8 MiB cache, so they do not depend on the operating system's cache.
 
 <div class="tw">
 
@@ -95,7 +95,7 @@ A helper rebuilt workstation-a's 224,589 messages in the proposed layout on a co
 
 <div class="card warn">
 
-**What these numbers do not say.** The proposed files have no secondary index; the real design needs at least one small one (client message id to `seq`). The dictionary was trained on a sample of the same rows. Nothing was measured at workstation-b's size, where today's costs are far higher than here because the file no longer fits the memory map; the experiment therefore understates the difference on that machine. Durable commit latency, concurrent writers and checkpoints were not measured. And the experiment measures a layout, not the absence of the importer, which is the larger saving.
+**What these numbers do not say.** The proposed files have no secondary index; the real design needs at least one small one (client message id to `seq`). The dictionary was trained on a sample of the same rows. Nothing was measured at studio's size, where today's costs are far higher than here because the file no longer fits the memory map; the experiment therefore understates the difference on that machine. Durable commit latency, concurrent writers and checkpoints were not measured. And the experiment measures a layout, not the absence of the importer, which is the larger saving.
 
 </div>
 
@@ -152,7 +152,7 @@ You mentioned domain-driven design. I take two of its parts: bounded contexts an
 
 </div>
 
-#### SQLite, Turso or DuckDB (added on 14 November, after Peter asked)
+#### SQLite, Turso or DuckDB (added on 14 November, after the owner asked)
 
 I had weighed SQLite against one clustered table, a custom log format and Postgres, and not against these two. Their state as their own pages describe it on 14 November 2026 \[read\]:
 
@@ -216,7 +216,7 @@ It is not multi-tenant, it does not replicate between Hosts (an agent lives on o
 | **1. The contract** | `clarp-protocol` for the core contract; a conformance suite built from the fixtures, the schemas and the replay corpus, proven against the current Host; the event model and the spool format written down; a read of all 66 dated notes and the review registers into a list of behaviours the new server must have | The suite passes against today's Host and fails on planted differences | 1 to 2 weeks |
 | **2. The core** | Kernel, shim, stores, the edge for the core contract (agents, send, queue, stop, log, events, snapshot), Claude and Codex adapters, an importer from a `state.sqlite` agent to an agent directory; runs as a third Host on a spare machine or the Docker node | Conformance green; a week of real agents with no lost or doubled message; kill tests at every step; a restart during ten running turns interrupts none | 3 to 5 weeks |
 | **3. Daily use** | Speech in and out, clips, push, artifacts and forms, goals with their wakes, helpers and background jobs; the skills' commands working against the new Host | You use it for a week with the agents you choose, on phone and desktop, with voice | 3 to 5 weeks |
-| **4. Everything** | Autonomy on the trigger engine (heartbeat, dreaming, janitors, Hotseat), live calls, the remaining backends, accounts and failover, install and update, Docker; workstation-b's agents move | The last agent leaves the old server; it runs empty for two weeks, then it is retired | 4 to 8 weeks |
+| **4. Everything** | Autonomy on the trigger engine (heartbeat, dreaming, janitors, Hotseat), live calls, the remaining backends, accounts and failover, install and update, Docker; studio's agents move | The last agent leaves the old server; it runs empty for two weeks, then it is retired | 4 to 8 weeks |
 
 </div>
 
@@ -253,8 +253,8 @@ Nothing in this report has been started. I changed nothing on the server, instal
 
 ## 6. What I could not verify
 
-- **workstation-b.** Every number from that machine is Arnold's (his checkpoints and logs). I did not read its database or its `FINAL-HANDOFF.md` from the refactor program.
-- **The 1.5 to 2 GB per full import** is a counted figure from Arnold's attribution; the mechanism behind it is read from the code and inferred. workstation-a's database fits the memory map and cannot reproduce it.
+- **studio.** Every number from that machine is Arnold's (his checkpoints and logs). I did not read its database or its `FINAL-HANDOFF.md` from the refactor program.
+- **The 1.5 to 2 GB per full import** is a counted figure from Arnold's attribution; the mechanism behind it is read from the code and inferred. Workstation's database fits the memory map and cannot reproduce it.
 - **That a CLI's output stream carries everything its transcript file does.** The design's parse-once rests on it. The runtime already builds live rows from Claude's stream, which is encouraging, but I did not compare the two for sub-agents, compaction or every backend.
 - **The shim under real load.** No prototype was built. The pattern is proven elsewhere, not here.
 - **Moving an agent by copying its directory.** It depends on each CLI accepting its session file put back in place on another machine. Today's hand-over does this for Claude; I did not check it for the other backends.

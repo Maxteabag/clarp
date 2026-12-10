@@ -5,7 +5,7 @@ Status: Accepted. Explicit owner clarification, 2026-09-06.
 ## Context
 
 The uniform workspace bubbles were a literal and unsatisfying interpretation of
-an overall map. Peter wants an expressive, handcrafted view of meaningful work,
+an overall map. The owner wants an expressive, handcrafted view of meaningful work,
 systems and relationships, not a file explorer dressed as bubbles. His examples
 are explanations of his taste and reasoning, not exhaustive specifications.
 

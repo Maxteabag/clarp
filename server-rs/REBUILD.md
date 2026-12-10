@@ -1,10 +1,10 @@
 # The Clarp Host in Rust: the brief
 
 Read this whole file before you touch `server-rs/`. It is the single source of truth for every agent in the
-program. The lead is **Maximus** (Clarp session `maximus-6c37`); the owner is **Peter**. Ask the lead, not Peter.
+program. The lead is **Maximus** (Clarp session `maximus-6c37`); Ask the lead, not the owner.
 Only the lead edits this file.
 
-## 1. What Peter asked for
+## 1. What the owner asked for
 
 On 14 Nov 2026, after the architecture video and report (`docs/design.md` here is that report's proposal):
 
@@ -20,7 +20,7 @@ On 15 Nov, on how to build it (dictated):
 > "I think I would like to have rapid development. And I think a bottleneck would be, if you were to create a lot of
 > different sub-agents and they all would compile in parallel and do a lot of tests, then there would be a lot of
 > dead time instead of actual compute and writing of code. [...] The Google Build Box is kind of expensive to keep
-> running continually. And maybe we can just compile it on the XPS 15 so that neither the workstation-a or the laptop
+> running continually. And maybe we can just compile it on the build machine so that neither the primary workstation nor the secondary laptop
 > studio is interrupted. [...] If you want to have parallel agents, that's fine. The only thing I'm concerned about
 > is when we start running tests and compiling multiple times at the same time."
 
@@ -29,27 +29,27 @@ And when the work was slowed by gate runs: "Why are you running tests and not wo
 (His typing corrected; the words are his.)
 
 **Outcome.** A new Clarp Host, written in Rust, that joins the fleet as one more Host on today's client contract.
-Peter moves agents to it one at a time. The Python server keeps running until its last agent has left.
+The owner moves agents to it one at a time. The Python server keeps running until its last agent has left.
 
 **This is a rebuild, not a port.** Do not translate Python modules. Build the design in `docs/design.md` and use
 the Python server as the reference for behaviour the clients can observe.
 
 ## 2. How we prove it
 
-Peter's rule, given through Hazel on 21 Nov 2026 at 12:39:
+Owner rule, given through Hazel on 21 Nov 2026 at 12:39:
 
 > Remove all tests from the pipeline. We will do one single test at the very end when Maximus considers the work 100% done. Make this a rule also for future agents. Avoid making tests the bottleneck in developing.
 
 The lead gathers the evidence below once, in one full test pass when he considers the Rust Host complete.
-He fixes what the pass finds before putting the Host in front of Peter or installing it on a machine Peter
+He fixes what the pass finds before putting the Host in front of the owner or installing it on a machine the owner
 uses.
 
-Peter's rule, given through Hazel on 22 Nov 2026:
+Owner rule, given through Hazel on 22 Nov 2026:
 
 > skip long checks in iOS and all other things
 
 That one pass was run; for every install since, the pass before it is one short round: the focused tests of what
-Peter will touch, run once. Anything that would hold a build or an install for more than a few minutes, any second
+The owner will touch, run once. Anything that would hold a build or an install for more than a few minutes, any second
 round, and the broad sweeps (the conformance run, the planted rules, the Python Host's critical tests and guards)
 run after the build is installed; what they find ships as a follow-up. The round is `server-rs/tools/final-pass`
 (issue 704): the focused tests stop, paused and delivery in one run of the build tool, the test compile included; the list is fixed in the script and its budget is a hard timeout of five minutes, so nothing
@@ -103,9 +103,9 @@ without it the installed release runs. Nothing is built. `turn-timings report <r
 
 ## 3. Hard rules
 
-1. **Rust compiles in two places only: the build-vm build VM, through `server-rs/tools/build`, and GitHub Actions.**
-   Since 25 Nov 2026 (Peter's order: all heavy work on the VM) the VM is the script's default host; never run `cargo`
-   on workstation-a, workstation-b or the XPS 15. The VM is untrusted: it gets source only, never a secret, and a release
+1. **Rust compiles in two places only: the build-host VM, through `server-rs/tools/build`, and GitHub Actions.**
+   Since 25 Nov 2026 (the owner's order: all heavy work on the VM) the VM is the script's default host; never run `cargo`
+   on workstation, studio or the build machine. The VM is untrusted: it gets source only, never a secret, and a release
    that is installed comes from `buildbox-cargo clarp-release` (skill buildbox). The Google build machine
    is not used.
 2. **The live Hosts are not ours.** Never deploy, update or restart `clarp*` units. Never run code against the
@@ -123,18 +123,18 @@ without it the installed release runs. Nothing is built. `turn-timings report <r
 3. **The client contract does not change** in stages 1 to 3: `contract/`, `HOST_CONTRACT`, routes, payloads and
    event types are frozen for this program. The Rust Host leaves out of `FEATURES` what it does not have yet.
 4. **Main moves by fast-forward.** No force-push, no rewriting main, no secrets in commits. The lead lands
-   trains once they compile and he has read them (Peter, 21 Nov 2026, 12:39). Section 2 holds the tests for
+   trains once they compile and he has read them (owner, 21 Nov 2026, 12:39). Section 2 holds the tests for
    the final pass. Work on your own branch and push it often.
 5. **Fail safe.** Unknown, partial or contradictory means stop and report. Never retry a write that may have
    landed; read back first.
 6. **Never `pkill -f` or `pgrep -f`.** Kill only process ids you captured.
-7. **Spending and capacity are Peter's.** No new paid service, no build-machine time beyond his cap, no helper on a
+7. **Spending and capacity are the owner's.** No new paid service, no build-machine time beyond his cap, no helper on a
    model or account he has not approved. His own agents come first.
-8. **A live test agent on the Host is a Codex agent** (Peter, 16 Nov 2026: "if he's going to test live agents on
+8. **A live test agent on the Host is a Codex agent** (owner, 16 Nov 2026: "if he's going to test live agents on
    the host use codex. Use Claude only if testing Claude. But use sonnet."). The soak, the restart exercises and
    the checks that make agents of their own run on Codex. A Claude agent is used only where Claude Code itself is
    what is tested (what its tool is handed, how its session is taken up again), and then on Sonnet: not on Haiku,
-   Fable or Opus. A test that cannot be done so is a question for Peter, never an exception.
+   Fable or Opus. A test that cannot be done so is a question for the owner, never an exception.
 9. **Two Hosts never dial the connection relay under one name.** The relay gives a name's phones to whoever
    dialled last. The Rust Host takes its primary relay from the file `--relay-config` names. Explicit
    `--relay-also` files add former names after the Python Host is stopped and disabled. Never print or copy
@@ -147,7 +147,7 @@ without it the installed release runs. Nothing is built. `turn-timings report <r
 | D1 | One agent, one actor, one log. An agent's state is owned by one task; its history is an append-only log only it writes | The domain is already this; rules 1, 3 and 5 hold by construction |
 | D2 | One server process, `clarp-host`, plus one `clarp-shim` per running turn that owns the CLI child and records its output to a spool file | A restart never interrupts a turn; one writing process |
 | D3 | Storage by life of the data: a small fleet database; one log per agent in `agents/<id>/`; large bodies as files; spools; a journal by day | Cost per agent; an agent is a directory that can be moved, archived, deleted |
-| D4 | **Everything that has a plausible second implementation sits behind a port** (a trait in `clarp-ports`) with one conformance suite in `clarp-ports::testkit` that every implementation must pass, and is chosen by configuration: log engine, compressor, clock, later speech providers and backends | Peter's request; and the in-memory implementations the simulator needs are the second implementation that keeps each port honest |
+| D4 | **Everything that has a plausible second implementation sits behind a port** (a trait in `clarp-ports`) with one conformance suite in `clarp-ports::testkit` that every implementation must pass, and is chosen by configuration: log engine, compressor, clock, later speech providers and backends | the owner's request; and the in-memory implementations the simulator needs are the second implementation that keeps each port honest |
 | D5 | A stored body carries the tag of the codec that wrote it. Changing the configured compressor changes what new writes use and never requires rewriting old data | Swapping must be cheap in production, not only in code |
 | D6 | SQLite (through `rusqlite`, bundled) is the first log and fleet engine; `zstd` with a shared dictionary the first production codec | The report's measurements; Turso and DuckDB were weighed (design, section "SQLite, Turso or DuckDB") |
 | D7 | The wire contract is one crate, `clarp-protocol`; the desktop client will use it; Swift and Kotlin types are generated from it | Four clients, 99 contract versions, prose that drifted from code |
@@ -170,7 +170,7 @@ without it the installed release runs. Nothing is built. `turn-timings report <r
 | D16 | A turn starts at most once by construction: the shim creates the turn's spool exclusively; "spawned" is durable before the tool is given the message; the shim prints `ready`; a second shim for the turn leaves with exit 125 | Rule 1 must not depend on the server remembering what it started |
 | D17 | The hub forgets. It keeps five minutes of events for clients that reconnect; after longer, or after a restart, a client is sent `agent-roster` and syncs from the snapshot and the conversations' revisions | An event is a wake-up, not the data; the logs are the durable record. Events that are themselves the data (a clip, a notification) get a durable home in stage 3 |
 | D18 | The conformance suite is `tests/replay` run across implementations: its scenarios, its fake Claude and its differ, with the Rust Host as the second build, comparing the `http` and `sse` channels. It runs in GitHub Actions, contained, never on a machine with a live Host | The harness exists, is proven to catch planted changes, and already isolates a Python Host safely |
-| D13 | **Write big, compile rarely.** The lead keeps a compiled skeleton: every crate, its public traits and message types, no logic. A builder writes a whole crate against it, then compiles: `tools/build check` until clean, then `tools/build test`. No compile after every function, and no one-shot of the whole server | Peter's concern is dead time and parallel builds; the compiler is still the design feedback, so the batch is a crate, not the application |
+| D13 | **Write big, compile rarely.** The lead keeps a compiled skeleton: every crate, its public traits and message types, no logic. A builder writes a whole crate against it, then compiles: `tools/build check` until clean, then `tools/build test`. No compile after every function, and no one-shot of the whole server | the owner's concern is dead time and parallel builds; the compiler is still the design feedback, so the batch is a crate, not the application |
 
 D13 still sets the size of a compilation batch. Since 21 Nov 2026 at 12:39, its test command belongs
 to section 2's final pass.
@@ -253,7 +253,7 @@ server-rs/
   conformance/          the Rust Host against the Python Host on what a client sees (README.md there)
   docs/differences.md   what differs from the Python Host on purpose
   docs/reference-defects.md   what the conformance runs showed to be wrong in the Python Host
-  tools/build           the build queue: check, test, clippy, fmt on the build-vm build VM (its default host)
+  tools/build           the build queue: check, test, clippy, fmt on the build-host VM (its default host)
   tools/*-vectors.py    gone: the generators left with the Python Host (#787); the fixtures they wrote stay,
                         and a fixture's 'Written by' line is its history
 ```
@@ -271,8 +271,8 @@ only when asked, because it spends a real account:
 CLARP_BUILD_ENV="CLARP_TEST_CLAUDE=1" server-rs/tools/build test --test host -- --ignored
 ```
 
-It needs a logged-in Claude Code on the machine that runs it. On 15 Nov the XPS 15's was not; the test was run on
-workstation-a with the binaries the XPS had built (running a built binary is not compiling).
+It needs a logged-in Claude Code on the machine that runs it. On 15 Nov the build machine's was not; the test was run on
+workstation with the binaries the build machine had built (running a built binary is not compiling).
 
 **The Rust Host conforms (15 Nov 2026, run 43683008178 and after).** `conformance/` holds the corpus, the planted
 changes and the driver; the workflow `Conformance (Rust Host)` records the Python Host twice, proves that every
@@ -774,7 +774,7 @@ of a tool whose reader does not group them into messages (Codex, until its cells
 log already holds.
 
 **A person speaks, and the Host turns the clip into text** (16 Nov 2026). The owner speaks to his agents:
-on the live workstation-a Host, in seven days, 198 clips were turned into text (127 by the Host's own engine, 71 by
+on the live workstation Host, in seven days, 198 clips were turned into text (127 by the Host's own engine, 71 by
 ElevenLabs Scribe) and a fifth of what the user said was said aloud. An app records a clip and hands it to
 `POST /transcribe`; the Host answers with the text and the trace the message will travel under, and the app
 sends that text itself. The request and its answer are the Python Host's, rule for rule (`clarp-kernel`
@@ -792,7 +792,7 @@ time and the model's library is not this Host's code; a worker that says why it 
 is started again by the next clip, and none is left behind. The worker is this Host's own program
 (`tools/whisper-worker.py`); what runs it is a Python that has the library, which on the owner's machines is
 the Python Host's own, used where it is with the model's files that machine has already (`tools/install-host`
-finds both; measured on workstation-a: faster-whisper 1.2.1, the model `small.en`). That Python lives in a
+finds both; measured on workstation: faster-whisper 1.2.1, the model `small.en`). That Python lives in a
 directory the Python Host makes anew when it is updated, so the installer is run again after such an update,
 as it is after that Host changed its tools; until then the engine says that its worker could not be started,
 and a clip is refused with those words. **A key is read where the
@@ -806,7 +806,7 @@ for the agent its user is looking at, and that agent can have a language and eng
 (`clarp-kernel` `languages.rs`, the Python Host's `stt_language.py` by its recorded answers): one language or
 up to three the speaker moves between, and engines in the order they are tried. The first engine hears the
 clip; the next one only when the one before failed, and only the last one's failure is the answer, so one
-provider's outage does not lose what was said. This is in use: on the owner's workstation-a two agents are spoken
+provider's outage does not lose what was said. This is in use: on the owner's workstation two agents are spoken
 to in Norwegian through ElevenLabs Scribe with Google's Chirp after it, and when Scribe's account ran out of
 credits on 15 Nov 2026 the Python Host went on with Chirp without a word. So Chirp is the third engine behind
 the port (`chirp.rs`): it speaks as the owner's own account at Google, from the file `gcloud` wrote, read
@@ -1046,7 +1046,7 @@ within bounds by itself. This Host had shown what a Codex turn took in as its ga
 showed where the two Hosts part on the gauge (run 44033908756, and 44038730172 for the scenario alone):
 after a turn that failed at the provider the Python Host shows 0. Claude Code writes the error where an
 answer would be, as a message that used nothing, and that Host reads its zeros as the size of the
-conversation (defect R38; in Claude Code's own transcripts on workstation-a there are 8,256 such messages, each
+conversation (defect R38; in Claude Code's own transcripts on workstation there are 8,256 such messages, each
 with a usage of zero, 8,164 of them after an answer that held something). Here such a message says why the
 turn failed and nothing of the conversation: the gauge stays what the last answer said. Three registered
 differences, one cause. The Python Host was mended the same morning (pull request 402, two hours after
@@ -1076,7 +1076,7 @@ provider's usage endpoint, asked with the account's login. This Host runs Codex 
 `codex exec --json` prints nothing of limits. But Codex writes them into its conversation's record with every
 count of tokens (`rate_limits`: each window with how much of it is used, how long it is and when it begins
 anew), in the words of its endpoint. So when a turn of Codex ends, the newest such record of the turn's
-rollout is read from the file's end (`clarp-host` `quota.rs`; in 37 conversations of workstation-a it lay within
+rollout is read from the file's end (`clarp-host` `quota.rs`; in 37 conversations of workstation it lay within
 eight thousand bytes of the end), read as the Python Host reads one (`clarp-backend` `limits.rs`), and kept
 and shown by that Host's rule (`clarp-kernel` `quota.rs`): a window of five hours and one of a week, fresh for
 a quarter of an hour and until the window begins anew; a warning at four fifths of the five hours and a hard
@@ -1098,9 +1098,9 @@ once), as the Python Host keeps one: neither is in what the Host keeps, and the 
 record written before the login file was last written is of the login before and is not taken; one that is
 no newer than the newest kept was read before. Two things differ on purpose (`docs/differences.md`). The
 tool's row says when its record was seen. And old windows are forgotten: a window is known by when it begins
-anew, and Codex does not say that the same throughout (in 213 of 359 conversations of workstation-a that held
+anew, and Codex does not say that the same throughout (in 213 of 359 conversations of workstation that held
 more than one record it was said differently along the way; 4,516 of the 6,662 steps were of a minute or
-less), so that most records are of another window; the Python Host on workstation-a holds 755 rows of the week's
+less), so that most records are of another window; the Python Host on workstation holds 755 rows of the week's
 window from 48 days. That table also says what the owner's accounts have today: a week's window and no
 five-hour one, and no limit was ever told there. So the warning and the hard limit are held by vectors and by
 stand-ins, and by nothing live. Shown live on the installed Host the same evening
@@ -1169,7 +1169,7 @@ credits are used up (the provider's own word), and asking a provider at all, whi
 owner turns it on.
 
 **The seats of the machine's accounts: first, what is served** (17 Nov 2026). What the owner's apps ask the
-Python Host for was counted off that Host's own request log on workstation-a over three days (routes and counts
+Python Host for was counted off that Host's own request log on workstation over three days (routes and counts
 only, read through a pipe): 170,256 requests, every one to a route this Host has. Of what this Host had not
 built they asked for teams 768 times, where the owner has none (the app's own polling, answered there with an
 empty list, as here), and for the desk of seats about 180 times; for vocabulary, the Oracle, dreaming, the
@@ -1227,7 +1227,7 @@ Three things are this Host's own, each in `docs/differences.md`:
   (`HOTSEAT_NO_REFRESH=1`), and the Host's own token is never in the tool's environment. Switching and
   continuing (`POST /hotseat/switch`, `/hotseat/resume`) stay refused; there is no switcher here.
 - **Of agents it says its own word.** What the tool's list says of a Clarp Host's agents and of a Host's
-  stopped work, it has from the Host it is bridged to. Measured on workstation-a: run in the environment this
+  stopped work, it has from the Host it is bridged to. Measured on workstation: run in the environment this
   Host gives it, the tool listed six pieces of stopped work, and none was of an agent of this Host; its
   bridge reaches the Python Host of the machine. So this Host counts its own agents in that place, each on
   the account its tool is on (`desk::of_this_host`); of the work the tool says stopped it leaves a Host's
@@ -1785,7 +1785,7 @@ wherever they ran (`POST /agents` with `resume_session_id`), with the Python Hos
 words. Held through the Host with a made-up store and a stand-in: offered, taken up with the command as
 a card and a cell and what the model thought, continued by its name, in use, opened, not forked, not
 there, and one that began as a continuation read back without the Host's record. And with the real agy
-1.5.10 through the Host installed on workstation-a from main `01252f59` (17 Nov at 15:43, one turn on its
+1.5.10 through the Host installed on workstation from main `01252f59` (17 Nov at 15:43, one turn on its
 cheapest model): the picker, the 61 conversations it kept offered, an agent's turn with a command, its
 conversation in agy's own store, and that conversation taken up by another agent from agy's transcript
 (`docs/battle-test.md`). Not there yet: making a conversation of Antigravity shorter from an app.
@@ -1830,7 +1830,7 @@ Python Host's, in its words: started, already at it, no such agent, no live sess
 for the tool (Codex, whose `exec` has no command for it, and Antigravity, whose print mode takes twelve
 commands as messages and none for this: measured with agy 1.5.10, where `/compress` went to the model).
 Held through the Host
-with a stand-in that does what the recording shows, and tried on the Host installed on workstation-a with the
+with a stand-in that does what the recording shows, and tried on the Host installed on workstation with the
 real tool on Sonnet (17 Nov, 16:37: from 31,381 tokens to 8,878, the row compacting meanwhile, the third
 turn knowing what the first two said; `docs/battle-test.md`).
 
@@ -2816,7 +2816,7 @@ agent's heartbeat on and off (`POST /agent-heartbeat`) and read its cadence and 
 heartbeat from outside, as the Python Host; the Hosts of the conformance run are started so. Not built with
 it: the hours of the day in which nobody is woken and the settings an environment gives
 (`CLAUDE_PWA_HEARTBEAT_*`: the rule for the hours is in the kernel, the Host reads none of the variables,
-and the owner's Host on workstation-a sets none of them, looked on 16 Nov); a keeper that serves an agent
+and the owner's Host on workstation sets none of them, looked on 16 Nov); a keeper that serves an agent
 instead (janitors); and the two other signs that wake an agent that has backed off, its team moving and a
 promotion in a leader's memory (teams and leaders). At its first run against the reference (43961721912) the
 scenario's 41 steps were answered the same by both Hosts: every refusal of a setting in its words, the
@@ -2831,13 +2831,13 @@ that is what happens to most heartbeat turns of the tools that narrate (referenc
 the counts). Here what an agent remarks on its way to its answer is not what it found.
 
 **What the load still asks for, and the ids an app gives its messages** (16 Nov 2026). Counted again on the
-owner's Host on workstation-a, its request log of three days: 175,200 requests over 395 routes, and 99.8 per cent
+owner's Host on workstation, its request log of three days: 175,200 requests over 395 routes, and 99.8 per cent
 of them go to a route this Host has. What is asked and not there, by use: the desk of the account seats
 (`GET /hotseat/desk`, 77, and `/hotseat/status`, 12), the explaining of a tool's use (`POST /tool-explanations`,
 48), one janitor and its runs (`GET /janitors/<id>`, 48 and 40), a waiting message taken back (`DELETE
 /turn-queue/<id>`, 14) or sent now (`POST /turn-queue/<id>/send`, 2), a crash an app reports (`POST /crash`,
 11), a fork of an agent (3). The sockets of voice (`/stt/stream`, `/oracle/realtime`), of the terminal and of
-a ring held as a call were asked not once in those three days, on workstation-a or on workstation-b, counted the
+a ring held as a call were asked not once in those three days, on workstation or on studio, counted the
 same way there; they stay a gate before the switch, and they are not what the next days of use need first.
 Answered since, the same evening: the queue's routes (below); a crash an app reports (kept as a file each,
 the newest two hundred, `apps.rs`); and, as screens of what this Host has not, the account seats as the
@@ -2856,7 +2856,7 @@ its conversation (`POST /agents/<session>/fork`, three times). The first count o
 janitor's settings: it listed the routes by how often they were used, and a path with an id in it that the
 count did not recognise as one filled the list before the forks came. The count is a tool now
 (`server-rs/tools/count-load`), which names an id of any kind as one thing: on 17 Nov, three days of
-workstation-a's log were 167,364 requests over 139 routes, all but 41 of them to a route this Host has, and of
+workstation's log were 167,364 requests over 139 routes, all but 41 of them to a route this Host has, and of
 what was done there seven requests have no route here, the four and the three above.
 
 **The fork of an agent** (17 Nov 2026). An agent forks itself into helpers that start from its conversation
@@ -3322,7 +3322,7 @@ the second (R63). Held by the Host's test `an_id_two_agents_both_use_is_each_one
 
 **The battle test has begun** (15 Nov 2026, 17:15 CET). The owner declined an install earlier that day (a Host an
 agent cannot live on is not put on his machine) and then gave his word for one to battle-test it: "You can
-install the host to battletest." The Rust Host runs on workstation-a beside the Python Host, as
+install the host to battletest." The Rust Host runs on workstation beside the Python Host, as
 `docs/battle-test.md` says: its own directories, its own unit, the loopback only, no push relay while no phone
 is paired. One agent lives there, on a small model, and `tools/soak` writes to it every quarter of an hour and
 audits every message. The first build installed was `d9868bea`. The week of section 2's third proof counts from
@@ -3346,7 +3346,7 @@ Not there yet: the first kept move (stage 2's gate), and the rest of stage 3, wh
 livable on this Host. The iOS app names about 150 endpoints; the Rust Host answers the core contract and what
 stage 3 has added so far, and leaves every other feature out of `capabilities.features`.
 
-**Stage 3 goes in the order the load says.** Counted on the live workstation-a Host on 15 Nov 2026, reads only, over
+**Stage 3 goes in the order the load says.** Counted on the live workstation Host on 15 Nov 2026, reads only, over
 the seven days before:
 
 | Surface | What it carried in seven days | Order |
@@ -3851,7 +3851,7 @@ connection relay under the name the phone is paired with. Each of these is true 
    Hosts did not hold"); **after**, the same wrapper is found and hands the call to this Host's tool, or
    refuses. So no agent of the owner's moves before the wrappers are installed on its machine.
    **Installed on both machines on 17 Nov 2026 at 01:54** (the release owner's PR 390, release
-   `76ee2f6b`), and shown from this side on workstation-a the same day in a real turn of Codex
+   `76ee2f6b`), and shown from this side on workstation the same day in a real turn of Codex
    (`docs/battle-test.md`, "The fence holds"): under `sh -lc` an agent's tool is the Python Host's
    wrapper by its name, and its call reaches this Host; without this Host's share directory in the
    turn it is refused. With that, a test agent here may call a Clarp tool as a skill does. Not part of
@@ -3868,7 +3868,7 @@ connection relay under the name the phone is paired with. Each of these is true 
    app's settings screens write. They are read from the Python Host's own routes and set on this Host
    before the switch, and read back from both and compared.
 7. **The owner has tested it himself**, after everything is implemented, voice included (his word of
-   16 Nov 2026), on a name of the battle test's own (`workstation-a-rust`), which takes no phone from anybody.
+   16 Nov 2026), on a name of the battle test's own (`workstation-rust`), which takes no phone from anybody.
 
 ### Known weaknesses of the Rust Host, to mend
 
@@ -3905,15 +3905,15 @@ connection relay under the name the phone is paired with. Each of these is true 
 | Lead | `maximus-6c37` | this brief, the ports, the workspace, decisions; the split of what is left, the briefs, review, integration, landings, the final pass and the installed Host |
 | Builders | helper agents of the lead, one for each piece | their piece, on a branch and in a worktree of their own, to the lead's brief |
 
-Stage 1 was built by the lead alone (Peter's decision of 15 Nov 2026), and so was most of what followed.
-**Since 18 Nov 2026 the lead builds nothing himself** (Peter, 16:47 that day, through his front desk: "spawn
+Stage 1 was built by the lead alone (Owner decision of 15 Nov 2026), and so was most of what followed.
+**Since 18 Nov 2026 the lead builds nothing himself** (owner, 16:47 that day, through his front desk: "spawn
 Astra 6.2 agents on high to work in parallel to speed up. He is now just coordinator"). What is left is split
 into pieces. Each is built by a helper on Codex (`gpt-6.2-astra`, effort high), started through
 `clarp-sub-agents` as a Clarp helper agent of the lead's with a worktree of its own
 (`~/GIT/clarp-worktrees/<piece>`, branch `rebuild/<piece>`). The lead writes the brief, reviews what comes
 back, puts the pieces together and lands them. He runs the final pass and owns the installation. A helper
 pushes its own branch and nothing else, installs nothing, messages nobody but the lead, and asks him when its
-brief does not say. The helpers' guide is `/var/tmp/maximus/helpers/GUIDE.md` on workstation-a. Where it and
+brief does not say. The helpers' guide is `/var/tmp/maximus/helpers/GUIDE.md` on workstation. Where it and
 this document differ, the guide is the newer.
 
 Out of scope by the owner's word of the same day: dreaming ("discard dreaming. It's an old feature"). In
@@ -3929,7 +3929,7 @@ come ("We will wait with reviewers", 16 Nov 2026).
 - One worktree per agent under `~/GIT/clarp-worktrees/`, one branch per slice. Commit after every meaningful step.
 - Write the slice first (D13). Use `server-rs/tools/build check` to compile and `server-rs/tools/build fmt`
   to run `cargo fmt` through the build queue. `server-rs/tools/build status` shows who holds the queue on
-  the XPS 15. The queue has one slot.
+  the build machine. The queue has one slot.
 - A slice is ready for review when it compiles and is pushed. The lead reads it and lands it. When main
   moves, the lead puts the candidate on top of it and compiles that tree.
 - Write the tests with the code, including the failure cases. Start no workflow for a change, pull request,
@@ -3938,7 +3938,7 @@ come ("We will wait with reviewers", 16 Nov 2026).
 - Report the branch, head, what it does and any blockers to the lead with `clarp-admin prompt --to
   maximus-6c37 --from <you> --text "..."`. One message per decision. No acknowledgements.
 
-Under Peter's earlier rule of 15 Nov 2026, main moved at milestones. `tools/gated-trees` compared the files
+Under the owner's earlier rule of 15 Nov 2026, main moved at milestones. `tools/gated-trees` compared the files
 the two runs built and tested when main moved. On 17 Nov 2026, main moved twice under one green candidate
 within twenty minutes, both times by a hook of Claude Code and its tests. On 18 Nov 2026, the build disk was
 99 percent full and one checkout's test build had reached 82 GB.

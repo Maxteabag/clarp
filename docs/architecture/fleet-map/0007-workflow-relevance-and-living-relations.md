@@ -9,7 +9,7 @@ Refines: 0006 (correct destinations do not require travel for every operation),
 
 ## Context
 
-Peter values seeing agents at real places and understanding filesystem proximity,
+The owner values seeing agents at real places and understanding filesystem proximity,
 but the current grid of oversized workspace/folder rectangles reads as a static
 catalogue. It makes location visible without making current work, meaningful
 changes, relationships and repeated patterns sufficiently intuitive.
@@ -123,7 +123,7 @@ experiments. It does not repeal 0002 or authorize spontaneous global redesigns.
 
 ## First authorized prototype
 
-Peter approved building the initial compact workflow trial. It is offered as the
+The owner approved building the initial compact workflow trial. It is offered as the
 optional **Flow** view; World and Agent cabinets remain available. The prototype
 focuses a workspace, shows nearby files with local interaction effects, nests
 GitHub repositories inside their observed owners, and retains browser-local

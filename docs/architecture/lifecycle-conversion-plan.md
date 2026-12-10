@@ -938,5 +938,5 @@ TP-N1c stays accepted until this lands. It is not reopened in the fix lane.
    that every client-visible payload that exposes `prior_steps` or goal
    history stays byte-identical, read back from the ledger. If that is
    impossible without a payload change, the work stops and goes to the lead:
-   a contract change is Peter's call. The continuation column stays in
+   a contract change is the owner's call. The continuation column stays in
    Phase 3.

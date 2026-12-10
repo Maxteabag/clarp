@@ -27,7 +27,7 @@ A native Codex goal always runs on a lane, because Codex can start a goal's turn
 ## Why
 
 A process per turn pays for the tool's start on every turn: loading the CLI, resuming the
-conversation from disk, and connecting MCP servers. Measured on workstation-a on 24 Nov 2026 (issue
+conversation from disk, and connecting MCP servers. Measured on workstation on 24 Nov 2026 (issue
 761; Claude Code on Sonnet at low effort, "Reply with only the word X"):
 
 - with the process kept, the first text came 0.64-0.75 s after the message;
@@ -155,7 +155,7 @@ as before.
 - **What holds with Codex alone.** The count allows eight lanes. The budget allows eight lanes
   that have not weighed themselves yet (270 MiB each). Lanes that have weighed themselves count
   at what they measured: an idle Codex app-server measured 130, 139 and 142 MiB of PSS on
-  workstation-a (25 Nov 2026, Codex 0.167.1, one process, no thread loaded), so about fifteen of
+  workstation (25 Nov 2026, Codex 0.167.1, one process, no thread loaded), so about fifteen of
   those would fit the budget. The count is the tighter limit, and Codex keeps eight lanes as
   today.
 - **Who sets them.** `install-host` carries these keys through an install. Switching a lane on
@@ -306,7 +306,7 @@ session.
   its own arguments, and runs on it: the start is the turn's start, which it would pay as a
   process of its own anyway, and the process is kept for the next turn. Before issue 833 the lane
   was started only after a per-turn process had exited and while the agent ran no turn, so a
-  busy agent, whose next turn was already live by then, never got one: on the owner's workstation-a
+  busy agent, whose next turn was already live by then, never got one: on the owner's Workstation
   one hour saw 199 of 344 Claude turns start cold, and the busiest agent's 46 all did, each
   reading about 1.2 GB of its conversation. A turn for which no lane may start (no place within
   the limits, or a turn nobody waits on while the machine is under pressure) runs per turn as

@@ -496,7 +496,7 @@ mod tests {
         assert_eq!(blocks("One\n\nTwo"), vec![Block::Prose("One".into()), Block::Prose("Two".into())]);
     }
 
-    /// Peter, 23 Nov: "the paragraph spaces not showing". Slint draws a
+    /// Reported 23 Nov: "the paragraph spaces not showing". Slint draws a
     /// paragraph break inside one block as a bare line break, so every
     /// paragraph and every top-level list item is a block of its own and the
     /// chat's paragraph spacing falls between them. Numbers stay (a lone "2."

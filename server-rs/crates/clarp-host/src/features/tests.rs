@@ -703,3 +703,125 @@ fn feature_catalog_full_parity_and_isolation() {
         let _ = std::fs::remove_dir_all(&single_cfg.data_dir);
     }
 }
+
+/// Automated open-source privacy boundary guard: scans repository source, docs,
+/// config, and fixture files so personal hostnames, real tailnet domains,
+/// personal home paths, and employer/colleague identifiers never regress into
+/// tracked files.
+#[test]
+fn no_personal_or_corp_identifiers_in_tracked_files() {
+    use std::path::{Path, PathBuf};
+
+    const SKIP_NAMES: &[&str] = &[
+        ".git",
+        "target",
+        "node_modules",
+        "dist",
+        ".build",
+        "vendor",
+        "__pycache__",
+    ];
+    const SKIP_EXTS: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "svg", "woff", "woff2", "ttf", "otf",
+        "mo", "pdf", "wav", "mp3", "ogg", "mp4", "webm", "zip", "gz", "tar", "db", "sqlite",
+        "sqlite3", "body", "lock",
+    ];
+    // Constructed with concat! so this guard test itself never contains a literal forbidden token.
+    const FORBIDDEN: &[&str] = &[
+        concat!("elite", "book"),
+        concat!("laptop", "studio"),
+        concat!("ai-", "swarm"),
+        concat!("ec", "it-", "buildbox"),
+        concat!("tailf", "14237.ts.net"),
+        concat!("/home/pe", "ter"),
+        concat!("/media/pe", "ter"),
+        concat!("/users/pe", "ter"),
+        concat!("ec", "it ", "solutions"),
+        concat!("ec", "it", "solutions"),
+        concat!("bj", "ørn"),
+        concat!("xp", "s15"),
+        concat!("xp", "s-15"),
+        concat!("xp", "s 15"),
+    ];
+
+    fn collect_text_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if SKIP_NAMES.contains(&name_str.as_ref()) {
+                continue;
+            }
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if ft.is_dir() {
+                collect_text_files(&path, out);
+            } else if ft.is_file() {
+                let skip_ext = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| SKIP_EXTS.contains(&e.to_ascii_lowercase().as_str()));
+                if !skip_ext {
+                    out.push(path);
+                }
+            }
+        }
+    }
+
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let server_root = manifest_dir.join("../..");
+    let repo_root = manifest_dir.join("../../..");
+    let scan_root = if repo_root.join("AGENTS.md").is_file() {
+        repo_root
+    } else {
+        server_root
+    };
+
+    let mut files = Vec::new();
+    collect_text_files(&scan_root, &mut files);
+    files.sort();
+    assert!(
+        files.len() >= 100,
+        "expected >= 100 files under {}, found {}",
+        scan_root.display(),
+        files.len()
+    );
+
+    let mut violations = Vec::new();
+    let mut files_checked = 0usize;
+    for path in &files {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        files_checked += 1;
+        let text = String::from_utf8_lossy(&bytes);
+        let rel = path.strip_prefix(&scan_root).unwrap_or(path).display();
+        for (idx, line) in text.lines().enumerate() {
+            let lower = line.to_lowercase();
+            for &needle in FORBIDDEN {
+                if lower.contains(needle) {
+                    violations.push(format!("{rel}:{}: matched forbidden identifier", idx + 1));
+                    break;
+                }
+            }
+        }
+    }
+
+    assert!(
+        files_checked >= 100,
+        "expected >= 100 text files scanned, checked {files_checked}"
+    );
+    assert!(
+        violations.is_empty(),
+        "privacy boundary violations found ({} hits across {files_checked} files):\n{}",
+        violations.len(),
+        violations.join("\n")
+    );
+}

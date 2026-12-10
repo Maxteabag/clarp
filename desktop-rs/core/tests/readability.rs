@@ -48,7 +48,7 @@ fn alpha_tints_blend_over_their_surface() {
     assert_eq!(over("#123456", 0.0, "#abcdef").unwrap(), "#abcdef");
 }
 
-/// The themes Peter kept as they were when the rules arrived (2026-10-02).
+/// The themes kept as they were when the rules arrived (2026-10-02).
 /// They fail some rules (docs/readability.md lists them); every other
 /// theme, and any new one, must pass.
 const KEPT_AS_THEY_WERE: [&str; 4] = ["terminal", "paper", "dusk", "hyperlegible"];

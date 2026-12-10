@@ -568,7 +568,7 @@ fn a_retry_says_why_and_which_try_it_is() {
 #[test]
 fn a_queued_turn_can_be_withdrawn_and_a_failed_start_is_a_failure() {
     let (queued, accepted) = accepted();
-    let (settled, withdrawn) = queued.withdraw("peter".to_string(), 1_050);
+    let (settled, withdrawn) = queued.withdraw("alice".to_string(), 1_050);
     assert_eq!(
         settled.started_at_ms, None,
         "a withdrawn turn never started"

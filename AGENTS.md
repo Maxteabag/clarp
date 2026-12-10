@@ -17,7 +17,7 @@ from; that file is no longer in the tree.
 Do not deploy, update or restart the Clarp Host yourself
 (`server-rs/tools/install-host`, `clarp-admin update`, restarting the
 `clarp-host` unit). Push to main as described below and ask whoever gave you the
-task to have it shipped. Peter can still deploy himself.
+task to have it shipped. The owner can still deploy manually.
 
 ## Agent instruction files
 
@@ -68,10 +68,10 @@ exists nowhere else.
 
 ## Tests run once, at the end of a piece of work
 
-Peter, 21 Nov 2026: "Remove all tests from the pipeline. We will do one single
+Owner policy (21 Nov 2026): "Remove all tests from the pipeline. We will do one single
 test at the very end when [the work is] 100% done ... Avoid making tests the
-bottleneck in developing." On 10 Nov: "I don't want tests to run automatically.
-Ever."
+bottleneck in developing." (10 Nov: "I don't want tests to run automatically.
+Ever.")
 
 - While a change is being built, do not run test suites, gates, mutation or
   planted-rule runs, or CI checks on each change, push or pull request. Write
@@ -85,7 +85,7 @@ Ever."
   `server-rs/tools/install-from-release` installs): those are releases, not tests.
 - When the owner of the work considers it complete, run the one final pass
   (`server-rs/tools/final-pass`, with the tests of what changed), fix what it
-  finds, and only then install it on Peter's Hosts, which are live.
+  finds, and only then install it on the owner's live Hosts.
 - Do not run the whole Rust suite locally: forty agents doing so overload the
   owner's laptops.
 
@@ -160,7 +160,7 @@ skills once never reached any agent; this rule is what prevents a repeat.
 
 ## Every issue has an owner and a target date
 
-Peter, 22 Nov 2026, after 30 real issues had lain unowned for weeks: "Hadde vi glemt disse
+Owner policy (22 Nov 2026), after 30 real issues had lain unowned for weeks: "Hadde vi glemt disse
 GitHub issuene? Hvorfor var de ute?" Found it, filed it, moved on is not allowed.
 
 - When you file an issue, give it an owner and a target date in the same step: the label
@@ -173,7 +173,7 @@ GitHub issuene? Hvorfor var de ute?" Found it, filed it, moved on is not allowed
 - A daily check messages about any open issue without an owner label, or past its target
   date, for more than 3 days: the owner, or for an unowned issue its area owner (below). The
   front desk hears only about issues no area owns. It is the `clarp-issue-owners` timer
-  in the owner's dotfiles, running on the workstation-a at 09:30.
+  in the owner's dotfiles, running on the primary workstation at 09:30.
 - Area owners, when no one else takes it: the Rust Host `owner:maximus-6c37`; iOS
   `owner:arnie-85ef`; Android `owner:ethan`; the Rust desktop `owner:jasper-050b`; everything
   else in this repository, and issues filed by a person rather than an agent, `owner:arnold`
@@ -186,29 +186,29 @@ GitHub issuene? Hvorfor var de ute?" Found it, filed it, moved on is not allowed
 
 Code, comments, tests, commit messages and docs say what Clarp does. They never name
 another product or project as the source or model for it ("like X's pattern"). Write
-the behaviour instead. Peter's rule of 23 Nov 2026.
+the behaviour instead. Owner rule of 23 Nov 2026.
 
 ## The web app is deprecated
 
-Peter, 22 Nov 2026: "Web appen er egentlig deprecated." The browser web app (web/ and the
+Owner policy (22 Nov 2026): "Web appen er egentlig deprecated." The browser web app (web/ and the
 static it builds) gets no new features. It keeps working as it does today, his old browser link
 included, until he says to remove it; fix it only when something that worked breaks. New client
 work goes to the iOS app, the Android app and the Rust desktop app (desktop-rs/).
 
 ## The Host in Rust (`server-rs/`)
 
-`server-rs/` is the rebuild of the Host in Rust (Peter's go of 14 Nov 2026). Read `server-rs/REBUILD.md` before you
-touch it: it names the lead, the rules, and who owns which crate. Its Rust compiles on the build-vm build VM through
-`server-rs/tools/build` (its default host since Peter's order of 25 Nov 2026: all heavy work runs on the VM, never on
-his machines; the VM is untrusted, so it gets source only and never a secret; skill buildbox) and in the `Server (Rust)` workflow,
+`server-rs/` is the rebuild of the Host in Rust (approved 14 Nov 2026). Read `server-rs/REBUILD.md` before you
+touch it: it names the lead, the rules, and who owns which crate. Its Rust compiles on the build-host VM through
+`server-rs/tools/build` (its default host since the owner's order of 25 Nov 2026: all heavy work runs on the VM, never on
+the owner's machines; the VM is untrusted, so it gets source only and never a secret; skill buildbox) and in the `Server (Rust)` workflow,
 which runs only when started by hand. The
-rule in the next section still holds on workstation-a and workstation-b, for `server-rs` too.
+rule in the next section still holds on workstation and studio hosts, for `server-rs` too.
 
 ## The Rust desktop compiles only in GitHub Actions
 
 Never run `cargo build`, `cargo test`, `cargo check`, `clippy` or
 `desktop-rs/slint-app/tests/check.sh` (it builds) on the owner's machines
-(workstation-b included): parallel Rust builds there pushed the load to ~97 and
+(including secondary workstations): parallel Rust builds there pushed the load to ~97 and
 starved the live Host. Push your branch and start `.github/workflows/desktop-checks.yml` on it by hand
 (`gh workflow run desktop-checks.yml -R Maxteabag/clarp --ref <branch>`; it no
 longer starts on a push). It runs the unit tests, the headless checks (with one rerun for load-sensitive

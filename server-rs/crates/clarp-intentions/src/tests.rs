@@ -720,7 +720,7 @@ fn rejects_all_observed_false_positives_and_casual_qa_discussion() {
     let mut records = Vec::new();
     let t0 = 1_764_940_000_000_i64;
 
-    // Real false positives observed live (Peter screenshot + 6 Chopin Q&A messages).
+    // Real false positives observed live (screenshot upload + 6 Q&A messages).
     let live_false_positives = [
         "huh",
         "both",
@@ -790,7 +790,7 @@ fn rejects_all_observed_false_positives_and_casual_qa_discussion() {
         "Build is green",
         "Fix looks good",
         "Update worked",
-        "/home/user/.local/share/clarp-host/data/uploads/neon-fixer/u-0c7671a7922abb2b0e80d73f-clipboard.jpg",
+        "/home/user/.local/share/clarp-host/data/uploads/agent-a/u-0c7671a7922abb2b0e80d73f-clipboard.jpg",
     ];
     for (idx, text) in other_false_positives.iter().enumerate() {
         let capture = IngressCapture {
@@ -821,7 +821,7 @@ fn captures_genuine_actionable_intentions_and_strips_upload_paths_from_titles() 
     // 1. Upload path stripped cleanly from title while raw text stays preserved in prompt_entries.
     let mut records = Vec::new();
     let with_upload = "We need to raise the standard of what we recognize as an intention \
-            /home/user/.local/share/clarp-host/data/uploads/neon-fixer/u-0c7671a7922abb2b0e80d73f-clipboard-AB388D88-FF56-43AC-A88D-03083AD4C459.jpg";
+            /home/user/.local/share/clarp-host/data/uploads/agent-a/u-0c7671a7922abb2b0e80d73f-clipboard-AB388D88-FF56-43AC-A88D-03083AD4C459.jpg";
     let capture = IngressCapture {
         text: with_upload.to_string(),
         session: "neon-fixer".to_string(),
@@ -843,9 +843,9 @@ fn captures_genuine_actionable_intentions_and_strips_upload_paths_from_titles() 
     // Source-code paths are preserved while /tmp and upload paths are stripped.
     assert_eq!(
         strip_attachment_paths(
-            "Fix the parser in /home/user/GIT/clarp/server-rs/src/edge.rs /tmp/shot.png"
+            "Fix the parser in /home/user/src/clarp/server-rs/src/edge.rs /tmp/shot.png"
         ),
-        "Fix the parser in /home/user/GIT/clarp/server-rs/src/edge.rs"
+        "Fix the parser in /home/user/src/clarp/server-rs/src/edge.rs"
     );
 
     // 2. All positive actionable intention classes (English + Norwegian) MUST be captured.
@@ -853,7 +853,7 @@ fn captures_genuine_actionable_intentions_and_strips_upload_paths_from_titles() 
         "Fix the terminal crash when opening from More menu",
         "I want you to work on the WhatsApp stories for the updates, because clicking right does nothing",
         "I think it would be interesting to have a custom menu item where you can have the server serve your custom dashboards",
-        "Always update workstation-a Host when you want",
+        "Always update Workstation Host when you want",
         "Research AI vendor GDPR DPAs and produce a PDF report",
         "Add an obvious back/close button to Quick Chat",
         "Raise the bar for intention detection",
@@ -864,7 +864,7 @@ fn captures_genuine_actionable_intentions_and_strips_upload_paths_from_titles() 
         "Vi må forbedre hvordan intensjoner gjenkjennes",
         "Lag en ny side for egendefinerte dashboards",
         "Bygg støtte for sletting av intensjoner",
-        "Oppdater workstation-a Host til siste versjon",
+        "Oppdater Workstation Host til siste versjon",
         "Kan du legge til en knapp for å slette intensjoner?",
     ];
     for (idx, text) in positive_prompts.iter().enumerate() {
@@ -912,7 +912,7 @@ fn fragment_grouping_never_attaches_trivial_or_conversational_replies() {
         "yes do both",
         "did that work?",
         "Can u tell me how opencode handles skills?",
-        "/home/user/.local/share/clarp-host/data/uploads/neon-fixer/u-only-image.png",
+        "/home/user/.local/share/clarp-host/data/uploads/agent-a/u-only-image.png",
     ] {
         let msg = IngressCapture {
             text: noise.to_string(),
@@ -1071,7 +1071,7 @@ fn rejects_socratic_explanatory_study_replies_while_keeping_real_directives() {
 
     let real_directives = [
         "i will answer the question. but i just want you to remember till later that im curious why we use different embedding models across our projects. lets come back to that later tho",
-        "IssueTracker: Wrong. Check the repo in Github for Acme Corp. Soren has been responsible for this.",
+        "Ticket sync: Wrong. Check the repo on GitHub for Acme Corp. Alex has been responsible for this.",
         "i think each word gets their own embedding? maybe we can have a sub agent do research while you are socrates. Btw: Rename yourself to socrates with appropriate profile pic.",
         "ask Aquarius about the FINN annonse of our position. Generate 10 interview questions for the role",
         "Can we allow up to 6 menu items visible in the bar??",

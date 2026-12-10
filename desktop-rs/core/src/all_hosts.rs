@@ -242,7 +242,7 @@ mod tests {
         moved_away.moved_to = "gone".into();
         let mut named_only = agent("named", 7);
         // A Host's name is never a match: only its server id.
-        named_only.moved_to = "workstation-a".into();
+        named_only.moved_to = "workstation".into();
         let primary = [agent("rachel", 1)];
         let peer = [moved_here, moved_away, named_only];
         let merged = merge(&[
@@ -251,7 +251,7 @@ mod tests {
         ], true);
         assert_eq!(sessions(&merged), ["@two/wanderer", "@two/named", "rachel"]);
         // The destination not in the list: the moved row shows, on one Host.
-        let alone = merge(&[HostRoster { server_id: "two", label: "workstation-b", agents: &peer, reachable: true }], true);
+        let alone = merge(&[HostRoster { server_id: "two", label: "studio", agents: &peer, reachable: true }], true);
         assert_eq!(alone.len(), 3);
     }
 
@@ -273,25 +273,25 @@ mod tests {
         let rachel = agent("rachel", 1);
         let mut mochi = agent("mochi", 1);
         mochi.moved_to = "rust-1".into();
-        mochi.moved_to_host = "workstation-a Rust".into();
+        mochi.moved_to_host = "workstation Rust".into();
         // One Host listed: its name, or none with badges hidden.
-        assert_eq!(badge(&rachel, "workstation-a", &["py-1"], false, true), "workstation-a");
-        assert_eq!(badge(&rachel, "workstation-a", &["py-1"], false, false), "");
+        assert_eq!(badge(&rachel, "workstation", &["py-1"], false, true), "workstation");
+        assert_eq!(badge(&rachel, "workstation", &["py-1"], false, false), "");
         // Moved to a Host not in the list: that Host is where it lives.
-        assert_eq!(badge(&mochi, "workstation-a", &["py-1"], false, true), "workstation-a Rust");
+        assert_eq!(badge(&mochi, "workstation", &["py-1"], false, true), "workstation Rust");
         // Several Hosts: always shown, whatever the setting says.
-        assert_eq!(badge(&rachel, "workstation-a", &["py-1", "two"], true, false), "workstation-a");
+        assert_eq!(badge(&rachel, "workstation", &["py-1", "two"], true, false), "workstation");
         let mut no_name = mochi.clone();
         no_name.moved_to_host.clear();
-        assert_eq!(badge(&no_name, "workstation-a", &["py-1"], false, true), "workstation-a", "a destination without a name: its own Host");
+        assert_eq!(badge(&no_name, "workstation", &["py-1"], false, true), "workstation", "a destination without a name: its own Host");
         // In a merged list, a row moved to an unlisted Host names that Host.
         let primary = [rachel.clone()];
         let peer = [mochi];
         let merged = merge(&[
-            HostRoster { server_id: "py-1", label: "workstation-a", agents: &primary, reachable: true },
-            HostRoster { server_id: "two", label: "workstation-b", agents: &peer, reachable: true },
+            HostRoster { server_id: "py-1", label: "workstation", agents: &primary, reachable: true },
+            HostRoster { server_id: "two", label: "studio", agents: &peer, reachable: true },
         ], true);
-        assert_eq!(merged.iter().find(|a| a.session == "@two/mochi").unwrap().host, "workstation-a Rust");
+        assert_eq!(merged.iter().find(|a| a.session == "@two/mochi").unwrap().host, "workstation Rust");
     }
 
     #[test]

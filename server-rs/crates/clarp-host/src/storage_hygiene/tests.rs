@@ -388,7 +388,7 @@ fn seed_legacy_bloated_log(
     let db_path = agent_dir.join("log.db");
     {
         // Pre-create a legacy auto_vacuum = NONE (0) v2 schema so SqliteEngine::open keeps
-        // auto_vacuum = 0 (reproducing pre-Wave-5 workstation-a legacy log.db files).
+        // auto_vacuum = 0 (reproducing pre-Wave-5 legacy workstation log.db files).
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         conn.execute_batch(
             "PRAGMA auto_vacuum=NONE;

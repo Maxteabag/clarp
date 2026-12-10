@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the Python Host's stored owner settings with the Rust Host on this machine, and restore what is missing.
 
-A step of every cut-over (22 Nov 2026: the workstation-a cut-over lost transcription.engine, transcription.retain_audio and
+A step of every cut-over (22 Nov 2026: the primary workstation cut-over lost transcription.engine, transcription.retain_audio and
 five janitors' state, and nobody noticed for two hours). Run it on the machine being cut over, right after the Rust
 Host has started with the imported devices, and again after any later install.
 
@@ -22,7 +22,7 @@ What it compares:
   6. (23 Nov 2026) the Hotseat switcher's banked-reset settings ([agents] claude_reset_command, codex_reset_command,
      codex_reset_max_per_day, reset_tell): the Rust Host reads them from its own config (~/.config/clarp-host/config.toml), and the
      cut-over dropped them unseen; a key the Python config has and the Rust config lacks or holds otherwise is reported;
-  5. (since workstation-b's cut-over, 22 Nov 2026) each janitor's MODEL (the Python janitor agent's model against the
+  5. (since the studio host's cut-over, 22 Nov 2026) each janitor's MODEL (the Python janitor agent's model against the
      Rust janitor's), janitors the Rust Host lacks, and the Python Host's peers (~/.config/clarp/peers.json) against
      the Rust Host's (GET /peers): both cut-overs had lost them and nothing noticed.
 Keys the import carries somewhere else (the heartbeat fields; orchestrator.* in the message delegator's janitor) and

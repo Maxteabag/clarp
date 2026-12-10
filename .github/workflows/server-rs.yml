@@ -3,8 +3,8 @@ name: Server (Rust)
 # The merge gate of the Host in Rust (server-rs/REBUILD.md): format, lints and tests on GitHub's
 # machines. It runs only when someone starts it, on the commit that is about to go to main:
 #   gh workflow run server-rs.yml -R Maxteabag/clarp --ref <branch>
-# Peter does not want tests that run by themselves (10 Nov 2026), and the everyday compiler is
-# server-rs/tools/build on the XPS 15, so there is no push trigger here.
+# The owner does not want tests that run by themselves (10 Nov 2026), and the everyday compiler is
+# server-rs/tools/build on the build host, so there is no push trigger here.
 
 on:
   workflow_dispatch:

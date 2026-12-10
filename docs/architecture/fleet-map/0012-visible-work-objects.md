@@ -9,7 +9,7 @@ Refines: 0007 (relate intent, observed action and evidenced outcome), 0011
 
 The Flow map showed agents, files and places, but not the work itself: what an
 agent set out to do, what it actually did, whether it was validated, and what
-came out. Peter asked to make the work visible rather than redraw containers.
+came out. The owner asked to make the work visible rather than redraw containers.
 Clarp already records three independent facts: task plans and items (declared
 intent), tool events (observed commands, with native lifecycle where available)
 and artifacts (published outcomes with media assets). Agent-to-agent prompt

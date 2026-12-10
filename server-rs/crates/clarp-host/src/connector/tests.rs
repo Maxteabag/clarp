@@ -184,7 +184,7 @@ fn a_relay_that_is_turned_on_and_cannot_be_used_says_why() {
 #[test]
 fn a_relay_that_is_used_is_shown_as_the_python_host_shows_it() {
     let key = "ab".repeat(32);
-    let settings = Settings::new("https://relay.example/", "workstation-a-test", &key).unwrap();
+    let settings = Settings::new("https://relay.example/", "workstation-test", &key).unwrap();
     let connector = Connector {
         enabled: true,
         settings: Some(settings),
@@ -194,14 +194,14 @@ fn a_relay_that_is_used_is_shown_as_the_python_host_shows_it() {
     let status = connector.status();
     assert_eq!(
         serde_json::to_string(&status).unwrap(),
-        "{\"configured\":true,\"url\":\"https://relay.example\",\"host_id\":\"workstation-a-test\",\
-         \"pairing_url\":\"https://relay.example/h/workstation-a-test\",\"enabled\":true,\
+        "{\"configured\":true,\"url\":\"https://relay.example\",\"host_id\":\"workstation-test\",\
+         \"pairing_url\":\"https://relay.example/h/workstation-test\",\"enabled\":true,\
          \"state\":\"connected\"}"
     );
     assert!(!status.to_string().contains(&key));
     assert_eq!(
         connector.pairing_url().as_deref(),
-        Some("https://relay.example/h/workstation-a-test")
+        Some("https://relay.example/h/workstation-test")
     );
 }
 

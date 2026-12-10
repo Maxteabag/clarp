@@ -187,7 +187,7 @@ fn a_move_wants_the_agents_own_files_as_its_own_and_what_it_names_besides() {
         json!({ "asset_id": "asset_new", "source_name": "new.png", "caption": "New",
                 "created_by": "agent", "mime_type": "image/png", "created_at": 30 }),
         json!({ "asset_id": "asset_old", "source_name": "old.png", "caption": "",
-                "created_by": "Peter", "mime_type": "image/png", "created_at": 10 }),
+                "created_by": "Alice", "mime_type": "image/png", "created_at": 10 }),
     ];
     // A film made of its own file, with a still that is one of its pictures; a report
     // whose page shows another agent's picture; notes that name nothing.
@@ -225,7 +225,7 @@ fn a_move_wants_the_agents_own_files_as_its_own_and_what_it_names_besides() {
     );
     assert_eq!(
         (wanted[0].created_by.as_str(), wanted[1].caption.as_str()),
-        ("Peter", "New")
+        ("Alice", "New")
     );
     let named: Vec<&str> = wanted
         .iter()

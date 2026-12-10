@@ -1,5 +1,5 @@
-//! A Host that does not answer (the shared "Host not answering" spec, Peter's
-//! go of 28 Nov 2026): which Host, since when, the most likely reason in one
+//! A Host that does not answer (the shared "Host not answering" spec, approved
+//! 28 Nov 2026): which Host, since when, the most likely reason in one
 //! plain sentence, what to do about it, a quiet reconnect line, and a short
 //! diagnostics text free of private data. Everything here is pure; the engine
 //! probes and keeps the state per Host (`clarp_engine::host_down`).
@@ -499,11 +499,11 @@ mod tests {
         assert_eq!(address_kind("http://100.63.0.1:7690"), AddressKind::Public);
         assert_eq!(address_kind("http://100.128.0.1:7690"), AddressKind::Public);
         assert_eq!(address_kind("http://[fd7a:115c:a1e0::1]:7690"), AddressKind::Tailnet);
-        assert_eq!(address_kind("https://workstation-b.tail1234.ts.net"), AddressKind::Tailnet);
+        assert_eq!(address_kind("https://example-host.tail0000.ts.net"), AddressKind::Tailnet);
         assert_eq!(address_kind("http://127.0.0.1:7690"), AddressKind::Loopback);
         assert_eq!(address_kind("http://localhost:7690"), AddressKind::Loopback);
         assert_eq!(address_kind("http://192.168.1.20:7690"), AddressKind::Lan);
-        assert_eq!(address_kind("http://workstation-a:7690"), AddressKind::Lan);
+        assert_eq!(address_kind("http://workstation:7690"), AddressKind::Lan);
         assert_eq!(address_kind("https://clarp.example.com"), AddressKind::Public);
         assert_eq!(address_kind("not a url"), AddressKind::Unknown);
         assert_eq!(scheme("https://x.example"), "https");
@@ -518,7 +518,7 @@ mod tests {
             platform: "desktop-linux",
             version: "0.6.8",
             build: "abc1234",
-            host_id_or_url: "srv-workstation-b-123",
+            host_id_or_url: "srv-studio-123",
             base_url: base,
             host_version: "2.4.0",
             contract: Some(51),
@@ -536,7 +536,7 @@ mod tests {
         assert!(lines.len() <= 15, "{text}");
         assert_eq!(lines[0], "Pod diagnostics");
         assert_eq!(lines[1], "App: desktop-linux 0.6.8 (abc1234)");
-        assert_eq!(lines[2], format!("Host: {} · address kind: tailnet · scheme: http", host_hash("srv-workstation-b-123")));
+        assert_eq!(lines[2], format!("Host: {} · address kind: tailnet · scheme: http", host_hash("srv-studio-123")));
         assert!(lines[2].starts_with("Host: #") && lines[2][7..13].chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(lines[3], "Host version: 2.4.0 · contract 51");
         assert!(lines[4].starts_with("State: not answering since 2025-") && lines[4].ends_with("(1 h 2 min)"), "{}", lines[4]);
@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(lines[8], "Other Hosts answering: 1 of 2");
         assert_eq!(lines[9], "Device network: online (wifi) · Tailscale/VPN on device: yes");
         assert!(lines[10].starts_with("Time: "));
-        for private in ["100.101", "7690", "workstation-b", "srv-", "://"] {
+        for private in ["100.101", "7690", "studio", "srv-", "://"] {
             assert!(!text.contains(private), "diagnostics leak {private}: {text}");
         }
         let auth = diagnostics(&Diagnostics { reason: Reason::AuthExpired, host_version: "", ..diagnostics_input(base) });

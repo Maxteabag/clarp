@@ -1,8 +1,8 @@
 # Arnold Jr — hybrid tool explainer implementation
 
-Requested owner: Arnold Jr, Claude backend, exact model claude-opus-5-5. Official ID verified https://platform.claude.com/docs/en/models/opus-5-5/overview on2026-09-24. Peter authorized updating the Host catalog and creating this agent.
+Requested owner: Arnold Jr, Claude backend, exact model claude-opus-5-5. Official ID verified https://platform.claude.com/docs/en/models/opus-5-5/overview on2026-09-24. The owner authorized updating the Host catalog and creating this agent.
 
-Peter authorized implementation, then explicitly reassigned it to newly created Arnold Jr. No implementation has started in Arnold parent. Preserve independent agents and dirty shared worktrees.
+The owner authorized implementation, then explicitly reassigned it to newly created Arnold Jr. No implementation has started in Arnold parent. Preserve independent agents and dirty shared worktrees.
 
 Implement scripted template lookup -> Jev selection among existing templates -> configured language-model fallback for unmapped actions. Store a durable, versioned explanation-template library with typed parameters. Example: inspect files and subdirectories in {directory}; extract Clarp as project/directory parameter only when supported by actual tool input. Never execute the described command as part of explanation.
 

@@ -25813,7 +25813,7 @@ fn relay_settings(place: &Place, mode: u32) -> PathBuf {
     let file = dir.join("config.toml");
     std::fs::write(&file, "[network]\nrelay_enabled = true\n").unwrap();
     let key = "ab".repeat(32);
-    let said = json!({ "url": "https://relay.example", "host_id": "workstation-a-test", "key": key });
+    let said = json!({ "url": "https://relay.example", "host_id": "workstation-test", "key": key });
     let credential = dir.join("relay.json");
     std::fs::write(&credential, said.to_string()).unwrap();
     std::fs::set_permissions(&credential, std::fs::Permissions::from_mode(mode)).unwrap();
@@ -25834,7 +25834,7 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
     // The Host dials by itself, under its name, sending its key in the Authorization header.
     let mut session = worker.session();
     let key = "ab".repeat(32);
-    assert_eq!(session.dialled, "/connect?host=workstation-a-test");
+    assert_eq!(session.dialled, "/connect?host=workstation-test");
     assert!(!session.dialled.contains(&key));
     assert_eq!(
         session.authorization.as_deref(),
@@ -25849,8 +25849,8 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
         json!({
             "configured": true,
             "url": "https://relay.example",
-            "host_id": "workstation-a-test",
-            "pairing_url": "https://relay.example/h/workstation-a-test",
+            "host_id": "workstation-test",
+            "pairing_url": "https://relay.example/h/workstation-test",
             "enabled": true,
             "state": "connected",
         })
@@ -25870,11 +25870,11 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
         "/pairing/issue",
         json!({ "device_name": "Relayed phone", "scope": "full", "relay": true }),
     );
-    assert_eq!(issued["url"], "https://relay.example/h/workstation-a-test");
+    assert_eq!(issued["url"], "https://relay.example/h/workstation-test");
     let link = issued["uri"].as_str().unwrap();
     assert!(
         link.starts_with("clarp://pair?name=")
-            && link.contains("&url=https%3A%2F%2Frelay.example%2Fh%2Felitebook-test&code="),
+            && link.contains("&url=https%3A%2F%2Frelay.example%2Fh%2Fworkstation-test&code="),
         "{link}"
     );
     let shown = place
@@ -25884,14 +25884,14 @@ fn a_phone_reaches_the_host_through_the_relay_and_is_never_the_administrator() {
         .ended();
     let shown = String::from_utf8_lossy(&shown.stdout).into_owned();
     assert!(
-        shown.contains("&url=https%3A%2F%2Frelay.example%2Fh%2Felitebook-test&code="),
+        shown.contains("&url=https%3A%2F%2Frelay.example%2Fh%2Fworkstation-test&code="),
         "{shown}"
     );
     let phone = [
         ("content-type", "application/json"),
         ("x-forwarded-for", "203.0.113.7"),
         ("x-forwarded-proto", "https"),
-        ("x-forwarded-prefix", "/h/workstation-a-test"),
+        ("x-forwarded-prefix", "/h/workstation-test"),
         ("x-clarp-client", "ios/141 contract=99"),
     ];
     let code = json!({ "code": issued["code"], "device_name": "" }).to_string();
