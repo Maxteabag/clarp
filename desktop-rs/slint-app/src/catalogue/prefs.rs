@@ -13,8 +13,14 @@ use crate::App;
 use crate::look;
 
 /// The page's section and the catalogue group of a preference section.
-fn section_of(section: &str) -> (&'static str, &'static str) {
-    match section {
+fn section_of(spec: &prefs::Spec) -> (&'static str, &'static str) {
+    if spec.key.starts_with("credentials/") {
+        return ("HOST", "host");
+    }
+    if spec.name == "scrollspeed" {
+        return ("KEYBOARD", "keyboard");
+    }
+    match spec.section {
         prefs::TYPOGRAPHY => ("TYPOGRAPHY", "typography"),
         prefs::LAYOUT => ("LAYOUT", "layout"),
         prefs::CHAT => ("CHATS", "chats"),
@@ -31,10 +37,12 @@ fn section_of(section: &str) -> (&'static str, &'static str) {
 pub(super) fn register() -> Vec<Setting> {
     let mut out = Vec::new();
     for spec in prefs::specs() {
-        if look::CATALOGUED.iter().any(|(name, _)| *name == spec.name) {
+        // DESK-068: `vim` is a 1:1 alias of `interaction-mode` (which stays
+        // synced with `keymap/vim` in core::prefs); never duplicate it in the UI.
+        if spec.name == "vim" || look::CATALOGUED.iter().any(|(name, _)| *name == spec.name) {
             continue;
         }
-        let (section, group) = section_of(spec.section);
+        let (section, group) = section_of(spec);
         let entry = Entry { id: spec.name, label: spec.label, description: spec.description, aliases: spec.aliases, group, actions: &[] };
         let name = spec.name;
         let setting = match spec.kind {
@@ -78,6 +86,14 @@ pub(super) fn register() -> Vec<Setting> {
             Kind::Color { .. } | Kind::Text { .. } => Setting::action(entry, section, move |app, window| look::open_editor(app, window, name))
                 .detail(move |app| prefs::shown(app.engine.borrow().settings(), spec))
                 .reset_with(move |app, window| look::reset_pref(app, window, name)),
+        };
+        let setting = if spec.key.starts_with("credentials/") && spec.name != "credentialsbackend" {
+            setting.when(move |app| {
+                let backend = prefs::choice_of(app.engine.borrow().settings(), "credentialsbackend");
+                clarp_presenter::settings_layout::is_credential_sub_visible(name, &backend)
+            })
+        } else {
+            setting
         };
         out.push(setting);
     }
@@ -147,7 +163,20 @@ pub(super) fn register() -> Vec<Setting> {
         ),
         "ALL SETTINGS",
         |app, window| {
-            look::reset_all(app, window);
+            look::confirm_callback(
+                app,
+                window,
+                // i18n: Settings > Reset every setting, confirmation dialog title
+                tr!("Reset every setting?"),
+                // i18n: Settings > Reset every setting, confirmation dialog message
+                tr!("Every preference will go back to its default. Your chats and key bindings stay."),
+                // i18n: Settings > Reset every setting, confirmation dialog button (verb)
+                tr!("Reset"),
+                true,
+                |app, window| {
+                    look::reset_all(app, window);
+                },
+            );
         },
     ));
     out

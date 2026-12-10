@@ -12,7 +12,9 @@ use crate::{App, AppWindow, OrchestratorBridge, pump_now};
 /// Opens the dialog (the `orchestrator` action, the settings row, the
 /// overview) and loads the Host's settings into it.
 pub fn open(app: &Rc<App>, window: &AppWindow) {
-    window.global::<OrchestratorBridge>().set_loaded(false);
+    let bridge = window.global::<OrchestratorBridge>();
+    bridge.set_loaded(false);
+    bridge.set_show_advanced(false);
     app.engine.borrow_mut().load_orchestrator();
     crate::profile_view::show(app, window, "orchestrator");
     pump_now(app);

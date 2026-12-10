@@ -563,7 +563,7 @@ mod tests {
             row("section", "", "APPEARANCE", "", false),
             row("toggle", "nav-rail", "Activity bar", "", true),
             row("toggle", "timestamps", "Timestamps", "", false),
-            row("choice", "voice-provider", "Voice provider", "Kokoro", false),
+            row("choice", "voice-provider", "Voice engine", "Kokoro", false),
             row("action", "connection", "studio", "http://host  ·  connected", false),
             row("info", "", "Host version", "1.0", false),
         ]);
@@ -573,7 +573,7 @@ mod tests {
             [
                 ("settingrow:nav-rail:1", "Activity bar", "On"),
                 ("settingrow:timestamps:1", "Timestamps", "Off"),
-                ("settingpicker:voice-provider", "Voice provider", "Kokoro"),
+                ("settingpicker:voice-provider", "Voice engine", "Kokoro"),
                 ("settingrow:connection:1", "studio", ""),
             ],
             "sections and information are left out; a choice opens its picker"

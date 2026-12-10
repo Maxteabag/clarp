@@ -17,11 +17,11 @@ pub const TIMESTAMPS: Entry = keyed(e(
 
 pub const SHOW_WHEN_READY: Entry = e(
     "show-when-ready",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show replies once complete.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Wait until a reply finishes before showing it.
     en::tr!("Show when ready"),
     "chats",
     // i18n: Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
-    en::tr!("Show replies once complete."),
+    en::tr!("Wait until a reply finishes before showing it."),
     &["stream", "streaming", "typing", "live text", "wait for answer", "toggle"],
 );
 
@@ -58,17 +58,31 @@ pub const CLEAN_CHAT: Entry = e(
     &["clean chat", "conversation view", "session view", "chat view", "session", "conversation", "only replies", "hide work", "running box", "fork"],
 );
 
-pub const AGENT_MESSAGES: Entry = e("agent-messages", clarp_core::coordination::SETTING, "chats", "Show inter-agent messages (Host setting).", &["coordination", "between agents", "agent to agent", "a2a", "hide agent messages", "quiet chat", "toggle"]);
+pub const AGENT_MESSAGES: Entry = e(
+    "agent-messages",
+    clarp_core::coordination::SETTING,
+    "chats",
+    // i18n: Settings page and Ctrl+K, the line under the setting “Show agent-to-agent messages” saying what it does
+    en::tr!("Show behind-the-scenes messages between agents (shared across devices)."),
+    &["coordination", "between agents", "agent to agent", "a2a", "hide agent messages", "quiet chat", "toggle"],
+);
 
-pub const AGENT_MESSAGES_LINE: Entry = e("agent-messages-line", clarp_core::coordination::LINE_SETTING, "chats", "Show marker where agent messages are hidden.", &["agent messages line", "messages between agents", "hidden messages", "count line", "quiet chat", "toggle"]);
+pub const AGENT_MESSAGES_LINE: Entry = e(
+    "agent-messages-line",
+    clarp_core::coordination::LINE_SETTING,
+    "chats",
+    // i18n: Settings page and Ctrl+K, the line under the setting “Show hidden agent-message divider” saying what it does
+    en::tr!("Show a subtle divider where hidden agent messages were."),
+    &["agent messages line", "messages between agents", "hidden messages", "count line", "quiet chat", "toggle"],
+);
 
 pub const LIVE_STATUS_LINE: Entry = e(
     "live-status-line",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show current step and Stop above the composer.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show current step and Stop above the message box.
     en::tr!("Live status line"),
     "chats",
     // i18n: Settings page and Ctrl+K, the line under the setting “Live status line” saying what it does
-    en::tr!("Show current step and Stop above the composer."),
+    en::tr!("Show current step and Stop above the message box."),
     &["status line", "stop hint", "activity bar under chat", "working indicator", "live status", "current tool", "progress line", "elapsed time"],
 );
 
@@ -128,24 +142,24 @@ pub const HOST_BADGES: Entry = e(
 pub const TOOL_EXPLANATIONS: Entry = keyed(
     e(
         "tool-explanations",
-        // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The Host's plain-language explanation of each tool row.
-        en::tr!("Tool explanations (Host)"),
+        // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Translate technical tool actions into simple English (shared across devices).
+        en::tr!("Plain-English tool steps"),
         "chats",
-        // i18n: Settings page and Ctrl+K, the line under the setting “Tool explanations (Host)” saying what it does
-        en::tr!("The Host's plain-language explanation of each tool row."),
-        &["explain", "explanations", "plain english", "narration", "tool labels", "toggle"],
+        // i18n: Settings page and Ctrl+K, the line under the setting “Plain-English tool steps” saying what it does
+        en::tr!("Translate technical tool actions into simple English (shared across devices)."),
+        &["tool explanations", "explain", "explanations", "plain english", "narration", "tool labels", "toggle"],
     ),
     &["toggle-explanations"],
 );
 
 pub const SCROLL_DASHCAM: Entry = e(
     "scroll-dashcam",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to report jump bugs.
-    en::tr!("Scroll dashcam"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to help report scrolling glitches.
+    en::tr!("Record scroll bugs"),
     "diagnostics",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Scroll dashcam” saying what it does
-    en::tr!("Record recent scroll positions to report jump bugs."),
-    &["dashcam", "scroll", "flash", "jump", "diagnostics", "debug", "recorder", "jitter"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Record scroll bugs” saying what it does
+    en::tr!("Record recent scroll positions to help report scrolling glitches."),
+    &["scroll dashcam", "dashcam", "scroll", "flash", "jump", "diagnostics", "debug", "recorder", "jitter"],
 );
 
 pub const NARRATION: Entry = keyed(e(
@@ -170,22 +184,22 @@ pub const TOOL_DETAIL: Entry = e(
 
 pub const NEW_AGENT_ON_STARTUP: Entry = e(
     "new-agent-on-startup",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
-    en::tr!("Start a new agent when opening Pod"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open the new-agent hub each time Pod starts.
+    en::tr!("Open new-agent hub on launch"),
     "startup",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
-    en::tr!("Opens the new-agent hub each time Pod starts."),
-    &["startup", "launch", "on open", "new session", "boot", "toggle"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Open new-agent hub on launch” saying what it does
+    en::tr!("Open the new-agent hub each time Pod starts instead of resuming the last chat."),
+    &["start a new agent", "startup", "launch", "on open", "new session", "boot", "toggle"],
 );
 
 pub const ANONYMOUS_AGENTS: Entry = e(
     "anonymous-agents",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: New agents start without a contact's name and persona.
-    en::tr!("Anonymous agents by default"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
+    en::tr!("Skip personas for new agents"),
     "agent",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Anonymous agents by default” saying what it does
-    en::tr!("New agents start without a contact's name and persona."),
-    &["anonymous", "nameless", "persona", "identity", "contact", "toggle"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Skip personas for new agents” saying what it does
+    en::tr!("Start new agents as plain unnamed assistants instead of picking a character."),
+    &["anonymous agents", "anonymous", "nameless", "persona", "identity", "contact", "toggle"],
 );
 
 pub const NAV_RAIL: Entry = e(
@@ -201,41 +215,41 @@ pub const NAV_RAIL: Entry = e(
 pub const EXPLORER: Entry = keyed(e(
     "explorer",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The list of agents and chats beside the conversation.
-    en::tr!("Explorer"),
+    en::tr!("Sidebar"),
     "layout",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Explorer” saying what it does
+    // i18n: Settings page and Ctrl+K, the line under the setting “Sidebar” saying what it does
     en::tr!("The list of agents and chats beside the conversation."),
-    shown!["sidebar", "side bar", "side panel", "panel", "agents list", "chat list", "left panel"],
+    shown!["explorer", "side bar", "side panel", "panel", "agents list", "chat list", "left panel"],
 ), &["sidebar"]);
 
 pub const COMPACT_EXPLORER: Entry = keyed(e(
     "compact-explorer",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Shows only each chat's avatar and name in the explorer.
-    en::tr!("Compact explorer"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show only avatars and names in the sidebar.
+    en::tr!("Compact sidebar"),
     "layout",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Compact explorer” saying what it does
-    en::tr!("Shows only each chat's avatar and name in the explorer."),
-    &["dense", "condensed", "small rows", "avatar only", "sidebar", "toggle", "density"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Compact sidebar” saying what it does
+    en::tr!("Show only avatars and names in the sidebar."),
+    &["compact explorer", "dense", "condensed", "small rows", "avatar only", "sidebar", "toggle", "density"],
 ), &["toggle-compact"]);
 
 pub const AVATAR_SIZE: Entry = e(
     "avatar-size",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How large agents' portraits are in the explorer; opens a list of sizes.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How large agent portraits are in the sidebar; opens a list of sizes.
     en::tr!("Agent picture size"),
     "layout",
     // i18n: Settings page and Ctrl+K, the line under the setting “Agent picture size” saying what it does
-    en::tr!("How large agents' portraits are in the explorer; opens a list of sizes."),
+    en::tr!("How large agent portraits are in the sidebar; opens a list of sizes."),
     &["avatar", "avatars", "portrait", "portraits", "profile picture", "photo", "face", "picture size", "bigger", "smaller"],
 );
 
 pub const LIVE_PREVIEW: Entry = keyed(e(
     "live-preview",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the chat under the explorer's cursor while you move through the list.
-    en::tr!("Explorer live preview"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open each chat automatically while arrow-navigating the sidebar.
+    en::tr!("Open chat while arrow-navigating sidebar"),
     "layout",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Explorer live preview” saying what it does
-    en::tr!("Opens the chat under the explorer's cursor while you move through the list."),
-    &["preview", "peek", "follow cursor", "sidebar", "toggle", "browse"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Open chat while arrow-navigating sidebar” saying what it does
+    en::tr!("Open each chat automatically while arrow-navigating the sidebar."),
+    &["explorer live preview", "preview", "peek", "follow cursor", "sidebar", "toggle", "browse"],
 ), &["toggle-preview"]);
 
 pub const WORKSPACE_BAR: Entry = keyed(e(
@@ -260,32 +274,32 @@ pub const SHORTCUT_BAR: Entry = keyed(e(
 
 pub const MINIMAL_UI: Entry = e(
     "minimal-ui",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hides chips, switches and other chrome for a quieter window.
-    en::tr!("Minimal UI"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hide the search bar and filter tabs in the sidebar.
+    en::tr!("Quiet sidebar"),
     "layout",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Minimal UI” saying what it does
-    en::tr!("Hides chips, switches and other chrome for a quieter window."),
-    shown!["zen", "focus mode", "distraction free", "clean", "simple", "chrome", "declutter"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Quiet sidebar” saying what it does
+    en::tr!("Hide the search bar and filter tabs in the sidebar."),
+    shown!["minimal ui", "zen", "focus mode", "distraction free", "clean", "simple", "chrome", "declutter"],
 );
 
 pub const READING_THEME: Entry = e(
     "reading-theme",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The colours and typeface of the whole window; opens a list to pick one.
-    en::tr!("Reading theme"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The colour palette and typeface preset for the whole window.
+    en::tr!("Theme"),
     "appearance",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Reading theme” saying what it does
-    en::tr!("The colours and typeface of the whole window; opens a list to pick one."),
-    &["theme", "colours", "colors", "color scheme", "colour scheme", "dark mode", "light mode", "font", "typeface", "appearance", "skin", "contrast"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Theme” saying what it does
+    en::tr!("The colour palette and typeface preset for the whole window."),
+    &["reading theme", "theme", "colours", "colors", "color scheme", "colour scheme", "dark mode", "light mode", "font", "typeface", "appearance", "skin", "contrast"],
 );
 
 pub const FONT: Entry = e(
     "font",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The chat's typeface and size for this reading theme; opens the font picker.
-    en::tr!("Font"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Choose the chat font family and size for the current theme.
+    en::tr!("Chat font"),
     "appearance",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Font” saying what it does
-    en::tr!("The chat's typeface and size for this reading theme; opens the font picker."),
-    &["typeface", "font family", "monospace", "serif", "sans", "choose font"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Chat font” saying what it does
+    en::tr!("Choose the chat font family and size for the current theme."),
+    &["font", "typeface", "font family", "monospace", "serif", "sans", "choose font"],
 );
 
 pub const FONT_SIZE: Entry = e(
@@ -310,42 +324,42 @@ pub const RESET_FONT: Entry = e(
 
 pub const UI_SCALE: Entry = e(
     "ui-scale",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a number setting). What it does: How large the whole interface is drawn; opens a list of sizes.
-    en::tr!("Interface size"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a number setting). What it does: Scale the whole window interface up or down.
+    en::tr!("Interface scale"),
     "appearance",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Interface size” saying what it does
-    en::tr!("How large the whole interface is drawn; opens a list of sizes."),
-    &["zoom", "scale", "size", "bigger", "smaller", "larger", "dpi", "everything bigger"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Interface scale” saying what it does
+    en::tr!("Scale the whole window interface up or down."),
+    &["interface size", "zoom", "scale", "size", "bigger", "smaller", "larger", "dpi", "everything bigger"],
 );
 
 pub const SPOKEN_REPLIES: Entry = keyed(e(
     "spoken-replies",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Reads agents' replies aloud.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Read agent replies aloud on this device.
     en::tr!("Spoken replies"),
     "audio",
     // i18n: Settings page and Ctrl+K, the line under the setting “Spoken replies” saying what it does
-    en::tr!("Reads agents' replies aloud."),
+    en::tr!("Read agent replies aloud on this device."),
     &["voice", "mute", "unmute", "speech", "tts", "audio", "sound", "read aloud", "voice replies", "toggle"],
 ), &["mute"]);
 
 pub const VOICE_PROVIDER: Entry = e(
     "voice-provider",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The Host's text-to-speech service; opens a list to pick one.
-    en::tr!("Voice provider"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which voice service speaks replies aloud (shared across devices).
+    en::tr!("Voice engine"),
     "audio",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Voice provider” saying what it does
-    en::tr!("The Host's text-to-speech service; opens a list to pick one."),
-    &["tts", "speech", "voice", "elevenlabs", "kokoro", "speaker"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Voice engine” saying what it does
+    en::tr!("Which voice service speaks replies aloud (shared across devices)."),
+    &["voice provider", "tts", "speech", "voice", "elevenlabs", "kokoro", "speaker"],
 );
 
 pub const VOICE_FALLBACK: Entry = e(
     "voice-fallback",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The voice the Host uses when the main provider fails; opens a list.
-    en::tr!("Voice fallback"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Backup voice engine used when the primary provider fails (shared across devices).
+    en::tr!("Backup voice engine"),
     "audio",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Voice fallback” saying what it does
-    en::tr!("The voice the Host uses when the main provider fails; opens a list."),
-    &["backup voice", "tts fallback", "secondary", "speech", "voice"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Backup voice engine” saying what it does
+    en::tr!("Backup voice engine used when the primary provider fails (shared across devices)."),
+    &["voice fallback", "backup voice", "tts fallback", "secondary", "speech", "voice"],
 );
 
 pub const DESKTOP_NOTIFICATIONS: Entry = e("desktop-notifications", notify_events::DESKTOP_LABEL, "notifications", notify_events::DESKTOP_ABOUT, &["notifications", "alerts", "notify", "popups", "toasts", "reply notifications", "toggle"]);
@@ -374,52 +388,52 @@ pub const CONNECTION: Entry = e(
 
 pub const ORCHESTRATOR: Entry = e(
     "orchestrator",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The orchestrator that routes your messages to agents.
-    en::tr!("Orchestrator settings"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Automatically route messages to the best-matching agent.
+    en::tr!("Auto-routing"),
     "host",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Orchestrator settings” saying what it does
-    en::tr!("The orchestrator that routes your messages to agents."),
-    &["orchestrator", "routing", "router", "dispatch", "hands-free"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Auto-routing” saying what it does
+    en::tr!("Automatically route messages to the best-matching agent (shared across devices)."),
+    &["orchestrator", "orchestrator settings", "routing", "router", "dispatch", "hands-free"],
 );
 
 pub const SHARED_FILESYSTEM: Entry = e(
     "shared-filesystem",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Lets the app open the Host's files directly (a trusted Host on this machine).
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Auto-enabled for local loopback Hosts; lets Pod open Host files directly on disk.
     en::tr!("Shared filesystem"),
     "host",
     // i18n: Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
-    en::tr!("Lets the app open the Host's files directly (a trusted Host on this machine)."),
+    en::tr!("Auto-enabled for local Hosts; manual override to open Host files directly on disk."),
     &["files", "local folders", "filesystem", "trusted host", "disk", "toggle"],
 );
 
 pub const INTERACTION_MODE: Entry = e(
     "interaction-mode",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Choose between Standard desktop controls and Keyboard focus mode with Esc/Insert navigation.
-    en::tr!("Interaction mode"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI.
+    en::tr!("Keyboard Focus Mode (Vim)"),
     "keyboard",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Interaction mode” saying what it does
-    en::tr!("Choose between Standard desktop controls and Keyboard focus mode with modal Esc/Insert navigation."),
-    &["mode", "ux mode", "standard", "keyboard focus", "conventional", "vim", "modal"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
+    en::tr!("Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc / Insert) and compact keyboard UI."),
+    &["interaction mode", "vim mode", "mode", "ux mode", "standard", "keyboard focus", "conventional", "vim", "modal", "hjkl"],
 );
 
 pub const IN_PANEL_WEBVIEW: Entry = e(
     "in-panel-webview",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Render HTML reports and interactive forms inside the side panel on demand.
-    en::tr!("In-panel HTML preview"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Preview HTML reports and forms in the side panel instead of your browser.
+    en::tr!("Open reports inside Pod"),
     "behaviour",
-    // i18n: Settings page and Ctrl+K, the line under the setting “In-panel HTML preview” saying what it does
-    en::tr!("Render HTML reports and interactive forms inside the side panel on demand (lazy-loaded)."),
-    &["webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Open reports inside Pod” saying what it does
+    en::tr!("Preview HTML reports and forms in the side panel instead of your browser."),
+    &["in-panel html preview", "webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
 );
 
 pub const ATTENTION_NUMBERS: Entry = e(
     "attention-numbers",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Show Ctrl+J attention queue order numbers in the sidebar.
-    en::tr!("Attention queue numbers"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Show numbered Ctrl+J jump badges next to chats in the sidebar.
+    en::tr!("Numbered jump badges (Ctrl+J)"),
     "layout",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Attention queue numbers” saying what it does
-    en::tr!("Show Ctrl+J attention order numbers next to chats in the sidebar."),
-    &["queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
+    // i18n: Settings page and Ctrl+K, the line under the setting “Numbered jump badges (Ctrl+J)” saying what it does
+    en::tr!("Show numbered Ctrl+J jump badges next to chats in the sidebar."),
+    &["attention queue numbers", "queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
 );
 
 pub const DOUBLE_PRESS: Entry = e(

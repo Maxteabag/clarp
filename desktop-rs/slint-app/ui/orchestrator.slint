@@ -19,6 +19,8 @@ export global OrchestratorBridge {
     in property <bool> loaded;
     in property <string> last-decision;
     in property <[string]> providers: ["claude", "codex", "agy", "opencode"];
+    in property <[string]> provider-labels: ["Claude", "Codex", "Antigravity", "OpenCode"];
+    in-out property <bool> show-advanced;
     // The first effort is the provider's own (QML's empty entry).
     // The wire values below are indexed on save; only the display model is translated.
     in property <[string]> effort-labels: [
@@ -45,7 +47,7 @@ export global OrchestratorBridge {
 // delegations that name matching cannot.
 export component OrchestratorDialog inherits Modal {
     card-width: 590px;
-    card-height: 600px;
+    card-height: OrchestratorBridge.show-advanced ? 610px : 410px;
     dismissed => { OrchestratorBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
@@ -55,78 +57,108 @@ export component OrchestratorDialog inherits Modal {
         spacing: 12px;
         HorizontalLayout {
             spacing: 8px;
-            // i18n: Orchestrator dialog, title (noun, translated as a descriptive word, not kept as a name: a model that routes requests to agents)
-            Text { text: @tr("Orchestrator"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+            // i18n: Auto-routing dialog, title (noun: automatically routes messages to the best-matching agent)
+            Text { text: @tr("Auto-routing"); color: Palette.text; font-size: 18 * Look.unit; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
             if OrchestratorBridge.loading: Busy { reduced-motion: OrchestratorBridge.reduced-motion; }
-            // i18n: Orchestrator dialog, tooltip of the close button at the top (verb)
+            // i18n: Auto-routing dialog, tooltip of the close button at the top (verb)
             IconButton { icon: @image-url("icons/close.svg"); tip: @tr("Close"); clicked => { OrchestratorBridge.close(); } }
         }
         ToggleRow {
-            // i18n: Orchestrator dialog, label beside the switch that turns AI routing on (noun)
-            label: @tr("AI routing");
+            // i18n: Auto-routing dialog, label beside the switch that turns automatic AI routing on
+            label: @tr("Enable auto-routing");
             checked: OrchestratorBridge.enabled;
             toggled(on) => { OrchestratorBridge.enabled = on; }
         }
         ToggleRow {
-            // i18n: Orchestrator dialog, label beside the switch: use AI routing only when name matching finds no agent
+            // i18n: Auto-routing dialog, label beside the switch: use AI routing only when name matching finds no agent
             label: @tr("Fallback only");
             checked: OrchestratorBridge.fallback-only;
             toggled(on) => { OrchestratorBridge.fallback-only = on; }
-        }
-        Text {
-            // i18n: Orchestrator dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
-            text: @tr("Confidence  {}", Math.round(OrchestratorBridge.confidence * 100) / 100);
-            color: Palette.chrome-text;
-            font-size: 12 * Look.unit;
-        }
-        Slider {
-            minimum: 0.5;
-            maximum: 0.99;
-            step: 0.01;
-            value <=> OrchestratorBridge.confidence;
-            // i18n: Orchestrator dialog, accessibility label of the confidence slider (noun)
-            accessible-label: @tr("Confidence");
         }
         HorizontalLayout {
             spacing: 10px;
             VerticalLayout {
                 spacing: 4px;
                 horizontal-stretch: 1;
-                // i18n: Orchestrator dialog, label over the list of AI providers (noun)
+                // i18n: Auto-routing dialog, label over the list of AI providers (noun)
                 Text { text: @tr("Provider"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
-                // i18n: Orchestrator dialog, accessibility label of the AI provider list (noun)
-                SelectBox { model: OrchestratorBridge.providers; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
+                // i18n: Auto-routing dialog, accessibility label of the AI provider list (noun)
+                SelectBox { model: OrchestratorBridge.provider-labels; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
             }
             VerticalLayout {
                 spacing: 4px;
                 horizontal-stretch: 1;
-                // i18n: Orchestrator dialog, label over the reasoning effort list (noun: how hard the model thinks)
+                // i18n: Auto-routing dialog, label over the reasoning effort list (noun: how hard the model thinks)
                 Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
-                // i18n: Orchestrator dialog, accessibility label of the reasoning effort list (noun)
+                // i18n: Auto-routing dialog, accessibility label of the reasoning effort list (noun)
                 SelectBox { model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
             }
         }
-        // i18n: Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
-        Text { text: @tr("Model override"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
-        Field {
-            text <=> OrchestratorBridge.model;
-            // i18n: Orchestrator dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
-            placeholder-text: @tr("Default");
-            // i18n: Orchestrator dialog, accessibility label of the model override field (noun)
-            accessible-label: @tr("Model override");
+        Rectangle {
+            height: 28px;
+            border-radius: 6px;
+            background: adv-touch.has-hover ? Palette.hover : transparent;
+            accessible-role: button;
+            // i18n: Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
+            accessible-label: @tr("Advanced tuning");
+            accessible-action-default => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    // i18n: Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
+                    text: (OrchestratorBridge.show-advanced ? "▾ " : "▸ ") + @tr("Advanced tuning");
+                    color: Palette.accent;
+                    font-size: 12 * Look.unit;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                }
+            }
+            adv-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
+            }
         }
-        // i18n: Orchestrator dialog, label over the timeout box (noun); ms is milliseconds
-        Text { text: @tr("Timeout (ms)"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
-        HorizontalLayout {
-            alignment: start;
-            SpinBox {
-                width: 160px;
-                minimum: 250;
-                maximum: 60000;
-                step-size: 250;
-                value <=> OrchestratorBridge.timeout-ms;
-                // i18n: Orchestrator dialog, accessibility label of the timeout box (noun); ms is milliseconds
-                accessible-label: @tr("Timeout (ms)");
+        if OrchestratorBridge.show-advanced: VerticalLayout {
+            spacing: 10px;
+            Text {
+                // i18n: Auto-routing dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
+                text: @tr("Confidence  {}", Math.round(OrchestratorBridge.confidence * 100) / 100);
+                color: Palette.chrome-text;
+                font-size: 12 * Look.unit;
+            }
+            Slider {
+                minimum: 0.5;
+                maximum: 0.99;
+                step: 0.01;
+                value <=> OrchestratorBridge.confidence;
+                // i18n: Auto-routing dialog, accessibility label of the confidence slider (noun)
+                accessible-label: @tr("Confidence");
+            }
+            // i18n: Auto-routing dialog, label over the field that names a model to use instead of the provider's default (noun)
+            Text { text: @tr("Model override"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
+            Field {
+                text <=> OrchestratorBridge.model;
+                // i18n: Auto-routing dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
+                placeholder-text: @tr("Default");
+                // i18n: Auto-routing dialog, accessibility label of the model override field (noun)
+                accessible-label: @tr("Model override");
+            }
+            // i18n: Auto-routing dialog, label over the timeout box (noun); ms is milliseconds
+            Text { text: @tr("Timeout (ms)"); color: Palette.chrome-text; font-size: 12 * Look.unit; }
+            HorizontalLayout {
+                alignment: start;
+                SpinBox {
+                    width: 160px;
+                    minimum: 250;
+                    maximum: 60000;
+                    step-size: 250;
+                    value <=> OrchestratorBridge.timeout-ms;
+                    // i18n: Auto-routing dialog, accessibility label of the timeout box (noun); ms is milliseconds
+                    accessible-label: @tr("Timeout (ms)");
+                }
             }
         }
         if OrchestratorBridge.last-decision != "": Rectangle {

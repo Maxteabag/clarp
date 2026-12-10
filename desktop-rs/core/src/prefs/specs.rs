@@ -63,11 +63,11 @@ pub(super) const LINKS: &[(&str, &str)] = &[
     ("copy", en::tr!("Copy the address")),
 ];
 pub(super) const CREDENTIAL_BACKENDS: &[(&str, &str)] = &[
-    // i18n: Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
+    // i18n: Settings > Credential store, an option (noun): where device tokens are kept
     ("keyring", en::tr!("OS keyring")),
-    // i18n: Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
-    ("file", en::tr!("Private file (0600)")),
-    // i18n: Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
+    // i18n: Settings > Credential store, an option (noun): where device tokens are kept
+    ("file", en::tr!("Private file (owner-only)")),
+    // i18n: Settings > Credential store, an option (noun): where device tokens are kept
     ("command", en::tr!("Custom command")),
 ];
 /// The avatar view's sizes (slint-app `avatar_view::CHOICES`).
@@ -104,18 +104,18 @@ pub(super) const ATTENTION_NUMBERS_MODES: &[(&str, &str)] = &[
     ("off", en::tr!("Off")),
 ];
 pub(super) const INTERACTION_MODES: &[(&str, &str)] = &[
-    // i18n: Settings > Interaction mode, an option: conventional desktop UI with direct typing
+    // i18n: Settings > Keyboard Focus Mode (Vim), an option: conventional desktop UI with direct typing
     ("standard", en::tr!("Standard")),
-    // i18n: Settings > Interaction mode, an option: modal keyboard-driven UI with Esc/Insert navigation
-    ("keyboard", en::tr!("Keyboard focus")),
+    // i18n: Settings > Keyboard Focus Mode (Vim), an option: modal keyboard-driven UI with Vim Esc/Insert navigation
+    ("keyboard", en::tr!("Keyboard focus (Vim)")),
 ];
 pub(super) const MODULE_PRESETS: &[(&str, &str)] = &[
-    // i18n: Settings > Feature preset, an option: Chats, Settings, Core, Updates and Notifications
-    ("standard", en::tr!("Standard (Chats + Updates)")),
-    // i18n: Settings > Feature preset, an option: lightest footprint with Chats, Settings and Core only
-    ("minimal", en::tr!("Minimal (Chats Only)")),
-    // i18n: Settings > Feature preset, an option: all desktop feature modules enabled
-    ("full", en::tr!("Full")),
+    // i18n: Settings > Workspace mode, an option: Chats, Updates and Notifications
+    ("standard", en::tr!("Standard (Chats & Updates)")),
+    // i18n: Settings > Workspace mode, an option: lightest footprint with Chats only
+    ("minimal", en::tr!("Simple (Chats only)")),
+    // i18n: Settings > Workspace mode, an option: all desktop feature modules enabled
+    ("full", en::tr!("Everything")),
 ];
 
 const SPECS_A: &[Spec] = &[
@@ -195,22 +195,22 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "measure",
         key: "typography/measure",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Longest line of message text, in characters; 0 uses the pane's full width
-        label: en::tr!("Line length"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Line length” saying what it does.
-        description: en::tr!("Longest line of message text, in characters; 0 uses the pane's full width"),
-        aliases: &["measure", "column width", "text width", "max width", "reading width", "characters per line"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Maximum width of message lines in characters; 0 uses the default reading column
+        label: en::tr!("Reading width"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Reading width” saying what it does.
+        description: en::tr!("Maximum width of message lines in characters; 0 uses the default reading column"),
+        aliases: &["line length", "measure", "column width", "text width", "max width", "characters per line"],
         section: TYPOGRAPHY,
-        kind: Kind::Number { default: 0.0, min: 40.0, max: 240.0, step: 10.0, unit: "ch", zero: Some(en::tr!("Full width")) }, // i18n: Settings > Line length, the value shown for 0: lines use the pane's full width
+        kind: Kind::Number { default: 0.0, min: 40.0, max: 240.0, step: 10.0, unit: "ch", zero: Some(en::tr!("Comfortable default")) }, // i18n: Settings > Reading width, the value shown for 0: uses the comfortable default reading column
         scope: G,
     },
     Spec {
         name: "fontweight",
         key: "typography/weight",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Default weight of interface text without its own weight (Slint's rich message text keeps the face's regular weight)
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Default weight of interface text where no explicit weight is set
         label: en::tr!("Text weight"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Text weight” saying what it does.
-        description: en::tr!("Default weight of interface text without its own weight (Slint's rich message text keeps the face's regular weight)"),
+        description: en::tr!("Default weight of interface text where no explicit weight is set"),
         aliases: &["font weight", "boldness", "bold", "light", "thickness", "heaviness"],
         section: TYPOGRAPHY,
         kind: Kind::Choice { default: "400", options: WEIGHTS, indexed: false },
@@ -220,10 +220,10 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "uiscale",
         key: "appearance/uiScale",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Scale of the whole window, text, icons and spacing alike (Ctrl+= / Ctrl+-)
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Scale of the whole window: text, icons, panels and spacing alike
         label: en::tr!("Interface scale"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Interface scale” saying what it does.
-        description: en::tr!("Scale of the whole window, text, icons and spacing alike (Ctrl+= / Ctrl+-)"),
+        description: en::tr!("Scale of the whole window: text, icons, panels and spacing alike"),
         aliases: &["ui scale", "scale", "dpi", "window size", "interface size", "larger interface", "smaller interface"],
         section: LAYOUT,
         kind: number(1.15, 0.5, 3.0, 0.05, "×"),
@@ -244,11 +244,11 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "explorerwidth",
         key: "layout/explorerWidth",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Width of the chat list on the left, when it shows names and previews
-        label: en::tr!("Explorer width"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Explorer width” saying what it does.
-        description: en::tr!("Width of the chat list on the left, when it shows names and previews"),
-        aliases: &["sidebar width", "chat list width", "left panel width", "agents list width", "navigator width"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Width of the chat sidebar on the left when expanded
+        label: en::tr!("Sidebar width"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Sidebar width” saying what it does.
+        description: en::tr!("Width of the chat sidebar on the left when expanded"),
+        aliases: &["explorer width", "chat list width", "left panel width", "agents list width", "navigator width"],
         section: LAYOUT,
         kind: number(260.0, 180.0, 720.0, 20.0, "px"),
         scope: G,
@@ -256,11 +256,11 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "compactexplorer",
         key: "explorer/compact",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show only each agent's avatar and name in the chat list
-        label: en::tr!("Compact explorer"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Compact explorer” saying what it does.
-        description: en::tr!("Show only each agent's avatar and name in the chat list"),
-        aliases: &["slim sidebar", "narrow sidebar", "names only", "compact sidebar", "collapse previews"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show only avatars and names in the sidebar
+        label: en::tr!("Compact sidebar"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Compact sidebar” saying what it does.
+        description: en::tr!("Show only avatars and names in the sidebar"),
+        aliases: &["compact explorer", "slim sidebar", "narrow sidebar", "names only", "collapse previews"],
         section: LAYOUT,
         kind: toggle(false),
         scope: G,
@@ -412,11 +412,11 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "minimalui",
         key: "appearance/minimalUi",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Hide the chrome around the chat: titles, frames and bars
-        label: en::tr!("Minimal UI"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Minimal UI” saying what it does.
-        description: en::tr!("Hide the chrome around the chat: titles, frames and bars"),
-        aliases: &["zen mode", "distraction free", "focus mode", "clean", "hide chrome"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Hide the search bar and filter tabs in the sidebar
+        label: en::tr!("Quiet sidebar"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Quiet sidebar” saying what it does.
+        description: en::tr!("Hide the search bar and filter tabs in the sidebar"),
+        aliases: &["minimal ui", "zen mode", "distraction free", "focus mode", "clean", "hide chrome"],
         section: LAYOUT,
         kind: toggle(false),
         scope: G,
@@ -509,11 +509,11 @@ const SPECS_A: &[Spec] = &[
     Spec {
         name: "readingtheme",
         key: THEME_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: The colours and font the chat is drawn in
-        label: en::tr!("Reading theme"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Reading theme” saying what it does.
-        description: en::tr!("The colours and font the chat is drawn in"),
-        aliases: &["theme", "colour scheme", "color scheme", "dark mode", "light mode", "appearance", "skin"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: The colour palette and typeface preset for the whole window
+        label: en::tr!("Theme"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Theme” saying what it does.
+        description: en::tr!("The colour palette and typeface preset for the whole window"),
+        aliases: &["reading theme", "colour scheme", "color scheme", "dark mode", "light mode", "appearance", "skin"],
         section: COLOURS,
         kind: Kind::Choice { default: "studio-dark", options: &[], indexed: false },
         scope: G,

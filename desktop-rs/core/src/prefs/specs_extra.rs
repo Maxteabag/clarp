@@ -233,10 +233,10 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "scrollspeed",
         key: "behaviour/scrollSpeed",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: How far the Up and Down arrow keys scroll the chat, relative to normal
         label: en::tr!("Scroll speed"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Scroll speed” saying what it does.
-        description: en::tr!("How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal"),
+        description: en::tr!("How far the Up and Down arrow keys scroll the chat, relative to normal"),
         aliases: &["scroll step", "scrolling speed", "page speed", "line step", "behavior"],
         section: BEHAVIOUR,
         kind: number(100.0, 25.0, 400.0, 25.0, "%"),
@@ -245,11 +245,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "interactionmode",
         key: INTERACTION_MODE_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Standard desktop UI with direct typing and clean controls, or Keyboard focus with modal Esc/Insert navigation and inline shortcut hints
-        label: en::tr!("Interaction mode"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Interaction mode” saying what it does.
-        description: en::tr!("Standard desktop UI with direct typing and clean controls, or Keyboard focus with modal Esc/Insert navigation and inline shortcut hints"),
-        aliases: &["ux mode", "keyboard focus", "standard mode", "conventional", "modal mode", "editing mode"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI
+        label: en::tr!("Keyboard Focus Mode (Vim)"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Keyboard Focus Mode (Vim)” saying what it does.
+        description: en::tr!("Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI"),
+        aliases: &["interaction mode", "ux mode", "keyboard focus", "standard mode", "conventional", "modal mode", "vim", "vim mode"],
         section: BEHAVIOUR,
         kind: Kind::Choice { default: "standard", options: INTERACTION_MODES, indexed: false },
         scope: G,
@@ -257,11 +257,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "modulespreset",
         key: MODULE_PRESET_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Which feature modules are active on this desktop (Full, Standard with Chats and Updates, or Minimal with Chats only)
-        label: en::tr!("Feature preset"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Feature preset” saying what it does.
-        description: en::tr!("Which feature modules are active on this desktop (Full, Standard with Chats and Updates, or Minimal with Chats only)"),
-        aliases: &["module preset", "modules", "features preset", "feature modules", "profile preset"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)
+        label: en::tr!("Workspace mode"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Workspace mode” saying what it does.
+        description: en::tr!("Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)"),
+        aliases: &["feature preset", "module preset", "modules", "features preset", "feature modules", "profile preset"],
         section: BEHAVIOUR,
         kind: Kind::Choice { default: "full", options: MODULE_PRESETS, indexed: false },
         scope: G,
@@ -269,11 +269,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "inpanelwebview",
         key: IN_PANEL_WEBVIEW_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Render HTML reports and interactive forms inside the side panel on demand (Auto enables in Standard mode and disables in Keyboard focus mode)
-        label: en::tr!("In-panel HTML preview"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “In-panel HTML preview” saying what it does.
-        description: en::tr!("Render HTML reports and interactive forms inside the side panel on demand; Auto enables in Standard mode and disables in Keyboard focus mode"),
-        aliases: &["webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Preview HTML reports and forms in the side panel instead of opening your browser
+        label: en::tr!("Open reports inside Pod"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Open reports inside Pod” saying what it does.
+        description: en::tr!("Preview HTML reports and forms in the side panel instead of opening your browser"),
+        aliases: &["in-panel html preview", "webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
         section: BEHAVIOUR,
         kind: Kind::Choice { default: "auto", options: IN_PANEL_WEBVIEW_MODES, indexed: false },
         scope: G,
@@ -281,11 +281,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "attentionnumbers",
         key: ATTENTION_NUMBERS_KEY,
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show Ctrl+J attention queue order numbers next to chats in the sidebar
-        label: en::tr!("Attention queue numbers"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Attention queue numbers” saying what it does.
-        description: en::tr!("Show Ctrl+J attention order numbers in the sidebar; Auto hides them in Standard mode and shows them in Keyboard focus mode"),
-        aliases: &["queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show numbered Ctrl+J jump badges next to chats in the sidebar
+        label: en::tr!("Numbered jump badges (Ctrl+J)"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
+        description: en::tr!("Show numbered Ctrl+J jump badges next to chats in the sidebar"),
+        aliases: &["attention queue numbers", "queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
         section: LAYOUT,
         kind: Kind::Choice { default: "auto", options: ATTENTION_NUMBERS_MODES, indexed: false },
         scope: G,
@@ -317,11 +317,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "previewonmove",
         key: "explorer/livePreview",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Show a chat as the explorer's cursor moves onto it, before Enter
-        label: en::tr!("Preview on move"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Preview on move” saying what it does.
-        description: en::tr!("Show a chat as the explorer's cursor moves onto it, before Enter"),
-        aliases: &["live preview", "preview while browsing", "peek", "follow cursor"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Open each chat automatically while arrow-navigating the sidebar
+        label: en::tr!("Open chat while arrow-navigating sidebar"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Open chat while arrow-navigating sidebar” saying what it does.
+        description: en::tr!("Open each chat automatically while arrow-navigating the sidebar"),
+        aliases: &["preview on move", "live preview", "preview while browsing", "peek", "follow cursor"],
         section: BEHAVIOUR,
         kind: toggle(false),
         scope: G,
@@ -373,11 +373,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "confirmstop",
         key: "behaviour/confirmStop",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask before stopping (Ctrl+.) or releasing an agent
-        label: en::tr!("Confirm stop and release"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Confirm stop and release” saying what it does.
-        description: en::tr!("Ask before stopping (Ctrl+.) or releasing an agent"),
-        aliases: &["confirm dialogs", "are you sure", "confirmation", "safety", "prompt before stop"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask for confirmation before stopping (Ctrl+.) or closing an agent
+        label: en::tr!("Confirm before stopping or closing an agent"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Confirm before stopping or closing an agent” saying what it does.
+        description: en::tr!("Ask for confirmation before stopping (Ctrl+.) or closing an agent"),
+        aliases: &["confirm stop and release", "confirm dialogs", "are you sure", "confirmation", "safety", "prompt before stop"],
         section: BEHAVIOUR,
         kind: toggle(false),
         scope: G,
@@ -397,11 +397,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "startupnewagent",
         key: "launch/newAgentOnStartup",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Clarp opens, instead of reopening the last chat
-        label: en::tr!("New agent on startup"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “New agent on startup” saying what it does.
-        description: en::tr!("Start a new agent when Pod opens, instead of reopening the last chat"),
-        aliases: &["startup chat", "on launch", "open with new chat", "startup"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Open the new-agent hub when Pod launches instead of resuming the last chat
+        label: en::tr!("Open new-agent hub on launch"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Open new-agent hub on launch” saying what it does.
+        description: en::tr!("Open the new-agent hub when Pod launches instead of resuming the last chat"),
+        aliases: &["new agent on startup", "startup chat", "on launch", "open with new chat", "startup"],
         section: BEHAVIOUR,
         kind: toggle(false),
         scope: G,
@@ -409,11 +409,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "anonymousagents",
         key: "launch/anonymousAgents",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents without a persona by default
-        label: en::tr!("Anonymous agents"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Anonymous agents” saying what it does.
-        description: en::tr!("Start new agents without a persona by default"),
-        aliases: &["no persona", "nameless", "plain agents", "agent identity"],
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
+        label: en::tr!("Skip personas for new agents"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Skip personas for new agents” saying what it does.
+        description: en::tr!("Start new agents as plain unnamed assistants instead of picking a character"),
+        aliases: &["anonymous agents", "no persona", "nameless", "plain agents", "agent identity"],
         section: BEHAVIOUR,
         kind: toggle(true),
         scope: G,
@@ -445,11 +445,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "credentialsbackend",
         key: "credentials/backend",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Where device tokens are kept and read from: the OS keyring, a private 0600 file, or a custom shell command
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Where paired device tokens are stored: OS keyring, a private file, or a custom command
         label: en::tr!("Credential store"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Credential store” saying what it does.
-        description: en::tr!("Where device tokens are kept and read from: the OS keyring, a private 0600 file, or a custom shell command"),
-        aliases: &["credential backend", "keyring", "unlock", "token store", "password manager", "secrets"],
+        description: en::tr!("Where paired device tokens are stored: OS keyring, a private file, or a custom command"),
+        aliases: &["credential backend", "keyring", "unlock", "token store", "password manager", "secrets", "0600"],
         section: BEHAVIOUR,
         kind: Kind::Choice { default: "keyring", options: CREDENTIAL_BACKENDS, indexed: false },
         scope: G,
@@ -457,10 +457,10 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "credentialscommand",
         key: "credentials/command",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Command that prints a device token when Credential store is Custom command
         label: en::tr!("Credential lookup command"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does. {host}, {url} are written as they are (names the command receives)
-        description: en::tr!("Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does.
+        description: en::tr!("Command that prints a device token when Credential store is Custom command"),
         aliases: &["credential command", "unlock command", "token command", "lookup command", "secret command"],
         section: BEHAVIOUR,
         kind: Kind::Text { default: "" },
@@ -469,10 +469,10 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "credentialsstorecommand",
         key: "credentials/storeCommand",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional shell command run when pairing to save a token; reads the token from standard input and receives {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional command run when pairing to save a device token from standard input
         label: en::tr!("Credential store command"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Credential store command” saying what it does. {host}, {url} are written as they are (names the command receives)
-        description: en::tr!("Optional shell command run when pairing to save a token; reads the token from standard input and receives {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Credential store command” saying what it does.
+        description: en::tr!("Optional command run when pairing to save a device token from standard input"),
         aliases: &["store command", "save token command", "credential save command"],
         section: BEHAVIOUR,
         kind: Kind::Text { default: "" },
@@ -481,10 +481,10 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "credentialsremovecommand",
         key: "credentials/removeCommand",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional shell command run when forgetting a Host's token (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional command run when forgetting a paired Host's device token
         label: en::tr!("Credential remove command"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does. {host}, {url} are written as they are (names the command receives)
-        description: en::tr!("Optional shell command run when forgetting a Host's token (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does.
+        description: en::tr!("Optional command run when forgetting a paired Host's device token"),
         aliases: &["remove command", "delete token command", "forget token command"],
         section: BEHAVIOUR,
         kind: Kind::Text { default: "" },
@@ -493,11 +493,11 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "credentialsfile",
         key: "credentials/file",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional path for the private 0600 token file when Credential store is Private file (defaults to credentials.json in the config folder)
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional path for the private token file when Credential store is Private file
         label: en::tr!("Credential file path"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
-        description: en::tr!("Optional path for the private 0600 token file when Credential store is Private file (defaults to credentials.json in the config folder)"),
-        aliases: &["credential file", "token file", "credentials path"],
+        description: en::tr!("Optional path for the private token file when Credential store is Private file"),
+        aliases: &["credential file", "token file", "credentials path", "0600"],
         section: BEHAVIOUR,
         kind: Kind::Text { default: "" },
         scope: G,

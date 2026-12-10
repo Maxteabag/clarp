@@ -105,3 +105,32 @@ fn typos_are_forgiven_only_so_far() {
     assert!(!near("zebra", "theme"));
     assert!(!near("hide", "identity"), "a shorter start is not a typo");
 }
+
+#[test]
+fn duplicate_vim_setting_is_removed_and_theme_colors_are_collapsed_by_default() {
+    use clarp_presenter::settings_layout::{DISCLOSURE_THEME_COLORS, SettingPlacement, placement_for};
+
+    // DESK-068: no duplicate `vim` setting row in the Settings catalogue.
+    assert!(setting("vim").is_none(), "duplicate Vim mode row must not be registered");
+    assert!(setting("interaction-mode").is_some(), "single Keyboard Focus Mode (Vim) control stays");
+    top3("vim mode", "interaction-mode");
+
+    // DESK-055: all 20 color.* overrides remain registered for search/expansion and collapse behind theme-colors.
+    let color_settings: Vec<&str> = settings()
+        .iter()
+        .filter(|s| s.id().starts_with("color."))
+        .map(Setting::id)
+        .collect();
+    assert_eq!(color_settings.len(), 20);
+    for id in color_settings {
+        assert_eq!(placement_for(id, "COLOURS"), SettingPlacement::Collapsed(DISCLOSURE_THEME_COLORS));
+    }
+
+    // Disclosures start collapsed and toggle cleanly.
+    crate::settings_view::collapse_all_disclosures();
+    assert!(!crate::settings_view::is_disclosure_expanded(DISCLOSURE_THEME_COLORS));
+    assert!(crate::settings_view::toggle_disclosure(DISCLOSURE_THEME_COLORS));
+    assert!(crate::settings_view::is_disclosure_expanded(DISCLOSURE_THEME_COLORS));
+    crate::settings_view::collapse_all_disclosures();
+    assert!(!crate::settings_view::is_disclosure_expanded(DISCLOSURE_THEME_COLORS));
+}

@@ -2,6 +2,7 @@ import { ListView, TextEdit } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
+import { HostDownBridge } from "host_down.slint";
 
 // A dialog over the window: a dimmed backdrop that closes it when clicked,
 // and a card in the middle. Escape closes it through the keyboard map.
@@ -319,14 +320,75 @@ export component ConnectionPage inherits Modal {
         code.text = "";
         if (action == "pair") { code.focus(); } else { server.focus(); }
     }
-    card-width: 520px;
-    card-height: 470px + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
+    property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
+    card-width: 560px;
+    card-height: (root.show-first-run ? 590px : 470px) + (root.hosts.length > 0 ? 28px + root.hosts.length * 48px : 0px);
     dismissed => { if (root.can-cancel) { root.cancel(); } }
     VerticalLayout {
         padding: 28px;
-        spacing: 14px;
-        // i18n: Connection page, title (verb phrase); Clarp is the product name
-        Text { text: @tr("Connect to Pod"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        spacing: 12px;
+        // i18n: Connection page, title (verb phrase); Pod is the product name
+        Text { text: @tr("Connect to Pod Host"); color: Palette.text; font-size: 17 * Look.unit; font-weight: 600; }
+        if root.show-first-run: Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Palette.border;
+            background: Palette.raised;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Text {
+                    // i18n: Connection page first-run card heading above one-line install command
+                    text: @tr("New to Pod? Install the Host on this computer:");
+                    color: Palette.chrome-text;
+                    font-size: 12 * Look.unit;
+                    font-weight: 600;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Palette.rule;
+                        background: Palette.sunken;
+                        VerticalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            TextInput {
+                                text: HostDownBridge.install-cmd;
+                                read-only: true;
+                                text-cursor-width: 0px;
+                                single-line: true;
+                                font-family: Palette.code-family;
+                                font-size: 10.5 * Look.unit;
+                                color: Palette.text;
+                                accessible-id: "connection-install-cmd";
+                                // i18n: Connection page accessibility label for the copyable install command
+                                accessible-label: @tr("Install Pod Host command");
+                            }
+                        }
+                    }
+                    TextButton {
+                        // i18n: Connection page button after copying the install command (past participle)
+                        text: HostDownBridge.install-copied ? @tr("Copied")
+                            // i18n: Connection page button to copy the one-line install command (verb)
+                            : @tr("Copy");
+                        accessible-id: "connection-copy-install";
+                        clicked => { HostDownBridge.copy-install(); }
+                    }
+                }
+                Text {
+                    // i18n: Connection page first-run note explaining loopback auto-probe
+                    text: @tr("Then click Connect to reach http://127.0.0.1:7690 automatically, or pair a remote Host below.");
+                    color: Palette.faint;
+                    font-size: 11 * Look.unit;
+                    wrap: word-wrap;
+                }
+            }
+        }
         // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
         if root.hosts.length > 0: Text { text: @tr("Saved Hosts"); color: Palette.muted; font-size: 11 * Look.unit; }
         // At most six (the app sends no more); Ctrl+K finds every saved Host.
@@ -369,16 +431,16 @@ export component ConnectionPage inherits Modal {
             accessible-label: @tr("Server");
         }
         token := Field {
-            // i18n: Connection page, placeholder of the field for the Host's access token (noun: a secret key)
-            placeholder-text: @tr("Token");
+            // i18n: Connection page, placeholder of the optional device token field (not required for local Hosts)
+            placeholder-text: @tr("Device token (optional for local Host)");
             input-type: password;
             // i18n: Connection page, accessibility label of the access token field (noun: a secret key)
             accessible-label: @tr("Token");
             accepted => { root.submit(false); }
         }
         Rectangle { height: 1px; background: Palette.border; }
-        // i18n: Connection page, line over the pairing code field: instead of a token, pair with a code shown on the Host
-        Text { text: @tr("Or pair with a one-time code"); color: Palette.muted; font-size: 11 * Look.unit; }
+        // i18n: Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+        Text { text: @tr("Pair a remote Host with a one-time code or pod://pair link"); color: Palette.muted; font-size: 11 * Look.unit; }
         HorizontalLayout {
             spacing: 8px;
             code := Field {

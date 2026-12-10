@@ -19,9 +19,28 @@ thread_local! {
     static TICK: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
+/// Canonical one-line Pod Host installer for Linux and macOS.
+pub const INSTALL_HOST_CMD: &str =
+    "curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash";
+
 /// Where Check Tailscale goes: the tailnet's machines, which says whether
 /// this device and the Host are connected.
 const TAILSCALE_PAGE: &str = "https://login.tailscale.com/admin/machines";
+
+/// Whether a Host-down panel represents a Day-0 first-run state where no local
+/// loopback Pod Host has ever answered yet.
+pub fn is_first_run_panel(
+    url: &str,
+    last_ok_ms: Option<i64>,
+    reason: clarp_core::host_down::Reason,
+) -> bool {
+    last_ok_ms.is_none()
+        && clarp_core::settings::is_loopback_url(url)
+        && matches!(
+            reason,
+            clarp_core::host_down::Reason::ServerStopped | clarp_core::host_down::Reason::Unknown
+        )
+}
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -74,6 +93,7 @@ pub fn panel(view: &HostDownView) -> HostDownPanel {
         back: view.back_online,
         warning: view.reason.warning(),
         detail: view.detail.clone().into(),
+        first_run: is_first_run_panel(&view.url, view.last_ok_ms, view.reason),
     }
 }
 
@@ -219,12 +239,38 @@ fn show_copied(window: &AppWindow) {
     });
 }
 
+/// "Copied" feedback on the one-line install command button, for two seconds.
+fn show_install_copied(window: &AppWindow) {
+    window.global::<HostDownBridge>().set_install_copied(true);
+    let weak = window.as_weak();
+    slint::Timer::single_shot(Duration::from_secs(2), move || {
+        if let Some(window) = weak.upgrade() {
+            window.global::<HostDownBridge>().set_install_copied(false);
+        }
+    });
+}
+
 fn open_connection(app: &std::rc::Rc<App>, window: &AppWindow) {
     crate::commands::run(app, window, "connection");
 }
 
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<HostDownBridge>();
+    bridge.set_install_cmd(INSTALL_HOST_CMD.into());
+    bridge.on_copy_install(|| {
+        let Some(window) = crate::window() else { return };
+        match crate::platform::clipboard::copy(INSTALL_HOST_CMD) {
+            Ok(()) => show_install_copied(&window),
+            Err(error) => eprintln!("clarp-slint: could not copy the install command: {error}"),
+        }
+    });
+    bridge.on_pair_remote(|| {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            open_connection(&app, &window);
+            window.invoke_open_host_action("".into(), "pair".into());
+            app.refresh(&[Change::Connection]);
+        }
+    });
     bridge.on_try_again(|url| {
         if let Some(app) = crate::app() {
             app.engine.borrow_mut().host_try_again(&url);
@@ -272,4 +318,22 @@ pub fn wire(window: &AppWindow) {
             crate::commands::close_overlay(&app, &window);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use clarp_core::host_down::Reason;
+
+    use super::{INSTALL_HOST_CMD, is_first_run_panel};
+
+    #[test]
+    fn first_run_onboarding_triggers_only_for_unseen_local_loopback_hosts() {
+        assert!(is_first_run_panel("http://127.0.0.1:7690", None, Reason::ServerStopped));
+        assert!(is_first_run_panel("http://localhost:7690", None, Reason::Unknown));
+        assert!(is_first_run_panel("http://[::1]:7690", None, Reason::ServerStopped));
+        assert!(!is_first_run_panel("http://127.0.0.1:7690", Some(1_760_000_000_000), Reason::ServerStopped));
+        assert!(!is_first_run_panel("https://remote.example.com:7690", None, Reason::ServerStopped));
+        assert!(!is_first_run_panel("http://127.0.0.1:7690", None, Reason::AuthExpired));
+        assert!(INSTALL_HOST_CMD.contains("Maxteabag/pod/main/server-rs/tools/install-from-release"));
+    }
 }

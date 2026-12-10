@@ -71,10 +71,11 @@ fn chats() -> Vec<Setting> {
             "CHATS",
             |app| app.engine.borrow().show_when_ready(),
             |app, _, on| app.engine.borrow_mut().set_show_when_ready(on),
-        ),
+        )
+        .default("off"),
         Setting::stored_toggle(
             entry::REDUCED_MOTION,
-            "CHATS",
+            "APPEARANCE",
             "appearance/reducedMotion",
             false,
         ),
@@ -96,7 +97,7 @@ fn chats() -> Vec<Setting> {
         Setting::choice(
             entry::SEND_WHILE_WORKING,
             "CHATS",
-            |_| clarp_core::send_while_working::Mode::ALL.iter().map(|m| Choice::new(m.wire(), m.label()).about(m.about())).collect(),
+            |_| clarp_core::send_while_working::Mode::ALL.iter().map(|m| Choice::new(m.wire(), m.setting_label()).about(m.about())).collect(),
             |app| app.engine.borrow().send_while_working().wire().to_owned(),
             |app, _, value| {
                 if let Some(mode) = clarp_core::send_while_working::Mode::from_wire(value) {
@@ -199,8 +200,8 @@ fn chats() -> Vec<Setting> {
             crate::profile_view::SEND_ANIMATION,
             true,
         ),
-        // Device preferences (Maxteabag/clarp#651), never a Host's: chats
-        // from every paired Host, and the badge naming each chat's Host.
+        // Device preferences (Maxteabag/clarp#651), never a Host's: shown only
+        // once more than one Host is paired (or when already enabled).
         Setting::toggle(
             entry::ALL_HOSTS,
             "CHATS",
@@ -210,7 +211,11 @@ fn chats() -> Vec<Setting> {
                 crate::pump_now(app);
             },
         )
-        .default("off"),
+        .default("off")
+        .when(|app| {
+            let engine = app.engine.borrow();
+            engine.saved_hosts().len() > 1 || engine.all_hosts()
+        }),
         Setting::toggle(
             entry::HOST_BADGES,
             "CHATS",
@@ -220,7 +225,11 @@ fn chats() -> Vec<Setting> {
                 crate::pump_now(app);
             },
         )
-        .default("on"),
+        .default("on")
+        .when(|app| {
+            let engine = app.engine.borrow();
+            engine.saved_hosts().len() > 1 || engine.all_hosts()
+        }),
         // The Host's setting, on Hosts that send live items (§6).
         Setting::toggle(
             entry::TOOL_EXPLANATIONS,
@@ -275,13 +284,13 @@ fn startup() -> Vec<Setting> {
     vec![
         Setting::stored_toggle(
             entry::NEW_AGENT_ON_STARTUP,
-            "STARTUP",
+            "CHATS",
             "launch/newAgentOnStartup",
             false,
         ),
         Setting::stored_toggle(
             entry::ANONYMOUS_AGENTS,
-            "AGENT IDENTITY",
+            "CHATS",
             "launch/anonymousAgents",
             true,
         ),
@@ -366,7 +375,7 @@ fn appearance() -> Vec<Setting> {
         .default("medium"),
         Setting::stored_toggle(
             entry::LIVE_PREVIEW,
-            "APPEARANCE",
+            "KEYBOARD",
             "explorer/livePreview",
             false,
         )
@@ -484,7 +493,8 @@ fn voice() -> Vec<Setting> {
             "VOICE & AUDIO",
             |app| !app.engine.borrow().muted(),
             |app, _, on| app.engine.borrow_mut().set_muted(!on),
-        ),
+        )
+        .default("off"),
         Setting::choice(
             entry::VOICE_PROVIDER,
             "VOICE & AUDIO",
@@ -592,9 +602,9 @@ fn host() -> Vec<Setting> {
             "HOST",
             run_command("orchestrator"),
         )
-        // i18n: Settings > Host, the orchestrator row's label (noun): the orchestrator that routes messages to agents
-        .label_from(|_| tr!("Orchestrator"))
-        // i18n: Settings > Host, the orchestrator row's value, a button-like word (verb): opens the orchestrator settings
+        // i18n: Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
+        .label_from(|_| tr!("Auto-routing"))
+        // i18n: Settings > Host, the auto-routing row's value, a button-like word (verb): opens the auto-routing settings
         .detail(|_| tr!("verb" => "Open")),
         Setting::toggle(
             entry::SHARED_FILESYSTEM,
@@ -625,7 +635,7 @@ fn keyboard() -> Vec<Setting> {
         .default("auto"),
         Setting::choice(
             entry::ATTENTION_NUMBERS,
-            "APPEARANCE",
+            "KEYBOARD",
             |_| presenter::attention_numbers_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "attentionnumbers"),
             |app, window, value| crate::look::set_pref(app, window, "attentionnumbers", value),

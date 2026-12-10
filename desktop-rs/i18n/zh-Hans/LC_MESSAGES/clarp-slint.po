@@ -175,6 +175,30 @@ msgstr "添加按键"
 msgid "Add team member"
 msgstr "添加团队成员"
 
+#. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
+msgid "Advanced audio…"
+msgstr "高级音频…"
+
+#. Settings > Chats, collapsible disclosure row for advanced chat behaviour and experiments
+msgid "Advanced chat settings…"
+msgstr "高级聊天设置…"
+
+#. Settings > Host & About, collapsible disclosure row for low-level Host, security, and settings-file tools
+msgid "Advanced host & developer…"
+msgstr "高级 Host 与开发者…"
+
+#. Settings > Keyboard, collapsible disclosure row for power-user keyboard timing and navigation
+msgid "Advanced keyboard…"
+msgstr "高级键盘…"
+
+#. Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
+msgid "Advanced tuning"
+msgstr "高级调优"
+
+#. Settings > Reading, collapsible disclosure row for fine-grained typography and spacing knobs
+msgid "Advanced typography & layout…"
+msgstr "高级排版与布局…"
+
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that sends the message once the turn has ended
 msgid "After the turn"
 msgstr "本轮结束后"
@@ -329,6 +353,18 @@ msgstr "也在与 {} 协作"
 msgid "Always"
 msgstr "始终"
 
+#. Settings > Open reports inside Pod, description of Off
+msgid "Always open HTML reports and forms in your system browser."
+msgstr "始终在系统浏览器中打开 HTML 报告和表单。"
+
+#. Settings > Open reports inside Pod, description of On
+msgid "Always preview HTML reports and forms inside the side panel."
+msgstr "始终在侧边栏内预览 HTML 报告和表单。"
+
+#. Settings > Numbered jump badges (Ctrl+J), description of On
+msgid "Always show numbered Ctrl+J jump badges in the sidebar."
+msgstr "始终在侧边栏中显示带编号的 Ctrl+J 跳转徽标。"
+
 #. agent profile, "Tool activity" drop-down, option: every tool step stays shown
 #. Settings > Tool activity, option: every tool call is always shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -406,6 +442,9 @@ msgstr "回答已接受"
 msgid "Antigravity is unavailable for new sessions on this Host"
 msgstr "此 Host 上的 Antigravity 无法用于新会话"
 
+msgid "Appearance"
+msgstr "外观"
+
 #. Settings > Kept processes, the "When" row's value: a change takes effect with the next message
 msgid "Applies on next message."
 msgstr "下一条消息时生效。"
@@ -445,6 +484,10 @@ msgstr "无法继续读取产物：{}。按 End 重试。"
 msgid ""
 "Ask before Stop agent (Ctrl+.) or Release agent interrupt or let go of an agent"
 msgstr "停止智能体（Ctrl+.）或释放智能体前先确认"
+
+#. Settings page and Ctrl+K, the line under the preference “Confirm before stopping or closing an agent” saying what it does.
+msgid "Ask for confirmation before stopping (Ctrl+.) or closing an agent"
+msgstr "停止（Ctrl+.）或关闭智能体前要求确认"
 
 #. processes panel note after asking a helper agent to stop; {} is its name
 msgid "Asked {} to stop."
@@ -506,6 +549,9 @@ msgstr "附加文件"
 msgid "Audio"
 msgstr "音频"
 
+msgid "Audio & Alerts"
+msgstr "音频与提醒"
+
 #. media player, accessibility label of the player; {} is the audio clip's title
 msgid "Audio player: {}"
 msgstr "音频播放器：{}"
@@ -513,6 +559,9 @@ msgstr "音频播放器：{}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "音频不可用"
+
+msgid "Auto"
+msgstr "自动"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
 msgid "Auto assign"
@@ -522,9 +571,25 @@ msgstr "自动指定"
 msgid "Auto follows free memory; fixed uses the limits below."
 msgstr "自动模式跟随可用内存；固定模式使用下方的上限。"
 
+#. Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
+msgid ""
+"Auto-enabled for local Hosts; manual override to open Host files directly on disk."
+msgstr "本地 Host 自动启用；手动覆盖是否直接打开磁盘上的 Host 文件。"
+
+#. Auto-routing dialog, title (noun: automatically routes messages to the best-matching agent)
+#. Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Automatically route messages to the best-matching agent.
+msgid "Auto-routing"
+msgstr "自动路由"
+
 #. Assign contact dialog, radio option: Clarp picks a contact by itself
 msgid "Automatic"
 msgstr "自动"
+
+#. Settings page and Ctrl+K, the line under the setting “Auto-routing” saying what it does
+msgid ""
+"Automatically route messages to the best-matching agent (shared across devices)."
+msgstr "自动将消息路由到最匹配的智能体（跨设备同步）。"
 
 #. Settings > Host status, the Speech to text row's value (adjective): the Host can transcribe speech
 msgid "Available"
@@ -590,6 +655,19 @@ msgstr "后台任务"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
 msgid "Background processes"
 msgstr "后台进程"
+
+#. Settings > Audio & Alerts, description under Advanced audio disclosure
+msgid "Backup text-to-speech engine when the primary provider is unavailable."
+msgstr "主服务不可用时的备用文字转语音引擎。"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Backup voice engine used when the primary provider fails (shared across devices).
+msgid "Backup voice engine"
+msgstr "备用语音引擎"
+
+#. Settings page and Ctrl+K, the line under the setting “Backup voice engine” saying what it does
+msgid ""
+"Backup voice engine used when the primary provider fails (shared across devices)."
+msgstr "主语音服务不可用时启用的备用语音引擎（跨设备同步）。"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Makes every pane the same size.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
@@ -786,6 +864,10 @@ msgstr "聊天"
 msgid "Chat and explorer"
 msgstr "聊天和聊天列表"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Choose the chat font family and size for the current theme.
+msgid "Chat font"
+msgstr "聊天字体"
+
 #. chat pane, accessibility label of the ⋯ button that opens the chat's menu (noun)
 msgid "Chat menu"
 msgstr "聊天菜单"
@@ -855,6 +937,15 @@ msgstr "选择联系人"
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the chat's typeface and size for this reading theme, previewed in the chat.
 msgid "Choose font…"
 msgstr "选择字体…"
+
+#. Settings page and Ctrl+K, the line under the setting “Chat font” saying what it does
+msgid "Choose the chat font family and size for the current theme."
+msgstr "为当前主题选择聊天字体和字号。"
+
+#. Settings page and Ctrl+K, the line under the preference “Workspace mode” saying what it does.
+msgid ""
+"Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)"
+msgstr "选择保留哪些应用板块（精简：仅聊天；标准：聊天与动态；全部功能：所有标签页）"
 
 #. form card in the chat, accessibility description of the button the user pressed as their answer (past participle: this one was chosen)
 msgid "Chosen"
@@ -937,6 +1028,10 @@ msgstr "代码"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Font family for code blocks, commands and tool output
 msgid "Code font"
 msgstr "代码字体"
+
+#. Settings > Reading, description under Advanced typography & layout disclosure
+msgid "Code font, spacing, pane borders, corner radius, and scrollbar sizing."
+msgstr "代码字体、间距、窗格边框、圆角半径和滚动条尺寸。"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Size of code blocks relative to the message text
 msgid "Code size"
@@ -1049,6 +1144,10 @@ msgstr "颜色预览"
 msgid "Comfortable"
 msgstr "舒适"
 
+#. Settings > Reading width, the value shown for 0: uses the comfortable default reading column
+msgid "Comfortable default"
+msgstr "舒适默认"
+
 #. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
 #. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
 #. Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
@@ -1059,6 +1158,10 @@ msgstr "命令行"
 #. Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
 msgid "Command palette"
 msgstr "命令面板"
+
+#. Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does.
+msgid "Command that prints a device token when Credential store is Custom command"
+msgstr "凭据存储设为自定义命令时，用于输出设备令牌的命令"
 
 #. Keys help (?), in the chat: what a key does (noun), beside the keys of `switcher`
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `switcher`
@@ -1086,6 +1189,11 @@ msgstr "要压缩上下文吗？"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show only each agent's avatar and name in the chat list
 msgid "Compact explorer"
 msgstr "紧凑聊天列表"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show only avatars and names in the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show only avatars and names in the sidebar
+msgid "Compact sidebar"
+msgstr "紧凑侧边栏"
 
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches the explorer to its compact view and back
 msgid "Compact view"
@@ -1116,6 +1224,13 @@ msgstr "置信度"
 msgid "Confidence  {}"
 msgstr "置信度  {}"
 
+msgid "Confirm"
+msgstr "确认"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask for confirmation before stopping (Ctrl+.) or closing an agent
+msgid "Confirm before stopping or closing an agent"
+msgstr "停止或关闭智能体前确认"
+
 #. All agents overview, agent card menu item after one click on Release: click again to confirm (verb phrase)
 msgid "Confirm release"
 msgstr "确认释放"
@@ -1140,6 +1255,11 @@ msgstr "请先连接并选择智能体，再指定联系人"
 #. Connection page, title (verb phrase); Clarp is the product name
 msgid "Connect to Pod"
 msgstr "连接到 Pod"
+
+#. Connection page, title (verb phrase); Pod is the product name
+#. First-run onboarding page title when no local Pod Host is running yet
+msgid "Connect to Pod Host"
+msgstr "连接到 Pod Host"
 
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
@@ -1187,13 +1307,23 @@ msgstr "对话 / 会话"
 msgid "Conversation or Session view"
 msgstr "对话或会话视图"
 
+#. Connection page button after copying the install command (past participle)
+#. First-run onboarding button after copying the install command (past participle)
 #. chat and code/table viewer, accessibility label the copy icon takes for a moment after copying (a state: the text was copied)
+#. chat, accessibility label of a message's copy icon (an action: copies the message text)
 msgid "Copied"
 msgstr "已复制"
 
 #. vim mode, message line after copying; {} is the start of what was copied
 msgid "Copied: {}"
 msgstr "已复制：{}"
+
+#. artifact side panel, copy artifact content
+#. export menu item: copy raw content
+#. Connection page button to copy the one-line install command (verb)
+#. First-run onboarding button to copy the one-line install command (verb)
+msgid "Copy"
+msgstr "复制"
 
 #. Select text page (a message as plain text to select from), accessibility label of the copy button (verb phrase: copy the whole text)
 msgid "Copy all"
@@ -1423,6 +1553,10 @@ msgstr "自定义命令"
 msgid "Customize key bindings"
 msgstr "自定义按键绑定"
 
+#. Settings > Appearance, collapsible disclosure row that reveals 20 individual theme colour overrides
+msgid "Customize theme colors…"
+msgstr "自定义主题颜色…"
+
 #. artifact card kind label, small capitals: a table or chart (noun)
 msgid "DATA"
 msgstr "数据"
@@ -1468,6 +1602,10 @@ msgstr "决策"
 #. Orchestrator dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
 msgid "Default"
 msgstr "默认"
+
+#. Settings page and Ctrl+K, the line under the preference “Text weight” saying what it does.
+msgid "Default weight of interface text where no explicit weight is set"
+msgstr "未显式指定字重时的默认界面文字字重"
 
 #. Settings page and Ctrl+K, the line under the preference “Text weight” saying what it does.
 msgid ""
@@ -1521,6 +1659,10 @@ msgstr "详细信息"
 #. Settings > Tool detail, level 1 of 5 (noun): explanations written for developers, the original tool calls
 msgid "Developer"
 msgstr "开发者"
+
+#. Connection page, placeholder of the optional device token field (not required for local Hosts)
+msgid "Device token (optional for local Host)"
+msgstr "设备令牌（本地 Host 可选）"
 
 #. Settings > Host status, information row label (noun): the Host's health checks
 msgid "Diagnostics"
@@ -1666,6 +1808,10 @@ msgstr "正在编辑 {}：保存的更改立即生效"
 msgid "Effort"
 msgstr "推理强度"
 
+#. Auto-routing dialog, label beside the switch that turns automatic AI routing on
+msgid "Enable auto-routing"
+msgstr "启用自动路由"
+
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
 msgstr "开启心跳"
@@ -1677,6 +1823,11 @@ msgstr "开始提醒负责人"
 #. All agents overview, agent card menu item (verb phrase): turn the agent's phone push notifications back on
 msgid "Enable push alerts"
 msgstr "开启推送通知"
+
+#. Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
+msgid ""
+"Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints."
+msgstr "启用 Vim 模式导航（Esc / Insert）、前导键、紧凑键盘界面和内联快捷键提示。"
 
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
@@ -1740,6 +1891,11 @@ msgstr "所有操作（leader）"
 msgid "Every contact is in a chat · Show all to open one"
 msgstr "所有联系人都已在聊天中 · 开启“显示全部”即可打开其中一个"
 
+#. Settings > Reset every setting, confirmation dialog message
+msgid ""
+"Every preference will go back to its default. Your chats and key bindings stay."
+msgstr "所有偏好设置将恢复为默认值。您的聊天记录和快捷键将保留。"
+
 #. Settings > Tool activity, the line under the option "Always visible"
 msgid "Every tool call as its own row."
 msgstr "每次工具调用单独一行。"
@@ -1748,6 +1904,10 @@ msgstr "每次工具调用单独一行。"
 #. Settings > Experiments, tool explanations at the Plain English level: what it shows
 msgid "Everyday language, no code or paths."
 msgstr "日常用语，不含代码或路径。"
+
+#. Settings > Workspace mode, an option: all desktop feature modules enabled
+msgid "Everything"
+msgstr "全部功能"
 
 #. Keys help (?), footer in vim mode: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; "Space k", "Space Space", ? and Esc are keys
 msgid ""
@@ -2062,6 +2222,14 @@ msgstr "折叠较早的"
 msgid "Grouped"
 msgstr "全部折叠"
 
+#. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
+msgid "Guide current reply"
+msgstr "引导当前回复"
+
+#. description under the Guide current reply choice: the message guides the active reply
+msgid "Guides the active reply, or restarts if unsupported."
+msgstr "引导当前正在生成的回复；若不支持则中断并重新发送。"
+
 #. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
 msgid "HOST"
 msgstr "Host"
@@ -2103,10 +2271,15 @@ msgstr "心跳"
 msgid "Heartbeat check"
 msgstr "心跳检查"
 
+#. Settings > Numbered jump badges (Ctrl+J), description of Auto
+msgid "Hidden in Standard mode, shown in Keyboard Focus Mode."
+msgstr "在标准模式下隐藏，在键盘专注模式下显示。"
+
 #. agent profile, "Messages between agents" drop-down, option (verb): hide the messages agents send each other in this chat
 #. chat, tool call line, link (verb): hides the call's details again
+#. Settings disclosure row, status badge when expanded (adjective/verb)
 msgid "Hide"
-msgstr "隐藏"
+msgstr "收起"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Hides the strip of waiting messages above the composer, or shows it again (the setting Show the queue).
 #. command palette: hide the waiting messages (imperative)
@@ -2124,6 +2297,14 @@ msgstr "隐藏聊天周围的界面装饰：标题、边框和栏"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `sidebar`
 msgid "Hide the explorer"
 msgstr "隐藏聊天列表"
+
+#. Settings page and Ctrl+K, the line under the preference “Quiet sidebar” saying what it does.
+msgid "Hide the search bar and filter tabs in the sidebar"
+msgstr "隐藏侧边栏中的搜索栏和筛选标签"
+
+#. Settings page and Ctrl+K, the line under the setting “Quiet sidebar” saying what it does
+msgid "Hide the search bar and filter tabs in the sidebar."
+msgstr "隐藏侧边栏中的搜索栏和筛选标签。"
 
 #. artifact overflow menu toggle hiding the source/diff/edit toolbar
 msgid "Hide tools"
@@ -2173,6 +2354,9 @@ msgstr "你在此桌面上活跃时暂缓手机通知"
 msgid "Holds phone notifications while you are using this window."
 msgstr "使用此窗口期间暂缓手机通知。"
 
+msgid "Host & About"
+msgstr "Host 与关于"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2199,10 +2383,22 @@ msgstr "Host 版本"
 msgid "Hover highlight"
 msgstr "悬停高亮"
 
+#. Settings > Chats, note under the When sending while busy choices
+msgid "How Pod handles a message sent mid-reply (shared across devices)."
+msgstr "Pod 如何处理回复过程中发出的新消息（跨设备同步）。"
+
+#. Settings page and Ctrl+K, the line under the preference “Scroll speed” saying what it does.
+msgid "How far the Up and Down arrow keys scroll the chat, relative to normal"
+msgstr "上下方向键滚动聊天的步进幅度（相对于默认）"
+
 #. Settings page and Ctrl+K, the line under the preference “Scroll speed” saying what it does.
 msgid ""
 "How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal"
 msgstr "方向键、J/K 和 Page Up/Down 滚动聊天的距离（相对于正常速度）"
+
+#. Settings page and Ctrl+K, the line under the setting “Agent picture size” saying what it does
+msgid "How large agent portraits are in the sidebar; opens a list of sizes."
+msgstr "侧边栏中智能体头像的大小；打开尺寸列表。"
 
 #. Settings page and Ctrl+K, the line under the setting “Agent picture size” saying what it does
 msgid "How large agents' portraits are in the explorer; opens a list of sizes."
@@ -2335,6 +2531,15 @@ msgstr "插入"
 msgid "Insert (type)"
 msgstr "插入（输入）"
 
+#. Connection page accessibility label for the copyable install command
+#. First-run onboarding accessibility label for the copyable install command
+msgid "Install Pod Host command"
+msgstr "Pod Host 安装命令"
+
+#. First-run onboarding card heading above the one-line install command
+msgid "Install Pod Host on this computer"
+msgstr "在此电脑上安装 Pod Host"
+
 #. Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
 msgid "Installs another build of this app, newer or older."
 msgstr "安装此应用的其他构建版本，较新或较旧均可。"
@@ -2428,6 +2633,11 @@ msgstr "任务和助手"
 msgid "Joins current turn."
 msgstr "并入当前轮次。"
 
+#. Settings > Keyboard, description under Advanced keyboard disclosure
+msgid ""
+"Jump badges, sidebar arrow preview, scroll step speed, and double-press timing."
+msgstr "跳转徽标、侧边栏方向键预览、滚动步进速度与双击间隔。"
+
 #. chat, accessibility label of the round button that scrolls to the newest message (an action)
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Scrolls the chat to its newest message.
 msgid "Jump to latest"
@@ -2507,6 +2717,23 @@ msgstr "在消息之间保持常驻"
 msgid "Key bindings"
 msgstr "按键绑定"
 
+msgid "Keyboard"
+msgstr "键盘"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI
+msgid "Keyboard Focus Mode (Vim)"
+msgstr "键盘专注模式（Vim）"
+
+#. Settings > Keyboard Focus Mode (Vim), option name
+#. Settings > Keyboard Focus Mode (Vim), an option: modal keyboard-driven UI with Vim Esc/Insert navigation
+msgid "Keyboard focus (Vim)"
+msgstr "键盘专注（Vim）"
+
+#. navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
+msgid "Keyboard focus mode"
+msgstr "键盘专注模式"
+
 #. Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
 msgid "Keymap JSON"
 msgstr "按键方案 JSON"
@@ -2583,6 +2810,10 @@ msgstr "最新 · {}"
 msgid "Launch directory"
 msgstr "启动目录"
 
+#. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
+msgid "Layout bars & sidebar options…"
+msgstr "布局栏与侧边栏选项…"
+
 #. Vim mode, the which-key panel: the group of keys after Space, the leader key (noun, as vim's "leader")
 msgid "Leader"
 msgstr "Leader 键"
@@ -2643,6 +2874,11 @@ msgstr "列出所有已配对 Host 的聊天。"
 #. chat, tool row title: a folder the agent listed (past tense)
 msgid "Listed {}"
 msgstr "已列出 {}"
+
+#. First-run onboarding note below the install command
+msgid ""
+"Listens on http://127.0.0.1:7690. Pod Desktop probes automatically and connects as soon as the Host starts."
+msgstr "监听 http://127.0.0.1:7690。Host 启动后，Pod Desktop 会自动探测并连接。"
 
 #. chat, tool row title: a folder the agent is listing now
 msgid "Listing {}"
@@ -2768,6 +3004,11 @@ msgstr "所有工具常驻进程的最大总数。"
 #. Settings > Kept processes, the line under the setting “Most kept in auto” saying what it does
 msgid "Maximum kept processes in auto mode."
 msgstr "自动模式下常驻进程的最大数量。"
+
+#. Settings page and Ctrl+K, the line under the preference “Reading width” saying what it does.
+msgid ""
+"Maximum width of message lines in characters; 0 uses the default reading column"
+msgstr "消息文本行的最大字符宽度；0 使用默认舒适阅读列宽"
 
 #. orchestrator, medium reasoning effort
 #. Settings > Text weight, an option (adjective): a font weight
@@ -2974,6 +3215,10 @@ msgstr "网络访问"
 msgid "Never"
 msgstr "从不"
 
+#. Settings > Numbered jump badges (Ctrl+J), description of Off
+msgid "Never show numbered Ctrl+J jump badges in the sidebar."
+msgstr "从不在侧边栏中显示带编号的 Ctrl+J 跳转徽标。"
+
 #. New Session dialog, title (noun: a new agent session to start)
 msgid "New Session"
 msgstr "新会话"
@@ -3044,6 +3289,10 @@ msgstr "新建标签页"
 #. Teams page, header icon button tooltip and accessibility label: creates a new team
 msgid "New team"
 msgstr "新建团队"
+
+#. Connection page first-run card heading above one-line install command
+msgid "New to Pod? Install the Host on this computer:"
+msgstr "初次使用 Pod？请在此电脑上安装 Host："
 
 #. workspace tab bar, accessibility label of the + button (an action: create a new workspace, a set of chat panes)
 msgid "New workspace"
@@ -3459,6 +3708,11 @@ msgstr "中性浅灰底色上的 Noto Sans 15px：紧凑，适合大显示器上
 msgid "Now"
 msgstr "当前"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Show numbered Ctrl+J jump badges next to chats in the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show numbered Ctrl+J jump badges next to chats in the sidebar
+msgid "Numbered jump badges (Ctrl+J)"
+msgstr "编号跳转徽标（Ctrl+J）"
+
 #. Ctrl+K command palette, the line under the command “Open a link” saying what it does
 msgid "Numbers the links on screen; type a number to open one."
 msgstr "为屏幕上的链接编号；输入编号即可打开。"
@@ -3542,9 +3796,22 @@ msgstr "打开更改"
 msgid "Open chat"
 msgstr "打开聊天"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open each chat automatically while arrow-navigating the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Open each chat automatically while arrow-navigating the sidebar
+msgid "Open chat while arrow-navigating sidebar"
+msgstr "方向键浏览侧边栏时自动打开聊天"
+
 #. document card, button (imperative)
 msgid "Open document"
 msgstr "打开文档"
+
+#. Settings page and Ctrl+K, the line under the preference “Open chat while arrow-navigating sidebar” saying what it does.
+msgid "Open each chat automatically while arrow-navigating the sidebar"
+msgstr "使用方向键浏览侧边栏时自动打开每个聊天"
+
+#. Settings page and Ctrl+K, the line under the setting “Open chat while arrow-navigating sidebar” saying what it does
+msgid "Open each chat automatically while arrow-navigating the sidebar."
+msgstr "使用方向键在侧边栏移动时自动打开对应的聊天。"
 
 #. file card, button (imperative)
 msgid "Open file"
@@ -3582,6 +3849,11 @@ msgid "Open link"
 msgid_plural "Open links"
 msgstr[0] "打开链接"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open the new-agent hub each time Pod starts.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Open the new-agent hub when Pod launches instead of resuming the last chat
+msgid "Open new-agent hub on launch"
+msgstr "启动时打开新建智能体页面"
+
 #. plan card, button (imperative)
 msgid "Open plan"
 msgstr "打开计划"
@@ -3597,6 +3869,11 @@ msgstr "打开报告"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
 msgid "Open report in browser"
 msgstr "在浏览器中打开报告"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Preview HTML reports and forms in the side panel instead of your browser.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Preview HTML reports and forms in the side panel instead of opening your browser
+msgid "Open reports inside Pod"
+msgstr "在 Pod 内打开报告"
 
 #. research card, button: open the research brief (imperative)
 msgid "Open research"
@@ -3615,6 +3892,15 @@ msgstr "打开表格"
 #. agent profile, shortcut bar label: opens the agent's terminal (imperative)
 msgid "Open terminal"
 msgstr "打开终端"
+
+#. Settings page and Ctrl+K, the line under the setting “Open new-agent hub on launch” saying what it does
+msgid ""
+"Open the new-agent hub each time Pod starts instead of resuming the last chat."
+msgstr "每次启动 Pod 时打开新建智能体页面，而不是恢复上次聊天。"
+
+#. Settings page and Ctrl+K, the line under the preference “Open new-agent hub on launch” saying what it does.
+msgid "Open the new-agent hub when Pod launches instead of resuming the last chat"
+msgstr "Pod 启动时打开新建智能体页面，而不是恢复上次聊天"
 
 #. process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
 msgid "Open {}"
@@ -3708,10 +3994,23 @@ msgstr "打开当前智能体的资料：产物和图片、文件、终端、声
 msgid "Opens the settings page."
 msgstr "打开设置页面。"
 
+#. Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does.
+msgid "Optional command run when forgetting a paired Host's device token"
+msgstr "移除已配对 Host 的设备令牌时可选运行的命令"
+
+#. Settings page and Ctrl+K, the line under the preference “Credential store command” saying what it does.
+msgid "Optional command run when pairing to save a device token from standard input"
+msgstr "配对时可选运行的命令，从标准输入读取并保存设备令牌"
+
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
 "Optional path for the private 0600 token file when Credential store is Private file (defaults to credentials.json in the config folder)"
 msgstr "当凭据存储为“私有文件”时，权限为 0600 的令牌文件的可选路径（默认为配置文件夹中的 credentials.json）"
+
+#. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
+msgid ""
+"Optional path for the private token file when Credential store is Private file"
+msgstr "凭据存储设为私密文件时，私密令牌文件的可选路径"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does. {host}, {url} are written as they are (names the command receives)
 msgid ""
@@ -3745,6 +4044,11 @@ msgstr "编排器设置"
 msgid "Original tool calls."
 msgstr "原始工具调用。"
 
+#. Settings > Appearance, description under Customize theme colors disclosure
+msgid ""
+"Override individual text, surface, border, and accent colours for the current theme."
+msgstr "覆盖当前主题的各项文字、界面背景、边框和强调色。"
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
 #. Vim mode, the which-key panel: what the keys "<Space> o" do in the chat and the explorer (noun): goes to or opens it
 msgid "Overview"
@@ -3765,6 +4069,14 @@ msgstr "发布内容"
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
 msgstr "配对"
+
+#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
+msgid "Pair / Connect Remote Host"
+msgstr "配对 / 连接远程 Host"
+
+#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+msgid "Pair a remote Host with a one-time code or pod://pair link"
+msgstr "使用一次性代码或 pod://pair 链接配对远程 Host"
 
 #. Connection page, accessibility label of the one-time pairing code field (noun)
 msgid "Pairing code"
@@ -3830,6 +4142,10 @@ msgstr "已固定 · 更新已暂停"
 msgid "Plain English"
 msgstr "白话"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Translate technical tool actions into simple English (shared across devices).
+msgid "Plain-English tool steps"
+msgstr "通俗语言工具步骤"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Explain tool calls in plain English (uses AI).
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It turns plain-English tool explanations on or off
 msgid "Plain-English tools"
@@ -3860,9 +4176,21 @@ msgstr "播放/暂停"
 msgid "Playing"
 msgstr "正在播放"
 
+msgid "Pod Desktop"
+msgstr "Pod 桌面端"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid ""
+"Pod Desktop connects to a Pod Host running on this computer or a remote machine. Install the Host locally in one line, or pair with a remote Host."
+msgstr "Pod Desktop 可连接到本机或远程计算机上运行的 Pod Host。用一行命令在本地安装 Host，或与远程 Host 配对。"
+
 #. Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
 msgid "Pod Desktop uses Slint under the Royalty-Free 2.0 license."
 msgstr "Pod Desktop 根据 Royalty-Free 2.0 许可证使用 Slint。"
+
+#. Settings > About, the desktop app's version; {} is the version number
+msgid "Pod Desktop {}"
+msgstr "Pod 桌面端 {}"
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
 msgid "Pod preview versions"
@@ -3895,6 +4223,20 @@ msgstr "按下按键，快速按两次可绑定双击"
 #. voice picker dialog, tooltip of the play button on a voice row (verb): play a sample of this voice
 msgid "Preview"
 msgstr "试听"
+
+#. Settings page and Ctrl+K, the line under the preference “Open reports inside Pod” saying what it does.
+msgid ""
+"Preview HTML reports and forms in the side panel instead of opening your browser"
+msgstr "在侧边栏中预览 HTML 报告和表单，而不是打开浏览器"
+
+#. Settings page and Ctrl+K, the line under the setting “Open reports inside Pod” saying what it does
+msgid "Preview HTML reports and forms in the side panel instead of your browser."
+msgstr "在侧边栏而不是浏览器中预览 HTML 报告和表单。"
+
+#. Settings > Open reports inside Pod, description of Auto
+msgid ""
+"Preview in the side panel in Standard mode; open in browser in Keyboard Focus Mode."
+msgstr "标准模式下在侧边栏预览；键盘专注模式下在浏览器中打开。"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show a chat as the explorer's cursor moves onto it, before Enter
 msgid "Preview on move"
@@ -3960,9 +4302,16 @@ msgstr "上一个标签页"
 msgid "Previous turn"
 msgstr "上一轮"
 
+msgid "Private"
+msgstr "私密"
+
 #. Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
 msgid "Private file (0600)"
 msgstr "私有文件（0600）"
+
+#. Settings > Credential store, an option (noun): where device tokens are kept
+msgid "Private file (owner-only)"
+msgstr "私密文件（仅所有者可读）"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
@@ -4012,6 +4361,11 @@ msgstr "将消息加入队列"
 msgid "Queued message"
 msgstr "排队中的消息"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hide the search bar and filter tabs in the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Hide the search bar and filter tabs in the sidebar
+msgid "Quiet sidebar"
+msgstr "简洁侧边栏"
+
 #. All agents overview, heading over contacts that can be started as agents (written in capitals where the script has them)
 msgid "READY CONTACTS"
 msgstr "可启动的联系人"
@@ -4052,6 +4406,10 @@ msgstr "原始（不用 AI）"
 msgid "Read"
 msgstr "查看"
 
+#. Settings page and Ctrl+K, the line under the setting “Spoken replies” saying what it does
+msgid "Read agent replies aloud on this device."
+msgstr "在此设备上朗读智能体回复。"
+
 #. Settings page and Ctrl+K, the line under the preference “Spoken replies” saying what it does.
 msgid "Read agents' answers aloud"
 msgstr "朗读智能体的回答"
@@ -4065,6 +4423,9 @@ msgstr "并入本轮"
 msgid "Read {}"
 msgstr "已读取 {}"
 
+msgid "Reading"
+msgstr "阅读"
+
 #. chat list and Running box, the kind of step running now
 msgid "Reading files"
 msgstr "正在读取文件"
@@ -4077,6 +4438,10 @@ msgstr "正在读取输出…"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: The colours and font the chat is drawn in
 msgid "Reading theme"
 msgstr "阅读主题"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Maximum width of message lines in characters; 0 uses the default reading column
+msgid "Reading width"
+msgstr "阅读宽度"
 
 #. chat, tool row title: a file the agent is reading now
 msgid "Reading {}"
@@ -4107,9 +4472,17 @@ msgstr "显示最近的调用，较早的折叠。"
 msgid "Recommended"
 msgstr "推荐"
 
+#. Settings page and Ctrl+K, the line under the setting “Record scroll bugs” saying what it does
+msgid "Record recent scroll positions to help report scrolling glitches."
+msgstr "记录最近的滚动位置，以便报告滚动跳动问题。"
+
 #. Settings page and Ctrl+K, the line under the setting “Scroll dashcam” saying what it does
 msgid "Record recent scroll positions to report jump bugs."
 msgstr "记录最近的滚动位置，用于报告跳动问题。"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to help report scrolling glitches.
+msgid "Record scroll bugs"
+msgstr "记录滚动异常"
 
 #. dictation error: the recording was too short to send
 msgid "Recording was too short"
@@ -4244,6 +4617,11 @@ msgstr "仓库"
 msgid "Required"
 msgstr "必填"
 
+#. font picker, reset button
+#. Settings > Reset every setting, confirmation dialog button (verb)
+msgid "Reset"
+msgstr "重置"
+
 #. Key bindings editor, button (verb phrase): put every key back to its default
 msgid "Reset defaults"
 msgstr "恢复默认设置"
@@ -4251,6 +4629,10 @@ msgstr "恢复默认设置"
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Puts every preference back to its default; key bindings and chats stay.
 msgid "Reset every setting"
 msgstr "重置所有设置"
+
+#. Settings > Reset every setting, confirmation dialog title
+msgid "Reset every setting?"
+msgstr "重置所有设置？"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Goes back to the reading theme's own typeface and size.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the reading theme's own typeface and size.
@@ -4310,6 +4692,10 @@ msgstr "结果"
 #. Start agent dialog, conversation choice (verb: continue a past session's conversation)
 msgid "Resume"
 msgstr "继续"
+
+#. First-run onboarding primary button (verb): probe local Host again now
+msgid "Retry"
+msgstr "重试"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It sends the last message that failed again.
 msgid "Retry failed message"
@@ -4409,6 +4795,14 @@ msgstr "缩放聊天文字、卡片和间距。"
 msgid "Scale of the whole window, text, icons and spacing alike (Ctrl+= / Ctrl+-)"
 msgstr "整个窗口的缩放比例，文字、图标和间距一同缩放（Ctrl+= / Ctrl+-）"
 
+#. Settings page and Ctrl+K, the line under the preference “Interface scale” saying what it does.
+msgid "Scale of the whole window: text, icons, panels and spacing alike"
+msgstr "整个窗口的缩放比例：包含文字、图标、面板与间距"
+
+#. Settings page and Ctrl+K, the line under the setting “Interface scale” saying what it does
+msgid "Scale the whole window interface up or down."
+msgstr "整体缩放整个窗口界面。"
+
 #. agent profile and overview, a scheduled task without a name (noun)
 msgid "Scheduled task"
 msgstr "定时任务"
@@ -4420,6 +4814,11 @@ msgstr "滚动"
 #. Keys help (?), in the chat (vim mode): what a key does, beside the key "j / k"; "5j" is typed as it is
 msgid "Scroll a line (5j: five)"
 msgstr "滚动一行（5j：五行）"
+
+#. Settings > Chats, description under Advanced chat settings disclosure
+msgid ""
+"Scroll behaviour, HTML report previews, link clicks, and experimental tool narration."
+msgstr "滚动行为、HTML 报告预览、链接点击以及实验性工具解说。"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to report jump bugs.
 msgid "Scroll dashcam"
@@ -4647,6 +5046,11 @@ msgstr "共享音频需要桌面会话总线"
 msgid "Shared filesystem"
 msgstr "共享文件系统"
 
+#. Settings > Host & About, description under Advanced host & developer disclosure
+msgid ""
+"Shared filesystem override, kept processes, credential storage, scroll bug recorder, and settings import/export."
+msgstr "共享文件系统覆盖、常驻进程、凭据存储、滚动异常记录器及设置导入/导出。"
+
 #. Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does. {host}, {url} are written as they are (names the command receives)
 msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
@@ -4682,6 +5086,14 @@ msgstr "聊天列表光标移到某个聊天时即显示它，无需按 Enter"
 msgid "Show a line where agent messages were"
 msgstr "在智能体消息原处显示一行提示"
 
+#. Settings page and Ctrl+K, the line under the setting “Show hidden agent-message divider” saying what it does
+msgid "Show a subtle divider where hidden agent messages were."
+msgstr "在隐藏的智能体消息位置显示一条柔和的分隔线。"
+
+#. Settings > Chats and a chat's menu, switch title: show behind-the-scenes messages agents send each other
+msgid "Show agent-to-agent messages"
+msgstr "显示智能体互发消息"
+
 #. New Session dialog, checkbox above the contact cards: also list contacts that already have a chat
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: shows every option
 msgid "Show all"
@@ -4691,6 +5103,10 @@ msgstr "显示全部"
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "回答完成后再显示，而不是边生成边显示"
 
+#. Settings page and Ctrl+K, the line under the setting “Show agent-to-agent messages” saying what it does
+msgid "Show behind-the-scenes messages between agents (shared across devices)."
+msgstr "显示智能体之间在后台互发的消息（跨设备同步）。"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: List chats from all paired Hosts.
 msgid "Show chats from all Hosts"
 msgstr "显示所有 Host 的聊天"
@@ -4699,18 +5115,46 @@ msgstr "显示所有 Host 的聊天"
 msgid "Show current step and Stop above the composer."
 msgstr "在输入框上方显示当前步骤和停止按钮。"
 
+#. Settings page and Ctrl+K, the line under the setting “Live status line” saying what it does
+msgid "Show current step and Stop above the message box."
+msgstr "在消息输入框上方显示当前步骤和停止按钮。"
+
 #. chat, answered decision, keyboard hint beside the key O (an action): opens the decision card this answer belongs to
 #. chat, key hint on a decision receipt: scroll to its decision card (imperative)
 msgid "Show decision"
 msgstr "显示决策"
 
+#. Settings > Chats, switch title: put a quiet divider in the chat where hidden agent messages were
+msgid "Show hidden agent-message divider"
+msgstr "显示隐藏智能体消息分隔线"
+
 #. Settings > Chats and a chat's menu, switch title: show the messages agents send each other
 msgid "Show messages between agents"
 msgstr "显示智能体之间的消息"
 
+#. Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
+msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar"
+msgstr "在侧边栏聊天旁显示带编号的 Ctrl+J 跳转徽标"
+
+#. Settings page and Ctrl+K, the line under the setting “Numbered jump badges (Ctrl+J)” saying what it does
+msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar."
+msgstr "在侧边栏聊天旁显示带编号的 Ctrl+J 跳转徽标。"
+
+#. Settings page and Ctrl+K, the line under the preference “Compact sidebar” saying what it does.
+msgid "Show only avatars and names in the sidebar"
+msgstr "在侧边栏中仅显示头像和名称"
+
+#. Settings page and Ctrl+K, the line under the setting “Compact sidebar” saying what it does
+msgid "Show only avatars and names in the sidebar."
+msgstr "在侧边栏中仅显示头像和名称。"
+
 #. Settings page and Ctrl+K, the line under the preference “Compact explorer” saying what it does.
 msgid "Show only each agent's avatar and name in the chat list"
 msgstr "在聊天列表中只显示每个智能体的头像和名字"
+
+#. Settings > Appearance, description under Layout bars & sidebar options disclosure
+msgid "Show or hide optional toolbars and adjust sidebar portrait size."
+msgstr "显示或隐藏可选工具栏，并调整侧边栏头像大小。"
 
 #. Settings page and Ctrl+K, the line under the preference “Fold agent prompts” saying what it does.
 msgid "Show prompts from other agents as one line until opened"
@@ -4844,6 +5288,22 @@ msgid ""
 "Shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job."
 msgstr "显示所选智能体的后台任务和正在运行的助手：打开任务输出，停止任务或助手。在“动态”中显示所有任务。"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The list of agents and chats beside the conversation.
+msgid "Sidebar"
+msgstr "侧边栏"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Width of the chat sidebar on the left when expanded
+msgid "Sidebar width"
+msgstr "侧边栏宽度"
+
+#. Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
+msgid "Simple"
+msgstr "极简"
+
+#. Settings > Workspace mode, an option: lightest footprint with Chats only
+msgid "Simple (Chats only)"
+msgstr "精简（仅聊天）"
+
 #. Settings > Experiments, the line describing the Tool detail level "Grandma"
 #. Settings > Experiments, tool explanations at the Grandma level: what it shows
 msgid "Simple explanations, no technical terms."
@@ -4873,6 +5333,11 @@ msgstr "当前阅读主题下聊天中消息文字的大小"
 #. Settings page and Ctrl+K, the line under the preference “Agent picture size” saying what it does.
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "智能体头像在聊天列表、紧凑行和卡片中的大小"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
+msgid "Skip personas for new agents"
+msgstr "新建智能体时跳过角色设定"
 
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
 msgid "Small · 36 px"
@@ -4981,6 +5446,19 @@ msgstr "向右 / 向下拆分"
 msgid "Spoken replies"
 msgstr "朗读回复"
 
+#. Settings > Keyboard Focus Mode (Vim), option name
+#. Settings > Keyboard Focus Mode (Vim), an option: conventional desktop UI with direct typing
+msgid "Standard"
+msgstr "标准"
+
+#. Settings > Workspace mode, an option: Chats, Updates and Notifications
+msgid "Standard (Chats & Updates)"
+msgstr "标准（聊天与动态）"
+
+#. navigation rail, tooltip of the interaction mode toggle while Standard mode is active
+msgid "Standard mode"
+msgstr "标准模式"
+
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
 msgid "Start"
@@ -5011,6 +5489,14 @@ msgstr "启动联系人"
 #. Settings > Keyboard, information row label (an action); the value is the key that starts one of your idle contacts
 msgid "Start idle contact"
 msgstr "启动空闲联系人"
+
+#. Settings page and Ctrl+K, the line under the preference “Skip personas for new agents” saying what it does.
+msgid "Start new agents as plain unnamed assistants instead of picking a character"
+msgstr "将新智能体启动为普通无名助手，而不是选择角色人物"
+
+#. Settings page and Ctrl+K, the line under the setting “Skip personas for new agents” saying what it does
+msgid "Start new agents as plain unnamed assistants instead of picking a character."
+msgstr "将新智能体启动为普通无名助手，而不是选择角色人物。"
 
 #. Settings page and Ctrl+K, the line under the preference “Anonymous agents” saying what it does.
 msgid "Start new agents without a persona by default"
@@ -5070,6 +5556,10 @@ msgstr "停止播放"
 #. Vim mode, the which-key panel: what the keys "<Space> x" do in the chat and the explorer
 msgid "Stop agent"
 msgstr "停止智能体"
+
+#. Settings > Chats > When sending while busy, choice that stops the current reply and sends right away
+msgid "Stop and restart"
+msgstr "停止并重新开始"
 
 #. chat, button on the waiting-messages line: stop the running turn, then send (imperative)
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that stops the turn, then sends (imperative)
@@ -5146,6 +5636,10 @@ msgstr "已停止 {}"
 msgid "Stops and sends if steering is unavailable."
 msgstr "无法引导时会停止并发送。"
 
+#. description under the Stop and restart choice: the reply is stopped and the new message sent
+msgid "Stops the current reply and sends right away."
+msgstr "停止当前回复并立即发送新消息。"
+
 #. description under the Stop and send choice: the turn is stopped and the message sent
 msgid "Stops turn and sends."
 msgstr "停止本轮并发送。"
@@ -5181,6 +5675,16 @@ msgstr "会总结较早的消息。"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind code blocks and fields
 msgid "Sunken surface"
 msgstr "凹陷表面"
+
+#. Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
+msgid ""
+"Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc / Insert) and compact keyboard UI."
+msgstr "在标准桌面操作与支持 Vim 导航（Esc / Insert）和紧凑键盘界面的键盘专注模式之间切换。"
+
+#. Settings page and Ctrl+K, the line under the preference “Keyboard Focus Mode (Vim)” saying what it does.
+msgid ""
+"Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI"
+msgstr "在标准桌面操作与支持 Vim 导航（Esc/Insert）和紧凑键盘界面的键盘专注模式之间切换"
 
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard between the explorer and the chat
 msgid "Switch focus"
@@ -5431,6 +5935,14 @@ msgstr "底部栏，显示键盘当前位置可用的按键以及连接状态"
 msgid "The chat's typeface and size for this reading theme; opens the font picker."
 msgstr "此阅读主题下聊天的字体和字号；打开字体选择器。"
 
+#. Settings page and Ctrl+K, the line under the preference “Theme” saying what it does.
+msgid "The colour palette and typeface preset for the whole window"
+msgstr "整个窗口的配色方案与字体预设"
+
+#. Settings page and Ctrl+K, the line under the setting “Theme” saying what it does
+msgid "The colour palette and typeface preset for the whole window."
+msgstr "整个窗口的配色方案与字体预设。"
+
 #. Settings page and Ctrl+K, the line under the preference “Reading theme” saying what it does.
 msgid "The colours and font the chat is drawn in"
 msgstr "聊天使用的颜色和字体"
@@ -5515,9 +6027,19 @@ msgstr "常用值"
 msgid "The voice the Host uses when the main provider fails; opens a list."
 msgstr "主提供商出错时 Host 使用的语音；打开列表。"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The colour palette and typeface preset for the whole window.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The colour palette and typeface preset for the whole window
+msgid "Theme"
+msgstr "主题"
+
 #. font picker, shortcut bar label: back to the theme's own font
 msgid "Theme default"
 msgstr "主题默认"
+
+#. Connection page first-run note explaining loopback auto-probe
+msgid ""
+"Then click Connect to reach http://127.0.0.1:7690 automatically, or pair a remote Host below."
+msgstr "然后点击“连接”自动访问 http://127.0.0.1:7690，或在下方配对远程 Host。"
 
 #. Settings page and Ctrl+K, the line under the preference “Scrollbar width” saying what it does.
 msgid "Thickness of the chat's scrollbar thumb (it doubles under the pointer)"
@@ -5600,6 +6122,9 @@ msgstr "思考了 {0}：{1}"
 #. chat, reasoning row title of a finished thought; {} is how long the agent thought ("12s")
 msgid "Thought for {}"
 msgstr "思考了 {}"
+
+msgid "Time"
+msgstr "时间"
 
 #. Settings page and Ctrl+K, the line under the setting “Timestamps” saying what it does
 msgid "Time beside each message."
@@ -5695,6 +6220,11 @@ msgstr "正在转写…"
 #. Settings > Host status, information row label (noun): the model the Host transcribes speech with
 msgid "Transcription model"
 msgstr "转写模型"
+
+#. Settings page and Ctrl+K, the line under the setting “Plain-English tool steps” saying what it does
+msgid ""
+"Translate technical tool actions into simple English (shared across devices)."
+msgstr "将技术性工具操作转写为通俗语言（跨设备同步）。"
 
 #. Settings > Experiments, tool explanations status: explanations being written; {} is how many
 msgid "Translating · {}"
@@ -5936,6 +6466,10 @@ msgstr "仅在本轮运行时显示。"
 msgid "Voice"
 msgstr "声音"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which voice service speaks replies aloud (shared across devices).
+msgid "Voice engine"
+msgstr "语音引擎"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The voice the Host uses when the main provider fails; opens a list.
 msgid "Voice fallback"
 msgstr "后备语音"
@@ -5964,6 +6498,14 @@ msgstr "工作流运行"
 msgid "Wait for attachments to finish uploading or remove them"
 msgstr "请等待附件上传完成，或将其移除"
 
+#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+msgid "Wait until a reply finishes before showing it."
+msgstr "等回复全部生成完毕后再显示。"
+
+#. Settings > Chats > When sending while busy, choice that queues the message until the reply finishes
+msgid "Wait until done"
+msgstr "等待完成后发送"
+
 #. chat list and Running box, the agent is waiting (verb, ongoing)
 msgid "Waiting"
 msgstr "等待中"
@@ -5983,6 +6525,10 @@ msgstr "等你回复"
 #. description under the After the turn choice: the message waits until the turn ends
 msgid "Waits for current turn."
 msgstr "等待当前轮次结束。"
+
+#. description under the Wait until done choice: the message waits until the reply finishes
+msgid "Waits until the current reply finishes."
+msgstr "等待当前回复完成后再发送。"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It ends the chat's snooze: it is back in Needs you if it waits for you.
 msgid "Wake chat"
@@ -6016,6 +6562,10 @@ msgstr "生效时间"
 msgid "When scrollable"
 msgstr "可滚动时"
 
+#. Settings > Chats, row title: what Send does while the agent is still replying
+msgid "When sending while busy"
+msgstr "忙碌时发送消息"
+
 #. Settings page and Ctrl+K, the line under the preference “Scrollbar” saying what it does.
 msgid "When the chat shows its scrollbar"
 msgstr "聊天何时显示滚动条"
@@ -6025,9 +6575,18 @@ msgid ""
 "Where device tokens are kept and read from: the OS keyring, a private 0600 file, or a custom shell command"
 msgstr "设备令牌的存储和读取位置：系统密钥环、权限为 0600 的私有文件，或自定义 shell 命令"
 
+#. Settings page and Ctrl+K, the line under the preference “Credential store” saying what it does.
+msgid ""
+"Where paired device tokens are stored: OS keyring, a private file, or a custom command"
+msgstr "已配对设备令牌的存储方式：系统密钥环、私密文件或自定义命令"
+
 #. Vim mode, :theme without a name; Tab is the key that lists the themes
 msgid "Which theme? (Tab lists them)"
 msgstr "哪个主题？（按 Tab 列出）"
+
+#. Settings page and Ctrl+K, the line under the setting “Voice engine” saying what it does
+msgid "Which voice service speaks replies aloud (shared across devices)."
+msgstr "用于朗读回复的语音服务（跨设备同步）。"
 
 #. Settings page and Ctrl+K, the line under the preference “Bubble width” saying what it does.
 msgid "Widest your own messages get, as a share of the chat's width"
@@ -6036,6 +6595,10 @@ msgstr "你的消息最多占聊天宽度的比例"
 #. Settings page and Ctrl+K, the line under the preference “Explorer width” saying what it does.
 msgid "Width of the chat list on the left, when it shows names and previews"
 msgstr "左侧聊天列表在显示名字和预览时的宽度"
+
+#. Settings page and Ctrl+K, the line under the preference “Sidebar width” saying what it does.
+msgid "Width of the chat sidebar on the left when expanded"
+msgstr "左侧聊天侧边栏展开时的宽度"
 
 #. decision card: the agent took the question back
 msgid "Withdrawn by agent"
@@ -6110,6 +6673,10 @@ msgstr "开关工作区栏"
 #. window banner: the pane layout could not be written to disk
 msgid "Workspace layout could not be saved. Check available storage."
 msgstr "无法保存工作区布局。请检查可用存储空间。"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)
+msgid "Workspace mode"
+msgstr "工作区模式"
 
 #. the name a new workspace tab gets when the user gives none (noun); {} is its number
 #. name of a new workspace (a set of panes); {} is its number
@@ -6757,6 +7324,11 @@ msgid "{n} background process running"
 msgid_plural "{n} background processes running"
 msgstr[0] "{n} 个后台进程正在运行"
 
+#. Settings disclosure row, collapsed count badge for theme colour overrides; {n} is the count
+msgid "{n} color"
+msgid_plural "{n} colors"
+msgstr[0] "{n} 项颜色"
+
 #. chat, table in a message, accessibility label of the table; {n} is how many columns it has
 #. table viewer summary: rows, then how many columns; {n} is the column count
 msgid "{n} column"
@@ -6878,6 +7450,11 @@ msgstr[0] "{n} 个正在运行"
 msgid "{n} search"
 msgid_plural "{n} searches"
 msgstr[0] "{n} 次搜索"
+
+#. Settings disclosure row, collapsed count badge for advanced settings; {n} is the count
+msgid "{n} setting"
+msgid_plural "{n} settings"
+msgstr[0] "{n} 项设置"
 
 #. settings notice after Reset all: how many settings went back to their defaults; {n} is the count
 msgid "{n} setting back to the default"
@@ -7703,6 +8280,12 @@ msgctxt "help group"
 msgid "Yours"
 msgstr "自定义"
 
+#. Host-down panel, button (verb): copies a short private-data-free report to the clipboard
+#. context: host_down.copy_diagnostics
+msgctxt "host_down.copy_diagnostics"
+msgid "Copy diagnostics"
+msgstr "复制诊断信息"
+
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 #. context: job
 msgctxt "job"
@@ -7970,11 +8553,23 @@ msgctxt "notify.event.account"
 msgid "Account notices"
 msgstr "账号通知"
 
+#. Settings > Notifications and a contact's profile, label of a switch (noun): sign-in and usage-limit alerts
+#. context: notify.event.account
+msgctxt "notify.event.account"
+msgid "Login & usage alerts"
+msgstr "登录与用量提醒"
+
 #. Settings > Notifications, line under the Account notices switch
 #. context: notify.event.account.detail
 msgctxt "notify.event.account.detail"
 msgid "Account and usage notices"
 msgstr "账号和用量通知"
+
+#. Settings > Notifications, line under the Login & usage alerts switch
+#. context: notify.event.account.detail
+msgctxt "notify.event.account.detail"
+msgid "Account sign-in and usage-limit alerts (synced across devices)"
+msgstr "账号登录及用量上限提醒（跨设备同步）"
 
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent rings the user
 #. context: notify.event.call
@@ -7988,6 +8583,18 @@ msgctxt "notify.event.call.detail"
 msgid "An agent rings you"
 msgstr "智能体正在呼叫你"
 
+#. Settings > Notifications, line under the Calls switch
+#. context: notify.event.call.detail
+msgctxt "notify.event.call.detail"
+msgid "An agent rings you for a voice call (synced across devices)"
+msgstr "智能体向您发起语音通话（跨设备同步）"
+
+#. Settings > Notifications and a contact's profile, label of a switch (noun): an agent hit an error or got stuck
+#. context: notify.event.failed
+msgctxt "notify.event.failed"
+msgid "Errors & stuck tasks"
+msgstr "错误与卡住的任务"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's turn that failed
 #. context: notify.event.failed
 msgctxt "notify.event.failed"
@@ -8000,11 +8607,23 @@ msgctxt "notify.event.failed.detail"
 msgid "A turn failed and the Host stopped trying"
 msgstr "轮次失败，Host 已停止重试"
 
+#. Settings > Notifications, line under the Errors & stuck tasks switch
+#. context: notify.event.failed.detail
+msgctxt "notify.event.failed.detail"
+msgid "An agent hit an error and stopped trying (synced across devices)"
+msgstr "智能体遇到错误并已停止重试（跨设备同步）"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): a helper agent reported to its parent
 #. context: notify.event.helper_report
 msgctxt "notify.event.helper_report"
 msgid "Helper reports"
 msgstr "助手报告"
+
+#. Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
+#. context: notify.event.helper_report
+msgctxt "notify.event.helper_report"
+msgid "Sub-agent reports"
+msgstr "子智能体报告"
 
 #. Settings > Notifications, line under the Helper reports switch
 #. context: notify.event.helper_report.detail
@@ -8012,11 +8631,29 @@ msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported to the agent that started it"
 msgstr "助手已向启动它的智能体汇报"
 
+#. Settings > Notifications, line under the Sub-agent reports switch
+#. context: notify.event.helper_report.detail
+msgctxt "notify.event.helper_report.detail"
+msgid "A sub-agent reported back to its parent (synced across devices)"
+msgstr "子智能体已向父智能体汇报结果（跨设备同步）"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job ended
 #. context: notify.event.job_done
 msgctxt "notify.event.job_done"
 msgid "Background jobs done"
 msgstr "已完成的后台任务"
+
+#. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job finished
+#. context: notify.event.job_done
+msgctxt "notify.event.job_done"
+msgid "Finished jobs"
+msgstr "已完成的任务"
+
+#. Settings > Notifications, line under the Finished jobs switch
+#. context: notify.event.job_done.detail
+msgctxt "notify.event.job_done.detail"
+msgid "A background job finished (synced across devices)"
+msgstr "一项后台任务已完成（跨设备同步）"
 
 #. Settings > Notifications, line under the Background jobs done switch
 #. context: notify.event.job_done.detail
@@ -8029,6 +8666,12 @@ msgstr "智能体的后台任务已结束"
 msgctxt "notify.event.needs_you"
 msgid "Questions for you"
 msgstr "需要你回答的问题"
+
+#. Settings > Notifications, line under the Questions for you switch
+#. context: notify.event.needs_you.detail
+msgctxt "notify.event.needs_you.detail"
+msgid "An agent asked a question or needs approval (synced across devices)"
+msgstr "智能体提出问题或等待您的批准（跨设备同步）"
 
 #. Settings > Notifications, line under the Questions for you switch
 #. context: notify.event.needs_you.detail
@@ -8048,6 +8691,12 @@ msgctxt "notify.event.reply.detail"
 msgid "An agent finished and has something for you"
 msgstr "智能体已完成工作，有结果要告诉你"
 
+#. Settings > Notifications, line under the Replies switch
+#. context: notify.event.reply.detail
+msgctxt "notify.event.reply.detail"
+msgid "An agent finished replying (synced across devices)"
+msgstr "智能体已完成回复（跨设备同步）"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): notes agents send the user
 #. context: notify.event.update
 msgctxt "notify.event.update"
@@ -8059,6 +8708,12 @@ msgstr "动态"
 msgctxt "notify.event.update.detail"
 msgid "A note an agent sent you"
 msgstr "智能体发给你的动态"
+
+#. Settings > Notifications, line under the Updates switch
+#. context: notify.event.update.detail
+msgctxt "notify.event.update.detail"
+msgid "A summary note an agent sent you (synced across devices)"
+msgstr "智能体向您发送的摘要通知（跨设备同步）"
 
 #. contact profile, row label (noun) of the contact's notification preset
 #. contact profile, accessibility label of the notification preset choice (noun)

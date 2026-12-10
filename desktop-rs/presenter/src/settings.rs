@@ -117,20 +117,19 @@ pub fn shown_number(value: f64, step: f64, unit: &str) -> String {
 /// The settings page's sections, in order.
 pub const SECTIONS: &[&str] = &[
     "CHATS",
+    "BEHAVIOUR",
     "EXPERIMENTS",
-    "STARTUP",
-    "AGENT IDENTITY",
     "APPEARANCE",
     "TYPOGRAPHY",
     "LAYOUT",
     "COLOURS",
     "VOICE & AUDIO",
     "NOTIFICATIONS",
-    "BEHAVIOUR",
+    "KEYBOARD",
     "HOST",
     "KEPT PROCESSES",
     "HOST STATUS",
-    "KEYBOARD",
+    "DIAGNOSTICS",
     "ALL SETTINGS",
     "ABOUT",
 ];
@@ -244,8 +243,8 @@ pub fn detail_level_name(level: usize, english: &str) -> String {
         2 => tr!("Balanced"),
         // i18n: Settings > Tool detail, level 4 of 5: everyday language, no code or paths
         3 => tr!("Plain English"),
-        // i18n: Settings > Tool detail, level 5 of 5 (a playful name): explained so simply a grandmother would follow, no technical terms
-        4 => tr!("Grandma"),
+        // i18n: Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
+        4 => tr!("Simple"),
         _ => local(english),
     }
 }
@@ -385,18 +384,18 @@ pub fn interaction_mode_choices() -> Vec<Choice> {
     vec![
         Choice::new(
             "standard",
-            // i18n: Settings > Interaction mode, option name
+            // i18n: Settings > Keyboard Focus Mode (Vim), option name
             tr!("Standard"),
         )
-        // i18n: Settings > Interaction mode, description of Standard mode
+        // i18n: Settings > Keyboard Focus Mode (Vim), description of Standard mode
         .about(tr!("Conventional desktop UI with direct typing, clean hover controls, and proportional typography.")),
         Choice::new(
             "keyboard",
-            // i18n: Settings > Interaction mode, option name
-            tr!("Keyboard focus"),
+            // i18n: Settings > Keyboard Focus Mode (Vim), option name
+            tr!("Keyboard focus (Vim)"),
         )
-        // i18n: Settings > Interaction mode, description of Keyboard focus mode
-        .about(tr!("Modal navigation (Esc / Insert), leader keys, and inline shortcut hints.")),
+        // i18n: Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
+        .about(tr!("Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints.")),
     ]
 }
 
@@ -404,25 +403,25 @@ pub fn in_panel_webview_choices() -> Vec<Choice> {
     vec![
         Choice::new(
             "auto",
-            // i18n: Settings > In-panel HTML preview, option name
+            // i18n: Settings > Open reports inside Pod, option name
             tr!("Auto (Standard mode)"),
         )
-        // i18n: Settings > In-panel HTML preview, description of Auto
-        .about(tr!("Enabled in Standard mode, disabled in Keyboard focus mode for zero overhead.")),
+        // i18n: Settings > Open reports inside Pod, description of Auto
+        .about(tr!("Preview in the side panel in Standard mode; open in browser in Keyboard Focus Mode.")),
         Choice::new(
             "on",
-            // i18n: Settings > In-panel HTML preview, option name
+            // i18n: Settings > Open reports inside Pod, option name
             tr!("On"),
         )
-        // i18n: Settings > In-panel HTML preview, description of On
-        .about(tr!("Always render HTML reports and forms inside the side panel.")),
+        // i18n: Settings > Open reports inside Pod, description of On
+        .about(tr!("Always preview HTML reports and forms inside the side panel.")),
         Choice::new(
             "off",
-            // i18n: Settings > In-panel HTML preview, option name
+            // i18n: Settings > Open reports inside Pod, option name
             tr!("Off"),
         )
-        // i18n: Settings > In-panel HTML preview, description of Off
-        .about(tr!("Never load an embedded WebView; open HTML reports and forms in the system browser.")),
+        // i18n: Settings > Open reports inside Pod, description of Off
+        .about(tr!("Always open HTML reports and forms in your system browser.")),
     ]
 }
 
@@ -430,25 +429,25 @@ pub fn attention_numbers_choices() -> Vec<Choice> {
     vec![
         Choice::new(
             "auto",
-            // i18n: Settings > Attention queue numbers, option name
+            // i18n: Settings > Numbered jump badges (Ctrl+J), option name
             tr!("Auto (Keyboard focus)"),
         )
-        // i18n: Settings > Attention queue numbers, description of Auto
-        .about(tr!("Hidden in Standard mode, shown in Keyboard focus mode.")),
+        // i18n: Settings > Numbered jump badges (Ctrl+J), description of Auto
+        .about(tr!("Hidden in Standard mode, shown in Keyboard Focus Mode.")),
         Choice::new(
             "on",
-            // i18n: Settings > Attention queue numbers, option name
+            // i18n: Settings > Numbered jump badges (Ctrl+J), option name
             tr!("On"),
         )
-        // i18n: Settings > Attention queue numbers, description of On
-        .about(tr!("Always show Ctrl+J order numbers in the sidebar.")),
+        // i18n: Settings > Numbered jump badges (Ctrl+J), description of On
+        .about(tr!("Always show numbered Ctrl+J jump badges in the sidebar.")),
         Choice::new(
             "off",
-            // i18n: Settings > Attention queue numbers, option name
+            // i18n: Settings > Numbered jump badges (Ctrl+J), option name
             tr!("Off"),
         )
-        // i18n: Settings > Attention queue numbers, description of Off
-        .about(tr!("Never show Ctrl+J order numbers in the sidebar.")),
+        // i18n: Settings > Numbered jump badges (Ctrl+J), description of Off
+        .about(tr!("Never show numbered Ctrl+J jump badges in the sidebar.")),
     ]
 }
 

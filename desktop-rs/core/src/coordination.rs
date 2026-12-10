@@ -137,20 +137,20 @@ pub fn names(agents: &[String]) -> Option<String> {
 /// What the quiet line says when tapped.
 pub const HINT: &str = "Shows the messages between agents in this chat";
 /// The global setting and the chat's own switch.
-pub const SETTING: &str = "Show messages between agents";
+pub const SETTING: &str = "Show agent-to-agent messages";
 /// The device's line setting, listed whenever the Host offers the feature.
-pub const LINE_SETTING: &str = "Show a line where agent messages were";
+pub const LINE_SETTING: &str = "Show hidden agent-message divider";
 
 /// `SETTING` in the app's language.
 pub fn setting() -> String {
-    // i18n: Settings > Chats and a chat's menu, switch title: show the messages agents send each other
-    tr!("Show messages between agents")
+    // i18n: Settings > Chats and a chat's menu, switch title: show behind-the-scenes messages agents send each other
+    tr!("Show agent-to-agent messages")
 }
 
 /// `LINE_SETTING` in the app's language.
 pub fn line_setting() -> String {
-    // i18n: Settings > Chats, switch title: put a quiet line in the chat where hidden messages between agents were
-    tr!("Show a line where agent messages were")
+    // i18n: Settings > Chats, switch title: put a quiet divider in the chat where hidden agent messages were
+    tr!("Show hidden agent-message divider")
 }
 
 /// `HINT` in the app's language.

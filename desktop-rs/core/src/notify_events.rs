@@ -518,18 +518,18 @@ pub fn event_label(id: &str) -> String {
         "reply" => tr!("notify.event.reply" => "Replies"),
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent asks the user something
         "needs_you" => tr!("notify.event.needs_you" => "Questions for you"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent's turn that failed
-        "failed" => tr!("notify.event.failed" => "Failed turns"),
+        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent hit an error or got stuck
+        "failed" => tr!("notify.event.failed" => "Errors & stuck tasks"),
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): notes agents send the user
         "update" => tr!("notify.event.update" => "Updates"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job ended
-        "job_done" => tr!("notify.event.job_done" => "Background jobs done"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): a helper agent reported to its parent
-        "helper_report" => tr!("notify.event.helper_report" => "Helper reports"),
+        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job finished
+        "job_done" => tr!("notify.event.job_done" => "Finished jobs"),
+        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
+        "helper_report" => tr!("notify.event.helper_report" => "Sub-agent reports"),
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent rings the user
         "call" => tr!("notify.event.call" => "Calls"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): account and usage notices
-        "account" => tr!("notify.event.account" => "Account notices"),
+        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): sign-in and usage-limit alerts
+        "account" => tr!("notify.event.account" => "Login & usage alerts"),
         other => other.replace('_', " "),
     }
 }
@@ -539,21 +539,21 @@ pub fn event_about(id: &str) -> String {
     use crate::tr;
     match id {
         // i18n: Settings > Notifications, line under the Replies switch
-        "reply" => tr!("notify.event.reply.detail" => "An agent finished and has something for you"),
+        "reply" => tr!("notify.event.reply.detail" => "An agent finished replying (synced across devices)"),
         // i18n: Settings > Notifications, line under the Questions for you switch
-        "needs_you" => tr!("notify.event.needs_you.detail" => "An agent asks you something or waits for your answer"),
-        // i18n: Settings > Notifications, line under the Failed turns switch
-        "failed" => tr!("notify.event.failed.detail" => "A turn failed and the Host stopped trying"),
+        "needs_you" => tr!("notify.event.needs_you.detail" => "An agent asked a question or needs approval (synced across devices)"),
+        // i18n: Settings > Notifications, line under the Errors & stuck tasks switch
+        "failed" => tr!("notify.event.failed.detail" => "An agent hit an error and stopped trying (synced across devices)"),
         // i18n: Settings > Notifications, line under the Updates switch
-        "update" => tr!("notify.event.update.detail" => "A note an agent sent you"),
-        // i18n: Settings > Notifications, line under the Background jobs done switch
-        "job_done" => tr!("notify.event.job_done.detail" => "A background job of an agent ended"),
-        // i18n: Settings > Notifications, line under the Helper reports switch
-        "helper_report" => tr!("notify.event.helper_report.detail" => "A helper reported to the agent that started it"),
+        "update" => tr!("notify.event.update.detail" => "A summary note an agent sent you (synced across devices)"),
+        // i18n: Settings > Notifications, line under the Finished jobs switch
+        "job_done" => tr!("notify.event.job_done.detail" => "A background job finished (synced across devices)"),
+        // i18n: Settings > Notifications, line under the Sub-agent reports switch
+        "helper_report" => tr!("notify.event.helper_report.detail" => "A sub-agent reported back to its parent (synced across devices)"),
         // i18n: Settings > Notifications, line under the Calls switch
-        "call" => tr!("notify.event.call.detail" => "An agent rings you"),
-        // i18n: Settings > Notifications, line under the Account notices switch
-        "account" => tr!("notify.event.account.detail" => "Account and usage notices"),
+        "call" => tr!("notify.event.call.detail" => "An agent rings you for a voice call (synced across devices)"),
+        // i18n: Settings > Notifications, line under the Login & usage alerts switch
+        "account" => tr!("notify.event.account.detail" => "Account sign-in and usage-limit alerts (synced across devices)"),
         _ => String::new(),
     }
 }

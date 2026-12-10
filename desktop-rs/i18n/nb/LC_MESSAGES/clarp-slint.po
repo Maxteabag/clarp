@@ -180,6 +180,30 @@ msgstr "Legg til tast"
 msgid "Add team member"
 msgstr "Legg til teammedlem"
 
+#. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
+msgid "Advanced audio…"
+msgstr "Avansert lyd…"
+
+#. Settings > Chats, collapsible disclosure row for advanced chat behaviour and experiments
+msgid "Advanced chat settings…"
+msgstr "Avanserte samtaleinnstillinger…"
+
+#. Settings > Host & About, collapsible disclosure row for low-level Host, security, and settings-file tools
+msgid "Advanced host & developer…"
+msgstr "Avansert Host og utvikler…"
+
+#. Settings > Keyboard, collapsible disclosure row for power-user keyboard timing and navigation
+msgid "Advanced keyboard…"
+msgstr "Avansert tastatur…"
+
+#. Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
+msgid "Advanced tuning"
+msgstr "Avansert finjustering"
+
+#. Settings > Reading, collapsible disclosure row for fine-grained typography and spacing knobs
+msgid "Advanced typography & layout…"
+msgstr "Avansert typografi og oppsett…"
+
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that sends the message once the turn has ended
 msgid "After the turn"
 msgstr "Etter runden"
@@ -335,6 +359,18 @@ msgstr "Jobber også med {}"
 msgid "Always"
 msgstr "Alltid"
 
+#. Settings > Open reports inside Pod, description of Off
+msgid "Always open HTML reports and forms in your system browser."
+msgstr "Åpne alltid HTML-rapporter og skjemaer i systemnettleseren."
+
+#. Settings > Open reports inside Pod, description of On
+msgid "Always preview HTML reports and forms inside the side panel."
+msgstr "Forhåndsvis alltid HTML-rapporter og skjemaer inne i sidepanelet."
+
+#. Settings > Numbered jump badges (Ctrl+J), description of On
+msgid "Always show numbered Ctrl+J jump badges in the sidebar."
+msgstr "Vis alltid nummererte Ctrl+J-hoppmerker i sidepanelet."
+
 #. agent profile, "Tool activity" drop-down, option: every tool step stays shown
 #. Settings > Tool activity, option: every tool call is always shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -413,6 +449,9 @@ msgstr "Svar mottatt"
 msgid "Antigravity is unavailable for new sessions on this Host"
 msgstr "Antigravity er ikke tilgjengelig for nye økter på denne Hosten"
 
+msgid "Appearance"
+msgstr "Utseende"
+
 #. Settings > Kept processes, the "When" row's value: a change takes effect with the next message
 msgid "Applies on next message."
 msgstr "Gjelder fra neste melding."
@@ -454,6 +493,10 @@ msgid ""
 "Ask before Stop agent (Ctrl+.) or Release agent interrupt or let go of an agent"
 msgstr ""
 "Spør før Stopp agent (Ctrl+.) avbryter en agent eller Avslutt agent slipper den"
+
+#. Settings page and Ctrl+K, the line under the preference “Confirm before stopping or closing an agent” saying what it does.
+msgid "Ask for confirmation before stopping (Ctrl+.) or closing an agent"
+msgstr "Be om bekreftelse før du stopper (Ctrl+.) eller lukker en agent"
 
 #. processes panel note after asking a helper agent to stop; {} is its name
 msgid "Asked {} to stop."
@@ -519,6 +562,9 @@ msgstr "Legg ved filer"
 msgid "Audio"
 msgstr "Lyd"
 
+msgid "Audio & Alerts"
+msgstr "Lyd og varsler"
+
 #. media player, accessibility label of the player; {} is the audio clip's title
 msgid "Audio player: {}"
 msgstr "Lydspiller: {}"
@@ -526,6 +572,9 @@ msgstr "Lydspiller: {}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "Lyden er ikke tilgjengelig"
+
+msgid "Auto"
+msgstr "Auto"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
 msgid "Auto assign"
@@ -535,9 +584,27 @@ msgstr "Tildel automatisk"
 msgid "Auto follows free memory; fixed uses the limits below."
 msgstr "Auto følger ledig minne; Fast bruker grensene nedenfor."
 
+#. Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
+msgid ""
+"Auto-enabled for local Hosts; manual override to open Host files directly on disk."
+msgstr ""
+"Aktivert automatisk for lokale Hosts; manuell overstyring for å åpne Host-filer direkte på disk."
+
+#. Auto-routing dialog, title (noun: automatically routes messages to the best-matching agent)
+#. Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Automatically route messages to the best-matching agent.
+msgid "Auto-routing"
+msgstr "Automatisk ruting"
+
 #. Assign contact dialog, radio option: Clarp picks a contact by itself
 msgid "Automatic"
 msgstr "Automatisk"
+
+#. Settings page and Ctrl+K, the line under the setting “Auto-routing” saying what it does
+msgid ""
+"Automatically route messages to the best-matching agent (shared across devices)."
+msgstr ""
+"Send meldinger automatisk til den best egnede agenten (delt på tvers av enheter)."
 
 #. Settings > Host status, the Speech to text row's value (adjective): the Host can transcribe speech
 msgid "Available"
@@ -603,6 +670,21 @@ msgstr "Bakgrunnsjobber"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
 msgid "Background processes"
 msgstr "Bakgrunnsprosesser"
+
+#. Settings > Audio & Alerts, description under Advanced audio disclosure
+msgid "Backup text-to-speech engine when the primary provider is unavailable."
+msgstr ""
+"Reservetjeneste for tekst-til-tale når hovedleverandøren ikke er tilgjengelig."
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Backup voice engine used when the primary provider fails (shared across devices).
+msgid "Backup voice engine"
+msgstr "Reservestemmemotor"
+
+#. Settings page and Ctrl+K, the line under the setting “Backup voice engine” saying what it does
+msgid ""
+"Backup voice engine used when the primary provider fails (shared across devices)."
+msgstr ""
+"Reservestemmemotor som brukes når hovedleverandøren feiler (delt på tvers av enheter)."
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Makes every pane the same size.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
@@ -801,6 +883,10 @@ msgstr "Chat"
 msgid "Chat and explorer"
 msgstr "Chat og utforsker"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Choose the chat font family and size for the current theme.
+msgid "Chat font"
+msgstr "Samtaleskrift"
+
 #. chat pane, accessibility label of the ⋯ button that opens the chat's menu (noun)
 msgid "Chat menu"
 msgstr "Chatmeny"
@@ -870,6 +956,16 @@ msgstr "Velg kontakt"
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the chat's typeface and size for this reading theme, previewed in the chat.
 msgid "Choose font…"
 msgstr "Velg skrift …"
+
+#. Settings page and Ctrl+K, the line under the setting “Chat font” saying what it does
+msgid "Choose the chat font family and size for the current theme."
+msgstr "Velg skriftfamilie og størrelse for samtaler i gjeldende tema."
+
+#. Settings page and Ctrl+K, the line under the preference “Workspace mode” saying what it does.
+msgid ""
+"Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)"
+msgstr ""
+"Velg hvilke deler av appen som er aktive (Enkel: kun samtaler; Standard: samtaler og oppdateringer; Alt: alle faner)"
 
 #. form card in the chat, accessibility description of the button the user pressed as their answer (past participle: this one was chosen)
 msgid "Chosen"
@@ -953,6 +1049,10 @@ msgstr "Kode"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Font family for code blocks, commands and tool output
 msgid "Code font"
 msgstr "Kodeskrift"
+
+#. Settings > Reading, description under Advanced typography & layout disclosure
+msgid "Code font, spacing, pane borders, corner radius, and scrollbar sizing."
+msgstr "Kodeskrift, avstander, rutekanter, hjørneradius og rullefeltstørrelse."
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Size of code blocks relative to the message text
 msgid "Code size"
@@ -1065,6 +1165,10 @@ msgstr "Fargeforhåndsvisning"
 msgid "Comfortable"
 msgstr "Komfortabel"
 
+#. Settings > Reading width, the value shown for 0: uses the comfortable default reading column
+msgid "Comfortable default"
+msgstr "Komfortabel standard"
+
 #. Keys help (?), in the chat (vim mode): what a key does (noun), beside the key ":"
 #. Keys help (?), in the explorer (vim mode): what a key does (noun), beside the key ":"
 #. Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
@@ -1075,6 +1179,11 @@ msgstr "Kommandolinje"
 #. Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
 msgid "Command palette"
 msgstr "Kommandopalett"
+
+#. Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does.
+msgid "Command that prints a device token when Credential store is Custom command"
+msgstr ""
+"Kommando som skriver ut en enhetstoken når lagring er satt til egendefinert kommando"
 
 #. Keys help (?), in the chat: what a key does (noun), beside the keys of `switcher`
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `switcher`
@@ -1102,6 +1211,11 @@ msgstr "Komprimere konteksten?"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show only each agent's avatar and name in the chat list
 msgid "Compact explorer"
 msgstr "Kompakt utforsker"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show only avatars and names in the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show only avatars and names in the sidebar
+msgid "Compact sidebar"
+msgstr "Kompakt sidepanel"
 
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It switches the explorer to its compact view and back
 msgid "Compact view"
@@ -1132,6 +1246,13 @@ msgstr "Sikkerhetsgrad"
 msgid "Confidence  {}"
 msgstr "Sikkerhetsgrad  {}"
 
+msgid "Confirm"
+msgstr "Bekreft"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask for confirmation before stopping (Ctrl+.) or closing an agent
+msgid "Confirm before stopping or closing an agent"
+msgstr "Bekreft før en agent stoppes eller lukkes"
+
 #. All agents overview, agent card menu item after one click on Release: click again to confirm (verb phrase)
 msgid "Confirm release"
 msgstr "Bekreft avslutning"
@@ -1156,6 +1277,11 @@ msgstr "Koble til og velg en agent før du tildeler en kontakt"
 #. Connection page, title (verb phrase); Clarp is the product name
 msgid "Connect to Pod"
 msgstr "Koble til Pod"
+
+#. Connection page, title (verb phrase); Pod is the product name
+#. First-run onboarding page title when no local Pod Host is running yet
+msgid "Connect to Pod Host"
+msgstr "Koble til Pod Host"
 
 #. error banner: a contact (a saved agent persona) cannot start while the Host is not connected
 msgid "Connect to the Host before starting a contact"
@@ -1203,13 +1329,23 @@ msgstr "Samtale / Økt"
 msgid "Conversation or Session view"
 msgstr "Samtale- eller Økt-visning"
 
+#. Connection page button after copying the install command (past participle)
+#. First-run onboarding button after copying the install command (past participle)
 #. chat and code/table viewer, accessibility label the copy icon takes for a moment after copying (a state: the text was copied)
+#. chat, accessibility label of a message's copy icon (an action: copies the message text)
 msgid "Copied"
 msgstr "Kopiert"
 
 #. vim mode, message line after copying; {} is the start of what was copied
 msgid "Copied: {}"
 msgstr "Kopiert: {}"
+
+#. artifact side panel, copy artifact content
+#. export menu item: copy raw content
+#. Connection page button to copy the one-line install command (verb)
+#. First-run onboarding button to copy the one-line install command (verb)
+msgid "Copy"
+msgstr "Kopier"
 
 #. Select text page (a message as plain text to select from), accessibility label of the copy button (verb phrase: copy the whole text)
 msgid "Copy all"
@@ -1439,6 +1575,10 @@ msgstr "Egendefinert kommando"
 msgid "Customize key bindings"
 msgstr "Tilpass hurtigtaster"
 
+#. Settings > Appearance, collapsible disclosure row that reveals 20 individual theme colour overrides
+msgid "Customize theme colors…"
+msgstr "Tilpass temafarger…"
+
 #. artifact card kind label, small capitals: a table or chart (noun)
 msgid "DATA"
 msgstr "DATA"
@@ -1484,6 +1624,10 @@ msgstr "Beslutninger"
 #. Orchestrator dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
 msgid "Default"
 msgstr "Standard"
+
+#. Settings page and Ctrl+K, the line under the preference “Text weight” saying what it does.
+msgid "Default weight of interface text where no explicit weight is set"
+msgstr "Standard skrifttykkelse for grensesnitttekst uten egen vekt"
 
 #. Settings page and Ctrl+K, the line under the preference “Text weight” saying what it does.
 msgid ""
@@ -1538,6 +1682,10 @@ msgstr "Detaljer"
 #. Settings > Tool detail, level 1 of 5 (noun): explanations written for developers, the original tool calls
 msgid "Developer"
 msgstr "Utvikler"
+
+#. Connection page, placeholder of the optional device token field (not required for local Hosts)
+msgid "Device token (optional for local Host)"
+msgstr "Enhetstoken (valgfritt for lokal Host)"
 
 #. Settings > Host status, information row label (noun): the Host's health checks
 msgid "Diagnostics"
@@ -1684,6 +1832,10 @@ msgstr "Redigerer {}: lagrede endringer gjelder med en gang"
 msgid "Effort"
 msgstr "Innsats"
 
+#. Auto-routing dialog, label beside the switch that turns automatic AI routing on
+msgid "Enable auto-routing"
+msgstr "Aktiver automatisk ruting"
+
 #. All agents overview, agent card menu item (verb phrase): turn on the agent's heartbeat (a regular check-in prompt)
 msgid "Enable heartbeat"
 msgstr "Slå på periodisk sjekk"
@@ -1695,6 +1847,12 @@ msgstr "Slå på påminnelser til lederen"
 #. All agents overview, agent card menu item (verb phrase): turn the agent's phone push notifications back on
 msgid "Enable push alerts"
 msgstr "Slå på push-varsler"
+
+#. Settings > Keyboard Focus Mode (Vim), description of Keyboard focus mode
+msgid ""
+"Enables Vim modal navigation (Esc / Insert), leader keys, compact keyboard UI, and inline shortcut hints."
+msgstr ""
+"Aktiverer modal Vim-navigering (Esc / Insert), ledertaster, kompakt tastaturgrensesnitt og snarveistips."
 
 #. process output hint: End jumps to the newest lines
 msgid "End latest"
@@ -1759,6 +1917,12 @@ msgstr "Alle handlinger (leader)"
 msgid "Every contact is in a chat · Show all to open one"
 msgstr "Alle kontakter er i en chat · Vis alle for å åpne en"
 
+#. Settings > Reset every setting, confirmation dialog message
+msgid ""
+"Every preference will go back to its default. Your chats and key bindings stay."
+msgstr ""
+"Alle innstillinger går tilbake til standard. Samtaler og tastatursnarveier beholdes."
+
 #. Settings > Tool activity, the line under the option "Always visible"
 msgid "Every tool call as its own row."
 msgstr "Hvert verktøykall på sin egen rad."
@@ -1767,6 +1931,10 @@ msgstr "Hvert verktøykall på sin egen rad."
 #. Settings > Experiments, tool explanations at the Plain English level: what it shows
 msgid "Everyday language, no code or paths."
 msgstr "Hverdagsspråk, uten kode eller stier."
+
+#. Settings > Workspace mode, an option: all desktop feature modules enabled
+msgid "Everything"
+msgstr "Alt"
 
 #. Keys help (?), footer in vim mode: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; "Space k", "Space Space", ? and Esc are keys
 msgid ""
@@ -2084,6 +2252,14 @@ msgstr "Grupper eldre"
 msgid "Grouped"
 msgstr "Gruppert"
 
+#. Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
+msgid "Guide current reply"
+msgstr "Styr pågående svar"
+
+#. description under the Guide current reply choice: the message guides the active reply
+msgid "Guides the active reply, or restarts if unsupported."
+msgstr "Styrer det aktive svaret, eller starter på nytt hvis det ikke støttes."
+
 #. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
 msgid "HOST"
 msgstr "HOST"
@@ -2126,8 +2302,13 @@ msgstr "Periodisk sjekk"
 msgid "Heartbeat check"
 msgstr "Periodisk sjekk"
 
+#. Settings > Numbered jump badges (Ctrl+J), description of Auto
+msgid "Hidden in Standard mode, shown in Keyboard Focus Mode."
+msgstr "Skjult i standardmodus, vist i tastaturfokusmodus."
+
 #. agent profile, "Messages between agents" drop-down, option (verb): hide the messages agents send each other in this chat
 #. chat, tool call line, link (verb): hides the call's details again
+#. Settings disclosure row, status badge when expanded (adjective/verb)
 msgid "Hide"
 msgstr "Skjul"
 
@@ -2147,6 +2328,14 @@ msgstr "Skjul rammeverket rundt chatten: titler, rammer og linjer"
 #. Keys help (?), in the explorer: what a key does, beside the keys of `sidebar`
 msgid "Hide the explorer"
 msgstr "Skjul utforskeren"
+
+#. Settings page and Ctrl+K, the line under the preference “Quiet sidebar” saying what it does.
+msgid "Hide the search bar and filter tabs in the sidebar"
+msgstr "Skjul søkefeltet og filterfanene i sidepanelet"
+
+#. Settings page and Ctrl+K, the line under the setting “Quiet sidebar” saying what it does
+msgid "Hide the search bar and filter tabs in the sidebar."
+msgstr "Skjul søkefeltet og filterfanene i sidepanelet."
 
 #. artifact overflow menu toggle hiding the source/diff/edit toolbar
 msgid "Hide tools"
@@ -2197,6 +2386,9 @@ msgstr "Hold tilbake telefonvarsler mens du er aktiv ved denne datamaskinen"
 msgid "Holds phone notifications while you are using this window."
 msgstr "Holder tilbake telefonvarsler mens du bruker dette vinduet."
 
+msgid "Host & About"
+msgstr "Host og om"
+
 #. navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
@@ -2224,11 +2416,25 @@ msgstr "Host-versjon"
 msgid "Hover highlight"
 msgstr "Markering under pekeren"
 
+#. Settings > Chats, note under the When sending while busy choices
+msgid "How Pod handles a message sent mid-reply (shared across devices)."
+msgstr ""
+"Hvordan Pod håndterer en melding sendt midt i et svar (delt på tvers av enheter)."
+
+#. Settings page and Ctrl+K, the line under the preference “Scroll speed” saying what it does.
+msgid "How far the Up and Down arrow keys scroll the chat, relative to normal"
+msgstr "Hvor langt pil opp og pil ned ruller samtalen, relativt til normalt"
+
 #. Settings page and Ctrl+K, the line under the preference “Scroll speed” saying what it does.
 msgid ""
 "How far the arrow keys, J/K and Page Up/Down move the chat, relative to normal"
 msgstr ""
 "Hvor langt piltastene, J/K og Page Up/Down flytter chatten, i forhold til normal"
+
+#. Settings page and Ctrl+K, the line under the setting “Agent picture size” saying what it does
+msgid "How large agent portraits are in the sidebar; opens a list of sizes."
+msgstr ""
+"Hvor store agentportrettene er i sidepanelet; åpner en liste over størrelser."
 
 #. Settings page and Ctrl+K, the line under the setting “Agent picture size” saying what it does
 msgid "How large agents' portraits are in the explorer; opens a list of sizes."
@@ -2368,6 +2574,15 @@ msgstr "Insert"
 msgid "Insert (type)"
 msgstr "Insert (skriv)"
 
+#. Connection page accessibility label for the copyable install command
+#. First-run onboarding accessibility label for the copyable install command
+msgid "Install Pod Host command"
+msgstr "Kommando for å installere Pod Host"
+
+#. First-run onboarding card heading above the one-line install command
+msgid "Install Pod Host on this computer"
+msgstr "Installer Pod Host på denne datamaskinen"
+
 #. Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
 msgid "Installs another build of this app, newer or older."
 msgstr "Installerer et annet bygg av denne appen, nyere eller eldre."
@@ -2461,6 +2676,12 @@ msgstr "Jobber og hjelpere"
 msgid "Joins current turn."
 msgstr "Blir med i den pågående runden."
 
+#. Settings > Keyboard, description under Advanced keyboard disclosure
+msgid ""
+"Jump badges, sidebar arrow preview, scroll step speed, and double-press timing."
+msgstr ""
+"Hoppmerker, forhåndsvisning med piltaster, rullehastighet og dobbelttrykk-tid."
+
 #. chat, accessibility label of the round button that scrolls to the newest message (an action)
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Scrolls the chat to its newest message.
 msgid "Jump to latest"
@@ -2540,6 +2761,23 @@ msgstr "Holdes i gang mellom meldinger"
 msgid "Key bindings"
 msgstr "Hurtigtaster"
 
+msgid "Keyboard"
+msgstr "Tastatur"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI
+msgid "Keyboard Focus Mode (Vim)"
+msgstr "Tastaturfokusmodus (Vim)"
+
+#. Settings > Keyboard Focus Mode (Vim), option name
+#. Settings > Keyboard Focus Mode (Vim), an option: modal keyboard-driven UI with Vim Esc/Insert navigation
+msgid "Keyboard focus (Vim)"
+msgstr "Tastaturfokus (Vim)"
+
+#. navigation rail, tooltip of the interaction mode toggle while Keyboard focus mode is active
+msgid "Keyboard focus mode"
+msgstr "Tastaturfokusmodus"
+
 #. Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
 msgid "Keymap JSON"
 msgstr "Tasteoppsett-JSON"
@@ -2616,6 +2854,10 @@ msgstr "Nyeste · {}"
 msgid "Launch directory"
 msgstr "Startmappe"
 
+#. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
+msgid "Layout bars & sidebar options…"
+msgstr "Verktøylinjer og sidepanelvalg…"
+
 #. Vim mode, the which-key panel: the group of keys after Space, the leader key (noun, as vim's "leader")
 msgid "Leader"
 msgstr "Leader"
@@ -2676,6 +2918,12 @@ msgstr "List opp chatter fra alle sammenkoblede Hoster."
 #. chat, tool row title: a folder the agent listed (past tense)
 msgid "Listed {}"
 msgstr "Listet opp {}"
+
+#. First-run onboarding note below the install command
+msgid ""
+"Listens on http://127.0.0.1:7690. Pod Desktop probes automatically and connects as soon as the Host starts."
+msgstr ""
+"Lytter på http://127.0.0.1:7690. Pod Desktop sjekker automatisk og kobler til så snart Host starter."
 
 #. chat, tool row title: a folder the agent is listing now
 msgid "Listing {}"
@@ -2802,6 +3050,11 @@ msgstr "Maks antall prosesser holdt i gang for alle verktøy til sammen."
 #. Settings > Kept processes, the line under the setting “Most kept in auto” saying what it does
 msgid "Maximum kept processes in auto mode."
 msgstr "Maks antall prosesser holdt i gang i auto-modus."
+
+#. Settings page and Ctrl+K, the line under the preference “Reading width” saying what it does.
+msgid ""
+"Maximum width of message lines in characters; 0 uses the default reading column"
+msgstr "Maksimal bredde på meldingslinjer i tegn; 0 bruker standard lesekolonne"
 
 #. orchestrator, medium reasoning effort
 #. Settings > Text weight, an option (adjective): a font weight
@@ -3010,6 +3263,10 @@ msgstr "Nettverkstilgang"
 msgid "Never"
 msgstr "Aldri"
 
+#. Settings > Numbered jump badges (Ctrl+J), description of Off
+msgid "Never show numbered Ctrl+J jump badges in the sidebar."
+msgstr "Vis aldri nummererte Ctrl+J-hoppmerker i sidepanelet."
+
 #. New Session dialog, title (noun: a new agent session to start)
 msgid "New Session"
 msgstr "Ny økt"
@@ -3080,6 +3337,10 @@ msgstr "Ny fane"
 #. Teams page, header icon button tooltip and accessibility label: creates a new team
 msgid "New team"
 msgstr "Nytt team"
+
+#. Connection page first-run card heading above one-line install command
+msgid "New to Pod? Install the Host on this computer:"
+msgstr "Ny med Pod? Installer Host på denne datamaskinen:"
 
 #. workspace tab bar, accessibility label of the + button (an action: create a new workspace, a set of chat panes)
 msgid "New workspace"
@@ -3497,6 +3758,11 @@ msgstr ""
 msgid "Now"
 msgstr "Nå"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Show numbered Ctrl+J jump badges next to chats in the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show numbered Ctrl+J jump badges next to chats in the sidebar
+msgid "Numbered jump badges (Ctrl+J)"
+msgstr "Nummererte hoppmerker (Ctrl+J)"
+
 #. Ctrl+K command palette, the line under the command “Open a link” saying what it does
 msgid "Numbers the links on screen; type a number to open one."
 msgstr "Nummererer lenkene på skjermen; skriv et nummer for å åpne en."
@@ -3581,9 +3847,22 @@ msgstr "Åpne endring"
 msgid "Open chat"
 msgstr "Åpne chat"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open each chat automatically while arrow-navigating the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Open each chat automatically while arrow-navigating the sidebar
+msgid "Open chat while arrow-navigating sidebar"
+msgstr "Åpne samtale ved pilnavigering i sidepanelet"
+
 #. document card, button (imperative)
 msgid "Open document"
 msgstr "Åpne dokument"
+
+#. Settings page and Ctrl+K, the line under the preference “Open chat while arrow-navigating sidebar” saying what it does.
+msgid "Open each chat automatically while arrow-navigating the sidebar"
+msgstr "Åpne hver samtale automatisk mens du navigerer med piltastene i sidepanelet"
+
+#. Settings page and Ctrl+K, the line under the setting “Open chat while arrow-navigating sidebar” saying what it does
+msgid "Open each chat automatically while arrow-navigating the sidebar."
+msgstr "Åpne hver samtale automatisk mens du navigerer med piltastene i sidepanelet."
 
 #. file card, button (imperative)
 msgid "Open file"
@@ -3622,6 +3901,11 @@ msgid_plural "Open links"
 msgstr[0] "Åpne lenke"
 msgstr[1] "Åpne lenker"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open the new-agent hub each time Pod starts.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Open the new-agent hub when Pod launches instead of resuming the last chat
+msgid "Open new-agent hub on launch"
+msgstr "Åpne ny-agent-oversikten ved oppstart"
+
 #. plan card, button (imperative)
 msgid "Open plan"
 msgstr "Åpne plan"
@@ -3637,6 +3921,11 @@ msgstr "Åpne rapport"
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens an HTML report's whole page, pictures and layout included, in a new browser window; Clarp shows plain ones as a quick preview.
 msgid "Open report in browser"
 msgstr "Åpne rapport i nettleseren"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Preview HTML reports and forms in the side panel instead of your browser.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Preview HTML reports and forms in the side panel instead of opening your browser
+msgid "Open reports inside Pod"
+msgstr "Åpne rapporter inne i Pod"
 
 #. research card, button: open the research brief (imperative)
 msgid "Open research"
@@ -3655,6 +3944,17 @@ msgstr "Åpne tabell"
 #. agent profile, shortcut bar label: opens the agent's terminal (imperative)
 msgid "Open terminal"
 msgstr "Åpne terminal"
+
+#. Settings page and Ctrl+K, the line under the setting “Open new-agent hub on launch” saying what it does
+msgid ""
+"Open the new-agent hub each time Pod starts instead of resuming the last chat."
+msgstr ""
+"Åpne ny-agent-oversikten hver gang Pod starter i stedet for å gjenoppta siste samtale."
+
+#. Settings page and Ctrl+K, the line under the preference “Open new-agent hub on launch” saying what it does.
+msgid "Open the new-agent hub when Pod launches instead of resuming the last chat"
+msgstr ""
+"Åpne ny-agent-oversikten når Pod starter i stedet for å gjenoppta siste samtale"
 
 #. process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
 msgid "Open {}"
@@ -3752,11 +4052,25 @@ msgstr ""
 msgid "Opens the settings page."
 msgstr "Åpner innstillingssiden."
 
+#. Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does.
+msgid "Optional command run when forgetting a paired Host's device token"
+msgstr "Valgfri kommando som kjøres når en paret Hosts enhetstoken glemmes"
+
+#. Settings page and Ctrl+K, the line under the preference “Credential store command” saying what it does.
+msgid "Optional command run when pairing to save a device token from standard input"
+msgstr ""
+"Valgfri kommando som kjøres ved paring for å lagre en enhetstoken fra standardinndata"
+
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
 "Optional path for the private 0600 token file when Credential store is Private file (defaults to credentials.json in the config folder)"
 msgstr ""
 "Valgfri bane til den private 0600-tokenfilen når Legitimasjonslager er Privat fil (standard er credentials.json i konfigurasjonsmappen)"
+
+#. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
+msgid ""
+"Optional path for the private token file when Credential store is Private file"
+msgstr "Valgfri sti til den private tokenfilen når lagring er satt til privat fil"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does. {host}, {url} are written as they are (names the command receives)
 msgid ""
@@ -3790,6 +4104,12 @@ msgstr "Orkestratorinnstillinger"
 msgid "Original tool calls."
 msgstr "Opprinnelige verktøykall."
 
+#. Settings > Appearance, description under Customize theme colors disclosure
+msgid ""
+"Override individual text, surface, border, and accent colours for the current theme."
+msgstr ""
+"Overstyr individuelle farger for tekst, flater, kanter og aksenter i gjeldende tema."
+
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
 #. Vim mode, the which-key panel: what the keys "<Space> o" do in the chat and the explorer (noun): goes to or opens it
 msgid "Overview"
@@ -3810,6 +4130,14 @@ msgstr "PUBLIKASJONER"
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
 msgstr "Sammenkoble"
+
+#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
+msgid "Pair / Connect Remote Host"
+msgstr "Par / koble til ekstern Host"
+
+#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+msgid "Pair a remote Host with a one-time code or pod://pair link"
+msgstr "Par en ekstern Host med en engangskode eller en pod://pair-lenke"
 
 #. Connection page, accessibility label of the one-time pairing code field (noun)
 msgid "Pairing code"
@@ -3877,6 +4205,10 @@ msgstr "Låst · oppdateringer satt på pause"
 msgid "Plain English"
 msgstr "Vanlig språk"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Translate technical tool actions into simple English (shared across devices).
+msgid "Plain-English tool steps"
+msgstr "Verktøytrinn på vanlig språk"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Explain tool calls in plain English (uses AI).
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It turns plain-English tool explanations on or off
 msgid "Plain-English tools"
@@ -3907,9 +4239,22 @@ msgstr "Spill av/pause"
 msgid "Playing"
 msgstr "Spiller av"
 
+msgid "Pod Desktop"
+msgstr "Pod Desktop"
+
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid ""
+"Pod Desktop connects to a Pod Host running on this computer or a remote machine. Install the Host locally in one line, or pair with a remote Host."
+msgstr ""
+"Pod Desktop kobler seg til en Pod Host som kjører på denne datamaskinen eller en ekstern maskin. Installer Host lokalt med én linje, eller par med en ekstern Host."
+
 #. Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
 msgid "Pod Desktop uses Slint under the Royalty-Free 2.0 license."
 msgstr "Pod Desktop bruker Slint under Royalty-Free 2.0-lisensen."
+
+#. Settings > About, the desktop app's version; {} is the version number
+msgid "Pod Desktop {}"
+msgstr "Pod Desktop {}"
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
 msgid "Pod preview versions"
@@ -3942,6 +4287,23 @@ msgstr "Trykk tasten, to ganger raskt for dobbelttrykk"
 #. voice picker dialog, tooltip of the play button on a voice row (verb): play a sample of this voice
 msgid "Preview"
 msgstr "Forhåndsvis"
+
+#. Settings page and Ctrl+K, the line under the preference “Open reports inside Pod” saying what it does.
+msgid ""
+"Preview HTML reports and forms in the side panel instead of opening your browser"
+msgstr ""
+"Forhåndsvis HTML-rapporter og skjemaer i sidepanelet i stedet for å åpne nettleseren"
+
+#. Settings page and Ctrl+K, the line under the setting “Open reports inside Pod” saying what it does
+msgid "Preview HTML reports and forms in the side panel instead of your browser."
+msgstr ""
+"Forhåndsvis HTML-rapporter og skjemaer i sidepanelet i stedet for i nettleseren."
+
+#. Settings > Open reports inside Pod, description of Auto
+msgid ""
+"Preview in the side panel in Standard mode; open in browser in Keyboard Focus Mode."
+msgstr ""
+"Forhåndsvis i sidepanelet i standardmodus; åpne i nettleseren i tastaturfokusmodus."
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Show a chat as the explorer's cursor moves onto it, before Enter
 msgid "Preview on move"
@@ -4007,9 +4369,16 @@ msgstr "Forrige fane"
 msgid "Previous turn"
 msgstr "Forrige runde"
 
+msgid "Private"
+msgstr "Privat"
+
 #. Settings > Credential store, an option (noun): where device tokens are kept; 0600 is a file permission, keep it
 msgid "Private file (0600)"
 msgstr "Privat fil (0600)"
+
+#. Settings > Credential store, an option (noun): where device tokens are kept
+msgid "Private file (owner-only)"
+msgstr "Privat fil (kun eier)"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
 #. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
@@ -4060,6 +4429,11 @@ msgstr "Legg melding i kø"
 msgid "Queued message"
 msgstr "Melding i kø"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hide the search bar and filter tabs in the sidebar.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Hide the search bar and filter tabs in the sidebar
+msgid "Quiet sidebar"
+msgstr "Rolig sidepanel"
+
 #. All agents overview, heading over contacts that can be started as agents (written in capitals where the script has them)
 msgid "READY CONTACTS"
 msgstr "KLARE KONTAKTER"
@@ -4100,6 +4474,10 @@ msgstr "Rå (uten AI)"
 msgid "Read"
 msgstr "Les"
 
+#. Settings page and Ctrl+K, the line under the setting “Spoken replies” saying what it does
+msgid "Read agent replies aloud on this device."
+msgstr "Les opp agentsvar høyt på denne enheten."
+
 #. Settings page and Ctrl+K, the line under the preference “Spoken replies” saying what it does.
 msgid "Read agents' answers aloud"
 msgstr "Les opp agentenes svar"
@@ -4113,6 +4491,9 @@ msgstr "Les inn i denne runden"
 msgid "Read {}"
 msgstr "Leste {}"
 
+msgid "Reading"
+msgstr "Lesing"
+
 #. chat list and Running box, the kind of step running now
 msgid "Reading files"
 msgstr "Leser filer"
@@ -4125,6 +4506,10 @@ msgstr "Leser utdataene …"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: The colours and font the chat is drawn in
 msgid "Reading theme"
 msgstr "Lesetema"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Maximum width of message lines in characters; 0 uses the default reading column
+msgid "Reading width"
+msgstr "Lesebredde"
 
 #. chat, tool row title: a file the agent is reading now
 msgid "Reading {}"
@@ -4155,9 +4540,18 @@ msgstr "Nylige kall vises; eldre grupperes."
 msgid "Recommended"
 msgstr "Anbefalt"
 
+#. Settings page and Ctrl+K, the line under the setting “Record scroll bugs” saying what it does
+msgid "Record recent scroll positions to help report scrolling glitches."
+msgstr ""
+"Registrer nylige rulleposisjoner for å rapportere hopp eller feil ved rulling."
+
 #. Settings page and Ctrl+K, the line under the setting “Scroll dashcam” saying what it does
 msgid "Record recent scroll positions to report jump bugs."
 msgstr "Lagre de siste rulleposisjonene for å rapportere hoppefeil."
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to help report scrolling glitches.
+msgid "Record scroll bugs"
+msgstr "Registrer rullefeil"
 
 #. dictation error: the recording was too short to send
 msgid "Recording was too short"
@@ -4292,6 +4686,11 @@ msgstr "Repo"
 msgid "Required"
 msgstr "Påkrevd"
 
+#. font picker, reset button
+#. Settings > Reset every setting, confirmation dialog button (verb)
+msgid "Reset"
+msgstr "Tilbakestill"
+
 #. Key bindings editor, button (verb phrase): put every key back to its default
 msgid "Reset defaults"
 msgstr "Gjenopprett standardvalg"
@@ -4299,6 +4698,10 @@ msgstr "Gjenopprett standardvalg"
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Puts every preference back to its default; key bindings and chats stay.
 msgid "Reset every setting"
 msgstr "Tilbakestill alle innstillinger"
+
+#. Settings > Reset every setting, confirmation dialog title
+msgid "Reset every setting?"
+msgstr "Tilbakestille alle innstillinger?"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Goes back to the reading theme's own typeface and size.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the reading theme's own typeface and size.
@@ -4358,6 +4761,10 @@ msgstr "Resultater"
 #. Start agent dialog, conversation choice (verb: continue a past session's conversation)
 msgid "Resume"
 msgstr "Fortsett"
+
+#. First-run onboarding primary button (verb): probe local Host again now
+msgid "Retry"
+msgstr "Prøv igjen"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It sends the last message that failed again.
 msgid "Retry failed message"
@@ -4457,6 +4864,14 @@ msgstr "Skaler chattekst, kort og avstander."
 msgid "Scale of the whole window, text, icons and spacing alike (Ctrl+= / Ctrl+-)"
 msgstr "Skalering av hele vinduet, tekst, ikoner og avstander likt (Ctrl+= / Ctrl+-)"
 
+#. Settings page and Ctrl+K, the line under the preference “Interface scale” saying what it does.
+msgid "Scale of the whole window: text, icons, panels and spacing alike"
+msgstr "Skala for hele vinduet: tekst, ikoner, paneler og avstander"
+
+#. Settings page and Ctrl+K, the line under the setting “Interface scale” saying what it does
+msgid "Scale the whole window interface up or down."
+msgstr "Skaler hele grensesnittet i vinduet opp eller ned."
+
 #. agent profile and overview, a scheduled task without a name (noun)
 msgid "Scheduled task"
 msgstr "Planlagt oppgave"
@@ -4468,6 +4883,12 @@ msgstr "Rull"
 #. Keys help (?), in the chat (vim mode): what a key does, beside the key "j / k"; "5j" is typed as it is
 msgid "Scroll a line (5j: five)"
 msgstr "Rull én linje (5j: fem)"
+
+#. Settings > Chats, description under Advanced chat settings disclosure
+msgid ""
+"Scroll behaviour, HTML report previews, link clicks, and experimental tool narration."
+msgstr ""
+"Rulleoppførsel, forhåndsvisning av HTML-rapporter, lenkeklikk og eksperimentell verktøyforklaring."
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to report jump bugs.
 msgid "Scroll dashcam"
@@ -4696,6 +5117,12 @@ msgstr "Delt lyd krever skrivebordets sesjonsbuss"
 msgid "Shared filesystem"
 msgstr "Delt filsystem"
 
+#. Settings > Host & About, description under Advanced host & developer disclosure
+msgid ""
+"Shared filesystem override, kept processes, credential storage, scroll bug recorder, and settings import/export."
+msgstr ""
+"Overstyring av delt filsystem, varme prosesser, lagring av legitimasjon, rullefeil-opptaker og import/eksport av innstillinger."
+
 #. Settings page and Ctrl+K, the line under the preference “Credential lookup command” saying what it does. {host}, {url} are written as they are (names the command receives)
 msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
@@ -4731,6 +5158,14 @@ msgstr "Vis en chat når utforskerens markør flyttes til den, før Enter"
 msgid "Show a line where agent messages were"
 msgstr "Vis en linje der agentmeldinger var"
 
+#. Settings page and Ctrl+K, the line under the setting “Show hidden agent-message divider” saying what it does
+msgid "Show a subtle divider where hidden agent messages were."
+msgstr "Vis en diskret skillelinje der skjulte agentmeldinger var."
+
+#. Settings > Chats and a chat's menu, switch title: show behind-the-scenes messages agents send each other
+msgid "Show agent-to-agent messages"
+msgstr "Vis agent-til-agent-meldinger"
+
 #. New Session dialog, checkbox above the contact cards: also list contacts that already have a chat
 #. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: shows every option
 msgid "Show all"
@@ -4740,6 +5175,11 @@ msgstr "Vis alle"
 msgid "Show an answer once it is complete instead of as it streams"
 msgstr "Vis et svar når det er ferdig, i stedet for mens det strømmer inn"
 
+#. Settings page and Ctrl+K, the line under the setting “Show agent-to-agent messages” saying what it does
+msgid "Show behind-the-scenes messages between agents (shared across devices)."
+msgstr ""
+"Vis meldinger som agenter sender til hverandre i bakgrunnen (delt på tvers av enheter)."
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: List chats from all paired Hosts.
 msgid "Show chats from all Hosts"
 msgstr "Vis chatter fra alle Hoster"
@@ -4748,18 +5188,47 @@ msgstr "Vis chatter fra alle Hoster"
 msgid "Show current step and Stop above the composer."
 msgstr "Vis gjeldende steg og Stopp over meldingsfeltet."
 
+#. Settings page and Ctrl+K, the line under the setting “Live status line” saying what it does
+msgid "Show current step and Stop above the message box."
+msgstr "Vis gjeldende trinn og Stopp over meldingsfeltet."
+
 #. chat, answered decision, keyboard hint beside the key O (an action): opens the decision card this answer belongs to
 #. chat, key hint on a decision receipt: scroll to its decision card (imperative)
 msgid "Show decision"
 msgstr "Vis beslutning"
 
+#. Settings > Chats, switch title: put a quiet divider in the chat where hidden agent messages were
+msgid "Show hidden agent-message divider"
+msgstr "Vis skillelinje for skjulte agentmeldinger"
+
 #. Settings > Chats and a chat's menu, switch title: show the messages agents send each other
 msgid "Show messages between agents"
 msgstr "Vis meldinger mellom agenter"
 
+#. Settings page and Ctrl+K, the line under the preference “Numbered jump badges (Ctrl+J)” saying what it does.
+msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar"
+msgstr "Vis nummererte Ctrl+J-hoppmerker ved siden av samtaler i sidepanelet"
+
+#. Settings page and Ctrl+K, the line under the setting “Numbered jump badges (Ctrl+J)” saying what it does
+msgid "Show numbered Ctrl+J jump badges next to chats in the sidebar."
+msgstr "Vis nummererte Ctrl+J-hoppmerker ved siden av samtaler i sidepanelet."
+
+#. Settings page and Ctrl+K, the line under the preference “Compact sidebar” saying what it does.
+msgid "Show only avatars and names in the sidebar"
+msgstr "Vis bare avatarer og navn i sidepanelet"
+
+#. Settings page and Ctrl+K, the line under the setting “Compact sidebar” saying what it does
+msgid "Show only avatars and names in the sidebar."
+msgstr "Vis bare avatarer og navn i sidepanelet."
+
 #. Settings page and Ctrl+K, the line under the preference “Compact explorer” saying what it does.
 msgid "Show only each agent's avatar and name in the chat list"
 msgstr "Vis bare hver agents profilbilde og navn i chatlisten"
+
+#. Settings > Appearance, description under Layout bars & sidebar options disclosure
+msgid "Show or hide optional toolbars and adjust sidebar portrait size."
+msgstr ""
+"Vis eller skjul valgfrie verktøylinjer og juster portrettstørrelse i sidepanelet."
 
 #. Settings page and Ctrl+K, the line under the preference “Fold agent prompts” saying what it does.
 msgid "Show prompts from other agents as one line until opened"
@@ -4897,6 +5366,22 @@ msgid ""
 msgstr ""
 "Viser bakgrunnsjobbene og de aktive hjelperne til den valgte agenten: åpne utdataene til en jobb, stopp en jobb eller en hjelper. På Oppdateringer: alle jobber."
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The list of agents and chats beside the conversation.
+msgid "Sidebar"
+msgstr "Sidepanel"
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Width of the chat sidebar on the left when expanded
+msgid "Sidebar width"
+msgstr "Sidepanelbredde"
+
+#. Settings > Tool detail, level 5 of 5 (adjective): explained in the simplest everyday terms, no technical jargon
+msgid "Simple"
+msgstr "Enkel"
+
+#. Settings > Workspace mode, an option: lightest footprint with Chats only
+msgid "Simple (Chats only)"
+msgstr "Enkel (kun samtaler)"
+
 #. Settings > Experiments, the line describing the Tool detail level "Grandma"
 #. Settings > Experiments, tool explanations at the Grandma level: what it shows
 msgid "Simple explanations, no technical terms."
@@ -4928,6 +5413,11 @@ msgstr "Størrelse på meldingsteksten i chatten, for gjeldende lesetema"
 #. Settings page and Ctrl+K, the line under the preference “Agent picture size” saying what it does.
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "Størrelse på agentenes portretter i utforskeren, kompakte rader og kort"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Start new agents as plain unnamed assistants instead of picking a character.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
+msgid "Skip personas for new agents"
+msgstr "Hopp over persona for nye agenter"
 
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
 msgid "Small · 36 px"
@@ -5037,6 +5527,19 @@ msgstr "Del til høyre / ned"
 msgid "Spoken replies"
 msgstr "Talesvar"
 
+#. Settings > Keyboard Focus Mode (Vim), option name
+#. Settings > Keyboard Focus Mode (Vim), an option: conventional desktop UI with direct typing
+msgid "Standard"
+msgstr "Standard"
+
+#. Settings > Workspace mode, an option: Chats, Updates and Notifications
+msgid "Standard (Chats & Updates)"
+msgstr "Standard (Samtaler og oppdateringer)"
+
+#. navigation rail, tooltip of the interaction mode toggle while Standard mode is active
+msgid "Standard mode"
+msgstr "Standardmodus"
+
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
 msgid "Start"
@@ -5067,6 +5570,16 @@ msgstr "Start kontakt"
 #. Settings > Keyboard, information row label (an action); the value is the key that starts one of your idle contacts
 msgid "Start idle contact"
 msgstr "Start ledig kontakt"
+
+#. Settings page and Ctrl+K, the line under the preference “Skip personas for new agents” saying what it does.
+msgid "Start new agents as plain unnamed assistants instead of picking a character"
+msgstr ""
+"Start nye agenter som vanlige assistenter uten navn i stedet for å velge en karakter"
+
+#. Settings page and Ctrl+K, the line under the setting “Skip personas for new agents” saying what it does
+msgid "Start new agents as plain unnamed assistants instead of picking a character."
+msgstr ""
+"Start nye agenter som vanlige assistenter uten navn i stedet for å velge en karakter."
 
 #. Settings page and Ctrl+K, the line under the preference “Anonymous agents” saying what it does.
 msgid "Start new agents without a persona by default"
@@ -5126,6 +5639,10 @@ msgstr "Stopp et klipp"
 #. Vim mode, the which-key panel: what the keys "<Space> x" do in the chat and the explorer
 msgid "Stop agent"
 msgstr "Stopp agent"
+
+#. Settings > Chats > When sending while busy, choice that stops the current reply and sends right away
+msgid "Stop and restart"
+msgstr "Stopp og start på nytt"
 
 #. chat, button on the waiting-messages line: stop the running turn, then send (imperative)
 #. Settings > Chats > Send while working, and Send's menu during a turn: choice that stops the turn, then sends (imperative)
@@ -5202,6 +5719,10 @@ msgstr "Stoppet {}"
 msgid "Stops and sends if steering is unavailable."
 msgstr "Stopper og sender hvis styring ikke er tilgjengelig."
 
+#. description under the Stop and restart choice: the reply is stopped and the new message sent
+msgid "Stops the current reply and sends right away."
+msgstr "Stopper det pågående svaret og sender med en gang."
+
 #. description under the Stop and send choice: the turn is stopped and the message sent
 msgid "Stops turn and sends."
 msgstr "Stopper runden og sender."
@@ -5237,6 +5758,18 @@ msgstr "Oppsummerer eldre meldinger."
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind code blocks and fields
 msgid "Sunken surface"
 msgstr "Senket flate"
+
+#. Settings page and Ctrl+K, the line under the setting “Keyboard Focus Mode (Vim)” saying what it does
+msgid ""
+"Switch between Standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc / Insert) and compact keyboard UI."
+msgstr ""
+"Bytt mellom standard skrivebordskontroller og Tastaturfokusmodus med Vim-navigering (Esc / Insert) og kompakt tastaturgrensesnitt."
+
+#. Settings page and Ctrl+K, the line under the preference “Keyboard Focus Mode (Vim)” saying what it does.
+msgid ""
+"Switch between standard desktop controls and Keyboard Focus Mode with Vim navigation (Esc/Insert) and compact keyboard UI"
+msgstr ""
+"Bytt mellom standard skrivebordskontroller og Tastaturfokusmodus med Vim-navigering (Esc/Insert) og kompakt tastaturgrensesnitt"
 
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It moves the keyboard between the explorer and the chat
 msgid "Switch focus"
@@ -5490,6 +6023,14 @@ msgstr "Linjen nederst med tastene som virker der tastaturet er, og tilkoblingen
 msgid "The chat's typeface and size for this reading theme; opens the font picker."
 msgstr "Chattens skrifttype og størrelse for dette lesetemaet; åpner skriftvelgeren."
 
+#. Settings page and Ctrl+K, the line under the preference “Theme” saying what it does.
+msgid "The colour palette and typeface preset for the whole window"
+msgstr "Fargepaletten og skrifttypen for hele vinduet"
+
+#. Settings page and Ctrl+K, the line under the setting “Theme” saying what it does
+msgid "The colour palette and typeface preset for the whole window."
+msgstr "Fargepaletten og skrifttypen for hele vinduet."
+
 #. Settings page and Ctrl+K, the line under the preference “Reading theme” saying what it does.
 msgid "The colours and font the chat is drawn in"
 msgstr "Fargene og skriften chatten tegnes med"
@@ -5574,9 +6115,20 @@ msgstr "Det vanlige"
 msgid "The voice the Host uses when the main provider fails; opens a list."
 msgstr "Stemmen Hosten bruker når hovedleverandøren svikter; åpner en liste."
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The colour palette and typeface preset for the whole window.
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: The colour palette and typeface preset for the whole window
+msgid "Theme"
+msgstr "Tema"
+
 #. font picker, shortcut bar label: back to the theme's own font
 msgid "Theme default"
 msgstr "Temaets standard"
+
+#. Connection page first-run note explaining loopback auto-probe
+msgid ""
+"Then click Connect to reach http://127.0.0.1:7690 automatically, or pair a remote Host below."
+msgstr ""
+"Klikk deretter Koble til for å nå http://127.0.0.1:7690 automatisk, eller par en ekstern Host nedenfor."
 
 #. Settings page and Ctrl+K, the line under the preference “Scrollbar width” saying what it does.
 msgid "Thickness of the chat's scrollbar thumb (it doubles under the pointer)"
@@ -5659,6 +6211,9 @@ msgstr "Tenkte i {0}: {1}"
 #. chat, reasoning row title of a finished thought; {} is how long the agent thought ("12s")
 msgid "Thought for {}"
 msgstr "Tenkte i {}"
+
+msgid "Time"
+msgstr "Tid"
 
 #. Settings page and Ctrl+K, the line under the setting “Timestamps” saying what it does
 msgid "Time beside each message."
@@ -5755,6 +6310,12 @@ msgstr "Transkriberer …"
 #. Settings > Host status, information row label (noun): the model the Host transcribes speech with
 msgid "Transcription model"
 msgstr "Transkriberingsmodell"
+
+#. Settings page and Ctrl+K, the line under the setting “Plain-English tool steps” saying what it does
+msgid ""
+"Translate technical tool actions into simple English (shared across devices)."
+msgstr ""
+"Oversett tekniske verktøyhandlinger til enkelt språk (delt på tvers av enheter)."
 
 #. Settings > Experiments, tool explanations status: explanations being written; {} is how many
 msgid "Translating · {}"
@@ -5997,6 +6558,10 @@ msgstr "Synlig bare mens runden pågår."
 msgid "Voice"
 msgstr "Stemme"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which voice service speaks replies aloud (shared across devices).
+msgid "Voice engine"
+msgstr "Stemmemotor"
+
 #. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The voice the Host uses when the main provider fails; opens a list.
 msgid "Voice fallback"
 msgstr "Reservestemme"
@@ -6025,6 +6590,14 @@ msgstr "WORKFLOW-KJØRING"
 msgid "Wait for attachments to finish uploading or remove them"
 msgstr "Vent til vedleggene er lastet opp, eller fjern dem"
 
+#. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
+msgid "Wait until a reply finishes before showing it."
+msgstr "Vent til svaret er ferdig før det vises."
+
+#. Settings > Chats > When sending while busy, choice that queues the message until the reply finishes
+msgid "Wait until done"
+msgstr "Vent til ferdig"
+
 #. chat list and Running box, the agent is waiting (verb, ongoing)
 msgid "Waiting"
 msgstr "Venter"
@@ -6044,6 +6617,10 @@ msgstr "Venter på deg"
 #. description under the After the turn choice: the message waits until the turn ends
 msgid "Waits for current turn."
 msgstr "Venter på den pågående runden."
+
+#. description under the Wait until done choice: the message waits until the reply finishes
+msgid "Waits until the current reply finishes."
+msgstr "Venter til det pågående svaret er ferdig."
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It ends the chat's snooze: it is back in Needs you if it waits for you.
 msgid "Wake chat"
@@ -6077,6 +6654,10 @@ msgstr "Når"
 msgid "When scrollable"
 msgstr "Når den kan rulles"
 
+#. Settings > Chats, row title: what Send does while the agent is still replying
+msgid "When sending while busy"
+msgstr "Ved sending mens agenten jobber"
+
 #. Settings page and Ctrl+K, the line under the preference “Scrollbar” saying what it does.
 msgid "When the chat shows its scrollbar"
 msgstr "Når chatten viser rullefeltet"
@@ -6087,9 +6668,19 @@ msgid ""
 msgstr ""
 "Hvor enhetstokens lagres og leses fra: systemets nøkkelring, en privat 0600-fil eller en egendefinert skallkommando"
 
+#. Settings page and Ctrl+K, the line under the preference “Credential store” saying what it does.
+msgid ""
+"Where paired device tokens are stored: OS keyring, a private file, or a custom command"
+msgstr ""
+"Hvor parede enhetstokener lagres: systemets nøkkelring, en privat fil eller en egendefinert kommando"
+
 #. Vim mode, :theme without a name; Tab is the key that lists the themes
 msgid "Which theme? (Tab lists them)"
 msgstr "Hvilket tema? (Tab viser dem)"
+
+#. Settings page and Ctrl+K, the line under the setting “Voice engine” saying what it does
+msgid "Which voice service speaks replies aloud (shared across devices)."
+msgstr "Hvilken stemmetjeneste som leser svar høyt (delt på tvers av enheter)."
 
 #. Settings page and Ctrl+K, the line under the preference “Bubble width” saying what it does.
 msgid "Widest your own messages get, as a share of the chat's width"
@@ -6098,6 +6689,10 @@ msgstr "Hvor brede dine egne meldinger kan bli, som andel av chattens bredde"
 #. Settings page and Ctrl+K, the line under the preference “Explorer width” saying what it does.
 msgid "Width of the chat list on the left, when it shows names and previews"
 msgstr "Bredden på chatlisten til venstre når den viser navn og forhåndsvisninger"
+
+#. Settings page and Ctrl+K, the line under the preference “Sidebar width” saying what it does.
+msgid "Width of the chat sidebar on the left when expanded"
+msgstr "Bredden på samtalesidepanelet til venstre når det er utvidet"
 
 #. decision card: the agent took the question back
 msgid "Withdrawn by agent"
@@ -6172,6 +6767,10 @@ msgstr "Arbeidsområdelinje av/på"
 #. window banner: the pane layout could not be written to disk
 msgid "Workspace layout could not be saved. Check available storage."
 msgstr "Oppsettet for arbeidsområdet kunne ikke lagres. Sjekk ledig lagringsplass."
+
+#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Choose which app sections stay active (Simple: Chats only; Standard: Chats and Updates; Everything: all tabs)
+msgid "Workspace mode"
+msgstr "Arbeidsområdemodus"
 
 #. the name a new workspace tab gets when the user gives none (noun); {} is its number
 #. name of a new workspace (a set of panes); {} is its number
@@ -6829,6 +7428,12 @@ msgid_plural "{n} background processes running"
 msgstr[0] "{n} bakgrunnsprosess kjører"
 msgstr[1] "{n} bakgrunnsprosesser kjører"
 
+#. Settings disclosure row, collapsed count badge for theme colour overrides; {n} is the count
+msgid "{n} color"
+msgid_plural "{n} colors"
+msgstr[0] "{n} farge"
+msgstr[1] "{n} farger"
+
 #. chat, table in a message, accessibility label of the table; {n} is how many columns it has
 #. table viewer summary: rows, then how many columns; {n} is the column count
 msgid "{n} column"
@@ -6973,6 +7578,12 @@ msgid "{n} search"
 msgid_plural "{n} searches"
 msgstr[0] "{n} søk"
 msgstr[1] "{n} søk"
+
+#. Settings disclosure row, collapsed count badge for advanced settings; {n} is the count
+msgid "{n} setting"
+msgid_plural "{n} settings"
+msgstr[0] "{n} innstilling"
+msgstr[1] "{n} innstillinger"
 
 #. settings notice after Reset all: how many settings went back to their defaults; {n} is the count
 msgid "{n} setting back to the default"
@@ -7832,6 +8443,12 @@ msgctxt "help group"
 msgid "Yours"
 msgstr "Dine egne"
 
+#. Host-down panel, button (verb): copies a short private-data-free report to the clipboard
+#. context: host_down.copy_diagnostics
+msgctxt "host_down.copy_diagnostics"
+msgid "Copy diagnostics"
+msgstr "Kopier diagnostikk"
+
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 #. context: job
 msgctxt "job"
@@ -8099,11 +8716,24 @@ msgctxt "notify.event.account"
 msgid "Account notices"
 msgstr "Kontovarsler"
 
+#. Settings > Notifications and a contact's profile, label of a switch (noun): sign-in and usage-limit alerts
+#. context: notify.event.account
+msgctxt "notify.event.account"
+msgid "Login & usage alerts"
+msgstr "Innloggings- og bruksvarsler"
+
 #. Settings > Notifications, line under the Account notices switch
 #. context: notify.event.account.detail
 msgctxt "notify.event.account.detail"
 msgid "Account and usage notices"
 msgstr "Varsler om konto og forbruk"
+
+#. Settings > Notifications, line under the Login & usage alerts switch
+#. context: notify.event.account.detail
+msgctxt "notify.event.account.detail"
+msgid "Account sign-in and usage-limit alerts (synced across devices)"
+msgstr ""
+"Varsler om kontoinnlogging og bruksgrenser (synkronisert på tvers av enheter)"
 
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent rings the user
 #. context: notify.event.call
@@ -8117,6 +8747,18 @@ msgctxt "notify.event.call.detail"
 msgid "An agent rings you"
 msgstr "En agent ringer deg"
 
+#. Settings > Notifications, line under the Calls switch
+#. context: notify.event.call.detail
+msgctxt "notify.event.call.detail"
+msgid "An agent rings you for a voice call (synced across devices)"
+msgstr "En agent ringer deg for en talesamtale (synkronisert på tvers av enheter)"
+
+#. Settings > Notifications and a contact's profile, label of a switch (noun): an agent hit an error or got stuck
+#. context: notify.event.failed
+msgctxt "notify.event.failed"
+msgid "Errors & stuck tasks"
+msgstr "Feil og fastlåste oppgaver"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's turn that failed
 #. context: notify.event.failed
 msgctxt "notify.event.failed"
@@ -8129,11 +8771,24 @@ msgctxt "notify.event.failed.detail"
 msgid "A turn failed and the Host stopped trying"
 msgstr "En runde mislyktes, og Hosten har sluttet å prøve"
 
+#. Settings > Notifications, line under the Errors & stuck tasks switch
+#. context: notify.event.failed.detail
+msgctxt "notify.event.failed.detail"
+msgid "An agent hit an error and stopped trying (synced across devices)"
+msgstr ""
+"En agent støtte på en feil og sluttet å prøve (synkronisert på tvers av enheter)"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): a helper agent reported to its parent
 #. context: notify.event.helper_report
 msgctxt "notify.event.helper_report"
 msgid "Helper reports"
 msgstr "Rapporter fra hjelpere"
+
+#. Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
+#. context: notify.event.helper_report
+msgctxt "notify.event.helper_report"
+msgid "Sub-agent reports"
+msgstr "Rapporter fra underagenter"
 
 #. Settings > Notifications, line under the Helper reports switch
 #. context: notify.event.helper_report.detail
@@ -8141,11 +8796,30 @@ msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported to the agent that started it"
 msgstr "En hjelper har rapportert tilbake til agenten som startet den"
 
+#. Settings > Notifications, line under the Sub-agent reports switch
+#. context: notify.event.helper_report.detail
+msgctxt "notify.event.helper_report.detail"
+msgid "A sub-agent reported back to its parent (synced across devices)"
+msgstr ""
+"En underagent rapporterte tilbake til hovedagenten (synkronisert på tvers av enheter)"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job ended
 #. context: notify.event.job_done
 msgctxt "notify.event.job_done"
 msgid "Background jobs done"
 msgstr "Fullførte bakgrunnsjobber"
+
+#. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job finished
+#. context: notify.event.job_done
+msgctxt "notify.event.job_done"
+msgid "Finished jobs"
+msgstr "Fullførte jobber"
+
+#. Settings > Notifications, line under the Finished jobs switch
+#. context: notify.event.job_done.detail
+msgctxt "notify.event.job_done.detail"
+msgid "A background job finished (synced across devices)"
+msgstr "En bakgrunnsjobb ble fullført (synkronisert på tvers av enheter)"
 
 #. Settings > Notifications, line under the Background jobs done switch
 #. context: notify.event.job_done.detail
@@ -8158,6 +8832,13 @@ msgstr "En av agentens bakgrunnsjobber er avsluttet"
 msgctxt "notify.event.needs_you"
 msgid "Questions for you"
 msgstr "Spørsmål til deg"
+
+#. Settings > Notifications, line under the Questions for you switch
+#. context: notify.event.needs_you.detail
+msgctxt "notify.event.needs_you.detail"
+msgid "An agent asked a question or needs approval (synced across devices)"
+msgstr ""
+"En agent stilte et spørsmål eller trenger godkjenning (synkronisert på tvers av enheter)"
 
 #. Settings > Notifications, line under the Questions for you switch
 #. context: notify.event.needs_you.detail
@@ -8177,6 +8858,12 @@ msgctxt "notify.event.reply.detail"
 msgid "An agent finished and has something for you"
 msgstr "En agent er ferdig og har noe til deg"
 
+#. Settings > Notifications, line under the Replies switch
+#. context: notify.event.reply.detail
+msgctxt "notify.event.reply.detail"
+msgid "An agent finished replying (synced across devices)"
+msgstr "En agent er ferdig med å svare (synkronisert på tvers av enheter)"
+
 #. Settings > Notifications and a contact's profile, label of a switch (noun): notes agents send the user
 #. context: notify.event.update
 msgctxt "notify.event.update"
@@ -8188,6 +8875,12 @@ msgstr "Oppdateringer"
 msgctxt "notify.event.update.detail"
 msgid "A note an agent sent you"
 msgstr "En agent har sendt deg en oppdatering"
+
+#. Settings > Notifications, line under the Updates switch
+#. context: notify.event.update.detail
+msgctxt "notify.event.update.detail"
+msgid "A summary note an agent sent you (synced across devices)"
+msgstr "Et oppsummeringsnotat en agent sendte deg (synkronisert på tvers av enheter)"
 
 #. contact profile, row label (noun) of the contact's notification preset
 #. contact profile, accessibility label of the notification preset choice (noun)

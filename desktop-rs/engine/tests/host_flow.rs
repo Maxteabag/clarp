@@ -220,6 +220,11 @@ fn drafts_and_attachments_belong_to_the_chat_and_survive_a_restart() {
         d
     };
     let mut d = driver(&host.base);
+    // Loopback auto-enables shared filesystem (DESK-072); disable it explicitly
+    // here to exercise the remote HTTP /upload attachment path.
+    assert!(d.engine.shared_filesystem(), "loopback Host auto-enables shared filesystem");
+    d.engine.set_shared_filesystem(false);
+    assert!(!d.engine.shared_filesystem(), "manual override disables shared filesystem on loopback");
     d.engine.start();
     d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     d.engine.set_draft("rachel", "half a thought");
@@ -263,6 +268,22 @@ fn drafts_and_attachments_belong_to_the_chat_and_survive_a_restart() {
 }
 
 #[test]
+fn shared_filesystem_auto_detects_loopback_hosts_and_respects_manual_override() {
+    for loopback in ["http://127.0.0.1:7690", "http://localhost:7690", "http://[::1]:7690"] {
+        let mut d = Driver::new(loopback);
+        assert!(d.engine.shared_filesystem(), "{loopback} should auto-enable shared filesystem");
+        d.engine.set_shared_filesystem(false);
+        assert!(!d.engine.shared_filesystem(), "{loopback} should respect explicit false override");
+    }
+    for remote in ["https://remote.example.com:7690", "http://100.101.102.103:7690"] {
+        let mut d = Driver::new(remote);
+        assert!(!d.engine.shared_filesystem(), "{remote} should default shared filesystem off");
+        d.engine.set_shared_filesystem(true);
+        assert!(d.engine.shared_filesystem(), "{remote} should respect explicit true override");
+    }
+}
+
+#[test]
 fn panes_follow_the_selection_and_their_layout_is_restored() {
     let host = Host::start("panes");
     let store = host.dir.join("workspaces.json");
@@ -279,6 +300,11 @@ fn panes_follow_the_selection_and_their_layout_is_restored() {
         d
     };
     let mut d = driver(&host.base);
+    // Loopback auto-enables shared filesystem (DESK-072); disable it explicitly
+    // here to exercise the remote HTTP /upload attachment path.
+    assert!(d.engine.shared_filesystem(), "loopback Host auto-enables shared filesystem");
+    d.engine.set_shared_filesystem(false);
+    assert!(!d.engine.shared_filesystem(), "manual override disables shared filesystem on loopback");
     d.engine.start();
     d.until("rachel open", |e| e.conversation("rachel").is_some_and(|c| c.rows().len() == 2));
     assert_eq!(d.engine.panes().active_session(), "rachel", "the selection is the active pane's chat");

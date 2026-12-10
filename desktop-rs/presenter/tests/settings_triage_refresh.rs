@@ -109,7 +109,7 @@ fn settings_numeric_stepping_and_detail_formatters() {
     assert_eq!(steps(1.0, 2.0, 0.5, 1.25), vec![1.0, 1.25, 1.5, 2.0]);
 
     assert_eq!(detail_level_name(0, "Dev"), "Developer");
-    assert_eq!(detail_level_name(4, "G"), "Grandma");
+    assert_eq!(detail_level_name(4, "G"), "Simple");
     assert_eq!(section_title("VOICE & AUDIO"), "VOICE & AUDIO");
     assert_eq!(event_setting_id("needs_you"), "notify-needs-you");
     assert_eq!(event_setting_id("future"), "notify-event");
@@ -136,6 +136,95 @@ fn settings_numeric_stepping_and_detail_formatters() {
     .clone();
     assert_eq!(tts_provider_choices(&tts, true).len(), 3);
     assert_eq!(format_tts_provider_detail(&tts), "Kokoro Local");
+}
+
+#[test]
+fn settings_clutter_cut_removes_duplicate_vim_and_collapses_theme_colors_and_advanced() {
+    use clarp_presenter::settings_layout::{
+        DISCLOSURE_APPEARANCE_LAYOUT, DISCLOSURE_AUDIO_ADVANCED, DISCLOSURE_CHATS_ADVANCED,
+        DISCLOSURE_HOST_ADVANCED, DISCLOSURE_KEYBOARD_ADVANCED, DISCLOSURE_READING_ADVANCED,
+        DISCLOSURE_THEME_COLORS, SettingPlacement, disclosure_copy, disclosure_detail,
+        is_credential_sub_visible, placement_for, section_in_category,
+    };
+
+    clarp_core::i18n::set_current("en");
+
+    // DESK-068: duplicate Vim mode is omitted; single Keyboard Focus Mode (Vim) stays primary.
+    assert_eq!(placement_for("vim", "BEHAVIOUR"), SettingPlacement::Omitted);
+    assert_eq!(placement_for("interaction-mode", "KEYBOARD"), SettingPlacement::Primary);
+    let mode_choices = clarp_presenter::settings::interaction_mode_choices();
+    assert_eq!(mode_choices.len(), 2);
+    assert!(mode_choices[1].label.contains("Vim"));
+    assert!(mode_choices[1].description.contains("Vim"));
+
+    // DESK-025 / DESK-029 / DESK-035 / DESK-077 / DESK-012 omitted from Settings UI.
+    for omitted in ["explorer", "reset-font", "command-palette", "workspace-bar", "send-animation"] {
+        assert_eq!(placement_for(omitted, "APPEARANCE"), SettingPlacement::Omitted, "{omitted}");
+    }
+
+    // DESK-055: all 20 raw hex theme colour tokens sit behind collapsed Customize theme colors disclosure.
+    let color_ids = [
+        "color.text", "color.window", "color.raised", "color.sunken", "color.control",
+        "color.hover", "color.border", "color.rule", "color.chrometext", "color.muted",
+        "color.faint", "color.accent", "color.accenttext", "color.focus", "color.bubble",
+        "color.link", "color.success", "color.warning", "color.danger", "color.dangersurface",
+    ];
+    assert_eq!(color_ids.len(), 20);
+    for id in color_ids {
+        assert_eq!(
+            placement_for(id, "COLOURS"),
+            SettingPlacement::Collapsed(DISCLOSURE_THEME_COLORS),
+            "{id}"
+        );
+    }
+
+    // DESK-071 / DESK-072 / DESK-074 / DESK-078 / DESK-079 under collapsed Host Advanced.
+    for id in [
+        "shared-filesystem",
+        "credentialsbackend",
+        "credentialscommand",
+        "credentialsfile",
+        "scroll-dashcam",
+        "pref-edit-file",
+        "pref-export",
+        "pref-import",
+        "pref-reset-all",
+    ] {
+        assert_eq!(
+            placement_for(id, "HOST"),
+            SettingPlacement::Collapsed(DISCLOSURE_HOST_ADVANCED),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        placement_for("kept-tool-1", "KEPT PROCESSES"),
+        SettingPlacement::Collapsed(DISCLOSURE_HOST_ADVANCED)
+    );
+    assert!(section_in_category("DIAGNOSTICS", "host"));
+
+    // DESK-071: conditional credential sub-fields.
+    assert!(!is_credential_sub_visible("credentialsfile", "keyring"));
+    assert!(!is_credential_sub_visible("credentialscommand", "keyring"));
+    assert!(is_credential_sub_visible("credentialsfile", "file"));
+    assert!(!is_credential_sub_visible("credentialscommand", "file"));
+    assert!(!is_credential_sub_visible("credentialsfile", "command"));
+    assert!(is_credential_sub_visible("credentialscommand", "command"));
+    assert!(is_credential_sub_visible("credentialsstorecommand", "command"));
+    assert!(is_credential_sub_visible("credentialsremovecommand", "command"));
+
+    // Other disclosure groups are wired and localized.
+    assert_eq!(placement_for("nav-rail", "APPEARANCE"), SettingPlacement::Collapsed(DISCLOSURE_APPEARANCE_LAYOUT));
+    assert_eq!(placement_for("radius", "LAYOUT"), SettingPlacement::Collapsed(DISCLOSURE_READING_ADVANCED));
+    assert_eq!(placement_for("voice-fallback", "VOICE & AUDIO"), SettingPlacement::Collapsed(DISCLOSURE_AUDIO_ADVANCED));
+    assert_eq!(placement_for("double-press", "KEYBOARD"), SettingPlacement::Collapsed(DISCLOSURE_KEYBOARD_ADVANCED));
+    assert_eq!(placement_for("in-panel-webview", "BEHAVIOUR"), SettingPlacement::Collapsed(DISCLOSURE_CHATS_ADVANCED));
+
+    let (title, desc) = disclosure_copy(DISCLOSURE_THEME_COLORS);
+    assert_eq!(title, "Customize theme colors…");
+    assert!(!desc.is_empty());
+    assert_eq!(disclosure_detail(DISCLOSURE_THEME_COLORS, 20, false), "20 colors");
+    assert_eq!(disclosure_detail(DISCLOSURE_THEME_COLORS, 20, true), "Hide");
+    assert_eq!(disclosure_detail(DISCLOSURE_HOST_ADVANCED, 8, false), "8 settings");
 }
 
 // ---- Hot-path RefreshPlan & sidebar projection tests ------------------------

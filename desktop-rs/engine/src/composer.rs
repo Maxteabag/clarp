@@ -140,12 +140,16 @@ impl Engine {
         !self.pending_uploads.is_empty()
     }
 
-    /// The Host reads files where they are: it runs on this machine, or
-    /// `CLARP_SHARED_FILESYSTEM_HOST` / the per-Host setting says so.
+    /// The Host reads files where they are: auto-enabled for loopback Hosts
+    /// (`127.0.0.1`, `localhost`, `::1`), or when `CLARP_SHARED_FILESYSTEM_HOST`
+    /// or the per-Host manual override says so.
     pub fn shared_filesystem(&self) -> bool {
         let override_host = std::env::var("CLARP_SHARED_FILESYSTEM_HOST").unwrap_or_default();
-        (!override_host.trim().is_empty() && clarp_core::settings::normalized_base_url(&override_host) == self.base_url)
-            || self.settings.boolean(&clarp_core::settings::shared_filesystem_key(&self.base_url), false)
+        if !override_host.trim().is_empty() && clarp_core::settings::normalized_base_url(&override_host) == self.base_url {
+            return true;
+        }
+        let default = clarp_core::settings::is_loopback_url(&self.base_url);
+        self.settings.boolean(&clarp_core::settings::shared_filesystem_key(&self.base_url), default)
     }
 
     /// Trusts (or stops trusting) this Host with local paths.

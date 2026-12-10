@@ -6,8 +6,8 @@ import { IconButton } from "kit/buttons.slint";
 // One line of the settings surface: a section title, a switch, a choice
 // that steps through values, an action, or read-only information.
 export struct SettingRow {
-    // "section", "toggle", "choice", "number", "color", "text", "action" or
-    // "info".
+    // "section", "disclosure", "toggle", "choice", "number", "color", "text",
+    // "action" or "info".
     kind: string,
     id: string,
     label: string,
@@ -363,6 +363,22 @@ export component Settings inherits Rectangle {
                             font-size: 12.5 * Look.unit;
                             vertical-alignment: center;
                             overflow: elide;
+                        }
+                        if row.kind == "disclosure": HorizontalLayout {
+                            spacing: 8px;
+                            if row.detail != "": Text {
+                                text: row.detail;
+                                color: Palette.muted;
+                                font-size: 12 * Look.unit;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.on ? "▾" : "▸";
+                                color: Palette.accent;
+                                font-size: 14 * Look.unit;
+                                vertical-alignment: center;
+                            }
                         }
                         if row.kind == "action": HorizontalLayout {
                             spacing: 6px;

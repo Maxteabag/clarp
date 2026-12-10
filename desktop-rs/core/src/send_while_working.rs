@@ -33,23 +33,23 @@ pub const EVENT: &str = "send-settings-updated";
 pub const FALLBACK_FIELD: &str = "fallback";
 
 /// The setting's title (Settings › Chats).
-pub const TITLE: &str = "Send while working";
+pub const TITLE: &str = "When sending while busy";
 /// Under its choices.
-pub const FOOTER: &str = "Stops and sends if steering is unavailable.";
+pub const FOOTER: &str = "How Pod handles a message sent mid-reply (shared across devices).";
 /// The waiting line's dim words before Stop and send when the Host gives no
 /// reason of its own.
 pub const CANT_STEER: &str = "Can't steer this turn";
 
 /// `TITLE` in the app's language.
 pub fn title() -> String {
-    // i18n: Settings > Chats, row title: what Send does while the agent's turn runs
-    tr!("Send while working")
+    // i18n: Settings > Chats, row title: what Send does while the agent is still replying
+    tr!("When sending while busy")
 }
 
 /// `FOOTER` in the app's language.
 pub fn footer() -> String {
-    // i18n: Settings > Chats, note under the Send while working choices
-    tr!("Stops and sends if steering is unavailable.")
+    // i18n: Settings > Chats, note under the When sending while busy choices
+    tr!("How Pod handles a message sent mid-reply (shared across devices).")
 }
 
 /// `CANT_STEER` in the app's language.
@@ -96,15 +96,27 @@ impl Mode {
         }
     }
 
+    /// Plain-English label shown in Settings (distinct from the compact composer chip label).
+    pub fn setting_label(self) -> String {
+        match self {
+            // i18n: Settings > Chats > When sending while busy, choice that guides the active reply mid-turn
+            Mode::Steer => tr!("Guide current reply"),
+            // i18n: Settings > Chats > When sending while busy, choice that queues the message until the reply finishes
+            Mode::AfterTurn => tr!("Wait until done"),
+            // i18n: Settings > Chats > When sending while busy, choice that stops the current reply and sends right away
+            Mode::StopAndSend => tr!("Stop and restart"),
+        }
+    }
+
     /// One line about the choice.
     pub fn about(self) -> String {
         match self {
-            // i18n: description under the Steer now choice: the message joins the running turn
-            Mode::Steer => tr!("Joins current turn."),
-            // i18n: description under the After the turn choice: the message waits until the turn ends
-            Mode::AfterTurn => tr!("Waits for current turn."),
-            // i18n: description under the Stop and send choice: the turn is stopped and the message sent
-            Mode::StopAndSend => tr!("Stops turn and sends."),
+            // i18n: description under the Guide current reply choice: the message guides the active reply
+            Mode::Steer => tr!("Guides the active reply, or restarts if unsupported."),
+            // i18n: description under the Wait until done choice: the message waits until the reply finishes
+            Mode::AfterTurn => tr!("Waits until the current reply finishes."),
+            // i18n: description under the Stop and restart choice: the reply is stopped and the new message sent
+            Mode::StopAndSend => tr!("Stops the current reply and sends right away."),
         }
     }
 

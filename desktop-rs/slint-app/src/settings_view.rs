@@ -3,14 +3,60 @@
 //! the Qt controller's keys.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
 use clarp_core::tr;
+use clarp_presenter::settings_layout::{
+    self, SettingPlacement, disclosure_copy, disclosure_detail, disclosures_for_section,
+    placement_for, section_in_category,
+};
 use serde_json::Value;
 use slint::Model;
 
 use crate::{App, AppWindow, SettingRow};
+
+thread_local! {
+    /// Expanded Settings disclosure IDs for the current visit (all collapsed by default).
+    static EXPANDED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+}
+
+/// Whether `disclosure_id` is currently expanded on the Settings page.
+pub fn is_disclosure_expanded(disclosure_id: &str) -> bool {
+    EXPANDED.with(|set| set.borrow().contains(disclosure_id))
+}
+
+/// Toggles a Settings disclosure group and returns its new expanded state.
+pub fn toggle_disclosure(disclosure_id: &str) -> bool {
+    EXPANDED.with(|set| {
+        let mut set = set.borrow_mut();
+        if !set.remove(disclosure_id) {
+            set.insert(disclosure_id.to_owned());
+            true
+        } else {
+            false
+        }
+    })
+}
+
+/// Collapses all Settings disclosures back to their Day-1 defaults.
+pub fn collapse_all_disclosures() {
+    EXPANDED.with(|set| set.borrow_mut().clear());
+}
+
+fn disclosure_row(disclosure_id: &str, count: usize, expanded: bool) -> SettingRow {
+    let (label, description) = disclosure_copy(disclosure_id);
+    SettingRow {
+        kind: "disclosure".into(),
+        id: disclosure_id.into(),
+        label: label.into(),
+        description: description.into(),
+        detail: disclosure_detail(disclosure_id, count, expanded).into(),
+        on: expanded,
+        ..SettingRow::default()
+    }
+}
 
 /// A section's title row; `name` is the section's English name, shown in the app's language.
 fn section(name: &str) -> SettingRow {
@@ -150,11 +196,11 @@ fn information(app: &App, section: &str) -> Vec<SettingRow> {
             info(
                 // i18n: Settings > About, information row label (noun): this desktop app; the value is its version
                 &tr!("Desktop client"),
-                // i18n: Settings > About, the desktop app's version; {} is the version number, Slint is the UI toolkit's name
-                &tr!("{} preview (Slint)", env!("CARGO_PKG_VERSION")),
+                // i18n: Settings > About, the desktop app's version; {} is the version number
+                &tr!("Pod Desktop {}", env!("CARGO_PKG_VERSION")),
             ),
             info(
-                // i18n: Settings > About, information row label (noun): the version of the Clarp Host this window talks to
+                // i18n: Settings > About, information row label (noun): the version of the Pod Host this window talks to
                 &tr!("Host version"),
                 // i18n: Settings > About, the Host version row's value when the Host has not said its version
                 &if engine.server_version().is_empty() { tr!("Unknown") } else { engine.server_version().to_owned() },
@@ -182,25 +228,19 @@ fn narrator_level_description(english: &str) -> String {
     }
 }
 
-fn section_in_category(section: &str, category: &str) -> bool {
-    match category {
-        "" | "all" => true,
-        "chats" => matches!(section, "CHATS" | "AGENT IDENTITY" | "BEHAVIOUR" | "EXPERIMENTS" | "STARTUP"),
-        "appearance" => matches!(section, "APPEARANCE" | "COLOURS"),
-        "reading" => matches!(section, "TYPOGRAPHY" | "LAYOUT"),
-        "audio" => matches!(section, "VOICE & AUDIO" | "NOTIFICATIONS"),
-        "keyboard" => matches!(section, "KEYBOARD"),
-        "host" => matches!(section, "HOST" | "KEPT PROCESSES" | "HOST STATUS" | "ALL SETTINGS" | "ABOUT" | "SETTINGS FILE"),
-        _ => true,
-    }
-}
-
-/// The page: each section's registered settings, then its information.
+/// Every active setting row across all disclosures (used by Ctrl+K command
+/// palette so power users can jump directly to collapsed settings).
 pub fn rows(app: &App) -> Vec<SettingRow> {
-    rows_for_category(app, "all")
+    rows_for_category(app, "all", true)
 }
 
-fn rows_for_category(app: &App, category: &str) -> Vec<SettingRow> {
+/// The Settings page rows for `category` with collapsed disclosures respected.
+#[allow(dead_code)]
+pub fn page_rows(app: &App, category: &str) -> Vec<SettingRow> {
+    rows_for_category(app, category, false)
+}
+
+fn rows_for_category(app: &App, category: &str, expand_all: bool) -> Vec<SettingRow> {
     let settings = crate::catalogue::settings();
     let mut rows = Vec::new();
     // The settings file's problems, an export's or import's result.
@@ -209,6 +249,46 @@ fn rows_for_category(app: &App, category: &str) -> Vec<SettingRow> {
         rows.push(section("SETTINGS FILE"));
         rows.extend(notices.iter().map(|line| info(line, "")));
     }
+
+    // Partition visible settings into primary rows per section vs collapsed
+    // disclosure groups so Day-1 Settings stays focused while search finds all.
+    let mut primary_by_section: HashMap<&'static str, Vec<SettingRow>> = HashMap::new();
+    let mut collapsed_by_disclosure: HashMap<&'static str, Vec<SettingRow>> = HashMap::new();
+    for s in settings.iter() {
+        if !app.features.borrow().is_settings_section_allowed(s.section) || !s.is_shown(app) {
+            continue;
+        }
+        match placement_for(s.id(), s.section) {
+            SettingPlacement::Omitted => {}
+            SettingPlacement::Primary => {
+                primary_by_section.entry(s.section).or_default().push(row(app, s));
+            }
+            SettingPlacement::Collapsed(disclosure_id) => {
+                collapsed_by_disclosure.entry(disclosure_id).or_default().push(row(app, s));
+            }
+        }
+    }
+    // Attach KEPT PROCESSES status rows under Host Advanced and EXPERIMENTS
+    // narrator status under Chats Advanced so they appear with their controls.
+    if app.features.borrow().is_settings_section_allowed(crate::catalogue::lanes::SECTION) {
+        let lane_info = information(app, crate::catalogue::lanes::SECTION);
+        if !lane_info.is_empty() {
+            collapsed_by_disclosure
+                .entry(settings_layout::DISCLOSURE_HOST_ADVANCED)
+                .or_default()
+                .extend(lane_info);
+        }
+    }
+    if app.features.borrow().is_settings_section_allowed("EXPERIMENTS") {
+        let exp_info = information(app, "EXPERIMENTS");
+        if !exp_info.is_empty() {
+            collapsed_by_disclosure
+                .entry(settings_layout::DISCLOSURE_CHATS_ADVANCED)
+                .or_default()
+                .extend(exp_info);
+        }
+    }
+
     for name in crate::catalogue::sections() {
         if !section_in_category(name, category) {
             continue;
@@ -216,8 +296,28 @@ fn rows_for_category(app: &App, category: &str) -> Vec<SettingRow> {
         if !app.features.borrow().is_settings_section_allowed(name) {
             continue;
         }
-        let mut part: Vec<SettingRow> = settings.iter().filter(|s| s.section == name && s.is_shown(app)).map(|s| row(app, s)).collect();
-        part.extend(information(app, name));
+        let mut part = primary_by_section.remove(name).unwrap_or_default();
+        if name != "EXPERIMENTS" && name != crate::catalogue::lanes::SECTION {
+            part.extend(information(app, name));
+        }
+        for &disclosure_id in disclosures_for_section(name) {
+            let Some(children) = collapsed_by_disclosure.remove(disclosure_id) else {
+                continue;
+            };
+            if children.is_empty() {
+                continue;
+            }
+            if expand_all {
+                part.extend(children);
+            } else {
+                let expanded = is_disclosure_expanded(disclosure_id);
+                let actionable_count = children.iter().filter(|r| actionable(r)).count().max(children.len());
+                part.push(disclosure_row(disclosure_id, actionable_count, expanded));
+                if expanded {
+                    part.extend(children);
+                }
+            }
+        }
         if !part.is_empty() {
             rows.push(section(name));
             rows.extend(part);
@@ -239,7 +339,7 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
     let mut group = String::new();
     let mut scored: Vec<(bool, u32, usize, SettingRow)> = rows
         .into_iter()
-        .filter(|row| row.kind != "section")
+        .filter(|row| row.kind != "section" && row.kind != "disclosure")
         .filter_map(|row| {
             let line = row.kind == "info" && row.label.starts_with(crate::catalogue::lanes::TOOL_INDENT);
             if !line {
@@ -275,8 +375,9 @@ pub fn show(app: &App, window: &AppWindow) {
     }
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();
-    let category = if query.trim().is_empty() { window.get_settings_category().to_string() } else { "all".to_owned() };
-    let rows = filter(rows_for_category(app, &category), &query);
+    let searching = !query.trim().is_empty();
+    let category = if searching { "all".to_owned() } else { window.get_settings_category().to_string() };
+    let rows = filter(rows_for_category(app, &category, searching), &query);
     let current = rows
         .iter()
         .position(|r| !before.is_empty() && r.id == before.as_str())
@@ -288,6 +389,7 @@ pub fn show(app: &App, window: &AppWindow) {
 
 /// Opens the surface on its first actionable row and asks the Host how it is.
 pub fn open(app: &App, window: &AppWindow) {
+    collapse_all_disclosures();
     window.set_surface("settings".into());
     crate::updates_view::clear_if_hidden(window);
     crate::teams_view::clear_if_hidden(window);
@@ -399,6 +501,11 @@ pub fn pick(app: &Rc<App>, window: &AppWindow, id: &str, value: &str) {
 
 /// Space/Enter (delta 1) or Left/Right on a row.
 pub fn change(app: &Rc<App>, window: &AppWindow, id: &str, delta: i32) {
+    if id.starts_with("disclosure:") {
+        toggle_disclosure(id);
+        show(app, window);
+        return;
+    }
     let Some(setting) = crate::catalogue::setting(id) else {
         eprintln!("clarp-slint: unknown setting {id}");
         return;

@@ -212,7 +212,10 @@ pub fn token_from_config(contents: &str) -> String {
 pub fn is_loopback_url(base_url: &str) -> bool {
     let Ok(url) = url::Url::parse(base_url) else { return false };
     match url.host() {
-        Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Domain(name)) => {
+            let name = name.trim_end_matches('.');
+            name.eq_ignore_ascii_case("localhost") || name.to_ascii_lowercase().ends_with(".localhost")
+        }
         Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
         Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
         None => false,
