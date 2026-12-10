@@ -209,7 +209,8 @@ fn a_chat_opens_from_its_cached_copy_and_asks_only_for_what_is_newer() {
     d.until("the Host answered", |e| !e.log_pending("rachel") && e.connected());
     let asked = rachel_logs(&host).split_off(before);
     assert!(!asked.is_empty());
-    assert!(asked.iter().all(|r| r["query"]["after_revision"] == cached.to_string()), "only the delta after the cached copy: {asked:?}");
+    let expected = cached.to_string();
+    assert!(asked.iter().all(|r| r["query"]["after_revision"] == expected.as_str()), "only the delta after the cached copy: {asked:?}");
 }
 
 /// A cached copy over a page behind is not walked forward a page at a time

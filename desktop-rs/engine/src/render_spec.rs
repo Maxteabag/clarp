@@ -365,8 +365,6 @@ fn apply_read(entry: &mut Entry, read: Option<Read>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn a_refusal_code_survives_the_failure_text() {
         let body = br#"{"error": {"code": "version_mismatch", "path": "/version", "message": "The form changed."}}"#;

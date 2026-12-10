@@ -42,7 +42,7 @@ fn a_peer_chat_is_shown_on_its_own_hosts_stream() {
         visible_sets(&peer).iter().any(|v| v == &json!(["nova"]) || v == &json!("nova"))
     });
     d.until("the primary shows none of its own", |e| e.viewport_effective().is_some_and(|(_, v)| v.is_empty()));
-    d.until("nova's log from the peer", |e| e.conversation("@fake-host-2/nova").is_some_and(|c| c.len() >= 1));
+    d.until("nova's log from the peer", |e| e.conversation("@fake-host-2/nova").is_some_and(|c| !c.is_empty()));
     for set in visible_sets(&primary) {
         let text = set.to_string();
         assert!(!text.contains("nova") && !text.contains('@'), "the primary is never told a peer's chat: {text}");

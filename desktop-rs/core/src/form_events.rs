@@ -540,7 +540,7 @@ mod tests {
         log.enqueue(&json!({"a": 3}), &late, HOST, 3).unwrap();
         log.acknowledge(&batch, &receipt(&batch, &version)).unwrap();
         assert_eq!(log.pending(), 1);
-        assert_eq!(log.batch().unwrap().ids, [late.clone()]);
+        assert_eq!(log.batch().unwrap().ids, std::slice::from_ref(&late));
         let mut log = EventLog::reopen(&dir).unwrap().unwrap();
         assert_eq!(log.pending(), 1, "acknowledged records are not sent again after a restart");
         let batch = log.batch().unwrap();

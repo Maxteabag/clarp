@@ -54,6 +54,7 @@ pub struct Options<'a> {
 /// One place in a folded turn: a durable row shown where it is, or an
 /// entry (the fold, a tool) shown as a live row.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Piece {
     Row(String),
     Entry(Entry),

@@ -67,6 +67,7 @@ pub(crate) struct Peers {
     /// Last `(badges, primary_label, [(server_id, data_version)])` merged into
     /// `attention`/`artifacts` so unchanged ticks skip deep-cloning every Host's
     /// Updates lists.
+    #[allow(clippy::type_complexity)]
     updates_stamp: Option<(bool, String, Vec<(String, u64)>)>,
     /// The peer (server id) whose turn queue is loaded, and its chat.
     queue_peer: String,
@@ -560,10 +561,10 @@ impl Engine {
                 engine.open_log(all_hosts::split(session).map_or("", |(_, l)| l));
             }
         }
-        if let Some((id, local)) = all_hosts::split(&selected) {
-            if id == server_id {
-                engine.select(local);
-            }
+        if let Some((id, local)) = all_hosts::split(&selected)
+            && id == server_id
+        {
+            engine.select(local);
         }
     }
 

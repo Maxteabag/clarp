@@ -107,6 +107,7 @@ impl StopReceipt {
     }
 
     /// The Host answered with contract 61's fields (any of them).
+    #[allow(clippy::wrong_self_convention)]
     fn from_newer_host(&self) -> bool {
         self.actor.is_some() || self.actor_verified.is_some() || self.reason.is_some() || self.effects_known()
     }

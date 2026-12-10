@@ -133,7 +133,7 @@ fn a_preview_patches_the_row_without_reading_history_and_showing_the_chat_catche
     let mut d = showing_rachel(&host);
     // mike was read once, then left for rachel: held, but hidden.
     d.engine.select("mike");
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1) && !e.log_pending("mike"));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.engine.select("rachel");
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(200));
@@ -172,7 +172,7 @@ fn a_hidden_chats_delivery_hint_waits_and_is_read_as_a_tail_when_shown() {
     let host = viewport_host("viewport-delivery");
     let mut d = showing_rachel(&host);
     d.engine.select("mike");
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1) && !e.log_pending("mike"));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.engine.select("rachel");
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(200));
@@ -201,7 +201,7 @@ fn a_refused_change_reopens_the_stream_with_the_panes() {
     d.until("the stream reopened for mike", |_| events_queries(&host).iter().any(|q| q.get("visible") == Some(&json!("mike"))));
     d.until("the new stream applies mike", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["mike"]));
     assert!(!posts(&host).is_empty(), "it was asked first");
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()));
     let reopened = host.requests("GET", "/events").last().cloned().unwrap();
     assert!(!reopened["last_event_id"].as_str().unwrap_or_default().is_empty(), "resumed by event id: {reopened}");
 }
@@ -211,7 +211,7 @@ fn a_dropped_stream_comes_back_with_the_screen_and_reads_only_shown_chats() {
     let host = viewport_host("viewport-drop");
     let mut d = showing_rachel(&host);
     d.engine.select("mike");
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1) && !e.log_pending("mike"));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.engine.select("rachel");
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(200));
@@ -234,7 +234,7 @@ fn a_refused_change_reconciles_a_chat_that_stays_shown() {
     let mut d = showing_rachel(&host);
     d.engine.with_panes(|p| p.split_active("vertical", "mike"));
     d.until("both shown", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["mike", "rachel"]));
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1) && !e.log_pending("mike"));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.settle(Duration::from_millis(300));
     let (live_before, log_before) = (live_reads(&host, "rachel"), log_reads(&host, "rachel").len());
     let snapshots = host.requests("GET", "/agents/snapshot").len();
@@ -260,7 +260,7 @@ fn panes_changed_while_disconnected_are_reconciled_from_the_new_stream_only() {
     let host = viewport_host("viewport-offline-panes");
     let mut d = showing_rachel(&host);
     d.engine.select("mike");
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1) && !e.log_pending("mike"));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.engine.select("rachel");
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(300));
@@ -356,7 +356,7 @@ fn an_outage_ends_only_after_the_new_stream_named_its_sets_and_its_shown_chats_c
     d.engine.set_outage_grace(Duration::from_millis(1500));
     // mike read once, then hidden: held and followed, but not shown.
     d.engine.select("mike");
-    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| c.len() >= 1) && !e.log_pending("mike"));
+    d.until("mike's log", |e| e.conversation("mike").is_some_and(|c| !c.is_empty()) && !e.log_pending("mike"));
     d.engine.select("rachel");
     d.until("rachel shown again", |e| e.viewport_effective().is_some_and(|(_, v)| v == ["rachel"]));
     d.settle(Duration::from_millis(300));

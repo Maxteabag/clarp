@@ -23,11 +23,11 @@ pub fn default_path() -> Option<PathBuf> {
 pub fn resolve_path(configured: Option<&Path>) -> Result<PathBuf, String> {
     match configured.filter(|p| !p.as_os_str().is_empty()) {
         Some(path) => {
-            if let Some(raw) = path.to_str() {
-                if let Some(rest) = raw.strip_prefix("~/") {
-                    let home = clarp_core::dirs::home().ok_or_else(|| "HOME is not set; cannot expand ~ in credential file path".to_owned())?;
-                    return Ok(home.join(rest));
-                }
+            if let Some(raw) = path.to_str()
+                && let Some(rest) = raw.strip_prefix("~/")
+            {
+                let home = clarp_core::dirs::home().ok_or_else(|| "HOME is not set; cannot expand ~ in credential file path".to_owned())?;
+                return Ok(home.join(rest));
             }
             Ok(path.to_path_buf())
         }

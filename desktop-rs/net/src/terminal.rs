@@ -413,6 +413,7 @@ fn closed(frame: Option<(CloseCode, String)>) -> Ended {
 }
 
 /// A channel of sizes and its sender, for whoever watches the window.
+#[allow(clippy::type_complexity)]
 pub fn sizes() -> (UnboundedSender<(u16, u16)>, UnboundedReceiver<(u16, u16)>) {
     unbounded_channel()
 }

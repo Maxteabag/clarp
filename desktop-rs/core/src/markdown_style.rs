@@ -377,7 +377,7 @@ pub fn styled_markdown_html(markdown: &str, options: &StyleOptions) -> String {
     let family = if options.body_family.is_empty() { "sans-serif" } else { &options.body_family };
     renderer.html.push_str("<html><body style=\"font-family:'");
     write_escaped(&mut renderer.html, family);
-    let _ = write!(renderer.html, "'; font-size:{}px;\">\n", options.body_pixel_size);
+    let _ = writeln!(renderer.html, "'; font-size:{}px;\">", options.body_pixel_size);
     for event in Parser::new_ext(markdown, parser_options) {
         match event {
             Event::Start(tag) => renderer.start(tag),

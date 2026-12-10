@@ -24,6 +24,7 @@ use tokio::task::JoinHandle;
 use crate::USER_AGENT;
 
 #[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
 pub enum OrgRoomStreamSignal {
     Connected(bool),
     Event(OrgRoomStreamEvent),

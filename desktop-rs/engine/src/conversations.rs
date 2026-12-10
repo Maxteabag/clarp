@@ -427,6 +427,7 @@ impl Engine {
     }
 
     /// POST /send for a row already shown, and wait for its answer.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_send(&mut self, session: &str, client_id: &str, text: &str, queue_if_busy: bool, trace: &str, transcription: &str, hands_free: bool) {
         let trimmed = text;
         let client_id = client_id.to_owned();

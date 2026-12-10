@@ -106,6 +106,7 @@ const HIDDEN_INACTIVE_CONVERSATIONS: usize = 4;
 
 /// What a pump changed, for the UI to refresh.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Change {
     Connection,
     /// A Host stopped or started answering, or its panel's line changed

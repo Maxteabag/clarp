@@ -416,10 +416,10 @@ impl HydrationCache {
     }
 
     fn touch(&mut self, key: &str) {
-        if let Some(at) = self.order.iter().position(|k| k == key) {
-            if let Some(key) = self.order.remove(at) {
-                self.order.push_back(key);
-            }
+        if let Some(at) = self.order.iter().position(|k| k == key)
+            && let Some(key) = self.order.remove(at)
+        {
+            self.order.push_back(key);
         }
     }
 

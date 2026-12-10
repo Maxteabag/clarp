@@ -400,7 +400,7 @@ impl Reader<'_> {
             closed(property, &["type", "enum", "minLength", "maxLength"], &pointer)?;
             let kind = property.get("type").map(|t| t.as_str().unwrap_or("\u{0}"));
             if let Some(options) = property.get("enum") {
-                let values: Option<Vec<String>> = options.as_array().map(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()).flatten();
+                let values: Option<Vec<String>> = options.as_array().and_then(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>());
                 let ok = matches!(kind, None | Some("string"))
                     && !property.contains_key("minLength")
                     && !property.contains_key("maxLength")

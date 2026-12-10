@@ -281,7 +281,7 @@ impl Engine {
             expected
                 .visible
                 .iter()
-                .all(|s| (selected_valid && s == &self.selected) || (valid(s) && shown.iter().any(|&v| v == s.as_str())))
+                .all(|s| (selected_valid && s == &self.selected) || (valid(s) && shown.contains(&s.as_str())))
         }
     }
 

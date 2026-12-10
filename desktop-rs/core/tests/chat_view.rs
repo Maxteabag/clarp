@@ -140,7 +140,7 @@ fn a_stalled_turn_says_so_in_the_box_and_holds_stop() {
     let fold = Entry { expandable: true, ..entry("live:fold:t-2", Kind::Fold, "running") };
     let words = clarp_core::stall::indicator(0, 12 * 60_000, true);
     let look = chat_view::BoxLook { title: "Running npm test…".into(), meta: "14:02".into(), stall: Some(words.clone()), stop_key: "Ctrl+.".into(), ..Default::default() };
-    let boxed = chat_view::running_box(&[fold.clone()], "t-2", &look);
+    let boxed = chat_view::running_box(std::slice::from_ref(&fold), "t-2", &look);
     assert_eq!(boxed[0].title, "Seems stuck · no progress for 12 min · Your message is waiting", "the desktop's own words");
     assert_eq!((boxed[0].status.as_str(), boxed[0].stop.as_str(), boxed[0].meta.as_str()), (chat_view::STALLED, "Ctrl+.", "14:02"));
     assert!(boxed[0].expandable, "it still opens to its steps");

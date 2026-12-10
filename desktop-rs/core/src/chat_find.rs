@@ -309,6 +309,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::single_range_in_vec_init)]
     fn ranges_are_where_the_words_show() {
         let text = "Møtet i Oslo, på Oslofjorden";
         let found: Vec<&str> = ranges(text, &t("oslo pa")).into_iter().map(|r| &text[r]).collect();
@@ -318,6 +319,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::single_range_in_vec_init)]
     fn markdown_is_marked_in_its_text_only() {
         let open = "<u>";
         let close = "</u>";

@@ -343,10 +343,10 @@ fn meta_int(obj: &Map<String, Value>, payload: Option<&Map<String, Value>>, keys
     let pay_meta = payload.and_then(|p| p.get("metadata")).and_then(Value::as_object);
     for &key in keys {
         for source in [top_meta, pay_meta, Some(obj), payload] {
-            if let Some(v) = source.and_then(|m| m.get(key)) {
-                if let Some(i) = parse_int_value(v) {
-                    return Some(i);
-                }
+            if let Some(v) = source.and_then(|m| m.get(key))
+                && let Some(i) = parse_int_value(v)
+            {
+                return Some(i);
             }
         }
     }

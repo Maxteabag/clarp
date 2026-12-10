@@ -140,6 +140,7 @@ pub fn time(tag: &str, at: NaiveTime, clock: Clock) -> String {
 
 /// How far a moment is from today, for `moment`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(clippy::enum_variant_names)]
 enum Moment {
     /// "Sat 6:27 PM", "lør. 18:27".
     WeekdayTime,

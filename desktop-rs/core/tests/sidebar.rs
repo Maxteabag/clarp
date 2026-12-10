@@ -188,7 +188,7 @@ fn a_finished_helper_above_a_running_one_stays_listed() {
         helper_row("leaf", "mid-id", "running", 300), helper_row("old", "p", "done", 200)]));
     assert_eq!(v.sessions(), ["parent", "mid", "leaf"], "only the finished-only helper folds");
     assert_eq!(v.sidebar.depth("leaf"), 2);
-    assert!(v.sidebar.tree.hiding_parent.get("leaf").is_none());
+    assert!(!v.sidebar.tree.hiding_parent.contains_key("leaf"));
     assert_eq!(v.sidebar.footers("leaf").iter().map(|l| l.count).collect::<Vec<_>>(), [1], "\"1 helper done\" counts old only");
     assert!(v.sidebar.tree.active_above.contains("mid"));
     // The running one's turn ends without a report: nothing below Mid runs,

@@ -322,10 +322,10 @@ pub fn palette(theme: &str) -> Vec<(String, String)> {
 pub fn themed(settings: &Settings, theme: &str) -> crate::json::Object {
     let mut object = reading_theme::theme(theme).clone();
     for spec in specs() {
-        if let Kind::Color { role } = spec.kind {
-            if let Some(value) = stored(settings, spec, theme).and_then(|v| validate(spec, &v).ok()) {
-                object.insert(role.to_owned(), value);
-            }
+        if let Kind::Color { role } = spec.kind
+            && let Some(value) = stored(settings, spec, theme).and_then(|v| validate(spec, &v).ok())
+        {
+            object.insert(role.to_owned(), value);
         }
     }
     object

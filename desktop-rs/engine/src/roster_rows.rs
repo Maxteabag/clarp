@@ -68,15 +68,16 @@ pub(crate) fn step(event: &Object, fields: bool, row: bool) -> Step {
     if kind.is_empty() || session.is_empty() {
         return Step::Snapshot;
     }
-    if fields && CARRIED.contains(&kind) {
-        if let Some(changed) = event.get("fields").and_then(Value::as_object) {
-            let parent = event.get("parent").and_then(Value::as_object).and_then(|parent| {
-                let maker = parent.get("session").and_then(Value::as_str).unwrap_or("");
-                let changed = parent.get("fields").and_then(Value::as_object)?;
-                (!maker.is_empty()).then(|| (maker.to_owned(), changed.clone()))
-            });
-            return Step::Patch { session: session.to_owned(), fields: changed.clone(), parent };
-        }
+    if fields
+        && CARRIED.contains(&kind)
+        && let Some(changed) = event.get("fields").and_then(Value::as_object)
+    {
+        let parent = event.get("parent").and_then(Value::as_object).and_then(|parent| {
+            let maker = parent.get("session").and_then(Value::as_str).unwrap_or("");
+            let changed = parent.get("fields").and_then(Value::as_object)?;
+            (!maker.is_empty()).then(|| (maker.to_owned(), changed.clone()))
+        });
+        return Step::Patch { session: session.to_owned(), fields: changed.clone(), parent };
     }
     if row && (ONE_ROW.contains(&kind) || kind == "coordination-changed" || kind == "agent-transit") {
         return Step::Row(session.to_owned());
