@@ -312,7 +312,7 @@ async fn tell(app: &App, janitor: &str, told: &[String], tool: &str, text: &str,
     let directory = app.fleet.directory();
     if let Some(member) = directory.janitor(janitor) {
         app.pusher.turn_done(crate::pusher::TurnDone {
-            order: crate::pusher::Order::observe(app.clock.as_ref()),
+            order: crate::pusher::observe_order(app.clock.as_ref()),
             badge: false,
             unread: false,
             session: member.record.session.clone(),

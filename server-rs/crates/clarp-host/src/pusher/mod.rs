@@ -15,7 +15,6 @@
 //! ([`crate::direct`]); the alert follows only where that reached no phone, and never for a
 //! ring held as a live voice call (`agent_rings._deliver`).
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -28,6 +27,10 @@ use clarp_kernel::notify_events::{Event, Loc, Settings};
 use clarp_kernel::presence::Presence;
 use clarp_kernel::push::{self, Asked, Told};
 use clarp_ports::clock::Clock;
+pub use clarp_push::{
+    Counted, ESCALATE_AFTER, FAILED_CATEGORY, REPLY_CATEGORY, Rang, Read,
+};
+use clarp_push::{BadgeWakePolicy, Reads, RingAlerts, WITHHELD_FAILURE};
 use serde_json::Value;
 
 mod android_lanes;
@@ -45,23 +48,13 @@ use crate::relay::{Outcome, Push, Relay};
 /// provider of its own, only that it answered. A push goes through the phone maker's
 /// service, and that agent's words go to none.
 pub fn preview_of(record: &crate::fleet::AgentRecord, said: &str) -> String {
-    if record.bound() {
-        format!("{} answered", display_name(record))
-    } else {
-        said.to_string()
-    }
+    clarp_push::preview_for_agent(record.bound(), &record.persona, &record.session, said)
 }
-
-/// The actions of a reply's notification: answer from the banner, play it.
-pub const REPLY_CATEGORY: &str = "agent-turn";
-/// The actions of a failed turn's notification: try again, open.
-pub const FAILED_CATEGORY: &str = "turn-failed";
 
 /// The key of a reply's banner where the Host wrote it ([`preview_of`]): of a bound agent.
 pub fn preview_loc(record: &crate::fleet::AgentRecord) -> Option<Loc> {
-    record
-        .bound()
-        .then(|| Loc::new("notify.body.answered", &[display_name(record)]))
+    clarp_push::bound_answered_loc_key(record.bound(), &record.persona, &record.session)
+        .map(|(key, name)| Loc::new(key, &[name.as_str()]))
 }
 
 /// The key a reply's or a note's banner is translated by, and what the push carries of its
@@ -82,9 +75,6 @@ pub fn preview_keys(
     }
     (clarp_kernel::notify_events::preview_loc(parts), extra)
 }
-
-/// What a bound agent's failed turn says on a phone.
-const WITHHELD_FAILURE: &str = "notify.body.failed_withheld";
 
 /// The push of a turn that failed, from what the apps were told of it
 /// ([`crate::wire::failed_notification`]): the same key, arguments and English.
@@ -113,18 +103,7 @@ pub fn failed(record: &crate::fleet::AgentRecord, told: &Value) -> TurnDone {
     } else {
         told["preview"].as_str().unwrap_or("").to_string()
     };
-    let mut extra = serde_json::Map::new();
-    for key in [
-        "error_kind",
-        "error_code",
-        "turn_id",
-        "time_ms",
-        "primary_action",
-    ] {
-        if !told[key].is_null() {
-            extra.insert(key.into(), told[key].clone());
-        }
-    }
+    let extra = clarp_push::failed_extra_fields(told);
     let message_id = told["cause_message_id"].as_str().unwrap_or("").to_string();
     TurnDone {
         badge: true,
@@ -173,11 +152,7 @@ pub fn job_done(record: &crate::fleet::AgentRecord, told: &Value) -> TurnDone {
 
 /// The name a neutral line of a bound agent gives it.
 pub fn display_name(record: &crate::fleet::AgentRecord) -> &str {
-    if record.persona.is_empty() {
-        &record.session
-    } else {
-        &record.persona
-    }
+    clarp_push::display_name(&record.persona, &record.session)
 }
 
 /// A finished turn the user is told of.
@@ -238,11 +213,6 @@ pub struct Requested {
     pub order: Order,
 }
 
-/// How long a request the desk held back waits for its chat to be opened before the phones
-/// are told after all. The desk is where the user is; a question nobody looked at there may
-/// have caught them away from it.
-pub const ESCALATE_AFTER: Duration = Duration::from_secs(180);
-
 /// A ring of an agent as it is now, and what happened to it: `ring` for the incoming call,
 /// then `answered`, `declined`, `missed` or `cancelled`.
 #[derive(Debug, Clone)]
@@ -262,51 +232,6 @@ pub struct Rung {
     pub live_rows: Vec<(String, String)>,
 }
 
-/// What became of the pushes of one change of a ring, as the one who rang is told.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Rang {
-    /// The pushes as incoming calls, for a ring that begins to ring (`delivery.voip`).
-    pub calls: Option<Value>,
-    /// The alert, where one followed.
-    pub alert: Option<Counted>,
-}
-
-impl Rang {
-    /// As the Python Host says it (`agent_rings._deliver`).
-    pub fn told(&self) -> Value {
-        let mut delivery = serde_json::json!({});
-        if let Some(calls) = &self.calls {
-            delivery["voip"] = calls.clone();
-        }
-        if let (Some(alert), Some(delivery)) = (&self.alert, delivery.as_object_mut())
-            && let Value::Object(counted) = alert.told()
-        {
-            delivery.extend(counted);
-        }
-        delivery
-    }
-}
-
-/// What became of a push, as the one who asked for it is told: whether this Host pushes at
-/// all, and to how many phones it went, did not go, and will not go again.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Counted {
-    pub enabled: bool,
-    pub sent: u32,
-    pub failed: u32,
-    pub disabled: u32,
-}
-
-impl Counted {
-    /// As the Python Host says it (`apns.send_agent_ring`).
-    pub fn told(&self) -> Value {
-        serde_json::json!({
-            "enabled": self.enabled, "sent": self.sent, "failed": self.failed,
-            "disabled": self.disabled,
-        })
-    }
-}
-
 enum Job {
     /// A finished turn, and who waits to hear what became of its push.
     Turn(TurnDone, Option<tokio::sync::oneshot::Sender<Rang>>),
@@ -318,70 +243,31 @@ enum Job {
     Read(Read),
 }
 
-/// A chat read on some device, or a request in it that is answered: the silent push that
-/// takes its notifications down on every phone.
-#[derive(Debug, Clone, Default)]
-pub struct Read {
-    pub order: Order,
-    pub session: String,
-    /// The request that was answered, dismissed or withdrawn. Empty: the chat was read.
-    pub decision_id: String,
+pub type Order = clarp_push::Order;
+
+pub(crate) fn observe_order(clock: &dyn clarp_ports::clock::Clock) -> Order {
+    static LAST: std::sync::Mutex<Order> = std::sync::Mutex::new(Order::INITIAL);
+    allocate_order(&LAST, || clock.now_ms())
 }
 
-/// Host observation order. Only compare wire values within one Host generation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Order {
-    at_ms: i64,
-    seq: u64,
+fn allocate_order(last: &std::sync::Mutex<Order>, sample: impl FnOnce() -> i64) -> Order {
+    let mut last = last
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    last.advance(sample())
 }
 
-impl Order {
-    /// Sample the Host clock and allocate the complete stamp at one serialization point.
-    pub fn observe(clock: &dyn clarp_ports::clock::Clock) -> Self {
-        static LAST: std::sync::Mutex<Order> = std::sync::Mutex::new(Order {
-            at_ms: i64::MIN,
-            seq: 0,
-        });
-        Self::allocate(&LAST, || clock.now_ms())
-    }
+fn order_epoch() -> &'static str {
+    static EPOCH: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::ids::hex(16));
+    &EPOCH
+}
 
-    fn allocate(last: &std::sync::Mutex<Self>, sample: impl FnOnce() -> i64) -> Self {
-        let mut last = last
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let next = Self {
-            at_ms: last.at_ms.max(sample()),
-            seq: last.seq + 1,
-        };
-        *last = next;
-        next
-    }
+pub(crate) fn stamp_order_event(order: Order, v: &mut Value) {
+    order.stamp_event(order_epoch(), v);
+}
 
-    fn put(self, v: &mut Value, read: bool) {
-        static EPOCH: std::sync::LazyLock<String> =
-            std::sync::LazyLock::new(|| crate::ids::hex(16));
-        if self.seq == 0 {
-            return;
-        }
-        v["order_epoch"] = serde_json::json!(&*EPOCH);
-        v[if read {
-            "read_through_ms"
-        } else {
-            "event_at_ms"
-        }] = self.at_ms.into();
-        v[if read {
-            "read_through_seq"
-        } else {
-            "event_seq"
-        }] = self.seq.into();
-    }
-
-    pub fn event(self, v: &mut Value) {
-        self.put(v, false);
-    }
-    pub fn boundary(self, v: &mut Value) {
-        self.put(v, true);
-    }
+pub(crate) fn stamp_order_boundary(order: Order, v: &mut Value) {
+    order.stamp_boundary(order_epoch(), v);
 }
 
 /// The way to the pusher's thread. Handing it something never waits.
@@ -648,7 +534,7 @@ fn still_waits(works: &Works, asked: &Requested, now_ms: i64) -> bool {
 /// The rule of [`still_waits`]: pending, at the same revision, and not past its end.
 fn waits(decision: (&str, i64, Option<i64>), asked_revision: i64, now_ms: i64) -> bool {
     let (status, revision, expires_at) = decision;
-    status == "pending" && revision == asked_revision && expires_at.is_none_or(|at| at > now_ms)
+    clarp_push::decision_still_waits(status, revision, expires_at, asked_revision, now_ms)
 }
 
 /// Whether the owner lets this agent's rings reach the phones (`notify_events`, event `call`,
@@ -659,91 +545,20 @@ fn calls_on(works: &Works, agent_id: &str) -> bool {
     settings.alerts(Event::Call, agent_id, false, true)
 }
 
-/// Which changes of rings are pushed. A ring that begins to ring is pushed where calls of its
-/// agent are on; what became of it (answered, declined, missed, cancelled) follows to the
-/// phones, also when the switch changed since, unless the ring itself was held back. A ring
-/// this Host never saw begin (one from before a restart) is told what became of it.
-#[derive(Default)]
-struct RingAlerts {
-    /// The rings whose beginning was held back by the switch.
-    withheld: std::collections::HashSet<String>,
-}
-
-impl RingAlerts {
-    fn pushed(&mut self, kind: &str, ring_id: &str, calls_on: bool) -> bool {
-        if kind != "ring" {
-            return !self.withheld.contains(ring_id);
-        }
-        if calls_on {
-            self.withheld.remove(ring_id);
-        } else {
-            self.withheld.insert(ring_id.to_string());
-        }
-        calls_on
-    }
-}
-
-/// Which read pushes are worth sending. A chat read takes down everything shown of the chat:
-/// once one was sent, the same push says nothing new until something is shown of that chat
-/// again. A request's end takes down that request's notification only: each request's once,
-/// beside any other, and it is not a reading of the chat.
-#[derive(Default)]
-struct Reads {
-    /// The requests whose end was pushed.
-    ended: std::collections::HashSet<String>,
-    /// When each chat was last opened or read on some device.
-    opened: std::collections::HashMap<String, Order>,
-}
-
-impl Reads {
-    fn due(&mut self, read: &Read) -> bool {
-        if read.decision_id.is_empty() {
-            let previous = self.opened.entry(read.session.clone()).or_default();
-            if read.order <= *previous {
-                return false;
-            }
-            *previous = read.order;
-            true
-        } else {
-            self.ended.insert(read.decision_id.clone())
-        }
-    }
-
-    /// Whether the chat was opened or read at or after this moment.
-    fn opened_since(&self, session: &str, order: Order) -> bool {
-        self.opened
-            .get(session)
-            .is_some_and(|opened| *opened >= order)
-    }
-}
-
 /// The wake reloads the whole roster, so one pending wake covers every chat. Give quick
 /// transitions a moment to join and keep a trailing wake when the background budget is spent.
 async fn badge_wakes(mut changes: watch::Receiver<()>, jobs: mpsc::Sender<Job>) {
-    const HOUR: Duration = Duration::from_secs(3600);
-    const SPACING: Duration = Duration::from_secs(60);
-    const COALESCE: Duration = Duration::from_secs(2);
-    let mut sent: VecDeque<Instant> = VecDeque::new();
+    let origin = Instant::now();
+    let mut policy = BadgeWakePolicy::default();
     while changes.changed().await.is_ok() {
-        let now = Instant::now();
-        sent.retain(|when| now.duration_since(*when) < HOUR);
-        let mut due = now + COALESCE;
-        if let Some(last) = sent.back() {
-            due = due.max(*last + SPACING);
-        }
-        if sent.len() == 3
-            && let Some(first) = sent.front()
-        {
-            due = due.max(*first + HOUR);
-        }
-        tokio::time::sleep_until(due).await;
+        let now_ms = origin.elapsed().as_millis() as u64;
+        let due_ms = policy.next_due_ms(now_ms);
+        tokio::time::sleep_until(origin + Duration::from_millis(due_ms)).await;
         drop(changes.borrow_and_update());
         if jobs.send(Job::BadgeWake).is_err() {
             break;
         }
-        let now = Instant::now();
-        sent.retain(|when| now.duration_since(*when) < HOUR);
-        sent.push_back(now);
+        policy.record_sent(origin.elapsed().as_millis() as u64);
     }
 }
 

@@ -30,6 +30,9 @@ STANDALONE_CRATES=(
     clarp-teams
     clarp-schedules
     clarp-skills
+    clarp-quota
+    clarp-privacy
+    clarp-push
 )
 
 usage() {
@@ -58,6 +61,9 @@ Standalone feature crates:
   teams         (clarp-teams)
   schedules     (clarp-schedules)
   skills        (clarp-skills)
+  quota         (clarp-quota)
+  privacy       (clarp-privacy)
+  push          (clarp-push)
 EOF
 }
 

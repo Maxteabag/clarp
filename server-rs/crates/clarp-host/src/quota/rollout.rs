@@ -143,27 +143,7 @@ pub(super) async fn written_in(home: &Path, session: &str) -> Option<(Value, i64
     Some((snapshot, written_ms))
 }
 
-/// When a turn that completed is taken to have completed: when it ended, no later than now,
-/// and after the word of its account's windows it gave in the turn, where it gave one (that
-/// word no later than now). A turn ends at its tool's own end line (issue 750), which can come
-/// in the same millisecond as that word: the word was still said before the turn was over.
-pub(super) fn completed_at(ended_ms: i64, its_word_ms: Option<i64>, now_ms: i64) -> i64 {
-    let at_ms = ended_ms.min(now_ms);
-    its_word_ms.map_or(at_ms, |said| at_ms.max(said + 1))
-}
-
-/// Whether a record is taken, and as seen when. It is taken as seen when it was written,
-/// and no later than now, whatever the clocks say. Not taken: a record written before the
-/// login file was (it is of the login before, which nobody can name now), and one that is
-/// no newer than the newest one kept (a turn that wrote none of its own leaves the turn
-/// before's as the newest of its rollout, and a Host that starts again reads the last turn
-/// of every agent once more).
-pub(super) fn taken(written_ms: i64, login_since_ms: i64, kept_ms: Option<i64>, now_ms: i64) -> Option<i64> {
-    let at_ms = written_ms.min(now_ms);
-    let of_this_login = written_ms >= login_since_ms;
-    let newer = kept_ms.is_none_or(|kept| at_ms > kept);
-    (of_this_login && newer).then_some(at_ms)
-}
+pub(super) use clarp_quota::{completed_at, taken};
 
 /// The newest record of limits in a rollout, and when it was written, in milliseconds: read
 /// from the end of the file.
@@ -182,17 +162,7 @@ pub(super) fn newest_record(rollout: &Path) -> Option<(Value, i64)> {
 /// The record of limits in a line of a rollout, where the line is a count of tokens that
 /// has one, and when the line was written.
 pub(super) fn record_of(line: &str) -> Option<(Value, i64)> {
-    if !line.contains("\"rate_limits\"") {
-        return None;
-    }
-    let row: Value = serde_json::from_str(line).ok()?;
-    let payload = &row["payload"];
-    if row["type"] != "event_msg" || payload["type"] != "token_count" {
-        return None;
-    }
-    let record = payload.get("rate_limits").filter(|said| said.is_object())?;
-    let written_ms = quota::from_text(row["timestamp"].as_str()?)?;
-    Some((record.clone(), written_ms))
+    clarp_quota::parse_rollout_record(line, quota::from_text)
 }
 
 /// A login, named: which login it is, whose account, and since when the file says so.
@@ -215,15 +185,7 @@ impl Named {
 /// (`backend_usage_store._codex_identity`), with this Host's own key. The login of a
 /// ChatGPT account only: a key of the provider's has no such windows.
 pub(super) fn named(login_file: &[u8], key: &[u8], since_ms: i64) -> Option<Named> {
-    let read: Value = serde_json::from_slice(login_file).ok()?;
-    if read["auth_mode"] != "chatgpt" {
-        return None;
-    }
-    let said = |name: &str| {
-        let text = read["tokens"][name].as_str().unwrap_or("").trim();
-        (!text.is_empty()).then_some(text)
-    };
-    let (token, account) = (said("access_token")?, said("account_id")?);
+    let (token, account) = clarp_quota::extract_chatgpt_tokens(login_file)?;
     Some(Named {
         generation: name_of(key, "auth", &format!("auth\0{account}\0{token}")),
         account: name_of(key, "account", &format!("account\0{account}")),
@@ -249,13 +211,6 @@ pub(super) fn name_of(key: &[u8], kind: &str, what: &str) -> String {
 pub(super) fn claude_marker(config: &Path) -> Option<String> {
     let read =
         |file: &Path| -> Option<Value> { serde_json::from_slice(&std::fs::read(file).ok()?).ok() };
-    let who = |said: &Value, by: &str| -> Option<String> {
-        let part = |name: &str| said[name].as_str().unwrap_or("").trim().to_string();
-        let (account, organization) = (part("accountUuid"), part("organizationUuid"));
-        let address = part("emailAddress").to_lowercase();
-        let any = !(account.is_empty() && organization.is_empty() && address.is_empty());
-        any.then(|| format!("{by}:{account}\0{organization}\0{address}"))
-    };
     let named = std::env::var_os("CLAUDE_CONFIG_FILE").filter(|named| !named.is_empty());
     let mut files: Vec<std::path::PathBuf> = named.map(Into::into).into_iter().collect();
     files.push(config.join(".claude.json"));
@@ -263,14 +218,14 @@ pub(super) fn claude_marker(config: &Path) -> Option<String> {
     let logged_in = files.iter().filter_map(|file| read(file));
     let by_its_file = logged_in
         .filter(|said| said["oauthAccount"].is_object())
-        .find_map(|said| who(&said["oauthAccount"], "oauth"));
+        .find_map(|said| clarp_quota::claude_oauth_marker(&said["oauthAccount"], "oauth"));
     let by_profile = || {
         let profile = std::fs::read_to_string(config.join("profiles/.current_profile")).ok()?;
         let profile = profile.trim();
         (!profile.is_empty()).then(|| format!("profile:{profile}"))
     };
     let by_login = || {
-        who(
+        clarp_quota::claude_oauth_marker(
             &read(&config.join(".credentials.json"))?["claudeAiOauth"],
             "cred",
         )

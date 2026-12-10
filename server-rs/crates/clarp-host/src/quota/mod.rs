@@ -34,13 +34,16 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
-use std::time::Duration;
 
 use clarp_kernel::quota::{self, Kept, Login, Tool};
 use clarp_kernel::standing::Standing;
-use serde_json::{Value, json};
+pub use clarp_quota::{
+    CLAUDE, CODEX, Ending, LOOKED_EVERY, Looked, SAID_BY_CLAUDE, SEEN_IN, TAIL, Told, UsedUp,
+};
+pub(crate) use clarp_quota::{LoginAccount, LoginProof};
+use clarp_quota::{HeldLimits, ReadBackoff, VerificationCache};
+use serde_json::Value;
 
 use crate::fleet::FleetHandle;
 use crate::hub::Hub;
@@ -73,22 +76,6 @@ fn fits(kept: &[u8]) -> bool {
 /// tool's name, and the key that logins are named with under [`KEY`].
 const KIND: &str = "quota";
 const KEY: &str = "key";
-/// How much of a rollout's end is read for its newest record of limits. One is written with
-/// every count of tokens: the newest lay within eight thousand bytes of the end in each of
-/// 37 conversations of the machine this was written on.
-const TAIL: u64 = 1024 * 1024;
-/// What is said of where a record was seen.
-pub const SEEN_IN: &str = "rollout/token_count";
-/// How often at most the seats are read for a tool whose reading is old, where its rows ask
-/// whether another seat would take a turn.
-const READ_ASKED_EVERY_MS: i64 = 60_000;
-/// How often it is looked whether an account is still used up.
-const LOOKED_EVERY: Duration = Duration::from_secs(300);
-/// The tool whose records are read.
-pub const CODEX: &str = "codex";
-/// The tool that says of its account as it runs, and what is said of where its word is from.
-pub const CLAUDE: &str = "claude";
-pub const SAID_BY_CLAUDE: &str = "claude-code/rate_limit_event";
 
 /// What a record is kept and told with.
 #[derive(Clone, Copy)]
@@ -132,21 +119,6 @@ impl<'a> With<'a> {
     }
 }
 
-/// How a turn ended, as far as it says something of its tool's account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Ending {
-    /// It completed, then: the account served it.
-    Completed(i64),
-    /// It failed for a usage limit: the account did not serve it.
-    Refused,
-    /// Cut off, stopped, or failed for something else: it says nothing of the account.
-    Otherwise,
-}
-
-/// Which tools' accounts are used up, by the tool's name, with what an agent's row says of
-/// its tool then (`backend_quota`). A tool that is not named is not known to be.
-pub type UsedUp = BTreeMap<String, Value>;
-
 /// What the tools said of their accounts.
 #[derive(Default)]
 pub struct Desk {
@@ -155,7 +127,7 @@ pub struct Desk {
     /// time reads and changes it.
     known: tokio::sync::Mutex<Known>,
     refresh: tokio::sync::Mutex<()>,
-    verified: std::sync::Mutex<BTreeMap<String, Verification>>,
+    verified: std::sync::Mutex<VerificationCache>,
     agy_attempt: std::sync::Mutex<Option<i64>>,
     /// Which accounts were used up and which near a limit when that was last looked at, and
     /// which tools were looked at at all: to tell when it is no longer as it was.
@@ -169,10 +141,8 @@ pub struct Desk {
     /// The moment a seat regained room that the seats were last read again for: once for each,
     /// since a reading that still does not show it would otherwise ask for another at once.
     read_for: std::sync::Mutex<Option<i64>>,
-    /// When the seats were last read because a tool's reading was old where a row asked whether
-    /// another seat would take its turn ([`ask_reading`]), and how many such reads in a row left
-    /// it old: one read for every tool, once a minute at most, and less often while they fail.
-    read_asked: std::sync::Mutex<(Option<i64>, u32)>,
+    /// Exponential backoff tracker for stale seat-reading refreshes (`clarp_quota::ReadBackoff`).
+    read_asked: std::sync::Mutex<ReadBackoff>,
     woken: tokio::sync::Notify,
     /// Whether another seat would take the turns of a tool that is near a limit or used up, by
     /// the tool and the model an agent runs on it, as the apps were last told it
@@ -182,10 +152,9 @@ pub struct Desk {
     /// from an account that is used up, as last judged ([`look_again`]): what a hard limit of
     /// the tool is told with ([`Desk::pooled`]).
     pooled: std::sync::Mutex<BTreeMap<String, Pooled>>,
-    /// A hard limit of each tool that was not told because the pool took the turn: told once the
-    /// pool can no longer take it ([`judge_pools`]), as the tool tells no limit twice; let go
-    /// when its limit is over.
-    held: std::sync::Mutex<BTreeMap<String, Held>>,
+    /// Hard limits / warnings withheld while a pool seat was expected to take over
+    /// (`clarp_quota::HeldLimits`).
+    held: std::sync::Mutex<HeldLimits>,
     /// Deduplicates background stale-while-revalidate quota refreshes triggered by `/backend-usage`.
     refresh_in_flight: AtomicBool,
     /// Monotonic counter bumped whenever provider quota observations change, used by the snapshot cache.
@@ -210,44 +179,21 @@ struct Pooled {
     seat: Option<String>,
 }
 
-/// A hard limit of a tool that was not told because the pool would take the turn, and the seat
-/// it is of: the one the tool was on when it was held.
-#[derive(Debug, Clone)]
-struct Held {
-    event: Value,
-    seat: Option<String>,
-}
-
-/// What the apps were told of whether another seat would take the turns of a tool, by the tool
-/// and the model an agent runs on it: the word, and for a used-up account the minute the pool
-/// regains room.
-type Told = BTreeMap<(String, String), (&'static str, Option<i64>)>;
-
-/// Which accounts are used up, and which are near a limit and not used up, by the tool's
-/// name, with what an agent's row says of its tool then.
-#[derive(Clone, Default, PartialEq)]
-pub struct Looked {
-    pub used_up: Arc<UsedUp>,
-    pub near: Arc<UsedUp>,
-    pub meter: Arc<UsedUp>,
+/// Maps kernel `quota_near::Failover` into pure [`clarp_quota::SeatFailover`].
+pub(super) fn seat_failover(failover: clarp_kernel::quota_near::Failover) -> clarp_quota::SeatFailover {
+    match failover {
+        clarp_kernel::quota_near::Failover::Spare => clarp_quota::SeatFailover::Spare,
+        clarp_kernel::quota_near::Failover::None => clarp_quota::SeatFailover::None,
+        clarp_kernel::quota_near::Failover::Unknown => clarp_quota::SeatFailover::Unknown,
+    }
 }
 
 /// What a tool's account is as an agent's row says it: used up, near a limit, and all known
 /// per-window percentages for the composer meter (issue 869).
 type Said = (Option<Value>, Option<Value>, Option<Value>);
 
-/// What is used of the window that a used-up account's row names, set on the row (no more
-/// than all of it), and when it begins anew written as the row's other moments are (UTC, to
-/// the second), whatever form the tool gave it in.
-fn with_used(mut used_up: Option<Value>, used: impl FnOnce(&str) -> Option<f64>) -> Option<Value> {
-    if let Some(said) = &mut used_up {
-        let window = said["window"].as_str().unwrap_or("").to_string();
-        let used = used(&window).map(|used| used.clamp(0.0, 100.0));
-        said["used_percentage"] = json!(used);
-        let resets_at = said["resets_at"].as_str().and_then(quota::from_text);
-        said["resets_at"] = json!(resets_at.map(quota::moment));
-    }
-    used_up
+fn with_used(used_up: Option<Value>, used: impl FnOnce(&str) -> Option<f64>) -> Option<Value> {
+    clarp_quota::normalize_used_up(used_up, used, quota::from_text, quota::moment)
 }
 
 fn codex_said(kept: &Kept, tool: Tool<'_>, login: Option<Login<'_>>, now_ms: i64) -> Said {
@@ -270,31 +216,4 @@ fn claude_said(kept: &Standing, tool: Tool<'_>, active: Option<&str>, now_ms: i6
     };
     let meter = kept.windows_meter(tool, active, now_ms);
     (used_up, near, meter)
-}
-
-const VERIFICATION_MS: i64 = 60_000;
-
-#[derive(Clone)]
-pub(crate) struct LoginAccount {
-    pub account: String,
-    pub method: &'static str,
-}
-
-#[derive(Clone)]
-enum LoginProof {
-    Failed,
-    Verified,
-    Described(LoginAccount),
-}
-
-struct Verification {
-    stamp: [u8; 32],
-    at: i64,
-    proof: LoginProof,
-}
-
-impl Verification {
-    fn is_current(&self, stamp: [u8; 32], now: i64) -> bool {
-        self.stamp == stamp && (0..VERIFICATION_MS).contains(&(now - self.at))
-    }
 }

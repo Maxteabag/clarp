@@ -386,8 +386,8 @@ impl Worker {
                     told["event"] = json!(event.id());
                     told["alert"] = json!(alert);
                     told["message_id"] = told["source_message_id"].clone();
-                    let order = crate::pusher::Order::observe(self.setup.clock.as_ref());
-                    order.event(&mut told);
+                    let order = crate::pusher::observe_order(self.setup.clock.as_ref());
+                    crate::pusher::stamp_order_event(order, &mut told);
                     let (body_loc, extra) = crate::pusher::preview_keys(record, &told);
                     // A phone that is not listening is pushed to, when the rule says so.
                     if told["push"] == true && alert {

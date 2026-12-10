@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use serde_json::Value;
+
 use super::*;
 
 fn record(session: &str, home: &str, provider: &str) -> AgentRecord {
@@ -110,7 +112,7 @@ fn bound_privacy_only_the_owner_changes_a_bound_agents_binding() {
     };
     let speaking = Binding {
         cloud_speech: Some(true),
-        ..Binding::of(&bound)
+        ..binding_of(&bound)
     };
     for to in [&unbound, &speaking] {
         assert!(!must_ask(&Reader::Owner, &bound, to));
@@ -123,7 +125,7 @@ fn bound_privacy_only_the_owner_changes_a_bound_agents_binding() {
     assert!(!must_ask(
         &Reader::agent(&free),
         &bound,
-        &Binding::of(&bound)
+        &binding_of(&bound)
     ));
     assert!(!must_ask(&Reader::agent(&free), &free, &speaking));
 }
@@ -132,7 +134,7 @@ fn bound_privacy_only_the_owner_changes_a_bound_agents_binding() {
 fn bound_privacy_blanks_a_withheld_agents_objects_and_keeps_its_name_and_state() {
     let bound = record("ada", "/homes/ada", "theirs");
     let free = record("ben", "", "");
-    let withheld = Withheld::among([&bound, &free], &Reader::agent(&free)).unwrap();
+    let withheld = withheld_among([&bound, &free], &Reader::agent(&free)).unwrap();
     let mut answer = json!({"agents": [
         {"session": "ada", "agent_id": "id-ada", "name": "ADA", "state": "working",
          "busy": true, "last_message": "the customer's figures",
@@ -157,13 +159,13 @@ fn bound_privacy_blanks_a_withheld_agents_objects_and_keeps_its_name_and_state()
     assert_eq!(answer["agents"][1]["last_message"], "hello");
     assert!(answer["agents"][1].get("words_withheld").is_none());
     // A reader that may read everything has nothing withheld.
-    assert!(Withheld::among([&bound, &free], &Reader::agent(&bound)).is_none());
+    assert!(withheld_among([&bound, &free], &Reader::agent(&bound)).is_none());
 }
 
 #[test]
 fn bound_privacy_blanks_a_withheld_agents_events_in_a_stream() {
     let bound = record("ada", "/homes/ada", "theirs");
-    let withheld = Withheld::among([&bound], &Reader::Unknown).unwrap();
+    let withheld = withheld_among([&bound], &Reader::Unknown).unwrap();
     let frame =
         b"id: 4\ndata: {\"type\":\"log-row\",\"session\":\"ada\",\"text\":\"secret\"}\n\n";
     let out = String::from_utf8(withheld.frame(frame)).unwrap();
@@ -180,7 +182,7 @@ fn bound_privacy_blanks_a_withheld_agents_chat_preview_as_its_row() {
     // agent as its row does: a reader who may not read it gets its ids, numbers and state,
     // and no words.
     let bound = record("ada", "/homes/ada", "theirs");
-    let withheld = Withheld::among([&bound], &Reader::Unknown).unwrap();
+    let withheld = withheld_among([&bound], &Reader::Unknown).unwrap();
     let preview = |session: &str| {
         let event = json!({
             "type": "agent-roster", "kind": "preview", "agent_id": format!("id-{session}"),
@@ -222,7 +224,7 @@ fn bound_privacy_blanks_a_withheld_agents_chat_preview_as_its_row() {
 #[test]
 fn bound_privacy_leaves_out_the_rows_a_withheld_agents_event_carries() {
     let bound = record("ada", "/homes/ada", "theirs");
-    let withheld = Withheld::among([&bound], &Reader::Unknown).unwrap();
+    let withheld = withheld_among([&bound], &Reader::Unknown).unwrap();
     let frame = concat!(
         "id: 9\ndata: {\"type\":\"transcript-updated\",\"session\":\"ada\",",
         "\"head_revision\":12,\"rows_from\":10,\"rows_latest\":12,",

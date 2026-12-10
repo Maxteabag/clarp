@@ -20,8 +20,8 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use clarp_kernel::oracle::{
-    self, Agent, CONTACT_KEY, ELEVEN_MODEL_KEY, ElevenVoice, PRIMARY_BACKEND_KEY,
-    PRIMARY_EFFORT_KEY, PRIMARY_MODEL_KEY, VOICE_KEY, Voices,
+    self, Agent, ELEVEN_MODEL_KEY, ElevenVoice, PRIMARY_BACKEND_KEY, PRIMARY_EFFORT_KEY,
+    PRIMARY_MODEL_KEY, VOICE_KEY, Voices,
 };
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -36,9 +36,12 @@ pub(crate) mod delegations;
 mod elevenlabs;
 pub(crate) mod handoffs;
 pub(crate) mod memory;
+mod port;
 mod router;
 mod tools;
 mod upstream;
+
+pub use port::OracleControlPort;
 
 type Answered = Result<Json<Value>, ApiError>;
 
@@ -149,72 +152,29 @@ pub(super) async fn ensure_internal_primary(app: &App) -> Result<Arc<Member>, St
 }
 
 /// `GET /oracle/primary`: configuration of the anonymous internal Oracle primary agent.
-async fn primary(State(app): State<App>) -> Json<Value> {
-    Json(primary_payload(&app.fleet.directory()))
+async fn primary<P: OracleControlPort>(State(port): State<P>) -> Json<Value> {
+    Json(port.primary_read().await)
 }
 
 /// `POST /oracle/primary` with optional `{"backend", "model", "effort"}`: validates, persists,
 /// and immediately applies changes to the internal Oracle agent if already provisioned.
-async fn configure_primary(State(app): State<App>, body: Bytes) -> Answered {
+async fn configure_primary<P: OracleControlPort>(State(port): State<P>, body: Bytes) -> Answered {
     let said = object(&body)?;
-    let _turn = app.oracle.turn.lock().await;
-    let current = primary_config(&app.fleet.directory());
-    let updated = clarp_oracle::validate_primary_update(
-        &current,
-        &said,
-        clarp_backend::canonical_id,
-        |b| clarp_backend::by_id(b).is_some(),
-        |backend, effort| clarp_kernel::roster::effort(effort, clarp_backend::efforts(backend)),
-    )
-    .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, err.message))?;
-
-    app.fleet
-        .set(vec![
-            (PRIMARY_BACKEND_KEY.to_string(), updated.backend),
-            (PRIMARY_MODEL_KEY.to_string(), updated.model),
-            (PRIMARY_EFFORT_KEY.to_string(), updated.effort),
-        ])
-        .await?;
-
-    let has_internal = app.fleet.directory().oracle_internal().is_some();
-    if has_internal && let Err(why) = ensure_internal_primary(&app).await {
-        return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why));
-    }
-
-    Ok(Json(primary_payload(&app.fleet.directory())))
+    port.primary_update(said).await.map(Json)
 }
 
 /// `GET /oracle/contact`: the contact, held against the agents there are now. One that
 /// names no agent any more is let go and said to be stale, once.
-async fn contact(State(app): State<App>) -> Answered {
-    let _turn = app.oracle.turn.lock().await;
-    let directory = app.fleet.directory();
-    let kept = directory.setting(CONTACT_KEY).unwrap_or("");
-    let (told, let_go) = oracle::contact(kept, &agents(&directory));
-    if let_go {
-        keep(&app, CONTACT_KEY, String::new()).await?;
-        let gone = &told.stale;
-        eprintln!(
-            "clarp-host: the Oracle's contact is no agent any more oracleContactStale cleared={gone:?}"
-        );
-    }
-    Ok(Json(told.told()))
+async fn contact<P: OracleControlPort>(State(port): State<P>) -> Answered {
+    port.contact_read().await.map(Json)
 }
 
 /// `POST /oracle/contact` with `{"session": "<a session, a name, or nothing>"}`: the contact
 /// is chosen, or cleared. A name that is no one agent's is refused, and what was kept stays.
-async fn choose_contact(State(app): State<App>, body: Bytes) -> Answered {
+async fn choose_contact<P: OracleControlPort>(State(port): State<P>, body: Bytes) -> Answered {
     let said = object(&body)?;
-    let _turn = app.oracle.turn.lock().await;
-    let directory = app.fleet.directory();
-    let named = said.get("session").unwrap_or(&Value::Null);
-    let chosen = oracle::choose_contact(named, &agents(&directory));
-    let (told, kept) = chosen.map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
-    keep(&app, CONTACT_KEY, kept.unwrap_or_default()).await?;
-    let session = Some(told.session.as_str()).filter(|session| !session.is_empty());
-    let session = session.unwrap_or("-");
-    eprintln!("clarp-host: the Oracle's contact is chosen oracleContactSet session={session}");
-    Ok(Json(told.told()))
+    let named = said.get("session").cloned().unwrap_or(Value::Null);
+    port.contact_choose(named).await.map(Json)
 }
 
 /// What is told of the voice a call of the Oracle runs on: the choice a phone made over the
@@ -272,14 +232,17 @@ impl VoicePicker {
 }
 
 /// `GET /oracle/voice-provider`: which voice model a call of the Oracle runs on.
-async fn voice(State(app): State<App>, Query(picker): Query<VoicePicker>) -> Json<Value> {
-    Json(picker.show(voice_told(&app, &app.fleet.directory())))
+async fn voice<P: OracleControlPort>(
+    State(port): State<P>,
+    Query(picker): Query<VoicePicker>,
+) -> Json<Value> {
+    Json(picker.show(port.voice_read().await))
 }
 
 /// `POST /oracle/voice-provider`: a phone chooses the voice of the calls to come. An invalid
 /// Eleven Realtime model is refused before keeping any part of the choice.
-async fn choose_voice(
-    State(app): State<App>,
+async fn choose_voice<P: OracleControlPort>(
+    State(port): State<P>,
     Query(picker): Query<VoicePicker>,
     body: Bytes,
 ) -> Answered {
@@ -287,8 +250,7 @@ async fn choose_voice(
     let named = said.get("provider").unwrap_or(&Value::Null);
     let chosen = oracle::choose_voice(named);
     let chosen = chosen.map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
-    let mut settings = vec![(VOICE_KEY.to_string(), chosen.to_string())];
-    if chosen == "elevenlabs"
+    let model = if chosen == "elevenlabs"
         && let Some(model) = said.get("model")
     {
         let model = model
@@ -297,50 +259,39 @@ async fn choose_voice(
             .ok_or_else(|| {
                 ApiError::new(StatusCode::BAD_REQUEST, "Unknown Eleven Realtime model")
             })?;
-        settings.push((ELEVEN_MODEL_KEY.to_string(), model.to_string()));
-    }
-    let _turn = app.oracle.turn.lock().await;
-    if chosen == "elevenlabs"
-        && !OwnerFile::new(app.config.speech_keys.clone())
-            .read()
-            .as_ref()
-            .is_some_and(eleven_realtime_enabled)
-    {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "Eleven Realtime is disabled on this Host",
-        ));
-    }
-    app.fleet.set(settings).await?;
-    let told = voice_told(&app, &app.fleet.directory());
-    let (selected, effective) = (&told["selected"], &told["provider"]);
-    eprintln!(
-        "clarp-host: the Oracle's voice is chosen oracleVoiceProvider selected={selected} \
-         effective={effective}"
-    );
+        Some(model.to_string())
+    } else {
+        None
+    };
+    let told = port.voice_choose(chosen, model).await?;
     Ok(Json(picker.show(told)))
 }
 
 /// `GET /oracle/status`: what calls of the Oracle this Host can hold.
-async fn status(State(app): State<App>) -> Json<Value> {
-    let has_openai_key = app.ears.key("openai").is_some();
-    let voice_choice = voice_told(&app, &app.fleet.directory());
-    Json(clarp_oracle::build_status_payload(
-        &clarp_oracle::StatusContractInput {
-            has_openai_key,
-            live_model: app.config.live_model,
-            default_voice: oracle::voice::voice(),
-            voice_choice: &voice_choice,
-        },
-    ))
+async fn status<P: OracleControlPort>(State(port): State<P>) -> Json<Value> {
+    Json(port.status_payload().await)
+}
+
+/// Generic SOLID router for the Oracle control-plane routes.
+pub fn control_routes_for<P: OracleControlPort>() -> Router<P> {
+    Router::new()
+        .route("/oracle/status", get(status::<P>))
+        .route(
+            "/oracle/contact",
+            get(contact::<P>).post(choose_contact::<P>),
+        )
+        .route(
+            "/oracle/primary",
+            get(primary::<P>).post(configure_primary::<P>),
+        )
+        .route(
+            "/oracle/voice-provider",
+            get(voice::<P>).post(choose_voice::<P>),
+        )
 }
 
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/oracle/status", get(status))
-        .route("/oracle/contact", get(contact).post(choose_contact))
-        .route("/oracle/primary", get(primary).post(configure_primary))
-        .route("/oracle/voice-provider", get(voice).post(choose_voice))
+    control_routes_for::<App>()
         .merge(delegations::routes())
         .merge(handoffs::routes())
         .merge(call::routes())

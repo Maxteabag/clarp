@@ -11,6 +11,7 @@ mod media_jobs;
 mod messages;
 mod notifications;
 mod snapshot;
+mod snapshot_types;
 
 use clarp_actor::Status;
 use clarp_kernel::agent::Rest;

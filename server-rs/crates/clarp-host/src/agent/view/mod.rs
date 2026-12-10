@@ -460,8 +460,8 @@ impl Worker {
                 told["event"] = json!(event.id());
                 told["alert"] = json!(alert);
                 told["message_id"] = told["source_message_id"].clone();
-                let order = crate::pusher::Order::observe(self.setup.clock.as_ref());
-                order.event(&mut told);
+                let order = crate::pusher::observe_order(self.setup.clock.as_ref());
+                crate::pusher::stamp_order_event(order, &mut told);
                 let (body_loc, extra) = crate::pusher::preview_keys(&record, &told);
                 // A phone that is not listening is pushed to, when the rule says so. With a
                 // sound when the agent still waits for an answer from the user.
@@ -519,8 +519,8 @@ impl Worker {
             if alert {
                 alert_queued = true;
                 let mut push = crate::pusher::failed(&record, &told);
-                push.order = crate::pusher::Order::observe(self.setup.clock.as_ref());
-                push.order.event(&mut told);
+                push.order = crate::pusher::observe_order(self.setup.clock.as_ref());
+                crate::pusher::stamp_order_event(push.order, &mut told);
                 self.setup.pusher.turn_done(push);
             } else {
                 // Switched off, or a muted agent's: the chat is marked unread, and no popup.
@@ -571,8 +571,8 @@ impl Worker {
                         && crate::notify_settings::alerts_in(directory.as_deref(), event, &record)
                     {
                         let mut push = crate::pusher::job_done(&record, &done);
-                        push.order = crate::pusher::Order::observe(self.setup.clock.as_ref());
-                        push.order.event(&mut done);
+                        push.order = crate::pusher::observe_order(self.setup.clock.as_ref());
+                        crate::pusher::stamp_order_event(push.order, &mut done);
                         self.setup.pusher.turn_done(push);
                         hub.publish(done, now);
                     }

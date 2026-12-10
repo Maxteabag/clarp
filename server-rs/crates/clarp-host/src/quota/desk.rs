@@ -11,9 +11,8 @@ use serde_json::{Value, json};
 
 use super::rollout::{Named, completed_at, drawn, taken, written_in};
 use super::{
-    CLAUDE, CODEX, Desk, Ending, Held, KIND, LOOKED_EVERY, LoginAccount, LoginProof, Looked,
-    Pooled, READ_ASKED_EVERY_MS, SAID_BY_CLAUDE, SEEN_IN, Said, UsedUp, Verification, With,
-    agy_in_use, claude_said, codex_said,
+    CLAUDE, CODEX, Desk, Ending, KIND, LoginAccount, LoginProof, Looked, Pooled, SAID_BY_CLAUDE,
+    SEEN_IN, Said, UsedUp, With, agy_in_use, claude_said, codex_said, seat_failover,
 };
 
 impl Desk {
@@ -21,40 +20,29 @@ impl Desk {
         self.verified
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(tool)
-            .filter(|seen| seen.is_current(stamp, now))
-            .map(|seen| (seen.at, seen.proof.clone()))
+            .proof(tool, stamp, now)
     }
 
     /// A verification is for one exact credential and can be shared with usage refreshes.
     pub(crate) fn login_result(&self, tool: &str, stamp: [u8; 32], now: i64) -> Option<bool> {
-        self.login_proof(tool, stamp, now)
-            .map(|(_, proof)| !matches!(proof, LoginProof::Failed))
+        self.verified
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .result(tool, stamp, now)
     }
 
     fn keep_verification(&self, tool: &str, stamp: [u8; 32], at: i64, proof: LoginProof) {
         self.verified
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(tool.into(), Verification { stamp, at, proof });
+            .keep(tool, stamp, at, proof);
     }
 
     fn keep_usage_verification(&self, tool: &str, stamp: [u8; 32], at: i64, valid: bool) {
-        let mut known = self.verified.lock().unwrap_or_else(PoisonError::into_inner);
-        if valid
-            && known.get(tool).is_some_and(|seen| {
-                seen.is_current(stamp, at) && matches!(seen.proof, LoginProof::Described(_))
-            })
-        {
-            // Keep the account's original expiry. Another quota read must not extend it.
-            return;
-        }
-        let proof = if valid {
-            LoginProof::Verified
-        } else {
-            LoginProof::Failed
-        };
-        known.insert(tool.into(), Verification { stamp, at, proof });
+        self.verified
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keep_usage(tool, stamp, at, valid);
     }
 
     pub(crate) async fn verify_login(
@@ -540,25 +528,6 @@ impl Desk {
     /// nothing: nothing is known to have changed.
     fn looked(&self, with: With<'_>, tool: &str, (used_up, near, meter): Said) -> Looked {
         self.version.fetch_add(1, Ordering::Release);
-        let shown = |all: &Looked| {
-            let (said, used) = match all.used_up.get(tool) {
-                Some(said) => (said, Value::Null),
-                None => {
-                    let said = all.near.get(tool)?;
-                    // In whole percents: the apps are told again as the share grows by one,
-                    // and not at every turn.
-                    (
-                        said,
-                        json!(said["used_percentage"].as_f64().map(f64::floor)),
-                    )
-                }
-            };
-            // To the minute: Codex says a window's reset a second apart from record to record.
-            let resets = said["resets_at"].as_str().and_then(quota::from_text);
-            let resets = resets.map(|ms| (ms + 30_000).div_euclid(60_000));
-            let what = |field: &str| said[field].clone();
-            Some((what("state"), what("window"), resets, used))
-        };
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         let (before, looked_at) = last.get_or_insert_with(Default::default);
         let keep = |of: &Arc<UsedUp>, said: Option<Value>| {
@@ -578,15 +547,11 @@ impl Desk {
         if first_look {
             looked_at.push(tool.to_string());
         }
-        let changed = !first_look && shown(before) != shown(&all);
+        let changed = !first_look
+            && clarp_quota::shown_signature(before, tool, quota::from_text)
+                != clarp_quota::shown_signature(&all, tool, quota::from_text);
         *before = all.clone();
-        // The first window named that begins anew: looked at again when it has. Set while
-        // what it is of is held, so that of two looks at once the later one's stands.
-        let resets = all.used_up.values().chain(all.near.values());
-        let wake = resets
-            .filter_map(|said| said["resets_at"].as_str().and_then(quota::from_text))
-            .filter(|at| *at > with.now_ms)
-            .min();
+        let wake = clarp_quota::earliest_reset_wake(&all, with.now_ms, quota::from_text);
         let mut kept = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
         let sooner = wake.is_some_and(|wake| kept.is_none_or(|kept| wake < kept));
         *kept = wake;
@@ -602,11 +567,6 @@ impl Desk {
         all
     }
 
-    /// A `provider-limit` event of a tool, as the apps are told it: a hard limit not at all
-    /// while another seat of the tool's pool would take the turn, else with `failover` and
-    /// when the pool regains room (`clarp_kernel::quota_near::limit_event`). A judgement that
-    /// no longer holds, or none yet, is not known: the limit is told, as `unknown`, since an
-    /// old reading of the seats never hides one.
     pub(super) fn pooled(&self, tool: &str, event: Value, now_ms: i64) -> Option<Value> {
         let pooled = self.pooled.lock().unwrap_or_else(PoisonError::into_inner);
         let holds = pooled.get(tool).filter(|pooled| now_ms < pooled.until_ms);
@@ -614,10 +574,6 @@ impl Desk {
         let (failover, near, regains) = holds.map_or((unknown, unknown, None), |pooled| {
             (pooled.failover, pooled.near, pooled.regains)
         });
-        // The seat a limit is of is the one the tool is on, as last judged, also where that
-        // judgement no longer holds: a switch judges again at once ([`look_again`]), so the last
-        // seat judged is the seat in use. A limit held while the reading is old is then still of
-        // a seat, and told once it is known that no seat would take the turn.
         let seat = pooled.get(tool).and_then(|pooled| pooled.seat.clone());
         drop(pooled);
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
@@ -628,67 +584,20 @@ impl Desk {
         } else {
             clarp_kernel::quota_near::limit_event(event.clone(), failover, regains)
         };
-        match (kind.as_str(), &told) {
-            // Not told now: kept, to be told if the pool cannot take the turn after all.
-            ("hard_limit", None) => {
-                held.insert(tool.to_string(), Held { event, seat });
-            }
-            // A warning not told, as another seat would take the turn or that cannot be known:
-            // kept the same way, unless a hard limit of the tool is held, which says more.
-            ("warning", None) => {
-                let hard = held
-                    .get(tool)
-                    .is_some_and(|held| held.event["kind"] == "hard_limit");
-                if !hard {
-                    held.insert(tool.to_string(), Held { event, seat });
-                }
-            }
-            // Told, or over: nothing is held for it any more.
-            ("hard_limit" | "recovered" | "unknown", _) => {
-                held.remove(tool);
-            }
-            _ => {}
-        }
+        held.record_outcome(tool, &kind, event, seat, told.is_some());
         told
     }
 
-    /// The hard limit held for a tool ([`Desk::pooled`]), to be told now that the pool cannot
-    /// take the turn: with `failover` and when the pool regains room, and only while the tool is
-    /// still on the seat the limit is of. A switch away from that seat took the turn, as the
-    /// pool was to (judged after it, with the seat switched to taken as used up, no seat may be
-    /// left, which says nothing of the limit held): the hold is let go. Nothing where none is
-    /// held, or its window has begun anew since.
     pub(super) fn release(&self, tool: &str, pooled: &Pooled, now_ms: i64) -> Option<Value> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        let of = held.get_mut(tool)?;
-        // A limit held before any seat was judged (none known when it came) is of the first seat
-        // judged after: the tool was on it then too, as a switch is judged at once.
-        if of.seat.is_none() {
-            of.seat.clone_from(&pooled.seat);
-        }
-        // The tool left the seat the limit is of: a switch took the turn, as the pool was to,
-        // and the limit is no longer the tool's to tell. Let go of it. (A Host that reads no
-        // seats has none before or after: the same.)
-        if of.seat != pooled.seat {
-            held.remove(tool);
-            return None;
-        }
-        // A hard limit is told once no other seat would take the turn, or that is not known (a
-        // used-up account is never hidden); a warning only once it is known that none would.
-        let warning = of.event["kind"] == "warning";
-        let ready = if warning {
-            pooled.near == clarp_kernel::quota_near::Failover::None
-        } else {
-            pooled.failover != clarp_kernel::quota_near::Failover::Spare
-        };
-        if !ready {
-            return None;
-        }
-        let event = held.remove(tool)?.event;
-        let resets = event["resets_at"].as_str().and_then(quota::from_text);
-        if resets.is_some_and(|resets| resets <= now_ms) {
-            return None;
-        }
+        let (event, warning) = held.take_ready(
+            tool,
+            &pooled.seat,
+            seat_failover(pooled.failover),
+            seat_failover(pooled.near),
+            now_ms,
+            quota::from_text,
+        )?;
         if warning {
             clarp_kernel::quota_near::warning_event(event, pooled.near)
         } else {
@@ -696,36 +605,25 @@ impl Desk {
         }
     }
 
-    /// When a turn of a tool that waits for an account shows that usage is there again, given
-    /// the reset its tool said (`clarp_actor::Pooled::shown_reset`): none while another seat
-    /// of the tool's pool would take the turn, since the Host is moving to it and no limit
-    /// holds the turn; where none would, the soonest of the tool's reset and the moment the
-    /// first seat regains room. Judged for the tool's default model. A judgement that no longer
-    /// holds, or none yet, leaves the tool's word.
     pub fn shown_reset(&self, tool: &str, resets_at_ms: Option<i64>, now_ms: i64) -> Option<i64> {
         let pooled = self.pooled.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(pooled) = pooled.get(tool).filter(|pooled| now_ms < pooled.until_ms) else {
             return resets_at_ms;
         };
-        match (pooled.failover, pooled.regains) {
-            (clarp_kernel::quota_near::Failover::Spare, _) => None,
-            (clarp_kernel::quota_near::Failover::None, Some(regains)) => {
-                Some(resets_at_ms.map_or(regains, |reset| reset.min(regains)))
-            }
-            _ => resets_at_ms,
-        }
+        clarp_quota::shown_reset_for_pool(
+            seat_failover(pooled.failover),
+            pooled.regains,
+            resets_at_ms,
+        )
     }
 
-    /// Has the accounts looked at again when the first seat of a pool that a used-up row waits
-    /// on regains room (`None`: no row waits on one), which the tool's own word does not name.
-    /// Kept apart from the tools' windows, so that a look at those does not lose it.
     pub(super) fn wake_by(&self, at: Option<i64>, now_ms: i64) {
         let at = at.filter(|at| *at > now_ms);
         let mut kept = self
             .pool_wake
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let sooner = at.is_some_and(|at| kept.is_none_or(|kept| kept <= now_ms || at < kept));
+        let sooner = clarp_quota::should_wake_sooner(*kept, at, now_ms);
         *kept = at;
         drop(kept);
         if sooner {
@@ -733,33 +631,18 @@ impl Desk {
         }
     }
 
-    /// Whether the seats are to be read again for the moment a seat regained room: once for
-    /// each such moment.
-    /// Whether the seats may be read for a tool whose reading is old: once a minute at most,
-    /// however often its rows ask.
     pub(super) fn may_read(&self, now_ms: i64) -> bool {
-        let mut asked = self
-            .read_asked
+        self.read_asked
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let (last, failed) = *asked;
-        // Once a minute, twice as long after each read that left the reading old, to sixteen
-        // minutes: a tool that keeps failing is not run every minute while a row is near.
-        let every = READ_ASKED_EVERY_MS << failed.min(4);
-        let due = last.is_none_or(|at| now_ms - at >= every);
-        if due {
-            asked.0 = Some(now_ms);
-        }
-        due
+            .unwrap_or_else(PoisonError::into_inner)
+            .may_read(now_ms)
     }
 
-    /// A read of the seats asked for an old reading ended: whether the reading is fresh now.
     pub(super) fn read_done(&self, fresh: bool) {
-        let mut asked = self
-            .read_asked
+        self.read_asked
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        asked.1 = if fresh { 0 } else { asked.1.saturating_add(1) };
+            .unwrap_or_else(PoisonError::into_inner)
+            .record_result(fresh);
     }
 
     pub(super) fn read_once_for(&self, at: i64) -> bool {
@@ -769,21 +652,12 @@ impl Desk {
         first
     }
 
-    /// How long until the accounts are looked at again: every five minutes, and a second
-    /// after the first window that an agent's row names begins anew, or the first seat of a
-    /// pool regains room, where that is sooner.
     pub(super) fn next_look(&self, now_ms: i64) -> Duration {
         let wake = *self.wake.lock().unwrap_or_else(PoisonError::into_inner);
         let pool_wake = *self
             .pool_wake
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let wakes = [wake, pool_wake].into_iter().flatten();
-        let until = wakes.filter(|at| *at > now_ms).min();
-        let until = until.map(|at| at - now_ms + 1_000);
-        let until = until.and_then(|ms| u64::try_from(ms).ok());
-        until.map_or(LOOKED_EVERY, |ms| {
-            Duration::from_millis(ms).min(LOOKED_EVERY)
-        })
+        clarp_quota::next_look_delay(wake, pool_wake, now_ms)
     }
 }

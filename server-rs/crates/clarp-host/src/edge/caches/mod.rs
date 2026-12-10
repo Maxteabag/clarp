@@ -167,34 +167,39 @@ pub(in crate::edge) fn claude_config_dir(home: &std::path::Path) -> std::path::P
         .unwrap_or_else(|| home.join(".claude"))
 }
 
-pub(in crate::edge) fn push_quota_auth_stamps(
-    home: &std::path::Path,
-    stamps: &mut Vec<Option<crate::owner::FileStamp>>,
-) -> Option<()> {
-    let mut push = |path: Option<&std::path::Path>| -> Option<()> {
-        stamps.push(crate::owner::FileStamp::snapshot_stamp(path)?);
-        Some(())
-    };
+/// Stack-allocated 6-slot array of quota auth file stamps (avoids a heap `Vec` per snapshot poll).
+pub(in crate::edge) type QuotaAuthStamps = [Option<crate::owner::FileStamp>; 6];
+
+pub(in crate::edge) fn quota_auth_stamps_array(home: &std::path::Path) -> Option<QuotaAuthStamps> {
     let claude_dir = claude_config_dir(home);
     let claude_named = std::env::var_os("CLAUDE_CONFIG_FILE")
         .filter(|p| !p.is_empty())
         .map(std::path::PathBuf::from);
-    push(claude_named.as_deref())?;
-    push(Some(&claude_dir.join(".claude.json")))?;
     let claude_parent_json = claude_dir.parent().map(|p| p.join(".claude.json"));
-    push(claude_parent_json.as_deref())?;
-    push(Some(&claude_dir.join("profiles/.current_profile")))?;
-    push(Some(&claude_dir.join(".credentials.json")))?;
     let codex_dir = crate::past::codex_home(home);
-    push(Some(&codex_dir.join("auth.json")))?;
+    Some([
+        crate::owner::FileStamp::snapshot_stamp(claude_named.as_deref())?,
+        crate::owner::FileStamp::snapshot_stamp(Some(&claude_dir.join(".claude.json")))?,
+        crate::owner::FileStamp::snapshot_stamp(claude_parent_json.as_deref())?,
+        crate::owner::FileStamp::snapshot_stamp(Some(
+            &claude_dir.join("profiles/.current_profile"),
+        ))?,
+        crate::owner::FileStamp::snapshot_stamp(Some(&claude_dir.join(".credentials.json")))?,
+        crate::owner::FileStamp::snapshot_stamp(Some(&codex_dir.join("auth.json")))?,
+    ])
+}
+
+pub(in crate::edge) fn push_quota_auth_stamps(
+    home: &std::path::Path,
+    stamps: &mut Vec<Option<crate::owner::FileStamp>>,
+) -> Option<()> {
+    stamps.extend_from_slice(&quota_auth_stamps_array(home)?);
     Some(())
 }
 
-pub(in crate::edge) fn quota_auth_stamps() -> Option<Vec<Option<crate::owner::FileStamp>>> {
+pub(in crate::edge) fn quota_auth_stamps() -> Option<QuotaAuthStamps> {
     let home = crate::config::home();
-    let mut stamps = Vec::with_capacity(6);
-    push_quota_auth_stamps(&home, &mut stamps)?;
-    Some(stamps)
+    quota_auth_stamps_array(&home)
 }
 
 pub(in crate::edge) fn faces_dir_stamps(app: &App) -> Option<(Option<DirStamp>, Option<DirStamp>)> {

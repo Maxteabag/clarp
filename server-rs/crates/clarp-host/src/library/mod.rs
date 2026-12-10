@@ -17,7 +17,6 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use axum::extract::{Extension, Path, Query, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_actor::{Actor, ActorError, Kept, Outputs};
 use clarp_kernel::artifacts::decisions::{self, Ask, Given, OnBehalf};
@@ -54,6 +53,7 @@ mod artifact_routes;
 mod cache;
 mod decision_routes;
 mod pages;
+mod port;
 mod wire_rows;
 
 #[cfg(test)]
@@ -69,16 +69,14 @@ pub(crate) use cache::{
 };
 pub(crate) use decision_routes::{asked_of, decide, request};
 pub(crate) use pages::shown;
+pub use port::{ArtifactsPort, routes_for};
 
-use artifact_routes::{
-    Params, create_artifact, get_artifact, list_artifacts, pinned_artifacts, post_artifact,
-};
+use artifact_routes::Params;
 use cache::{
     CachedArtifactsEntry, CachedInboxEntry, CachedPinnedEntry, InboxCacheKey, InboxCursorError,
     PinnedCacheKey, books_match, evict_library_vec, lookup_owner_artifacts, select_artifacts,
     select_inbox_page, select_pinned, weak_arc_eq,
 };
-use decision_routes::{attention, create_decision, post_decision, updates_page};
 use pages::{
     all_shown, hydrate_plan_row, hydrate_plans_for_selected, load_pages_for_selected,
     omit_plan_history, page_of, representation, spec_of,
@@ -574,18 +572,6 @@ fn percent_decoded(part: &str) -> String {
 
 /// The routes of the library and the inbox.
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/artifacts", get(list_artifacts).post(create_artifact))
-        .route("/artifacts/{*rest}", get(get_artifact).post(post_artifact))
-        .route("/pinned-artifacts", get(pinned_artifacts))
-        .route("/artifact-catalogs/clarp.form/1", get(render_spec::catalog))
-        .route(
-            "/artifact-catalogs/clarp.form/2",
-            get(render_spec::catalog_v2),
-        )
-        .route("/decisions", post(create_decision))
-        .route("/decisions/{*rest}", post(post_decision))
-        .route("/attention", get(attention))
-        .route("/attention/inbox", get(updates_page))
+    routes_for::<App>()
 }
 

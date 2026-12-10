@@ -6,13 +6,6 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::edge::{ApiError, App};
-use axum::{
-    body::Body,
-    extract::{Query, State},
-    http::{HeaderMap, StatusCode},
-    response::Response,
-};
 use clarp_vocabulary::audio as domain;
 use serde_json::Value;
 const AGE: Duration = domain::CLIP_MAX_AGE;
@@ -105,7 +98,7 @@ fn sweep(root: &Path, now: SystemTime) -> io::Result<()> {
     Ok(())
 }
 
-fn load(root: &Path, trace: &str) -> Option<(Value, Vec<u8>)> {
+pub(super) fn load(root: &Path, trace: &str) -> Option<(Value, Vec<u8>)> {
     if !valid(trace) {
         return None;
     }
@@ -138,51 +131,6 @@ fn load(root: &Path, trace: &str) -> Option<(Value, Vec<u8>)> {
         return None;
     }
     Some((meta, bytes))
-}
-
-pub async fn get(
-    State(app): State<App>,
-    Query(q): Query<std::collections::HashMap<String, String>>,
-    headers: HeaderMap,
-) -> Result<Response, ApiError> {
-    let root = app.config.data_dir.clone();
-    let trace = q.get("trace_id").cloned().unwrap_or_default();
-    let (meta, bytes) = tokio::task::spawn_blocking(move || load(&root, &trace))
-        .await
-        .ok()
-        .flatten()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no retained audio for that trace"))?;
-    let kind = domain::clip_content_type(&meta);
-    let total = bytes.len() as u64;
-    let mut response = Response::builder().header("accept-ranges", "bytes");
-    let part =
-        clarp_kernel::media::byte_range(&crate::media::header_text(&headers, "range"), total);
-    let bytes = axum::body::Bytes::from(bytes);
-    let body = match part {
-        clarp_kernel::media::Part::Whole => bytes,
-        clarp_kernel::media::Part::Bytes { first, last } => {
-            response = response
-                .status(StatusCode::PARTIAL_CONTENT)
-                .header("content-range", format!("bytes {first}-{last}/{total}"));
-            bytes.slice(first as usize..=last as usize)
-        }
-        clarp_kernel::media::Part::Missing => {
-            response = response
-                .status(StatusCode::RANGE_NOT_SATISFIABLE)
-                .header("content-range", format!("bytes */{total}"));
-            axum::body::Bytes::new()
-        }
-    };
-    response
-        .header("content-type", kind)
-        .header("content-length", body.len())
-        .body(Body::from(body))
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "retained audio unavailable",
-            )
-        })
 }
 
 #[cfg(test)]

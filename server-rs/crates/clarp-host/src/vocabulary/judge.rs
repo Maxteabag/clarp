@@ -1,8 +1,7 @@
 //! Optional small-decision judgment service (junk transcript filtering and working-label checks).
 //! Delegates provider resolution, circuit breaking, request/response framing, and settings
-//! validation to [`clarp_vocabulary::judge`] while keeping only HTTP transport and Axum routes here.
-use crate::edge::{ApiError, App};
-use axum::{Json, body::Bytes, extract::State, http::StatusCode};
+//! validation to [`clarp_vocabulary::judge`] while keeping only HTTP transport here.
+use crate::edge::App;
 use clarp_vocabulary::judge::{
     self as domain, JUNK_SYSTEM_PROMPT, LABELS_SYSTEM_PROMPT, ProviderAvailability, SITES,
     SettingsSnapshot,
@@ -188,7 +187,7 @@ pub async fn kept(app: &App, text: String) -> String {
     }
 }
 
-fn provider_availability(app: &App) -> ProviderAvailability {
+pub(super) fn provider_availability(app: &App) -> ProviderAvailability {
     ProviderAvailability {
         openai: app.ears.key("openai").is_some(),
         anthropic: app.ears.key("anthropic").is_some(),
@@ -197,7 +196,7 @@ fn provider_availability(app: &App) -> ProviderAvailability {
     }
 }
 
-fn status(app: &App) -> Value {
+pub(super) fn status(app: &App) -> Value {
     let dir = app.fleet.directory();
     let sites: serde_json::Map<_, _> = SITES
         .iter()
@@ -220,30 +219,6 @@ fn status(app: &App) -> Value {
         sites,
         resolved: resolved.as_ref(),
     })
-}
-
-pub async fn get(State(app): State<App>) -> Json<Value> {
-    Json(domain::build_settings_response(
-        status(&app),
-        provider_availability(&app),
-    ))
-}
-
-pub async fn set(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
-    let data: Value = serde_json::from_slice(&body)
-        .ok()
-        .filter(Value::is_object)
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "bad json"))?;
-    let changes = domain::validate_settings_patch(&data)
-        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))?;
-    app.fleet.set(changes).await?;
-    app.ears.judge.record(true, false);
-    Ok(Json(json!({
-        "ok": true,
-        "settings": status(&app),
-        "available_providers": domain::available_providers(provider_availability(&app)),
-        "recommended_models": domain::recommended_models()
-    })))
 }
 
 #[cfg(test)]

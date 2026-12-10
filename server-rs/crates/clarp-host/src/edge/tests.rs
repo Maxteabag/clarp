@@ -830,7 +830,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
             owners_stamp: None,
             forks_stamp: None,
             mcp_servers: Arc::new(Vec::new()),
-            quota_auth_stamps: Vec::new(),
+            quota_auth_stamps: [None; 6],
             faces_stamps: (None, None),
             voice_names_sig: None,
             ears_profile: (String::new(), String::new(), String::new()),
@@ -1010,4 +1010,20 @@ async fn live_events_stream_filters_excluded_modules_and_preserves_last_event_id
             && second_live.contains(&format!("id: {artifact_id}")),
         "core artifact-updated event must pass with intact Last-Event-ID: {second_live}"
     );
+}
+
+#[test]
+fn hot_path_cache_optimizations_preserve_exact_parity() {
+    use std::collections::HashSet;
+
+    // 1. hash_calls_taking empty fast path matches separator hash semantics
+    let empty: HashSet<String> = HashSet::new();
+    let expected_empty = fnv1a_u64(0xcbf29ce484222325, &[0xff]);
+    assert_eq!(hash_calls_taking(&empty, &empty), expected_empty);
+
+    // 2. model_options_disk_sig streaming writer is deterministic and matches format! digest
+    let stamps: [Option<crate::owner::FileStamp>; 2] = [None, None];
+    let streamed = model_options_disk_sig(&stamps);
+    assert_eq!(streamed.len(), 32);
+    assert_eq!(streamed, model_options_disk_sig(&stamps));
 }

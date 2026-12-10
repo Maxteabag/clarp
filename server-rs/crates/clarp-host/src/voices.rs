@@ -17,11 +17,10 @@ use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Extension, Json, Router};
+use axum::{Json, Router};
 use clarp_kernel::said::{self, resolve_voice};
 use clarp_kernel::voices::{self, Agent, Speech};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use toml::Table;
 
@@ -29,6 +28,9 @@ use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{Amend, Directory};
 use crate::media::header_text;
 use crate::owner;
+
+mod port;
+pub use port::{VoiceCatalogPort, routes_for};
 
 /// The engines that speak which are built into this Host.
 use crate::voice::{Audition, BUILT};
@@ -138,21 +140,8 @@ async fn engines_told(State(app): State<App>) -> Json<Value> {
     ))
 }
 
-/// `POST /tts/providers`: choosing the engine from an app. Who speaks is read from the
-/// owner's file here.
-async fn choose(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
-    let data: Value = serde_json::from_slice(&body).map_err(|_| bad("bad json"))?;
-    let google_refusal = app.mouth.google_refusal().await;
-    let validated =
-        clarp_voice::profile::validate_provider_selection(&data, google_refusal, &BUILT).map_err(
-            |err| match err {
-                clarp_voice::profile::SpeechSettingsError::Conflict(code) => {
-                    ApiError::new(StatusCode::CONFLICT, code)
-                }
-                clarp_voice::profile::SpeechSettingsError::BadRequest(msg) => bad(msg),
-            },
-        )?;
-    let changes = validated.into_directory_changes();
+/// Persists validated provider selection changes and broadcasts the update.
+async fn choose_validated(app: App, changes: Vec<(String, String)>) -> Result<Value, ApiError> {
     app.fleet.set(changes).await.map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -164,7 +153,7 @@ async fn choose(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiE
         .publish(crate::profile::changed_for_all(), app.clock.now_ms());
     let Json(mut result) = engines_told(State(app)).await;
     result["restart_scheduled"] = json!(false);
-    Ok(Json(result))
+    Ok(result)
 }
 
 
@@ -360,42 +349,27 @@ async fn settings_voices(
     }))
 }
 
-/// `POST /agent-voice` with `{session, voice_id, provider}`: an agent is given a voice, for
-/// one engine when the engine is named. A voice another agent has is refused.
 async fn agent_voice(
-    State(app): State<App>,
-    Extension(principal): Extension<Principal>,
+    app: App,
+    principal: Principal,
     headers: HeaderMap,
-    body: Bytes,
+    session: String,
+    voice: String,
+    raw_provider: String,
 ) -> Result<Response, ApiError> {
-    let said: Map<String, Value> = if body.is_empty() {
-        Map::new()
-    } else {
-        match serde_json::from_slice(&body) {
-            Ok(Value::Object(said)) => said,
-            _ => return Err(bad("bad json")),
-        }
-    };
-    let session = crate::edge::body_text(&said, "session")?;
-    let voice = crate::edge::body_text(&said, "voice_id")?;
-    let raw_provider = crate::edge::body_text(&said, "provider")?;
-    if session.is_empty() || voice.is_empty() {
-        return Err(bad("session and voice_id required"));
-    }
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
-    let inferred = said::infer_provider(voice);
-    let needs_google =
-        raw_provider.eq_ignore_ascii_case("google")
-            || (raw_provider.is_empty() && inferred == Some("google"));
+    let inferred = said::infer_provider(&voice);
+    let needs_google = raw_provider.eq_ignore_ascii_case("google")
+        || (raw_provider.is_empty() && inferred == Some("google"));
     let google_refusal = if needs_google {
         app.mouth.google_refusal().await
     } else {
         None
     };
     let validated = clarp_voice::profile::validate_agent_voice_request(
-        session,
-        voice,
-        raw_provider,
+        &session,
+        &voice,
+        &raw_provider,
         inferred,
         google_refusal,
         voices::google_has,
@@ -638,19 +612,8 @@ async fn cartesia_voices(
     }
 }
 
-async fn controller_narration(
-    State(app): State<App>,
-    uri: axum::http::Uri,
-    headers: HeaderMap,
-) -> Response {
+async fn controller_narration(app: App, text: String, headers: HeaderMap) -> Response {
     use clarp_kernel::controller_narration::{self as narration, PERSONA};
-    let Some(text) = narration::text(uri.query().unwrap_or_default()) else {
-        return ApiError::plain(
-            StatusCode::BAD_REQUEST,
-            "text required (at most 240 characters)",
-        )
-        .into_response();
-    };
     let directory = app.fleet.directory();
     let owners = app.mouth.owners_shared(&directory);
     let settings = owner::voices(&owners);
@@ -725,35 +688,24 @@ async fn cartesia_preview(
     }
 }
 
-async fn legacy_preview(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
-    let data = crate::personas::object(&body)?;
-    let voice = crate::edge::body_text(&data, "voice_id")?;
-    let text = crate::edge::body_text(&data, "text")?;
-    let session = crate::edge::body_text(&data, "session")?;
-    if voice.is_empty() {
-        return Err(bad("voice_id required"));
-    }
-    let text = if text.is_empty() {
-        clarp_voice::preview::LEGACY_PREVIEW_DEFAULT_TEXT
-    } else {
-        text
-    };
+async fn legacy_preview(
+    app: App,
+    session: String,
+    voice: String,
+    text: String,
+) -> Result<Value, ApiError> {
     let default;
     let session = if session.is_empty() {
         let owners = app.mouth.owners_shared(&app.fleet.directory());
         default = owner::text_at(&owners, &["server", "default_session"])
             .unwrap_or_else(|| "claude".into());
-        &default
+        default.as_str()
     } else {
-        session
+        session.as_str()
     };
     let name = app
         .mouth
-        .legacy_preview(
-            session,
-            voice,
-            clarp_kernel::python::first(text, clarp_voice::preview::LEGACY_PREVIEW_MAX_CHARS),
-        )
+        .legacy_preview(session, &voice, &text)
         .await
         .map_err(|e| {
             ApiError::new(
@@ -765,22 +717,16 @@ async fn legacy_preview(State(app): State<App>, body: Bytes) -> Result<Json<Valu
                 &e,
             )
         })?;
-    Ok(Json(json!({"ok":true,"url":format!("/audio/{name}")})))
+    Ok(json!({"ok":true,"url":format!("/audio/{name}")}))
 }
 
-async fn voice_events(State(app): State<App>, body: Bytes) -> Result<Json<Value>, ApiError> {
-    let data = Value::Object(crate::personas::object(&body)?);
-    let batch =
-        clarp_kernel::voice_timeline::batch(&data, app.clock.now_ms()).map_err(|(code, why)| {
-            ApiError::new(
-                StatusCode::from_u16(code).unwrap_or(StatusCode::BAD_REQUEST),
-                why,
-            )
-        })?;
-    let count = app.fleet.append_voice(batch.rows).await?;
-    Ok(Json(
-        json!({"ok":true,"stored":count,"clock_offset_ms":batch.offset,"server_now":app.clock.now_ms()}),
-    ))
+async fn voice_events_store(
+    app: App,
+    rows: Vec<Value>,
+    offset: Option<i64>,
+) -> Result<Value, ApiError> {
+    let count = app.fleet.append_voice(rows).await?;
+    Ok(json!({"ok":true,"stored":count,"clock_offset_ms":offset,"server_now":app.clock.now_ms()}))
 }
 
 async fn timeline(app: App, raw: Option<String>, grouped: bool) -> Result<Json<Value>, ApiError> {
@@ -815,33 +761,8 @@ async fn timeline(app: App, raw: Option<String>, grouped: bool) -> Result<Json<V
     })?
 }
 
-async fn event_rows(
-    State(app): State<App>,
-    axum::extract::RawQuery(query): axum::extract::RawQuery,
-) -> Result<Json<Value>, ApiError> {
-    timeline(app, query, false).await
-}
-
-async fn utterance_rows(
-    State(app): State<App>,
-    axum::extract::RawQuery(query): axum::extract::RawQuery,
-) -> Result<Json<Value>, ApiError> {
-    timeline(app, query, true).await
-}
-
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/voice-catalog", get(catalog))
-        .route("/tts/providers", get(engines_told).post(choose))
-        .route("/voices", get(settings_voices))
-        .route("/agent-voice", post(agent_voice))
-        .route("/voice-preview", get(preview))
-        .route("/cartesia-voices", get(cartesia_voices))
-        .route("/controller-narration", get(controller_narration))
-        .route("/cartesia-voice-preview", get(cartesia_preview))
-        .route("/preview", post(legacy_preview))
-        .route("/voice-events", get(event_rows).post(voice_events))
-        .route("/voice-events/utterances", get(utterance_rows))
+    routes_for::<App>()
 }
 
 #[cfg(test)]

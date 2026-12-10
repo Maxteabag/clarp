@@ -2130,3 +2130,59 @@ fn log_budget_in_place_truncation_and_header_compaction_preserve_utf8_wire_parit
     assert_eq!(summary.chars().count(), 237);
     assert_eq!(summary, format!("{}…", "å".repeat(236)));
 }
+
+#[test]
+fn typed_activity_and_live_activity_borrow_static_strings_with_exact_json_parity() {
+    use std::borrow::Cow;
+
+    let rec = AgentRecord {
+        agent_id: "a1".into(),
+        session: "ada".into(),
+        persona: "Ada".into(),
+        backend: "codex".into(),
+        ..Default::default()
+    };
+    let spawned = status(None, None);
+    let typed_spawned = activity_typed(&rec, &spawned, None);
+    assert!(matches!(typed_spawned.kind, Cow::Borrowed("spawned")));
+    assert!(matches!(typed_spawned.action, Cow::Borrowed("started")));
+    assert!(matches!(typed_spawned.summary, Cow::Borrowed("Started")));
+    assert!(matches!(typed_spawned.tool, Cow::Borrowed("")));
+    assert!(matches!(typed_spawned.file_path, Cow::Borrowed("")));
+    assert_eq!(
+        serde_json::to_value(&typed_spawned).unwrap(),
+        json!({
+            "type": "agent-activity",
+            "agent_id": "a1",
+            "session": "ada",
+            "persona": "Ada",
+            "kind": "spawned",
+            "phase": "spawned",
+            "action": "started",
+            "state": "idle",
+            "status": "ok",
+            "summary": "Started",
+            "ts": 0,
+        })
+    );
+
+    let done = status(None, Some(Outcome::Completed));
+    let typed_done = activity_typed(&rec, &done, None);
+    assert!(matches!(typed_done.kind, Cow::Borrowed("done")));
+    assert!(matches!(typed_done.action, Cow::Borrowed("done")));
+    assert!(matches!(typed_done.summary, Cow::Borrowed("Done")));
+    let done_json = serde_json::to_value(&typed_done).unwrap();
+    let legacy_done = activity(&rec, &done);
+    for key in ["type", "agent_id", "session", "persona", "kind", "phase", "action", "state", "status", "summary", "ts"] {
+        assert_eq!(done_json[key], legacy_done[key], "mismatch on key {key}");
+    }
+
+    let thinking = status(Some(Activity::Thinking), None);
+    let live = live_activity_typed(&rec, &thinking, "codex", None, None).unwrap();
+    assert!(matches!(live.headline, Some(Cow::Borrowed("Thinking"))));
+    let live_json = serde_json::to_value(&live).unwrap();
+    let expected = summary(&rec, &thinking, "codex", None, None, false);
+    for key in ["state", "headline", "since_ms", "turn_id", "turn_started_ms", "running_tools"] {
+        assert_eq!(live_json[key], expected["live_activity"][key], "mismatch on live_activity.{key}");
+    }
+}

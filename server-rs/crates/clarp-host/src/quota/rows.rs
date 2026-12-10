@@ -5,7 +5,9 @@ use std::sync::PoisonError;
 
 use serde_json::{Value, json};
 
-use super::{CLAUDE, CODEX, LOOKED_EVERY, Looked, Pooled, Told, UsedUp, With};
+use super::{CLAUDE, CODEX, Looked, Pooled, Told, UsedUp, With, seat_failover};
+#[cfg(test)]
+pub(crate) use clarp_quota::{POOL_NOT_KNOWN, POOL_TAKES_IT};
 
 /// What the agents' rows say of their tools' accounts (`backend_quota`): used up, and else
 /// near a limit, where no other seat of the tool would take the agent's turn.
@@ -153,29 +155,22 @@ pub(crate) fn pool_cancels(
     provider: &str,
     spent: bool,
 ) -> Option<&'static str> {
-    use clarp_kernel::quota_near::Failover;
-    // Of each model the tool runs for an agent: told where the turn of any of them would find
-    // no other seat.
-    let all = verdicts.get(provider).filter(|all| !all.is_empty())?;
-    if all.iter().any(|verdict| verdict.tells(spent)) {
-        return None;
-    }
-    let judged = |verdict: &Verdicts| if spent { verdict.used_up } else { verdict.near };
-    Some(
-        if all.iter().all(|verdict| judged(verdict) == Failover::Spare) {
-            POOL_TAKES_IT
-        } else {
-            POOL_NOT_KNOWN
-        },
-    )
+    let mapped: BTreeMap<String, Vec<clarp_quota::VerdictPair>> = verdicts
+        .iter()
+        .map(|(k, list)| {
+            (
+                k.clone(),
+                list.iter()
+                    .map(|v| clarp_quota::VerdictPair {
+                        near: seat_failover(v.near),
+                        used_up: seat_failover(v.used_up),
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    clarp_quota::pool_cancels(&mapped, provider, spent)
 }
-
-/// Why a receipt is not delivered where another seat of the tool's pool would take the turn.
-pub(crate) const POOL_TAKES_IT: &str =
-    "Another seat of the pool would take the turn; the Host moves to it";
-/// Why a receipt that a window runs low is not delivered where whether another seat would take
-/// the turn cannot be told: a warning is for a pool near its end.
-pub(crate) const POOL_NOT_KNOWN: &str = "Whether another seat of the pool would take the turn could not be told; no warning is given on that";
 
 /// Whether another seat of a tool's pool would take a turn of one model, judged now as the
 /// agents' rows judge it: from an account near a limit, and from one used up.
@@ -183,21 +178,6 @@ pub(crate) const POOL_NOT_KNOWN: &str = "Whether another seat of the pool would 
 pub(crate) struct Verdicts {
     pub near: clarp_kernel::quota_near::Failover,
     pub used_up: clarp_kernel::quota_near::Failover,
-}
-
-impl Verdicts {
-    /// Whether a notice of the account in use is told, as a row would say it: one that the
-    /// window runs low only where no other seat would take the turn (a warning that cannot be
-    /// known to hold is not given); one that nothing is left, unless another seat would take
-    /// it.
-    pub fn tells(self, spent: bool) -> bool {
-        use clarp_kernel::quota_near::Failover;
-        if spent {
-            self.used_up != Failover::Spare
-        } else {
-            self.near == Failover::None
-        }
-    }
 }
 
 /// Whether another seat of a tool's pool would take a turn, for each model the tool runs for an
@@ -290,10 +270,7 @@ pub async fn look_again(app: &crate::edge::App) {
                 None => {}
             }
             // To the minute, as the rows' resets are compared ([`Desk::looked`]).
-            (
-                failover.word(),
-                regains.map(|ms| (ms + 30_000).div_euclid(60_000)),
-            )
+            (failover.word(), regains.map(clarp_quota::round_to_minute))
         } else if rows.looked.near.contains_key(tool) {
             (rows.failover(tool, &model).word(), None)
         } else {
@@ -371,13 +348,12 @@ pub(super) fn judge(
     let (failover, regains) =
         clarp_kernel::quota_near::used_up_failover(accounts, tool, model, selector, desk);
     let near = clarp_kernel::quota_near::failover(accounts, tool, model, selector, desk);
-    let most = now + i64::try_from(LOOKED_EVERY.as_millis()).unwrap_or(i64::MAX);
     let fresh = clarp_kernel::quota_near::fresh_until(tool, desk);
     Pooled {
         failover,
         near,
         regains,
-        until_ms: fresh.map_or(most, |fresh| fresh.min(most)),
+        until_ms: clarp_quota::pool_judgment_expiry(now, fresh),
         seat: clarp_kernel::quota_near::seat_in_use(tool, desk),
     }
 }

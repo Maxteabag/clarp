@@ -35,7 +35,7 @@ pub(in crate::edge) struct SnapshotCacheKey {
     pub(in crate::edge) owners_stamp: Option<crate::owner::FileStamp>,
     pub(in crate::edge) forks_stamp: Option<crate::owner::FileStamp>,
     pub(in crate::edge) mcp_servers: Arc<Vec<String>>,
-    pub(in crate::edge) quota_auth_stamps: Vec<Option<crate::owner::FileStamp>>,
+    pub(in crate::edge) quota_auth_stamps: QuotaAuthStamps,
     pub(in crate::edge) faces_stamps: (Option<DirStamp>, Option<DirStamp>),
     pub(in crate::edge) voice_names_sig: Option<String>,
     pub(in crate::edge) ears_profile: (String, String, String),
@@ -104,7 +104,7 @@ pub(in crate::edge) struct OneAgentCacheKey {
     pub(in crate::edge) calls_hash: u64,
     pub(in crate::edge) owners_stamp: Option<crate::owner::FileStamp>,
     pub(in crate::edge) forks_stamp: Option<crate::owner::FileStamp>,
-    pub(in crate::edge) quota_auth_stamps: Vec<Option<crate::owner::FileStamp>>,
+    pub(in crate::edge) quota_auth_stamps: QuotaAuthStamps,
     pub(in crate::edge) faces_stamps: (Option<DirStamp>, Option<DirStamp>),
     pub(in crate::edge) voice_names_sig: Option<String>,
     pub(in crate::edge) ears_profile: (String, String, String),
@@ -571,19 +571,23 @@ pub(in crate::edge) fn hash_calls_taking(
     defaults: &HashSet<String>,
     available: &HashSet<String>,
 ) -> u64 {
-    let mut a: Vec<&str> = defaults.iter().map(String::as_str).collect();
-    a.sort_unstable();
-    let mut b: Vec<&str> = available.iter().map(String::as_str).collect();
-    b.sort_unstable();
     let mut hash: u64 = 0xcbf29ce484222325;
-    for s in a {
-        hash = fnv1a_u64(hash, s.as_bytes());
-        hash = fnv1a_u64(hash, &[1]);
+    if !defaults.is_empty() {
+        let mut a: Vec<&str> = defaults.iter().map(String::as_str).collect();
+        a.sort_unstable();
+        for s in a {
+            hash = fnv1a_u64(hash, s.as_bytes());
+            hash = fnv1a_u64(hash, &[1]);
+        }
     }
     hash = fnv1a_u64(hash, &[0xff]);
-    for s in b {
-        hash = fnv1a_u64(hash, s.as_bytes());
-        hash = fnv1a_u64(hash, &[2]);
+    if !available.is_empty() {
+        let mut b: Vec<&str> = available.iter().map(String::as_str).collect();
+        b.sort_unstable();
+        for s in b {
+            hash = fnv1a_u64(hash, s.as_bytes());
+            hash = fnv1a_u64(hash, &[2]);
+        }
     }
     hash
 }

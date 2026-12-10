@@ -134,9 +134,11 @@ pub(super) fn payload<'a>(job: &'a Job, server_id: &str, face: (&str, bool)) -> 
         ),
     };
     match job {
-        Job::Turn(done, _) => done.order.event(&mut value),
-        Job::Request(asked) => asked.order.event(&mut value),
-        Job::Read(read) if read.decision_id.is_empty() => read.order.boundary(&mut value),
+        Job::Turn(done, _) => stamp_order_event(done.order, &mut value),
+        Job::Request(asked) => stamp_order_event(asked.order, &mut value),
+        Job::Read(read) if read.decision_id.is_empty() => {
+            stamp_order_boundary(read.order, &mut value);
+        }
         _ => {}
     }
     (value, id)
@@ -155,13 +157,14 @@ pub fn live_rows(
         .push
         .active()
         .filter(|row| {
-            row.provider == "fcm"
-                && row.platform == "android"
-                && row.principal.starts_with("device_")
-                && directory.can_receive(&row.principal)
-                && !without.contains(&row.principal)
-                && serde_json::from_str::<Vec<String>>(&row.supported_conversation_modes)
-                    .is_ok_and(|modes| modes.iter().any(|mode| mode == "agent_live_v1"))
+            clarp_push::is_live_ring_eligible_row(
+                &row.provider,
+                &row.platform,
+                &row.principal,
+                directory.can_receive(&row.principal),
+                without,
+                &row.supported_conversation_modes,
+            )
         })
         .map(|r| (r.token.clone(), r.principal.clone()))
         .collect()
@@ -361,15 +364,16 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }
         let background = matches!(job, Job::BadgeWake | Job::Read(_));
         let collapse_id = match job {
-            Job::BadgeWake => "badge-sync".into(),
+            Job::BadgeWake => clarp_push::BADGE_SYNC_COLLAPSE_ID.into(),
             Job::Read(read) => push::read_collapse_id(&read.session, &read.decision_id),
             _ => push::collapse_id(&payload),
         };
+        let meta = clarp_push::frame_meta(background, collapse_id);
         let push = Push {
             payload: &payload,
-            collapse_id: &collapse_id,
-            push_type: if background { "background" } else { "alert" },
-            priority: if background { "5" } else { "10" },
+            collapse_id: &meta.collapse_id,
+            push_type: meta.push_type.as_str(),
+            priority: meta.priority.as_str(),
         };
         let delivery = if row.provider == "fcm" {
             let mut context = serde_json::json!({"agent_id":agent_id});
@@ -382,8 +386,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                     &row.token,
                     &payload,
                     &context,
-                    if background { "5" } else { "10" },
-                    &collapse_id,
+                    meta.priority.as_str(),
+                    &meta.collapse_id,
                     false,
                 ),
                 grant_revoked: false,
@@ -431,7 +435,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         if delivery.grant_revoked {
             works.fleet.pushed(row.token.clone(), Pushed::GrantRevoked);
         }
-        let shown: String = row.token.chars().take(12).collect();
+        let shown = clarp_push::token_preview(&row.token);
         match delivery.outcome {
             Outcome::Sent => {
                 sent += 1;

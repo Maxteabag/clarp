@@ -35,6 +35,9 @@ members = [
     "crates/clarp-vocabulary",
     "crates/clarp-schedules",
     "crates/clarp-skills",
+    "crates/clarp-quota",
+    "crates/clarp-privacy",
+    "crates/clarp-push",
 ]
 
 [workspace.package]
@@ -75,6 +78,9 @@ clarp-org = { path = "crates/clarp-org" }
 clarp-vocabulary = { path = "crates/clarp-vocabulary" }
 clarp-schedules = { path = "crates/clarp-schedules" }
 clarp-skills = { path = "crates/clarp-skills" }
+clarp-quota = { path = "crates/clarp-quota" }
+clarp-privacy = { path = "crates/clarp-privacy" }
+clarp-push = { path = "crates/clarp-push" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "io-util"] }

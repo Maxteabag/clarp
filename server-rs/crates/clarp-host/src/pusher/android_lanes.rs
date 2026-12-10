@@ -16,10 +16,7 @@ struct Pending {
 impl Pending {
     fn finish(mut self, android: Counted) {
         let total = self.rang.alert.get_or_insert_with(Counted::default);
-        total.enabled |= android.enabled;
-        total.sent += android.sent;
-        total.failed += android.failed;
-        total.disabled += android.disabled;
+        total.merge(android);
         if let Some(told) = self.told {
             let _ = told.send(self.rang);
         }

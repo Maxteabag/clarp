@@ -322,7 +322,10 @@ dependencies = [
  "clarp-oracle",
  "clarp-org",
  "clarp-ports",
+ "clarp-privacy",
  "clarp-protocol",
+ "clarp-push",
+ "clarp-quota",
  "clarp-schedules",
  "clarp-sealed",
  "clarp-shim",
@@ -441,6 +444,14 @@ name = "clarp-ports"
 version = "0.0.1"
 
 [[package]]
+name = "clarp-privacy"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-protocol"
 version = "0.0.1"
 dependencies = [
@@ -452,6 +463,22 @@ dependencies = [
 name = "clarp-provider-hook"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "clarp-push"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "clarp-quota"
+version = "0.0.1"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

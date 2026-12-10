@@ -507,7 +507,7 @@ impl Fleet {
             &[crate::pusher::display_name(helper)],
         );
         let notification_id = format!("helper-{}-{now}", helper.agent_id);
-        let order = crate::pusher::Order::observe(self.works.clock.as_ref());
+        let order = crate::pusher::observe_order(self.works.clock.as_ref());
         let mut told = serde_json::json!({
             "type": "user-notification",
             "event": Event::HelperReport.id(),
@@ -531,7 +531,7 @@ impl Fleet {
             "alert": true,
             "muted": false,
         });
-        order.event(&mut told);
+        crate::pusher::stamp_order_event(order, &mut told);
         self.works.hub.publish(told, now);
         let mut extra = serde_json::Map::new();
         extra.insert("helper_agent_id".into(), serde_json::json!(helper.agent_id));

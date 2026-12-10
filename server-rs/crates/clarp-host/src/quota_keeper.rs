@@ -698,7 +698,7 @@ async fn deliver(app: &App, keeper: &Keeper, receipts: &mut BTreeMap<String, Rec
                         .to_string()
                 };
                 let done = TurnDone {
-                    order: crate::pusher::Order::observe(app.clock.as_ref()),
+                    order: crate::pusher::observe_order(app.clock.as_ref()),
                     badge: false,
                     unread: false,
                     session: said("session"),

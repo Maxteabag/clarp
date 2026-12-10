@@ -476,7 +476,7 @@ fn the_boot_and_the_router_never_check_a_module() {
 /// at or below 850 lines so monoliths do not grow back after modularization.
 #[test]
 fn no_workspace_source_file_exceeds_850_lines() {
-    const MIN_CRATES: usize = 34;
+    const MIN_CRATES: usize = 37;
     const MAX_LINES: usize = 850;
     let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -539,6 +539,9 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-teams",
         "clarp-schedules",
         "clarp-skills",
+        "clarp-quota",
+        "clarp-privacy",
+        "clarp-push",
     ];
     const ZERO_TOKIO_FEATURES: &[&str] = &[
         "clarp-feature-sdk",
@@ -556,6 +559,9 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-intentions",
         "clarp-schedules",
         "clarp-skills",
+        "clarp-quota",
+        "clarp-privacy",
+        "clarp-push",
     ];
     const FORBIDDEN: &[&str] = &["clarp-host", "axum"];
 

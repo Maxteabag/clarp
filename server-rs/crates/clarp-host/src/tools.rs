@@ -309,7 +309,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
     // as an agent that cannot say whose it is.
     let reader = crate::bound_privacy::reader_of_call(app, call, owner_token).await;
     let reader = reader.unwrap_or(crate::bound_privacy::Reader::Unknown);
-    let withheld = crate::bound_privacy::Withheld::of(app, &reader);
+    let withheld = crate::bound_privacy::withheld_of(app, &reader);
     if let Some(withheld) = &withheld
         && let Some(refused) = crate::bound_privacy::tool_refused(app, call, withheld)
     {

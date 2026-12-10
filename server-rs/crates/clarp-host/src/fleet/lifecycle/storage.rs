@@ -364,9 +364,9 @@ impl Fleet {
         }
         if announce {
             let now = self.now_ms();
-            let order = crate::pusher::Order::observe(self.works.clock.as_ref());
+            let order = crate::pusher::observe_order(self.works.clock.as_ref());
             let mut focus = wire::focus(&record);
-            order.boundary(&mut focus);
+            crate::pusher::stamp_order_boundary(order, &mut focus);
             self.works.hub.publish(focus, now);
             // The chat is open on a device: the phones take its notifications down.
             self.works.pusher.read(crate::pusher::Read {

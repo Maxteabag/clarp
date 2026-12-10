@@ -1,0 +1,13 @@
+[package]
+name = "clarp-quota"
+description = "Quota domain: window normalization, seat/pool failover verdicts, reset-time/cooldown backoff, held limit release policies, rollout parsing, and pure wire types without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

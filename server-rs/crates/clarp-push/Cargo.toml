@@ -1,0 +1,13 @@
+[package]
+name = "clarp-push"
+description = "Push domain: payload framing metadata, badge/collapse-key/priority rules, device token validation, observation ordering, read/ring deduplication, and delivery backoff policies without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

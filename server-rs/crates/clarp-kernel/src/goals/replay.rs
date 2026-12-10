@@ -517,7 +517,8 @@ impl GoalReplay {
             plan.goal_wiped = true;
         } else if plan.goal_enabled && !plan.goal_wiped {
             for (k, v) in parsed.set {
-                if plan.decided_fields.insert(k.clone()) {
+                if !plan.decided_fields.contains(&k) {
+                    plan.decided_fields.insert(k.clone());
                     plan.goal_fields.insert(k, v);
                 }
             }
@@ -549,18 +550,17 @@ impl GoalReplay {
             }
         }
         for (idx, item) in parsed.items.into_iter().enumerate().rev() {
-            match plan.items.entry(item.item_id.clone()) {
-                std::collections::hash_map::Entry::Occupied(mut slot) => {
-                    slot.get_mut().0 = (seq, idx);
-                }
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(((seq, idx), item));
-                }
+            if let Some(slot) = plan.items.get_mut(&item.item_id) {
+                slot.0 = (seq, idx);
+            } else {
+                plan.items.insert(item.item_id.clone(), ((seq, idx), item));
             }
         }
         for row in parsed.subgoals.into_iter().rev() {
-            let id = row["subgoal_id"].as_str().unwrap_or_default().to_owned();
-            plan.subgoals.entry(id).or_insert(row);
+            let id = row["subgoal_id"].as_str().unwrap_or_default();
+            if !plan.subgoals.contains_key(id) {
+                plan.subgoals.insert(id.to_owned(), row);
+            }
         }
         for doc in parsed.documents.into_iter().rev() {
             self.documents_rev.push(Arc::new(doc));
@@ -692,18 +692,17 @@ impl GoalReplay {
             }
         }
         for (idx, item) in record.items.into_iter().enumerate().rev() {
-            match plan.items.entry(item.item_id.clone()) {
-                std::collections::hash_map::Entry::Occupied(mut slot) => {
-                    slot.get_mut().0 = (seq, idx);
-                }
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(((seq, idx), item));
-                }
+            if let Some(slot) = plan.items.get_mut(&item.item_id) {
+                slot.0 = (seq, idx);
+            } else {
+                plan.items.insert(item.item_id.clone(), ((seq, idx), item));
             }
         }
         for row in record.subgoals.into_iter().rev() {
-            let id = row["subgoal_id"].as_str().unwrap_or_default().to_owned();
-            plan.subgoals.entry(id).or_insert(row);
+            let id = row["subgoal_id"].as_str().unwrap_or_default();
+            if !plan.subgoals.contains_key(id) {
+                plan.subgoals.insert(id.to_owned(), row);
+            }
         }
         for doc in record.documents.into_iter().rev() {
             self.documents_rev.push(Arc::new(doc));
@@ -756,7 +755,7 @@ impl GoalReplay {
     pub fn finish(mut self) -> (GoalBook, BTreeMap<String, i64>) {
         let mut ordered: Vec<(u64, PlanReplay)> =
             self.plans.into_values().map(|p| (p.first_seq, p)).collect();
-        ordered.sort_by_key(|(first_seq, _)| *first_seq);
+        ordered.sort_unstable_by_key(|(first_seq, _)| *first_seq);
 
         let mut accounting: BTreeMap<String, Arc<VecDeque<Value>>> = BTreeMap::new();
         let mut plans: BTreeMap<String, Arc<Plan>> = BTreeMap::new();
@@ -789,14 +788,24 @@ impl GoalReplay {
                     history_summary: None,
                 }
             });
-            let mut plan_history: Vec<Value> = Vec::new();
-            for chunk in replay.plan_history_chunks_rev.into_iter().rev() {
-                plan_history.extend(chunk);
-            }
-            plan_history.shrink_to_fit();
+            let plan_history: Vec<Value> = if replay.plan_history_chunks_rev.len() == 1 {
+                replay
+                    .plan_history_chunks_rev
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default()
+            } else {
+                let total_history: usize =
+                    replay.plan_history_chunks_rev.iter().map(Vec::len).sum();
+                let mut combined = Vec::with_capacity(total_history);
+                for chunk in replay.plan_history_chunks_rev.into_iter().rev() {
+                    combined.extend(chunk);
+                }
+                combined
+            };
             let mut items_with_pos: Vec<((u64, usize), Item)> =
                 replay.items.into_values().collect();
-            items_with_pos.sort_by_key(|(pos, _)| *pos);
+            items_with_pos.sort_unstable_by_key(|(pos, _)| *pos);
             let items: Vec<Item> = items_with_pos.into_iter().map(|(_, item)| item).collect();
             let mut subgoal_rows: Vec<Value> = replay.subgoals.into_values().collect();
             if !subgoal_rows.is_empty() {

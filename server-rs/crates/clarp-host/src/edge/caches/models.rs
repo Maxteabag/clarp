@@ -45,10 +45,29 @@ pub(in crate::edge) fn model_options_disk_sig(
     stamps: &[Option<crate::owner::FileStamp>],
 ) -> String {
     use sha2::{Digest as _, Sha256};
+    use std::fmt::Write as _;
+
+    struct ByteCounter(usize);
+    impl std::fmt::Write for ByteCounter {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 += s.len();
+            Ok(())
+        }
+    }
+
+    struct DigestWriter<'a>(&'a mut Sha256);
+    impl std::fmt::Write for DigestWriter<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0.update(s.as_bytes());
+            Ok(())
+        }
+    }
+
     let mut digest = Sha256::new();
-    let debug_stamps = format!("{stamps:?}");
-    digest.update((debug_stamps.len() as u64).to_le_bytes());
-    digest.update(debug_stamps.as_bytes());
+    let mut counter = ByteCounter(0);
+    let _ = write!(&mut counter, "{stamps:?}");
+    digest.update((counter.0 as u64).to_le_bytes());
+    let _ = write!(&mut DigestWriter(&mut digest), "{stamps:?}");
     for var in [
         "HOME",
         "PATH",

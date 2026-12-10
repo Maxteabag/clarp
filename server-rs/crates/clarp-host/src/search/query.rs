@@ -7,7 +7,7 @@ use clarp_store_sqlite::search::{Matched, SearchError, Whole};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::bound_privacy::{Reader, Withheld};
+use crate::bound_privacy::Reader;
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::Member;
 use crate::wire;
@@ -75,7 +75,7 @@ pub(crate) async fn find(app: &App, reader: &Reader, asking: Asking) -> Result<V
         (true, false) => Whole::Count,
         (true, true) => Whole::Positions,
     };
-    let withheld = Withheld::of(app, reader);
+    let withheld = crate::bound_privacy::withheld_of(app, reader);
     let directory = app.fleet.directory();
     let searched: Vec<&std::sync::Arc<Member>> = directory
         .members

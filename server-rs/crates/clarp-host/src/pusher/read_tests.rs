@@ -30,10 +30,10 @@ fn wall_clock_rollback_preserves_a_new_alert_and_its_escalation() {
     let last = std::sync::Mutex::new(Order::default());
     let read = Read {
         session: "vera".into(),
-        order: Order::allocate(&last, || 1000),
+        order: allocate_order(&last, || 1000),
         ..Default::default()
     };
-    let alert = Order::allocate(&last, || 999);
+    let alert = allocate_order(&last, || 999);
     let mut reads = Reads::default();
     assert!(reads.due(&read));
     assert!(!reads.opened_since("vera", alert));

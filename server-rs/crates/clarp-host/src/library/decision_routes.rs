@@ -177,8 +177,8 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
         told["body_loc_args"] = serde_json::json!(loc.args);
     }
     let now = app.clock.now_ms();
-    let order = crate::pusher::Order::observe(app.clock.as_ref());
-    order.event(&mut told);
+    let order = crate::pusher::observe_order(app.clock.as_ref());
+    crate::pusher::stamp_order_event(order, &mut told);
     app.hub.publish(told, now);
     app.pusher.requested(Requested {
         order,

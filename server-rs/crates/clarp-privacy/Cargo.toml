@@ -1,0 +1,13 @@
+[package]
+name = "clarp-privacy"
+description = "Bound-privacy domain: reader access rules, route classification table, JSON/SSE redaction engine, owner-approval policy cards, and pure wire types without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

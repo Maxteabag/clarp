@@ -1,55 +1,19 @@
-use serde_json::Value;
+pub use clarp_privacy::{TOOL_REFUSED, UNPLACED_UPDATE};
 
-use super::{REFUSED, Reader, Withheld, may_read, refusal_words};
+use super::{AsAgentPrivacy, REFUSED, Withheld, refusal_words};
 use crate::edge::App;
 use crate::fleet::AgentRecord;
-
-// ---- what a bound agent sends ------------------------------------------------------------------
 
 /// What an agent is given of a message a bound agent sends it, where it may not read the
 /// sender: that one came, and not what it says. `None` where it may read it.
 pub fn withheld_message(sender: &AgentRecord, recipient: &AgentRecord) -> Option<String> {
-    if may_read(&Reader::agent(recipient), sender) {
-        return None;
-    }
-    Some(format!(
-        "{} sent you a message. Its words are withheld: it is bound to a model provider of \
-         its own, and you are not one of the agents its owner lets read it.",
-        sender.persona
-    ))
+    clarp_privacy::withheld_message(&sender.as_agent_privacy(), &recipient.as_agent_privacy())
 }
 
 /// What a team member is given of an update a bound teammate posted, where it may not read
 /// that teammate; `None` where it may.
 pub fn withheld_update(sender: &AgentRecord, reader: &AgentRecord) -> Option<String> {
-    if may_read(&Reader::agent(reader), sender) {
-        return None;
-    }
-    Some("posted an update (words withheld: bound to a model provider of its own)".to_string())
-}
-
-/// What a team member is given of an update whose sender, or whose reader, the Host cannot
-/// place: it is withheld, since it cannot be said who may read it.
-pub const UNPLACED_UPDATE: &str =
-    "posted an update (words withheld: its sender could not be placed)";
-
-// ---- the agents' own tools ------------------------------------------------------------------
-
-/// The exit code a tool's read of a withheld agent's words ends with (`EX_NOPERM`).
-pub const TOOL_REFUSED: i32 = 77;
-
-/// Whether a verb of an agent's tool reads what one agent wrote: its goals and their
-/// documents, the artifacts it published and the cards it asked.
-fn reads_about(tool: &str, verb: &str) -> bool {
-    match tool {
-        "clarp-goal" | "clarp-agent-tasks" => true,
-        "clarp-agent-artifacts" => matches!(
-            verb,
-            "list" | "wait" | "form-events" | "report-history" | "attention"
-        ),
-        "clarp-story" => matches!(verb, "list" | "delete"),
-        _ => false,
-    }
+    clarp_privacy::withheld_update(&sender.as_agent_privacy(), &reader.as_agent_privacy())
 }
 
 /// The refusal of a tool's read about a withheld agent: one named by its session or id, by a
@@ -60,7 +24,7 @@ pub fn tool_refused(
     withheld: &Withheld,
 ) -> Option<crate::tools::ToolAnswer> {
     let verb = call.argv.first().map_or("", String::as_str);
-    if !reads_about(&call.tool, verb) {
+    if !clarp_privacy::reads_about(&call.tool, verb) {
         return None;
     }
     let goals = !matches!(call.tool.as_str(), "clarp-agent-artifacts" | "clarp-story");
@@ -92,13 +56,8 @@ pub fn tool_blanked(
     mut answer: crate::tools::ToolAnswer,
     withheld: &Withheld,
 ) -> crate::tools::ToolAnswer {
-    let Ok(mut printed) = serde_json::from_str::<Value>(answer.stdout.trim()) else {
-        return answer;
-    };
-    if withheld.walk(&mut printed) {
-        let shown = serde_json::to_string_pretty(&printed).unwrap_or_default();
-        answer.stdout = format!("{shown}\n");
+    if let Some(redacted) = withheld.blank_json_stdout(&answer.stdout) {
+        answer.stdout = redacted;
     }
     answer
 }
-
