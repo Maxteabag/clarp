@@ -143,6 +143,7 @@ CREATE TABLE IF NOT EXISTS mcp_approvals (
     status TEXT NOT NULL,
     resolved_by_user_id TEXT,
     resolved_at INTEGER,
+    expires_at INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
 );
 
@@ -256,6 +257,11 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
+        // Backfill expires_at column on pre-existing databases.
+        let _ = conn.execute(
+            "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -268,6 +274,11 @@ impl Db {
              PRAGMA foreign_keys = ON;",
         )?;
         conn.execute_batch(SCHEMA_SQL)?;
+        // Backfill expires_at column on pre-existing databases.
+        let _ = conn.execute(
+            "ALTER TABLE mcp_approvals ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })

@@ -3,9 +3,9 @@ use axum::http::StatusCode;
 use axum::routing::{delete, post};
 use axum::{Json, Router};
 use org_core::{
-    get_meta_conn, issue_device_tokens, load_user_groups, now_ms, random_token_hex,
-    random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Principal, Role,
-    UserProfile, HOST_TOKEN_TTL_MS,
+    constant_time_eq, get_meta_conn, issue_device_tokens, load_user_groups, now_ms,
+    random_token_hex, random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError,
+    AppState, Principal, Role, UserProfile, HOST_TOKEN_TTL_MS,
 };
 use rusqlite::{params, OptionalExtension};
 use serde::Deserialize;
@@ -46,12 +46,13 @@ async fn bootstrap(
     }
 
     let result = state.db.with_conn(|conn| {
+        let already_bootstrapped = get_meta_conn(conn, "bootstrapped")?.as_deref() == Some("1");
         let owner_count: i64 = conn.query_row(
             "SELECT COUNT(1) FROM users WHERE role = 'org_owner'",
             [],
             |row| row.get(0),
         )?;
-        if owner_count > 0 {
+        if already_bootstrapped || owner_count > 0 {
             return Err(ApiError::conflict(
                 "already_bootstrapped",
                 "organization already has an org_owner",
@@ -62,7 +63,7 @@ async fn bootstrap(
             ApiError::unauthorized("invalid_bootstrap_token", "bootstrap token not configured")
         })?;
         let provided_hash = sha256_hex(req.bootstrap_token.as_bytes());
-        if provided_hash != expected_hash {
+        if !constant_time_eq(provided_hash.as_bytes(), expected_hash.as_bytes()) {
             record_audit(
                 conn,
                 None,
@@ -98,6 +99,10 @@ async fn bootstrap(
         )?;
         let (access_token, refresh_token) = issue_device_tokens(conn, &user_id, &device_id)?;
         set_meta_conn(conn, "bootstrapped", "1")?;
+        conn.execute(
+            "DELETE FROM org_meta WHERE key = 'bootstrap_token_hash'",
+            [],
+        )?;
 
         record_audit(
             conn,
@@ -170,6 +175,13 @@ async fn create_invite(
             "cannot invite org_owner via invite",
         ));
     }
+    let trimmed_email = req.email.trim();
+    if trimmed_email.is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_email",
+            "email must be non-empty",
+        ));
+    }
 
     let now = now_ms();
     let invite_id = format!("inv_{}", uuid::Uuid::new_v4().simple());
@@ -180,13 +192,35 @@ async fn create_invite(
     let room_ids_json = serde_json::to_string(&req.room_ids)?;
 
     state.db.with_conn(|conn| {
+        let existing_target: Option<(String, String, i64)> = conn
+            .query_row(
+                "SELECT id, role, active FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1",
+                params![trimmed_email],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        if let Some((_existing_id, existing_role, existing_active)) = existing_target {
+            if existing_active == 0 {
+                return Err(ApiError::forbidden(
+                    "user_inactive",
+                    "cannot create an invite for a deactivated user account",
+                ));
+            }
+            if existing_role == "org_owner" && !principal.is_org_owner() {
+                return Err(ApiError::forbidden(
+                    "cannot_invite_owner",
+                    "only org_owner can create an invite for an org_owner account",
+                ));
+            }
+        }
+
         conn.execute(
             "INSERT INTO invites (id, code_hash, email, display_name, role, groups_json, room_ids_json, expires_at, used, created_by, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?10)",
             params![
                 invite_id,
                 code_hash,
-                req.email.trim(),
+                trimmed_email,
                 req.display_name.trim(),
                 parsed_role.as_str(),
                 groups_json,
@@ -234,6 +268,7 @@ struct InviteRow {
     room_ids_json: String,
     expires_at: i64,
     used: i64,
+    created_by: Option<String>,
 }
 
 async fn join_with_invite(
@@ -244,7 +279,7 @@ async fn join_with_invite(
     let result = state.db.with_conn(|conn| {
         let row: Option<InviteRow> = conn
             .query_row(
-                "SELECT id, email, display_name, role, groups_json, room_ids_json, expires_at, used
+                "SELECT id, email, display_name, role, groups_json, room_ids_json, expires_at, used, created_by
                  FROM invites WHERE code_hash = ?1",
                 params![code_hash],
                 |r| {
@@ -257,6 +292,7 @@ async fn join_with_invite(
                         room_ids_json: r.get(5)?,
                         expires_at: r.get(6)?,
                         used: r.get(7)?,
+                        created_by: r.get(8)?,
                     })
                 },
             )
@@ -271,6 +307,7 @@ async fn join_with_invite(
             room_ids_json,
             expires_at,
             used,
+            created_by,
         }) = row
         else {
             return Err(ApiError::unauthorized("invalid_invite", "invite not found"));
@@ -288,71 +325,118 @@ async fn join_with_invite(
             return Err(ApiError::gone("invite_expired", "invite code has expired"));
         }
 
-        conn.execute(
-            "UPDATE invites SET used = 1 WHERE id = ?1",
-            params![invite_id],
-        )?;
-
-        let role = Role::from_str_role(&role_str).unwrap_or(Role::Member);
-        let existing_user: Option<String> = conn
+        let invite_role = Role::from_str_role(&role_str).unwrap_or(Role::Member);
+        type ExistingUserRow = (String, String, String, i64);
+        let existing_user: Option<ExistingUserRow> = conn
             .query_row(
-                "SELECT id FROM users WHERE email = ?1",
+                "SELECT id, display_name, role, active FROM users WHERE LOWER(email) = LOWER(?1) LIMIT 1",
                 params![email],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
 
-        let user_id = match existing_user {
-            Some(uid) => {
-                conn.execute(
-                    "UPDATE users SET display_name = ?1, role = ?2, active = 1 WHERE id = ?3",
-                    params![display_name, role.as_str(), uid],
-                )?;
-                uid
+        if let Some((_, _, ref existing_role_str, existing_active)) = existing_user {
+            if existing_active == 0 {
+                return Err(ApiError::forbidden(
+                    "user_inactive",
+                    "cannot redeem an invite for a deactivated user account",
+                ));
+            }
+            if existing_role_str == "org_owner" {
+                let creator_is_owner = match created_by.as_deref() {
+                    Some(cid) => conn
+                        .query_row(
+                            "SELECT role FROM users WHERE id = ?1",
+                            params![cid],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()?
+                        .as_deref()
+                        == Some("org_owner"),
+                    None => false,
+                };
+                if !creator_is_owner {
+                    return Err(ApiError::forbidden(
+                        "cannot_hijack_owner",
+                        "cannot redeem an invite targeting an org_owner account",
+                    ));
+                }
+            }
+        } else if invite_role == Role::OrgOwner {
+            return Err(ApiError::forbidden(
+                "invalid_role",
+                "cannot create an org_owner account via invite",
+            ));
+        }
+
+        let consumed = conn.execute(
+            "UPDATE invites SET used = 1 WHERE id = ?1 AND used = 0",
+            params![invite_id],
+        )?;
+        if consumed != 1 {
+            return Err(ApiError::conflict(
+                "invite_already_used",
+                "invite code has already been redeemed",
+            ));
+        }
+
+        let (user_id, final_display_name, final_role) = match existing_user {
+            Some((uid, existing_display_name, existing_role_str, _)) => {
+                // Never overwrite an existing user's role or active status during invite redemption.
+                let preserved_role =
+                    Role::from_str_role(&existing_role_str).unwrap_or(Role::Member);
+                let final_name = if existing_display_name.trim().is_empty() {
+                    display_name
+                } else {
+                    existing_display_name
+                };
+                (uid, final_name, preserved_role)
             }
             None => {
                 let uid = format!("usr_{}", uuid::Uuid::new_v4().simple());
                 conn.execute(
                     "INSERT INTO users (id, email, display_name, role, active, created_at)
                      VALUES (?1, ?2, ?3, ?4, 1, ?5)",
-                    params![uid, email, display_name, role.as_str(), now],
+                    params![uid, email, display_name, invite_role.as_str(), now],
                 )?;
-                uid
+                (uid, display_name, invite_role)
             }
         };
 
         let group_slugs: Vec<String> = serde_json::from_str(&groups_json).unwrap_or_default();
-        let is_group_admin = i64::from(role == Role::GroupAdmin);
-        for slug in &group_slugs {
-            let group_id: String = match conn
-                .query_row(
-                    "SELECT id FROM groups WHERE slug = ?1",
-                    params![slug],
-                    |r| r.get(0),
-                )
-                .optional()?
-            {
-                Some(id) => id,
-                None => {
-                    let id = format!("grp_{}", uuid::Uuid::new_v4().simple());
-                    conn.execute(
-                        "INSERT INTO groups (id, slug, name, data_classification, policy_json, created_at)
-                         VALUES (?1, ?2, ?3, 'internal', '{}', ?4)",
-                        params![id, slug, slug, now],
-                    )?;
-                    id
-                }
-            };
-            conn.execute(
-                "INSERT INTO group_members (group_id, user_id, is_group_admin)
-                 VALUES (?1, ?2, ?3)
-                 ON CONFLICT(group_id, user_id) DO UPDATE SET is_group_admin = MAX(is_group_admin, excluded.is_group_admin)",
-                params![group_id, user_id, is_group_admin],
-            )?;
+        if final_role != Role::ExternalGuest {
+            let is_group_admin = i64::from(final_role == Role::GroupAdmin);
+            for slug in &group_slugs {
+                let group_id: String = match conn
+                    .query_row(
+                        "SELECT id FROM groups WHERE slug = ?1",
+                        params![slug],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                {
+                    Some(id) => id,
+                    None => {
+                        let id = format!("grp_{}", uuid::Uuid::new_v4().simple());
+                        conn.execute(
+                            "INSERT INTO groups (id, slug, name, data_classification, policy_json, created_at)
+                             VALUES (?1, ?2, ?3, 'internal', '{}', ?4)",
+                            params![id, slug, slug, now],
+                        )?;
+                        id
+                    }
+                };
+                conn.execute(
+                    "INSERT INTO group_members (group_id, user_id, is_group_admin)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(group_id, user_id) DO UPDATE SET is_group_admin = MAX(is_group_admin, excluded.is_group_admin)",
+                    params![group_id, user_id, is_group_admin],
+                )?;
+            }
         }
 
         let room_ids: Vec<String> = serde_json::from_str(&room_ids_json).unwrap_or_default();
-        let is_guest = i64::from(role == Role::ExternalGuest);
+        let is_guest = i64::from(final_role == Role::ExternalGuest);
         for room_id in &room_ids {
             let exists: i64 = conn.query_row(
                 "SELECT COUNT(1) FROM rooms WHERE id = ?1",
@@ -390,14 +474,14 @@ async fn join_with_invite(
             "auth.join",
             &invite_id,
             "success",
-            &json!({"device_id": device_id, "role": role.as_str()}),
+            &json!({"device_id": device_id, "role": final_role.as_str()}),
         )?;
 
         let user = UserProfile {
             id: user_id,
             email,
-            display_name,
-            role,
+            display_name: final_display_name,
+            role: final_role,
             active: true,
             groups,
             admin_groups,

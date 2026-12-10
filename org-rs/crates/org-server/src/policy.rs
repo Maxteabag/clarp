@@ -220,6 +220,12 @@ async fn add_group_member(
         let Some(user_role) = user_role else {
             return Err(ApiError::not_found("user_not_found", "user not found"));
         };
+        if user_role == "external_guest" {
+            return Err(ApiError::bad_request(
+                "invalid_member_role",
+                "external_guest users cannot be added to internal groups",
+            ));
+        }
 
         conn.execute(
             "INSERT INTO group_members (group_id, user_id, is_group_admin)

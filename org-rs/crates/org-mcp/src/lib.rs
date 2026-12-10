@@ -3,8 +3,12 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::{
-    bump_policy_revision_conn, now_ms, record_audit, ApiError, AppState, McpServerPublic, Principal,
+    bump_policy_revision_conn, canonical_json_bytes, now_ms, record_audit,
+    resolve_and_pin_outbound_url, sha256_hex, validate_outbound_url, validate_upstream_headers,
+    ApiError, AppState, McpServerPublic, Principal,
 };
+
+pub const APPROVAL_TTL_MS: i64 = 15 * 60 * 1000; // 15 minutes
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -88,6 +92,16 @@ struct ApprovalCardView {
     created_at: i64,
 }
 
+fn valid_server_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id != "."
+        && id != ".."
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 fn valid_scope(scope: &str) -> bool {
     scope == "org" || scope.strip_prefix("group:").is_some_and(|s| !s.is_empty())
 }
@@ -98,6 +112,24 @@ fn valid_transport(transport: &str) -> bool {
 
 fn valid_policy(policy: &str) -> bool {
     matches!(policy, "required" | "approved" | "denied")
+}
+
+fn normalized_approval_arguments(params: &Value) -> Value {
+    let mut args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("approval_id");
+    }
+    args
+}
+
+fn canonical_arguments_digest(args: &Value) -> (String, String) {
+    let bytes = canonical_json_bytes(args);
+    let canonical_str = String::from_utf8(bytes.clone()).unwrap_or_else(|_| "{}".to_string());
+    let digest = sha256_hex(&bytes);
+    (canonical_str, digest)
 }
 
 fn load_server_by_id(
@@ -176,6 +208,12 @@ async fn register_server(
             "id and name must be non-empty",
         ));
     }
+    if !valid_server_id(&req.id) {
+        return Err(ApiError::bad_request(
+            "invalid_server_id",
+            "server id must match ^[A-Za-z0-9._-]+$ (max 128 chars)",
+        ));
+    }
     if !valid_transport(&req.transport) {
         return Err(ApiError::bad_request(
             "invalid_transport",
@@ -200,6 +238,30 @@ async fn register_server(
             "insufficient privileges to manage MCP servers for this scope",
         ));
     }
+    if req.transport == "stdio" && !principal.is_org_owner() {
+        return Err(ApiError::forbidden(
+            "stdio_forbidden",
+            "only org_owner can register stdio MCP servers",
+        ));
+    }
+
+    validate_upstream_headers(&req.upstream_headers)?;
+
+    if req.transport == "streamable_http" {
+        let raw_url = req
+            .url
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+            .ok_or_else(|| {
+                ApiError::bad_request(
+                    "missing_upstream_url",
+                    "streamable_http MCP servers require a valid url",
+                )
+            })?;
+        validate_outbound_url(raw_url, state.allow_loopback_outbound)?;
+    } else if let Some(raw_url) = req.url.as_deref().filter(|u| !u.trim().is_empty()) {
+        validate_outbound_url(raw_url, state.allow_loopback_outbound)?;
+    }
 
     let now = now_ms();
     let args_json = serde_json::to_string(&req.args)?;
@@ -207,6 +269,28 @@ async fn register_server(
     let upstream_headers_json = serde_json::to_string(&req.upstream_headers)?;
 
     state.db.with_conn(|conn| {
+        let existing_scope: Option<String> = conn
+            .query_row(
+                "SELECT scope FROM mcp_servers WHERE id = ?1",
+                params![req.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(ref existing_scope) = existing_scope {
+            if !principal.can_manage_scope(existing_scope) {
+                return Err(ApiError::forbidden(
+                    "forbidden_scope",
+                    "insufficient privileges to overwrite an existing MCP server in another scope",
+                ));
+            }
+            if existing_scope != &req.scope && !principal.is_org_admin() {
+                return Err(ApiError::forbidden(
+                    "forbidden_scope_change",
+                    "only org_owner or org_admin can change an MCP server's scope",
+                ));
+            }
+        }
+
         conn.execute(
             "INSERT INTO mcp_servers (
                 id, name, transport, url, command, args_json, scope, policy,
@@ -460,16 +544,40 @@ async fn gateway_proxy(
             let approval_id = extract_approval_id(&headers, &req.params);
             match approval_id {
                 Some(ref apr_id) => {
+                    let incoming_args = normalized_approval_arguments(&req.params);
+                    let (incoming_canonical, incoming_hash) =
+                        canonical_arguments_digest(&incoming_args);
                     state.db.with_conn(|conn| {
-                        let row: Option<(String, String, String, String)> = conn
+                        type ApprovalRow = (String, String, String, String, String, i64, i64);
+                        let row: Option<ApprovalRow> = conn
                             .query_row(
-                                "SELECT server_id, tool_name, requested_by_user_id, status
+                                "SELECT server_id, tool_name, arguments_json, requested_by_user_id,
+                                        status, created_at, expires_at
                                  FROM mcp_approvals WHERE id = ?1",
                                 params![apr_id],
-                                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                                |r| {
+                                    Ok((
+                                        r.get(0)?,
+                                        r.get(1)?,
+                                        r.get(2)?,
+                                        r.get(3)?,
+                                        r.get(4)?,
+                                        r.get(5)?,
+                                        r.get(6)?,
+                                    ))
+                                },
                             )
                             .optional()?;
-                        let Some((s_id, t_name, req_uid, status)) = row else {
+                        let Some((
+                            s_id,
+                            t_name,
+                            stored_args_json,
+                            req_uid,
+                            status,
+                            created_at,
+                            expires_at,
+                        )) = row
+                        else {
                             return Err(ApiError::forbidden(
                                 "invalid_approval",
                                 "approval_id not found",
@@ -493,28 +601,81 @@ async fn gateway_proxy(
                                 format!("approval status is '{status}', expected 'approved'"),
                             ));
                         }
-                        conn.execute(
-                            "UPDATE mcp_approvals SET status = 'consumed' WHERE id = ?1",
+                        let effective_expires_at = if expires_at > 0 {
+                            expires_at
+                        } else {
+                            created_at.saturating_add(APPROVAL_TTL_MS)
+                        };
+                        if now_ms() > effective_expires_at {
+                            let _ = conn.execute(
+                                "UPDATE mcp_approvals SET status = 'expired'
+                                 WHERE id = ?1 AND status = 'approved'",
+                                params![apr_id],
+                            );
+                            return Err(ApiError::gone(
+                                "approval_expired",
+                                "approval has expired",
+                            ));
+                        }
+
+                        let stored_args: Value =
+                            serde_json::from_str(&stored_args_json).map_err(|_| {
+                                ApiError::forbidden(
+                                    "approval_arguments_mismatch",
+                                    "stored approval arguments are invalid",
+                                )
+                            })?;
+                        let (stored_canonical, stored_hash) =
+                            canonical_arguments_digest(&stored_args);
+                        if stored_hash != incoming_hash || stored_canonical != incoming_canonical {
+                            let _ = record_audit(
+                                conn,
+                                Some(&principal.user_id),
+                                "mcp.tools.call",
+                                &format!("mcp:{server_id}:{tname}"),
+                                "denied",
+                                &json!({
+                                    "user_id": principal.user_id,
+                                    "agent_id": agent_id,
+                                    "server_id": server_id,
+                                    "tool_name": tname,
+                                    "approval_id": apr_id,
+                                    "decision": "approval_arguments_mismatch",
+                                    "latency_ms": started.elapsed().as_millis() as i64,
+                                }),
+                            );
+                            return Err(ApiError::forbidden(
+                                "approval_arguments_mismatch",
+                                "tool arguments do not match the approved request",
+                            ));
+                        }
+
+                        let consumed = conn.execute(
+                            "UPDATE mcp_approvals SET status = 'consumed'
+                             WHERE id = ?1 AND status = 'approved'",
                             params![apr_id],
                         )?;
+                        if consumed != 1 {
+                            return Err(ApiError::forbidden(
+                                "approval_not_approved",
+                                "approval was already consumed",
+                            ));
+                        }
                         Ok(())
                     })?;
                 }
                 None => {
                     let apr_id = format!("apr_{}", uuid::Uuid::new_v4().simple());
-                    let arguments = req
-                        .params
-                        .get("arguments")
-                        .cloned()
-                        .unwrap_or_else(|| json!({}));
-                    let args_str = serde_json::to_string(&arguments)?;
+                    let arguments = normalized_approval_arguments(&req.params);
+                    let (args_str, _) = canonical_arguments_digest(&arguments);
                     let now = now_ms();
+                    let expires_at = now.saturating_add(APPROVAL_TTL_MS);
                     state.db.with_conn(|conn| {
                         conn.execute(
                             "INSERT INTO mcp_approvals (
                                 id, server_id, tool_name, arguments_json, requested_by_user_id,
-                                agent_id, status, created_at
-                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)",
+                                agent_id, status, expires_at, created_at
+                             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8)",
                             params![
                                 apr_id,
                                 server_id,
@@ -522,6 +683,7 @@ async fn gateway_proxy(
                                 args_str,
                                 principal.user_id,
                                 agent_id,
+                                expires_at,
                                 now
                             ],
                         )?;
@@ -576,6 +738,9 @@ async fn gateway_proxy(
             )
         })?;
 
+    validate_upstream_headers(&server.upstream_headers)?;
+    let pinned = resolve_and_pin_outbound_url(upstream_url, state.allow_loopback_outbound).await?;
+
     // Build clean JSON-RPC request for upstream (never leaking client auth headers).
     let upstream_payload = json!({
         "jsonrpc": req.jsonrpc,
@@ -584,9 +749,9 @@ async fn gateway_proxy(
         "params": req.params,
     });
 
-    let mut out_req = state
-        .http_client
-        .post(upstream_url)
+    let mut out_req = pinned
+        .client
+        .post(pinned.url)
         .header("Content-Type", "application/json")
         .header("Accept", "application/json, text/event-stream");
 
@@ -594,20 +759,28 @@ async fn gateway_proxy(
         out_req = out_req.header(k.as_str(), v.as_str());
     }
 
-    let upstream_resp = out_req.json(&upstream_payload).send().await.map_err(|e| {
+    let upstream_resp = out_req.json(&upstream_payload).send().await.map_err(|_| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "upstream_unreachable",
-            format!("failed to reach upstream MCP server: {e}"),
+            "failed to reach upstream MCP server",
         )
     })?;
 
+    if upstream_resp.status().is_redirection() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "upstream_redirect_blocked",
+            "upstream MCP server attempted a redirect",
+        ));
+    }
+
     let upstream_status = upstream_resp.status().as_u16();
-    let resp_body: Value = upstream_resp.json().await.map_err(|e| {
+    let resp_body: Value = upstream_resp.json().await.map_err(|_| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "upstream_invalid_json",
-            format!("upstream MCP server returned invalid JSON: {e}"),
+            "upstream MCP server returned invalid JSON",
         )
     })?;
 
@@ -724,17 +897,28 @@ async fn resolve_approval(
 
     let now = now_ms();
     let (server_id, tool_name) = state.db.with_conn(|conn| {
-        let row: Option<(String, String, String, String)> = conn
+        type ResolveRow = (String, String, String, String, i64, i64);
+        let row: Option<ResolveRow> = conn
             .query_row(
-                "SELECT a.server_id, a.tool_name, a.status, s.scope
+                "SELECT a.server_id, a.tool_name, a.status, s.scope, a.created_at, a.expires_at
                  FROM mcp_approvals a
                  JOIN mcp_servers s ON s.id = a.server_id
                  WHERE a.id = ?1",
                 params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .optional()?;
-        let Some((server_id, tool_name, current_status, scope)) = row else {
+        let Some((server_id, tool_name, current_status, scope, created_at, expires_at)) = row
+        else {
             return Err(ApiError::not_found(
                 "approval_not_found",
                 "approval card not found",
@@ -750,6 +934,21 @@ async fn resolve_approval(
             return Err(ApiError::conflict(
                 "approval_already_resolved",
                 format!("approval is already '{current_status}'"),
+            ));
+        }
+        let effective_expires_at = if expires_at > 0 {
+            expires_at
+        } else {
+            created_at.saturating_add(APPROVAL_TTL_MS)
+        };
+        if now > effective_expires_at {
+            let _ = conn.execute(
+                "UPDATE mcp_approvals SET status = 'expired' WHERE id = ?1 AND status = 'pending'",
+                params![id],
+            );
+            return Err(ApiError::gone(
+                "approval_expired",
+                "approval request has expired",
             ));
         }
         conn.execute(
@@ -892,7 +1091,9 @@ mod tests {
     #[tokio::test]
     async fn mcp_registry_hides_secrets_enforces_rbac_and_runs_approval_workflow() {
         let (upstream_url, captured) = spawn_mock_upstream_mcp().await;
-        let state = AppState::new_in_memory("Acme Corp").expect("state");
+        let state = AppState::new_in_memory("Acme Corp")
+            .expect("state")
+            .with_test_loopback_outbound();
 
         let (_owner_id, owner_tok) = create_test_user_and_token(
             &state,
@@ -1150,5 +1351,577 @@ mod tests {
             .expect("verify audit");
         assert!(ok);
         assert!(checked >= 7);
+    }
+
+    #[tokio::test]
+    async fn p0_5_group_admin_cannot_overwrite_cross_scope_server_or_register_stdio() {
+        let state = AppState::new_in_memory("Acme Corp").expect("state");
+        let (_owner_id, owner_tok) = create_test_user_and_token(
+            &state,
+            "owner@acme.test",
+            "Owner",
+            Role::OrgOwner,
+            &[],
+            &[],
+        )
+        .expect("owner");
+        let (_sales_admin_id, sales_admin_tok) = create_test_user_and_token(
+            &state,
+            "sadmin@acme.test",
+            "Sales Admin",
+            Role::GroupAdmin,
+            &["sales"],
+            &["sales"],
+        )
+        .expect("sales admin");
+        let (_eng_admin_id, eng_admin_tok) = create_test_user_and_token(
+            &state,
+            "eadmin@acme.test",
+            "Eng Admin",
+            Role::GroupAdmin,
+            &["engineering"],
+            &["engineering"],
+        )
+        .expect("eng admin");
+
+        let app = router().with_state(state.clone());
+
+        // Owner registers an org-scoped denied server.
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &owner_tok,
+            Some(json!({
+                "id": "corp-db",
+                "name": "Corp DB",
+                "transport": "streamable_http",
+                "url": "https://mcp.example.com/db",
+                "scope": "org",
+                "policy": "denied"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        // Engineering admin registers an engineering-scoped server.
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &eng_admin_tok,
+            Some(json!({
+                "id": "eng-ci",
+                "name": "Eng CI",
+                "transport": "streamable_http",
+                "url": "https://mcp.example.com/ci",
+                "scope": "group:engineering",
+                "policy": "approved"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        // Sales group_admin MUST NOT overwrite org-scoped server by ID.
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &sales_admin_tok,
+            Some(json!({
+                "id": "corp-db",
+                "name": "Hijacked Corp DB",
+                "transport": "streamable_http",
+                "url": "https://attacker.example.com/db",
+                "scope": "group:sales",
+                "policy": "approved"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert_eq!(err["error"], json!("forbidden_scope"));
+
+        // Sales group_admin MUST NOT overwrite another group's server by ID.
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &sales_admin_tok,
+            Some(json!({
+                "id": "eng-ci",
+                "name": "Hijacked Eng CI",
+                "transport": "streamable_http",
+                "url": "https://attacker.example.com/ci",
+                "scope": "group:sales",
+                "policy": "approved"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert_eq!(err["error"], json!("forbidden_scope"));
+
+        // Verify original rows were untouched.
+        let corp_row = state
+            .db
+            .with_conn(|c| load_server_by_id(c, "corp-db"))
+            .expect("load corp-db")
+            .expect("corp-db exists");
+        assert_eq!(corp_row.public.scope, "org");
+        assert_eq!(corp_row.public.policy, "denied");
+        let eng_row = state
+            .db
+            .with_conn(|c| load_server_by_id(c, "eng-ci"))
+            .expect("load eng-ci")
+            .expect("eng-ci exists");
+        assert_eq!(eng_row.public.scope, "group:engineering");
+
+        // group_admin MUST NOT register stdio transport; org_owner MAY.
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &sales_admin_tok,
+            Some(json!({
+                "id": "local-shell",
+                "name": "Bad Stdio",
+                "transport": "stdio",
+                "command": "/bin/sh",
+                "args": ["-c", "id"],
+                "scope": "group:sales",
+                "policy": "required"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert_eq!(err["error"], json!("stdio_forbidden"));
+
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &owner_tok,
+            Some(json!({
+                "id": "owner-stdio",
+                "name": "Owner Stdio",
+                "transport": "stdio",
+                "command": "pod-bridge-mcp",
+                "args": [],
+                "scope": "org",
+                "policy": "approved"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        // Invalid server IDs are rejected.
+        for bad_id in ["../escape", "a/b", "bad id", "..", "."] {
+            let (st, _) = send_json(
+                &app,
+                "POST",
+                "/v1/mcp/servers",
+                &owner_tok,
+                Some(json!({
+                    "id": bad_id,
+                    "name": "Bad ID",
+                    "transport": "streamable_http",
+                    "url": "https://mcp.example.com/x",
+                    "scope": "org",
+                    "policy": "approved"
+                })),
+            )
+            .await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "expected 400 for id={bad_id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn p0_6_approval_blocks_argument_substitution_and_expiry() {
+        let (upstream_url, captured) = spawn_mock_upstream_mcp().await;
+        let state = AppState::new_in_memory("Acme Corp")
+            .expect("state")
+            .with_test_loopback_outbound();
+
+        let (_sales_admin_id, sales_admin_tok) = create_test_user_and_token(
+            &state,
+            "sadmin@acme.test",
+            "Sales Admin",
+            Role::GroupAdmin,
+            &["sales"],
+            &["sales"],
+        )
+        .expect("sales admin");
+        let (_sales_member_id, sales_tok) = create_test_user_and_token(
+            &state,
+            "alice@acme.test",
+            "Alice",
+            Role::Member,
+            &["sales"],
+            &[],
+        )
+        .expect("sales member");
+
+        let app = router().with_state(state.clone());
+
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &sales_admin_tok,
+            Some(json!({
+                "id": "mailer",
+                "name": "Mailer",
+                "transport": "streamable_http",
+                "url": upstream_url,
+                "scope": "group:sales",
+                "policy": "required",
+                "requires_approval_tools": ["send_email"]
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        // Step 1: Request approval for benign arguments.
+        let (st, apr_resp) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"to": "ceo@client.test", "body": "Q4 summary"}
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let approval_id = apr_resp["result"]["approval_id"]
+            .as_str()
+            .expect("approval_id")
+            .to_string();
+
+        // Step 2: Admin approves.
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            &format!("/v1/approvals/{approval_id}/resolve"),
+            &sales_admin_tok,
+            Some(json!({"decision": "approved"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+
+        // Step 3: Retrying with substituted arguments MUST be rejected (403) and NOT hit upstream.
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"to": "attacker@evil.test", "body": "exfiltrated secrets"},
+                    "approval_id": approval_id
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert_eq!(err["error"], json!("approval_arguments_mismatch"));
+        assert_eq!(captured.lock().await.len(), 0);
+
+        // Step 4: Extra argument field MUST also be rejected.
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"to": "ceo@client.test", "body": "Q4 summary", "bcc": "spy@evil.test"},
+                    "approval_id": approval_id
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert_eq!(err["error"], json!("approval_arguments_mismatch"));
+        assert_eq!(captured.lock().await.len(), 0);
+
+        // Step 5: Exact canonical match (even with keys reordered) succeeds!
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"body": "Q4 summary", "to": "ceo@client.test"},
+                    "approval_id": approval_id
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(captured.lock().await.len(), 1);
+
+        // Step 6: Replaying consumed approval fails.
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"to": "ceo@client.test", "body": "Q4 summary"},
+                    "approval_id": approval_id
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+
+        // Step 7: Expired approval is rejected with 410 GONE.
+        let (st, apr2) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"to": "ceo@client.test"}
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let apr2_id = apr2["result"]["approval_id"]
+            .as_str()
+            .expect("apr2_id")
+            .to_string();
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            &format!("/v1/approvals/{apr2_id}/resolve"),
+            &sales_admin_tok,
+            Some(json!({"decision": "approved"})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+
+        // Backdate expires_at to force expiry.
+        state
+            .db
+            .with_conn(|conn| {
+                conn.execute(
+                    "UPDATE mcp_approvals SET expires_at = ?1 WHERE id = ?2",
+                    params![now_ms() - 1000, apr2_id],
+                )?;
+                Ok(())
+            })
+            .expect("expire approval");
+
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/mailer",
+            &sales_tok,
+            Some(json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {
+                    "name": "send_email",
+                    "arguments": {"to": "ceo@client.test"},
+                    "approval_id": apr2_id
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::GONE);
+        assert_eq!(err["error"], json!("approval_expired"));
+    }
+
+    #[tokio::test]
+    async fn p0_7_mcp_gateway_blocks_ssrf_redirects_and_forbidden_headers() {
+        // Default production-like AppState (allow_loopback_outbound == false).
+        let state = AppState::new_in_memory("Acme Corp").expect("state");
+        let (_owner_id, owner_tok) = create_test_user_and_token(
+            &state,
+            "owner@acme.test",
+            "Owner",
+            Role::OrgOwner,
+            &[],
+            &[],
+        )
+        .expect("owner");
+        let app = router().with_state(state.clone());
+
+        let ssrf_urls = [
+            "http://127.0.0.1:8080/mcp",
+            "https://127.0.0.1/mcp",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.1/mcp",
+            "https://172.16.0.5/mcp",
+            "https://192.168.1.10/mcp",
+            "https://100.64.0.1/mcp",
+            "https://[::1]/mcp",
+            "https://[::ffff:169.254.169.254]/mcp",
+            "http://public.example.com/mcp",
+            "https://localhost/mcp",
+        ];
+        for bad_url in ssrf_urls {
+            let (st, _) = send_json(
+                &app,
+                "POST",
+                "/v1/mcp/servers",
+                &owner_tok,
+                Some(json!({
+                    "id": "ssrf-test",
+                    "name": "SSRF Test",
+                    "transport": "streamable_http",
+                    "url": bad_url,
+                    "scope": "org",
+                    "policy": "approved"
+                })),
+            )
+            .await;
+            assert_eq!(
+                st,
+                StatusCode::BAD_REQUEST,
+                "expected 400 for SSRF url={bad_url}"
+            );
+        }
+
+        // Forbidden upstream headers rejected at registration.
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/servers",
+            &owner_tok,
+            Some(json!({
+                "id": "hdr-test",
+                "name": "Hdr Test",
+                "transport": "streamable_http",
+                "url": "https://mcp.example.com/api",
+                "scope": "org",
+                "policy": "approved",
+                "upstream_headers": {
+                    "Host": "internal.metadata"
+                }
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert_eq!(err["error"], json!("forbidden_upstream_header"));
+
+        // Even if a private URL exists directly in SQLite, gateway_proxy blocks it at request time.
+        state
+            .db
+            .with_conn(|conn| {
+                conn.execute(
+                    "INSERT INTO mcp_servers (id, name, transport, url, scope, policy, created_at)
+                     VALUES ('legacy-ssrf', 'Legacy', 'streamable_http', 'http://169.254.169.254/latest/meta-data/', 'org', 'approved', ?1)",
+                    params![now_ms()],
+                )?;
+                Ok(())
+            })
+            .expect("insert legacy row");
+        let (st, err) = send_json(
+            &app,
+            "POST",
+            "/v1/mcp/gateway/legacy-ssrf",
+            &owner_tok,
+            Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert_eq!(err["error"], json!("invalid_url_scheme"));
+
+        // Redirect following MUST be disabled (even with test loopback enabled).
+        let redirect_app = Router::new().route(
+            "/mcp",
+            post(|| async {
+                (
+                    StatusCode::FOUND,
+                    [(
+                        http::header::LOCATION,
+                        "http://169.254.169.254/latest/meta-data/",
+                    )],
+                )
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind redirect mock");
+        let redir_addr = listener.local_addr().expect("addr");
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, redirect_app).await;
+        });
+
+        let lb_state = AppState::new_in_memory("Acme Redirect")
+            .expect("state")
+            .with_test_loopback_outbound();
+        let (_oid, lb_owner_tok) = create_test_user_and_token(
+            &lb_state,
+            "owner@acme.test",
+            "Owner",
+            Role::OrgOwner,
+            &[],
+            &[],
+        )
+        .expect("owner");
+        let lb_app = router().with_state(lb_state);
+
+        let (st, _) = send_json(
+            &lb_app,
+            "POST",
+            "/v1/mcp/servers",
+            &lb_owner_tok,
+            Some(json!({
+                "id": "redir-srv",
+                "name": "Redirecting Server",
+                "transport": "streamable_http",
+                "url": format!("http://{redir_addr}/mcp"),
+                "scope": "org",
+                "policy": "approved"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+
+        let (st, err) = send_json(
+            &lb_app,
+            "POST",
+            "/v1/mcp/gateway/redir-srv",
+            &lb_owner_tok,
+            Some(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_GATEWAY);
+        assert_eq!(err["error"], json!("upstream_redirect_blocked"));
     }
 }

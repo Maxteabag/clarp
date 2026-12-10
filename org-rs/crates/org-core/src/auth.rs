@@ -42,10 +42,16 @@ impl Principal {
     }
 
     pub fn is_admin_of_group(&self, group_slug: &str) -> bool {
+        if self.is_external_guest() {
+            return false;
+        }
         self.is_org_admin() || self.admin_groups.iter().any(|g| g == group_slug)
     }
 
     pub fn can_manage_scope(&self, scope: &str) -> bool {
+        if self.is_external_guest() {
+            return false;
+        }
         if scope == "org" {
             return self.is_org_admin();
         }
@@ -56,8 +62,11 @@ impl Principal {
     }
 
     pub fn can_read_scope(&self, scope: &str) -> bool {
+        if self.is_external_guest() {
+            return false;
+        }
         if scope == "org" {
-            return !self.is_external_guest();
+            return true;
         }
         if let Some(slug) = scope.strip_prefix("group:") {
             return !slug.is_empty() && (self.is_org_admin() || self.is_member_of(slug));

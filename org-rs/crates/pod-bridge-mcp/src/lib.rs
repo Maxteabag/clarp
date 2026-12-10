@@ -12,17 +12,49 @@ pub struct BridgeClient {
     http: reqwest::Client,
 }
 
+pub fn validate_room_id(room_id: &str) -> Result<&str, String> {
+    if room_id.is_empty()
+        || room_id.len() > 128
+        || !room_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(
+            "invalid room_id: must match ^[A-Za-z0-9_-]+$ and be at most 128 characters".to_string(),
+        );
+    }
+    Ok(room_id)
+}
+
 impl BridgeClient {
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Result<Self, String> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| format!("failed to build HTTP client: {e}"))?;
+        let base_url = base_url.into().trim_end_matches('/').to_string();
+        reqwest::Url::parse(&base_url).map_err(|e| format!("invalid base_url: {e}"))?;
         Ok(Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
+            base_url,
             token: token.into(),
             http,
         })
+    }
+
+    fn build_endpoint_url(&self, segments: &[&str]) -> Result<reqwest::Url, String> {
+        let mut url = reqwest::Url::parse(&self.base_url)
+            .map_err(|e| format!("invalid base_url: {e}"))?;
+        {
+            let mut path_segments = url
+                .path_segments_mut()
+                .map_err(|_| "base_url cannot be a base".to_string())?;
+            path_segments.pop_if_empty();
+            for seg in segments {
+                path_segments.push(seg);
+            }
+        }
+        Ok(url)
     }
 
     pub fn tool_definitions() -> Value {
@@ -100,30 +132,32 @@ impl BridgeClient {
     pub async fn call_tool(&self, name: &str, args: &Value) -> Result<Value, String> {
         match name {
             "room_list" => {
-                let url = format!("{}/v1/rooms", self.base_url);
-                self.send_request(self.http.get(&url)).await
+                let url = self.build_endpoint_url(&["v1", "rooms"])?;
+                self.send_request(self.http.get(url)).await
             }
             "room_read" => {
-                let room_id = args
+                let raw_room_id = args
                     .get("room_id")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| "room_read requires 'room_id'".to_string())?;
+                let room_id = validate_room_id(raw_room_id)?;
                 let after_seq = args.get("after_seq").and_then(Value::as_i64).unwrap_or(0);
                 let limit = args.get("limit").and_then(Value::as_i64).unwrap_or(50);
-                let url = format!("{}/v1/rooms/{room_id}/history", self.base_url);
+                let url = self.build_endpoint_url(&["v1", "rooms", room_id, "history"])?;
                 let req = self
                     .http
-                    .get(&url)
+                    .get(url)
                     .query(&[("after_seq", after_seq), ("limit", limit)]);
                 self.send_request(req).await
             }
             "room_send" => {
-                let room_id = args
+                let raw_room_id = args
                     .get("room_id")
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| "room_send requires 'room_id'".to_string())?;
+                let room_id = validate_room_id(raw_room_id)?;
                 let body = args
                     .get("body")
                     .and_then(Value::as_str)
@@ -137,11 +171,11 @@ impl BridgeClient {
                     "hop_count": args.get("hop_count").and_then(Value::as_i64).unwrap_or(0),
                     "artifacts": args.get("artifacts").cloned().unwrap_or_else(|| json!([])),
                 });
-                let url = format!("{}/v1/rooms/{room_id}/messages", self.base_url);
-                self.send_request(self.http.post(&url).json(&payload)).await
+                let url = self.build_endpoint_url(&["v1", "rooms", room_id, "messages"])?;
+                self.send_request(self.http.post(url).json(&payload)).await
             }
             "artifact_search" => {
-                let url = format!("{}/v1/artifacts", self.base_url);
+                let url = self.build_endpoint_url(&["v1", "artifacts"])?;
                 let mut query: Vec<(&str, &str)> = Vec::new();
                 if let Some(scope) = args.get("scope").and_then(Value::as_str) {
                     if !scope.is_empty() {
@@ -153,7 +187,7 @@ impl BridgeClient {
                         query.push(("q", q));
                     }
                 }
-                self.send_request(self.http.get(&url).query(&query)).await
+                self.send_request(self.http.get(url).query(&query)).await
             }
             "artifact_publish" => {
                 let title = args
@@ -187,8 +221,8 @@ impl BridgeClient {
                     "source_room_id": args.get("source_room_id").cloned().unwrap_or(Value::Null),
                     "source_agent": args.get("source_agent").cloned().unwrap_or(Value::Null),
                 });
-                let url = format!("{}/v1/artifacts", self.base_url);
-                self.send_request(self.http.post(&url).json(&payload)).await
+                let url = self.build_endpoint_url(&["v1", "artifacts"])?;
+                self.send_request(self.http.post(url).json(&payload)).await
             }
             other => Err(format!("unknown tool: {other}")),
         }
@@ -509,5 +543,51 @@ mod tests {
             .as_str()
             .unwrap_or("")
             .contains("art_new"));
+    }
+
+    #[tokio::test]
+    async fn p1_8_rejects_room_id_path_traversal_and_special_chars() {
+        let base_url = spawn_mock_org_host().await;
+        let client = BridgeClient::new(base_url, "bridge-test-token").expect("client");
+
+        let bad_ids = [
+            "../audit",
+            "room_1/../../users",
+            "room_1#fragment",
+            "room_1?extra=1",
+            "%2e%2e",
+            "..",
+            ".",
+            "room 1",
+            "room/nested",
+            "room\\back",
+        ];
+
+        for bad_id in bad_ids {
+            let err_read = client
+                .call_tool("room_read", &json!({"room_id": bad_id}))
+                .await
+                .expect_err("expected room_read to reject invalid room_id");
+            assert!(
+                err_read.contains("invalid room_id"),
+                "unexpected error for {bad_id}: {err_read}"
+            );
+
+            let err_send = client
+                .call_tool("room_send", &json!({"room_id": bad_id, "body": "hi"}))
+                .await
+                .expect_err("expected room_send to reject invalid room_id");
+            assert!(
+                err_send.contains("invalid room_id"),
+                "unexpected error for {bad_id}: {err_send}"
+            );
+        }
+
+        // Valid room_id with alphanumerics, underscore, hyphen succeeds.
+        let ok = client
+            .call_tool("room_read", &json!({"room_id": "room_1-abc_XYZ"}))
+            .await
+            .expect("valid room_id should succeed");
+        assert_eq!(ok["room_id"], json!("room_1-abc_XYZ"));
     }
 }

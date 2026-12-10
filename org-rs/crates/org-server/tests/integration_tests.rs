@@ -26,6 +26,21 @@ async fn spawn_server(bootstrap_token: &str) -> (String, AppState) {
     (format!("http://{addr}"), state)
 }
 
+async fn spawn_server_with_test_loopback(bootstrap_token: &str) -> (String, AppState) {
+    let (state, _) = AppState::new_in_memory_with_bootstrap("Acme Org", bootstrap_token)
+        .expect("init app state");
+    let state = state.with_test_loopback_outbound();
+    let app = build_app(state.clone());
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind test listener");
+    let addr = listener.local_addr().expect("local addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{addr}"), state)
+}
+
 async fn bootstrap_owner(client: &reqwest::Client, base: &str, token: &str) -> Value {
     let resp = client
         .post(format!("{base}/v1/auth/bootstrap"))
@@ -494,7 +509,7 @@ async fn spawn_mock_oidc_idp(client_id: &str) -> String {
 
 #[tokio::test]
 async fn test_section2_tier2_oidc_pkce_and_scim_revocation() {
-    let (base, _state) = spawn_server("boot-t2").await;
+    let (base, _state) = spawn_server_with_test_loopback("boot-t2").await;
     let client = reqwest::Client::new();
     let owner = bootstrap_owner(&client, &base, "boot-t2").await;
     let owner_token = owner["access_token"].as_str().expect("owner token");
@@ -1283,4 +1298,811 @@ async fn test_sections_3_5_8_rbac_signed_bundle_artifacts_and_audit() {
         .await
         .expect("audit verify tampered json");
     assert_eq!(verify_bad["ok"], false);
+}
+
+#[tokio::test]
+async fn test_p0_7_oidc_ssrf_and_redirect_blocked() {
+    // Production-default server (allow_loopback_outbound == false).
+    let (base, state) = spawn_server("boot-p07").await;
+    let client = reqwest::Client::new();
+    let owner = bootstrap_owner(&client, &base, "boot-p07").await;
+    let owner_token = owner["access_token"].as_str().expect("owner token");
+
+    let blocked_endpoints = [
+        "http://127.0.0.1:8080/token",
+        "https://127.0.0.1/token",
+        "http://169.254.169.254/latest/meta-data/",
+        "https://169.254.169.254/token",
+        "https://10.0.0.1/token",
+        "https://192.168.1.1/token",
+        "https://100.64.0.1/token",
+        "https://[::1]/token",
+        "https://[::ffff:169.254.169.254]/token",
+        "http://idp.example.com/token",
+    ];
+    for ep in blocked_endpoints {
+        let resp = client
+            .put(format!("{base}/v1/auth/oidc/config"))
+            .bearer_auth(owner_token)
+            .json(&json!({
+                "enabled": true,
+                "issuer_url": "https://idp.example.com",
+                "client_id": "cid",
+                "jwks_uri": "https://idp.example.com/jwks.json",
+                "authorization_endpoint": "https://idp.example.com/authorize",
+                "token_endpoint": ep,
+                "group_claim": "groups",
+                "group_role_map": {}
+            }))
+            .send()
+            .await
+            .expect("put bad oidc token_endpoint");
+        assert_eq!(
+            resp.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for token_endpoint={ep}"
+        );
+
+        let resp_jwks = client
+            .put(format!("{base}/v1/auth/oidc/config"))
+            .bearer_auth(owner_token)
+            .json(&json!({
+                "enabled": true,
+                "issuer_url": "https://idp.example.com",
+                "client_id": "cid",
+                "jwks_uri": ep,
+                "authorization_endpoint": "https://idp.example.com/authorize",
+                "token_endpoint": "https://idp.example.com/token",
+                "group_claim": "groups",
+                "group_role_map": {}
+            }))
+            .send()
+            .await
+            .expect("put bad oidc jwks_uri");
+        assert_eq!(
+            resp_jwks.status(),
+            StatusCode::BAD_REQUEST,
+            "expected 400 for jwks_uri={ep}"
+        );
+    }
+
+    // Even if a legacy DB row has a metadata URL in oidc_config, oidc_callback blocks it.
+    let legacy_cfg = json!({
+        "enabled": true,
+        "issuer_url": "https://idp.example.com",
+        "client_id": "cid",
+        "jwks_uri": "http://169.254.169.254/jwks.json",
+        "authorization_endpoint": "https://idp.example.com/authorize",
+        "token_endpoint": "http://169.254.169.254/latest/meta-data/",
+        "group_claim": "groups",
+        "group_role_map": {}
+    })
+    .to_string();
+    state
+        .db
+        .set_meta("oidc_config", &legacy_cfg)
+        .expect("set legacy oidc_config");
+
+    use sha2::{Digest, Sha256};
+    let verifier = "pkce-verifier-ssrf-test-0123456789abcdef";
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let start: Value = client
+        .post(format!("{base}/v1/auth/oidc/start"))
+        .json(&json!({
+            "redirect_uri": "http://localhost:9999/cb",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256"
+        }))
+        .send()
+        .await
+        .expect("start")
+        .json()
+        .await
+        .expect("start json");
+    let cb = client
+        .post(format!("{base}/v1/auth/oidc/callback"))
+        .json(&json!({
+            "state": start["state"],
+            "code": "abc",
+            "code_verifier": verifier
+        }))
+        .send()
+        .await
+        .expect("cb");
+    assert_eq!(cb.status(), StatusCode::BAD_REQUEST);
+
+    // Redirect on OIDC token_endpoint MUST NOT be followed (even in test loopback mode).
+    let redir_idp = Router::new().route(
+        "/token",
+        post(|| async {
+            (
+                axum::http::StatusCode::FOUND,
+                [(
+                    axum::http::header::LOCATION,
+                    "http://169.254.169.254/latest/meta-data/",
+                )],
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let redir_addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, redir_idp).await;
+    });
+    let redir_base = format!("http://{redir_addr}");
+
+    let (lb_base, _) = spawn_server_with_test_loopback("boot-p07-redir").await;
+    let lb_owner = bootstrap_owner(&client, &lb_base, "boot-p07-redir").await;
+    let lb_owner_tok = lb_owner["access_token"].as_str().expect("tok");
+
+    let cfg_ok = client
+        .put(format!("{lb_base}/v1/auth/oidc/config"))
+        .bearer_auth(lb_owner_tok)
+        .json(&json!({
+            "enabled": true,
+            "issuer_url": redir_base,
+            "client_id": "cid",
+            "jwks_uri": format!("{redir_base}/jwks.json"),
+            "authorization_endpoint": format!("{redir_base}/authorize"),
+            "token_endpoint": format!("{redir_base}/token"),
+            "group_claim": "groups",
+            "group_role_map": {}
+        }))
+        .send()
+        .await
+        .expect("put redir cfg");
+    assert_eq!(cfg_ok.status(), StatusCode::OK);
+
+    let start2: Value = client
+        .post(format!("{lb_base}/v1/auth/oidc/start"))
+        .json(&json!({
+            "redirect_uri": "http://localhost:9999/cb",
+            "code_challenge": challenge,
+            "code_challenge_method": "S256"
+        }))
+        .send()
+        .await
+        .expect("start2")
+        .json()
+        .await
+        .expect("start2 json");
+    let cb2 = client
+        .post(format!("{lb_base}/v1/auth/oidc/callback"))
+        .json(&json!({
+            "state": start2["state"],
+            "code": "abc",
+            "code_verifier": verifier
+        }))
+        .send()
+        .await
+        .expect("cb2");
+    assert_eq!(cb2.status(), StatusCode::UNAUTHORIZED);
+    let cb2_body: Value = cb2.json().await.expect("cb2 json");
+    assert_eq!(cb2_body["error"], json!("oidc_redirect_blocked"));
+}
+
+async fn spawn_custom_oidc_idp(client_id: &str) -> String {
+    let rng = SystemRandom::new();
+    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+        .expect("generate ec key");
+    let keypair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+        .expect("load ec key");
+    let pub_bytes = keypair.public_key().as_ref();
+    let jwk_x = URL_SAFE_NO_PAD.encode(&pub_bytes[1..33]);
+    let jwk_y = URL_SAFE_NO_PAD.encode(&pub_bytes[33..65]);
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind custom idp");
+    let addr = listener.local_addr().expect("addr");
+    let issuer = format!("http://{addr}");
+
+    let idp_state = Arc::new(MockIdpState {
+        issuer: issuer.clone(),
+        client_id: client_id.to_string(),
+        keypair,
+        kid: "sec-es256-key-1".to_string(),
+        jwk_x,
+        jwk_y,
+    });
+
+    let app = Router::new()
+        .route(
+            "/jwks.json",
+            get(|AxumState(s): AxumState<Arc<MockIdpState>>| async move {
+                Json(json!({
+                    "keys": [{
+                        "kty": "EC",
+                        "crv": "P-256",
+                        "use": "sig",
+                        "alg": "ES256",
+                        "kid": s.kid,
+                        "x": s.jwk_x,
+                        "y": s.jwk_y,
+                    }]
+                }))
+            }),
+        )
+        .route(
+            "/token",
+            post(
+                |AxumState(s): AxumState<Arc<MockIdpState>>,
+                 Form(params): Form<HashMap<String, String>>| async move {
+                    let code = params.get("code").cloned().unwrap_or_default();
+                    let now_secs = now_ms() / 1000;
+                    let claims = match code.as_str() {
+                        "unverified-owner" => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "attacker-sub-1",
+                            "email": "alice@acme.test",
+                            "email_verified": false,
+                            "name": "Evil Attacker",
+                            "exp": now_secs + 3600,
+                            "groups": ["Sales"],
+                        }),
+                        "missing-verified-owner" => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "attacker-sub-2",
+                            "email": "alice@acme.test",
+                            "name": "Evil Attacker 2",
+                            "exp": now_secs + 3600,
+                            "groups": ["Sales"],
+                        }),
+                        "carol-verified" => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "carol-sub-1",
+                            "email": "carol@acme.test",
+                            "email_verified": true,
+                            "name": "Carol",
+                            "exp": now_secs + 3600,
+                            "groups": ["Sales"],
+                        }),
+                        "carol-different-sub" => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "attacker-sub-3",
+                            "email": "carol@acme.test",
+                            "email_verified": true,
+                            "name": "Carol Impostor",
+                            "exp": now_secs + 3600,
+                            "groups": ["Sales"],
+                        }),
+                        "owner-claim-attempt" => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "super-sub-1",
+                            "email": "super@acme.test",
+                            "email_verified": true,
+                            "name": "Super Claim",
+                            "exp": now_secs + 3600,
+                            "groups": ["SuperOwners"],
+                        }),
+                        "guest-verified" => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "guest-sub-1",
+                            "email": "guest@partner.test",
+                            "email_verified": true,
+                            "name": "Partner Guest",
+                            "exp": now_secs + 3600,
+                            "groups": ["Sales"],
+                        }),
+                        _ => json!({
+                            "iss": s.issuer,
+                            "aud": s.client_id,
+                            "sub": "default-sub",
+                            "email": "default@acme.test",
+                            "email_verified": true,
+                            "exp": now_secs + 3600,
+                        }),
+                    };
+                    let id_token = sign_es256_jwt(&s, &claims);
+                    Json(json!({
+                        "access_token": "idp-access",
+                        "token_type": "Bearer",
+                        "id_token": id_token,
+                    }))
+                },
+            ),
+        )
+        .with_state(idp_state);
+
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    issuer
+}
+
+#[tokio::test]
+async fn test_p0_8_oidc_email_verification_scim_deactivation_and_owner_claim_guards() {
+    let (base, state) = spawn_server_with_test_loopback("boot-p08").await;
+    let client = reqwest::Client::new();
+    let owner = bootstrap_owner(&client, &base, "boot-p08").await;
+    let owner_token = owner["access_token"].as_str().expect("owner token");
+
+    let idp_base = spawn_custom_oidc_idp("p08-client").await;
+
+    // 1. group_role_map MUST NOT allow mapping any group to org_owner.
+    let bad_map = client
+        .put(format!("{base}/v1/auth/oidc/config"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "enabled": true,
+            "issuer_url": idp_base,
+            "client_id": "p08-client",
+            "jwks_uri": format!("{idp_base}/jwks.json"),
+            "authorization_endpoint": format!("{idp_base}/authorize"),
+            "token_endpoint": format!("{idp_base}/token"),
+            "group_claim": "groups",
+            "group_role_map": {
+                "SuperOwners": "org_owner"
+            }
+        }))
+        .send()
+        .await
+        .expect("put bad role map");
+    assert_eq!(bad_map.status(), StatusCode::BAD_REQUEST);
+    let bad_map_body: Value = bad_map.json().await.expect("bad map json");
+    assert_eq!(bad_map_body["error"], json!("forbidden_role_mapping"));
+
+    // Configure valid OIDC.
+    let ok_cfg = client
+        .put(format!("{base}/v1/auth/oidc/config"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "enabled": true,
+            "issuer_url": idp_base,
+            "client_id": "p08-client",
+            "jwks_uri": format!("{idp_base}/jwks.json"),
+            "authorization_endpoint": format!("{idp_base}/authorize"),
+            "token_endpoint": format!("{idp_base}/token"),
+            "group_claim": "groups",
+            "group_role_map": {
+                "Sales": "member"
+            }
+        }))
+        .send()
+        .await
+        .expect("put valid cfg");
+    assert_eq!(ok_cfg.status(), StatusCode::OK);
+
+    use sha2::{Digest, Sha256};
+    let run_oidc = |code: &'static str| {
+        let client = client.clone();
+        let base = base.clone();
+        async move {
+            let verifier = format!("pkce-verifier-p08-{code}-0123456789abcdef");
+            let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+            let start: Value = client
+                .post(format!("{base}/v1/auth/oidc/start"))
+                .json(&json!({
+                    "redirect_uri": "http://localhost:9999/cb",
+                    "code_challenge": challenge,
+                    "code_challenge_method": "S256"
+                }))
+                .send()
+                .await
+                .expect("start")
+                .json()
+                .await
+                .expect("start json");
+            let resp = client
+                .post(format!("{base}/v1/auth/oidc/callback"))
+                .json(&json!({
+                    "state": start["state"],
+                    "code": code,
+                    "code_verifier": verifier
+                }))
+                .send()
+                .await
+                .expect("callback");
+            let status = resp.status();
+            let body: Value = resp.json().await.expect("cb json");
+            (status, body)
+        }
+    };
+
+    // 2. Unverified email matching org_owner MUST be rejected (both false and missing).
+    let (st, body) = run_oidc("unverified-owner").await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("email_not_verified"));
+
+    let (st, body) = run_oidc("missing-verified-owner").await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("email_not_verified"));
+
+    // 3. Verified Carol creates her account; a different sub with Carol's email is rejected!
+    let (st, carol) = run_oidc("carol-verified").await;
+    assert_eq!(st, StatusCode::OK);
+    let carol_id = carol["user"]["id"].as_str().expect("carol id").to_string();
+
+    let (st, body) = run_oidc("carol-different-sub").await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("external_id_mismatch"));
+
+    // 4. SCIM-deactivated Carol MUST NOT be reactivated via OIDC login!
+    let scim_tok: Value = client
+        .post(format!("{base}/v1/auth/scim/token"))
+        .bearer_auth(owner_token)
+        .send()
+        .await
+        .expect("scim tok")
+        .json()
+        .await
+        .expect("scim tok json");
+    let scim_token = scim_tok["scim_token"].as_str().expect("scim_token");
+
+    let deact = client
+        .patch(format!("{base}/scim/v2/Users/{carol_id}"))
+        .bearer_auth(scim_token)
+        .json(&json!({"active": false}))
+        .send()
+        .await
+        .expect("deactivate carol");
+    assert_eq!(deact.status(), StatusCode::OK);
+
+    let (st, body) = run_oidc("carol-verified").await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"], json!("user_inactive"));
+
+    // Confirm Carol is STILL active = 0 in SQLite!
+    let active_flag: i64 = state
+        .db
+        .with_conn(|conn| {
+            Ok(conn.query_row(
+                "SELECT active FROM users WHERE id = ?1",
+                rusqlite::params![carol_id],
+                |r| r.get(0),
+            )?)
+        })
+        .expect("query carol active");
+    assert_eq!(active_flag, 0);
+
+    // 5. Existing external_guest MUST NOT be auto-upgraded to member on OIDC login.
+    let guest_inv: Value = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "email": "guest@partner.test",
+            "display_name": "Guest",
+            "role": "external_guest"
+        }))
+        .send()
+        .await
+        .expect("guest inv")
+        .json()
+        .await
+        .expect("guest inv json");
+    let guest_join = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": guest_inv["code"], "device_name": "gdev"}))
+        .send()
+        .await
+        .expect("guest join");
+    assert_eq!(guest_join.status(), StatusCode::OK);
+
+    let (st, guest_oidc) = run_oidc("guest-verified").await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(guest_oidc["user"]["role"], json!("external_guest"));
+    assert_eq!(
+        guest_oidc["user"]["groups"].as_array().map(Vec::len),
+        Some(0)
+    );
+
+    // 6. Defense in depth: even if DB oidc_config contains group_role_map -> org_owner, callback NEVER grants org_owner.
+    let tampered_cfg = json!({
+        "enabled": true,
+        "issuer_url": idp_base,
+        "client_id": "p08-client",
+        "jwks_uri": format!("{idp_base}/jwks.json"),
+        "authorization_endpoint": format!("{idp_base}/authorize"),
+        "token_endpoint": format!("{idp_base}/token"),
+        "group_claim": "groups",
+        "group_role_map": {
+            "SuperOwners": "org_owner"
+        }
+    })
+    .to_string();
+    state
+        .db
+        .set_meta("oidc_config", &tampered_cfg)
+        .expect("set tampered cfg");
+    let (st, super_user) = run_oidc("owner-claim-attempt").await;
+    assert_eq!(st, StatusCode::OK);
+    assert_ne!(super_user["user"]["role"], json!("org_owner"));
+    assert_eq!(super_user["user"]["role"], json!("member"));
+}
+
+#[tokio::test]
+async fn test_p0_9_invite_hijack_bootstrap_cleanup_scim_owner_and_guest_guards() {
+    let (base, state) = spawn_server("boot-p09").await;
+    let client = reqwest::Client::new();
+
+    // Bootstrap owner -> bootstrap_token_hash MUST be deleted immediately!
+    let owner = bootstrap_owner(&client, &base, "boot-p09").await;
+    let owner_token = owner["access_token"].as_str().expect("owner token");
+    let owner_id = owner["user"]["id"].as_str().expect("owner id");
+
+    let boot_hash = state
+        .db
+        .get_meta("bootstrap_token_hash")
+        .expect("get boot hash");
+    assert!(
+        boot_hash.is_none(),
+        "bootstrap_token_hash must be deleted after successful bootstrap"
+    );
+
+    // Create an org_admin and a regular member.
+    let admin_inv: Value = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "email": "admin@acme.test",
+            "display_name": "Org Admin",
+            "role": "org_admin"
+        }))
+        .send()
+        .await
+        .expect("admin inv")
+        .json()
+        .await
+        .expect("admin inv json");
+    let admin_join: Value = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": admin_inv["code"], "device_name": "admin-dev"}))
+        .send()
+        .await
+        .expect("admin join")
+        .json()
+        .await
+        .expect("admin join json");
+    let admin_id = admin_join["user"]["id"].as_str().expect("admin id");
+    let admin_token = admin_join["access_token"].as_str().expect("admin tok");
+
+    // 1. org_admin MUST NOT create an invite targeting org_owner's email (exact or case-varied).
+    for target_email in ["alice@acme.test", "ALICE@acme.test"] {
+        let hijack_inv = client
+            .post(format!("{base}/v1/invites"))
+            .bearer_auth(admin_token)
+            .json(&json!({
+                "email": target_email,
+                "display_name": "Hijacked Owner",
+                "role": "org_admin"
+            }))
+            .send()
+            .await
+            .expect("hijack inv");
+        assert_eq!(hijack_inv.status(), StatusCode::FORBIDDEN);
+        let err: Value = hijack_inv.json().await.expect("hijack err");
+        assert_eq!(err["error"], json!("cannot_invite_owner"));
+    }
+
+    // 2. Defense in depth: even if an org_admin-authored invite targeting org_owner exists in DB,
+    //    join_with_invite MUST reject it and leave org_owner's role untouched.
+    let forged_code = "code_forged_owner_hijack";
+    let forged_hash = sha256_hex(forged_code.as_bytes());
+    state
+        .db
+        .with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO invites (id, code_hash, email, display_name, role, groups_json, room_ids_json, expires_at, used, created_by, created_at)
+                 VALUES ('inv_forged', ?1, 'alice@acme.test', 'Pwned', 'org_admin', '[]', '[]', ?2, 0, ?3, ?4)",
+                rusqlite::params![forged_hash, now_ms() + 60_000, admin_id, now_ms()],
+            )?;
+            Ok(())
+        })
+        .expect("insert forged invite");
+
+    let forged_join = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": forged_code, "device_name": "attacker-dev"}))
+        .send()
+        .await
+        .expect("forged join");
+    assert_eq!(forged_join.status(), StatusCode::FORBIDDEN);
+    let forged_err: Value = forged_join.json().await.expect("forged err");
+    assert_eq!(forged_err["error"], json!("cannot_hijack_owner"));
+
+    // Verify Alice is STILL org_owner!
+    let owner_role: String = state
+        .db
+        .with_conn(|conn| {
+            Ok(conn.query_row(
+                "SELECT role FROM users WHERE id = ?1",
+                rusqlite::params![owner_id],
+                |r| r.get(0),
+            )?)
+        })
+        .expect("query owner role");
+    assert_eq!(owner_role, "org_owner");
+
+    // 3. Inviting an existing active member with a higher role MUST NOT overwrite their existing role.
+    let bob_inv: Value = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "email": "bob@acme.test",
+            "display_name": "Bob",
+            "role": "member"
+        }))
+        .send()
+        .await
+        .expect("bob inv")
+        .json()
+        .await
+        .expect("bob inv json");
+    let bob_join: Value = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": bob_inv["code"], "device_name": "bob-1"}))
+        .send()
+        .await
+        .expect("bob join")
+        .json()
+        .await
+        .expect("bob join json");
+    let bob_id = bob_join["user"]["id"].as_str().expect("bob id");
+    assert_eq!(bob_join["user"]["role"], json!("member"));
+
+    // Create a second invite for Bob before deactivation, AND test role preservation on active user.
+    let bob_rejoin_inv: Value = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(admin_token)
+        .json(&json!({
+            "email": "bob@acme.test",
+            "display_name": "Bob Overwritten",
+            "role": "org_admin"
+        }))
+        .send()
+        .await
+        .expect("bob rejoin inv")
+        .json()
+        .await
+        .expect("bob rejoin inv json");
+    let bob_rejoin: Value = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": bob_rejoin_inv["code"], "device_name": "bob-2"}))
+        .send()
+        .await
+        .expect("bob rejoin")
+        .json()
+        .await
+        .expect("bob rejoin json");
+    assert_eq!(bob_rejoin["user"]["role"], json!("member"));
+
+    // 4. SCIM-deactivated user CANNOT be invited or reactivated via a pre-existing unused invite!
+    let pre_deact_inv: Value = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "email": "bob@acme.test",
+            "display_name": "Bob",
+            "role": "member"
+        }))
+        .send()
+        .await
+        .expect("pre deact inv")
+        .json()
+        .await
+        .expect("pre deact inv json");
+
+    let scim_tok: Value = client
+        .post(format!("{base}/v1/auth/scim/token"))
+        .bearer_auth(owner_token)
+        .send()
+        .await
+        .expect("scim tok")
+        .json()
+        .await
+        .expect("scim tok json");
+    let scim_token = scim_tok["scim_token"].as_str().expect("scim_token");
+
+    let deact = client
+        .patch(format!("{base}/scim/v2/Users/{bob_id}"))
+        .bearer_auth(scim_token)
+        .json(&json!({"active": false}))
+        .send()
+        .await
+        .expect("deactivate bob");
+    assert_eq!(deact.status(), StatusCode::OK);
+
+    // Creating new invite for deactivated Bob -> 403.
+    let inv_inactive = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "email": "bob@acme.test",
+            "display_name": "Bob",
+            "role": "member"
+        }))
+        .send()
+        .await
+        .expect("inv inactive");
+    assert_eq!(inv_inactive.status(), StatusCode::FORBIDDEN);
+
+    // Redeeming pre-existing unused invite for deactivated Bob -> 403 and stays inactive.
+    let join_inactive = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": pre_deact_inv["code"], "device_name": "bob-3"}))
+        .send()
+        .await
+        .expect("join inactive");
+    assert_eq!(join_inactive.status(), StatusCode::FORBIDDEN);
+    let bob_active: i64 = state
+        .db
+        .with_conn(|conn| {
+            Ok(conn.query_row(
+                "SELECT active FROM users WHERE id = ?1",
+                rusqlite::params![bob_id],
+                |r| r.get(0),
+            )?)
+        })
+        .expect("bob active");
+    assert_eq!(bob_active, 0);
+
+    // 5. P1-14: SCIM MUST NOT create org_owner or org_admin accounts.
+    for forbidden_role in ["org_owner", "org_admin"] {
+        let resp = client
+            .post(format!("{base}/scim/v2/Users"))
+            .bearer_auth(scim_token)
+            .json(&json!({
+                "userName": format!("{forbidden_role}@acme.test"),
+                "displayName": "Escalated",
+                "role": forbidden_role
+            }))
+            .send()
+            .await
+            .expect("scim forbidden role");
+        assert_eq!(
+            resp.status(),
+            StatusCode::FORBIDDEN,
+            "expected 403 for SCIM role={forbidden_role}"
+        );
+    }
+
+    // 6. P1-10: ExternalGuest MUST NOT be added to internal groups (even as group_admin).
+    let grp = client
+        .post(format!("{base}/v1/groups"))
+        .bearer_auth(owner_token)
+        .json(&json!({"slug": "finance", "name": "Finance"}))
+        .send()
+        .await
+        .expect("create finance");
+    assert_eq!(grp.status(), StatusCode::CREATED);
+
+    let g_inv: Value = client
+        .post(format!("{base}/v1/invites"))
+        .bearer_auth(owner_token)
+        .json(&json!({
+            "email": "ext@vendor.test",
+            "display_name": "Vendor",
+            "role": "external_guest"
+        }))
+        .send()
+        .await
+        .expect("g_inv")
+        .json()
+        .await
+        .expect("g_inv json");
+    let g_join: Value = client
+        .post(format!("{base}/v1/auth/join"))
+        .json(&json!({"code": g_inv["code"], "device_name": "vdev"}))
+        .send()
+        .await
+        .expect("g_join")
+        .json()
+        .await
+        .expect("g_join json");
+    let guest_id = g_join["user"]["id"].as_str().expect("guest id");
+
+    let add_guest = client
+        .post(format!("{base}/v1/groups/finance/members"))
+        .bearer_auth(owner_token)
+        .json(&json!({"user_id": guest_id, "is_group_admin": true}))
+        .send()
+        .await
+        .expect("add guest");
+    assert_eq!(add_guest.status(), StatusCode::BAD_REQUEST);
 }

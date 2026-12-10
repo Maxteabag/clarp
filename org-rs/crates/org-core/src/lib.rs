@@ -5,6 +5,7 @@ pub mod db;
 pub mod error;
 pub mod hub;
 pub mod models;
+pub mod net;
 
 pub use audit::{record_audit, verify_audit_chain, AuditEntry, GENESIS_HASH};
 pub use auth::{
@@ -12,8 +13,8 @@ pub use auth::{
     load_user_groups, Principal, ACCESS_TOKEN_TTL_MS, HOST_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS,
 };
 pub use crypto::{
-    canonical_json_bytes, hex_encode, now_ms, random_token_hex, random_user_code, sha256_hex,
-    OrgSigningKey,
+    canonical_json_bytes, constant_time_eq, hex_encode, now_ms, random_token_hex, random_user_code,
+    sha256_hex, OrgSigningKey,
 };
 pub use db::{
     bump_policy_revision_conn, current_policy_revision_conn, get_meta_conn, set_meta_conn, Db,
@@ -23,6 +24,10 @@ pub use hub::{RoomEventHub, RoomSseEvent};
 pub use models::{
     classification_rank, max_classification, GroupPolicy, GroupPolicyRule, McpServerPublic,
     OrgPolicy, PolicyRule, Role, SkillSummary, UserProfile,
+};
+pub use net::{
+    is_blocked_ip, resolve_and_pin_outbound_url, validate_outbound_url, validate_upstream_headers,
+    PinnedOutboundTarget,
 };
 
 use std::path::Path;
@@ -36,6 +41,8 @@ pub struct AppState {
     pub signing_key: Arc<OrgSigningKey>,
     pub http_client: reqwest::Client,
     pub room_events: Arc<RoomEventHub>,
+    /// Strictly `false` in production; enabled only in explicit local-mock tests.
+    pub allow_loopback_outbound: bool,
 }
 
 impl AppState {
@@ -62,6 +69,13 @@ impl AppState {
         let db = Db::open_in_memory()?;
         let signing_key = Arc::new(OrgSigningKey::generate_ephemeral()?);
         Self::init_with_db(db, signing_key, Some(org_name), Some(bootstrap_token))
+    }
+
+    /// Explicitly opts an in-memory test `AppState` into talking to local `127.0.0.1` / `localhost`
+    /// mock servers (OIDC IdP or upstream MCP). Never called by `AppState::open` / `pod-org-host`.
+    pub fn with_test_loopback_outbound(mut self) -> Self {
+        self.allow_loopback_outbound = true;
+        self
     }
 
     fn init_with_db(
@@ -102,8 +116,9 @@ impl AppState {
                 [],
                 |row| row.get(0),
             )?;
+            let already_bootstrapped = get_meta_conn(conn, "bootstrapped")?.as_deref() == Some("1");
 
-            let plain_bootstrap = if owner_exists == 0 {
+            let plain_bootstrap = if owner_exists == 0 && !already_bootstrapped {
                 let token = bootstrap_token_opt
                     .map(ToString::to_string)
                     .unwrap_or_else(|| format!("pod_boot_{}", random_token_hex(24)));
@@ -118,6 +133,8 @@ impl AppState {
 
         let http_client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
             .map_err(|e| ApiError::internal(format!("http client init failed: {e}")))?;
 
@@ -128,6 +145,7 @@ impl AppState {
             signing_key,
             http_client,
             room_events: Arc::new(RoomEventHub::new()),
+            allow_loopback_outbound: false,
         };
 
         Ok((state, plain_bootstrap))

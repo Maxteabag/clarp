@@ -4,8 +4,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use org_core::{
-    bump_policy_revision_conn, extract_bearer_token, get_meta_conn, now_ms, random_token_hex,
-    record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Principal, Role,
+    bump_policy_revision_conn, constant_time_eq, extract_bearer_token, get_meta_conn, now_ms,
+    random_token_hex, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Principal, Role,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -36,7 +36,9 @@ impl FromRequestParts<AppState> for ScimAuth {
         let token_hash = sha256_hex(token.as_bytes());
         let valid = state.db.with_conn(|conn| {
             let expected = get_meta_conn(conn, "scim_token_hash")?;
-            Ok(expected.as_deref() == Some(token_hash.as_str()))
+            Ok(expected.is_some_and(|exp| {
+                constant_time_eq(exp.as_bytes(), token_hash.as_bytes())
+            }))
         })?;
         if !valid {
             return Err(ApiError::unauthorized(
@@ -161,11 +163,20 @@ async fn create_scim_user(
         })
         .unwrap_or_else(|| email.clone());
 
-    let role = req
-        .role
-        .as_deref()
-        .and_then(Role::from_str_role)
-        .unwrap_or(Role::Member);
+    let role = match req.role.as_deref() {
+        None => Role::Member,
+        Some(raw) => {
+            let parsed = Role::from_str_role(raw)
+                .ok_or_else(|| ApiError::bad_request("invalid_role", "unsupported role"))?;
+            if matches!(parsed, Role::OrgOwner | Role::OrgAdmin) {
+                return Err(ApiError::forbidden(
+                    "forbidden_role",
+                    "SCIM provisioning cannot assign org_owner or org_admin roles",
+                ));
+            }
+            parsed
+        }
+    };
 
     let now = now_ms();
     let user_id = format!("usr_{}", uuid::Uuid::new_v4().simple());
