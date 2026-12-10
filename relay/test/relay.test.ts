@@ -165,12 +165,45 @@ describe('HTTP frame lifecycle', () => {
     const response = object.fetch(new Request('https://relay.test/events'));
     await object.webSocketMessage(host, json(0x11, 1, { status: 200, headers: {} }));
     await response;
+    // 65 small frames (well under 24 MiB) must NOT prematurely abort a healthy stream.
     for (let i = 0; i < 65; i++) await object.webSocketMessage(host, frame(0x12, 1, encoder.encode('ping')));
+    expect(sent.map(unpack).some(f => f.kind === 0x7f && f.id === 1)).toBe(false);
+    // Exceeding the 24 MiB unread byte cap aborts the stalled stream without blocking others.
+    const bigChunk = new Uint8Array(256 * 1024);
+    for (let i = 0; i < 100; i++) await object.webSocketMessage(host, frame(0x12, 1, bigChunk));
     expect(sent.map(unpack).some(f => f.kind === 0x7f && f.id === 1)).toBe(true);
     const second = object.fetch(new Request('https://relay.test/status'));
     await object.webSocketMessage(host, json(0x11, 2, { status: 204, headers: {} }));
     await object.webSocketMessage(host, frame(0x13, 2));
     expect((await second).status).toBe(204);
+  });
+  it('preserves content-length on HEAD and 206 partial media responses', async () => {
+    const { object, host } = relay();
+    const headReq = object.fetch(new Request('https://relay.test/media/clip.mp4', { method: 'HEAD' }));
+    await object.webSocketMessage(host, json(0x11, 1, {
+      status: 200,
+      headers: { 'content-type': 'video/mp4', 'content-length': '76780106' },
+    }));
+    await object.webSocketMessage(host, frame(0x13, 1));
+    const headRes = await headReq;
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get('content-length')).toBe('76780106');
+
+    const rangeReq = object.fetch(new Request('https://relay.test/media/clip.mp4', { headers: { range: 'bytes=0-3' } }));
+    await object.webSocketMessage(host, json(0x11, 2, {
+      status: 206,
+      headers: {
+        'content-type': 'video/mp4',
+        'content-range': 'bytes 0-3/76780106',
+        'content-length': '4',
+      },
+    }));
+    await object.webSocketMessage(host, frame(0x12, 2, new Uint8Array([1, 2, 3, 4])));
+    await object.webSocketMessage(host, frame(0x13, 2));
+    const rangeRes = await rangeReq;
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get('content-range')).toBe('bytes 0-3/76780106');
+    expect(new Uint8Array(await rangeRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
   });
   it('does not abort a replacement connector when the old socket closes', async () => {
     const { object, host, tags } = relay();

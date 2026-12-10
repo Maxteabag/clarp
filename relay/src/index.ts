@@ -114,13 +114,14 @@ export default {
 // -------------------------------------------------------- Durable Object ----
 
 interface Pending {
-  head?: (r: Response) => void;
+  head?: (r: { status: number; headers: Headers; readable: ReadableStream<Uint8Array> | null }) => void;
   fail: (e: Error) => void;
   writer?: WritableStreamDefaultWriter<Uint8Array>;
   clientWs?: WebSocket;
   hostWs?: WebSocket;
   isWs: boolean;
-  backlog?: number;
+  isHead?: boolean;
+  backlogBytes?: number;
 }
 
 export class HostRelay implements DurableObject {
@@ -232,15 +233,12 @@ export class HostRelay implements DurableObject {
 
     if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return this.tunnelWebSocket(host, id, path, headers);
 
-    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-    const writer = writable.getWriter();
-    const headPromise = new Promise<Response>((resolve, reject) => {
-      this.pending.set(id, { head: resolve, fail: reject, writer, hostWs: host, isWs: false, backlog: 0 });
+    const isHead = request.method === "HEAD";
+    const headPromise = new Promise<{ status: number; headers: Headers; readable: ReadableStream<Uint8Array> | null }>((resolve, reject) => {
+      this.pending.set(id, { head: resolve, fail: reject, hostWs: host, isWs: false, isHead, backlogBytes: 0 });
     });
     // Prevent unhandled rejection if we exit before awaiting headPromise.
     headPromise.catch(() => {});
-    // The phone closing the response (SSE reconnect, app backgrounded) errors the writable side.
-    writer.closed.catch(() => { if (this.pending.delete(id)) this.sendToHost(host, frame(K.ABORT, id)); });
 
     // The relay hands a packed answer to the phone byte for byte (below), so the Host may pack it
     // for a phone that takes gzip: a JSON answer, and an event stream that asks with gzip=1. The
@@ -249,8 +247,9 @@ export class HostRelay implements DurableObject {
     // never gets it.
     headers["accept-encoding"] = request.headers.get("x-relay-client-encoding") || "identity";
     const failSend = () => {
+      const p = this.pending.get(id);
       this.pending.delete(id);
-      void writer.abort("host send failed").catch(() => {});
+      void p?.writer?.abort("host send failed").catch(() => {});
       return this.offlineResponse();
     };
     if (!this.sendToHost(host, json(K.REQ, id, { method: request.method, path, headers, passthrough_encoding: true }))) {
@@ -270,8 +269,9 @@ export class HostRelay implements DurableObject {
           }
         }
       } catch {
+        const p = this.pending.get(id);
         this.pending.delete(id);
-        void writer.abort("request body failed").catch(() => {});
+        void p?.writer?.abort("request body failed").catch(() => {});
         this.sendToHost(host, frame(K.ABORT, id));
         return new Response(JSON.stringify({ error: "request body read failed" }), { status: 502, headers: { "content-type": "application/json" } });
       }
@@ -288,11 +288,12 @@ export class HostRelay implements DurableObject {
       // runtime encode them a second time (the default for a Response that carries Content-Encoding).
       const init: ResponseInit & { encodeBody?: "automatic" | "manual" } = { status: res.status, headers: res.headers };
       if (res.headers.has("content-encoding")) init.encodeBody = "manual";
-      return new Response(request.method === "HEAD" || res.status === 204 || res.status === 304 ? null : readable, init);
+      return new Response(res.readable, init);
     } catch (e) {
       clearTimeout(timeout);
+      const p = this.pending.get(id);
       this.pending.delete(id);
-      void writer.abort("host failed").catch(() => {});
+      void p?.writer?.abort("host failed").catch(() => {});
       this.sendToHost(host, frame(K.ABORT, id));
       return new Response(JSON.stringify({ error: String((e as Error).message) }), { status: 502, headers: { "content-type": "application/json" } });
     }
@@ -359,17 +360,49 @@ export class HostRelay implements DurableObject {
       case K.RES_HEAD: {
         const h = JSON.parse(new TextDecoder().decode(payload)) as { status: number; headers: Record<string, string> };
         const headers = new Headers();
-        for (const [k, v] of Object.entries(h.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) headers.append(k, v);
-        p.head?.(new Response(null, { status: h.status, headers }));
+        let rawContentLength: string | undefined;
+        for (const [k, v] of Object.entries(h.headers)) {
+          const lower = k.toLowerCase();
+          if (lower === "content-length") {
+            rawContentLength = v;
+            continue;
+          }
+          if (!HOP_BY_HOP.has(lower)) headers.append(k, v);
+        }
+        const noBody = Boolean(p.isHead) || h.status === 204 || h.status === 304;
+        const parsedLen = rawContentLength !== undefined && /^\d+$/.test(rawContentLength.trim())
+          ? Number(rawContentLength.trim())
+          : null;
+        if (p.isHead && parsedLen !== null) {
+          headers.set("content-length", String(parsedLen));
+        }
+        let readable: ReadableStream<Uint8Array> | null = null;
+        if (!noBody) {
+          // Preserve exact Content-Length on the wire (crucial for AVPlayer 206 Range streams)
+          // by using FixedLengthStream whenever the Host declared a known byte length.
+          const stream = parsedLen !== null && parsedLen > 0 && !headers.has("content-encoding") && typeof FixedLengthStream === "function"
+            ? new FixedLengthStream(parsedLen)
+            : new TransformStream<Uint8Array, Uint8Array>();
+          const writer = stream.writable.getWriter();
+          p.writer = writer;
+          writer.closed.catch(() => { if (this.pending.delete(id)) this.sendToHost(ws, frame(K.ABORT, id)); });
+          readable = stream.readable;
+        }
+        p.head?.({ status: h.status, headers, readable });
         p.head = undefined;
         break;
       }
       case K.RES_BODY: {
         if (!p.writer) break;
         // Do not await: a stalled reader must not block frames for other streams.
-        p.backlog = (p.backlog ?? 0) + 1;
-        p.writer.write(payload.slice()).then(() => { p.backlog = (p.backlog ?? 1) - 1; }, () => {});
-        if (p.backlog > 64) { // ~16 MB unread: the reader is gone or hopeless
+        // Track actual unread bytes (24 MiB cap) rather than frame count, because
+        // 64 KiB media chunks hit a 64-frame cap at only 4 MiB and killed 5G videos.
+        const bytes = payload.byteLength;
+        p.backlogBytes = (p.backlogBytes ?? 0) + bytes;
+        p.writer.write(payload.slice()).then(() => {
+          p.backlogBytes = Math.max(0, (p.backlogBytes ?? bytes) - bytes);
+        }, () => {});
+        if (p.backlogBytes > 24 * 1024 * 1024) {
           this.pending.delete(id);
           this.sendToHost(ws, frame(K.ABORT, id));
           p.writer.abort("reader stalled").catch(() => {});
