@@ -227,10 +227,43 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
         asset_resp.headers().get(header::CONTENT_TYPE).unwrap(),
         "text/css; charset=utf-8"
     );
+    assert_eq!(
+        asset_resp
+            .headers()
+            .get(header::X_CONTENT_TYPE_OPTIONS)
+            .unwrap(),
+        "nosniff"
+    );
+    assert_eq!(
+        asset_resp
+            .headers()
+            .get(header::REFERRER_POLICY)
+            .unwrap(),
+        "no-referrer"
+    );
+    assert_eq!(
+        asset_resp
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .unwrap(),
+        "sandbox; default-src 'none'"
+    );
     let asset_bytes = axum::body::to_bytes(asset_resp.into_body(), usize::MAX)
         .await
         .unwrap();
     assert_eq!(asset_bytes.as_ref(), b"body { color: #fff; }");
+
+    // P1-3: URL-presented credentials must be rejected on dashboard asset reads.
+    let mut addr_req = Request::builder()
+        .method(Method::GET)
+        .uri("/dashboards/ops/assets/style.css")
+        .body(Body::empty())
+        .unwrap();
+    addr_req
+        .extensions_mut()
+        .insert(crate::edge::Presented::Address);
+    let addr_resp = router.clone().oneshot(addr_req).await.unwrap();
+    assert_eq!(addr_resp.status(), StatusCode::FORBIDDEN);
 
     let (status, body) = send_json(&router, Method::DELETE, "/dashboards/ops", None).await;
     assert_eq!(status, StatusCode::OK);

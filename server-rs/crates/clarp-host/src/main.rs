@@ -51,8 +51,8 @@ async fn serve(config: Config) -> Result<(), String> {
         .ok_or_else(|| format!("there is no codec named `{}`", config.codec))?;
     let launcher = Launcher::by_name(&config.launcher, config.shim.clone())
         .ok_or_else(|| format!("there is no launcher named `{}`", config.launcher))?;
-    std::fs::create_dir_all(&config.data_dir)
-        .and_then(|()| std::fs::create_dir_all(&config.run_dir))
+    clarp_host::crash_hook::ensure_private_dir(&config.data_dir)
+        .and_then(|()| clarp_host::crash_hook::ensure_private_dir(&config.run_dir))
         .map_err(|error| format!("the Host's directories cannot be made: {error}"))?;
     // Mark the root data/agents/search folders synchronously so every newly created file or
     // agent folder inherits no-compression / no-CoW immediately (issue 848); existing per-agent
@@ -704,6 +704,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    clarp_host::crash_hook::install(config.data_dir.clone());
     if let Err(why) = clarp_host::config::name_config_dir(config.config_dir.clone()) {
         eprintln!("clarp-host: {why}");
         return ExitCode::from(2);

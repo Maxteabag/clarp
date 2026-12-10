@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::Json;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -14,6 +15,7 @@ use crate::agent::Unavailable;
 /// What the door keeps count of.
 pub struct Door {
     failures: Mutex<FailureLimiter>,
+    any_limited: AtomicBool,
     identity_reads: Mutex<FailureLimiter>,
     since: std::time::Instant,
     /// The devices whose right to speak was taken away, told to the streams they have open.
@@ -24,6 +26,7 @@ impl Default for Door {
     fn default() -> Self {
         Self {
             failures: Mutex::default(),
+            any_limited: AtomicBool::new(false),
             identity_reads: Mutex::new(FailureLimiter::new(
                 trust::IDENTITY_READS_MOST,
                 trust::FAILURES_WINDOW_S,
@@ -36,9 +39,43 @@ impl Default for Door {
 }
 
 impl Door {
+    /// Checks whether `source` is already rate-limited BEFORE running any secret verification.
+    /// Uses an atomic fast-path flag so unthrottled traffic incurs no lock or source allocation.
+    pub(super) fn limited(&self, source: impl FnOnce() -> String, too_many: &str) -> Option<Response> {
+        if !self.any_limited.load(Ordering::Acquire) {
+            return None;
+        }
+        let now = self.since.elapsed().as_secs_f64();
+        let source = source();
+        let wait = {
+            let limiter = self
+                .failures
+                .lock()
+                .unwrap_or_else(|held| held.into_inner());
+            let wait = limiter.is_limited(&source, now);
+            if wait == 0 && !limiter.has_active_limits(now) {
+                self.any_limited.store(false, Ordering::Release);
+            }
+            wait
+        };
+        Self::too_many_response(wait, too_many)
+    }
+
     /// Invalid authentication and pairing attempts spend the same failure budget.
     pub(super) fn refused(&self, source: &str, too_many: &str) -> Option<Response> {
-        self.spend(&self.failures, source, too_many)
+        let now = self.since.elapsed().as_secs_f64();
+        let wait = {
+            let mut limiter = self
+                .failures
+                .lock()
+                .unwrap_or_else(|held| held.into_inner());
+            let wait = limiter.failure(source, now);
+            if wait > 0 || limiter.is_limited(source, now) > 0 {
+                self.any_limited.store(true, Ordering::Release);
+            }
+            wait
+        };
+        Self::too_many_response(wait, too_many)
     }
 
     /// An identity read spends only its own budget.
@@ -57,6 +94,10 @@ impl Door {
             .lock()
             .unwrap_or_else(|held| held.into_inner())
             .failure(source, now);
+        Self::too_many_response(wait, too_many)
+    }
+
+    fn too_many_response(wait: u64, too_many: &str) -> Option<Response> {
         (wait > 0).then(|| {
             let mut refused =
                 ApiError::new(StatusCode::TOO_MANY_REQUESTS, too_many).into_response();
@@ -222,6 +263,45 @@ impl IntoResponse for ApiError {
             }
             ErrorBody::Custom(body) => (self.status, Json(*body)).into_response(),
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn door_pre_check_blocks_caller_before_verifying_secrets() {
+        let door = Door::default();
+        assert!(door.limited(|| "198.51.100.77".into(), "too many").is_none());
+
+        for _ in 0..trust::FAILURES_MOST {
+            assert!(door.refused("198.51.100.77", "too many").is_none());
+        }
+
+        // Next call must be blocked immediately via pre-check with 429 + Retry-After.
+        let blocked = door
+            .limited(|| "198.51.100.77".into(), "too many authentication failures")
+            .expect("exhausted source must be pre-blocked");
+        assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(blocked.headers().contains_key(header::RETRY_AFTER));
+
+        // Different source is not blocked.
+        assert!(door.limited(|| "198.51.100.78".into(), "too many").is_none());
+    }
+
+    #[test]
+    fn format_agent_caller_logs_identity_without_raw_turn_token() {
+        assert_eq!(crate::edge::format_agent_caller(None), "unattributed");
+        let caller = crate::edge::ToolCaller {
+            agent_id: "agent-abc".into(),
+            turn: 42,
+        };
+        assert_eq!(
+            crate::edge::format_agent_caller(Some(&caller)),
+            "agent=agent-abc turn=42"
+        );
     }
 }
 

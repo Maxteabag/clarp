@@ -175,6 +175,20 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
         "trace-1".into(),
         (json!({"content_type": "audio/wav"}), b"0123456789".to_vec()),
     );
+    mock.audio.lock().unwrap().insert(
+        "trace-xss".into(),
+        (
+            json!({"content_type": "text/html; charset=utf-8"}),
+            b"<script>alert(1)</script>".to_vec(),
+        ),
+    );
+    mock.audio.lock().unwrap().insert(
+        "trace-svg".into(),
+        (
+            json!({"content_type": "image/svg+xml"}),
+            b"<svg onload=alert(1)/>".to_vec(),
+        ),
+    );
     let router = vocab_routes_for::<MockVocabularyPort>().with_state(mock.clone());
 
     // Create & list packs
@@ -237,7 +251,26 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
         send_raw(&router, Method::GET, "/transcription-audio?trace_id=trace-1", &[]).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(hdrs["content-type"], "audio/wav");
+    assert_eq!(hdrs["x-content-type-options"], "nosniff");
+    assert_eq!(hdrs["content-security-policy"], "sandbox; default-src 'none'");
+    assert_eq!(hdrs["content-disposition"], "attachment");
     assert_eq!(&bytes[..], b"0123456789");
+
+    // P1-2: Non-audio Content-Type metadata must never be echoed back as HTML/SVG.
+    for trace in ["trace-xss", "trace-svg"] {
+        let (status, hdrs, _) = send_raw(
+            &router,
+            Method::GET,
+            &format!("/transcription-audio?trace_id={trace}"),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(hdrs["content-type"], "application/octet-stream");
+        assert_eq!(hdrs["x-content-type-options"], "nosniff");
+        assert_eq!(hdrs["content-security-policy"], "sandbox; default-src 'none'");
+        assert_eq!(hdrs["content-disposition"], "attachment");
+    }
 
     let (status, hdrs, bytes) = send_raw(
         &router,

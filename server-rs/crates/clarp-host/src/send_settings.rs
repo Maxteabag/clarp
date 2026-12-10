@@ -34,12 +34,13 @@ pub(crate) async fn get(State(app): State<App>) -> Json<Value> {
 pub(crate) async fn set(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     if principal.is_agent_request(&headers) {
-        let turn = crate::edge::turn_of(&headers).unwrap_or("unattributed");
-        eprintln!("clarp-host: agent request: POST /send-settings (turn={turn})");
+        let who = crate::edge::format_agent_caller(caller.as_deref());
+        eprintln!("clarp-host: agent request: POST /send-settings ({who})");
     }
     let asked = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
     if !asked.is_object() {

@@ -96,19 +96,27 @@ fn owner_only() -> Response {
     (StatusCode::FORBIDDEN, axum::Json(body)).into_response()
 }
 
-async fn named(app: &App, uri: &axum::http::Uri, names: Names, withheld: &Withheld) -> About {
+pub(super) fn collect_asked(
+    uri: &axum::http::Uri,
+    names: Names,
+    resolve_clip: impl FnOnce(u64) -> Option<String>,
+    resolve_media: impl FnOnce(&str) -> Option<String>,
+    resolve_artifact: impl FnOnce(&str) -> Option<String>,
+) -> Vec<String> {
     let query = uri.query().unwrap_or("");
     let mut asked: Vec<String> = Vec::new();
-    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
-        if names != Nobody && (key == "session" || key == "agent_id") {
-            let trimmed = value.trim();
-            if key == "session"
-                && let Some((a, b)) = crate::pairs::parse_pair_session(trimmed)
-            {
-                asked.push(a);
-                asked.push(b);
-            } else {
-                asked.push(trimmed.to_string());
+    if matches!(names, Query) {
+        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            if key == "session" || key == "agent_id" {
+                let trimmed = value.trim();
+                if key == "session"
+                    && let Some((a, b)) = crate::pairs::parse_pair_session(trimmed)
+                {
+                    asked.push(a);
+                    asked.push(b);
+                } else {
+                    asked.push(trimmed.to_string());
+                }
             }
         }
     }
@@ -117,34 +125,74 @@ async fn named(app: &App, uri: &axum::http::Uri, names: Names, withheld: &Withhe
         Query | Nobody => {}
         Clip(at) => {
             let clip = segments.get(at).and_then(|clip| clip.parse::<u64>().ok());
-            let speaker =
-                clip.and_then(|clip| crate::voice::speaker_of(&app.fleet.directory(), clip));
+            let speaker = clip.and_then(resolve_clip);
             asked.push(speaker.unwrap_or_else(|| UNKNOWN_AGENT.to_string()));
         }
         Media(at) => {
-            let asset = segments.get(at).cloned().unwrap_or_default();
-            let shown_in = app
-                .gallery
-                .ask(move |store| store.content(&asset).map(|(image, _)| image.asset.session))
-                .await
-                .ok();
+            let asset = segments
+                .get(at)
+                .map(String::as_str)
+                .filter(|s| !s.is_empty() && !s.contains('/'));
+            let shown_in = asset.and_then(resolve_media);
             asked.push(shown_in.unwrap_or_else(|| UNKNOWN_AGENT.to_string()));
         }
-        Segment(at) => asked.extend(segments.get(at).cloned()),
+        Segment(at) => {
+            let target = segments
+                .get(at)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty() && !s.contains('/'));
+            asked.push(
+                target
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| UNKNOWN_AGENT.to_string()),
+            );
+        }
         Artifact(at) => {
             let maker = segments
                 .get(at)
-                .and_then(|id| crate::library::maker_of(app, id));
-            asked.extend(maker);
+                .map(String::as_str)
+                .filter(|id| !id.is_empty() && !id.contains('/'))
+                .and_then(resolve_artifact);
+            asked.push(maker.unwrap_or_else(|| UNKNOWN_AGENT.to_string()));
         }
         Plan => {
-            let plan = url::form_urlencoded::parse(query.as_bytes())
+            let owner = url::form_urlencoded::parse(query.as_bytes())
                 .find(|(key, _)| key == "plan_id")
-                .map(|(_, value)| value.into_owned());
-            asked.extend(plan.map(|plan| crate::goaltool::owner_of(&plan).to_string()));
+                .map(|(_, value)| crate::goaltool::owner_of(&value).to_string())
+                .filter(|s| !s.is_empty());
+            asked.push(owner.unwrap_or_else(|| UNKNOWN_AGENT.to_string()));
         }
     }
+    asked
+}
+
+async fn named(app: &App, uri: &axum::http::Uri, names: Names, withheld: &Withheld) -> About {
+    let media_owner = match names {
+        Media(at) => {
+            let segments = path_segments(uri.path());
+            match segments
+                .get(at)
+                .filter(|s| !s.is_empty() && !s.contains('/'))
+                .cloned()
+            {
+                Some(asset) => app
+                    .gallery
+                    .ask(move |store| store.content(&asset).map(|(image, _)| image.asset.session))
+                    .await
+                    .ok(),
+                None => None,
+            }
+        }
+        _ => None,
+    };
     let directory = app.fleet.directory();
+    let asked = collect_asked(
+        uri,
+        names,
+        |clip| crate::voice::speaker_of(&directory, clip),
+        |_| media_owner,
+        |id| crate::library::maker_of(app, id),
+    );
     evaluate_named(&asked, withheld, |agent| {
         let everyone = directory.members.iter().chain(directory.janitors.iter());
         everyone

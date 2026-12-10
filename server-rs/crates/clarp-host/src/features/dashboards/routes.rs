@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Extension, Path as AxumPath, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -14,7 +14,7 @@ use clarp_dashboards::{ActionRequest, INVALID_ID, UpsertRequest, discover, reque
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use crate::edge::{ApiError, App};
+use crate::edge::{ApiError, App, Presented};
 
 /// The refusal of a bad id on the routes that change or read beside a dashboard.
 const INVALID_ID_SHORT: &str = "invalid dashboard id";
@@ -222,17 +222,39 @@ async fn run_action<P: DashboardsPort>(
     port.run_action(id, req).await.map(Json)
 }
 
-/// `GET /dashboards/{id}/assets/{*path}` — serve static files inside a directory dashboard.
+/// `GET /dashboards/{id}/assets/{*path}` — serve static files inside a directory dashboard
+/// with strict sandboxing headers so uploaded HTML/SVG/JS never executes with Host origin
+/// privileges.
 async fn get_asset<P: DashboardsPort>(
     State(port): State<P>,
     AxumPath((id, rel_path)): AxumPath<(String, String)>,
+    presented: Option<Extension<Presented>>,
 ) -> Result<Response, ApiError> {
+    if matches!(presented, Some(Extension(Presented::Address))) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "send the credential in a header or cookie, not the URL",
+        ));
+    }
     let id = requested_id(&id, INVALID_ID_SHORT)?;
     let (bytes, content_type) = port.read_asset(id, rel_path).await?;
     let mut response = (StatusCode::OK, bytes).into_response();
-    response.headers_mut().insert(
+    let headers = response.headers_mut();
+    headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static(content_type),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox; default-src 'none'"),
     );
     Ok(response)
 }

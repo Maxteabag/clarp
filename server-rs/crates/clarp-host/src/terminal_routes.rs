@@ -70,6 +70,16 @@ pub(super) fn command_of(tool: &str, tool_session: &str) -> Result<Vec<String>, 
     Ok(std::iter::once(program).chain(started_with).collect())
 }
 
+/// Rejects leading, duplicate, or interior slashes in `/terminal/{*named}` so the route
+/// handler always resolves the exact same path segment that `bound_privacy::guard` inspects.
+pub(crate) fn terminal_session_param(named: &str) -> Option<&str> {
+    if named.starts_with('/') || named.contains("//") {
+        return None;
+    }
+    let session = named.trim_end_matches('/');
+    (!session.is_empty() && !session.contains('/')).then_some(session)
+}
+
 /// `GET /terminal/<session>`: the agent's own tool in a terminal, taken up on the
 /// conversation the agent has with it.
 async fn of_an_agent(
@@ -82,7 +92,9 @@ async fn of_an_agent(
     if !socket.asked() {
         return line::refused(StatusCode::UPGRADE_REQUIRED, NO_SOCKET);
     }
-    let session = named.trim_matches('/');
+    let Some(session) = terminal_session_param(&named) else {
+        return line::refused(StatusCode::NOT_FOUND, "no such agent");
+    };
     let Some(member) = app.anyone(session) else {
         return line::refused(StatusCode::NOT_FOUND, "no such agent");
     };

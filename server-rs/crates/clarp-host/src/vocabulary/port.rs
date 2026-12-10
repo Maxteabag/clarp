@@ -148,6 +148,9 @@ pub(super) fn audio_response(
     response
         .header("content-type", kind)
         .header("content-length", body.len())
+        .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "sandbox; default-src 'none'")
+        .header("content-disposition", "attachment")
         .body(axum::body::Body::from(body))
         .map_err(|_| {
             ApiError::new(

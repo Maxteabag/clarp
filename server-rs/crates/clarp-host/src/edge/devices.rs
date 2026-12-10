@@ -41,6 +41,12 @@ async fn pairing_exchange(
     Extension(asker): Extension<Asker>,
     Json(request): Json<ExchangeRequest>,
 ) -> Result<Response, ApiError> {
+    if let Some(wait) = app
+        .door
+        .limited(|| asker.source.clone(), "too many pairing failures")
+    {
+        return Ok(wait);
+    }
     match app
         .fleet
         .exchange(request.code, request.device_name)

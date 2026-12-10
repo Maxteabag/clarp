@@ -403,6 +403,26 @@ impl FailureLimiter {
         if left >= 1.0 { left as u64 } else { 1 }
     }
 
+    /// Returns the remaining wait seconds if `source` has already exhausted its failure
+    /// budget within the active window, or `0` if verification may proceed.
+    pub fn is_limited(&self, source: &str, now: f64) -> u64 {
+        let Some((_, start, count)) = self.sources.iter().find(|(who, _, _)| who == source) else {
+            return 0;
+        };
+        if now - start >= self.window || *count < self.limit {
+            return 0;
+        }
+        let left = (self.window - (now - start)).ceil();
+        if left >= 1.0 { left as u64 } else { 1 }
+    }
+
+    /// Returns `true` if any tracked source is currently over its failure limit in `now`.
+    pub fn has_active_limits(&self, now: f64) -> bool {
+        self.sources
+            .iter()
+            .any(|(_, start, count)| *count >= self.limit && now - start < self.window)
+    }
+
     /// Who is remembered, who failed longest ago first.
     pub fn remembered(&self) -> Vec<&str> {
         let remembered = self.sources.iter();
@@ -470,5 +490,28 @@ mod tests {
             let actual = failure_source_ip(peer, xff.map(str::as_bytes));
             assert_eq!(actual, expected, "peer={peer:?} xff={xff:?}");
         }
+    }
+
+    #[test]
+    fn failure_limiter_pre_check_blocks_before_secret_verification_and_expires() {
+        let mut limiter = FailureLimiter::new(3, 60.0, 16);
+        assert_eq!(limiter.is_limited("198.51.100.5", 0.0), 0);
+        assert!(!limiter.has_active_limits(0.0));
+
+        assert_eq!(limiter.failure("198.51.100.5", 1.0), 0);
+        assert_eq!(limiter.is_limited("198.51.100.5", 1.0), 0);
+        assert_eq!(limiter.failure("198.51.100.5", 2.0), 0);
+        assert_eq!(limiter.is_limited("198.51.100.5", 2.0), 0);
+        assert_eq!(limiter.failure("198.51.100.5", 3.0), 0);
+
+        // Once 3 failures are recorded, pre-check blocks BEFORE checking any secret.
+        assert!(limiter.has_active_limits(3.0));
+        assert_eq!(limiter.is_limited("198.51.100.5", 3.0), 58);
+        // Unrelated sources are unaffected.
+        assert_eq!(limiter.is_limited("198.51.100.6", 3.0), 0);
+
+        // After the 60s window elapses, the source is unblocked.
+        assert_eq!(limiter.is_limited("198.51.100.5", 61.0), 0);
+        assert!(!limiter.has_active_limits(61.0));
     }
 }

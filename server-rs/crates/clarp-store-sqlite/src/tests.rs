@@ -478,3 +478,37 @@ fn above_computes_exact_utf8_prefix_upper_bounds() {
     let before_surrogate = "\u{D7FF}";
     assert_eq!(above(before_surrogate), Some("\u{E000}".to_string()));
 }
+
+#[cfg(unix)]
+#[test]
+fn sqlite_stores_enforce_0600_files_and_0700_agent_dirs() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = std::env::temp_dir().join(format!(
+        "clarp-sqlite-perms-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let fleet_path = dir.join("fleet.db");
+    let kv = SqliteKeyValue::new().open(&fleet_path).unwrap();
+    let fleet_mode = std::fs::metadata(&fleet_path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(fleet_mode, 0o600);
+    drop(kv);
+
+    let agent_dir = dir.join("agents").join("alpha");
+    let log = SqliteEngine::new()
+        .open(&agent_dir, clarp_codec::standard_set("none").unwrap())
+        .unwrap();
+    let dir_mode = std::fs::metadata(&agent_dir).unwrap().permissions().mode() & 0o777;
+    let log_mode = std::fs::metadata(agent_dir.join(LOG_FILE))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(dir_mode, 0o700);
+    assert_eq!(log_mode, 0o600);
+    drop(log);
+    let _ = std::fs::remove_dir_all(&dir);
+}

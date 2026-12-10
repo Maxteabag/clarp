@@ -97,6 +97,8 @@ impl KeyValueEngine for SqliteKeyValue {
             std::fs::create_dir_all(dir)
                 .map_err(|e| StoreError(format!("{}: {e}", dir.display())))?;
         }
+        crate::perms::ensure_private_db_file(path)
+            .map_err(|e| StoreError(format!("{}: {e}", path.display())))?;
         let conn = Connection::open_with_flags(path, writer_flags()).map_err(failed)?;
         vacuum::apply_wal_writer_pragmas(&conn, kv_cache_size_kib(path)).map_err(failed)?;
         let _ = vacuum::ensure_incremental_auto_vacuum(&conn);

@@ -49,10 +49,19 @@ impl Principal {
 }
 
 /// The signed turn a request using the tools token presents, when it names one.
-#[derive(Clone)]
-pub(super) struct ToolCaller {
-    pub(super) agent_id: String,
-    pub(super) turn: u64,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCaller {
+    pub agent_id: String,
+    pub turn: u64,
+}
+
+/// Safe, non-secret audit description of a verified agent caller for stderr logging.
+/// Never prints the raw signed `X-Clarp-Turn` bearer header.
+pub fn format_agent_caller(caller: Option<&ToolCaller>) -> String {
+    match caller {
+        Some(caller) => format!("agent={} turn={}", caller.agent_id, caller.turn),
+        None => "unattributed".to_string(),
+    }
 }
 
 /// Where the token a request was let in by was found (the Python Host's
@@ -301,6 +310,11 @@ pub(super) async fn authorize(
         let source = failure_source_of(&request);
         request.extensions_mut().insert(Asker { source });
         next.run(request).await
+    } else if let Some(wait) = app.door.limited(
+        || failure_source_of(&request),
+        "too many authentication failures",
+    ) {
+        wait
     } else {
         match who(&app, &request, local && !listed, listed) {
             None => {
@@ -371,15 +385,22 @@ pub(super) async fn authorize(
                         });
                     }
                 }
-                let audit = if principal == Principal::Tools {
-                    let caller = crate::coordination::token_of(&app, turn_of(request.headers()))
+                let caller = if principal == Principal::Tools
+                    || turn_of(request.headers()).is_some()
+                {
+                    let verified = crate::coordination::token_of(&app, turn_of(request.headers()))
                         .await
                         .ok()
                         .flatten()
                         .map(|(agent_id, turn)| ToolCaller { agent_id, turn });
-                    if let Some(caller) = &caller {
+                    if let Some(caller) = &verified {
                         request.extensions_mut().insert(caller.clone());
                     }
+                    verified
+                } else {
+                    None
+                };
+                let audit = if principal == Principal::Tools {
                     let route = request.extensions().get::<MatchedPath>().map_or_else(
                         || "/unmatched".to_owned(),
                         |route| route.as_str().to_owned(),

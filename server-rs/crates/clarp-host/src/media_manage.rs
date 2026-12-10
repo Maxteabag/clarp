@@ -55,10 +55,15 @@ pub(crate) fn error(id: &str, failure: Failure) -> Denied {
     ApiError::new(status, failure.words()).into()
 }
 
-fn allow(principal: &Principal, headers: &HeaderMap) -> Result<(), Denied> {
+async fn allow(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), Denied> {
     if principal.is_agent_request(headers) {
-        let turn = crate::edge::turn_of(headers).unwrap_or("unattributed");
-        eprintln!("clarp-host: agent request: media mutation (turn={turn})");
+        let caller = crate::coordination::token_of(app, crate::edge::turn_of(headers))
+            .await
+            .ok()
+            .flatten()
+            .map(|(agent_id, turn)| crate::edge::ToolCaller { agent_id, turn });
+        let who = crate::edge::format_agent_caller(caller.as_ref());
+        eprintln!("clarp-host: agent request: media mutation ({who})");
     }
     Ok(())
 }
@@ -105,7 +110,7 @@ pub(crate) async fn favorite_checked(
     headers: &HeaderMap,
     wanted: bool,
 ) -> Result<Value, Denied> {
-    allow(principal, headers)?;
+    allow(app, principal, headers).await?;
     let operation = app.clone();
     let key = id.clone();
     let image = app
@@ -155,7 +160,7 @@ pub(crate) async fn delete(
     if id.is_empty() || id.contains('/') {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not_found").into());
     }
-    allow(&principal, &headers)?;
+    allow(&app, &principal, &headers).await?;
     let by = principal_name(&app, &principal);
     let operation = app.clone();
     let key = id.clone();
@@ -177,7 +182,7 @@ pub(crate) async fn delete_batch(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, Denied> {
-    allow(&principal, &headers)?;
+    allow(&app, &principal, &headers).await?;
     let body = json_body(&body)?;
     let ids: Vec<String> = gallery::ids(&body)
         .map_err(|why| error("", why.into()))?

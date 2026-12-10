@@ -119,10 +119,14 @@ pub(crate) fn hides(directory: &Directory, agent_id: &str) -> bool {
         .map_or(roster.global == Visibility::Hide, |chat| chat.hides)
 }
 
-fn owner(principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+fn owner(
+    principal: &Principal,
+    headers: &HeaderMap,
+    caller: Option<&crate::edge::ToolCaller>,
+) -> Result<(), ApiError> {
     if principal.is_agent_request(headers) {
-        let turn = crate::edge::turn_of(headers).unwrap_or("unattributed");
-        eprintln!("clarp-host: agent request: coordination visibility change (turn={turn})");
+        let who = crate::edge::format_agent_caller(caller);
+        eprintln!("clarp-host: agent request: coordination visibility change ({who})");
     }
     Ok(())
 }
@@ -139,10 +143,11 @@ pub(crate) async fn get(State(app): State<App>) -> Json<Value> {
 pub(crate) async fn set(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&principal, &headers)?;
+    owner(&principal, &headers, caller.as_deref())?;
     let asked = serde_json::from_slice::<Value>(&body).unwrap_or_default();
     let asked = asked
         .get("coordination_visibility")
@@ -158,10 +163,11 @@ pub(crate) async fn set(
 pub(crate) async fn set_chat(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    owner(&principal, &headers)?;
+    owner(&principal, &headers, caller.as_deref())?;
     let asked = serde_json::from_slice::<Value>(&body)
         .ok()
         .filter(Value::is_object)

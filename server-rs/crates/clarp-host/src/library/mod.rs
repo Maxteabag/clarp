@@ -50,6 +50,8 @@ use clarp_kernel::notify_events::Loc;
 
 mod actor_ops;
 mod artifact_routes;
+#[cfg(test)]
+pub(crate) use artifact_routes::artifact_rest_param;
 mod cache;
 mod decision_routes;
 mod pages;

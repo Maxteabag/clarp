@@ -95,10 +95,51 @@ pub fn select_expired_clips<T: Ord>(
         .collect()
 }
 
-/// Extracts the HTTP `Content-Type` from clip metadata with a safe binary fallback.
-pub fn clip_content_type(meta: &Value) -> &str {
+const SAFE_AUDIO_CONTENT_TYPES: &[&str] = &[
+    "audio/webm",
+    "audio/mp4",
+    "audio/m4a",
+    "audio/x-m4a",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
+    "audio/ogg",
+    "audio/opus",
+    "audio/flac",
+    "audio/x-flac",
+    "audio/aac",
+    "audio/caf",
+    "audio/x-caf",
+    "audio/l16",
+    "audio/pcm",
+    "audio/3gpp",
+    "audio/3gpp2",
+    "audio/amr",
+];
+
+/// Validates a MIME type against an allowlist of safe `audio/*` primary types, returning
+/// `"application/octet-stream"` for anything else (such as `text/html` or `image/svg+xml`).
+pub fn safe_audio_content_type(raw: &str) -> &'static str {
+    let primary = raw
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    SAFE_AUDIO_CONTENT_TYPES
+        .iter()
+        .copied()
+        .find(|allowed| *allowed == primary)
+        .unwrap_or("application/octet-stream")
+}
+
+/// Extracts a safe allowlisted `audio/*` `Content-Type` from clip metadata, falling back to
+/// `"application/octet-stream"` so untrusted uploads can never be served as HTML or SVG.
+pub fn clip_content_type(meta: &Value) -> &'static str {
     meta["content_type"]
         .as_str()
-        .filter(|s| !s.is_empty())
+        .map(safe_audio_content_type)
         .unwrap_or("application/octet-stream")
 }

@@ -45,6 +45,7 @@ pub mod contacts;
 pub mod controls;
 mod conversation_forks;
 pub mod coordination;
+pub mod crash_hook;
 mod cross_origin;
 pub mod data_flags;
 pub mod delta;

@@ -30,29 +30,36 @@ pub(crate) fn is_text(request: &SendRequest) -> bool {
         && absent(request.transcription_id.as_deref())
 }
 
-fn audit_agent_request(principal: &Principal, headers: &HeaderMap, action: &str) {
+fn audit_agent_request(
+    principal: &Principal,
+    headers: &HeaderMap,
+    caller: Option<&crate::edge::ToolCaller>,
+    action: &str,
+) {
     if principal.is_agent_request(headers) {
-        let turn = crate::edge::turn_of(headers).unwrap_or("unattributed");
-        eprintln!("clarp-host: agent request: {action} /text-turn-ack (turn={turn})");
+        let who = crate::edge::format_agent_caller(caller);
+        eprintln!("clarp-host: agent request: {action} /text-turn-ack ({who})");
     }
 }
 
 pub(crate) async fn get(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    audit_agent_request(&principal, &headers, "GET");
+    audit_agent_request(&principal, &headers, caller.as_deref(), "GET");
     Ok(Json(json!({"enabled": enabled(&app.fleet.directory())})))
 }
 
 pub(crate) async fn set(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    audit_agent_request(&principal, &headers, "POST");
+    audit_agent_request(&principal, &headers, caller.as_deref(), "POST");
     let value = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
     let on = value["enabled"]
         .as_bool()

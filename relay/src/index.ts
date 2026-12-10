@@ -118,12 +118,14 @@ interface Pending {
   fail: (e: Error) => void;
   writer?: WritableStreamDefaultWriter<Uint8Array>;
   clientWs?: WebSocket;
+  hostWs?: WebSocket;
   isWs: boolean;
   backlog?: number;
 }
 
 export class HostRelay implements DurableObject {
   private pending = new Map<number, Pending>();
+  private hostClients = new WeakMap<WebSocket, Set<WebSocket>>();
   private nextId = 1;
 
   constructor(private ctx: DurableObjectState, private env: Env) {
@@ -138,7 +140,7 @@ export class HostRelay implements DurableObject {
   }
 
   private streams(): number {
-    let n = this.ctx.getWebSockets("client").length;
+    let n = this.ctx.getWebSockets("client").filter((s) => s.readyState === WebSocket.READY_STATE_OPEN).length;
     for (const p of this.pending.values()) if (!p.isWs) n++;
     return n;
   }
@@ -153,8 +155,66 @@ export class HostRelay implements DurableObject {
   }
 
   private host(): WebSocket | undefined {
-    const socks = this.ctx.getWebSockets("host");
-    return socks.find((s) => s.readyState === WebSocket.READY_STATE_OPEN) ?? socks[0];
+    return this.ctx.getWebSockets("host").find((s) => s.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  private sendToHost(host: WebSocket, data: Uint8Array): boolean {
+    try {
+      host.send(data);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private trackClient(host: WebSocket, client: WebSocket): void {
+    let set = this.hostClients.get(host);
+    if (!set) {
+      set = new Set();
+      this.hostClients.set(host, set);
+    }
+    set.add(client);
+  }
+
+  private untrackClient(client: WebSocket): void {
+    for (const h of this.ctx.getWebSockets("host")) {
+      this.hostClients.get(h)?.delete(client);
+    }
+  }
+
+  private offlineResponse(): Response {
+    return new Response(JSON.stringify({ error: "host offline" }), {
+      status: 503,
+      headers: { "content-type": "application/json", "retry-after": "5" },
+    });
+  }
+
+  private async abortStreamsForHost(target: WebSocket | null, reason: string): Promise<void> {
+    for (const [id, p] of [...this.pending]) {
+      if (target !== null && p.hostWs !== target) continue;
+      this.pending.delete(id);
+      if (p.isWs) {
+        if (p.clientWs) {
+          this.untrackClient(p.clientWs);
+          safeClose(p.clientWs, 1012, reason);
+        }
+      } else {
+        p.fail(new Error(reason));
+        await p.writer?.abort(reason).catch(() => {});
+      }
+    }
+    if (target === null) {
+      for (const c of this.ctx.getWebSockets("client")) {
+        this.untrackClient(c);
+        safeClose(c, 1012, reason);
+      }
+    } else {
+      const clients = this.hostClients.get(target);
+      if (clients) {
+        for (const c of clients) safeClose(c, 1012, reason);
+        this.hostClients.delete(target);
+      }
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -162,7 +222,7 @@ export class HostRelay implements DurableObject {
     if (request.headers.get("x-relay-connect") === "1") return this.acceptHost(request);
 
     const host = this.host();
-    if (!host) return new Response(JSON.stringify({ error: "host offline" }), { status: 503, headers: { "content-type": "application/json", "retry-after": "5" } });
+    if (!host) return this.offlineResponse();
 
     if (this.streams() >= MAX_STREAMS) return new Response(JSON.stringify({ error: "too many streams" }), { status: 429, headers: { "content-type": "application/json", "retry-after": "5" } });
     const id = this.allocate();
@@ -175,10 +235,12 @@ export class HostRelay implements DurableObject {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
     const headPromise = new Promise<Response>((resolve, reject) => {
-      this.pending.set(id, { head: resolve, fail: reject, writer, isWs: false, backlog: 0 });
+      this.pending.set(id, { head: resolve, fail: reject, writer, hostWs: host, isWs: false, backlog: 0 });
     });
+    // Prevent unhandled rejection if we exit before awaiting headPromise.
+    headPromise.catch(() => {});
     // The phone closing the response (SSE reconnect, app backgrounded) errors the writable side.
-    writer.closed.catch(() => { if (this.pending.delete(id)) { try { host.send(frame(K.ABORT, id)); } catch {} } });
+    writer.closed.catch(() => { if (this.pending.delete(id)) this.sendToHost(host, frame(K.ABORT, id)); });
 
     // The relay hands a packed answer to the phone byte for byte (below), so the Host may pack it
     // for a phone that takes gzip: a JSON answer, and an event stream that asks with gzip=1. The
@@ -186,17 +248,37 @@ export class HostRelay implements DurableObject {
     // client itself offered (the edge may normalize Accept-Encoding), so a client that refuses gzip
     // never gets it.
     headers["accept-encoding"] = request.headers.get("x-relay-client-encoding") || "identity";
-    host.send(json(K.REQ, id, { method: request.method, path, headers, passthrough_encoding: true }));
+    const failSend = () => {
+      this.pending.delete(id);
+      void writer.abort("host send failed").catch(() => {});
+      return this.offlineResponse();
+    };
+    if (!this.sendToHost(host, json(K.REQ, id, { method: request.method, path, headers, passthrough_encoding: true }))) {
+      return failSend();
+    }
     // Stream the request body in bounded chunks, then mark its end.
     if (request.body) {
       const reader = request.body.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        for (let o = 0; o < value.length; o += CHUNK) host.send(frame(K.REQ_BODY, id, value.subarray(o, o + CHUNK)));
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          for (let o = 0; o < value.length; o += CHUNK) {
+            if (!this.sendToHost(host, frame(K.REQ_BODY, id, value.subarray(o, o + CHUNK)))) {
+              return failSend();
+            }
+          }
+        }
+      } catch {
+        this.pending.delete(id);
+        void writer.abort("request body failed").catch(() => {});
+        this.sendToHost(host, frame(K.ABORT, id));
+        return new Response(JSON.stringify({ error: "request body read failed" }), { status: 502, headers: { "content-type": "application/json" } });
       }
     }
-    host.send(frame(K.REQ_END, id));
+    if (!this.sendToHost(host, frame(K.REQ_END, id))) {
+      return failSend();
+    }
 
     const timeout = setTimeout(() => this.pending.get(id)?.fail(new Error("host did not answer in 60s")), 60_000);
     try {
@@ -210,25 +292,34 @@ export class HostRelay implements DurableObject {
     } catch (e) {
       clearTimeout(timeout);
       this.pending.delete(id);
-      host.send(frame(K.ABORT, id));
+      void writer.abort("host failed").catch(() => {});
+      this.sendToHost(host, frame(K.ABORT, id));
       return new Response(JSON.stringify({ error: String((e as Error).message) }), { status: 502, headers: { "content-type": "application/json" } });
     }
   }
 
-  private acceptHost(request: Request): Response {
-    // One connector per Host: replace a stale socket rather than fanning out.
-    for (const old of this.ctx.getWebSockets("host")) safeClose(old, 1012, "replaced");
+  private async acceptHost(request: Request): Promise<Response> {
+    // One connector per Host: replace any stale socket and tear down its in-flight streams
+    // before accepting the successor so zombie SSE/WS streams never leak MAX_STREAMS slots.
+    const replaced = this.ctx.getWebSockets("host");
+    for (const old of replaced) safeClose(old, 1012, "replaced");
+    if (replaced.length > 0 || this.pending.size > 0 || this.ctx.getWebSockets("client").length > 0) {
+      await this.abortStreamsForHost(null, "host replaced");
+    }
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], ["host"]);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   private tunnelWebSocket(host: WebSocket, id: number, path: string, headers: Record<string, string>): Response {
+    if (!this.sendToHost(host, json(K.WS_OPEN, id, { path, headers }))) {
+      return this.offlineResponse();
+    }
     const pair = new WebSocketPair();
     const client = pair[1];
     this.ctx.acceptWebSocket(client, ["client", String(id)]);
-    this.pending.set(id, { fail: () => safeClose(client, 1011, "host failed"), clientWs: client, isWs: true });
-    host.send(json(K.WS_OPEN, id, { path, headers }));
+    this.pending.set(id, { fail: () => safeClose(client, 1011, "host failed"), clientWs: client, hostWs: host, isWs: true });
+    this.trackClient(host, client);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -238,22 +329,32 @@ export class HostRelay implements DurableObject {
     if (tags.includes("client")) {
       const id = Number(tags[1]);
       const host = this.host();
-      if (!host) { safeClose(ws, 1011, "host offline"); return; }
+      if (!host) {
+        this.pending.delete(id);
+        this.untrackClient(ws);
+        safeClose(ws, 1011, "host offline");
+        return;
+      }
       const data = typeof message === "string" ? new TextEncoder().encode(message) : new Uint8Array(message);
       const payload = new Uint8Array(1 + data.length);
       payload[0] = typeof message === "string" ? 1 : 0;
       payload.set(data, 1);
-      host.send(frame(K.WS_MSG, id, payload));
+      if (!this.sendToHost(host, frame(K.WS_MSG, id, payload))) {
+        this.pending.delete(id);
+        this.untrackClient(ws);
+        safeClose(ws, 1011, "host offline");
+      }
       return;
     }
     if (typeof message === "string") return; // control text from host (only "ping", auto-answered)
     const { kind, id, payload } = parse(message);
     let p = this.pending.get(id);
+    if (p && p.hostWs && p.hostWs !== ws) return;
     if (!p) {
       const clientWs = this.client(id);
       if (clientWs) p = { fail: () => safeClose(clientWs, 1011, "host failed"), clientWs, isWs: true };
     }
-    if (!p) { if (kind !== K.ABORT && kind !== K.RES_END && kind !== K.WS_CLOSE) ws.send(frame(K.ABORT, id)); return; }
+    if (!p) { if (kind !== K.ABORT && kind !== K.RES_END && kind !== K.WS_CLOSE) this.sendToHost(ws, frame(K.ABORT, id)); return; }
     switch (kind) {
       case K.RES_HEAD: {
         const h = JSON.parse(new TextDecoder().decode(payload)) as { status: number; headers: Record<string, string> };
@@ -269,7 +370,8 @@ export class HostRelay implements DurableObject {
         p.backlog = (p.backlog ?? 0) + 1;
         p.writer.write(payload.slice()).then(() => { p.backlog = (p.backlog ?? 1) - 1; }, () => {});
         if (p.backlog > 64) { // ~16 MB unread: the reader is gone or hopeless
-          this.pending.delete(id); ws.send(frame(K.ABORT, id));
+          this.pending.delete(id);
+          this.sendToHost(ws, frame(K.ABORT, id));
           p.writer.abort("reader stalled").catch(() => {});
         }
         break;
@@ -277,12 +379,22 @@ export class HostRelay implements DurableObject {
       case K.RES_END: p.writer?.close().catch(() => {}); this.pending.delete(id); break;
       case K.WS_ACCEPT: break;
       case K.WS_MSG: {
-        if (payload[0] === 1) p.clientWs?.send(new TextDecoder().decode(payload.subarray(1)));
-        else p.clientWs?.send(payload.slice(1));
+        try {
+          if (payload[0] === 1) p.clientWs?.send(new TextDecoder().decode(payload.subarray(1)));
+          else p.clientWs?.send(payload.slice(1));
+        } catch {
+          this.pending.delete(id);
+          if (p.clientWs) {
+            this.untrackClient(p.clientWs);
+            safeClose(p.clientWs, 1011, "client send failed");
+          }
+          this.sendToHost(ws, json(K.WS_CLOSE, id, { code: 1011, reason: "client send failed" }));
+        }
         break;
       }
       case K.WS_CLOSE: {
         const c = JSON.parse(new TextDecoder().decode(payload)) as { code?: number; reason?: string };
+        if (p.clientWs) this.untrackClient(p.clientWs);
         safeClose(p.clientWs, c.code ?? 1000, c.reason ?? "");
         this.pending.delete(id);
         break;
@@ -295,22 +407,19 @@ export class HostRelay implements DurableObject {
     const tags = this.ctx.getTags(ws);
     if (tags.includes("client")) {
       const id = Number(tags[1]);
-      this.host()?.send(json(K.WS_CLOSE, id, { code, reason }));
+      const host = this.host();
+      if (host) this.sendToHost(host, json(K.WS_CLOSE, id, { code, reason }));
+      this.untrackClient(ws);
       this.pending.delete(id);
       return;
     }
-    // A replaced connector may finish its close handshake after its successor
-    // has already started serving requests. Those streams belong to the new one.
+    // Always clean up any streams still tied to the closing Host socket itself,
+    // even when a successor Host socket is already active.
+    await this.abortStreamsForHost(ws, "host disconnected");
     const activeHost = this.host();
     if (activeHost && activeHost !== ws) return;
-    // Host went away: fail everything in flight so phones reconnect.
-    for (const [id, p] of this.pending) {
-      p.fail(new Error("host disconnected"));
-      await p.writer?.abort("host disconnected").catch(() => {});
-      safeClose(p.clientWs, 1012, "host disconnected");
-      this.pending.delete(id);
-    }
-    for (const c of this.ctx.getWebSockets("client")) safeClose(c, 1012, "host disconnected");
+    // No active Host remains: fail any remaining hibernated/untracked streams too.
+    await this.abortStreamsForHost(null, "host disconnected");
   }
 
   async webSocketError(ws: WebSocket, _e: unknown): Promise<void> {

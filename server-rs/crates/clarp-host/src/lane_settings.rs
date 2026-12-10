@@ -218,12 +218,13 @@ pub(crate) async fn get(State(app): State<App>) -> Result<Json<Value>, ApiError>
 pub(crate) async fn set(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     if principal.is_agent_request(&headers) {
-        let turn = crate::edge::turn_of(&headers).unwrap_or("unattributed");
-        eprintln!("clarp-host: agent request: POST /lane-settings (turn={turn})");
+        let who = crate::edge::format_agent_caller(caller.as_deref());
+        eprintln!("clarp-host: agent request: POST /lane-settings ({who})");
     }
     let wanted = asked(&body)?;
     let Some(path) = lane::config_path() else {

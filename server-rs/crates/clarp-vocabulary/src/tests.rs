@@ -224,6 +224,20 @@ fn audio_clip_framing_validation_and_retention_eviction() {
         assert!(decode_clip_frame(&frame[..frame.len() - 1]).is_none());
     }
 
+    // P1-2: non-audio or active content types must fall back to application/octet-stream.
+    assert_eq!(
+        clip_content_type(&json!({"content_type": "text/html; charset=utf-8"})),
+        "application/octet-stream"
+    );
+    assert_eq!(
+        clip_content_type(&json!({"content_type": "image/svg+xml"})),
+        "application/octet-stream"
+    );
+    assert_eq!(
+        clip_content_type(&json!({"content_type": "audio/webm; codecs=opus"})),
+        "audio/webm"
+    );
+
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000_000);
     let expired = select_expired_clips(
         vec![

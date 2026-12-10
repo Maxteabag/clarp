@@ -35,12 +35,13 @@ pub(crate) fn preference(directory: &Directory, agent: &str) -> View {
 pub(crate) async fn set(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
+    caller: Option<Extension<crate::edge::ToolCaller>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     if principal.is_agent_request(&headers) {
-        let turn = crate::edge::turn_of(&headers).unwrap_or("unattributed");
-        eprintln!("clarp-host: agent request: POST /agent-chat-view (turn={turn})");
+        let who = crate::edge::format_agent_caller(caller.as_deref());
+        eprintln!("clarp-host: agent request: POST /agent-chat-view ({who})");
     }
     let bad = |words: &str| ApiError::new(StatusCode::BAD_REQUEST, words);
     let asked = serde_json::from_slice::<Value>(&body)

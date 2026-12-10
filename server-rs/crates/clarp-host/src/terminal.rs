@@ -649,6 +649,8 @@ async fn run_resumable(
 mod routes_impl;
 pub use routes_impl::routes;
 #[cfg(test)]
+pub(crate) use routes_impl::terminal_session_param;
+#[cfg(test)]
 use routes_impl::command_of;
 
 #[cfg(test)]

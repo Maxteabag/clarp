@@ -23892,7 +23892,7 @@
    "session": ""
   },
   {
-   "safe": "....etc",
+   "safe": "etc",
    "session": "../../etc"
   },
   {
@@ -23908,7 +23908,7 @@
    "session": "a/b"
   },
   {
-   "safe": ".",
+   "safe": "unknown",
    "session": "."
   },
   {

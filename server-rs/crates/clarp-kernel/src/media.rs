@@ -191,16 +191,18 @@ pub fn upload_name(raw: &str, content_type: &str) -> String {
 }
 
 /// The name of the directory an agent's uploads are kept in: its session name, as far as it
-/// is letters, digits, dots, dashes and underscores.
+/// is letters, digits, dots, dashes and underscores, never starting with a dot so `.`, `..`,
+/// and hidden internal directories such as `.upload-records` cannot be targeted.
 pub fn upload_directory(session: &str) -> String {
     let safe: String = session
         .chars()
         .filter(|c| c.is_alphanumeric() || "._-".contains(*c))
         .collect();
-    if safe.is_empty() {
+    let trimmed = safe.trim_start_matches('.');
+    if trimmed.is_empty() {
         "unknown".to_string()
     } else {
-        safe
+        trimmed.to_string()
     }
 }
 

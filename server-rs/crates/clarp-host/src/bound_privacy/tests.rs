@@ -503,3 +503,120 @@ fn bound_privacy_every_read_route_has_a_class() {
         "classes of routes that are gone: {stale:?}"
     );
 }
+
+#[test]
+fn bound_privacy_wildcard_and_double_slash_routes_never_bypass_via_query_params() {
+    use clarp_privacy::routes::{About, Names, evaluate_named};
+
+    let bound = record("ada", "/homes/ada", "theirs");
+    let free = record("ben", "", "");
+    let withheld = withheld_among([&bound, &free], &Reader::agent(&free)).unwrap();
+    let resolve_persona = |agent: &str| match agent {
+        "ada" | "id-ada" => Some("ADA".to_string()),
+        "ben" | "id-ben" => Some("BEN".to_string()),
+        _ => None,
+    };
+
+    // P1-1: `/terminal//ada?session=ben` must ignore `?session=ben` and fail closed.
+    let uri: axum::http::Uri = "/terminal//ada?session=ben".parse().unwrap();
+    let asked = guard::collect_asked(&uri, Names::Segment(1), |_| None, |_| None, |_| None);
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Nobody
+    );
+
+    // `/terminal/ada?session=ben` must evaluate `ada`, not `?session=ben`.
+    let uri: axum::http::Uri = "/terminal/ada?session=ben".parse().unwrap();
+    let asked = guard::collect_asked(&uri, Names::Segment(1), |_| None, |_| None, |_| None);
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Withheld("ADA".to_string())
+    );
+
+    // `/terminal/ben` resolves to readable agent `ben`.
+    let uri: axum::http::Uri = "/terminal/ben".parse().unwrap();
+    let asked = guard::collect_asked(&uri, Names::Segment(1), |_| None, |_| None, |_| None);
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Readable
+    );
+
+    // P1-1: `/artifacts//art-secret/html?session=ben` must fail closed (`About::Nobody`),
+    // never trusting `?session=ben`.
+    let resolve_artifact = |id: &str| match id {
+        "art-secret" => Some("ada".to_string()),
+        "art-public" => Some("ben".to_string()),
+        _ => None,
+    };
+    let uri: axum::http::Uri = "/artifacts//art-secret/html?session=ben".parse().unwrap();
+    let asked = guard::collect_asked(
+        &uri,
+        Names::Artifact(1),
+        |_| None,
+        |_| None,
+        resolve_artifact,
+    );
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Nobody
+    );
+
+    // `/artifacts/art-secret/html?session=ben` must be refused as withheld.
+    let uri: axum::http::Uri = "/artifacts/art-secret/html?session=ben".parse().unwrap();
+    let asked = guard::collect_asked(
+        &uri,
+        Names::Artifact(1),
+        |_| None,
+        |_| None,
+        resolve_artifact,
+    );
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Withheld("ADA".to_string())
+    );
+
+    // `/artifacts/art-public/html` is readable.
+    let uri: axum::http::Uri = "/artifacts/art-public/html".parse().unwrap();
+    let asked = guard::collect_asked(
+        &uri,
+        Names::Artifact(1),
+        |_| None,
+        |_| None,
+        resolve_artifact,
+    );
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Readable
+    );
+
+    // Query-addressed routes still honor `?session=...`.
+    let uri: axum::http::Uri = "/log?session=ada".parse().unwrap();
+    let asked = guard::collect_asked(&uri, Names::Query, |_| None, |_| None, |_| None);
+    assert_eq!(
+        evaluate_named(&asked, &withheld, resolve_persona),
+        About::Withheld("ADA".to_string())
+    );
+
+    // Route-level wildcard slash guards reject leading/duplicate slashes.
+    assert_eq!(crate::terminal::terminal_session_param("/ada"), None);
+    assert_eq!(
+        crate::terminal::terminal_session_param("ada//extra"),
+        None
+    );
+    assert_eq!(
+        crate::terminal::terminal_session_param("ada"),
+        Some("ada")
+    );
+    assert_eq!(
+        crate::library::artifact_rest_param("/art-secret/html"),
+        None
+    );
+    assert_eq!(
+        crate::library::artifact_rest_param("art-secret//html"),
+        None
+    );
+    assert_eq!(
+        crate::library::artifact_rest_param("art-secret/html"),
+        Some("art-secret/html")
+    );
+}

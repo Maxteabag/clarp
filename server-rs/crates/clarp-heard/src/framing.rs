@@ -63,12 +63,52 @@ pub fn parse_content_length(header: &str, max_bytes: usize) -> ContentLengthOutc
     ContentLengthOutcome::Valid(n as usize)
 }
 
-/// Normalizes an optional `Content-Type` header to `"audio/webm"` when empty.
+const ALLOWED_UPLOAD_AUDIO_TYPES: &[&str] = &[
+    "audio/webm",
+    "audio/mp4",
+    "audio/m4a",
+    "audio/x-m4a",
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
+    "audio/ogg",
+    "audio/opus",
+    "audio/flac",
+    "audio/x-flac",
+    "audio/aac",
+    "audio/caf",
+    "audio/x-caf",
+    "audio/l16",
+    "audio/pcm",
+    "audio/3gpp",
+    "audio/3gpp2",
+    "audio/amr",
+];
+
+/// Normalizes an optional `Content-Type` header to `"audio/webm"` when empty and restricts
+/// stored media types to allowlisted `audio/*` primary types (falling back to
+/// `"application/octet-stream"` for any non-audio type such as `text/html` or `image/svg+xml`).
 pub fn normalize_content_type(header: &str) -> String {
-    if header.is_empty() {
-        "audio/webm".to_string()
+    let trimmed = header.trim();
+    if trimmed.is_empty() {
+        return "audio/webm".to_string();
+    }
+    let primary = trimmed
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if let Some(allowed) = ALLOWED_UPLOAD_AUDIO_TYPES
+        .iter()
+        .copied()
+        .find(|allowed| *allowed == primary)
+    {
+        allowed.to_string()
     } else {
-        header.to_string()
+        "application/octet-stream".to_string()
     }
 }
 

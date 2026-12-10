@@ -201,10 +201,26 @@ const UPLOAD_MAX: usize = 50 * 1024 * 1024;
 static UPLOADS: Mutex<()> = Mutex::new(());
 
 /// Why a file a user attached was not kept.
+#[derive(Debug)]
 enum NotKept {
+    /// The request named an unsafe target directory.
+    Invalid(&'static str),
     /// The id it came under is another file's.
     Another(&'static str),
     Disk(std::io::Error),
+}
+
+/// Strictly validates an explicit `X-Session` header for `POST /upload` so it cannot
+/// escape the uploads directory or target internal directories such as `.upload-records`.
+pub(crate) fn validate_upload_session(raw: &str) -> Result<String, &'static str> {
+    if raw.contains('\0') || raw.contains('/') || raw.contains('\\') || raw.contains("..") {
+        return Err("invalid session");
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('.') {
+        return Err("invalid session");
+    }
+    Ok(trimmed.to_string())
 }
 
 impl From<std::io::Error> for NotKept {
@@ -247,8 +263,22 @@ fn kept(
     content_type: &str,
     blob: &[u8],
 ) -> Result<PathBuf, NotKept> {
+    if directory.parent() != Some(root) {
+        return Err(NotKept::Invalid("invalid session"));
+    }
+    let Some(dir_name) = directory.file_name().and_then(|n| n.to_str()) else {
+        return Err(NotKept::Invalid("invalid session"));
+    };
+    if dir_name.is_empty() || dir_name.starts_with('.') || dir_name == "." || dir_name == ".." {
+        return Err(NotKept::Invalid("invalid session"));
+    }
+    std::fs::create_dir_all(root)?;
+    let canonical_root = std::fs::canonicalize(root)?;
     std::fs::create_dir_all(directory)?;
     let directory = std::fs::canonicalize(directory)?;
+    if directory.parent() != Some(canonical_root.as_path()) {
+        return Err(NotKept::Invalid("invalid session"));
+    }
     let Some(id) = id else {
         // No id: every request keeps a new file.
         let path = directory.join(format!("{}-{name}", ids::hex(4)));
@@ -334,18 +364,24 @@ async fn upload(State(app): State<App>, request: Request) -> Result<Json<Value>,
         .ok()
         .filter(|blob| blob.len() == length)
         .ok_or_else(|| ApiError::new(StatusCode::REQUEST_TIMEOUT, "incomplete upload"))?;
-    // Which agent it is for: the one that is named, else the one the user is looking at.
-    let mut session = header_text(headers, "x-session");
-    if session.is_empty() {
-        let directory = app.fleet.directory();
-        let looked_at = directory.focus.as_deref().and_then(|focus| {
-            let members = directory.members.iter();
-            members
-                .map(|member| &member.record)
-                .find(|record| record.agent_id == focus)
-        });
-        session = looked_at.map_or_else(String::new, |record| record.session.clone());
-    }
+    // Which agent it is for: the one that is named (strictly validated when sent), else the
+    // one the user is looking at.
+    let session = match headers.get("x-session") {
+        Some(raw) => {
+            let text = raw.to_str().map_err(|_| bad("invalid session"))?;
+            validate_upload_session(text).map_err(bad)?
+        }
+        None => {
+            let directory = app.fleet.directory();
+            let looked_at = directory.focus.as_deref().and_then(|focus| {
+                let members = directory.members.iter();
+                members
+                    .map(|member| &member.record)
+                    .find(|record| record.agent_id == focus)
+            });
+            looked_at.map_or_else(String::new, |record| record.session.clone())
+        }
+    };
     let content_type = header_text(headers, "content-type");
     let name = media::upload_name(
         &media::unquoted(&header_text(headers, "x-file-name")),
@@ -373,6 +409,7 @@ async fn upload(State(app): State<App>, request: Request) -> Result<Json<Value>,
     .await;
     let path = match done {
         Ok(Ok(path)) => path,
+        Ok(Err(NotKept::Invalid(why))) => return Err(bad(why)),
         Ok(Err(NotKept::Another(why))) => return Err(ApiError::new(StatusCode::CONFLICT, why)),
         Ok(Err(NotKept::Disk(error))) => {
             eprintln!("clarp-host: a file a user attached could not be kept: {error}");
@@ -441,3 +478,60 @@ const DETAIL_LEVEL: i64 = 2;
 mod settings_routes;
 pub(crate) use settings_routes::explanations_told;
 pub use settings_routes::routes;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upload_session_rejects_traversal_hidden_dirs_and_empty() {
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "../etc",
+            "a/b",
+            r"a\b",
+            ".upload-records",
+            ".hidden",
+            "foo..bar",
+            "bad\0null",
+        ] {
+            assert!(
+                validate_upload_session(bad).is_err(),
+                "expected invalid session for {bad:?}"
+            );
+        }
+        assert_eq!(validate_upload_session("alpha-1").unwrap(), "alpha-1");
+        assert_eq!(validate_upload_session("a.b_c-d").unwrap(), "a.b_c-d");
+    }
+
+    #[test]
+    fn kept_refuses_escape_and_internal_upload_records_directory() {
+        let base = std::env::temp_dir().join(format!("clarp-upload-p1-4-{}", ids::hex(6)));
+        let root = base.join("uploads");
+        std::fs::create_dir_all(&root).unwrap();
+
+        for bad_dir in [
+            root.join(".."),
+            root.join("."),
+            root.join(".upload-records"),
+            base.join("escape"),
+        ] {
+            let err = kept(&root, &bad_dir, None, "a.txt", "text/plain", b"hi");
+            assert!(
+                matches!(err, Err(NotKept::Invalid(_))),
+                "expected Invalid for {bad_dir:?}"
+            );
+        }
+
+        // Valid session dir succeeds and stays strictly under canonical root.
+        let good_dir = root.join(media::upload_directory("alpha-1"));
+        let saved = kept(&root, &good_dir, None, "a.txt", "text/plain", b"hi").unwrap();
+        let canonical_root = std::fs::canonicalize(&root).unwrap();
+        assert_eq!(saved.parent().unwrap().parent(), Some(canonical_root.as_path()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

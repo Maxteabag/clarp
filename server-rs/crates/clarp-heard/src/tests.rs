@@ -177,6 +177,15 @@ fn transcript_header_and_content_length_framing_rules() {
     );
     assert_eq!(normalize_content_type(""), "audio/webm");
     assert_eq!(normalize_content_type("audio/wav"), "audio/wav");
+    assert_eq!(normalize_content_type("audio/webm; codecs=opus"), "audio/webm");
+    assert_eq!(
+        normalize_content_type("text/html; charset=utf-8"),
+        "application/octet-stream"
+    );
+    assert_eq!(
+        normalize_content_type("image/svg+xml"),
+        "application/octet-stream"
+    );
     assert_eq!(format_duration_ms(0.0), None);
     assert_eq!(format_duration_ms(1.23456), Some(1234.6));
     assert_eq!(effective_model_label("", None), "server-default");

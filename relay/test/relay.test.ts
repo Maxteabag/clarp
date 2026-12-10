@@ -248,3 +248,179 @@ describe('hibernation', () => {
     expect(request.id).not.toBe(1);
   });
 });
+
+describe('host reconnect and stream cleanup (P0-1)', () => {
+  it('fails pending SSE streams, closes client WS tunnels, and frees MAX_STREAMS on host replacement', async () => {
+    const tags = new Map<WebSocket, string[]>();
+    const { object, host } = relay(tags);
+    // Make old host closeable so acceptHost can close it cleanly.
+    let oldClosed = false;
+    (host as any).close = () => {
+      oldClosed = true;
+      (host as any).readyState = 3;
+      tags.delete(host);
+    };
+
+    // Open an active SSE stream (headers already sent) and a pending pre-header request.
+    const ssePending = object.fetch(new Request('https://relay.test/events'));
+    await object.webSocketMessage(host, json(0x11, 1, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    const sseRes = await ssePending;
+    const sseReader = sseRes.body!.getReader();
+
+    const preHeader = object.fetch(new Request('https://relay.test/status'));
+
+    // Open a tunneled client WebSocket.
+    const wsRes = await object.fetch(new Request('https://relay.test/terminal/ada', { headers: { Upgrade: 'websocket' } }));
+    const phoneWs = wsRes.webSocket!;
+    phoneWs.accept();
+    sockets.push(phoneWs);
+    const wsClosed = new Promise<CloseEvent>(resolve => phoneWs.addEventListener('close', resolve, { once: true }));
+
+    // Fill remaining slots up to MAX_STREAMS.
+    const fillers: Promise<Response>[] = [];
+    for (let i = 3; i < MAX_STREAMS; i++) {
+      fillers.push(object.fetch(new Request('https://relay.test/events')));
+    }
+    expect((await object.fetch(new Request('https://relay.test/status'))).status).toBe(429);
+
+    // Host reconnects via acceptHost.
+    const reconnect = await object.fetch(new Request('https://relay.test/connect', {
+      headers: { Upgrade: 'websocket', 'x-relay-connect': '1' },
+    }));
+    expect(reconnect.status).toBe(101);
+    const newConnector = reconnect.webSocket!;
+    newConnector.accept();
+    sockets.push(newConnector);
+    expect(oldClosed).toBe(true);
+
+    // Pre-header requests must fail cleanly (502), SSE body must abort, and client WS must close.
+    expect((await preHeader).status).toBe(502);
+    for (const f of fillers) expect((await f).status).toBe(502);
+    await expect(sseReader.read()).rejects.toThrow();
+    expect((await wsClosed).code).toBe(4012);
+
+    // All MAX_STREAMS slots must be released and usable on the replacement Host immediately.
+    const afterRes = object.fetch(new Request('https://relay.test/status'));
+    const serverHost = [...tags.entries()].find(([, t]) => t.includes('host'))![0];
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const headId = (object as any).nextId - 1;
+    await object.webSocketMessage(serverHost, json(0x11, headId, { status: 204, headers: {} }));
+    await object.webSocketMessage(serverHost, frame(0x13, headId));
+    expect((await afterRes).status).toBe(204);
+  });
+
+  it('cleans up streams tied to a closing old host even when a newer host is already active', async () => {
+    const tags = new Map<WebSocket, string[]>();
+    const sentA: ArrayBuffer[] = [];
+    const sentB: ArrayBuffer[] = [];
+    const hostA = { send: (d: ArrayBuffer) => sentA.push(d), readyState: 1 } as unknown as WebSocket;
+    const hostB = { send: (d: ArrayBuffer) => sentB.push(d), readyState: 1 } as unknown as WebSocket;
+    tags.set(hostA, ['host']);
+    const context = {
+      setWebSocketAutoResponse() {},
+      getWebSockets: (tag?: string) => [...tags].filter(([, t]) => !tag || t.includes(tag)).map(([ws]) => ws),
+      getTags: (ws: WebSocket) => tags.get(ws) ?? [],
+      acceptWebSocket(ws: WebSocket, value: string[]) { ws.accept(); tags.set(ws, value); sockets.push(ws); },
+    } as unknown as DurableObjectState;
+    const object = new HostRelay(context, env as any);
+
+    // Stream 1 is opened on hostA.
+    const onA = object.fetch(new Request('https://relay.test/status'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(sentA.length).toBeGreaterThan(0);
+
+    // hostA becomes CLOSING and hostB becomes active.
+    (hostA as any).readyState = 2;
+    tags.set(hostB, ['host']);
+
+    // Stream 2 is opened on hostB.
+    const onB = object.fetch(new Request('https://relay.test/status'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(sentB.length).toBeGreaterThan(0);
+
+    // hostA finishes closing: stream 1 must fail while stream 2 on hostB succeeds.
+    await object.webSocketClose(hostA, 1012, 'replaced');
+    expect((await onA).status).toBe(502);
+
+    const idB = unpack(sentB[0]).id;
+    await object.webSocketMessage(hostB, json(0x11, idB, { status: 204, headers: {} }));
+    await object.webSocketMessage(hostB, frame(0x13, idB));
+    expect((await onB).status).toBe(204);
+  });
+
+  it('does not fall back to closing or closed host sockets', async () => {
+    const tags = new Map<WebSocket, string[]>();
+    const { object, host } = relay(tags);
+    (host as any).readyState = 2; // CLOSING
+    const res1 = await object.fetch(new Request('https://relay.test/status'));
+    expect(res1.status).toBe(503);
+    (host as any).readyState = 3; // CLOSED
+    const res2 = await object.fetch(new Request('https://relay.test/status'));
+    expect(res2.status).toBe(503);
+  });
+
+  it('releases stream slots and returns 503 when host.send throws', async () => {
+    const tags = new Map<WebSocket, string[]>();
+    let shouldThrow = true;
+    const sent: ArrayBuffer[] = [];
+    const host = {
+      send: (d: ArrayBuffer) => {
+        if (shouldThrow) throw new Error('socket dead');
+        sent.push(d);
+      },
+      readyState: 1,
+    } as unknown as WebSocket;
+    tags.set(host, ['host']);
+    const context = {
+      setWebSocketAutoResponse() {},
+      getWebSockets: (tag?: string) => [...tags].filter(([, t]) => !tag || t.includes(tag)).map(([ws]) => ws),
+      getTags: (ws: WebSocket) => tags.get(ws) ?? [],
+      acceptWebSocket(ws: WebSocket, value: string[]) { ws.accept(); tags.set(ws, value); sockets.push(ws); },
+    } as unknown as DurableObjectState;
+    const object = new HostRelay(context, env as any);
+
+    // Exceed MAX_STREAMS with failing sends (HTTP + WebSocket); none may leak a slot.
+    for (let i = 0; i < MAX_STREAMS + 5; i++) {
+      const res = await object.fetch(new Request('https://relay.test/status', { method: 'POST', body: 'abc' }));
+      expect(res.status).toBe(503);
+    }
+    const wsFail = await object.fetch(new Request('https://relay.test/terminal/ada', { headers: { Upgrade: 'websocket' } }));
+    expect(wsFail.status).toBe(503);
+
+    // Once host.send recovers, a new request succeeds instead of hitting 429.
+    shouldThrow = false;
+    const ok = object.fetch(new Request('https://relay.test/status'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const id = unpack(sent[0]).id;
+    await object.webSocketMessage(host, json(0x11, id, { status: 204, headers: {} }));
+    await object.webSocketMessage(host, frame(0x13, id));
+    expect((await ok).status).toBe(204);
+  });
+
+  it('returns 502 cleanly even if abort send throws after host error', async () => {
+    const tags = new Map<WebSocket, string[]>();
+    let calls = 0;
+    const host = {
+      send: () => {
+        calls++;
+        // Allow REQ and REQ_END, then throw when catch tries to send ABORT.
+        if (calls > 2) throw new Error('socket gone');
+      },
+      readyState: 1,
+    } as unknown as WebSocket;
+    tags.set(host, ['host']);
+    const context = {
+      setWebSocketAutoResponse() {},
+      getWebSockets: (tag?: string) => [...tags].filter(([, t]) => !tag || t.includes(tag)).map(([ws]) => ws),
+      getTags: (ws: WebSocket) => tags.get(ws) ?? [],
+      acceptWebSocket(ws: WebSocket, value: string[]) { ws.accept(); tags.set(ws, value); sockets.push(ws); },
+    } as unknown as DurableObjectState;
+    const object = new HostRelay(context, env as any);
+
+    const pending = object.fetch(new Request('https://relay.test/status'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await object.webSocketMessage(host, frame(0x7f, 1));
+    const res = await pending;
+    expect(res.status).toBe(502);
+  });
+});

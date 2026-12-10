@@ -283,6 +283,16 @@ pub(super) async fn pinned_artifacts(
     ))
 }
 
+/// Rejects leading or duplicate slashes in `/artifacts/{*rest}` so the route handler
+/// always evaluates the exact same path segment that `bound_privacy::guard` inspects.
+pub(crate) fn artifact_rest_param(rest: &str) -> Option<&str> {
+    if rest.starts_with('/') || rest.contains("//") {
+        return None;
+    }
+    let trimmed = rest.trim_end_matches('/');
+    (!trimmed.is_empty()).then_some(trimmed)
+}
+
 /// `GET /artifacts/<id>`, and what is read of a report beside it: `/html`, its page as a
 /// browser is given it, and `/revisions`, what it was.
 pub(super) async fn get_artifact(
@@ -293,7 +303,9 @@ pub(super) async fn get_artifact(
     Extension(presented): Extension<Presented>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let rest = rest.trim_matches('/');
+    let Some(rest) = artifact_rest_param(&rest) else {
+        return Err(refused(StatusCode::NOT_FOUND, "artifact not found"));
+    };
     if let Some(id) = rest.strip_suffix("/events-config") {
         events::full(&principal)?;
         return Ok(Json(events::configure(&app, id, None).await?).into_response());

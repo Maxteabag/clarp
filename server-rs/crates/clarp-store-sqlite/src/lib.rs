@@ -16,6 +16,7 @@ pub mod client_events;
 pub mod commit_health;
 mod compaction;
 mod kv;
+mod perms;
 pub mod search;
 #[cfg(test)]
 mod tests;
@@ -117,9 +118,12 @@ impl LogEngine for SqliteEngine {
     }
 
     fn open(&self, agent_dir: &Path, codecs: CodecSet) -> Result<Box<dyn AgentLog>, LogError> {
-        std::fs::create_dir_all(agent_dir)
+        perms::ensure_private_dir(agent_dir)
             .map_err(|e| LogError::Storage(format!("{}: {e}", agent_dir.display())))?;
-        let conn = Connection::open_with_flags(agent_dir.join(LOG_FILE), writer_flags())
+        let log_path = agent_dir.join(LOG_FILE);
+        perms::ensure_private_db_file(&log_path)
+            .map_err(|e| LogError::Storage(format!("{}: {e}", log_path.display())))?;
+        let conn = Connection::open_with_flags(&log_path, writer_flags())
             .map_err(storage)?;
         vacuum::apply_wal_writer_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
         let _ = vacuum::ensure_incremental_auto_vacuum(&conn);
