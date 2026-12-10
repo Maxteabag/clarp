@@ -183,7 +183,7 @@ async fn answered(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         },
         other => ToolAnswer::said(
             NOT_HERE,
-            format!("{other}: not available on this Host yet (the Rust Host). Nothing was done."),
+            format!("{other}: not available on this Host yet. Nothing was done."),
         ),
     }
 }

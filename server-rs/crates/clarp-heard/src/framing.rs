@@ -233,6 +233,7 @@ pub fn build_capabilities_wire(
         "models": models,
         "catalog": catalog,
         "adapters": [],
+        "custom_adapters_supported": false,
     })
 }
 

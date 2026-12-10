@@ -4,7 +4,7 @@ https://polyformproject.org/licenses/shield/1.0.0
 
 Required Notice: Copyright Maxteabag.
 
-Licensor Line of Business: Clarp agent-control applications and services.
+Licensor Line of Business: Pod (formerly Clarp) agent-control applications and services.
 
 ## Acceptance
 

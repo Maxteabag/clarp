@@ -544,19 +544,20 @@ pub(crate) async fn skills(app: &App, args: &[String], owner_token: bool) -> Too
             2,
             format!(
                 "clarp-admin skills {action}: only `clarp-admin skills repair-links` is supported \
-                 on the Rust Host (release skills are managed automatically from the installed release)."
+                 on this Host (release skills are managed automatically from the installed release)."
             ),
         ),
         None => ToolAnswer::said(2, "usage: clarp-admin skills [-h] repair-links"),
     }
 }
 
-/// `clarp-admin update`: points callers at the Rust Host release installer.
+/// `clarp-admin update`: points callers at the Pod Host release installer.
 pub(crate) fn update() -> ToolAnswer {
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "clarp-admin update: the Rust Host does not self-update from inside the running process. \
-         Install a new release with `server-rs/tools/install-from-release` or `server-rs/tools/install-host`.",
+        "clarp-admin update: Pod Host does not self-update from inside the running process. \
+         Install a new release with `curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash` \
+         or `server-rs/tools/install-host`.",
     )
 }
 
@@ -564,6 +565,7 @@ pub(crate) fn update() -> ToolAnswer {
 pub(crate) fn rollback() -> ToolAnswer {
     ToolAnswer::said(
         crate::tools::NOT_HERE,
-        "clarp-admin rollback: roll back the Rust Host with `server-rs/tools/install-host --rollback`.",
+        "clarp-admin rollback: roll back Pod Host with `~/.local/share/clarp-host/libexec/install-host --rollback` \
+         (or `server-rs/tools/install-host --rollback` from a source checkout).",
     )
 }

@@ -1,4 +1,4 @@
-		usage: clarp-admin [-h] {experience,leader-decision,janitor,trigger,controller-action,intention,setup,skills,transcription,doctor,url,paths,explanations,sessions,oracle,call,onboard,pair,push,network,voice,tts,backup,update,rollback,uninstall,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,repos,location,calendar,schedule,persona,portrait} ...
+		usage: clarp-admin [-h] {experience,leader-decision,janitor,trigger,controller-action,intention,skills,transcription,doctor,url,paths,sessions,oracle,call,pair,voice,backup,update,rollback,agent,stop,repair,prompt,tell-user,request,reply,bookkeeping,model,client-log,search,peers,location,calendar,schedule,persona,portrait} ...
 janitor		usage: clarp-admin janitor [-h] {list,templates,inspect,runs,configure,attach,enable,pause,remove,release,export,reset-defaults,create,run-context,review,outcome,migrate-pilot} ...
 janitor list		usage: clarp-admin janitor list [-h]
 janitor templates		usage: clarp-admin janitor templates [-h]
@@ -28,36 +28,14 @@ controller-action map	--device --button --gesture --action	usage: clarp-admin co
 controller-action unmap	--device --button --gesture	usage: clarp-admin controller-action unmap [-h] [--device DEVICE] --button {primary,secondary} --gesture GESTURE
 controller-action run		usage: clarp-admin controller-action run [-h] action_id
 controller-action audit	--limit	usage: clarp-admin controller-action audit [-h] [--limit LIMIT]
-setup	--backend --transcription --toolchain --tts --tts-fallback --network --public-url --bind --port --optional-skill --skip-skill --channel	usage: clarp-admin setup [-h] [--non-interactive] [--backend {claude,codex,both}] [--transcription TRANSCRIPTION] [--toolchain {managed,existing,none}] [--tts {clarp,cartesia,elevenlabs,deepgram,none}] [--tts-fallback {clarp,cartesia,elevenlabs,deepgram,none}] [--network {tailscale,lan,manual,off}] [--public-url PUBLIC_URL] [--bind BIND] [--port PORT] [--optional-skill SKILL_ID] [--skip-skill SKILL_ID] [--channel {stable,development}]
-skills		usage: clarp-admin skills [-h] {list,repair-links,import,source-add,source-update,install,remove} ...
-skills list		usage: clarp-admin skills list [-h]
+skills		usage: clarp-admin skills [-h] {repair-links} ...
 skills repair-links		usage: clarp-admin skills repair-links [-h]
-skills import		usage: clarp-admin skills import [-h] [--replace] path
-skills source-add	--name --ref	usage: clarp-admin skills source-add [-h] [--name NAME] [--ref REF] url
-skills source-update		usage: clarp-admin skills source-update [-h] name
-skills install		usage: clarp-admin skills install [-h] skill_ids [skill_ids ...]
-skills remove		usage: clarp-admin skills remove [-h] skill_ids [skill_ids ...]
-transcription		usage: clarp-admin transcription [-h] {list,test,install,remove,use,import,adapters,agent} ...
+transcription		usage: clarp-admin transcription [-h] {agent,discover} ...
 transcription agent	--session --language --engines	usage: clarp-admin transcription agent [-h] [--session SESSION] [--language LANGUAGE] [--engines ENGINES]
-transcription list		usage: clarp-admin transcription list [-h]
-transcription test		usage: clarp-admin transcription test [-h]
-transcription install		usage: clarp-admin transcription install [-h] model_id
-transcription remove		usage: clarp-admin transcription remove [-h] model_id
-transcription use		usage: clarp-admin transcription use [-h] model_id
-transcription import	--provider --model --path --runtime-path	usage: clarp-admin transcription import [-h] --provider {faster-whisper,whisper.cpp} --model MODEL --path PATH [--runtime-path RUNTIME_PATH]
-transcription adapters		usage: clarp-admin transcription adapters [-h] {list,validate,install,test,remove} ...
-transcription adapters list		usage: clarp-admin transcription adapters list [-h]
-transcription adapters validate		usage: clarp-admin transcription adapters validate [-h] path
-transcription adapters install		usage: clarp-admin transcription adapters install [-h] [--replace] path
-transcription adapters test		usage: clarp-admin transcription adapters test [-h] provider
-transcription adapters remove		usage: clarp-admin transcription adapters remove [-h] provider
+transcription discover		usage: clarp-admin transcription discover [-h] [--json]
 doctor		usage: clarp-admin doctor [-h]
 url		usage: clarp-admin url [-h] [--qr] [--json]
 paths		usage: clarp-admin paths [-h]
-explanations		usage: clarp-admin explanations [-h] {stats,learned,revoke} ...
-explanations stats	--window --bucket	usage: clarp-admin explanations stats [-h] [--window {24h,7d,30d}] [--bucket {hour,day}] [--json]
-explanations learned	--limit	usage: clarp-admin explanations learned [-h] [--limit LIMIT]
-explanations revoke		usage: clarp-admin explanations revoke [-h] signature
 sessions		usage: clarp-admin sessions [-h]
 oracle		usage: clarp-admin oracle [-h] {connect} ...
 oracle connect	--principal	usage: clarp-admin oracle connect [-h] [--principal PRINCIPAL] agent
@@ -75,47 +53,18 @@ call ring	--reason --say --agent --context-file	usage: clarp-admin call ring [-h
 call ring-status		usage: clarp-admin call ring-status [-h] [ring_id]
 call ring-cancel		usage: clarp-admin call ring-cancel [-h] ring_id
 call rings		usage: clarp-admin call rings [-h] {on,off,status}
-onboard	--url --name	usage: clarp-admin onboard [-h] [--url URL] [--name NAME]
 pair		usage: clarp-admin pair [-h] {create,list,revoke} ...
-pair create	--url --name --scope --ttl	usage: clarp-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-loopback] [--json]
+pair create	--url --name --scope --ttl	usage: clarp-admin pair create [-h] [--url URL] [--relay] [--name NAME] [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]
 pair list		usage: clarp-admin pair list [-h] [--all]
 pair revoke		usage: clarp-admin pair revoke [-h] device_id
-push		usage: clarp-admin push [-h] {list,disable} ...
-push list		usage: clarp-admin push list [-h] [--json]
-push disable	--token-prefix --device	usage: clarp-admin push disable [-h] (--token-prefix TOKEN_PREFIX | --device DEVICE)
-network		usage: clarp-admin network [-h] {status,local,relay,use} ...
-network status		usage: clarp-admin network status [-h]
-network local		usage: clarp-admin network local [-h] {enable,disable,status} ...
-network local enable	--port	usage: clarp-admin network local enable [-h] [--port PORT]
-network local disable		usage: clarp-admin network local disable [-h]
-network local status		usage: clarp-admin network local status [-h]
-network relay		usage: clarp-admin network relay [-h] {configure,status,enable,disable,migrate} ...
-network relay configure	--url --host-id	usage: clarp-admin network relay configure [-h] --url URL --host-id HOST_ID [--key-stdin]
-network relay status		usage: clarp-admin network relay status [-h]
-network relay enable		usage: clarp-admin network relay enable [-h] [--pair]
-network relay disable		usage: clarp-admin network relay disable [-h]
-network relay migrate		usage: clarp-admin network relay migrate [-h] [--pair]
-network use	--url	usage: clarp-admin network use [-h] [--url URL] {tailscale,lan,manual,off}
 voice		usage: clarp-admin voice [-h] {migrate} ...
 voice migrate	--apply	usage: clarp-admin voice migrate [-h] [--apply DIGEST] [--json]
-tts		usage: clarp-admin tts [-h] {status,use,configure,google-collision,adapters} ...
-tts status		usage: clarp-admin tts status [-h]
-tts use	--fallback --voice	usage: clarp-admin tts use [-h] [--fallback FALLBACK] [--voice VOICE] provider
-tts configure		usage: clarp-admin tts configure [-h] [--stdin] {cartesia,elevenlabs,deepgram}
-tts google-collision		usage: clarp-admin tts google-collision [-h] (--report | --resolve-builtin) [--dry-run]
-tts adapters		usage: clarp-admin tts adapters [-h] {list,validate,install,test,remove} ...
-tts adapters list		usage: clarp-admin tts adapters list [-h]
-tts adapters validate		usage: clarp-admin tts adapters validate [-h] path
-tts adapters install		usage: clarp-admin tts adapters install [-h] [--replace] path
-tts adapters test		usage: clarp-admin tts adapters test [-h] provider
-tts adapters remove		usage: clarp-admin tts adapters remove [-h] provider
 backup		usage: clarp-admin backup [-h] {create,verify,restore} ...
 backup create	--out	usage: clarp-admin backup create [-h] [--db-only] [path]
 backup verify		usage: clarp-admin backup verify [-h] path
 backup restore	--data	usage: clarp-admin backup restore [-h] [--data DIR] [--json] path
 update	--ref	usage: clarp-admin update [-h] [--ref REF] [--allow-older-schema]
 rollback		usage: clarp-admin rollback [-h] [--allow-older-schema] [version]
-uninstall		usage: clarp-admin uninstall [-h] [--purge-data] [--force-network-cleanup]
 agent		usage: clarp-admin agent [-h] {archive,create,fork,helper-state,provider,transit} ...
 agent archive	--session	usage: clarp-admin agent archive [-h] --session SESSION [--restore]
 agent create	--parent --role --cwd --backend --model --effort --session --voice-id --codex-home --codex-provider --cloud-speech	usage: clarp-admin agent create [-h] [--parent PARENT] [--role {agent,helper}] [--cwd CWD] [--backend BACKEND] [--model MODEL] [--effort EFFORT] [--session SESSION] [--voice-id VOICE_ID] [--codex-home CODEX_HOME] [--codex-provider CODEX_PROVIDER] [--cloud-speech {on,off}] [--test] name
@@ -136,14 +85,8 @@ bookkeeping status	--session	usage: clarp-admin bookkeeping status [-h] --sessio
 model	--effort --session	usage: clarp-admin model [-h] [--effort EFFORT] [--session SESSION] [model]
 search	--session --limit --before	usage: clarp-admin search [-h] [--session SESSION] [--limit LIMIT] [--before BEFORE] words [words ...]
 client-log	--device --since --level --event --limit	usage: clarp-admin client-log [-h] [--device DEVICE] [--since SINCE] [--level LEVEL] [--event EVENT] [--limit LIMIT]
-peers		usage: clarp-admin peers [-h] {list,add,remove} ...
+peers		usage: clarp-admin peers [-h] {list} ...
 peers list		usage: clarp-admin peers list [-h]
-peers add	--code --token --device-name	usage: clarp-admin peers add [-h] [--code CODE] [--token-stdin] [--device-name DEVICE_NAME] name [url]
-peers remove		usage: clarp-admin peers remove [-h] name
-repos		usage: clarp-admin repos [-h] {list,clone,health} ...
-repos list		usage: clarp-admin repos list [-h]
-repos clone	--name --ref	usage: clarp-admin repos clone [-h] [--name NAME] [--ref REF] url
-repos health		usage: clarp-admin repos health [-h] name
 location	--session --max-age --timeout	usage: clarp-admin location [-h] --session SESSION [--max-age MAX_AGE] [--timeout TIMEOUT]
 calendar	--session --title --start --end --time-zone --location --notes --url --calendar	usage: clarp-admin calendar [-h] --session SESSION --title TITLE --start START --end END [--time-zone TIME_ZONE] [--location LOCATION] [--notes NOTES] [--url URL] [--calendar CALENDAR] [--all-day]
 schedule		usage: clarp-admin schedule [-h] {list,add,toggle,remove} ...

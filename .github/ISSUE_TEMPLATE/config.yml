@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Maxteabag/pod/security/advisories/new
+    about: Privately report security issues under SECURITY.md instead of opening a public issue.
+  - name: Commercial licensing inquiry
+    url: https://github.com/Maxteabag/pod/blob/main/COMMERCIAL_LICENSE.md
+    about: Learn how to request a commercial license outside PolyForm Shield 1.0.0.
+  - name: Questions & Discussions
+    url: https://github.com/Maxteabag/pod/discussions
+    about: Ask usage questions or discuss ideas with the community.

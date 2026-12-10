@@ -83,7 +83,7 @@ pub(super) async fn hear(
     clip: (&axum::body::Bytes, &str),
 ) -> Result<(Heard, Value, i64), Told> {
     if !app.ears.available() {
-        return Err(refuse(StatusCode::SERVICE_UNAVAILABLE, heard::DISABLED));
+        return Err(disabled_response(DisabledReason::NoEnginesConfigured));
     }
     let directory = app.fleet.directory();
     let policy = policy(app, &directory);

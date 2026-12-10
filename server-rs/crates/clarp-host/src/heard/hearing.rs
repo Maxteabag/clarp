@@ -23,6 +23,102 @@ use crate::tools::{ToolAnswer, ToolCall};
 
 pub(crate) const USAGE: &str = "usage: clarp-admin transcription agent [-h] [--session SESSION] \
      [--language LANGUAGE] [--engines ENGINES]";
+const DISCOVER_USAGE: &str = "usage: clarp-admin transcription discover [-h] [--json]";
+
+pub(crate) async fn discover(app: &App, args: &[String]) -> ToolAnswer {
+    let parsed = match parse(args, &[], &["--json"], &[]) {
+        Ok(parsed) => parsed,
+        Err(why) => {
+            return ToolAnswer::said(
+                2,
+                format!("{DISCOVER_USAGE}\nclarp-admin transcription discover: error: {why}"),
+            );
+        }
+    };
+    if let Some(extra) = parsed.positional.first() {
+        return ToolAnswer::said(
+            2,
+            format!(
+                "{DISCOVER_USAGE}\nclarp-admin transcription discover: error: unrecognized arguments: {extra}"
+            ),
+        );
+    }
+    let report = super::discover::discover_for_app(app).await;
+    if parsed.flags.contains("--json") {
+        return match serde_json::to_string_pretty(&report) {
+            Ok(text) => ToolAnswer::printed(0, text),
+            Err(error) => ToolAnswer::said(1, format!("clarp-admin transcription discover: {error}")),
+        };
+    }
+    ToolAnswer::printed(0, format_discovery_report(&report))
+}
+
+pub(crate) fn format_discovery_report(report: &clarp_heard::DiscoveryReport) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Speech-to-text providers ({} ready, {} detected of {} in catalog):",
+        report.ready_count, report.detected_count, report.catalog_size
+    );
+    if let Some(rec) = &report.recommended {
+        let engine = rec.clarp_engine_id.as_deref().unwrap_or(&rec.default_model);
+        let _ = writeln!(
+            out,
+            "Recommended: {} [{}] ({})",
+            rec.name,
+            tier_label(rec.tier),
+            engine
+        );
+    }
+    let interesting: Vec<_> = report
+        .providers
+        .iter()
+        .filter(|p| p.detected || p.recommended || p.one_click_installable)
+        .collect();
+    for provider in &interesting {
+        let mark = if provider.recommended { "*" } else { " " };
+        let engine = provider
+            .clarp_engine_id
+            .as_deref()
+            .unwrap_or(&provider.default_model);
+        let scope = if provider.privacy_local {
+            "local"
+        } else {
+            "cloud"
+        };
+        let hints = if provider.source_hints.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", provider.source_hints.join(", "))
+        };
+        let _ = writeln!(
+            out,
+            "{mark} {} — {} [{scope}, {engine}]{hints}",
+            provider.name,
+            tier_label(provider.tier)
+        );
+    }
+    if report.ready_count == 0 {
+        out.push_str(
+            "\nNo transcription engine is ready yet. Install a local model in Settings -> Voice & Transcription, \
+             or set a cloud API key (e.g. DEEPGRAM_API_KEY, ELEVEN_API_KEY, CARTESIA_API_KEY, or OPENAI_API_KEY) \
+             in ~/.config/clarp-host/env.",
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn tier_label(tier: clarp_heard::ReadinessTier) -> &'static str {
+    use clarp_heard::ReadinessTier;
+    match tier {
+        ReadinessTier::LocalReady => "ready (local)",
+        ReadinessTier::CloudConfigured => "ready (cloud)",
+        ReadinessTier::OsNativeFallback => "ready (OS native)",
+        ReadinessTier::OneClickLocalInstall => "installable (1-click local)",
+        ReadinessTier::AvailableToConfigure => "available",
+    }
+}
 
 pub(crate) async fn agent(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     let valued = ["--session", "--language", "--engines"];
@@ -120,4 +216,39 @@ fn heard_as(app: &App, member: &Member) -> Value {
         &host_language,
         &app.ears.default_engine(&directory),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use clarp_heard::{ProbeSignal, SignalKind, rank_discovered_providers};
+
+    use super::format_discovery_report;
+
+    #[test]
+    fn discovery_formatter_shows_guidance_when_no_provider_is_ready() {
+        let report = rank_discovered_providers(&[]);
+        let rendered = format_discovery_report(&report);
+        assert!(rendered.contains("0 ready"));
+        assert!(rendered.contains("faster-whisper"));
+        assert!(rendered.contains("No transcription engine is ready yet"));
+        assert!(rendered.contains("DEEPGRAM_API_KEY"));
+    }
+
+    #[test]
+    fn discovery_formatter_highlights_ready_local_and_cloud_providers() {
+        let report = rank_discovered_providers(&[
+            ProbeSignal::present("deepgram", SignalKind::CloudApiKeyPresent, "env:DEEPGRAM_API_KEY"),
+            ProbeSignal::present(
+                "faster-whisper",
+                SignalKind::ManagedLocalModel,
+                "host:own_worker",
+            ),
+        ]);
+        let rendered = format_discovery_report(&report);
+        assert!(rendered.contains("2 ready"));
+        assert!(rendered.contains("Recommended: faster-whisper [ready (local)]"));
+        assert!(rendered.contains("Deepgram Nova-3"));
+        assert!(rendered.contains("env:DEEPGRAM_API_KEY"));
+        assert!(!rendered.contains("No transcription engine is ready yet"));
+    }
 }

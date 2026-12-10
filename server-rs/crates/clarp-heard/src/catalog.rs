@@ -389,6 +389,7 @@ pub const TOP_25_STT_SERVICES: &[SttServiceSpec] = &[
         name: "Deepgram Nova-3",
         protocol: IntegrationProtocol::ClarpNative,
         default_model: "nova-3",
+        alternate_models: &["nova-3-general", "flux-general-en"],
         clarp_engine_id: Some("deepgram:nova-3"),
         default_endpoint: Some("https://api.deepgram.com/v1/listen"),
         env_vars: &["DEEPGRAM_API_KEY"],

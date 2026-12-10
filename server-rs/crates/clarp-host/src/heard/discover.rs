@@ -73,15 +73,19 @@ impl ProbeContext {
     }
 }
 
+/// Runs the read-only STT discovery probe for `app` on a blocking thread.
+pub(crate) async fn discover_for_app(app: &App) -> DiscoveryReport {
+    let ctx = ProbeContext::from_app(app);
+    tokio::task::spawn_blocking(move || discover_from_context(&ctx))
+        .await
+        .unwrap_or_else(|_| rank_discovered_providers(&[]))
+}
+
 /// `GET /transcription/discover`: probes local STT installations, model caches, Host managed
 /// models, owner config keys, environment keys, and OS-native capabilities without leaking any
 /// secret values, then returns the deterministically ranked [`DiscoveryReport`].
 pub(super) async fn discover_route(State(app): State<App>) -> Json<DiscoveryReport> {
-    let ctx = ProbeContext::from_app(&app);
-    let report = tokio::task::spawn_blocking(move || discover_from_context(&ctx))
-        .await
-        .unwrap_or_else(|_| rank_discovered_providers(&[]));
-    Json(report)
+    Json(discover_for_app(&app).await)
 }
 
 /// Runs the full read-only probe against `ctx` and ranks all curated Top-25+ STT services.

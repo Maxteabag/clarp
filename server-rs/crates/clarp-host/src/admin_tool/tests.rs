@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::messaging::{delayed_sender, parse_delay, schedule_prompt};
-use super::misc::paths;
+use super::misc::{format_url_answer, paths};
 use super::*;
 
 #[test]
@@ -167,7 +167,23 @@ async fn admin_gap_prompt_delay_schedules_the_managed_wrapper() {
 
 #[test]
 fn what_this_host_does_not_have_of_clarp_admin_says_so() {
-    assert_eq!(not_here("update").exit, NOT_HERE);
+    let legacy = not_here("setup");
+    assert_eq!(legacy.exit, NOT_HERE);
+    assert!(!legacy.stderr.contains("the Rust Host"));
+    assert!(legacy.stderr.contains("clarp-admin pair create"));
+
+    let top_help = help(&["--help".to_string()]).unwrap();
+    for dead in ["setup", "onboard", "network", "tts", "push", "uninstall"] {
+        assert!(
+            !top_help.stdout.contains(&format!(",{dead},"))
+                && !top_help.stdout.contains(&format!("{{{dead},")),
+            "dead stub `{dead}` should not appear in top-level --help: {}",
+            top_help.stdout
+        );
+    }
+    let stt_help = help(&["transcription".to_string(), "--help".to_string()]).unwrap();
+    assert!(stt_help.stdout.contains("{agent,discover}"), "{}", stt_help.stdout);
+
     let said = usage("the following arguments are required: --to");
     assert_eq!(said.exit, 2);
     assert!(said.stderr.contains("{automation,watcher}"));
@@ -176,4 +192,40 @@ fn what_this_host_does_not_have_of_clarp_admin_says_so() {
             "clarp-admin prompt: error: the following arguments are required: --to\n"
         )
     );
+}
+
+#[test]
+fn admin_url_formats_json_plain_and_loopback_guidance() {
+    let loopback_urls = crate::admin_pair::HostUrls {
+        primary: "http://127.0.0.1:7690".into(),
+        local: "http://127.0.0.1:7690".into(),
+        public: None,
+        relay: None,
+        tailscale: None,
+        listen: "127.0.0.1:7690".parse().unwrap(),
+        reachable: false,
+    };
+    let plain = format_url_answer(&loopback_urls, false, false);
+    assert_eq!(plain.exit, 0);
+    assert!(plain.stdout.starts_with("http://127.0.0.1:7690\n"));
+    assert!(plain.stdout.contains("Loopback only"));
+    assert!(plain.stdout.contains("tailscale serve --bg 7690"));
+
+    let as_json = format_url_answer(&loopback_urls, false, true);
+    assert_eq!(as_json.exit, 0);
+    let parsed: Value = serde_json::from_str(&as_json.stdout).unwrap();
+    assert_eq!(parsed["url"], "http://127.0.0.1:7690");
+    assert_eq!(parsed["reachable"], false);
+
+    let tailscale_urls = crate::admin_pair::HostUrls {
+        primary: "https://my-host.example.ts.net".into(),
+        local: "http://127.0.0.1:7690".into(),
+        public: None,
+        relay: None,
+        tailscale: Some("https://my-host.example.ts.net".into()),
+        listen: "127.0.0.1:7690".parse().unwrap(),
+        reachable: true,
+    };
+    let reachable_plain = format_url_answer(&tailscale_urls, false, false);
+    assert_eq!(reachable_plain.stdout, "https://my-host.example.ts.net\n");
 }

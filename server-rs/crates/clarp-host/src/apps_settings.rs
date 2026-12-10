@@ -255,8 +255,49 @@ async fn dirs(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
     Json(json!({ "base": base, "matches": matches }))
 }
 
-async fn automation_settings() -> Json<Value> {
-    Json(json!({ "special_treatment": false }))
+const AUTOMATION_SPECIAL_TREATMENT_KEY: &str = "automation.special_treatment";
+
+fn automation_special_treatment(app: &App) -> bool {
+    let directory = app.fleet.directory();
+    directory
+        .setting(AUTOMATION_SPECIAL_TREATMENT_KEY)
+        .map(|kept| kept.trim().to_lowercase())
+        .is_some_and(|kept| ["1", "true", "yes", "on"].contains(&kept.as_str()))
+}
+
+async fn automation_settings(State(app): State<App>) -> Json<Value> {
+    Json(json!({ "special_treatment": automation_special_treatment(&app) }))
+}
+
+async fn set_automation_settings(
+    State(app): State<App>,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, ApiError> {
+    let given = if body.is_empty() {
+        json!({})
+    } else {
+        serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null)
+    };
+    let Value::Object(changes) = given else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "bad json"));
+    };
+    if let Some(enabled) = changes.get("special_treatment") {
+        let kept = if clarp_kernel::live::truthy(enabled) {
+            "1"
+        } else {
+            "0"
+        };
+        app.fleet
+            .set(vec![(
+                AUTOMATION_SPECIAL_TREATMENT_KEY.to_string(),
+                kept.to_string(),
+            )])
+            .await?;
+    }
+    Ok(Json(json!({
+        "ok": true,
+        "special_treatment": automation_special_treatment(&app),
+    })))
 }
 
 async fn remote_post(
@@ -294,7 +335,10 @@ pub fn routes() -> Router<App> {
         .route("/clog", post(crate::diagnostics::clog))
         .route("/client-log", get(crate::client_events::read))
         .route("/crash", post(app_diagnostics))
-        .route("/automation-settings", get(automation_settings))
+        .route(
+            "/automation-settings",
+            get(automation_settings).post(set_automation_settings),
+        )
         .route("/dirs", get(dirs))
         .route(
             "/personalities/settings",

@@ -244,4 +244,5 @@ fn kept_job_record_and_wire_builders_preserve_shape() {
     let caps = build_capabilities_wire("faster-whisper:small", "local", "native", vec![], Value::Array(vec![]));
     assert_eq!(caps["available"], false);
     assert_eq!(caps["adapters"], json!([]));
+    assert_eq!(caps["custom_adapters_supported"], json!(false));
 }

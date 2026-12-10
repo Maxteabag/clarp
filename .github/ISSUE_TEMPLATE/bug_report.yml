@@ -1,0 +1,93 @@
+name: Bug report
+description: Report a bug in Pod Host, Desktop, Relay, or Org Server
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities, please **do not** open a public issue — report privately via [GitHub Security Advisories](https://github.com/Maxteabag/pod/security/advisories/new).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of Pod is affected?
+      options:
+        - Pod Host (server-rs)
+        - Pod Desktop (desktop-rs)
+        - Pod Relay (relay)
+        - Pod Org Server (org-rs)
+        - CLI / Installer
+        - Documentation / Packaging
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating System & Version
+      description: OS and architecture where the issue occurred
+      placeholder: "e.g. macOS 15.2 (arm64), Ubuntu 24.04 (x86_64), Arch Linux"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Pod Version / Commit SHA
+      description: Release version or git commit SHA (`clarp-host --version` or Desktop About)
+      placeholder: "e.g. host-builds / abc1234"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: AI CLI Backend (if applicable)
+      options:
+        - Not applicable
+        - Claude Code
+        - Codex
+        - Antigravity (agy)
+        - OpenCode
+        - Other
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Exact steps or commands needed to reproduce the issue.
+      placeholder: |
+        1. Install or start Pod Host...
+        2. Run `clarp-admin ...`
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Relevant logs or `clarp-admin doctor` output
+      description: Paste relevant logs or `clarp-admin doctor` output. Remove any API keys, tokens, or personal URLs first.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: Checklist
+      options:
+        - label: I removed any tokens, API keys, or private hostnames from the logs above.
+          required: true

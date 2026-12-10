@@ -67,12 +67,33 @@ fn usage(why: &str) -> ToolAnswer {
 }
 
 fn not_here(what: &str) -> ToolAnswer {
-    ToolAnswer::said(
-        NOT_HERE,
-        format!(
-            "clarp-admin {what}: not available on this Host yet (the Rust Host). Nothing was done."
+    let message = match what {
+        "setup" | "onboard" => format!(
+            "clarp-admin {what}: not supported. Run `clarp-admin pair create` to connect a device, \
+             `clarp-admin url` to check the Host address, or `clarp-admin doctor` to verify setup."
         ),
-    )
+        "network" => "clarp-admin network: run `clarp-host network` for network commands, \
+             or `tailscale serve --bg <port>` to expose this Host on your tailnet."
+            .to_owned(),
+        "tts" => "clarp-admin tts: configure text-to-speech providers and API keys in Pod Settings -> \
+             Voice & Transcription or ~/.config/clarp-host/config.toml."
+            .to_owned(),
+        "transcription" => "clarp-admin transcription: use `clarp-admin transcription discover` to inspect \
+             available engines, `clarp-admin transcription agent` for per-agent settings, or configure \
+             engines in Pod Settings -> Voice & Transcription."
+            .to_owned(),
+        "push" => "clarp-admin push: push registrations are managed per paired device (`clarp-admin pair list`)."
+            .to_owned(),
+        "peers" => "clarp-admin peers: only `clarp-admin peers list` is supported.".to_owned(),
+        "uninstall" => "clarp-admin uninstall: stop and disable the service with \
+             `systemctl --user disable --now clarp-host.service` (or your OS service manager) \
+             and remove ~/.local/share/clarp-host."
+            .to_owned(),
+        _ => format!(
+            "clarp-admin {what}: unsupported command. Run `clarp-admin --help` to see available commands."
+        ),
+    };
+    ToolAnswer::said(NOT_HERE, message)
 }
 
 /// A value as the Python tool prints it: on lines of its own, two spaces in.
@@ -281,6 +302,7 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "search" => {
             crate::search::tool(app, call, rest, owner_token).await
         }
+        Some((command, rest)) if command == "url" => misc::url(app, rest),
         Some((command, rest)) if command == "paths" => match parse(rest, &[], &[], &[]) {
             Ok(_) => misc::paths(&app.config.data_dir),
             Err(why) => ToolAnswer::said(2, why),
@@ -288,6 +310,9 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
         Some((command, rest)) if command == "model" => messaging::model(app, call, rest).await,
         Some((command, [what, rest @ ..])) if command == "transcription" && what == "agent" => {
             crate::heard::hearing::agent(app, call, rest).await
+        }
+        Some((command, [what, rest @ ..])) if command == "transcription" && what == "discover" => {
+            crate::heard::hearing::discover(app, rest).await
         }
         Some((command, rest)) if command == "request" => {
             request_tool::request(

@@ -12,10 +12,74 @@ use crate::pairing::DEFAULT_TTL_SECONDS;
 use crate::tools::ToolAnswer;
 
 const CREATE: &str = "usage: clarp-admin pair create [-h] [--url URL] [--relay] [--name NAME] \
-    [--scope {full,limited}] [--ttl TTL] [--allow-loopback] [--json]";
+    [--scope {full,limited}] [--ttl TTL] [--allow-local] [--allow-loopback] [--json]";
 const LIST: &str = "usage: clarp-admin pair list [-h] [--all]";
 const REVOKE: &str = "usage: clarp-admin pair revoke [-h] device_id";
-const VALID_URL: &str = "pairing requires a valid http:// or https:// Computer URL";
+const VALID_URL: &str = "pairing requires a valid http:// or https:// Host URL";
+
+/// Reachable and local URLs discovered for this Host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HostUrls {
+    pub primary: String,
+    pub local: String,
+    pub public: Option<String>,
+    pub relay: Option<String>,
+    pub tailscale: Option<String>,
+    pub listen: SocketAddr,
+    pub reachable: bool,
+}
+
+pub(crate) fn resolved_urls(app: &App) -> HostUrls {
+    let listen = app.config.listen;
+    let port = listen.port();
+    let own = crate::config::host_config_file();
+    let public = [own, app.config.speech_keys.clone()]
+        .into_iter()
+        .find_map(|file| {
+            OwnerFile::new(file)
+                .read()
+                .and_then(|table| text_at(&table, &["server", "public_base_url"]))
+        });
+    let relay = app.connector.pairing_url();
+    let tailscale = detect_tailscale_serve_url(port);
+    let local_addr = if listen.ip().is_unspecified() {
+        SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port)
+    } else {
+        listen
+    };
+    let local = format!("http://{local_addr}");
+    let primary = public
+        .clone()
+        .or_else(|| relay.clone())
+        .or_else(|| tailscale.clone())
+        .unwrap_or_else(|| local.clone());
+    let reachable =
+        public.is_some() || relay.is_some() || tailscale.is_some() || !listen.ip().is_loopback();
+    HostUrls {
+        primary,
+        local,
+        public,
+        relay,
+        tailscale,
+        listen,
+        reachable,
+    }
+}
+
+pub(crate) fn render_qr(text: &str) -> String {
+    use qrcode::render::unicode::Dense1x2;
+    qrcode::QrCode::new(text.as_bytes()).map_or_else(
+        |_| String::new(),
+        |matrix| {
+            let qr = matrix
+                .render::<Dense1x2>()
+                .dark_color(Dense1x2::Light)
+                .light_color(Dense1x2::Dark)
+                .build();
+            format!("{qr}\n")
+        },
+    )
+}
 
 pub(crate) async fn run(app: &App, args: &[String], owner_token: bool) -> ToolAnswer {
     if !owner_token {
@@ -75,7 +139,7 @@ async fn create(app: &App, args: &[String]) -> ToolAnswer {
     let parsed = match parse(
         args,
         &["--url", "--name", "--scope", "--ttl"],
-        &["--relay", "--allow-loopback", "--json"],
+        &["--relay", "--allow-local", "--allow-loopback", "--json"],
         &[],
     ) {
         Ok(parsed) => parsed,
@@ -100,7 +164,7 @@ async fn create(app: &App, args: &[String]) -> ToolAnswer {
         device_name: parsed.option("--name").unwrap_or("iPhone").to_owned(),
         scope,
         ttl_seconds: Some(ttl),
-        url: Some(url),
+        url: Some(url.clone()),
         relay: false,
     };
     let answer = match edge::issue_pairing(app, request).await {
@@ -121,54 +185,33 @@ async fn create(app: &App, args: &[String]) -> ToolAnswer {
             "uri": uri,
         }));
     }
-    use qrcode::render::unicode::Dense1x2;
-    let qr = qrcode::QrCode::new(uri.as_bytes()).map_or_else(
-        |_| String::new(),
-        |matrix| {
-            let qr = matrix
-                .render::<Dense1x2>()
-                .dark_color(Dense1x2::Light)
-                .light_color(Dense1x2::Dark)
-                .build();
-            format!("{qr}\n")
-        },
-    );
-    ToolAnswer::printed(
-        0,
-        format!("{qr}{uri}\nExpires in {ttl} seconds; one use only."),
-    )
+    let qr = render_qr(uri);
+    let mut output = format!("{qr}{uri}\nExpires in {ttl} seconds; one use only.");
+    if let Some(warning) = loopback_lan_warning(app.config.listen, &url) {
+        output.push_str("\n\n");
+        output.push_str(&warning);
+    }
+    ToolAnswer::printed(0, output)
 }
 
 fn address(app: &App, parsed: &Parsed) -> Result<String, String> {
-    let port = app.config.listen.port();
+    let listen = app.config.listen;
+    let relay_url = app.connector.pairing_url();
+    let relay_configured = relay_url.is_some();
+    let allow_local =
+        parsed.flags.contains("--allow-local") || parsed.flags.contains("--allow-loopback");
     let raw = if parsed.flags.contains("--relay") {
-        app.connector
-            .pairing_url()
-            .ok_or_else(|| "enable the managed relay before pairing through it".to_owned())?
+        relay_url.ok_or_else(|| {
+            "managed relay is not configured on this Host. Configure a relay first \
+             (see docs/security/relay-authentication.md) or pair over Tailscale/LAN."
+                .to_owned()
+        })?
     } else if let Some(explicit) = parsed.option("--url").filter(|url| !url.trim().is_empty()) {
         explicit.to_owned()
     } else {
-        let own = crate::config::host_config_file();
-        [own, app.config.speech_keys.clone()]
-            .into_iter()
-            .find_map(|file| {
-                OwnerFile::new(file)
-                    .read()
-                    .and_then(|table| text_at(&table, &["server", "public_base_url"]))
-            })
-            .or_else(|| app.connector.pairing_url())
-            .or_else(|| detect_tailscale_serve_url(port))
-            .unwrap_or_else(|| {
-                let listen = app.config.listen;
-                let address = if listen.ip().is_unspecified() {
-                    SocketAddr::new(Ipv4Addr::LOCALHOST.into(), listen.port())
-                } else {
-                    listen
-                };
-                format!("http://{address}")
-            })
+        resolved_urls(app).primary
     };
-    checked_url(&raw, parsed.flags.contains("--allow-loopback"), port)
+    checked_url(&raw, allow_local, listen, relay_configured)
 }
 
 fn detect_tailscale_serve_url(listen_port: u16) -> Option<String> {
@@ -245,24 +288,81 @@ fn format_tailscale_https_url(host_port: &str) -> Option<String> {
     }
 }
 
-fn local_url_help(port: u16) -> String {
+fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
+    let port = listen.port();
+    let loopback_note = if listen.ip().is_loopback() {
+        format!(
+            "\nNote: this Host is currently bound to {listen} (loopback only), so phones on \
+             your LAN cannot reach it directly until you expose it via Tailscale Serve or \
+             restart the Host bound to LAN (`--listen 0.0.0.0:{port}`).\n"
+        )
+    } else {
+        String::new()
+    };
+    let lan_step = if listen.ip().is_loopback() {
+        format!(
+            "Same Wi-Fi (LAN):\n\
+             \x20 1. Restart the Host with `--listen 0.0.0.0:{port}` (or pass `--listen 0.0.0.0:{port}` to `install-host`).\n\
+             \x20 2. Run: clarp-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
+             \x20    (`--allow-local` / `--allow-loopback` allows private LAN or loopback URLs.)"
+        )
+    } else {
+        format!(
+            "Same Wi-Fi (LAN):\n\
+             \x20 clarp-admin pair create --url http://<lan-ip>:{port} --allow-local\n\
+             \x20 (`--allow-local` / `--allow-loopback` allows private LAN or loopback URLs.)"
+        )
+    };
+    let relay_step = if relay_configured {
+        "Relay:\n  clarp-admin pair create --relay".to_owned()
+    } else {
+        "Relay (no relay configured yet):\n\
+         \x20 Configure a managed relay first (see docs/security/relay-authentication.md), then run:\n\
+         \x20 clarp-admin pair create --relay"
+            .to_owned()
+    };
     format!(
         "pairing URL is local or tailnet-only; pass --url with an address your phone can reach.\n\
+         {loopback_note}\
          \n\
          Recommended (Tailscale):\n\
-           tailscale serve --bg {port}\n\
-           clarp-admin pair create\n\
-           (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)\n\
+         \x20 tailscale serve --bg {port}\n\
+         \x20 clarp-admin pair create\n\
+         \x20 (or: clarp-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)\n\
          \n\
-         Same Wi-Fi (LAN):\n\
-           clarp-admin pair create --url http://<lan-ip>:{port} --allow-loopback\n\
+         {lan_step}\n\
          \n\
-         Relay:\n\
-           clarp-admin pair create --relay"
+         {relay_step}"
     )
 }
 
-fn checked_url(raw: &str, allow_loopback: bool, listen_port: u16) -> Result<String, String> {
+fn loopback_lan_warning(listen: SocketAddr, pairing_url: &str) -> Option<String> {
+    if !listen.ip().is_loopback() {
+        return None;
+    }
+    let parsed = Url::parse(pairing_url).ok()?;
+    let is_lan_ip = match parsed.host()? {
+        Host::Ipv4(ip) => ip.is_private() || ip.is_link_local(),
+        Host::Ipv6(ip) => ip.is_unique_local() || ip.is_unicast_link_local(),
+        Host::Domain(name) => name.trim_end_matches('.').ends_with(".local"),
+    };
+    if !is_lan_ip {
+        return None;
+    }
+    let port = listen.port();
+    Some(format!(
+        "Warning: this Host is currently listening on {listen} (loopback only), so {pairing_url} \
+         will refuse connections from other devices until the Host is restarted with \
+         `--listen 0.0.0.0:{port}` (or exposed with `tailscale serve --bg {port}`)."
+    ))
+}
+
+fn checked_url(
+    raw: &str,
+    allow_local: bool,
+    listen: SocketAddr,
+    relay_configured: bool,
+) -> Result<String, String> {
     let url = Url::parse(raw.trim()).map_err(|_| VALID_URL.to_owned())?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
@@ -281,8 +381,8 @@ fn checked_url(raw: &str, allow_loopback: bool, listen_port: u16) -> Result<Stri
         Host::Ipv4(ip) => private_ip(ip.into()),
         Host::Ipv6(ip) => private_ip(ip.into()),
     };
-    if local && !allow_loopback {
-        return Err(local_url_help(listen_port));
+    if local && !allow_local {
+        return Err(local_url_help(listen, relay_configured));
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
@@ -355,12 +455,31 @@ mod tests {
 
     #[test]
     fn local_url_error_includes_actionable_tailscale_lan_and_relay_commands() {
-        let err = checked_url("http://127.0.0.1:7690", false, 7690).unwrap_err();
+        let loopback: SocketAddr = "127.0.0.1:7690".parse().unwrap();
+        let err = checked_url("http://127.0.0.1:7690", false, loopback, false).unwrap_err();
         assert!(err.contains("local or tailnet-only"));
+        assert!(err.contains("loopback only"));
+        assert!(err.contains("--listen 0.0.0.0:7690"));
         assert!(err.contains("tailscale serve --bg 7690"));
-        assert!(
-            err.contains("clarp-admin pair create --url http://<lan-ip>:7690 --allow-loopback")
-        );
+        assert!(err.contains("clarp-admin pair create --url http://<lan-ip>:7690 --allow-local"));
+        assert!(err.contains("--allow-loopback"));
+        assert!(err.contains("no relay configured yet"));
         assert!(err.contains("clarp-admin pair create --relay"));
+
+        let lan_bound: SocketAddr = "0.0.0.0:7690".parse().unwrap();
+        let err_relay = checked_url("http://192.168.1.5:7690", false, lan_bound, true).unwrap_err();
+        assert!(!err_relay.contains("loopback only"));
+        assert!(!err_relay.contains("no relay configured yet"));
+        assert!(err_relay.contains("clarp-admin pair create --relay"));
+
+        // --allow-local / --allow-loopback permits private LAN/loopback URLs.
+        assert_eq!(
+            checked_url("http://192.168.1.5:7690/", true, loopback, false).unwrap(),
+            "http://192.168.1.5:7690"
+        );
+        // Warning triggers for LAN IPs when Host is bound to loopback, not for loopback itself.
+        assert!(loopback_lan_warning(loopback, "http://192.168.1.5:7690").is_some());
+        assert!(loopback_lan_warning(loopback, "http://127.0.0.1:7690").is_none());
+        assert!(loopback_lan_warning(lan_bound, "http://192.168.1.5:7690").is_none());
     }
 }

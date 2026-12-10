@@ -14,6 +14,10 @@ use crate::scribe::Key;
 
 /// Where Deepgram takes a clip.
 pub const ENDPOINT: &str = "https://api.deepgram.com/v1/listen";
+/// Current default Deepgram pre-recorded STT model.
+pub const DEFAULT_MODEL: &str = "nova-3";
+/// Explicit general-domain Nova-3 variant supported by Deepgram `/v1/listen`.
+pub const GENERAL_MODEL: &str = "nova-3-general";
 
 pub struct Nova {
     key: Key,
@@ -176,6 +180,11 @@ mod tests {
             nova.asked_for(&asked("Clarp, two words ,, a&b=c/d, \u{fc}ber~x", None)),
             "model=nova-3&smart_format=true&language=en&keyterm=Clarp&keyterm=two+words\
              &keyterm=a%26b%3Dc%2Fd&keyterm=%C3%BCber~x"
+        );
+        let general = Nova::new(GENERAL_MODEL, with_key());
+        assert_eq!(
+            general.asked_for(&asked("Pod", Some("en"))),
+            "model=nova-3-general&smart_format=true&language=en&keyterm=Pod"
         );
     }
 

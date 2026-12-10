@@ -25264,12 +25264,16 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
     }
 
     // An app can read the update screen. Updating the Host is an installer action.
-    assert_eq!(
-        host.ask("POST", "/server-update", Some(&json!({}))),
-        (
-            501,
-            json!({ "error": "Updating this Host from an app is not built on this Host yet" }),
-        )
+    let (update_status, update_body) = host.ask("POST", "/server-update", Some(&json!({})));
+    assert_eq!(update_status, 409, "{update_body}");
+    assert_eq!(update_body["ok"], json!(false));
+    assert_eq!(update_body["can_update_in_app"], json!(false));
+    assert_eq!(update_body["update_method"], json!("installer"));
+    assert!(
+        update_body["error"]
+            .as_str()
+            .unwrap()
+            .contains("In-app Host updates are not supported")
     );
 
     // Dreaming was removed: `/agent-dreaming` is no route, `/server-info` does not advertise it,

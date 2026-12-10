@@ -239,3 +239,11 @@ fn ranking_is_deterministic_idempotent_and_ignores_absent_or_unknown_signals() {
     assert_eq!(groq.source_hints.len(), 1);
     assert_eq!(groq.signal_kinds.len(), 1);
 }
+
+#[test]
+fn deepgram_catalog_lists_nova_3_and_nova_3_general() {
+    let dg = find_service("deepgram").expect("deepgram in catalog");
+    assert_eq!(dg.default_model, "nova-3");
+    assert_eq!(dg.clarp_engine_id, Some("deepgram:nova-3"));
+    assert!(dg.alternate_models.contains(&"nova-3-general"));
+}

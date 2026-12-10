@@ -20,6 +20,7 @@
 pub(crate) mod call;
 pub(crate) mod discover;
 mod download;
+mod errors;
 pub(crate) mod guidance;
 pub(crate) mod hearing;
 pub(crate) mod install;
@@ -43,7 +44,7 @@ use clarp_kernel::heard::{self, Failure, OWN_PROVIDER, PROVIDERS, engine_order, 
 use clarp_kernel::languages;
 use clarp_kernel::said::Who;
 use clarp_speech::chirp::Chirp;
-use clarp_speech::listen::{Asked, Clip, Deaf, Heard, Listener, Observation};
+use clarp_speech::listen::{Asked, Clip, Heard, Listener, Observation};
 use clarp_speech::nova::Nova;
 use clarp_speech::scribe::Scribe;
 use clarp_speech::whisper::{self, Whisper, Worker};
@@ -111,51 +112,7 @@ struct Chosen {
     provider: Option<&'static str>,
 }
 
-enum AttemptError {
-    LanguageSet,
-    Disabled,
-    Failed(Failure),
-}
-
-impl AttemptError {
-    fn word(&self) -> &'static str {
-        match self {
-            Self::LanguageSet => Failure::Failed.client_words().1,
-            Self::Disabled => heard::DISABLED,
-            Self::Failed(kind) => kind.client_words().1,
-        }
-    }
-
-    fn health_word(&self) -> &'static str {
-        match self {
-            Self::Failed(Failure::Busy) => "busy",
-            other => other.word(),
-        }
-    }
-
-    fn told(self) -> Told {
-        let status = match self {
-            Self::LanguageSet => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Disabled => StatusCode::SERVICE_UNAVAILABLE,
-            Self::Failed(kind) => StatusCode::from_u16(kind.client_words().0)
-                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-        };
-        refuse(status, self.word())
-    }
-}
-
-fn engine_failure(kind: Failure, detail: impl std::fmt::Display) -> AttemptError {
-    eprintln!("clarp-host: {}: {detail}", kind.client_words().1);
-    AttemptError::Failed(kind)
-}
-
-fn deaf(error: Deaf, model: &str) -> AttemptError {
-    match error {
-        Deaf::Loading => engine_failure(Failure::Loading, model),
-        Deaf::Busy => engine_failure(Failure::Busy, model),
-        Deaf::Failed(why) => engine_failure(Failure::Failed, why),
-    }
-}
+use errors::{AttemptError, DisabledReason, deaf, disabled_response, engine_failure};
 
 /// The upload's ordinary order and the Host choice retained if a language set is refused.
 struct ChatPlan {
@@ -387,12 +344,14 @@ impl Ears {
     /// The engine a name stands for on this Host.
     fn engine_of(&self, model: &str) -> Result<Chosen, AttemptError> {
         if !self.available() {
-            return Err(AttemptError::Disabled);
+            return Err(AttemptError::Disabled(DisabledReason::NoEnginesConfigured));
         }
         let own_id = self.own_id();
         if clarp_heard::is_own_engine_alias(model, own_id.as_deref()) {
             let Some((engine, _)) = &self.own else {
-                return Err(AttemptError::Disabled);
+                return Err(AttemptError::Disabled(
+                    DisabledReason::LocalEngineUnavailable,
+                ));
             };
             return Ok(Chosen {
                 engine: engine.clone(),
@@ -576,6 +535,6 @@ impl Ears {
 type Told = (StatusCode, Value);
 
 pub use port::{HeardSettingsPort, settings_routes_for};
-use routes::{long_form_threshold, refuse, set_providers};
+use routes::{long_form_threshold, set_providers};
 pub use routes::routes;
 pub(crate) use routes::{CLOUD_EARS_OFF, hears_locally_only};

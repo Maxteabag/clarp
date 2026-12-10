@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest an improvement or new capability for Pod
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of Pod does this request apply to?
+      options:
+        - Pod Host (server-rs)
+        - Pod Desktop (desktop-rs)
+        - Pod Relay (relay)
+        - Pod Org Server (org-rs)
+        - Voice / Transcription (STT & TTS)
+        - CLI / Onboarding DX
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or friction point are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, API, CLI, or UI you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any workarounds or alternative approaches you considered.
+    validations:
+      required: false

@@ -227,7 +227,7 @@ pub(super) async fn client_log(app: &App, args: &[String]) -> ToolAnswer {
     }
 }
 
-/// Installed Rust Host paths. Its runtime is part of the same service, reached over HTTP.
+/// Installed Pod Host paths. Its runtime is part of the same service, reached over HTTP.
 pub(super) fn paths(data: &Path) -> ToolAnswer {
     let from_env = |name| {
         std::env::var_os(name)
@@ -253,4 +253,49 @@ pub(super) fn paths(data: &Path) -> ToolAnswer {
         "runtime_socket": null,
         "toolchain": share.join("tools"),
     }))
+}
+
+/// `clarp-admin url [--qr] [--json]`: prints the Host's reachable (or local) URL.
+pub(super) fn url(app: &App, args: &[String]) -> ToolAnswer {
+    const LINE: &str = "[--qr] [--json]";
+    let parsed = match parse(args, &[], &["--qr", "--json"], &[]) {
+        Ok(parsed) => parsed,
+        Err(why) => return misread("url", LINE, &why),
+    };
+    if let Some(extra) = parsed.positional.first() {
+        return misread("url", LINE, &format!("unrecognized arguments: {extra}"));
+    }
+    let urls = crate::admin_pair::resolved_urls(app);
+    format_url_answer(&urls, parsed.flags.contains("--qr"), parsed.flags.contains("--json"))
+}
+
+pub(super) fn format_url_answer(
+    urls: &crate::admin_pair::HostUrls,
+    with_qr: bool,
+    as_json: bool,
+) -> ToolAnswer {
+    if as_json {
+        return shown(&json!({
+            "url": urls.primary,
+            "local_url": urls.local,
+            "public_url": urls.public,
+            "relay_url": urls.relay,
+            "tailscale_url": urls.tailscale,
+            "listen": urls.listen.to_string(),
+            "reachable": urls.reachable,
+        }));
+    }
+    let mut output = String::new();
+    if with_qr {
+        output.push_str(&crate::admin_pair::render_qr(&urls.primary));
+    }
+    output.push_str(&urls.primary);
+    if !urls.reachable {
+        let port = urls.listen.port();
+        output.push_str(&format!(
+            "\n(Loopback only — to reach this Host from a phone, run `tailscale serve --bg {port}` \
+             or restart with `--listen 0.0.0.0:{port}`.)"
+        ));
+    }
+    ToolAnswer::printed(0, output)
 }

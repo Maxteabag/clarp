@@ -10,6 +10,17 @@ use crate::scribe::Key;
 use crate::speak::{Line, Mute, Speaker};
 
 const API: &str = "https://api.deepgram.com";
+/// Recommended current Deepgram Aura-2 TTS voice model.
+pub const DEFAULT_AURA_2_VOICE: &str = "aura-2-thalia-en";
+/// Representative current Deepgram Aura-2 voices shipped in the voice catalogue.
+pub const RECOMMENDED_AURA_2_VOICES: &[&str] = &[
+    "aura-2-thalia-en",
+    "aura-2-apollo-en",
+    "aura-2-athena-en",
+    "aura-2-odysseus-en",
+    "aura-2-orion-en",
+    "aura-2-zeus-en",
+];
 
 pub struct DeepgramVoice {
     pub key: Key,
@@ -107,11 +118,17 @@ mod tests {
             "https://api.deepgram.com/v2/speak?model=flux-alexis-en&encoding=mp3"
         );
         assert!(!flux_url.contains("container="));
-        let aura_url = url(API, "aura-2-thalia-en");
+        let aura_url = url(API, DEFAULT_AURA_2_VOICE);
         assert_eq!(
             aura_url,
             "https://api.deepgram.com/v1/speak?model=aura-2-thalia-en&encoding=mp3"
         );
         assert!(!aura_url.contains("container="));
+        for voice in RECOMMENDED_AURA_2_VOICES {
+            let built = url(API, voice);
+            assert!(built.starts_with("https://api.deepgram.com/v1/speak?model=aura-2-"));
+            assert!(built.ends_with("&encoding=mp3"));
+            assert!(!built.contains("container="));
+        }
     }
 }
