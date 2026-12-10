@@ -1,4 +1,4 @@
-import { Palette, Look } from "../theme.slint";
+import { Palette, Look, ChatLook } from "../theme.slint";
 
 // Pure-props button primitives. Only theme tokens are read here; no bridge globals.
 
@@ -23,6 +23,7 @@ export component IconButton inherits Rectangle {
     background: touch.pressed && root.enabled ? Palette.control
         : touch.has-hover && root.enabled ? (root.danger ? Palette.danger-surface : Palette.hover)
         : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.tooltip-text;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -84,6 +85,8 @@ export component IconTextButton inherits Rectangle {
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.tip;
     accessible-enabled: root.enabled;
@@ -143,6 +146,8 @@ export component TextButton inherits Rectangle {
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.16) : touch.has-hover ? Palette.accent.darker(0.08) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.08) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.border : touch.has-hover ? Palette.hover : Palette.control;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;

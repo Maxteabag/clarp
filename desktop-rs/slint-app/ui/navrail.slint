@@ -1,4 +1,4 @@
-import { Palette, Look } from "theme.slint";
+import { Palette, Look, ChatLook } from "theme.slint";
 
 export struct RailItem {
     id: string,
@@ -39,6 +39,20 @@ component RailButton inherits Rectangle {
     height: 44px;
     border-radius: root.selected || touch.has-hover ? 8px : 0px;
     background: root.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    // Left accent indicator pill on the active navigation surface.
+    Rectangle {
+        x: 0px;
+        width: 3px;
+        height: root.selected ? 20px : 6px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: Palette.accent;
+        opacity: root.selected ? 1 : 0;
+        animate opacity { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+        animate height { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+        animate y { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+    }
     accessible-role: button;
     accessible-label: root.tip;
     accessible-action-default => { root.clicked(); }
@@ -49,6 +63,7 @@ component RailButton inherits Rectangle {
         width: 20px;
         height: 20px;
         colorize: root.selected ? Palette.text : Palette.muted;
+        animate colorize { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
     }
     if root.badge > 0: Rectangle {
         x: parent.width - 18px;
@@ -109,6 +124,7 @@ export component NavRail inherits Rectangle {
             background: rail-new-touch.has-hover ? Palette.accent.with-alpha(0.24) : Palette.accent.with-alpha(0.14);
             border-width: 1px;
             border-color: Palette.accent.with-alpha(0.35);
+            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
             accessible-role: button;
             accessible-id: "rail-new-chat";
             // i18n: navigation rail on the left, tooltip of the prominent + button that starts a new chat/agent
@@ -186,6 +202,7 @@ export component NavRail inherits Rectangle {
             height: 44px;
             border-radius: host-touch.has-hover ? 8px : 0px;
             background: host-touch.has-hover ? Palette.hover : transparent;
+            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
             Rectangle {
                 width: 30px;
                 height: 30px;

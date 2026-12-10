@@ -17,7 +17,8 @@ mod editing;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 #[allow(unused_imports)]
@@ -171,9 +172,66 @@ fn resolve_with(state_name: &str, overrides: &Overrides, facts: Option<Facts>, y
     result
 }
 
+/// Cached language-independent binding metadata for fast zero-allocation
+/// lookup in `action_for` and `double_action` when no user overrides apply.
+struct DefaultEntry {
+    action: &'static str,
+    keys: Vec<String>,
+    guard: Guard,
+    native: bool,
+    depth: usize,
+}
+
+fn default_resolved(state_name: &str) -> Option<&'static [DefaultEntry]> {
+    static CACHE: OnceLock<HashMap<&'static str, Vec<DefaultEntry>>> = OnceLock::new();
+    let table = CACHE.get_or_init(|| {
+        let mut map = HashMap::with_capacity(STATES.len());
+        for &name in STATES {
+            let ch = chain(name);
+            let mut seen = HashSet::new();
+            let mut entries = Vec::new();
+            for (depth, &ctx) in ch.iter().enumerate() {
+                for b in state(ctx) {
+                    if !seen.insert(b.action) {
+                        continue;
+                    }
+                    if b.keys.is_empty() {
+                        continue;
+                    }
+                    entries.push(DefaultEntry {
+                        action: b.action,
+                        keys: b.keys,
+                        guard: b.guard,
+                        native: b.native,
+                        depth,
+                    });
+                }
+            }
+            map.insert(name, entries);
+        }
+        map
+    });
+    table.get(state_name).map(Vec::as_slice)
+}
+
+#[inline]
+fn is_double_of(key: &str, chord: &str) -> bool {
+    key.len() == chord.len() * 2 + 1
+        && key.as_bytes().get(chord.len()) == Some(&b' ')
+        && key.starts_with(chord)
+        && key.ends_with(chord)
+}
+
 /// The action `chord` runs in `state`, if any. `native` bindings are left to
 /// the focused control.
 pub fn action_for(state_name: &str, chord: &str, overrides: &Overrides, facts: Facts) -> Option<&'static str> {
+    if overrides.is_empty() {
+        let entries = default_resolved(state_name)?;
+        return entries
+            .iter()
+            .find(|entry| facts.allows(entry.guard) && entry.keys.iter().any(|key| key == chord))
+            .and_then(|entry| (!entry.native).then_some(entry.action));
+    }
     resolve(state_name, overrides, Some(facts))
         .into_iter()
         .find(|entry| entry.keys.iter().any(|key| key == chord))
@@ -194,6 +252,20 @@ fn depth(chain: &[&str], action: &str, key: &str, overrides: &Overrides) -> usiz
 /// than the double (Right seeks a clip, unfolds a chat), each press keeps
 /// that meaning: pressing it twice is doing it twice.
 pub fn double_action(state_name: &str, chord: &str, overrides: &Overrides, facts: Facts) -> Option<&'static str> {
+    if overrides.is_empty() {
+        let entries = default_resolved(state_name)?;
+        let entry = entries
+            .iter()
+            .find(|e| !e.native && facts.allows(e.guard) && e.keys.iter().any(|k| is_double_of(k, chord)))?;
+        if let Some(single) = entries
+            .iter()
+            .find(|e| facts.allows(e.guard) && e.keys.iter().any(|k| k == chord))
+            && single.depth < entry.depth
+        {
+            return None;
+        }
+        return Some(entry.action);
+    }
     let double = format!("{chord} {chord}");
     let resolved = resolve(state_name, overrides, Some(facts));
     let entry = resolved.iter().find(|e| !e.native && e.keys.contains(&double))?;

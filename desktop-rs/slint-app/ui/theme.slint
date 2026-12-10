@@ -290,6 +290,9 @@ export component FocusRing inherits Rectangle {
     border-width: root.shown && Look.keyboard-focus ? Math.max(1px, Look.focus-border-width - 0.5px) : 0px;
     border-color: Palette.focus;
     border-radius: Look.radius;
+    opacity: root.shown && Look.keyboard-focus ? 1 : 0;
+    animate opacity { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
 }
 
 // A keyboard region as sqlit draws its panes: a rounded grey outline with
@@ -331,6 +334,7 @@ export component PaneFrame inherits Rectangle {
         border-width: Look.keyboard-focus ? (root.active ? Look.focus-border-width : Look.border-width) : (root.active ? 1px : 1px);
         border-color: Look.keyboard-focus ? root.tone : Palette.rule;
         border-radius: Look.radius;
+        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
     }
     if Look.keyboard-focus: Rectangle {
         x: 10px;
@@ -346,6 +350,7 @@ export component PaneFrame inherits Rectangle {
             font-size: 11 * Look.unit;
             font-weight: root.active ? 700 : 400;
             vertical-alignment: center;
+            animate color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
         }
     }
     // Sized from its two texts' own widths (not from a layout sized by
@@ -369,6 +374,7 @@ export component PaneFrame inherits Rectangle {
         width: Math.min(self.preferred-width, root.info-room);
         text: root.info-name;
         color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
+        animate color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
         font-size: 11 * Look.unit;
         font-weight: 700;
         vertical-alignment: center;

@@ -9,9 +9,10 @@ use std::cell::RefCell;
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 /// Direct-mapped thread-local cache size (power of two) for parsed Markdown
-/// blocks and linkified text. Unchanged historical messages across transcript
-/// re-renders hit in O(1) without re-running `pulldown_cmark`.
-const CACHE_SLOTS: usize = 512;
+/// blocks and linkified text. Sized to hold 1,000+ historical messages without
+/// collision thrashing across transcript re-renders; `clear_caches()` releases
+/// it when windows hide or trim memory.
+const CACHE_SLOTS: usize = 2048;
 /// Skip caching single inputs larger than 32 KiB to bound cache memory.
 const MAX_CACHED_BYTES: usize = 32 * 1024;
 
@@ -94,7 +95,33 @@ pub fn blocks(markdown: &str) -> Vec<Block> {
     BLOCKS_CACHE.with(|cache| cache.borrow_mut().get_or_insert(markdown, blocks_uncached))
 }
 
+/// True when `markdown` is guaranteed to parse as a single `Block::Prose`
+/// without invoking `pulldown_cmark`: single line, non-empty after trim, not an
+/// indented code block, and does not begin with any block-level Markdown marker.
+#[inline]
+fn is_simple_single_line_prose(markdown: &str) -> bool {
+    if markdown.contains('\n') || markdown.contains('\r') {
+        return false;
+    }
+    let bytes = markdown.as_bytes();
+    let leading_spaces = bytes.iter().take_while(|&&b| b == b' ').count();
+    if leading_spaces >= 4 || bytes.first() == Some(&b'\t') {
+        return false;
+    }
+    let trimmed = markdown.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    !matches!(
+        trimmed.as_bytes()[0],
+        b'#' | b'>' | b'`' | b'~' | b'-' | b'*' | b'+' | b'_' | b'<' | b'0'..=b'9'
+    )
+}
+
 fn blocks_uncached(markdown: &str) -> Vec<Block> {
+    if is_simple_single_line_prose(markdown) {
+        return vec![Block::Prose(markdown.trim().to_owned())];
+    }
     let mut out = Vec::new();
     let mut prose_start: Option<usize> = None;
     let mut prose_end = 0usize;
@@ -553,5 +580,25 @@ mod tests {
         let other = "Different input with https://other.example/path.";
         assert_eq!(blocks(other), blocks_uncached(other));
         assert_eq!(linkify(other), linkify_uncached(other));
+    }
+
+    #[test]
+    fn simple_single_line_prose_fast_path_matches_block_rules() {
+        assert!(is_simple_single_line_prose("Hello **world** with `code`"));
+        assert!(is_simple_single_line_prose("   Indented three spaces is prose"));
+        assert!(!is_simple_single_line_prose("    Four spaces is indented code"));
+        assert!(!is_simple_single_line_prose("\tTab is indented code"));
+        assert!(!is_simple_single_line_prose("# Heading"));
+        assert!(!is_simple_single_line_prose("> Quote"));
+        assert!(!is_simple_single_line_prose("- list item"));
+        assert!(!is_simple_single_line_prose("1. ordered item"));
+        assert!(!is_simple_single_line_prose("---"));
+        assert!(!is_simple_single_line_prose("```rust"));
+        assert!(!is_simple_single_line_prose("Line one\nLine two"));
+        assert!(!is_simple_single_line_prose("   "));
+        assert_eq!(
+            blocks("Hello **world** with `code`"),
+            vec![Block::Prose("Hello **world** with `code`".into())]
+        );
     }
 }

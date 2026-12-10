@@ -1,4 +1,4 @@
-import { Palette, Look, ChatText } from "../theme.slint";
+import { Palette, Look, ChatText, ChatLook } from "../theme.slint";
 
 // Pure-props chip, badge, and shortcut hint primitives. Only theme tokens are read here; no bridge globals.
 
@@ -28,6 +28,8 @@ export component Chip inherits Rectangle {
     background: root.solid
         ? (root.active ? Palette.accent : area.has-hover ? Palette.hover : Palette.control)
         : (root.active ? Palette.accent.with-alpha(0.18) : area.has-hover ? Palette.hover : Palette.control);
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.words;
     accessible-checked: root.active;
@@ -124,6 +126,7 @@ export component KeyHint inherits Rectangle {
     preferred-width: row.preferred-width;
     border-radius: 4px;
     background: area.has-hover ? Palette.hover : root.chosen ? Palette.accent.with-alpha(0.16) : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-id: "key-hint";
     accessible-label: root.key + " " + root.label;

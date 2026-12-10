@@ -6,7 +6,7 @@ pub mod settings_entries;
 
 pub use commands::ENTRIES;
 
-use crate::settings::{local, score};
+use crate::settings::{CompiledQuery, local, score_compiled};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
@@ -93,14 +93,14 @@ pub const FIRST: &[&str] = &[
     "timestamps",
 ];
 
-/// How well `query` matches an entry in the app's language or in English:
-/// the better of the two, so a setting is found by its English words too.
-pub fn entry_score(query: &str, entry: &Entry) -> Option<u32> {
-    let english = score(query, entry.label, entry.aliases, entry.description);
+/// How well a precompiled `query` matches an entry in the app's language or in
+/// English: the better of the two, so a setting is found by its English words too.
+pub fn entry_score_compiled(query: &CompiledQuery, entry: &Entry) -> Option<u32> {
+    let english = score_compiled(query, entry.label, entry.aliases, entry.description);
     if clarp_core::i18n::current() == "en" {
         return english;
     }
-    let shown = score(
+    let shown = score_compiled(
         query,
         &entry.label_text(),
         entry.aliases,
@@ -109,18 +109,58 @@ pub fn entry_score(query: &str, entry: &Entry) -> Option<u32> {
     shown.max(english)
 }
 
+/// How well `query` matches an entry in the app's language or in English:
+/// the better of the two, so a setting is found by its English words too.
+pub fn entry_score(query: &str, entry: &Entry) -> Option<u32> {
+    let compiled = CompiledQuery::new(query);
+    entry_score_compiled(&compiled, entry)
+}
+
 /// Finds a static command entry by id.
 pub fn find_command(id: &str) -> Option<Entry> {
     ENTRIES.iter().find(|entry| entry.id == id).copied()
 }
 
 /// Ranks a slice of entries for `query`, breaking ties by input order.
+/// Uses a fast exact-match pass first, only falling back to edit-distance
+/// typo tolerance when no entry matches as typed.
 pub fn rank_entries<'a>(entries: &'a [Entry], query: &str) -> Vec<&'a Entry> {
-    let mut hits: Vec<(u32, usize, &Entry)> = entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, entry)| entry_score(query, entry).map(|s| (s, i, entry)))
-        .collect();
+    let compiled = CompiledQuery::new(query);
+    let is_english = clarp_core::i18n::current() == "en";
+    let score_pass = |allow_fuzzy: bool| -> Vec<(u32, usize, &Entry)> {
+        entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, entry)| {
+                let english = crate::settings::score_compiled_with_opts(
+                    &compiled,
+                    entry.label,
+                    entry.aliases,
+                    entry.description,
+                    "",
+                    allow_fuzzy,
+                );
+                let s = if is_english {
+                    english
+                } else {
+                    let shown = crate::settings::score_compiled_with_opts(
+                        &compiled,
+                        &entry.label_text(),
+                        entry.aliases,
+                        &entry.description_text(),
+                        "",
+                        allow_fuzzy,
+                    );
+                    shown.max(english)
+                };
+                s.map(|s| (s, i, entry))
+            })
+            .collect()
+    };
+    let mut hits = score_pass(false);
+    if hits.is_empty() && !compiled.is_empty() {
+        hits = score_pass(true);
+    }
     hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     hits.into_iter().map(|(_, _, entry)| entry).collect()
 }

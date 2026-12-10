@@ -40,7 +40,9 @@ impl App {
             if let Some(live) = crate::live_view::present(&engine, &session, rows, &self.expanded.borrow()) {
                 // A durable row in an entry's place is the chat's, not the clock's.
                 for entry in live.entries.iter().filter(|e| e.row.is_empty()) {
-                    let Some(at) = pane.shown.iter().position(|s| s.3 == entry.key) else { continue };
+                    // Live entries reside at the tail of `pane.shown`; scanning in reverse
+                    // avoids O(N) head-to-tail scans across 1,000-row transcripts on every tick.
+                    let Some(at) = pane.shown.iter().rposition(|s| s.3 == entry.key) else { continue };
                     let Some(prev_row) = pane.messages.row_data(at) else { continue };
                     // A row keeps its band of a work box (#727) as it ticks.
                     let edge = prev_row.work_box.clone();
@@ -59,7 +61,8 @@ impl App {
                     row.work_box = edge;
                     let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
                     let same_height = !nested_changed && same_height_live_tick(&prev_row, &row);
-                    pane.messages.set_row_data(at, row.clone());
+                    let book_kept = same_height && pane.book.refresh_row_same_height(&row);
+                    pane.messages.set_row_data(at, row);
                     let had_shimmer = pane.has_shimmer;
                     if next_shimmer {
                         pane.has_shimmer = true;
@@ -70,7 +73,7 @@ impl App {
                         motion_changed = true;
                     }
                     crate::scroll_journal::event(&pane.id, "live");
-                    if !same_height || !pane.book.refresh_row_same_height(&row) {
+                    if !book_kept {
                         pane.book.mark_rows_changed();
                         crate::scroll_book::measure_soon();
                     }
@@ -279,7 +282,10 @@ impl App {
                 window.set_save_warning(warning.into());
             }
         }
-        let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Selection | Change::Panes | Change::Profile));
+        // Only cross-pane data mutations rebuild every pane's header/composer;
+        // pure pane focus or selection switches only rebuild panes whose
+        // session actually changed (`fresh`) or had deferred chrome updates.
+        let everything = changes.iter().any(|c| matches!(c, Change::Preferences | Change::Roster | Change::Profile));
         let mut panes = std::mem::take(&mut *self.pane_state.borrow_mut());
         for pane in &mut panes {
             let session = pane.session.clone();

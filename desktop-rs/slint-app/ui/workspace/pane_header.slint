@@ -1,4 +1,4 @@
-import { Palette, Look, ChromeText } from "../theme.slint";
+import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
 import { MentionBridge, TipButton } from "../composer.slint";
 import { ProfileBridge } from "../profile.slint";
 import { AgentAvatar } from "../avatar.slint";
@@ -38,6 +38,7 @@ export component PaneHeader inherits Rectangle {
       height: 28px;
       border-radius: self.lit ? 6px : 0px;
       background: self.lit ? Palette.hover : transparent;
+      animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
       profile-area := TouchArea {
         enabled: !Look.keyboard-focus;
         mouse-cursor: pointer;
@@ -62,6 +63,7 @@ export component PaneHeader inherits Rectangle {
       width: Math.min(self.preferred-width, Math.max(0px, parent.width - self.x - root.actions-width));
       text: root.pane.name;
       color: name-touch.has-hover ? Palette.accent : Palette.chrome-text;
+      animate color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
       font-size: (Look.keyboard-focus ? 12 : 13) * Look.unit;
       font-weight: 700;
       vertical-alignment: center;
@@ -144,6 +146,8 @@ export component PaneHeader inherits Rectangle {
       border-width: self.lit ? 1px : 0px;
       border-color: self.lit ? Palette.border : transparent;
       background: self.active-bg ? Palette.control : art-touch.has-hover ? Palette.hover : transparent;
+      animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+      animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
       accessible-role: button;
       accessible-id: "pane-artifacts:" + root.pane.id;
       // i18n: chat header, button that opens the chat's artifacts in the right-hand side panel

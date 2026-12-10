@@ -3,7 +3,7 @@
 //! none, commands do. The selection is kept by identity while results
 //! rebuild, so a streaming agent cannot move Enter onto another row.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use clarp_core::features::DesktopFeatureRegistry;
 use clarp_core::protocol::display_name;
@@ -241,10 +241,12 @@ pub fn settings(rows: &[SettingRow]) -> Vec<Item> {
 
 /// A choice's options as rows (`settingpick:ID:VALUE`), the current marked.
 pub fn picker(id: &str, options: &[(String, String, String, bool)], query: &str) -> Vec<Item> {
+    let compiled = clarp_presenter::settings::CompiledQuery::new(query);
     let mut rows: Vec<(u32, Item)> = options
         .iter()
         .filter_map(|(value, label, description, current)| {
-            let score = crate::catalogue::score(query, label, &[], description)?;
+            let score =
+                clarp_presenter::settings::score_compiled(&compiled, label, &[], description)?;
             let item = Item {
                 kind: Kind::Command,
                 target: format!("settingpick:{id}:{value}"),
@@ -272,35 +274,71 @@ pub fn rank(items: Vec<Item>, query: &str) -> Vec<Item> {
     if trimmed.is_empty() {
         return items;
     }
+    let compiled = clarp_presenter::settings::CompiledQuery::new(trimmed);
     let exact = trimmed.to_lowercase();
-    let mut scored: Vec<(u32, usize, Item)> = items
-        .into_iter()
-        .filter_map(|item| {
-            // Shown in the app's language; a catalogue entry is also found by its English words.
-            let shown = crate::catalogue::score(query, &item.label, item.aliases, &format!("{} {}", item.description, item.group));
-            let entry = crate::catalogue::find(item.entry);
-            let english = entry.as_ref().and_then(|e| crate::catalogue::entry_score(query, e));
-            let mut score = shown.max(english)?;
-            // An exact alias of a command (e.g. "jobs" -> Background processes) outranks a
-            // non-leading word in a setting's label (e.g. "Background jobs done"), while staying
-            // below a label that starts with the query.
-            let is_command = !item.target.starts_with("settingrow:") && !item.target.starts_with("settingpicker:");
-            if is_command
-                && (item.aliases.iter().any(|a| a.eq_ignore_ascii_case(&exact))
-                    || entry.as_ref().is_some_and(|e| e.aliases.iter().any(|a| a.eq_ignore_ascii_case(&exact))))
-            {
-                score = score.max(950);
-            }
-            Some((score, crate::catalogue::order(item.entry), item))
-        })
-        .collect();
-    // A typo is forgiven while nothing matches as typed.
-    let typed = crate::catalogue::as_typed(query);
-    if scored.iter().any(|s| s.0 >= typed) {
-        scored.retain(|s| s.0 >= typed);
+    let is_english = clarp_core::i18n::current() == "en";
+    let score_items = |items: &[Item], allow_fuzzy: bool| -> Vec<(u32, usize, usize)> {
+        items
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, item)| {
+                // Shown in the app's language; a catalogue entry is also found by its English words.
+                let shown = clarp_presenter::settings::score_compiled_with_opts(
+                    &compiled,
+                    &item.label,
+                    item.aliases,
+                    &item.description,
+                    item.group,
+                    allow_fuzzy,
+                );
+                let entry = crate::catalogue::find(item.entry);
+                let english = entry.as_ref().and_then(|e| {
+                    if is_english
+                        && e.label == item.label
+                        && e.description == item.description
+                        && e.aliases == item.aliases
+                    {
+                        None
+                    } else {
+                        clarp_presenter::settings::score_compiled_with_opts(
+                            &compiled,
+                            e.label,
+                            e.aliases,
+                            e.description,
+                            "",
+                            allow_fuzzy,
+                        )
+                    }
+                });
+                let mut score = shown.max(english)?;
+                // An exact alias of a command (e.g. "jobs" -> Background processes) outranks a
+                // non-leading word in a setting's label (e.g. "Background jobs done"), while staying
+                // below a label that starts with the query.
+                let is_command = !item.target.starts_with("settingrow:")
+                    && !item.target.starts_with("settingpicker:");
+                if is_command
+                    && (item.aliases.iter().any(|a| a.eq_ignore_ascii_case(&exact))
+                        || entry.as_ref().is_some_and(|e| {
+                            e.aliases.iter().any(|a| a.eq_ignore_ascii_case(&exact))
+                        }))
+                {
+                    score = score.max(950);
+                }
+                Some((score, crate::catalogue::order(item.entry), idx))
+            })
+            .collect()
+    };
+    // Exact pass first; a typo is forgiven only while nothing matches as typed.
+    let mut scored = score_items(&items, false);
+    if scored.is_empty() {
+        scored = score_items(&items, true);
     }
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    scored.into_iter().map(|(_, _, item)| item).collect()
+    let mut slots: Vec<Option<Item>> = items.into_iter().map(Some).collect();
+    scored
+        .into_iter()
+        .filter_map(|(_, _, idx)| slots[idx].take())
+        .collect()
 }
 
 
@@ -313,9 +351,12 @@ pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
         .iter()
         .filter(|agent| {
             needle.is_empty()
-                || [display_name(agent), agent.session.as_str(), agent.working_directory.as_str()]
-                    .iter()
-                    .any(|field| field.to_lowercase().contains(&needle))
+                || clarp_presenter::settings::contains_ignore_case(display_name(agent), &needle)
+                || clarp_presenter::settings::contains_ignore_case(&agent.session, &needle)
+                || clarp_presenter::settings::contains_ignore_case(
+                    &agent.working_directory,
+                    &needle,
+                )
         })
         .map(|agent| {
             let rank = if needle.is_empty() { 0 } else { clarp_core::roster::switcher_rank(display_name(agent), &agent.session, &needle) };
@@ -345,14 +386,30 @@ pub fn agents(engine: &Engine, query: &str) -> Vec<Item> {
 pub fn recent(engine: &Engine, opened: &[String], query: &str) -> Vec<Item> {
     let selected = engine.selected_session();
     let mut all = agents(engine, query);
-    let activity = |session: &str| engine.roster().find(session).map_or(0, |a| a.last_activity);
-    let rank = |item: &Item| opened.iter().position(|s| *s == item.target);
+    let activity_by_session: HashMap<&str, i64> = engine
+        .roster()
+        .agents()
+        .iter()
+        .map(|a| (a.session.as_str(), a.last_activity))
+        .collect();
+    let opened_rank: HashMap<&str, usize> = opened
+        .iter()
+        .enumerate()
+        .map(|(idx, s)| (s.as_str(), idx))
+        .collect();
     all.retain(|item| item.target != selected);
-    all.sort_by(|a, b| match (rank(a), rank(b)) {
-        (Some(x), Some(y)) => x.cmp(&y),
+    all.sort_by(|a, b| match (
+        opened_rank.get(a.target.as_str()),
+        opened_rank.get(b.target.as_str()),
+    ) {
+        (Some(x), Some(y)) => x.cmp(y),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => activity(&b.target).cmp(&activity(&a.target)),
+        (None, None) => activity_by_session
+            .get(b.target.as_str())
+            .copied()
+            .unwrap_or(0)
+            .cmp(&activity_by_session.get(a.target.as_str()).copied().unwrap_or(0)),
     });
     all
 }

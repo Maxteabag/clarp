@@ -170,6 +170,8 @@ export component Sidebar inherits Rectangle {
                 background: new-touch.has-hover ? Palette.accent.with-alpha(0.22) : Palette.accent.with-alpha(0.13);
                 border-width: 1px;
                 border-color: new-touch.has-hover ? Palette.accent.with-alpha(0.6) : Palette.accent.with-alpha(0.35);
+                animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                 accessible-role: button;
                 accessible-id: "sidebar-new-chat";
                 // i18n: chat list, top button that starts a new chat (noun phrase)
@@ -207,6 +209,8 @@ export component Sidebar inherits Rectangle {
                     : filter-touch.has-hover ? Palette.hover : Palette.control;
                 border-width: 1px;
                 border-color: root.searching || search.text != "" ? Palette.accent : Palette.border;
+                animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                 accessible-role: button;
                 accessible-id: "sidebar-filter-toggle";
                 // i18n: chat list, icon button beside New chat that toggles the chat filter box
@@ -536,6 +540,7 @@ export component Sidebar inherits Rectangle {
                     horizontal-stretch: 1;
                     border-radius: root.surface == item.action || foot-touch.has-hover ? 8px : 0px;
                     background: root.surface == item.action ? Palette.control : foot-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                     accessible-role: button;
                     accessible-id: item.accessible-id;
                     accessible-label: item.tip;
@@ -644,6 +649,7 @@ export component Sidebar inherits Rectangle {
                     height: 28px;
                     border-radius: 4px;
                     background: item-touch.has-hover ? Palette.hover : transparent;
+                    animate background { duration: ChatLook.reduced-motion ? 0ms : 90ms; easing: ease-out; }
                     accessible-role: button;
                     accessible-id: "row-menu:" + choice.value;
                     accessible-label: choice.label;

@@ -257,7 +257,7 @@ impl PaneState {
             has_clock_artifact: false,
             has_images: false,
             dirty_messages: false,
-            dirty_chrome: false,
+            dirty_chrome: true,
             last_live_shape: None,
             had_live_error: false,
         }

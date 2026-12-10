@@ -231,14 +231,21 @@ pub fn present_unpaced(
             presented.entries =
                 chat_view::running_box(&presented.entries, &presented.turn_id, &look);
         } else {
-            let shown: HashSet<&str> = rows
-                .iter()
-                .filter(|r| chat_view::in_conversation(r))
-                .map(|r| r.id.as_str())
-                .collect();
-            presented
-                .entries
-                .retain(|e| chat_view::finished_entry_stays(e, |row| shown.contains(row)));
+            let needs_row_check = presented.entries.iter().any(|e| !e.row.is_empty());
+            if needs_row_check {
+                let shown: HashSet<&str> = rows
+                    .iter()
+                    .filter(|r| chat_view::in_conversation(r))
+                    .map(|r| r.id.as_str())
+                    .collect();
+                presented
+                    .entries
+                    .retain(|e| chat_view::finished_entry_stays(e, |row| shown.contains(row)));
+            } else {
+                presented
+                    .entries
+                    .retain(|e| chat_view::finished_entry_stays(e, |_| false));
+            }
             if let Some(boxed) = busy_box(port, session, rows, Some(&presented), now_ms, stop_key) {
                 presented.entries.extend(boxed.entries);
             }
@@ -283,7 +290,7 @@ pub fn history(
     let options = history_fold::Options {
         summaries: port.log_turn_summary(),
         explanations: port.tool_explanations_enabled(session),
-        expanded: expanded.clone(),
+        expanded,
         open_turn: live.map(|l| l.turn_id.clone()).unwrap_or_default(),
         held_rows: live.map(|l| l.own_rows.clone()).unwrap_or_default(),
         busy,
@@ -296,7 +303,7 @@ pub fn history(
     };
     let mut folded = history_fold::present(rows, view, &options);
     if is_conversation {
-        conversation_history(&mut folded, &expanded);
+        conversation_history(&mut folded, &options.expanded);
     }
     folded
 }
@@ -355,7 +362,18 @@ pub fn ticking(port: &dyn LiveDataPort, session: &str) -> bool {
 
 /// Deterministic content signature for diffing a live entry before touching UI models.
 pub fn signature(entry: &Entry) -> String {
-    format!(
+    use std::fmt::Write;
+    let mut out = String::with_capacity(
+        32 + entry.status.len()
+            + entry.title.len()
+            + entry.meta.len()
+            + entry.secondary.len()
+            + entry.more.len()
+            + entry.row.len()
+            + entry.stop.len(),
+    );
+    let _ = write!(
+        out,
         "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         entry.rev,
         entry.status,
@@ -370,7 +388,8 @@ pub fn signature(entry: &Entry) -> String {
         entry.explaining,
         entry.row,
         entry.stop
-    )
+    );
+    out
 }
 
 /// The shimmer tone for a live row while active (`"accent"`, `"muted"`, or `""`).

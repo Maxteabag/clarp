@@ -1,7 +1,7 @@
 // Theme-native text inputs: match the active reading theme instead of
 // Fluent's high-contrast white LineEdit chrome, with crisp focus borders.
 import { TextEdit, Palette as WidgetPalette } from "std-widgets.slint";
-import { Palette, Look } from "theme.slint";
+import { Palette, Look, ChatLook } from "theme.slint";
 
 export component Field inherits Rectangle {
     in-out property <string> text <=> inner.text;
@@ -25,6 +25,7 @@ export component Field inherits Rectangle {
     background: root.enabled ? Palette.control : Palette.sunken;
     border-width: 1px;
     border-color: inner.has-focus ? Palette.accent : Palette.border;
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
     clip: true;
     min-height: 34px;
     preferred-height: 36px;
@@ -44,6 +45,7 @@ export component Field inherits Rectangle {
         height: 14px;
         source: @image-url("icons/rail-search.svg");
         colorize: inner.has-focus ? Palette.accent : Palette.muted;
+        animate colorize { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
         accessible-role: none;
     }
     Rectangle {
@@ -89,6 +91,7 @@ export component Field inherits Rectangle {
         height: 20px;
         border-radius: 10px;
         background: clear-touch.has-hover ? Palette.hover : transparent;
+        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
         accessible-role: button;
         // i18n: text input clear button accessibility label
         accessible-label: @tr("Clear");
@@ -128,6 +131,7 @@ export component Editor inherits Rectangle {
     border-radius: Look.keyboard-focus ? 4px : 8px;
     border-width: 1px;
     border-color: inner.has-focus ? Palette.accent : Palette.border;
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
     clip: true;
     min-height: inner.min-height - 2px;
     preferred-height: inner.preferred-height - 2px;

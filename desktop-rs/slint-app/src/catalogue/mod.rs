@@ -31,7 +31,7 @@ mod tests;
 
 #[allow(unused_imports)]
 pub use entries::{ENTRIES, entries, find, order};
-pub use search::{as_typed, entry_score, score};
+pub use search::{as_typed, score};
 
 
 #[allow(unused_imports)]

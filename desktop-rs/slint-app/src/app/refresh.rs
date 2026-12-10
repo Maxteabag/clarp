@@ -102,31 +102,37 @@ impl App {
                 }
             } else {
                 if chats_changed {
-                    let chats = self.chat_rows(&self.engine.borrow(), &window);
-                    laps.lap("chat rows");
-                    let chats = self.with_portraits(&window, chats);
-                    laps.lap("portraits");
-                    let next_width =
-                        compact_width(&window, &chats, avatar_view::sizes(self).compact);
-                    if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
-                        window.set_explorer_compact_width(next_width);
+                    let patched_in_place = plan.selection_only_chats(changes)
+                        && self.patch_selected_chat(&selected);
+                    if !patched_in_place {
+                        let chats = self.chat_rows(&self.engine.borrow(), &window);
+                        laps.lap("chat rows");
+                        let chats = self.with_portraits(&window, chats);
+                        laps.lap("portraits");
+                        let next_width =
+                            compact_width(&window, &chats, avatar_view::sizes(self).compact);
+                        if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
+                            window.set_explorer_compact_width(next_width);
+                        }
+                        laps.lap("compact width");
+                        let chats = self.frozen_order(&self.chats, chats);
+                        let busy_indices: Vec<usize> = chats
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(i, chat)| chat.busy.then_some(i))
+                            .collect();
+                        self.has_busy_chat.set(!busy_indices.is_empty());
+                        self.has_running_process_chat.set(
+                            !busy_indices.is_empty()
+                                || chats.iter().any(|chat| chat.running_processes > 0),
+                        );
+                        *self.busy_chat_indices.borrow_mut() = busy_indices;
+                        sync_rows(&self.chats, chats);
+                        crate::explorer_nav::invalidate_cursor();
+                        laps.lap("set");
+                    } else {
+                        laps.lap("select-in-place");
                     }
-                    laps.lap("compact width");
-                    let chats = self.frozen_order(&self.chats, chats);
-                    let busy_indices: Vec<usize> = chats
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, chat)| chat.busy.then_some(i))
-                        .collect();
-                    self.has_busy_chat.set(!busy_indices.is_empty());
-                    self.has_running_process_chat.set(
-                        !busy_indices.is_empty()
-                            || chats.iter().any(|chat| chat.running_processes > 0),
-                    );
-                    *self.busy_chat_indices.borrow_mut() = busy_indices;
-                    sync_rows(&self.chats, chats);
-                    crate::explorer_nav::invalidate_cursor();
-                    laps.lap("set");
                 }
                 if rooms_changed {
                     let (rooms, unread_rooms) = {

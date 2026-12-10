@@ -1,5 +1,5 @@
 import { PlainEditor } from "fields.slint";
-import { Palette, Look, RevealText } from "theme.slint";
+import { Palette, Look, RevealText, ChatLook } from "theme.slint";
 import {
     Attachment, MentionRow, MentionBridge, WaitingTurn, ComposerKeys,
     SendOption, SendChoice, TipButton, AttachmentChip,
@@ -232,6 +232,7 @@ export component Composer inherits FocusScope {
         background: Look.keyboard-focus ? transparent : Palette.raised;
         border-width: Look.keyboard-focus ? 0px : 1px;
         border-color: Look.keyboard-focus ? transparent : (editor.has-focus ? Palette.accent : Palette.border);
+        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 130ms; easing: ease-out; }
     VerticalLayout {
         padding-left: Look.keyboard-focus ? 4px : 5px;
         padding-right: Look.keyboard-focus ? 4px : 5px;
@@ -337,6 +338,7 @@ export component Composer inherits FocusScope {
                 height: 28px;
                 border-radius: Look.keyboard-focus ? 3px : 6px;
                 background: index == root.mention-current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+                animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                 accessible-role: list-item;
                 accessible-id: (row.prefix == "/" ? "skill:" : "mention:") + row.session;
                 accessible-label: row.name;
@@ -597,6 +599,8 @@ export component Composer inherits FocusScope {
                     background: model-pill-touch.has-hover ? Palette.hover : Palette.control;
                     border-width: 1px;
                     border-color: model-pill-touch.has-hover ? Palette.border : Palette.rule;
+                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                     accessible-role: button;
                     accessible-id: "composer-model:" + root.pane-id;
                     // i18n: composer, accessibility label of the inline model & effort selector pill
@@ -661,6 +665,7 @@ export component Composer inherits FocusScope {
                     background: root.sendable
                         ? (send-touch.pressed ? Palette.accent.darker(0.14) : send-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent)
                         : Palette.control;
+                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                     accessible-role: button;
                     accessible-id: "composer-send";
                     accessible-label: @tr("Send");

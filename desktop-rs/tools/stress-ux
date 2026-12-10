@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Automated Desktop UI/UX stress-test runner.
+# Runs the deterministic hot-path and key-repeat stress suites in `clarp-presenter`
+# (`desktop_ux_stress` and `explorer_stress`) with live p50/p99 telemetry and prints
+# a concise pass/timing summary.
+#
+# Usage:
+#   desktop-rs/tools/stress-ux [--release] [extra cargo test args...]
+#
+# Uses `buildbox-cargo` automatically when present (unless CLARP_STRESS_UX_LOCAL=1
+# or CI=true is set), so developer laptops never run local Rust builds.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+REPO_ROOT="$(cd "$DESKTOP_DIR/.." && pwd)"
+
+PROFILE_ARGS=()
+EXTRA_ARGS=()
+for arg in "$@"; do
+    if [ "$arg" = "--release" ]; then
+        PROFILE_ARGS+=(--release)
+    else
+        EXTRA_ARGS+=("$arg")
+    fi
+done
+
+TEST_ARGS=(
+    -p clarp-presenter
+    --test desktop_ux_stress
+    --test explorer_stress
+    "${PROFILE_ARGS[@]}"
+)
+if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+    TEST_ARGS+=("${EXTRA_ARGS[@]}")
+else
+    TEST_ARGS+=(-- --nocapture --test-threads=1)
+fi
+
+LOG_FILE="$(mktemp "${TMPDIR:-/tmp}/clarp-stress-ux.XXXXXX.log")"
+trap 'rm -f "$LOG_FILE"' EXIT
+
+START_NS="$(date +%s%N)"
+
+if [ "${CI:-}" != "true" ] && [ "${CLARP_STRESS_UX_LOCAL:-0}" != "1" ] && command -v buildbox-cargo >/dev/null 2>&1; then
+    buildbox-cargo "$REPO_ROOT" test --locked --manifest-path desktop-rs/Cargo.toml "${TEST_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
+else
+    cargo test --manifest-path "$DESKTOP_DIR/Cargo.toml" --locked "${TEST_ARGS[@]}" 2>&1 | tee "$LOG_FILE"
+fi
+
+END_NS="$(date +%s%N)"
+ELAPSED_MS=$(( (END_NS - START_NS) / 1000000 ))
+
+echo ""
+echo "=== Desktop UI/UX Stress Summary ==="
+grep -E '(\[stress\]|^test result:)' "$LOG_FILE" | sed -E 's/^.*(\[stress\])/\1/' || true
+printf 'stress-ux: PASS in %d.%03ds\n' $(( ELAPSED_MS / 1000 )) $(( ELAPSED_MS % 1000 ))

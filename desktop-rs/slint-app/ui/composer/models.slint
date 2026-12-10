@@ -1,4 +1,4 @@
-import { Palette, Look } from "../theme.slint";
+import { Palette, Look, ChatLook } from "../theme.slint";
 
 export struct Attachment {
     id: string,
@@ -119,6 +119,7 @@ export component TipButton inherits Rectangle {
     height: 32px;
     border-radius: self.lit ? root.corner-radius : 0px;
     background: touch.pressed && root.enabled ? Palette.control : touch.has-hover && root.enabled ? Palette.hover : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
@@ -208,6 +209,7 @@ export component AttachmentChip inherits Rectangle {
         height: 18px;
         border-radius: 9px;
         background: img-close-touch.pressed ? Palette.danger : img-close-touch.has-hover ? Palette.control : Palette.window.with-alpha(0.82);
+        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
         border-width: 1px;
         border-color: Palette.border;
         accessible-role: button;

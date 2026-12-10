@@ -196,105 +196,10 @@ pub fn steps(min: f64, max: f64, step: f64, now: f64) -> Vec<f64> {
 
 // ---- Fuzzy search scoring ---------------------------------------------------
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-}
-
-/// Optimal string alignment distance: insertions, deletions, substitutions
-/// and swapped neighbours each cost one.
-fn distance(a: &[char], b: &[char]) -> usize {
-    let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-    for (i, row) in rows.iter_mut().enumerate() {
-        row[0] = i;
-    }
-    for (j, cell) in rows[0].iter_mut().enumerate().take(b.len() + 1) {
-        *cell = j;
-    }
-    for i in 1..=a.len() {
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            let mut best = (rows[i - 1][j] + 1)
-                .min(rows[i][j - 1] + 1)
-                .min(rows[i - 1][j - 1] + cost);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                best = best.min(rows[i - 2][j - 2] + 1);
-            }
-            rows[i][j] = best;
-        }
-    }
-    rows[a.len()][b.len()]
-}
-
-/// A typo of `word` or of how it starts: within one edit, two from seven letters.
-pub fn near(term: &str, word: &str) -> bool {
-    let term: Vec<char> = term.chars().collect();
-    if term.len() < 4 {
-        return false;
-    }
-    let word: Vec<char> = word.chars().collect();
-    let allowed = if term.len() >= 7 { 2 } else { 1 };
-    let lengths = [term.len(), term.len() + 1, word.len()];
-    lengths
-        .iter()
-        .filter(|n| **n > 0 && **n <= word.len())
-        .any(|n| distance(&term, &word[..*n]) <= allowed)
-}
-
-fn term_score(term: &str, label: &str, aliases: &[String], description: &str) -> Option<u32> {
-    let starts = |text: &str| words(text).any(|w| w.starts_with(term));
-    let score = if label.starts_with(term) {
-        1000
-    } else if starts(label) {
-        900
-    } else if label.contains(term) {
-        700
-    } else if aliases.iter().any(|a| a.starts_with(term) || starts(a)) {
-        600
-    } else if aliases.iter().any(|a| a.contains(term)) {
-        500
-    } else if starts(description) {
-        300
-    } else if description.contains(term) {
-        200
-    } else if words(label).any(|w| near(term, w)) {
-        150
-    } else if aliases.iter().any(|a| words(a).any(|w| near(term, w))) {
-        120
-    } else if words(description).any(|w| near(term, w)) {
-        50
-    } else {
-        return None;
-    };
-    Some(score)
-}
-
-/// The least score of a query matched as typed, every word of it.
-pub fn as_typed(query: &str) -> u32 {
-    200 * query.split_whitespace().count() as u32
-}
-
-/// How well `query` matches: every word must match somewhere (higher is better).
-pub fn score(query: &str, label: &str, aliases: &[&str], description: &str) -> Option<u32> {
-    let label = label.to_lowercase();
-    let description = description.to_lowercase();
-    let aliases: Vec<String> = aliases.iter().map(|a| a.to_lowercase()).collect();
-    let terms: Vec<String> = query
-        .to_lowercase()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    let phrase = if terms.len() > 1 && aliases.iter().any(|a| a.starts_with(&terms.join(" "))) {
-        200
-    } else {
-        0
-    };
-    terms
-        .iter()
-        .try_fold(phrase, |total, term| {
-            term_score(term, &label, &aliases, &description).map(|s| total + s)
-        })
-}
+pub use crate::settings_search::{
+    CompiledQuery, as_typed, contains_ignore_case, near, score, score_compiled,
+    score_compiled_with_group, score_compiled_with_opts,
+};
 
 // ---- Settings option lists & formatters -------------------------------------
 

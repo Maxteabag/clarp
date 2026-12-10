@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
-import { Palette, Focus, FocusRing, Look, ChromeText } from "theme.slint";
+import { Palette, Focus, FocusRing, Look, ChromeText, ChatLook } from "theme.slint";
 
 export struct SwitcherRow {
     kind: string,
@@ -84,13 +84,17 @@ export component Switcher inherits Rectangle {
         search.cursor-to-end();
     }
     background: #00000066;
+    opacity: root.visible ? 1 : 0;
+    animate opacity { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
     // A click outside the panel closes it.
     TouchArea { clicked => { root.dismissed(); } }
     panel := Rectangle {
         width: Math.min(580px, root.width - 32px);
         height: Math.min(520px, root.height - 80px);
         x: (root.width - self.width) / 2;
-        y: Math.min(130px, root.height * 0.14);
+        property <length> open-y: Math.min(130px, root.height * 0.14);
+        y: root.visible ? self.open-y : self.open-y - 8px;
+        animate y { duration: ChatLook.reduced-motion ? 0ms : 130ms; easing: ease-out; }
         border-radius: Look.keyboard-focus ? 3px : 14px;
         background: Palette.raised;
         border-width: 1px;
@@ -153,6 +157,7 @@ export component Switcher inherits Rectangle {
                         width: tab-text.preferred-width + 20px;
                         border-radius: Look.keyboard-focus ? 3px : 7px;
                         background: index == root.tab ? Palette.control : tab-touch.has-hover ? Palette.hover : transparent;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: AccessibleRole.tab;
                         accessible-id: "search-tab:" + index;
                         accessible-label: self.label;
@@ -168,6 +173,7 @@ export component Switcher inherits Rectangle {
                             y: parent.height - 2px;
                             height: 2px;
                             background: index == root.tab ? Palette.accent : transparent;
+                            animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         }
                         tab-touch := TouchArea { mouse-cursor: pointer; clicked => { root.tab-chosen(index); } }
                     }
@@ -184,6 +190,20 @@ export component Switcher inherits Rectangle {
                         height: root.row-height;
                         border-radius: Look.keyboard-focus ? 3px : 8px;
                         background: index == root.current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                        // Crisp left accent indicator on the selected palette row.
+                        Rectangle {
+                            x: 2px;
+                            width: 3px;
+                            height: index == root.current ? 22px : 8px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 1.5px;
+                            background: Palette.accent;
+                            opacity: index == root.current ? 1 : 0;
+                            animate opacity { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+                            animate height { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                            animate y { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        }
                         HorizontalLayout {
                             padding-left: 12px;
                             padding-right: 16px;

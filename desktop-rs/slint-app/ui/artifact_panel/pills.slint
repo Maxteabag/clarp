@@ -1,4 +1,4 @@
-import { Palette, Look, ChatText } from "../theme.slint";
+import { Palette, Look, ChatText, ChatLook } from "../theme.slint";
 
 export component PanelTableCell inherits Rectangle {
     in property <styled-text> text;
@@ -30,6 +30,7 @@ export component TabPill inherits Rectangle {
     width: pill-text.preferred-width + 14px;
     border-radius: 4px;
     background: root.active ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -60,6 +61,7 @@ export component AuxTabPill inherits Rectangle {
     background: root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
     border-width: root.active ? 1px : 0px;
     border-color: Palette.accent.with-alpha(0.4);
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
     accessible-role: button;
     accessible-id: root.key-id;
     accessible-label: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
@@ -114,6 +116,8 @@ export component CanvasActionPill inherits Rectangle {
             : (touch.has-hover ? Palette.hover : Palette.control);
     border-width: root.primary ? 0px : 1px;
     border-color: root.active ? Palette.accent.with-alpha(0.5) : Palette.border;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
     accessible-role: button;
     accessible-id: root.key-id;
     accessible-label: root.label;

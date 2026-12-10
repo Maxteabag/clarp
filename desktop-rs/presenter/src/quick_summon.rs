@@ -4,7 +4,7 @@
 
 // i18n-screen: quick summon
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use clarp_core::protocol::display_name;
 use clarp_core::tr;
@@ -416,10 +416,18 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
         });
     };
 
-    if !selected.is_empty()
-        && let Some(agent) = agents.iter().find(|a| a.session == selected)
-    {
-        push_agent(&mut entries, &mut seen, agent, true);
+    let by_session: Option<HashMap<&str, &clarp_core::protocol::Agent>> =
+        (agents.len() > 16 && !recent.is_empty())
+            .then(|| agents.iter().map(|a| (a.session.as_str(), a)).collect());
+
+    if !selected.is_empty() {
+        let found = match &by_session {
+            Some(map) => map.get(selected).copied(),
+            None => agents.iter().find(|a| a.session == selected),
+        };
+        if let Some(agent) = found {
+            push_agent(&mut entries, &mut seen, agent, true);
+        }
     }
 
     entries.push(TargetEntry {
@@ -436,21 +444,34 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
         if entries.len() > MAX_RECENT_TARGETS {
             break;
         }
-        if let Some(agent) = agents.iter().find(|a| a.session == *session) {
+        let found = match &by_session {
+            Some(map) => map.get(session.as_str()).copied(),
+            None => agents.iter().find(|a| a.session == *session),
+        };
+        if let Some(agent) = found {
             push_agent(&mut entries, &mut seen, agent, false);
         }
     }
 
-    let mut by_activity: Vec<&clarp_core::protocol::Agent> = agents
-        .iter()
-        .filter(|a| !a.janitor && !seen.contains(&a.session))
-        .collect();
-    by_activity.sort_by_key(|a| std::cmp::Reverse(a.last_activity));
-    for agent in by_activity {
-        if entries.len() > MAX_RECENT_TARGETS {
-            break;
+    let remaining = (MAX_RECENT_TARGETS + 1).saturating_sub(entries.len());
+    if remaining > 0 {
+        let mut by_activity: Vec<&clarp_core::protocol::Agent> = agents
+            .iter()
+            .filter(|a| !a.janitor && !seen.contains(&a.session))
+            .collect();
+        if by_activity.len() > remaining {
+            by_activity.select_nth_unstable_by_key(remaining, |a| {
+                std::cmp::Reverse(a.last_activity)
+            });
+            by_activity.truncate(remaining);
         }
-        push_agent(&mut entries, &mut seen, agent, false);
+        by_activity.sort_by_key(|a| std::cmp::Reverse(a.last_activity));
+        for agent in by_activity {
+            if entries.len() > MAX_RECENT_TARGETS {
+                break;
+            }
+            push_agent(&mut entries, &mut seen, agent, false);
+        }
     }
 
     entries

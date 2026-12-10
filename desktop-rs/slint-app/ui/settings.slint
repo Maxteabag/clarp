@@ -167,6 +167,8 @@ export component Settings inherits Rectangle {
                     background: self.selected ? Palette.accent.with-alpha(0.16)
                         : cat-touch.pressed ? Palette.border
                         : cat-touch.has-hover ? Palette.hover : Palette.control;
+                    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                     accessible-role: tab;
                     accessible-label: cat.label;
                     accessible-item-selected: self.selected;
@@ -206,6 +208,7 @@ export component Settings inherits Rectangle {
                     border-radius: Look.keyboard-focus ? 3px : 8px;
                     background: index == root.current && keys.has-focus && Look.keyboard-focus ? Focus.cursor
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
+                    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                     touch := TouchArea {
                         enabled: root.actionable(index);
                         mouse-cursor: root.actionable(index) ? pointer : default;
@@ -298,6 +301,7 @@ export component Settings inherits Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.r-chip;
                                     background: prev-touch.pressed ? Palette.border : prev-touch.has-hover ? Palette.hover : transparent;
+                                    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                                     accessible-role: button;
                                     // i18n: Settings stepper, accessibility label for stepping backward; {} is the setting label
                                     accessible-label: @tr("Previous {}", row.label);
@@ -323,6 +327,7 @@ export component Settings inherits Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     border-radius: Look.r-chip;
                                     background: next-touch.pressed ? Palette.border : next-touch.has-hover ? Palette.hover : transparent;
+                                    animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                                     accessible-role: button;
                                     // i18n: Settings stepper, accessibility label for stepping forward; {} is the setting label
                                     accessible-label: @tr("Next {}", row.label);
@@ -383,6 +388,8 @@ export component Settings inherits Rectangle {
                             background: row.on ? Palette.accent : Palette.control;
                             border-width: 1px;
                             border-color: row.on ? Palette.accent : Palette.border;
+                            animate background { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+                            animate border-color { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
                             accessible-role: switch;
                             accessible-checked: row.on;
                             accessible-label: row.label;

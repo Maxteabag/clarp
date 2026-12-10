@@ -1,4 +1,4 @@
-import { Palette, Look, Focus, FocusRing } from "theme.slint";
+import { Palette, Look, Focus, FocusRing, ChatLook } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
 import { AgentAvatar, StatusPill, AvatarArt } from "avatar.slint";
@@ -22,6 +22,7 @@ component Spot inherits Rectangle {
     background: root.on && Look.keyboard-focus ? Palette.hover : transparent;
     border-width: root.on && Look.keyboard-focus ? 1px : 0px;
     border-color: Palette.focus;
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
     changed on => {
         if (root.on) {
             ProfileBridge.reveal-y = root.absolute-position.y;
@@ -517,6 +518,7 @@ export component AgentProfile inherits Modal {
                             background: root.info.context-fraction > 0.9 ? Palette.danger
                                 : root.info.context-fraction > 0.75 ? Palette.warning
                                 : Palette.accent;
+                            animate width { duration: ChatLook.reduced-motion ? 0ms : 140ms; easing: ease-out; }
                         }
                     }
                     // i18n: agent profile, Context section, row label: how much of the context window is used; the amount follows (adjective/past participle)

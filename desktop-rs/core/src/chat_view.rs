@@ -180,7 +180,7 @@ pub fn in_conversation(row: &Message) -> bool {
 /// a cache written before tags existed is drawn as Session until the
 /// Host's read brings them, so it never opens as an empty chat.
 pub fn tagged(rows: &[Message]) -> bool {
-    rows.iter().any(|r| !r.view.is_empty())
+    rows.iter().rev().any(|r| !r.view.is_empty())
 }
 
 pub fn work_key(trace: &str) -> String {

@@ -10,6 +10,8 @@
 //! Keys the vim map leaves alone keep the keyboard map's meaning, and the
 //! user's own bindings win over both.
 
+use std::sync::OnceLock;
+
 use clarp_core::tr;
 
 /// Where the keyboard is.
@@ -213,6 +215,24 @@ pub fn vim_key(chord: &str) -> String {
     }
 }
 
+struct CompiledEntry {
+    entry: &'static Entry,
+    chords: Vec<String>,
+}
+
+fn compiled_normal() -> &'static [CompiledEntry] {
+    static COMPILED: OnceLock<Vec<CompiledEntry>> = OnceLock::new();
+    COMPILED.get_or_init(|| {
+        NORMAL
+            .iter()
+            .map(|entry| CompiledEntry {
+                entry,
+                chords: chords(entry.keys),
+            })
+            .collect()
+    })
+}
+
 fn chords(keys: &str) -> Vec<String> {
     keys.split(' ').map(chord_of).collect()
 }
@@ -261,23 +281,31 @@ impl Normal {
                 return Outcome::Pending;
             }
         }
-        self.keys.push(chord.to_owned());
+        let prefix_len = self.keys.len();
+        let next_len = prefix_len + 1;
         let mut longer = false;
         let mut exact = None;
-        for entry in NORMAL.iter().filter(|e| here(e.place, region)) {
-            let keys = chords(entry.keys);
-            if keys.starts_with(&self.keys) {
-                if keys.len() == self.keys.len() {
-                    exact = Some(entry.action);
+        for compiled in compiled_normal() {
+            if !here(compiled.entry.place, region) {
+                continue;
+            }
+            let keys = &compiled.chords;
+            if keys.len() >= next_len
+                && keys[..prefix_len] == self.keys[..]
+                && keys[prefix_len] == chord
+            {
+                if keys.len() == next_len {
+                    exact = Some(compiled.entry.action);
                 } else {
                     longer = true;
                 }
             }
         }
         if longer {
+            self.keys.push(chord.to_owned());
             return Outcome::Pending;
         }
-        let started = self.keys.len() > 1;
+        let started = prefix_len > 0;
         let count = self.count;
         self.reset();
         match exact {
@@ -305,8 +333,12 @@ impl Normal {
             return Vec::new();
         }
         let mut out: Vec<(String, String)> = Vec::new();
-        for entry in NORMAL.iter().filter(|e| here(e.place, region)) {
-            let keys = chords(entry.keys);
+        for compiled in compiled_normal() {
+            let entry = compiled.entry;
+            if !here(entry.place, region) {
+                continue;
+            }
+            let keys = &compiled.chords;
             if keys.len() <= self.keys.len() || !keys.starts_with(&self.keys) {
                 continue;
             }

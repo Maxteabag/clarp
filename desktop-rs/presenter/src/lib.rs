@@ -30,6 +30,7 @@ pub mod publications;
 pub mod quick_summon;
 pub mod refresh;
 pub mod settings;
+pub mod settings_search;
 pub mod stories;
 pub mod teams;
 pub mod triage;

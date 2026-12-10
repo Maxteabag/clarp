@@ -352,17 +352,43 @@ fn durable_for<'a>(rows: &'a [Message], wanted_rows: &HashSet<&str>, wanted_call
     let mut by_row = HashMap::with_capacity(wanted_rows.len());
     let mut by_call = HashMap::with_capacity(wanted_calls.len());
     let check_calls = !wanted_calls.is_empty();
-    for row in rows.iter().filter(|m| m.kind != "live" && !m.pending && !m.activity && !m.id.is_empty()) {
+    // Common streaming hot path: one wanted row and no tool call lookups.
+    // Scan from the tail (where live turns land) with direct equality instead
+    // of hashing 1,000 historical row ids.
+    if !check_calls && wanted_rows.len() == 1 {
+        let only = *wanted_rows.iter().next().expect("len == 1");
+        if let Some(row) = rows
+            .iter()
+            .rev()
+            .find(|m| m.id == only && m.kind != "live" && !m.pending && !m.activity)
+        {
+            by_row.insert(row.id.as_str(), row);
+        }
+        return Durable { by_row, by_call };
+    }
+    let single_row = (wanted_rows.len() == 1).then(|| *wanted_rows.iter().next().expect("len == 1"));
+    let single_call = (wanted_calls.len() == 1).then(|| *wanted_calls.iter().next().expect("len == 1"));
+    let wanted_rows_count = wanted_rows.len();
+    let mut found_wanted = 0usize;
+    for row in rows.iter().rev() {
+        if row.kind == "live" || row.pending || row.activity || row.id.is_empty() {
+            continue;
+        }
         let row_id = row.id.as_str();
         let mut matched = false;
-        if wanted_rows.contains(row_id) {
-            by_row.insert(row_id, row);
+        if wanted_rows_count > 0
+            && single_row.map_or_else(|| wanted_rows.contains(row_id), |only| row_id == only)
+        {
+            if let std::collections::hash_map::Entry::Vacant(slot) = by_row.entry(row_id) {
+                slot.insert(row);
+                found_wanted += 1;
+            }
             matched = true;
         }
-        if check_calls {
+        if check_calls && (!row.tools.is_empty() || !row.display_cells.is_empty()) {
             for value in row.tools.iter().chain(&row.display_cells) {
                 if let Some(id) = value.get("id").and_then(Value::as_str)
-                    && wanted_calls.contains(id)
+                    && single_call.map_or_else(|| wanted_calls.contains(id), |only| id == only)
                 {
                     by_call.entry(id).or_insert(row_id);
                     if !matched {
@@ -371,6 +397,9 @@ fn durable_for<'a>(rows: &'a [Message], wanted_rows: &HashSet<&str>, wanted_call
                     }
                 }
             }
+        }
+        if found_wanted == wanted_rows_count && (!check_calls || by_call.len() == wanted_calls.len()) {
+            break;
         }
     }
     Durable { by_row, by_call }
@@ -513,9 +542,12 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     // exploration cell whose id joins its tools' call ids) is the fold's
     // work too: it is not shown again on its row beside the fold.
     let tool_calls: Vec<&str> = items.iter().filter_map(|i| object(i, "tool")).map(|t| text(t, "call_id")).filter(|c| !c.is_empty()).collect();
-    if !tool_calls.is_empty() {
+    if !tool_calls.is_empty() && !turn_id.is_empty() {
         let tool_call_set: HashSet<&str> = tool_calls.iter().copied().collect();
-        for row in rows.iter().filter(|m| !turn_id.is_empty() && m.trace_id == turn_id) {
+        for row in rows.iter().rev() {
+            if row.display_cells.is_empty() || row.trace_id != turn_id {
+                continue;
+            }
             for cell in &row.display_cells {
                 let id = cell.get("id").and_then(Value::as_str).unwrap_or_default();
                 if !id.is_empty() && !tool_call_set.contains(id) && tool_calls.iter().any(|call| id.contains(call)) {
@@ -536,7 +568,14 @@ pub fn present(view: &LiveView, rows: &[Message], options: &Options) -> Presente
     }
     // A live /log row an item shows (its row_id) is hidden.
     let claimed: HashSet<&str> = shown.iter().filter(|i| text(i, "kind") == "message").map(|i| text(i, "row_id")).filter(|r| !r.is_empty()).collect();
-    if !claimed.is_empty() {
+    if claimed.len() == 1 {
+        let only = *claimed.iter().next().expect("len == 1");
+        presented.hidden_rows = rows
+            .iter()
+            .filter(|m| m.kind == "live" && m.id == only)
+            .map(|m| m.id.clone())
+            .collect();
+    } else if !claimed.is_empty() {
         presented.hidden_rows = rows.iter().filter(|m| m.kind == "live" && claimed.contains(m.id.as_str())).map(|m| m.id.clone()).collect();
     }
 

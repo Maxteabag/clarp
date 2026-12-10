@@ -425,6 +425,31 @@ impl App {
         rows
     }
 
+    /// Flips `selected` in place on the 1–2 affected sidebar chat rows when a
+    /// pure `Change::Selection` fires. Returns `false` if the newly selected
+    /// session is not currently shown (e.g. a folded sub-agent that needs its
+    /// parent unfolded), signaling the caller to run a full `chat_rows` pass.
+    pub(super) fn patch_selected_chat(&self, selected: &str) -> bool {
+        let count = self.chats.row_count();
+        if count == 0 {
+            return false;
+        }
+        if !selected.is_empty() && !self.chats.iter().any(|r| r.session.as_str() == selected) {
+            return false;
+        }
+        for index in 0..count {
+            let Some(mut row) = self.chats.row_data(index) else {
+                continue;
+            };
+            let want = !selected.is_empty() && row.session.as_str() == selected;
+            if row.selected != want {
+                row.selected = want;
+                self.chats.set_row_data(index, row);
+            }
+        }
+        true
+    }
+
     /// In-place portrait update when only `Change::Avatars` fired: skips
     /// rebuilding the roster tree and triage state when only images decoded.
     pub(super) fn refresh_portraits(&self, window: &AppWindow, model: &VecModel<ChatRow>) {

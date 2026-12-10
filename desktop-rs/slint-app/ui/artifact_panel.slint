@@ -1,5 +1,5 @@
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Palette, Look, ChatText, ChromeText } from "theme.slint";
+import { Palette, Look, ChatText, ChromeText, ChatLook } from "theme.slint";
 import { Block, MessageBlock, TableRow, MessageImage } from "transcript.slint";
 import {
     PanelArtifactItem, PdfPageItem, PanelVersionItem, PanelDiffLine,
@@ -41,6 +41,7 @@ export component ArtifactSidePanel inherits Rectangle {
     property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
     width: root.pane-mode ? root.workspace-width : (root.visible ? root.target-width : 0px);
+    animate width { duration: ChatLook.reduced-motion || root.resizing || root.pane-mode || !root.docked ? 0ms : 140ms; easing: ease-out; }
     function emit-panel-bounds() {
         if (root.visible && root.width > 16px && root.height > 16px) {
             ArtifactPanelBridge.panel-bounds-changed(
@@ -290,12 +291,14 @@ export component ArtifactSidePanel inherits Rectangle {
         width: 4px;
         height: parent.height;
         background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent.with-alpha(0.55) : transparent;
+        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
         Rectangle {
             x: 0;
             y: 0;
             width: 1px;
             height: parent.height;
             background: sash-touch.has-hover || sash-touch.pressed ? Palette.accent : Palette.border;
+            animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
         }
         sash-touch := TouchArea {
             mouse-cursor: col-resize;
@@ -404,6 +407,8 @@ export component ArtifactSidePanel inherits Rectangle {
                         border-width: (item.active || self.is-selected) ? 2px : 1px;
                         border-color: (item.active || self.is-selected) ? Palette.accent : item-touch.has-hover ? Palette.muted : Palette.border;
                         background: (item-touch.has-hover || self.is-selected) ? Palette.hover : Palette.raised;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: list-item;
                         accessible-id: "panel-artifact:" + item.id;
                         accessible-label: item.title;
@@ -637,6 +642,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             background: open-br-touch.has-hover ? Palette.hover : Palette.control;
                             border-width: 1px;
                             border-color: Palette.border;
+                            animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                             accessible-role: button;
                             // i18n: artifact side panel fallback banner, button to open HTML in system browser
                             accessible-label: @tr("Open in browser");

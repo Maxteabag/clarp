@@ -10,3 +10,6 @@ clarp-core = { path = "../core" }
 clarp-engine = { path = "../engine" }
 serde_json = "1"
 url = "2"
+
+[dev-dependencies]
+clarp-input = { path = "../input" }

@@ -273,9 +273,9 @@ impl RefreshPlan {
                     }
                 }
                 Change::Conversation(s) => {
-                    plan.artifacts_panel = true;
                     plan.artifact_clock = true;
                     if s == selected {
+                        plan.artifacts_panel = true;
                         plan.connection_chrome = true;
                     }
                     if searching_messages {
@@ -311,6 +311,57 @@ impl RefreshPlan {
         }
         plan.portraits_only = !non_portrait_list_change;
         plan
+    }
+
+    /// Coalesces `other` into `self` by taking the union of all dirty flags.
+    pub fn merge(&mut self, other: Self) {
+        let self_list = self.chats_changed || self.rooms_changed || self.archived_changed;
+        let other_list = other.chats_changed || other.rooms_changed || other.archived_changed;
+        self.preferences |= other.preferences;
+        self.server_info |= other.server_info;
+        self.selection |= other.selection;
+        self.send_choices |= other.send_choices;
+        self.chats_changed |= other.chats_changed;
+        self.rooms_changed |= other.rooms_changed;
+        self.archived_changed |= other.archived_changed;
+        self.portraits_only = match (self_list, other_list) {
+            (false, false) => self.portraits_only && other.portraits_only,
+            (false, true) => other.portraits_only,
+            (true, false) => self.portraits_only,
+            (true, true) => self.portraits_only && other.portraits_only,
+        };
+        self.saved_hosts |= other.saved_hosts;
+        self.connection_chrome |= other.connection_chrome;
+        self.selected_name |= other.selected_name;
+        self.hints_for_pane |= other.hints_for_pane;
+        self.roster_note |= other.roster_note;
+        self.switcher |= other.switcher;
+        self.settings_page |= other.settings_page;
+        self.model_pill |= other.model_pill;
+        self.policy_badge |= other.policy_badge;
+        self.artifacts_panel |= other.artifacts_panel;
+        self.look_prefs |= other.look_prefs;
+        self.updates_surface |= other.updates_surface;
+        self.stories_surface |= other.stories_surface;
+        self.teams_surface |= other.teams_surface;
+        self.intentions_surface |= other.intentions_surface;
+        self.dashboards_surface |= other.dashboards_surface;
+        self.launch_overlays |= other.launch_overlays;
+        self.profile_surface |= other.profile_surface;
+        self.publications_surface |= other.publications_surface;
+        self.artifact_clock |= other.artifact_clock;
+    }
+
+    /// True when `chats_changed` was triggered solely by `Change::Selection`
+    /// (no `Roster`, `Updates`, or `Avatars`), so callers can flip the
+    /// `selected` bit in place on the 1–2 affected rows instead of rebuilding
+    /// the entire sidebar model and re-fetching portraits.
+    pub fn selection_only_chats(&self, changes: &[Change]) -> bool {
+        self.chats_changed
+            && self.selection
+            && !changes
+                .iter()
+                .any(|c| matches!(c, Change::Roster | Change::Updates | Change::Avatars))
     }
 
     /// True when `Change::Selection` (without `Change::Rooms` or `Change::Roster`

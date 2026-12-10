@@ -80,11 +80,13 @@ export component Pane inherits Rectangle {
         ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
         : Palette.border;
     border-radius: Look.keyboard-focus ? 3px : (root.multi-pane ? 6px : 0px);
+    animate background { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+    animate border-color { duration: ChatLook.reduced-motion ? 0ms : 130ms; easing: ease-out; }
     clip: true;
     // Dim an inactive chat pane subtly with a translucent scrim (skip on
     // artifact panes so embedded HTML/PDF content stays crisp).
     property <float> dim-alpha: (root.pane.active || root.pane.is-artifact) ? 0.0 : 0.14;
-    animate dim-alpha { duration: ChatLook.reduced-motion ? 0ms : 120ms; }
+    animate dim-alpha { duration: ChatLook.reduced-motion ? 0ms : 120ms; easing: ease-out; }
 
     function report() {
         root.reported(transcript.follow, transcript.at-end, transcript.offset, transcript.has-focus, composer.editor-focused, transcript.top-row);
@@ -489,6 +491,7 @@ export component Pane inherits Rectangle {
                         height: 36px;
                         border-radius: 18px;
                         background: empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: button;
                         accessible-id: "empty-pane-new-chat";
                         // i18n: empty pane welcome button that starts a new chat

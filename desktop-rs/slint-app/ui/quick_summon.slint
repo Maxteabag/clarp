@@ -2,7 +2,7 @@
 // centered spotlight prompt pill with instant auto-focus, target agent selector,
 // active-window context chip, one-click active-window screenshot capture, and
 // background-send confirmation toast.
-import { Palette, Look } from "theme.slint";
+import { Palette, Look, ChatLook } from "theme.slint";
 import { Field } from "fields.slint";
 
 export struct QuickSummonTarget {
@@ -145,6 +145,8 @@ export component QuickSummonOverlay inherits Rectangle {
                         background: QuickSummonBridge.picker-open ? Palette.accent.with-alpha(0.18) : target-touch.has-hover ? Palette.hover : Palette.control;
                         border-width: 1px;
                         border-color: QuickSummonBridge.picker-open ? Palette.accent : Palette.rule;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: button;
                         accessible-id: "quick-summon-target";
                         accessible-label: QuickSummonBridge.target-name;
@@ -205,6 +207,8 @@ export component QuickSummonOverlay inherits Rectangle {
                         background: QuickSummonBridge.open-in-main ? Palette.accent.with-alpha(0.18) : open-main-touch.has-hover ? Palette.hover : transparent;
                         border-width: 1px;
                         border-color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.rule;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: checkbox;
                         accessible-id: "quick-summon-open-main";
                         accessible-checked: QuickSummonBridge.open-in-main;
@@ -254,6 +258,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         height: 28px;
                         border-radius: Look.keyboard-focus ? 3px : 14px;
                         background: close-touch.has-hover ? Palette.hover : transparent;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                         accessible-role: button;
                         accessible-id: "quick-summon-close";
                         // i18n: quick-summon close button accessibility label
@@ -297,6 +302,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                 height: 34px;
                                 border-radius: Look.r-control;
                                 background: index == QuickSummonBridge.target-index ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
+                                animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                                 accessible-role: button;
                                 accessible-id: "quick-summon-option:" + target.session;
                                 accessible-label: target.name;
@@ -373,6 +379,8 @@ export component QuickSummonOverlay inherits Rectangle {
                         property <bool> ready: QuickSummonBridge.can-send && (QuickSummonBridge.prompt != "" || QuickSummonBridge.has-screenshot);
                         background: self.ready ? Palette.accent : Palette.control;
                         opacity: self.ready ? (send-touch.has-hover ? 0.92 : 1.0) : 0.55;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        animate opacity { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: button;
                         accessible-id: "quick-summon-send";
                         // i18n: quick-summon send button accessibility label
@@ -410,6 +418,8 @@ export component QuickSummonOverlay inherits Rectangle {
                         background: QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.14) : ctx-touch.has-hover ? Palette.hover : Palette.sunken;
                         border-width: 1px;
                         border-color: QuickSummonBridge.include-window-context ? Palette.accent.with-alpha(0.55) : Palette.rule;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
+                        animate border-color { duration: ChatLook.reduced-motion ? 0ms : 110ms; easing: ease-out; }
                         accessible-role: checkbox;
                         accessible-id: "quick-summon-context-chip";
                         accessible-checked: QuickSummonBridge.include-window-context;
@@ -463,6 +473,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         background: shot-touch.has-hover ? Palette.hover : Palette.control;
                         border-width: 1px;
                         border-color: Palette.rule;
+                        animate background { duration: ChatLook.reduced-motion ? 0ms : 100ms; easing: ease-out; }
                         accessible-role: button;
                         accessible-id: "quick-summon-capture";
                         // i18n: quick-summon button to capture and attach a screenshot of the active window
