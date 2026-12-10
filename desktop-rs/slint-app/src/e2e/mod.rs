@@ -534,10 +534,21 @@ pub fn start_check(name: &str, out: String) {
     // mode, which is on by default.
     if name != "vim" {
         if let Some(app) = crate::app() {
+            // `row-overlap` exercises Keyboard focus chrome (`[i] Insert` folded
+            // composer, `SETTINGS`, modal shortcut bar labels) alongside font
+            // and interface scaling.
+            if name == "row-overlap" {
+                if let Some(window) = crate::window() {
+                    crate::look::set_pref(&app, &window, "interactionmode", "keyboard");
+                }
+            }
             app.engine.borrow_mut().settings_mut().set(crate::vim_view::SETTING, false);
             // Browser-form and external-opener artifact checks exercise the
             // loopback form server / desktop opener rather than an embedded WebView.
-            if matches!(name, "artifacts" | "artifact-open" | "artifact-summary" | "artifact-keys") {
+            if matches!(
+                name,
+                "artifacts" | "artifact-open" | "artifact-summary" | "artifact-keys" | "form-events" | "form-log"
+            ) {
                 app.engine.borrow_mut().settings_mut().set(clarp_core::prefs::IN_PANEL_WEBVIEW_KEY, "off");
             }
         }

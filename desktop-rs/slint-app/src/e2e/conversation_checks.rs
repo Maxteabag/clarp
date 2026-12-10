@@ -407,7 +407,7 @@ pub fn conversation_view_check(out: String) {
             if !error.starts_with("Not saved on") || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(error.ends_with("This device keeps the view."), &format!("one quiet line says the Host refused it: {error:?}"));
+            check(error.ends_with("Kept locally."), &format!("one quiet line says the Host refused it: {error:?}"));
             check(app.engine.borrow().chat_view_own(SESSION) == Some("session") && has("w-1"), "the choice stays on this device");
             shot(&out7, "conversation-07-refused");
             check(!has(&clarp_core::turn_reason::key("t-3")), "without turn_end_reason a stopped turn says nothing new");

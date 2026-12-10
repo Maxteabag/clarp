@@ -492,14 +492,15 @@ fn decision_stages(out: &str) -> Vec<Stage> {
             headless::press(slint::platform::Key::End);
             true
         })),
-        ("an approval button is clicked", Box::new(|_, window, elapsed| {
+        ("an approval button is clicked", Box::new(|app, window, elapsed| {
             if elapsed < Duration::from_millis(600) {
                 return false;
             }
             // A real pointer click on the latest card's first button ("Turn
             // on"), found from the bottom of the chat up its left edge.
+            let x = crate::artifacts_view::card_rect(app, "dec-click").map_or(395.0, |(rx, _, _, _)| rx + 28.0);
             let hit = (300..=760).rev().step_by(4).find(|y| {
-                super::click_at(window, 440.0, *y as f32);
+                super::click_at(window, x, *y as f32);
                 !posts("/decisions/d-click/resolve").is_empty()
             });
             let body = posts("/decisions/d-click/resolve").last().map(|e| e["body"].clone()).unwrap_or(Value::Null);
@@ -693,19 +694,20 @@ fn question_stages(out: &str) -> Vec<Stage> {
             headless::press(slint::platform::Key::End);
             true
         })),
-        ("question clicked", Box::new(|_, window, elapsed| {
+        ("question clicked", Box::new(|app, window, elapsed| {
             if elapsed < Duration::from_millis(600) {
                 return false;
             }
             // Real pointer clicks on the latest card: an option, then Send
             // answer (below the options; a click on it first says to choose).
+            let x = crate::artifacts_view::card_rect(app, "q-click").map_or(395.0, |(rx, _, _, _)| rx + 28.0);
             let option = (300..=760).rev().step_by(4).find(|y| {
-                super::click_at(window, 440.0, *y as f32);
+                super::click_at(window, x, *y as f32);
                 card(window, "q-click").is_some_and(|c| c.chosen >= 0)
             });
             let chosen = card(window, "q-click").map(|c| c.chosen).unwrap_or(-1);
             let send = (300..=760).rev().step_by(4).find(|y| {
-                super::click_at(window, 440.0, *y as f32);
+                super::click_at(window, x, *y as f32);
                 !posts("/decisions/q-click/resolve").is_empty()
             });
             let body = posts("/decisions/q-click/resolve").last().map(|e| e["body"].clone()).unwrap_or(Value::Null);
@@ -1680,9 +1682,14 @@ fn scroll_stages(out: &str) -> Vec<Stage> {
         })),
     ];
     stages.extend::<Vec<Stage>>(vec![
-        ("full chat opens", Box::new(move |_, window, elapsed| {
+        ("full chat opens", Box::new(move |app, window, elapsed| {
+            let has_more = app.engine.borrow().conversation("art-all").is_some_and(|c| c.has_more());
+            if has_more {
+                app.engine.borrow_mut().load_older("art-all");
+                return false;
+            }
             let last = cards(window).last().map(|(_, a)| a.id.to_string()).unwrap_or_default();
-            if last != "form-stale-all" || elapsed < Duration::from_millis(800) {
+            if last != "form-stale-all" || card(window, "cd-launch-all").is_none() || elapsed < Duration::from_millis(800) {
                 return false;
             }
             check(report().follows && report().at_end, &format!("a chat full of artifacts opens at its latest message (follows {}, at end {}, offset {})", report().follows, report().at_end, report().offset));

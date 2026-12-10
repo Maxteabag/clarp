@@ -203,6 +203,8 @@ impl RefreshPlan {
                     plan.settings_page = true;
                 }
                 Change::Panes => {
+                    plan.selected_name = true;
+                    plan.connection_chrome = true;
                     plan.hints_for_pane = true;
                     plan.artifacts_panel = true;
                 }

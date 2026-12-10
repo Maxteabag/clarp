@@ -1760,19 +1760,57 @@ pub(super) fn scroll_flash_check(out: String) {
     let state = Rc::new(RefCell::new(Dash::default()));
     let (s1, s2, s3) = (state.clone(), state.clone(), state.clone());
     let mut steps: Vec<(String, Box<dyn Fn()>)> = Vec::new();
+    // Replies shorter than 75% of the viewport so this flash check stays in
+    // continuous follow mode across all 54 updates without colliding with
+    // #825's intentional long-reply follow-stop (covered by `--check scroll`).
+    let short_streamed = |step: usize| -> String {
+        let mut text = String::from("Working on it.");
+        for n in 0..step {
+            text.push_str(&format!("\n\nStep {n}. {LOREM}"));
+        }
+        if step >= 2 {
+            text.push_str("\n\n```sh\ncargo test case_0\ncargo test case_1\n```");
+        }
+        text
+    };
     for turn in 0..3 {
-        steps.extend(agent_turn(SESSION, turn));
+        let id = move |name: &str| format!("{SESSION}-t{turn}-{name}");
+        steps.push(("the agent starts thinking".into(), Box::new(move || agent_state(SESSION, "thinking"))));
+        steps.push(("a tool starts".into(), Box::new(move || {
+            agent_state(SESSION, "tool");
+            event(json!({"type": "agent-activity", "session": SESSION, "state": "tool", "activity_tool": "Read",
+                         "activity_file_path": format!("src/file{turn}.rs"), "activity_summary": format!("src/file{turn}.rs"), "activity_status": "running"}));
+            event(json!({"type": "agent-activity", "session": SESSION, "state": "tool", "activity_tool": "Bash",
+                         "activity_summary": "cargo test --workspace", "activity_status": "running"}));
+        })));
+        steps.push(("the tools finish and are filed".into(), Box::new(move || {
+            event(json!({"type": "agent-activity", "session": SESSION, "state": "tool", "activity_tool": "Read",
+                         "activity_file_path": format!("src/file{turn}.rs"), "activity_summary": format!("src/file{turn}.rs"), "activity_status": "ok"}));
+            upsert(SESSION, json!([
+                {"id": id("tool-a"), "role": "assistant", "text": "", "tools": [{"name": "Read", "file_path": format!("src/file{turn}.rs"), "status": "completed", "result": "fn main() {}"}]},
+                {"id": id("tool-b"), "role": "assistant", "text": "", "tools": [{"name": "Bash", "command": "cargo test --workspace", "status": "completed", "result": "test result: ok. 41 passed"}]}]));
+        })));
+        steps.push(("the agent thinks again".into(), Box::new(move || agent_state(SESSION, "thinking"))));
+        for n in 0..4 {
+            steps.push((format!("the live reply grows ({n})"), Box::new(move || {
+                upsert(SESSION, json!([{"id": id("live"), "role": "assistant", "kind": "live", "text": short_streamed(n.min(2))}]));
+            })));
+        }
+        steps.push(("the durable reply replaces the live one".into(), Box::new(move || {
+            upsert(SESSION, json!([{"id": id("reply"), "role": "assistant", "text": short_streamed(2)}]));
+        })));
+        steps.push(("the agent goes idle".into(), Box::new(move || agent_state(SESSION, "idle"))));
         // A burst: three new rows at once, then a reply that grows fast.
         steps.push((format!("turn {turn}: three rows land at once"), Box::new(move || {
             upsert(SESSION, json!((0..3).map(|n| json!({"id": format!("flash-burst-{turn}-{n}"), "role": if n == 0 { "user" } else { "assistant" }, "text": LOREM.repeat(1 + n)})).collect::<Vec<_>>()));
         })));
         for n in 0..6 {
             steps.push((format!("turn {turn}: a fast reply grows ({n})"), Box::new(move || {
-                upsert(SESSION, json!([{"id": format!("flash-fast-{turn}"), "role": "assistant", "kind": "live", "text": streamed(n)}]));
+                upsert(SESSION, json!([{"id": format!("flash-fast-{turn}"), "role": "assistant", "kind": "live", "text": short_streamed((n / 2).min(2))}]));
             })));
         }
         steps.push((format!("turn {turn}: the fast reply is filed"), Box::new(move || {
-            upsert(SESSION, json!([{"id": format!("flash-fast-done-{turn}"), "role": "assistant", "text": streamed(6)}]));
+            upsert(SESSION, json!([{"id": format!("flash-fast-done-{turn}"), "role": "assistant", "text": short_streamed(2)}]));
         })));
     }
     let steps = Rc::new(steps);

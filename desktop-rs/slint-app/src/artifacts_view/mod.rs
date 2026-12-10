@@ -550,6 +550,7 @@ pub fn sync_clock(app: &App) {
                     }
                     let cursor = app.artifact_cursor.borrow().clone();
                     if !cursor.is_empty()
+                        && app.overlay.borrow().is_empty()
                         && selected(&app).is_none()
                         && app.artifact_editing.borrow().is_empty()
                         && !seeking()

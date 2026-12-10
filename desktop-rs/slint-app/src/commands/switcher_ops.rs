@@ -485,6 +485,7 @@ pub fn close_overlay(app: &App, window: &AppWindow) {
     // A viewer opened from a card gives the keyboard back to the chat, on
     // that card.
     if crate::artifacts_view::take_return() && window.get_surface() == "chats" {
+        crate::artifacts_view::wake_tracking();
         app.focus_transcript();
         show_hints(app, window);
         return;

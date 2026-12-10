@@ -1115,6 +1115,7 @@ fn reset_closed_panel(window: &AppWindow) {
     LIST_FINGERPRINT.with(|fp| fp.borrow_mut().clear());
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_focused(false);
+    bridge.set_report_offset(0.0);
     PANEL_BOUNDS.with(|b| b.set(PreviewBounds::default()));
     panel_webview::teardown();
 }

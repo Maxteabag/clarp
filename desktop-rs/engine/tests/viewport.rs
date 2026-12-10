@@ -84,7 +84,7 @@ fn the_stream_names_both_sets_and_changes_them_in_place() {
     assert_eq!(first["live_change"], "1");
     assert_eq!(first["chat_previews"], "1");
     assert!(first.get("visible").is_some(), "visible= is always named, empty for the list only: {first}");
-    assert!(live_reads(&host, "rachel") >= 1, "a shown chat reads its live state");
+    d.until("a shown chat reads its live state", |_| live_reads(&host, "rachel") >= 1);
     let streams = events_queries(&host).len();
 
     // Another chat in the same pane: one change, the stream stays open.

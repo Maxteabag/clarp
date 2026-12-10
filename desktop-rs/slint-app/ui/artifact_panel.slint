@@ -78,15 +78,30 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
     property <int> focus-req: ArtifactPanelBridge.focus-request;
-    changed focus-req => {
-        if (root.visible && root.width > 16px && ArtifactPanelBridge.open) {
+    property <int> handled-focus-req: 0;
+    function claim-focus-if-requested() {
+        if (root.visible && root.width > 16px && ArtifactPanelBridge.open && root.handled-focus-req != ArtifactPanelBridge.focus-request) {
+            root.handled-focus-req = ArtifactPanelBridge.focus-request;
             keys.focus();
+        }
+    }
+    init => { root.claim-focus-if-requested(); }
+    changed focus-req => { root.claim-focus-if-requested(); }
+    changed active-body => {
+        if (root.active-body) {
+            ArtifactPanelBridge.report-offset = root.report-offset;
+            root.claim-focus-if-requested();
         }
     }
     clip: true;
     background: Palette.sunken;
 
     out property <length> report-offset: report-body.content-y;
+    changed report-offset => {
+        if (root.active-body) {
+            ArtifactPanelBridge.report-offset = root.report-offset;
+        }
+    }
     out property <bool> panel-focused: keys.has-focus;
     changed panel-focused => {
         if (root.visible) {

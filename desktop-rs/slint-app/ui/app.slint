@@ -214,7 +214,7 @@ export component AppWindow inherits Window {
     out property <bool> updates-focused: updates.focused;
     out property <bool> teams-focused: teams.focused;
     out property <bool> intentions-search-focused: intentions-surface.search-focused;
-    out property <length> report-offset: ArtifactPanelBridge.open ? artifact-panel.report-offset : overlays.report-offset;
+    out property <length> report-offset: ArtifactPanelBridge.open ? ArtifactPanelBridge.report-offset : overlays.report-offset;
     out property <bool> keymap-json-focused: overlays.keymap-json-focused;
     out property <string> repair-target: overlays.repair-target;
     out property <bool> choosing-host: overlays.choosing-host;

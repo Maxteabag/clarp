@@ -1320,7 +1320,7 @@ def artifact_fixtures(kind, session, now_ms):
             {"artifact_id": "cd-reached", "type": "countdown", "status": "active", "session": s, "title": "Stand-up",
              "target_at": iso_at(now_ms - 20_000), "time_zone": "UTC"},
             {"artifact_id": "cd-past", "type": "countdown", "status": "completed", "session": s, "title": "Deploy finished",
-             "target_at": iso_at(now_ms - 7_500_000, -4), "time_zone": "America/New_York"},
+             "target_at": iso_at(now_ms - 7_505_000, -4), "time_zone": "America/New_York"},
             {"artifact_id": "cd-cancelled", "type": "countdown", "status": "cancelled", "session": s, "title": "Offsite (called off)",
              "target_at": iso_at(now_ms + 3 * day, 2), "time_zone": "Europe/Oslo"},
             {"artifact_id": "cd-broken", "type": "countdown", "status": "active", "session": s, "title": "Someday",

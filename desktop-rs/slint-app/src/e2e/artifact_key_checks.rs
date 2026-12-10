@@ -105,7 +105,9 @@ fn wait_for(name: &'static str, limit: Duration, mut ready: impl FnMut(&crate::A
 }
 
 fn fail_next_log() -> bool {
-    control("/__control/fail", &json!({"path": "/log", "status": 504, "count": 1})).is_ok()
+    // HTTP 500 surfaces in the error banner immediately (502/503/504 enter the
+    // quiet 15s outage grace period instead of flashing the banner).
+    control("/__control/fail", &json!({"path": "/log", "status": 500, "count": 1})).is_ok()
 }
 
 // ---- the chat
@@ -133,12 +135,18 @@ fn chat_stages() -> Vec<Stage> {
             true
         })),
         ("chat placed", Box::new(|app, _, elapsed| {
-            let placed = card("form-stale-k").is_some() && rows(&crate::window().expect("window")).iter().any(|r| r.id == "im-gallery-k");
+            let has_more = app.engine.borrow().conversation("art-keys").is_some_and(|c| c.has_more());
+            if has_more {
+                app.engine.borrow_mut().load_older("art-keys");
+                return false;
+            }
+            let placed = card("cd-launch-k").is_some()
+                && card("form-stale-k").is_some()
+                && rows(&crate::window().expect("window")).iter().any(|r| r.id == "im-gallery-k");
             if !placed || !report().at_end || elapsed < Duration::from_millis(1200) {
                 return false;
             }
             check(report().composer_focused, "the chat opens with the keyboard in the composer");
-            let _ = app;
             // The keyboard leaves the composer for the chat.
             headless::press(Key::Escape);
             true
@@ -216,7 +224,7 @@ fn reach_stages(out: &str) -> Vec<Stage> {
             true
         })),
         ("banner up", Box::new(|_, window, elapsed| {
-            if !window.get_error().contains("504") {
+            if !window.get_error().contains("500") {
                 return elapsed > Duration::from_secs(4) && { check(false, "the error banner shows"); true };
             }
             headless::press(Key::Escape);
@@ -702,7 +710,7 @@ fn open_stages(out: &str) -> Vec<Stage> {
         let before = (opened().len(), window.get_overlay().to_string());
         headless::press("o");
         check((opened().len(), window.get_overlay().to_string()) == before, "O on a countdown does nothing (it has no action)");
-        check(hints("cd-launch-k").is_empty() && !bar(window).iter().any(|h| h.starts_with("O ")), &format!("and it shows no O hint: {:?} {:?}", hints("cd-launch-k"), bar(window)));
+        check(hints("cd-launch-k") == ["Del Delete"] && !bar(window).iter().any(|h| h.starts_with("O ")), &format!("and it shows no O hint: {:?} {:?}", hints("cd-launch-k"), bar(window)));
         shot(&out, "keys-40-countdown-selected");
         true
     })));
@@ -771,9 +779,9 @@ fn hint_stages(out: &str) -> Vec<Stage> {
         check(!ids.is_empty() && bare.is_empty(), &format!("every card with an action shows its keys as hints: without {bare:?}"));
         check(hints("dec-click-k") == ["1 Turn on", "2 Not now", "Send", "Del Discard"], &format!("an approval (Send has no key before a choice): {:?}", hints("dec-click-k")));
         check(hints("q-click-k") == ["Send", "Del Discard"], &format!("a question (its options are numbered): {:?}", hints("q-click-k")));
-        check(hints("plan-ship-k") == ["O Open plan"], &format!("a plan: {:?}", hints("plan-ship-k")));
-        check(hints("aud-gone-k") == ["O Play", "←/→ Seek", "S Stop"], &format!("audio: {:?}", hints("aud-gone-k")));
-        check(hints("vid-none-k").is_empty() && hints("cd-past-k").is_empty(), "a card with nothing to do has none");
+        check(hints("plan-ship-k") == ["O Open plan", "Del Delete"], &format!("a plan: {:?}", hints("plan-ship-k")));
+        check(hints("aud-gone-k") == ["O Play", "←/→ Seek", "S Stop", "Del Delete"], &format!("audio: {:?}", hints("aud-gone-k")));
+        check(hints("vid-none-k") == ["Del Delete"] && hints("cd-past-k") == ["Del Delete"], "a card with nothing to do has only Delete");
         true
     })));
     stages.extend(reach("dec-click-k"));
