@@ -163,3 +163,152 @@ fn formats_highlight_to_steer_prompt_and_extracts_excerpt() {
     assert!(empty_instr.contains("> Key line"));
     assert!(empty_instr.contains("Please revise this section in place:"));
 }
+
+#[test]
+fn external_extension_mapping_covers_formats_and_disarms_executables() {
+    use super::external::{build_external_filename, extension_for_artifact};
+
+    assert_eq!(extension_for_artifact("report", "HTML", "", None, None, true, "<html>hi</html>"), "html");
+    assert_eq!(extension_for_artifact("report", "REPORT", "", None, None, false, "<svg></svg>"), "svg");
+    assert_eq!(extension_for_artifact("report", "REPORT", "", None, None, false, "# Notes"), "md");
+    assert_eq!(extension_for_artifact("pdf", "PDF", "", Some("brief.pdf"), Some("application/pdf"), false, ""), "pdf");
+    assert_eq!(extension_for_artifact("image", "IMAGE", "", Some("chart.png"), Some("image/png"), false, ""), "png");
+    assert_eq!(extension_for_artifact("image", "IMAGE", "", None, Some("image/jpeg"), false, ""), "jpg");
+    assert_eq!(extension_for_artifact("code", "JSON", "json", None, None, false, "{\"a\":1}"), "json");
+    assert_eq!(extension_for_artifact("code", "CSV", "csv", None, None, false, "a,b\n1,2"), "csv");
+    assert_eq!(extension_for_artifact("code", "YAML", "yaml", None, None, false, "k: v"), "yaml");
+    assert_eq!(extension_for_artifact("table", "TABLE", "", None, None, false, "| a |\n|---|\n| 1 |"), "md");
+    // Script/code languages must fall back to non-executable `.txt` for safe OS viewer opening.
+    assert_eq!(extension_for_artifact("code", "SH", "sh", Some("deploy.sh"), None, false, "#!/bin/sh"), "txt");
+    assert_eq!(extension_for_artifact("code", "RUST", "rust", None, None, false, "fn main() {}"), "txt");
+
+    assert_eq!(build_external_filename("Quarterly Report", None, "md"), "Quarterly Report.md");
+    assert_eq!(build_external_filename("Quarterly Report.md", None, "md"), "Quarterly Report.md");
+    assert_eq!(build_external_filename("deploy.sh", None, "txt"), "deploy.sh.txt");
+    assert_eq!(build_external_filename("../../etc/passwd", None, "txt"), "passwd.txt");
+    assert_eq!(build_external_filename("-evil-flag", None, "md"), "evil-flag.md");
+}
+
+#[test]
+fn materialize_external_file_validates_id_and_contains_path() {
+    use super::external::materialize_external_file;
+
+    let root = std::env::temp_dir().join(format!("clarp-ext-test-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&root).unwrap();
+    let _guard = TempDirGuard(root.clone());
+
+    for bad_id in ["", ".", "..", "../escape", "a/b", "a\\b", "bad\0id", "bad\nid"] {
+        assert!(
+            materialize_external_file(&root, bad_id, "notes.md", b"# hi").is_err(),
+            "expected traversal/invalid artifact_id {bad_id:?} to be rejected"
+        );
+    }
+
+    let ok_path = materialize_external_file(&root, "art-42", "../../report.md", b"# Clean Report")
+        .expect("valid artifact materialization succeeds");
+    assert!(ok_path.starts_with(root.join("artifacts")));
+    assert_eq!(ok_path.file_name().and_then(|n| n.to_str()), Some("report.md"));
+    assert_eq!(std::fs::read(&ok_path).unwrap(), b"# Clean Report");
+}
+
+#[test]
+fn resolve_external_open_action_dispatches_html_cached_host_and_inline() {
+    use super::external::{ExternalOpenAction, ExternalOpenInput, resolve_external_open_action};
+
+    // 1. HTML report -> opens in browser
+    let html_action = resolve_external_open_action(&ExternalOpenInput {
+        artifact_id: "rep-1",
+        artifact_type: Some("html_form"),
+        is_html: true,
+        browser: true,
+        mode: "report",
+        kind: "HTML",
+        title: "Summary",
+        content: "<!doctype html><h1>Hi</h1>",
+        ..Default::default()
+    });
+    assert_eq!(
+        html_action,
+        ExternalOpenAction::OpenHtmlInBrowser {
+            artifact_id: "rep-1".into()
+        }
+    );
+
+    // 2. Cached PDF file -> opens cached local path directly
+    let dir = std::env::temp_dir().join(format!("clarp-ext-dispatch-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let _guard = TempDirGuard(dir.clone());
+    let cached_pdf = dir.join("brief.pdf");
+    std::fs::write(&cached_pdf, b"%PDF-1.4").unwrap();
+    let pdf_action = resolve_external_open_action(&ExternalOpenInput {
+        artifact_id: "pdf-1",
+        artifact_type: Some("file"),
+        cached_path: Some(&cached_pdf),
+        mode: "pdf",
+        kind: "PDF",
+        title: "brief.pdf",
+        ..Default::default()
+    });
+    assert_eq!(pdf_action, ExternalOpenAction::OpenCachedFile { path: cached_pdf });
+
+    // 3. Uncached binary file artifact -> routes to host artifact opener
+    let uncached_file = resolve_external_open_action(&ExternalOpenInput {
+        artifact_id: "file-9",
+        artifact_type: Some("file"),
+        mode: "pdf",
+        kind: "PDF",
+        title: "doc.pdf",
+        ..Default::default()
+    });
+    assert_eq!(
+        uncached_file,
+        ExternalOpenAction::OpenHostArtifact {
+            artifact_id: "file-9".into()
+        }
+    );
+
+    // 4. Inline Markdown document -> materializes .md
+    let md_action = resolve_external_open_action(&ExternalOpenInput {
+        artifact_id: "doc-7",
+        artifact_type: Some("document"),
+        mode: "report",
+        kind: "REPORT",
+        title: "Design Doc",
+        content: "# Design\nHello",
+        ..Default::default()
+    });
+    assert_eq!(
+        md_action,
+        ExternalOpenAction::MaterializeAndOpen {
+            artifact_id: "doc-7".into(),
+            file_name: "Design Doc.md".into(),
+            content: "# Design\nHello".into(),
+        }
+    );
+
+    // 5. Expanded JSON code block (no artifact_id) -> safe synthetic id + .json
+    let json_action = resolve_external_open_action(&ExternalOpenInput {
+        mode: "code",
+        kind: "JSON",
+        title: "json",
+        language: "json",
+        content: "{\"ok\":true}",
+        canvas_key: "code:json:11",
+        ..Default::default()
+    });
+    assert_eq!(
+        json_action,
+        ExternalOpenAction::MaterializeAndOpen {
+            artifact_id: "panel-code_json_11".into(),
+            file_name: "json.json".into(),
+            content: "{\"ok\":true}".into(),
+        }
+    );
+
+    // 6. List view -> None
+    let list_action = resolve_external_open_action(&ExternalOpenInput {
+        mode: "list",
+        ..Default::default()
+    });
+    assert_eq!(list_action, ExternalOpenAction::None);
+}

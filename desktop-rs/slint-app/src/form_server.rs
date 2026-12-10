@@ -302,7 +302,7 @@ fn handle(stream: TcpStream, port: u16) {
 /// The form with iOS's policy (no network but this page, no frames, no
 /// navigation) and its bridge, answers posted to this page.
 /// Malformed metadata cannot become a CSP source, including from an offline cache.
-pub(super) fn validated_origins(value: &Value) -> Vec<String> {
+pub(crate) fn validated_origins(value: &Value) -> Vec<String> {
     let Some(values) = value.as_array() else { return vec![] };
     if values.len() > 8 { return vec![]; }
     let mut result = Vec::new();
@@ -355,13 +355,10 @@ fn report_page(html: &str) -> String {
 const a = e.target.closest && e.target.closest('a[href]'); if (!a) return;\
 const u = new URL(a.href, location.href); if (u.origin === location.origin && u.pathname === location.pathname) return;\
 if (!a.target) a.target = '_blank'; a.rel = 'noopener noreferrer';}, true);</script>";
-    let note = "<details style=\"position:fixed;top:8px;right:8px;background:#1a1b26;color:#e7e1dc;padding:6px;font:14px sans-serif\">\
-<summary>Network access</summary>HTTPS connections allowed (any HTTPS address, local networks included). \
-No http:, ws: or wss:. Pod sends no credentials.</details>";
     format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"referrer\" content=\"no-referrer\">\
 <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"{REPORT_POLICY}\">{links}{html}{note}"
+<meta http-equiv=\"Content-Security-Policy\" content=\"{REPORT_POLICY}\">{links}{html}"
     )
 }
 
@@ -380,7 +377,7 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
     let network_title = tr!("Network access");
     // i18n: an opened form or report page, corner box: the page may reach no outside address
     let blocked = tr!("External connections blocked");
-    let network_info = format!("<details style=\"position:fixed;top:8px;right:8px;background:#1a1b26;color:#e7e1dc;padding:6px;font:14px sans-serif\"><summary>{network_title}</summary>{}</details>", if origins.is_empty() { blocked } else { origins.join("<br>") });
+    let network_info = format!("<details style=\"margin-left:auto;font:12px sans-serif;color:#c0caf5\"><summary style=\"cursor:pointer\">{network_title}</summary><div style=\"margin-top:4px\">{}</div></details>", if origins.is_empty() { blocked } else { origins.join("<br>") });
     let bridge = format!(
         r#"(() => {{
   let saved = {saved}, custom = null;
@@ -437,12 +434,14 @@ fn page(html: &str, draft: &Value, event_log: bool, origins: &[String], internal
   document.addEventListener('submit', (e) => {{ e.preventDefault(); window.clarpForm.submit(); }});
 }})();"#
     );
-    let bar = "<div id=\"clarp-bar\" style=\"position:fixed;left:0;right:0;bottom:0;padding:10px 16px;background:#1a1b26;color:#e7e1dc;font:14px sans-serif;display:flex;gap:12px;align-items:center\">\
+    let bar = format!(
+        "<div id=\"clarp-bar\" style=\"position:fixed;left:0;right:0;bottom:0;padding:10px 16px;background:#1a1b26;color:#e7e1dc;font:14px sans-serif;display:flex;gap:12px;align-items:center\">\
 <button type=\"button\" onclick=\"window.clarpForm.submit()\" style=\"font:inherit;padding:6px 14px\">Send answers</button>\
-<span id=\"clarp-status\">Drafts are kept by Pod until you send.</span></div><div style=\"height:56px\"></div>";
+<span id=\"clarp-status\">Drafts are kept by Pod until you send.</span>{network_info}</div><div style=\"height:56px\"></div>"
+    );
     format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\
-<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>{html}{bar}{network_info}"
+<meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><script>{bridge}</script>{html}{bar}"
     )
 }
 
@@ -467,12 +466,14 @@ mod tests {
         let report = page("<p>r</p>", &json!({}), false, &[], "http://127.0.0.1:1234", false);
         assert!(report.contains(REPORT_POLICY) && report.contains("content=\"no-referrer\""), "{report}");
         assert!(!report.contains("clarpForm") && !report.contains("127.0.0.1"), "{report}");
+        assert!(!report.contains("<details") && !report.contains("Network access"), "read-only report must not float a Network access overlay: {report}");
         for source in REPORT_POLICY.split(';') {
             assert!(!source.contains("http:") && !source.contains("ws:") && !source.contains("'self'") && !source.contains('*'), "{source}");
         }
         let form = page("<form></form>", &json!({}), false, &[], "http://127.0.0.1:1234", true);
         assert!(form.contains("img-src data:; font-src data:; media-src data:; connect-src http://127.0.0.1:1234; frame-src 'none'"), "{form}");
         assert!(!form.contains("https:") && form.contains("External connections blocked"), "{form}");
+        assert!(!form.contains("position:fixed;top:8px;right:8px"), "interactive form must not float a top-right overlay: {form}");
     }
 
     #[test]

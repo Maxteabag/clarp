@@ -134,19 +134,6 @@ pub(super) fn save_and_open(id: &str, name: &str, bytes: &[u8]) -> Result<(), St
     Ok(())
 }
 
-/// Opens an already-cached local artifact file in the system's external app.
-/// Only called on explicit user request (never during Next/Prev navigation).
-pub(crate) fn open_cached_file_externally(path: &std::path::Path) -> Result<(), String> {
-    #[cfg(any(debug_assertions, feature = "e2e"))]
-    if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
-        use std::io::Write;
-        let mut log = std::fs::OpenOptions::new().create(true).append(true).open(record).map_err(|e| e.to_string())?;
-        return writeln!(log, "file://{}", path.display()).map_err(|e| e.to_string());
-    }
-    crate::platform::opener::open(&path.to_string_lossy(), false);
-    Ok(())
-}
-
 /// Explicitly opens a file/video/directory/workflow artifact outside the side
 /// panel when the user clicks "Open in external app".
 pub(crate) fn open_artifact_externally(app: &App, id: &str) {

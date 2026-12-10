@@ -9,7 +9,33 @@
 //! switches there, which takes Clarp out of view as if it had closed. A new
 //! window maps on the current workspace, beside Clarp.
 
+use std::path::Path;
 use std::process::Command;
+
+/// Opens a validated local filesystem path in the OS default viewer.
+/// Under debug/e2e test runs with `CLARP_TEST_OPEN_URL` set, appends `file://<path>`
+/// to that log instead of spawning an external viewer.
+pub fn open_path(path: &Path) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("refused to open non-absolute path".into());
+    }
+    let target = path.to_str().ok_or_else(|| "path is not valid UTF-8".to_owned())?;
+    if !clarp_core::links::is_safe_opener_target(target) {
+        return Err("refused unsafe opener path".into());
+    }
+    #[cfg(any(debug_assertions, feature = "e2e"))]
+    if let Some(record) = std::env::var_os("CLARP_TEST_OPEN_URL").filter(|p| !p.is_empty()) {
+        use std::io::Write;
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(record)
+            .map_err(|e| e.to_string())?;
+        return writeln!(log, "file://{}", path.display()).map_err(|e| e.to_string());
+    }
+    open(target, false);
+    Ok(())
+}
 
 /// Opens `target` (a URL or a path); `own_window` opens a web page in a
 /// browser window of its own when the default browser is one we know.
@@ -152,5 +178,12 @@ mod tests {
         let entry = "[Desktop Entry]\nName=Chrome\nExec=/usr/bin/google-chrome-stable %U\n[Desktop Action new-window]\nExec=/usr/bin/google-chrome-stable --incognito\n";
         assert_eq!(exec_line(entry).as_deref(), Some("/usr/bin/google-chrome-stable %U"));
         assert_eq!(exec_line("[Desktop Action x]\nExec=evil\n"), None);
+    }
+
+    #[test]
+    fn open_path_rejects_relative_and_unsafe_paths() {
+        assert!(open_path(Path::new("relative/file.txt")).is_err());
+        assert!(open_path(Path::new("-flag.txt")).is_err());
+        assert!(open_path(Path::new("/tmp/bad\nname.txt")).is_err());
     }
 }

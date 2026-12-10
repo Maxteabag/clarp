@@ -127,17 +127,18 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
     in-out property <bool> version-menu-open;
     in property <bool> show-source-view;
     in property <bool> show-tabs;
+    in property <bool> show-toolbar;
     in property <bool> show-switcher;
     vertical-stretch: 0;
     background: Palette.raised;
     height: header-col.preferred-height;
     header-col := VerticalLayout {
-        padding-left: 12px;
+        padding-left: 10px;
         padding-right: 10px;
-        padding-top: 8px;
-        padding-bottom: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
         spacing: 6px;
-        // Row 1: Back + Kind badge + Title/Subtitle + Zoom + Wrap + Copy + Export ▾
+        // Row 1 (clean single slim row): Back (if needed) + Title + Open ↗ + ⋯
         HorizontalLayout {
             spacing: 6px;
             alignment: stretch;
@@ -164,109 +165,39 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 }
                 back-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.show-list(); } }
             }
-            if ArtifactPanelBridge.kind != "": VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    height: 19px;
-                    width: badge-text.preferred-width + 10px;
-                    border-radius: 4px;
-                    background: Palette.accent.with-alpha(0.16);
-                    border-width: 1px;
-                    border-color: Palette.accent.with-alpha(0.35);
-                    badge-text := Text {
-                        text: ArtifactPanelBridge.kind;
-                        color: Palette.accent;
-                        font-size: 9.5 * Look.unit;
-                        font-weight: 700;
-                        letter-spacing: 0.5px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-            VerticalLayout {
+            Text {
                 horizontal-stretch: 1;
                 min-width: 0px;
-                alignment: center;
-                spacing: 1px;
-                Text {
-                    // i18n: artifact side panel, default title
-                    text: ArtifactPanelBridge.title == "" ? @tr("Artifacts") : ArtifactPanelBridge.title;
-                    color: Palette.chrome-text;
-                    font-size: 13.5 * Look.unit;
-                    font-weight: 600;
-                    overflow: elide;
-                }
-                if ArtifactPanelBridge.subtitle != "": Text {
-                    text: ArtifactPanelBridge.subtitle;
-                    color: Palette.muted;
-                    font-size: 10.5 * Look.unit;
-                    overflow: elide;
-                }
+                // i18n: artifact side panel, default title
+                text: ArtifactPanelBridge.title == "" ? @tr("Artifacts") : ArtifactPanelBridge.title;
+                color: Palette.chrome-text;
+                font-size: 13 * Look.unit;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
             }
-            // Artifact zoom controls (- / 100% / +) preserved intact
-            if ArtifactPanelBridge.mode != "list": Rectangle {
+            // Subtle zoom indicator appears in the header ONLY when zoomed away from 100%.
+            if ArtifactPanelBridge.mode != "list" && Math.abs(ArtifactPanelBridge.zoom - 1.0) > 0.01: Rectangle {
                 y: (parent.height - self.height) / 2;
-                height: 24px;
-                width: zoom-row.preferred-width;
+                height: 22px;
+                width: zoom-ind.preferred-width + 10px;
                 border-radius: 5px;
-                background: Palette.sunken;
+                background: zoom-ind-touch.has-hover ? Palette.hover : Palette.sunken;
                 border-width: 1px;
                 border-color: Palette.border;
-                zoom-row := HorizontalLayout {
-                    padding-left: 2px;
-                    padding-right: 2px;
-                    spacing: 1px;
-                    Rectangle {
-                        width: 22px;
-                        height: 20px;
-                        y: 2px;
-                        border-radius: 4px;
-                        background: zoom-out-touch.has-hover ? Palette.hover : transparent;
-                        accessible-role: button;
-                        accessible-id: "artifact-panel-zoom-out";
-                        // i18n: artifact side panel, zoom out
-                        accessible-label: @tr("Zoom out");
-                        accessible-action-default => { ArtifactPanelBridge.zoom-out(); }
-                        Text { text: "−"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                        zoom-out-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-out(); } }
-                    }
-                    Rectangle {
-                        height: 20px;
-                        y: 2px;
-                        width: zoom-pct.preferred-width + 8px;
-                        border-radius: 4px;
-                        background: zoom-reset-touch.has-hover ? Palette.hover : transparent;
-                        accessible-role: button;
-                        accessible-id: "artifact-panel-zoom-reset";
-                        // i18n: artifact side panel, reset artifact zoom to 100%
-                        accessible-label: @tr("Reset zoom");
-                        accessible-action-default => { ArtifactPanelBridge.zoom-reset(); }
-                        zoom-pct := Text {
-                            text: ArtifactPanelBridge.zoom-label;
-                            color: ArtifactPanelBridge.zoom != 1.0 ? Palette.accent : Palette.muted;
-                            font-size: 10.5 * Look.unit;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        zoom-reset-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-reset(); } }
-                    }
-                    Rectangle {
-                        width: 22px;
-                        height: 20px;
-                        y: 2px;
-                        border-radius: 4px;
-                        background: zoom-in-touch.has-hover ? Palette.hover : transparent;
-                        accessible-role: button;
-                        accessible-id: "artifact-panel-zoom-in";
-                        // i18n: artifact side panel, zoom in
-                        accessible-label: @tr("Zoom in");
-                        accessible-action-default => { ArtifactPanelBridge.zoom-in(); }
-                        Text { text: "+"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
-                        zoom-in-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-in(); } }
-                    }
+                accessible-role: button;
+                // i18n: artifact side panel, reset artifact zoom to 100%
+                accessible-label: @tr("Reset zoom");
+                accessible-action-default => { ArtifactPanelBridge.zoom-reset(); }
+                zoom-ind := Text {
+                    text: ArtifactPanelBridge.zoom-label;
+                    color: Palette.accent;
+                    font-size: 10.5 * Look.unit;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
+                zoom-ind-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-reset(); } }
             }
             // Wrap toggle (in Code or Source view)
             if root.show-source-view: BlockIcon {
@@ -280,8 +211,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                 accessible-checked: ArtifactPanelBridge.wrap;
                 clicked => { ArtifactPanelBridge.wrap = !ArtifactPanelBridge.wrap; }
             }
-            // Quick Copy button (with 1.5s checkmark feedback)
-            if ArtifactPanelBridge.copy-text != "": CopyIcon {
+            // Quick Copy icon stays directly reachable for code blocks and expanded tables.
+            if ArtifactPanelBridge.copy-text != "" && (ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table"): CopyIcon {
                 key: "block-view-copy";
                 size: 15px;
                 text: ArtifactPanelBridge.copy-text;
@@ -294,13 +225,27 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         // i18n: artifact side panel, copy artifact content
                         : @tr("Copy");
             }
-            // Unified Export ▾ header dropdown button
-            if ArtifactPanelBridge.mode != "list": CanvasActionPill {
+            // First-class 1-click Open button (browser for HTML reports, OS default viewer for any other format)
+            if ArtifactPanelBridge.mode != "list" && (ArtifactPanelBridge.browser || ArtifactPanelBridge.can-open-external): CanvasActionPill {
                 y: (parent.height - self.height) / 2;
-                // i18n: artifact side panel, unified export dropdown trigger
-                label: root.export-menu-open ? @tr("Export ▴") : @tr("Export ▾");
-                active: root.export-menu-open;
-                key-id: "artifact-panel-export";
+                // i18n: artifact side panel header, open artifact in system browser or default OS viewer
+                label: @tr("Open ↗");
+                key-id: "artifact-panel-open-external";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.open-external();
+                }
+            }
+            // Compact overflow menu button (Zoom, Copy, Export, Source & tools, Revise)
+            if ArtifactPanelBridge.mode != "list": BlockIcon {
+                y: (parent.height - self.height) / 2;
+                accessible-id: "artifact-panel-export";
+                size: 15px;
+                icon: @image-url("../icons/more.svg");
+                // i18n: artifact side panel header, open overflow menu with zoom, export, and tools
+                label: @tr("More actions");
+                on: root.export-menu-open;
                 clicked => {
                     root.version-menu-open = false;
                     root.export-menu-open = !root.export-menu-open;
@@ -308,7 +253,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             }
         }
 
-        // Collapsible Export dropdown strip (inside header layout so embedded WebView adjusts cleanly)
+        // Collapsible overflow menu strip (inside header layout so embedded WebView adjusts cleanly)
         if root.export-menu-open && ArtifactPanelBridge.mode != "list": Rectangle {
             border-radius: 6px;
             background: Palette.sunken;
@@ -317,7 +262,99 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             height: export-col.preferred-height;
             export-col := VerticalLayout {
                 padding: 6px;
-                spacing: 4px;
+                spacing: 6px;
+                // Row A: Zoom stepper + Source/Tools toggle + Revise toggle
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 24px;
+                        width: zoom-row.preferred-width;
+                        border-radius: 5px;
+                        background: Palette.control;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        zoom-row := HorizontalLayout {
+                            padding-left: 2px;
+                            padding-right: 2px;
+                            spacing: 1px;
+                            Rectangle {
+                                width: 22px;
+                                height: 20px;
+                                y: 2px;
+                                border-radius: 4px;
+                                background: zoom-out-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "artifact-panel-zoom-out";
+                                // i18n: artifact side panel, zoom out
+                                accessible-label: @tr("Zoom out");
+                                accessible-action-default => { ArtifactPanelBridge.zoom-out(); }
+                                Text { text: "−"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                zoom-out-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-out(); } }
+                            }
+                            Rectangle {
+                                height: 20px;
+                                y: 2px;
+                                width: zoom-pct.preferred-width + 8px;
+                                border-radius: 4px;
+                                background: zoom-reset-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "artifact-panel-zoom-reset";
+                                // i18n: artifact side panel, reset artifact zoom to 100%
+                                accessible-label: @tr("Reset zoom");
+                                accessible-action-default => { ArtifactPanelBridge.zoom-reset(); }
+                                zoom-pct := Text {
+                                    text: ArtifactPanelBridge.zoom-label;
+                                    color: ArtifactPanelBridge.zoom != 1.0 ? Palette.accent : Palette.muted;
+                                    font-size: 10.5 * Look.unit;
+                                    font-weight: 600;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                zoom-reset-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-reset(); } }
+                            }
+                            Rectangle {
+                                width: 22px;
+                                height: 20px;
+                                y: 2px;
+                                border-radius: 4px;
+                                background: zoom-in-touch.has-hover ? Palette.hover : transparent;
+                                accessible-role: button;
+                                accessible-id: "artifact-panel-zoom-in";
+                                // i18n: artifact side panel, zoom in
+                                accessible-label: @tr("Zoom in");
+                                accessible-action-default => { ArtifactPanelBridge.zoom-in(); }
+                                Text { text: "+"; color: Palette.chrome-text; font-size: 13 * Look.unit; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                zoom-in-touch := TouchArea { mouse-cursor: pointer; clicked => { ArtifactPanelBridge.zoom-in(); } }
+                            }
+                        }
+                    }
+                    if root.show-tabs: CanvasActionPill {
+                        label: ArtifactPanelBridge.toolbar-expanded
+                            // i18n: artifact overflow menu toggle hiding the source/diff/edit toolbar
+                            ? @tr("Hide tools")
+                            // i18n: artifact overflow menu toggle showing the source/diff/edit toolbar
+                            : @tr("Source & tools");
+                        active: ArtifactPanelBridge.toolbar-expanded;
+                        key-id: "artifact-panel-tools-toggle";
+                        clicked => {
+                            ArtifactPanelBridge.toolbar-expanded = !ArtifactPanelBridge.toolbar-expanded;
+                            root.export-menu-open = false;
+                        }
+                    }
+                    if ArtifactPanelBridge.editable: CanvasActionPill {
+                        // i18n: artifact overflow menu toggle revealing the bottom revise bar
+                        label: @tr("✦ Revise");
+                        active: ArtifactPanelBridge.revise-open;
+                        key-id: "artifact-panel-revise-toggle";
+                        clicked => {
+                            ArtifactPanelBridge.revise-open = !ArtifactPanelBridge.revise-open;
+                            root.export-menu-open = false;
+                        }
+                    }
+                }
+                // Row B: Copy & Export formats
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
@@ -348,29 +385,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             ArtifactPanelBridge.export-action("save-html");
                         }
                     }
-                    if ArtifactPanelBridge.browser: CanvasActionPill {
-                        // i18n: export menu item: open in web browser
-                        label: @tr("Open in browser");
-                        key-id: "artifact-panel-browser";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("browser");
-                        }
-                    }
-                    if ArtifactPanelBridge.can-open-external: CanvasActionPill {
-                        // i18n: export menu item: open in system external app
-                        label: @tr("External app");
-                        key-id: "artifact-panel-external";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("external");
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
                     if ArtifactPanelBridge.can-save-artifact: CanvasActionPill {
+                        // i18n: export menu item: save the inspected chat message as an artifact
                         label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
                         active: ArtifactPanelBridge.saved-artifact;
                         key-id: "artifact-panel-save";
@@ -382,7 +398,6 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                     CanvasActionPill {
                         // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
                         label: @tr("✦ Create Audio Overview");
-                        active: true;
                         key-id: "export-audio-overview";
                         clicked => {
                             root.export-menu-open = false;
@@ -390,11 +405,34 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         }
                     }
                 }
+                // Row C: Declared network access origins (shown ONLY when the report/form declares connect_origins)
+                if ArtifactPanelBridge.network-access-info != "": HorizontalLayout {
+                    spacing: 6px;
+                    padding-top: 2px;
+                    Text {
+                        // i18n: artifact overflow menu label for declared network origins on an HTML report
+                        text: @tr("Network access") + ":";
+                        color: Palette.muted;
+                        font-size: 10.5 * Look.unit;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: ArtifactPanelBridge.network-access-info;
+                        color: Palette.faint;
+                        font-family: Palette.code-family;
+                        font-size: 10.5 * Look.unit;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
 
-        // Row 2: Preview | Source | Diff + Edit/Save/Revert + Version stepper (v1/v2) + Artifact Switcher
-        if root.show-tabs || root.show-switcher || ArtifactPanelBridge.editable || ArtifactPanelBridge.version-count > 0: HorizontalLayout {
+        // Row 2 (hidden by default on read-only reports & single-version previews):
+        // Preview | Source | Diff + Edit/Save/Revert + Version stepper + Switcher
+        if root.show-toolbar && (root.show-tabs || root.show-switcher || (ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only) || ArtifactPanelBridge.version-count > 1): HorizontalLayout {
             spacing: 6px;
             alignment: space-between;
             HorizontalLayout {
@@ -429,7 +467,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                                 ArtifactPanelBridge.tab-changed("source");
                             }
                         }
-                        TabPill {
+                        if !ArtifactPanelBridge.read-only || ArtifactPanelBridge.version-count > 1: TabPill {
                             // i18n: artifact side panel, version diff tab
                             label: @tr("Diff");
                             active: ArtifactPanelBridge.tab == "diff";
@@ -441,7 +479,7 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                         }
                     }
                 }
-                if ArtifactPanelBridge.editable: CanvasActionPill {
+                if ArtifactPanelBridge.editable && !ArtifactPanelBridge.read-only: CanvasActionPill {
                     y: (parent.height - self.height) / 2;
                     // i18n: living canvas edit toggle button
                     label: ArtifactPanelBridge.editing ? @tr("Editing") : @tr("Edit");
@@ -480,8 +518,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: end;
-                // Version stepper (v1 / v2 / v3 ▾)
-                if ArtifactPanelBridge.version-count > 0: Rectangle {
+                // Version stepper (shown when multiple versions exist or editing)
+                if ArtifactPanelBridge.version-count > 1 || (!ArtifactPanelBridge.read-only && ArtifactPanelBridge.version-count > 0): Rectangle {
                     height: 26px;
                     width: ver-row.preferred-width;
                     border-radius: 6px;

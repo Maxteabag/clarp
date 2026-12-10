@@ -24,6 +24,7 @@ const PDF_PAGE_MAX_SIDE: u32 = 2048;
 
 mod canvas;
 mod citations;
+mod external;
 mod pdf;
 mod viewer;
 mod zoom;
@@ -42,6 +43,8 @@ pub use citations::{
     message_sources_chips, message_sources_count, open_message_sources, open_source_target,
     sync_aux_tabs, update_pane_citations,
 };
+#[allow(unused_imports)]
+pub use external::open_external;
 pub use pdf::{open_pdf, settle_inline_fetches};
 #[allow(unused_imports)]
 pub use zoom::{
@@ -233,8 +236,8 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_open_external(|| {
-        if let Some(app) = crate::app() {
-            open_current_external(&app);
+        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+            external::open_external(&app, &window);
         }
     });
     bridge.on_open_link(|index| {
@@ -524,20 +527,6 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
         // i18n: toast shown after saving an assistant answer as an artifact
         show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
         crate::pump_now(app);
-    }
-}
-
-fn open_current_external(app: &App) {
-    let cached = CURRENT_EXTERNAL_PATH.with(|p| p.borrow().clone());
-    if let Some(path) = cached.filter(|p| p.exists()) {
-        if let Err(err) = crate::artifacts_view::open_cached_file_externally(&path) {
-            eprintln!("clarp-slint: could not open cached artifact externally: {err}");
-        }
-        return;
-    }
-    let id = CURRENT_ID.with(|c| c.borrow().clone());
-    if !id.is_empty() {
-        crate::artifacts_view::open_artifact_externally(app, &id);
     }
 }
 

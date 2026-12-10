@@ -64,6 +64,10 @@ pub fn open_pdf(app: &App, window: &AppWindow, artifact_id: &str) {
     bridge.set_copy_text(SharedString::new());
     bridge.set_browser(false);
     bridge.set_can_open_external(host_path.is_some());
+    bridge.set_read_only(true);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    bridge.set_network_access_info(SharedString::new());
     bridge.set_links(0);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
@@ -197,6 +201,10 @@ pub(super) fn open_image_file(app: &App, window: &AppWindow, artifact_id: &str) 
     bridge.set_copy_text(SharedString::new());
     bridge.set_browser(false);
     bridge.set_can_open_external(host_path.is_some());
+    bridge.set_read_only(true);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    bridge.set_network_access_info(SharedString::new());
     bridge.set_links(0);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
@@ -306,7 +314,9 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         ModelRc::new(VecModel::from(blocks)),
         "",
     );
-    window.global::<ArtifactPanelBridge>().set_can_open_external(can_external);
+    let bridge = window.global::<ArtifactPanelBridge>();
+    bridge.set_read_only(true);
+    bridge.set_can_open_external(can_external);
 }
 
 /// Polls completed inline panel downloads (PDFs and image files) when
@@ -389,6 +399,7 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                 let key_for_task = req.cache_key.clone();
                 let name_for_task = req.file_name.clone();
                 crate::platform::runtime::handle().spawn_blocking(move || {
+                    let cached_path = super::external::write_cached_bytes(&id_for_task, &name_for_task, "image.png", &bytes).ok();
                     let decoded = decode_image_buffer(&bytes, PDF_PAGE_MAX_SIDE);
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Ok(pixels) = decoded {
@@ -399,6 +410,7 @@ pub fn settle_inline_fetches(app: &App, window: &AppWindow) {
                             if CURRENT_ID.with(|id| id.borrow().as_str() == id_for_task)
                                 && let Some(window) = crate::window()
                             {
+                                CURRENT_EXTERNAL_PATH.with(|p| *p.borrow_mut() = cached_path);
                                 let bridge = window.global::<ArtifactPanelBridge>();
                                 if bridge.get_mode() == "image" {
                                     let entry = MessageImage {

@@ -2148,6 +2148,10 @@ msgstr "Skjul rammeverket rundt chatten: titler, rammer og linjer"
 msgid "Hide the explorer"
 msgstr "Skjul utforskeren"
 
+#. artifact overflow menu toggle hiding the source/diff/edit toolbar
+msgid "Hide tools"
+msgstr "Skjul verktøy"
+
 #. agent profile, "Tool activity" drop-down, option: tool steps disappear once the agent's turn is finished
 #. Settings > Tool activity, option: tool calls are hidden once the turn is finished
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2903,6 +2907,10 @@ msgstr "Bare monospace"
 msgid "More"
 msgstr "Mer"
 
+#. artifact side panel header, open overflow menu with zoom, export, and tools
+msgid "More actions"
+msgstr "Flere handlinger"
+
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Maximum kept processes in auto mode.
 msgid "Most kept in auto"
 msgstr "Flest holdt i gang i auto"
@@ -3651,6 +3659,14 @@ msgstr "Åpne terminal"
 #. process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
 msgid "Open {}"
 msgstr "Åpne {}"
+
+#. artifact side panel header, open artifact in system browser or default OS viewer
+msgid "Open ↗"
+msgstr "Åpne ↗"
+
+#. artifact side panel toast after opening an artifact in an external app
+msgid "Opened externally"
+msgstr "Åpnet eksternt"
 
 #. artifact card status after opening a video in the computer's player
 msgid "Opened in your video player"
@@ -4966,6 +4982,10 @@ msgstr "Slumrer til {}"
 #. Ctrl+K command palette, the line under the command “Snooze or wake chat” saying what it does
 msgid "Snoozes the chat until its next message, or wakes it when snoozed."
 msgstr "Slumrer chatten til neste melding, eller vekker den hvis den slumrer."
+
+#. artifact overflow menu toggle showing the source/diff/edit toolbar
+msgid "Source & tools"
+msgstr "Kilde og verktøy"
 
 #. research viewer, heading over the list of sources (Markdown heading text)
 msgid "Sources"
@@ -7328,6 +7348,10 @@ msgstr "↓ / Enter resultater · Esc tøm"
 #. composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
 msgid "● Recording · Ctrl+Shift+Space sends"
 msgstr "● Tar opp · Ctrl+Shift+Space sender"
+
+#. artifact overflow menu toggle revealing the bottom revise bar
+msgid "✦ Revise"
+msgstr "✦ Revider"
 
 #. decision card, answer button that declines, when the agent names none
 #. table card, a yes/no cell

@@ -94,6 +94,14 @@ export global ArtifactPanelBridge {
     in property <string> copy-text;
     in property <bool> browser;
     in property <bool> can-open-external;
+    // True for read-only reports (HTML reports, PDFs, images) whose chrome stays minimal.
+    in property <bool> read-only;
+    // User toggle from the overflow menu to expand Preview/Source/Diff/Edit tools on reports.
+    in-out property <bool> toolbar-expanded: false;
+    // User toggle from the overflow menu to reveal the bottom highlight-to-revise bar.
+    in-out property <bool> revise-open: false;
+    // Declared `connect_origins` summary for HTML reports/forms (shown inside overflow menu).
+    in property <string> network-access-info;
     in property <int> links;
     // Embedded wry WebView state (active when child webview is mounted & visible).
     in property <bool> webview-active;

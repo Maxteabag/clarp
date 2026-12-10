@@ -66,6 +66,10 @@ pub(super) fn show_list(app: &App, window: &AppWindow, session: &str) {
     bridge.set_copy_text(SharedString::new());
     bridge.set_browser(false);
     bridge.set_can_open_external(false);
+    bridge.set_read_only(false);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    bridge.set_network_access_info(SharedString::new());
     bridge.set_links(0);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
@@ -174,6 +178,21 @@ pub fn show_report(
     if !is_message {
         CURRENT_MESSAGE.with(|m| *m.borrow_mut() = None);
     }
+    let artifact = (!artifact_id.is_empty())
+        .then(|| find_artifact(app, artifact_id))
+        .flatten();
+    let is_read_only = html
+        || artifact.as_ref().is_some_and(|a| {
+            clarp_presenter::artifacts::is_report(a)
+                || a.get("type").and_then(Value::as_str) == Some("html_form")
+        });
+    let network_access_info = artifact
+        .as_ref()
+        .and_then(|a| a.get("connect_origins"))
+        .map(crate::form_server::validated_origins)
+        .filter(|origins| !origins.is_empty())
+        .map(|origins| origins.join(", "))
+        .unwrap_or_default();
     let badge = if !kind.is_empty() {
         kind.to_ascii_uppercase()
     } else if html {
@@ -192,7 +211,11 @@ pub fn show_report(
     bridge.set_source_text(raw_source.into());
     bridge.set_copy_text(raw_source.into());
     bridge.set_browser(browser);
-    bridge.set_can_open_external(false);
+    bridge.set_can_open_external(html || browser || !artifact_id.is_empty() || !raw_source.is_empty());
+    bridge.set_read_only(is_read_only);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    bridge.set_network_access_info(network_access_info.into());
     bridge.set_links(links);
     bridge.set_can_save_artifact(is_message);
     bridge.set_saved_artifact(false);
@@ -241,7 +264,10 @@ pub fn show_block(
     bridge.set_aux_tab("canvas".into());
     bridge.set_wrap(true);
     bridge.set_browser(false);
-    bridge.set_can_open_external(false);
+    bridge.set_read_only(false);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    bridge.set_network_access_info(SharedString::new());
     bridge.set_links(0);
     bridge.set_can_save_artifact(false);
     bridge.set_saved_artifact(false);
@@ -259,6 +285,7 @@ pub fn show_block(
         bridge.set_has_source(false);
         bridge.set_source_text(text.clone());
         bridge.set_copy_text(text.clone());
+        bridge.set_can_open_external(!text.is_empty());
         bridge.set_code_block(block);
         let key = format!("code:{title}:{}", text.len());
         init_canvas_content(&bridge, &key, text.as_str());
@@ -273,6 +300,7 @@ pub fn show_block(
         bridge.set_has_source(!source.is_empty());
         bridge.set_source_text(source.clone());
         bridge.set_copy_text(source.clone());
+        bridge.set_can_open_external(!source.is_empty());
         bridge.set_code_block(block);
         bridge.set_table_head(head);
         bridge.set_table_body(body);
@@ -354,6 +382,12 @@ fn reset_closed_panel(window: &AppWindow) {
     }
     if bridge.get_can_open_external() {
         bridge.set_can_open_external(false);
+    }
+    bridge.set_read_only(false);
+    bridge.set_toolbar_expanded(false);
+    bridge.set_revise_open(false);
+    if !bridge.get_network_access_info().is_empty() {
+        bridge.set_network_access_info(SharedString::new());
     }
     if bridge.get_webview_active() {
         bridge.set_webview_active(false);

@@ -182,6 +182,13 @@ export component ArtifactSidePanel inherits Rectangle {
             || (ArtifactPanelBridge.has-source && ArtifactPanelBridge.tab == "source"));
     property <bool> show-tabs: ArtifactPanelBridge.mode != "list"
         && (ArtifactPanelBridge.has-source || ArtifactPanelBridge.mode == "code");
+    property <bool> show-toolbar: ArtifactPanelBridge.mode != "list"
+        && (ArtifactPanelBridge.toolbar-expanded
+            || ArtifactPanelBridge.editing
+            || ArtifactPanelBridge.dirty
+            || ArtifactPanelBridge.tab != "preview"
+            || ArtifactPanelBridge.version-count > 1
+            || (!ArtifactPanelBridge.read-only && ArtifactPanelBridge.mode == "code"));
     property <bool> show-switcher: ArtifactPanelBridge.total-count > 1 && ArtifactPanelBridge.current-index >= 0;
     property <length> body-width: root.pane-mode ? root.width : (root.docked ? Math.max(0px, root.width - 4px) : Math.min(root.width, 1320px));
     property <length> body-x: root.pane-mode ? 0px : (root.docked ? 4px : (root.width - root.body-width) / 2);
@@ -357,6 +364,7 @@ export component ArtifactSidePanel inherits Rectangle {
             version-menu-open <=> root.version-menu-open;
             show-source-view: root.show-source-view;
             show-tabs: root.show-tabs;
+            show-toolbar: root.show-toolbar;
             show-switcher: root.show-switcher;
         }
         if root.on-canvas: Rectangle { height: 1px; background: Palette.border; }
@@ -709,8 +717,9 @@ export component ArtifactSidePanel inherits Rectangle {
             show-diff-view: root.show-diff-view;
         }
 
-        // 1h. Living Canvas Highlight-to-Rewrite Steering Bar (bottom of Canvas)
-        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.editable: ArtifactPanelSteerBar { }
+        // 1h. Living Canvas Highlight-to-Rewrite Steering Bar (hidden by default for clean reading;
+        // shown when the user toggles Revise in the overflow menu or enters Edit mode)
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.editable && (ArtifactPanelBridge.revise-open || ArtifactPanelBridge.editing): ArtifactPanelSteerBar { }
 
         // =====================================================================
         // AUXILIARY TABS: DIFFS · JOBS · TERMINAL · SOURCES

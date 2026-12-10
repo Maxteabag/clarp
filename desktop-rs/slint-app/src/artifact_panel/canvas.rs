@@ -377,7 +377,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             }
         }
         "browser" => window.global::<crate::ReportBridge>().invoke_open_browser(),
-        "external" => open_current_external(app),
+        "external" => super::external::open_external(app, window),
         "save-artifact" => save_current_message_as_artifact(app, window),
         "audio-overview" => {
             let label = if title.is_empty() { "this artifact" } else { &title };

@@ -32,7 +32,7 @@ pub use browser::{
     settle_hydration,
 };
 pub use downloads::settle_downloads;
-pub(crate) use downloads::{open_artifact_externally, open_cached_file_externally};
+pub(crate) use downloads::open_artifact_externally;
 pub use navigation::{
     COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
     image_view_moved, leave, nudge, on_screen, open_image, receipt_linked, seeking,

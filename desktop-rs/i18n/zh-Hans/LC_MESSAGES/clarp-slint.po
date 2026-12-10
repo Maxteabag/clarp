@@ -2125,6 +2125,10 @@ msgstr "隐藏聊天周围的界面装饰：标题、边框和栏"
 msgid "Hide the explorer"
 msgstr "隐藏聊天列表"
 
+#. artifact overflow menu toggle hiding the source/diff/edit toolbar
+msgid "Hide tools"
+msgstr "隐藏工具"
+
 #. agent profile, "Tool activity" drop-down, option: tool steps disappear once the agent's turn is finished
 #. Settings > Tool activity, option: tool calls are hidden once the turn is finished
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2866,6 +2870,10 @@ msgstr "仅等宽字体"
 #. Vim mode, the which-key panel: a key that starts more keys whose group has no name
 msgid "More"
 msgstr "更多"
+
+#. artifact side panel header, open overflow menu with zoom, export, and tools
+msgid "More actions"
+msgstr "更多操作"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Maximum kept processes in auto mode.
 msgid "Most kept in auto"
@@ -3611,6 +3619,14 @@ msgstr "打开终端"
 #. process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
 msgid "Open {}"
 msgstr "打开 {}"
+
+#. artifact side panel header, open artifact in system browser or default OS viewer
+msgid "Open ↗"
+msgstr "打开 ↗"
+
+#. artifact side panel toast after opening an artifact in an external app
+msgid "Opened externally"
+msgstr "已在外部打开"
 
 #. artifact card status after opening a video in the computer's player
 msgid "Opened in your video player"
@@ -4911,6 +4927,10 @@ msgstr "免打扰至 {}"
 #. Ctrl+K command palette, the line under the command “Snooze or wake chat” saying what it does
 msgid "Snoozes the chat until its next message, or wakes it when snoozed."
 msgstr "让聊天免打扰到下一条消息，或在免打扰时将其恢复。"
+
+#. artifact overflow menu toggle showing the source/diff/edit toolbar
+msgid "Source & tools"
+msgstr "源码与工具"
 
 #. research viewer, heading over the list of sources (Markdown heading text)
 msgid "Sources"
@@ -7215,6 +7235,10 @@ msgstr "↓ / Enter 查看结果 · Esc 清除"
 #. composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
 msgid "● Recording · Ctrl+Shift+Space sends"
 msgstr "● 正在录音 · 按 Ctrl+Shift+Space 发送"
+
+#. artifact overflow menu toggle revealing the bottom revise bar
+msgid "✦ Revise"
+msgstr "✦ 修订"
 
 #. decision card, answer button that declines, when the agent names none
 #. table card, a yes/no cell
