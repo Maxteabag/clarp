@@ -20,6 +20,8 @@ STANDALONE_CRATES=(
     clarp-calls
     clarp-meetings
     clarp-artifacts
+    clarp-voice
+    clarp-goals-domain
     clarp-dashboards
     clarp-intentions
     clarp-teams
@@ -35,15 +37,17 @@ Runs isolated `cargo test --locked` on standalone Layer 3 domain crates
 without compiling `clarp-host`.
 
 Standalone feature crates:
-  stories     (clarp-stories)
-  janitors    (clarp-janitors)
-  oracle      (clarp-oracle)
-  calls       (clarp-calls)
-  meetings    (clarp-meetings)
-  artifacts   (clarp-artifacts)
-  dashboards  (clarp-dashboards)
-  intentions  (clarp-intentions)
-  teams       (clarp-teams)
+  stories       (clarp-stories)
+  janitors      (clarp-janitors)
+  oracle        (clarp-oracle)
+  calls         (clarp-calls)
+  meetings      (clarp-meetings)
+  artifacts     (clarp-artifacts)
+  voice         (clarp-voice)
+  goals         (clarp-goals-domain)
+  dashboards    (clarp-dashboards)
+  intentions    (clarp-intentions)
+  teams         (clarp-teams)
 EOF
 }
 
@@ -74,7 +78,9 @@ if [ "$1" = "--all" ]; then
 else
     raw="$1"
     shift
-    if [[ "$raw" == clarp-* ]]; then
+    if [ "$raw" = "goals" ]; then
+        pkg="clarp-goals-domain"
+    elif [[ "$raw" == clarp-* ]]; then
         pkg="$raw"
     else
         pkg="clarp-${raw}"
