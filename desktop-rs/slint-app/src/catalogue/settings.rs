@@ -13,7 +13,8 @@ use clarp_core::tr;
 
 pub use clarp_presenter::settings::COORDINATION_LINE;
 
-use super::{Choice, Entry, Setting, e, en, keyed, shown};
+use clarp_presenter::catalogue::settings_entries as entry;
+use super::{Choice, Entry, Setting};
 use crate::{App, AppWindow};
 
 pub(super) fn register() -> Vec<Setting> {
@@ -59,61 +60,26 @@ fn preference(app: &Rc<App>, key: &str, on: bool, timestamps: bool) {
 fn chats() -> Vec<Setting> {
     vec![
         Setting::toggle(
-            keyed(e(
-                "timestamps",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Time beside each message.
-                en::tr!("Timestamps"),
-                "chats",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Timestamps” saying what it does
-                en::tr!("Time beside each message."),
-                shown!["time", "date", "clock", "message times", "stamps"],
-            ), &["setting:timestampsVisible"]),
+            entry::TIMESTAMPS,
             "CHATS",
             |app| app.prefs.borrow().timestamps,
             |app, _, on| preference(app, "conversation/timestampsVisible", on, true),
         )
         .default("off"),
         Setting::toggle(
-            e(
-                "show-when-ready",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show replies once complete.
-                en::tr!("Show when ready"),
-                "chats",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
-                en::tr!("Show replies once complete."),
-                &["stream", "streaming", "typing", "live text", "wait for answer", "toggle"],
-            ),
+            entry::SHOW_WHEN_READY,
             "CHATS",
             |app| app.engine.borrow().show_when_ready(),
             |app, _, on| app.engine.borrow_mut().set_show_when_ready(on),
         ),
         Setting::stored_toggle(
-            e(
-                "reduced-motion",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Disable animations and shimmer.
-                en::tr!("Reduce motion"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Reduce motion” saying what it does
-                en::tr!("Disable animations and shimmer."),
-                &["animations", "animation", "motion", "accessibility", "reduce animations", "toggle", "still", "shimmer"],
-            ),
+            entry::REDUCED_MOTION,
             "CHATS",
             "appearance/reducedMotion",
             false,
         ),
         Setting::choice(
-            keyed(
-                e(
-                    "activity",
-                    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How tool calls appear in chat.
-                    en::tr!("Tool activity"),
-                    "chats",
-                    // i18n: Settings page and Ctrl+K, the line under the setting “Tool activity” saying what it does
-                    en::tr!("How tool calls appear in chat."),
-                    &["tool calls", "tools", "collapse", "expand", "grouping", "group tools", "activity", "hide tools", "hide when done", "quiet chat", "work row"],
-                ),
-                &["tools"],
-            ),
+            entry::ACTIVITY,
             "CHATS",
             |_| presenter::activity_options().into_iter().enumerate().map(|(i, (label, about))| Choice::new(i.to_string(), label).about(about)).collect(),
             |app| app.engine.borrow().activity_mode().clamp(0, clarp_core::presentation::HIDE_WHEN_DONE).to_string(),
@@ -128,7 +94,7 @@ fn chats() -> Vec<Setting> {
         // in every app; listed only while that Host offers it. The words are
         // the apps' own; the footer is its description.
         Setting::choice(
-            e("send-while-working", clarp_core::send_while_working::TITLE, "chats", clarp_core::send_while_working::FOOTER, &["steer", "steer now", "after the turn", "stop and send", "while working", "busy", "interrupt"]),
+            entry::SEND_WHILE_WORKING,
             "CHATS",
             |_| clarp_core::send_while_working::Mode::ALL.iter().map(|m| Choice::new(m.wire(), m.label()).about(m.about())).collect(),
             |app| app.engine.borrow().send_while_working().wire().to_owned(),
@@ -144,7 +110,7 @@ fn chats() -> Vec<Setting> {
         // a chat's own choice in its menu still wins. Listed while a Host
         // this desktop reads offers the views.
         Setting::toggle(
-            e("clean-chat", clarp_core::chat_view::CLEAN_TITLE, "chats", clarp_core::chat_view::CLEAN_DETAIL, &["conversation view", "session view", "chat view", "only replies", "hide work", "running box", "toggle"]),
+            entry::CLEAN_CHAT,
             "CHATS",
             |app| app.engine.borrow().clean_chat(),
             |app, _, on| {
@@ -157,7 +123,7 @@ fn chats() -> Vec<Setting> {
         // Coordination between agents (`hidden_coordination`, #653): the
         // Host's own setting, written only when the reader flips it.
         Setting::toggle(
-            e("agent-messages", clarp_core::coordination::SETTING, "chats", "Show inter-agent messages (Host setting).", &["coordination", "between agents", "agent to agent", "a2a", "hide agent messages", "quiet chat", "toggle"]),
+            entry::AGENT_MESSAGES,
             "CHATS",
             |app| app.engine.borrow().coordination_shown(),
             |app, _, on| app.engine.borrow_mut().set_coordination_shown(on),
@@ -166,7 +132,7 @@ fn chats() -> Vec<Setting> {
         // This device's choice, next to it: the quiet "N messages between
         // agents" line, or nothing at all.
         Setting::toggle(
-            e("agent-messages-line", clarp_core::coordination::LINE_SETTING, "chats", "Show marker where agent messages are hidden.", &["agent messages line", "messages between agents", "hidden messages", "count line", "quiet chat", "toggle"]),
+            entry::AGENT_MESSAGES_LINE,
             "CHATS",
             |app| app.engine.borrow().settings().boolean(COORDINATION_LINE, true),
             |app, _, on| {
@@ -181,61 +147,26 @@ fn chats() -> Vec<Setting> {
         // Off, the working row shimmers in the chat and the shortcut bar
         // names the stop key.
         Setting::stored_toggle(
-            e(
-                "live-status-line",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show current step and Stop above the composer.
-                en::tr!("Live status line"),
-                "chats",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Live status line” saying what it does
-                en::tr!("Show current step and Stop above the composer."),
-                &["status line", "stop hint", "activity bar under chat", "working indicator", "live status", "current tool", "progress line", "elapsed time"],
-            ),
+            entry::LIVE_STATUS_LINE,
             "CHATS",
             crate::profile_view::LIVE_STATUS_LINE,
             false,
         ),
         Setting::stored_toggle(
-            e(
-                "plan-preflight-controls",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show Edit steps, Approve & Run, and Request Changes under plan cards.
-                en::tr!("Plan approval buttons"),
-                "chats",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
-                en::tr!("Show Edit steps, Approve & Run, and Request Changes under plan cards."),
-                &["plan", "preflight", "approve and run", "edit steps", "request changes", "plan buttons", "confirm plan"],
-            ),
+            entry::PLAN_PREFLIGHT_CONTROLS,
             "CHATS",
             crate::profile_view::PLAN_PREFLIGHT_CONTROLS,
             false,
         ),
         Setting::toggle(
-            keyed(
-                e(
-                    "show-queue",
-                    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show waiting messages strip above composer.
-                    en::tr!("Show the queue"),
-                    "chats",
-                    // i18n: Settings page and Ctrl+K, the line under the setting “Show the queue” saying what it does
-                    en::tr!("Show waiting messages strip above composer."),
-                    &["queue", "queue strip", "waiting messages", "messages waiting", "send now", "hide queue", "show queue", "toggle"],
-                ),
-                &["toggle-queue"],
-            ),
+            entry::SHOW_QUEUE,
             "CHATS",
             |app| crate::queue_strip::shown(&app.engine.borrow()),
             |app, _, on| crate::queue_strip::set_shown(app, on),
         )
         .default("on"),
         Setting::stored_toggle(
-            e(
-                "send-animation",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Animate sent messages into the chat.
-                en::tr!("Send animation"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Send animation” saying what it does
-                en::tr!("Animate sent messages into the chat."),
-                &["send", "sending", "message animation", "fly", "flight", "telegram", "bubble", "composer", "toggle"],
-            ),
+            entry::SEND_ANIMATION,
             "CHATS",
             crate::profile_view::SEND_ANIMATION,
             true,
@@ -243,15 +174,7 @@ fn chats() -> Vec<Setting> {
         // Device preferences (Maxteabag/clarp#651), never a Host's: chats
         // from every paired Host, and the badge naming each chat's Host.
         Setting::toggle(
-            e(
-                "all-hosts",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: List chats from all paired Hosts.
-                en::tr!("Show chats from all Hosts"),
-                "chats",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Show chats from all Hosts” saying what it does
-                en::tr!("List chats from all paired Hosts."),
-                &["hosts", "all hosts", "paired hosts", "other hosts", "every host", "merge hosts", "servers", "multiple hosts", "combined list"],
-            ),
+            entry::ALL_HOSTS,
             "CHATS",
             |app| app.engine.borrow().all_hosts(),
             |app, _, on| {
@@ -261,15 +184,7 @@ fn chats() -> Vec<Setting> {
         )
         .default("off"),
         Setting::toggle(
-            e(
-                "host-badges",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show Host badge on rows and headers.
-                en::tr!("Show the Host on each chat"),
-                "chats",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
-                en::tr!("Show Host badge on rows and headers."),
-                &["host badge", "host name", "which host", "badges", "host label", "server name", "where it lives"],
-            ),
+            entry::HOST_BADGES,
             "CHATS",
             |app| app.engine.borrow().host_badges_setting(),
             |app, _, on| {
@@ -280,18 +195,7 @@ fn chats() -> Vec<Setting> {
         .default("on"),
         // The Host's setting, on Hosts that send live items (§6).
         Setting::toggle(
-            keyed(
-                e(
-                    "tool-explanations",
-                    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The Host's plain-language explanation of each tool row.
-                    en::tr!("Tool explanations (Host)"),
-                    "chats",
-                    // i18n: Settings page and Ctrl+K, the line under the setting “Tool explanations (Host)” saying what it does
-                    en::tr!("The Host's plain-language explanation of each tool row."),
-                    &["explain", "explanations", "plain english", "narration", "tool labels", "toggle"],
-                ),
-                &["toggle-explanations"],
-            ),
+            entry::TOOL_EXPLANATIONS,
             "CHATS",
             |app| {
                 let engine = app.engine.borrow();
@@ -314,43 +218,19 @@ fn chats() -> Vec<Setting> {
 fn experiments() -> Vec<Setting> {
     vec![
         Setting::stored_toggle(
-            e(
-                "scroll-dashcam",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Record recent scroll positions to report jump bugs.
-                en::tr!("Scroll dashcam"),
-                "diagnostics",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Scroll dashcam” saying what it does
-                en::tr!("Record recent scroll positions to report jump bugs."),
-                &["dashcam", "scroll", "flash", "jump", "diagnostics", "debug", "recorder", "jitter"],
-            ),
+            entry::SCROLL_DASHCAM,
             "DIAGNOSTICS",
             crate::scroll_journal::SETTING,
             false,
         ),
         Setting::toggle(
-            keyed(e(
-                "narration",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Explain tool calls in plain English (uses AI).
-                en::tr!("Plain-English tools"),
-                "experiment",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Plain-English tools” saying what it does
-                en::tr!("Explain tool calls in plain English (uses AI)."),
-                &["narration", "narrator", "spark", "explain tools", "plain english", "toggle"],
-            ), &["tool-narration"]),
+            entry::NARRATION,
             "EXPERIMENTS",
             |app| app.engine.borrow().narrator_enabled(),
             |app, _, on| app.engine.borrow_mut().set_narrator_enabled(on),
         ),
         Setting::choice(
-            e(
-                "tool-detail",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Explanation detail level.
-                en::tr!("Tool detail"),
-                "experiment",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Tool detail” saying what it does
-                en::tr!("Explanation detail level."),
-                &["detail level", "explanation", "verbosity", "narration", "audience", "explanations"],
-            ),
+            entry::TOOL_DETAIL,
             "EXPERIMENTS",
             |_| presenter::narrator_detail_choices(),
             |app| app.engine.borrow().narrator_detail_level().clamp(0, 4).to_string(),
@@ -366,29 +246,13 @@ fn experiments() -> Vec<Setting> {
 fn startup() -> Vec<Setting> {
     vec![
         Setting::stored_toggle(
-            e(
-                "new-agent-on-startup",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the new-agent hub each time Clarp starts.
-                en::tr!("Start a new agent when opening Pod"),
-                "startup",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
-                en::tr!("Opens the new-agent hub each time Pod starts."),
-                &["startup", "launch", "on open", "new session", "boot", "toggle"],
-            ),
+            entry::NEW_AGENT_ON_STARTUP,
             "STARTUP",
             "launch/newAgentOnStartup",
             false,
         ),
         Setting::stored_toggle(
-            e(
-                "anonymous-agents",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: New agents start without a contact's name and persona.
-                en::tr!("Anonymous agents by default"),
-                "agent",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Anonymous agents by default” saying what it does
-                en::tr!("New agents start without a contact's name and persona."),
-                &["anonymous", "nameless", "persona", "identity", "contact", "toggle"],
-            ),
+            entry::ANONYMOUS_AGENTS,
             "AGENT IDENTITY",
             "launch/anonymousAgents",
             true,
@@ -419,15 +283,7 @@ fn set_font_size(app: &App, size: Option<f64>) {
 fn appearance() -> Vec<Setting> {
     vec![
         Setting::toggle(
-            e(
-                "nav-rail",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The icon strip on the far left: Chats, Updates, Teams and Settings.
-                en::tr!("Activity bar"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Activity bar” saying what it does
-                en::tr!("The icon strip on the far left: Chats, Updates, Teams and Settings."),
-                shown!["navigation rail", "nav rail", "rail", "left bar", "left side", "icons", "icon bar", "activity rail", "sidebar icons", "destinations"],
-            ),
+            entry::NAV_RAIL,
             "APPEARANCE",
             |app| clarp_core::prefs::nav_rail_visible(app.engine.borrow().settings()),
             |app, window, on| {
@@ -442,15 +298,7 @@ fn appearance() -> Vec<Setting> {
         )
         .default("off"),
         Setting::toggle(
-            keyed(e(
-                "explorer",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The list of agents and chats beside the conversation.
-                en::tr!("Explorer"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Explorer” saying what it does
-                en::tr!("The list of agents and chats beside the conversation."),
-                shown!["sidebar", "side bar", "side panel", "panel", "agents list", "chat list", "left panel"],
-            ), &["sidebar"]),
+            entry::EXPLORER,
             "APPEARANCE",
             |app| app.window.upgrade().is_some_and(|w| w.get_sidebar_visible()),
             |app, window, on| {
@@ -461,15 +309,7 @@ fn appearance() -> Vec<Setting> {
         )
         .default("on"),
         Setting::stored_toggle(
-            keyed(e(
-                "compact-explorer",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Shows only each chat's avatar and name in the explorer.
-                en::tr!("Compact explorer"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Compact explorer” saying what it does
-                en::tr!("Shows only each chat's avatar and name in the explorer."),
-                &["dense", "condensed", "small rows", "avatar only", "sidebar", "toggle", "density"],
-            ), &["toggle-compact"]),
+            entry::COMPACT_EXPLORER,
             "APPEARANCE",
             "explorer/compact",
             false,
@@ -479,15 +319,7 @@ fn appearance() -> Vec<Setting> {
             crate::avatar_view::remake();
         }),
         Setting::choice(
-            e(
-                "avatar-size",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How large agents' portraits are in the explorer; opens a list of sizes.
-                en::tr!("Agent picture size"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Agent picture size” saying what it does
-                en::tr!("How large agents' portraits are in the explorer; opens a list of sizes."),
-                &["avatar", "avatars", "portrait", "portraits", "profile picture", "photo", "face", "picture size", "bigger", "smaller"],
-            ),
+            entry::AVATAR_SIZE,
             "APPEARANCE",
             |_| {
                 crate::avatar_view::CHOICES
@@ -505,44 +337,20 @@ fn appearance() -> Vec<Setting> {
         )
         .default("medium"),
         Setting::stored_toggle(
-            keyed(e(
-                "live-preview",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Opens the chat under the explorer's cursor while you move through the list.
-                en::tr!("Explorer live preview"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Explorer live preview” saying what it does
-                en::tr!("Opens the chat under the explorer's cursor while you move through the list."),
-                &["preview", "peek", "follow cursor", "sidebar", "toggle", "browse"],
-            ), &["toggle-preview"]),
+            entry::LIVE_PREVIEW,
             "APPEARANCE",
             "explorer/livePreview",
             false,
         ),
         Setting::toggle(
-            keyed(e(
-                "workspace-bar",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The strip of workspace tabs along the top.
-                en::tr!("Workspace bar"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Workspace bar” saying what it does
-                en::tr!("The strip of workspace tabs along the top."),
-                shown!["workspaces", "tabs", "tab bar", "top bar", "strip"],
-            ), &["setting:workspaceBarVisible"]),
+            entry::WORKSPACE_BAR,
             "APPEARANCE",
             |app| app.prefs.borrow().workspace_bar,
             |app, _, on| preference(app, "appearance/workspaceBar", on, false),
         )
         .default("on"),
         Setting::toggle(
-            keyed(e(
-                "shortcut-bar",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: The key hints along the bottom of the window.
-                en::tr!("Shortcut bar"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Shortcut bar” saying what it does
-                en::tr!("The key hints along the bottom of the window."),
-                shown!["keybindings", "key bindings", "hints", "status bar", "bottom bar", "shortcuts", "footer"],
-            ), &["shortcut-bar"]),
+            entry::SHORTCUT_BAR,
             "APPEARANCE",
             |app| {
                 let engine = app.engine.borrow();
@@ -555,30 +363,14 @@ fn appearance() -> Vec<Setting> {
             },
         ),
         Setting::stored_toggle(
-            e(
-                "minimal-ui",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Hides chips, switches and other chrome for a quieter window.
-                en::tr!("Minimal UI"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Minimal UI” saying what it does
-                en::tr!("Hides chips, switches and other chrome for a quieter window."),
-                shown!["zen", "focus mode", "distraction free", "clean", "simple", "chrome", "declutter"],
-            ),
+            entry::MINIMAL_UI,
             "APPEARANCE",
             "appearance/minimalUi",
             false,
         )
         .then(|app, window| window.set_minimal_ui(flag(app, "appearance/minimalUi", false))),
         Setting::choice(
-            e(
-                "reading-theme",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The colours and typeface of the whole window; opens a list to pick one.
-                en::tr!("Reading theme"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Reading theme” saying what it does
-                en::tr!("The colours and typeface of the whole window; opens a list to pick one."),
-                &["theme", "colours", "colors", "color scheme", "colour scheme", "dark mode", "light mode", "font", "typeface", "appearance", "skin", "contrast"],
-            ),
+            entry::READING_THEME,
             "APPEARANCE",
             |_| {
                 reading_theme::themes()
@@ -595,17 +387,9 @@ fn appearance() -> Vec<Setting> {
         .default(reading_theme::default_theme_id()),
         // The picker shows the font in the chat, so it opens over the chats.
         Setting::action(
-            e(
-                "font",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The chat's typeface and size for this reading theme; opens the font picker.
-                en::tr!("Font"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Font” saying what it does
-                en::tr!("The chat's typeface and size for this reading theme; opens the font picker."),
-                &["typeface", "font family", "monospace", "serif", "sans", "choose font"],
-            ),
+            entry::FONT,
             "APPEARANCE",
-            |app, window| crate::font_view::open(app, window),
+            crate::font_view::open,
         )
         .detail(|app| {
             let (_, chosen, font, _) = font(app);
@@ -613,15 +397,7 @@ fn appearance() -> Vec<Setting> {
         }),
         // From the theme's own size, + is one pixel larger; Delete goes back to it.
         Setting::number(
-            e(
-                "font-size",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a number setting). What it does: How large the chat's text is for this reading theme; opens a list of sizes.
-                en::tr!("Font size"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Font size” saying what it does
-                en::tr!("How large the chat's text is for this reading theme; opens a list of sizes."),
-                &["text size", "font size", "bigger text", "smaller text", "larger text", "type size", "letters", "reading size", "zoom text"],
-            ),
+            entry::FONT_SIZE,
             "APPEARANCE",
             |app| {
                 let (_, chosen, _, theme_size) = font(app);
@@ -639,15 +415,7 @@ fn appearance() -> Vec<Setting> {
         })
         .reset_with(|app, _| set_font_size(app, None)),
         Setting::action(
-            e(
-                "reset-font",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Goes back to the reading theme's own typeface and size.
-                en::tr!("Reset font to theme default"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Reset font to theme default” saying what it does
-                en::tr!("Goes back to the reading theme's own typeface and size."),
-                &["font", "typeface", "revert", "default font", "undo font", "restore"],
-            ),
+            entry::RESET_FONT,
             "APPEARANCE",
             |app, _| {
                 let theme = app.engine.borrow().reading_theme();
@@ -662,15 +430,7 @@ fn appearance() -> Vec<Setting> {
         // The whole window's scale (the chats with it): a number from where
         // it is, Ctrl+Alt+PageUp / PageDown a step, kept as a preference.
         Setting::number(
-            e(
-                "ui-scale",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a number setting). What it does: How large the whole interface is drawn; opens a list of sizes.
-                en::tr!("Interface size"),
-                "appearance",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Interface size” saying what it does
-                en::tr!("How large the whole interface is drawn; opens a list of sizes."),
-                &["zoom", "scale", "size", "bigger", "smaller", "larger", "dpi", "everything bigger"],
-            ),
+            entry::UI_SCALE,
             "APPEARANCE",
             |app| clarp_core::prefs::number_of(app.engine.borrow().settings(), "uiscale"),
             |app, window, scale| crate::look::set_pref(app, window, "uiscale", &super::number_text(scale, 0.05)),
@@ -691,29 +451,13 @@ fn tts(app: &App, key: &str) -> String {
 fn voice() -> Vec<Setting> {
     vec![
         Setting::toggle(
-            keyed(e(
-                "spoken-replies",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Reads agents' replies aloud.
-                en::tr!("Spoken replies"),
-                "audio",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Spoken replies” saying what it does
-                en::tr!("Reads agents' replies aloud."),
-                &["voice", "mute", "unmute", "speech", "tts", "audio", "sound", "read aloud", "voice replies", "toggle"],
-            ), &["mute"]),
+            entry::SPOKEN_REPLIES,
             "VOICE & AUDIO",
             |app| !app.engine.borrow().muted(),
             |app, _, on| app.engine.borrow_mut().set_muted(!on),
         ),
         Setting::choice(
-            e(
-                "voice-provider",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The Host's text-to-speech service; opens a list to pick one.
-                en::tr!("Voice provider"),
-                "audio",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Voice provider” saying what it does
-                en::tr!("The Host's text-to-speech service; opens a list to pick one."),
-                &["tts", "speech", "voice", "elevenlabs", "kokoro", "speaker"],
-            ),
+            entry::VOICE_PROVIDER,
             "VOICE & AUDIO",
             |app| presenter::tts_provider_choices(app.engine.borrow().tts_provider_status(), false),
             |app| tts(app, "provider"),
@@ -724,15 +468,7 @@ fn voice() -> Vec<Setting> {
         )
         .detail(|app| presenter::format_tts_provider_detail(app.engine.borrow().tts_provider_status())),
         Setting::choice(
-            e(
-                "voice-fallback",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: The voice the Host uses when the main provider fails; opens a list.
-                en::tr!("Voice fallback"),
-                "audio",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Voice fallback” saying what it does
-                en::tr!("The voice the Host uses when the main provider fails; opens a list."),
-                &["backup voice", "tts fallback", "secondary", "speech", "voice"],
-            ),
+            entry::VOICE_FALLBACK,
             "VOICE & AUDIO",
             |app| presenter::tts_provider_choices(app.engine.borrow().tts_provider_status(), true),
             |app| Some(tts(app, "fallback")).filter(|f| !f.is_empty()).unwrap_or_else(|| "none".into()),
@@ -750,7 +486,7 @@ fn voice() -> Vec<Setting> {
 /// and names the event; then this computer's popups, their sound and
 /// pausing the phone while here.
 fn notifications() -> Vec<Setting> {
-    use clarp_core::notify_events::{self, EVENT_IDS, event_about, event_label, text};
+    use clarp_core::notify_events::{EVENT_IDS, event_about, event_label, text};
     // The registry's words (Ctrl+K's search) are made once; the page says
     // each in the app's language when it draws it.
     let once = |words: String| -> &'static str { Box::leak(words.into_boxed_str()) };
@@ -771,7 +507,7 @@ fn notifications() -> Vec<Setting> {
         .chain([
             // This computer's own switches, after the Host's.
             Setting::stored_toggle(
-                e("desktop-notifications", notify_events::DESKTOP_LABEL, "notifications", notify_events::DESKTOP_ABOUT, &["notifications", "alerts", "notify", "popups", "toasts", "reply notifications", "toggle"]),
+                entry::DESKTOP_NOTIFICATIONS,
                 "NOTIFICATIONS",
                 "notifications/replies",
                 true,
@@ -779,7 +515,7 @@ fn notifications() -> Vec<Setting> {
             .label_from(|_| text("notify.settings.desktop"))
             .describe_from(|_| text("notify.settings.desktop.detail")),
             Setting::stored_toggle(
-                e("notification-sound", notify_events::SOUND_LABEL, "notifications", notify_events::SOUND_ABOUT, &["sounds", "chime", "ding", "audio alert", "beep", "notification sound", "notifications", "toggle"]),
+                entry::NOTIFICATION_SOUND,
                 "NOTIFICATIONS",
                 "notifications/sound",
                 false,
@@ -787,15 +523,7 @@ fn notifications() -> Vec<Setting> {
             .label_from(|_| text("notify.settings.sound"))
             .describe_from(|_| text("notify.settings.sound.detail")),
             Setting::stored_toggle(
-                e(
-                    "pause-mobile-push",
-                    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Holds phone notifications while you are using this window.
-                    en::tr!("Pause phone alerts while active on desktop"),
-                    "notifications",
-                    // i18n: Settings page and Ctrl+K, the line under the setting “Pause phone alerts while active on desktop” saying what it does
-                    en::tr!("Holds phone notifications while you are using this window."),
-                    &["notifications", "notification", "push", "phone", "mobile", "alerts", "quiet", "do not disturb", "toggle"],
-                ),
+                entry::PAUSE_MOBILE_PUSH,
                 "NOTIFICATIONS",
                 "notifications/pauseMobileWhileDesktopActive",
                 true,
@@ -818,15 +546,7 @@ fn run_command(action: &'static str) -> impl Fn(&Rc<App>, &AppWindow) {
 fn host() -> Vec<Setting> {
     vec![
         Setting::action(
-            e(
-                "connection",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
-                en::tr!("Host connection"),
-                "host",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-                en::tr!("The Pod Host this window talks to, and its address and state."),
-                &["host", "server", "connect", "url", "address", "status"],
-            ),
+            entry::CONNECTION,
             "HOST",
             run_command("connection"),
         )
@@ -839,15 +559,7 @@ fn host() -> Vec<Setting> {
             format!("{}  ·  {}", engine.base_url(), engine.connection_state())
         }),
         Setting::action(
-            e(
-                "orchestrator",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The orchestrator that routes your messages to agents.
-                en::tr!("Orchestrator settings"),
-                "host",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Orchestrator settings” saying what it does
-                en::tr!("The orchestrator that routes your messages to agents."),
-                &["orchestrator", "routing", "router", "dispatch", "hands-free"],
-            ),
+            entry::ORCHESTRATOR,
             "HOST",
             run_command("orchestrator"),
         )
@@ -856,15 +568,7 @@ fn host() -> Vec<Setting> {
         // i18n: Settings > Host, the orchestrator row's value, a button-like word (verb): opens the orchestrator settings
         .detail(|_| tr!("verb" => "Open")),
         Setting::toggle(
-            e(
-                "shared-filesystem",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Lets the app open the Host's files directly (a trusted Host on this machine).
-                en::tr!("Shared filesystem"),
-                "host",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
-                en::tr!("Lets the app open the Host's files directly (a trusted Host on this machine)."),
-                &["files", "local folders", "filesystem", "trusted host", "disk", "toggle"],
-            ),
+            entry::SHARED_FILESYSTEM,
             "HOST",
             |app| app.engine.borrow().shared_filesystem(),
             |app, _, on| app.engine.borrow_mut().set_shared_filesystem(on),
@@ -875,15 +579,7 @@ fn host() -> Vec<Setting> {
 fn keyboard() -> Vec<Setting> {
     vec![
         Setting::choice(
-            e(
-                "interaction-mode",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Choose between Standard desktop controls and Keyboard focus mode with Esc/Insert navigation.
-                en::tr!("Interaction mode"),
-                "keyboard",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Interaction mode” saying what it does
-                en::tr!("Choose between Standard desktop controls and Keyboard focus mode with modal Esc/Insert navigation."),
-                &["mode", "ux mode", "standard", "keyboard focus", "conventional", "vim", "modal"],
-            ),
+            entry::INTERACTION_MODE,
             "KEYBOARD",
             |_| presenter::interaction_mode_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "interactionmode"),
@@ -891,15 +587,7 @@ fn keyboard() -> Vec<Setting> {
         )
         .default("standard"),
         Setting::choice(
-            e(
-                "in-panel-webview",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Render HTML reports and interactive forms inside the side panel on demand.
-                en::tr!("In-panel HTML preview"),
-                "behaviour",
-                // i18n: Settings page and Ctrl+K, the line under the setting “In-panel HTML preview” saying what it does
-                en::tr!("Render HTML reports and interactive forms inside the side panel on demand (lazy-loaded)."),
-                &["webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
-            ),
+            entry::IN_PANEL_WEBVIEW,
             "BEHAVIOUR",
             |_| presenter::in_panel_webview_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "inpanelwebview"),
@@ -907,15 +595,7 @@ fn keyboard() -> Vec<Setting> {
         )
         .default("auto"),
         Setting::choice(
-            e(
-                "attention-numbers",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice). What it does: Show Ctrl+J attention queue order numbers in the sidebar.
-                en::tr!("Attention queue numbers"),
-                "layout",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Attention queue numbers” saying what it does
-                en::tr!("Show Ctrl+J attention order numbers next to chats in the sidebar."),
-                &["queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
-            ),
+            entry::ATTENTION_NUMBERS,
             "APPEARANCE",
             |_| presenter::attention_numbers_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "attentionnumbers"),
@@ -923,15 +603,7 @@ fn keyboard() -> Vec<Setting> {
         )
         .default("auto"),
         Setting::choice(
-            e(
-                "double-press",
-                // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: How quickly the second press of a double press (Right Right) must follow; opens a list.
-                en::tr!("Double-press window"),
-                "keyboard",
-                // i18n: Settings page and Ctrl+K, the line under the setting “Double-press window” saying what it does
-                en::tr!("How quickly the second press of a double press (Right Right) must follow; opens a list."),
-                &["double press", "double tap", "double click", "key timing", "delay", "speed", "milliseconds"],
-            ),
+            entry::DOUBLE_PRESS,
             "KEYBOARD",
             |_| presenter::double_press_choices(),
             |app| {
@@ -945,15 +617,7 @@ fn keyboard() -> Vec<Setting> {
         )
         .default("300"),
         Setting::action(
-            e(
-                "key-bindings",
-                // i18n: Settings > Keyboard, action row label (noun): opens the key-binding editor
-                en::tr!("Key bindings"),
-                "keyboard",
-                // i18n: Settings > Keyboard, the line under "Key bindings" saying what it does
-                en::tr!("Opens the editor for every keyboard shortcut."),
-                &["keymap", "shortcuts", "hotkeys", "keyboard", "rebind", "bindings"],
-            ),
+            entry::KEY_BINDINGS,
             "KEYBOARD",
             run_command("edit-keymap"),
         )
@@ -962,15 +626,7 @@ fn keyboard() -> Vec<Setting> {
             crate::keymap::shown("pane", "edit-keymap", &overrides).unwrap_or_default()
         }),
         Setting::action(
-            e(
-                "command-palette",
-                // i18n: Settings > Keyboard, action row label (noun): opens the command palette (Ctrl+K)
-                en::tr!("Command palette"),
-                "keyboard",
-                // i18n: Settings > Keyboard, the line under "Command palette" saying what it does
-                en::tr!("Opens the quick command palette to search agents, settings and actions."),
-                &["switcher", "palette", "commands", "quick open", "ctrl+k"],
-            ),
+            entry::COMMAND_PALETTE,
             "KEYBOARD",
             run_command("switcher"),
         )

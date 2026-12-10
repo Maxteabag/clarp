@@ -12,9 +12,9 @@ use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use clarp_core::dashboards::{self, DashboardKind, NativeDashboardAction, NativeDashboardSpec};
+use clarp_core::dashboards::NativeDashboardAction;
 use clarp_engine::Change;
-use clarp_presenter::dashboards::{self as presenter, format_refresh_label};
+use clarp_presenter::dashboards::{self as presenter, DashBlockVm};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -33,11 +33,8 @@ thread_local! {
     static AUTO_REFRESH: RefCell<Option<(String, u64, slint::Timer)>> = const { RefCell::new(None) };
 }
 
-fn build_native_blocks(
-    spec: &NativeDashboardSpec,
-) -> (Vec<DashBlockView>, Vec<NativeDashboardAction>) {
-    let (blocks, actions) = presenter::project_native_blocks(spec);
-    let out = blocks
+fn to_slint_blocks(blocks: Vec<DashBlockVm>) -> Vec<DashBlockView> {
+    blocks
         .into_iter()
         .map(|b| DashBlockView {
             kind: b.kind.into(),
@@ -161,8 +158,7 @@ fn build_native_blocks(
                 ))
             },
         })
-        .collect();
-    (out, actions)
+        .collect()
 }
 
 fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDashboardAction) {
@@ -353,124 +349,59 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let engine = app.engine.borrow();
+    let vm = {
+        let engine = app.engine.borrow();
+        presenter::project_surface(&*engine, CONFIRM_DELETE.with(Cell::get))
+    };
     let bridge = window.global::<DashboardsBridge>();
-    let selected_id = engine.selected_dashboard_id().to_owned();
-
-    let list_rows: Vec<DashboardListItem> = engine
-        .dashboards()
-        .iter()
+    let list_rows: Vec<DashboardListItem> = vm
+        .dashboards
+        .into_iter()
         .map(|d| DashboardListItem {
-            id: d.id.clone().into(),
-            title: d.title.clone().into(),
-            subtitle: d.subtitle.clone().into(),
-            kind: d.kind.as_str().into(),
-            kind_label: d.kind.label().into(),
+            id: d.id.into(),
+            title: d.title.into(),
+            subtitle: d.subtitle.into(),
+            kind: d.kind.into(),
+            kind_label: d.kind_label.into(),
             has_command: d.has_command,
-            refresh_label: format_refresh_label(d.refresh_interval_sec).into(),
-            selected: d.id == selected_id,
+            refresh_label: d.refresh_label.into(),
+            selected: d.selected,
         })
         .collect();
     model_sync::sync_model_rc(&bridge.get_dashboards(), list_rows, |m| {
         bridge.set_dashboards(m)
     });
 
-    bridge.set_selected_id(selected_id.clone().into());
-    bridge.set_loading(engine.dashboards_loading());
-    bridge.set_detail_loading(engine.dashboard_detail_loading());
-    bridge.set_action_running(engine.dashboard_action_running());
-    bridge.set_error(engine.dashboards_error().into());
-    bridge.set_toast(engine.dashboards_toast().into());
-    bridge.set_dir_hint(engine.dashboards_dir().into());
-    bridge.set_confirm_delete(CONFIRM_DELETE.with(Cell::get));
+    bridge.set_selected_id(vm.selected_id.into());
+    bridge.set_loading(vm.loading);
+    bridge.set_detail_loading(vm.detail_loading);
+    bridge.set_action_running(vm.action_running);
+    bridge.set_error(vm.error.into());
+    bridge.set_toast(vm.toast.into());
+    bridge.set_dir_hint(vm.dir_hint.into());
+    bridge.set_confirm_delete(vm.confirm_delete);
+    bridge.set_active_title(vm.active_title.into());
+    bridge.set_active_subtitle(vm.active_subtitle.into());
+    bridge.set_active_kind(vm.active_kind.into());
+    bridge.set_active_has_header(vm.active_has_header);
+    bridge.set_active_badge(vm.active_badge.into());
+    bridge.set_active_badge_tone(vm.active_badge_tone.into());
+    bridge.set_active_has_command(vm.active_has_command);
+    bridge.set_active_refresh_label(vm.active_refresh_label.into());
+    bridge.set_active_error(vm.active_error.into());
+    bridge.set_html_has_content(vm.html_has_content);
+    bridge.set_html_preview(vm.html_preview.into());
+    bridge.set_html_length_label(vm.html_length_label.into());
 
-    if let Some(active) = engine.active_dashboard() {
-        let header = active.spec.as_ref().and_then(|s| s.header.as_ref());
-        let title = header
-            .filter(|h| !h.title.is_empty())
-            .map(|h| h.title.as_str())
-            .unwrap_or(&active.summary.title);
-        let subtitle = header
-            .filter(|h| !h.subtitle.is_empty())
-            .map(|h| h.subtitle.as_str())
-            .unwrap_or(&active.summary.subtitle);
-
-        bridge.set_active_title(title.into());
-        bridge.set_active_subtitle(subtitle.into());
-        bridge.set_active_kind(active.summary.kind.as_str().into());
-        bridge.set_active_has_header(header.is_some());
-        bridge.set_active_badge(header.map_or("", |h| h.badge.as_str()).into());
-        bridge.set_active_badge_tone(
-            header
-                .map_or("muted", |h| h.badge_tone.as_str())
-                .into(),
-        );
-        bridge.set_active_has_command(active.summary.has_command);
-        bridge.set_active_refresh_label(
-            format_refresh_label(active.summary.refresh_interval_sec).into(),
-        );
-        bridge.set_active_error(active.error.as_deref().unwrap_or("").into());
-
-        if active.summary.kind == DashboardKind::Html {
-            ACTIONS.with(|a| a.borrow_mut().clear());
-            model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
-            if let Some(html) = active.html.as_deref() {
-                let preview = dashboards::html_text_preview(html, 600);
-                bridge.set_html_has_content(true);
-                bridge.set_html_preview(preview.into());
-                bridge.set_html_length_label(format!("{:.1} KB", html.len() as f64 / 1024.0).into());
-            } else {
-                bridge.set_html_has_content(false);
-                bridge.set_html_preview(SharedString::new());
-                bridge.set_html_length_label(SharedString::new());
-            }
-        } else {
-            bridge.set_html_has_content(false);
-            bridge.set_html_preview(SharedString::new());
-            bridge.set_html_length_label(SharedString::new());
-            if let Some(spec) = &active.spec {
-                let (blocks, actions) = build_native_blocks(spec);
-                ACTIONS.with(|a| *a.borrow_mut() = actions);
-                model_sync::sync_model_rc(&bridge.get_blocks(), blocks, |m| bridge.set_blocks(m));
-            } else {
-                ACTIONS.with(|a| a.borrow_mut().clear());
-                model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
-            }
-        }
-        let refresh_sec = active.summary.refresh_interval_sec;
-        drop(engine);
-        sync_auto_refresh(window, &selected_id, refresh_sec);
-    } else {
-        let fallback_summary = engine.dashboards().iter().find(|d| d.id == selected_id);
-        bridge.set_active_title(
-            fallback_summary
-                .map_or("", |d| d.title.as_str())
-                .into(),
-        );
-        bridge.set_active_subtitle(
-            fallback_summary
-                .map_or("", |d| d.subtitle.as_str())
-                .into(),
-        );
-        bridge.set_active_kind(
-            fallback_summary
-                .map_or("native", |d| d.kind.as_str())
-                .into(),
-        );
-        bridge.set_active_has_header(false);
-        bridge.set_active_badge(SharedString::new());
-        bridge.set_active_badge_tone("muted".into());
-        bridge.set_active_has_command(fallback_summary.is_some_and(|d| d.has_command));
-        bridge.set_active_refresh_label(SharedString::new());
-        bridge.set_active_error(SharedString::new());
-        bridge.set_html_has_content(false);
-        bridge.set_html_preview(SharedString::new());
-        bridge.set_html_length_label(SharedString::new());
-        ACTIONS.with(|a| a.borrow_mut().clear());
+    ACTIONS.with(|a| *a.borrow_mut() = vm.actions);
+    if vm.blocks.is_empty() {
         model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
-        drop(engine);
-        sync_auto_refresh(window, "", 0);
+    } else {
+        model_sync::sync_model_rc(&bridge.get_blocks(), to_slint_blocks(vm.blocks), |m| {
+            bridge.set_blocks(m)
+        });
     }
+    sync_auto_refresh(window, &vm.auto_refresh_id, vm.auto_refresh_sec);
 }
 
 pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
@@ -552,14 +483,14 @@ mod html_bridge {
             .find(|(_, d)| d.id == dashboard_id)
             .map(|(t, _)| t.clone())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
-        if !map.contains_key(&token) && map.len() >= MAX_SERVED_DASHBOARDS {
-            if let Some(victim) = map
+        if !map.contains_key(&token)
+            && map.len() >= MAX_SERVED_DASHBOARDS
+            && let Some(victim) = map
                 .iter()
                 .min_by_key(|(_, d)| d.last_used)
                 .map(|(k, _)| k.clone())
-            {
-                map.remove(&victim);
-            }
+        {
+            map.remove(&victim);
         }
         map.insert(
             token.clone(),
@@ -570,42 +501,6 @@ mod html_bridge {
             },
         );
         Ok(format!("http://127.0.0.1:{port}/dashboard/{token}"))
-    }
-
-    fn inject_bridge(html: &str, token: &str) -> String {
-        let script = format!(
-            // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
-            r#"<script>
-(function(){{
-  const base = "/dashboard/{token}";
-  async function post(ep, body) {{
-    const res = await fetch(base + ep, {{
-      method: "POST",
-      headers: {{ "Content-Type": "application/json" }},
-      body: JSON.stringify(body || {{}})
-    }});
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return res.json();
-  }}
-  window.clarpDashboard = {{
-    refresh: () => post("/refresh", {{}}).catch(() => {{}}),
-    haptic: () => {{}},
-    openChat: (session) => post("/open-chat", {{ session: String(session || "") }}).catch(() => {{}}),
-    sendToAgent: (session, text) => post("/send-agent", {{ session: String(session || ""), text: String(text || "") }}).catch(() => {{}}),
-    action: (actionId, payload) => post("/action", {{ action: String(actionId || ""), payload: payload || {{}} }})
-  }};
-}})();
-</script>"#
-        );
-        if let Some(pos) = html.to_ascii_lowercase().find("<head>") {
-            let mut out = String::with_capacity(html.len() + script.len());
-            out.push_str(&html[..pos + 6]);
-            out.push_str(&script);
-            out.push_str(&html[pos + 6..]);
-            out
-        } else {
-            format!("{script}{html}")
-        }
     }
 
     fn respond(mut stream: TcpStream, status: &str, content_type: &str, body: &[u8]) {
@@ -638,11 +533,7 @@ mod html_bridge {
             }
         }
         // Reject DNS rebinding attempts.
-        let expected_host = format!("127.0.0.1:{port}");
-        if let Some(host) = headers.get("host")
-            && host != &expected_host
-            && host != &format!("localhost:{port}")
-        {
+        if !presenter::is_allowed_loopback_host(headers.get("host").map(String::as_str), port) {
             respond(stream, "403 Forbidden", "text/plain", b"Forbidden host");
             return;
         }
@@ -672,7 +563,7 @@ mod html_bridge {
         };
 
         if method == "GET" && sub.is_empty() {
-            let page = inject_bridge(&html, token);
+            let page = presenter::inject_bridge_script(&html, token);
             respond(stream, "200 OK", "text/html; charset=utf-8", page.as_bytes());
             return;
         }

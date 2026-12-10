@@ -180,7 +180,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     // is not one: the chat's rows follow the reading size (ChatText).
     let shape = ["codesize", "paragraphspacing", "headingscale", "measure", "bubblewidth", "messagespacing"]
         .iter()
-        .map(|name| n(*name).to_string())
+        .map(|name| n(name).to_string())
         .chain([code, choice("fontweight"), body.to_string(), family])
         .collect::<Vec<_>>()
         .join("/");
@@ -546,12 +546,12 @@ fn restore(app: &Rc<App>, editing: &Editing) {
 }
 
 pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
-    if let Some(editing) = EDITING.with(|e| e.borrow_mut().take()) {
-        if editing.name != "import" {
-            restore(app, &editing);
-            if let Some(spec) = prefs::find(&editing.name) {
-                changed(app, window, spec);
-            }
+    if let Some(editing) = EDITING.with(|e| e.borrow_mut().take())
+        && editing.name != "import"
+    {
+        restore(app, &editing);
+        if let Some(spec) = prefs::find(&editing.name) {
+            changed(app, window, spec);
         }
     }
     CONFIRMING.with(|c| c.borrow_mut().clear());
@@ -766,7 +766,7 @@ pub fn watch(app: &Rc<App>) {
             return;
         }
         SEEN.with(|s| *s.borrow_mut() = now);
-        crate::with_window(|app, window| reload(app, window));
+        crate::with_window(reload);
     });
     WATCH.with(|w| *w.borrow_mut() = Some(timer));
 }

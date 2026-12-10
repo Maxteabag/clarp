@@ -35,7 +35,7 @@ pub fn set_shown(app: &App, on: bool) {
 
 thread_local! {
     /// The chat and count the strip last loaded the queue for.
-    static FOLLOWED: RefCell<(String, i32)> = RefCell::new((String::new(), 0));
+    static FOLLOWED: RefCell<(String, i32)> = const { RefCell::new((String::new(), 0)) };
     /// When the strip last asked the Host for the queue.
     static LAST_READ: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
 }

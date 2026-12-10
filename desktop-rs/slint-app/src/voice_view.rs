@@ -12,7 +12,7 @@ use crate::{App, AppWindow, VoiceBridge, VoiceItem, pump_now};
 
 thread_local! {
     /// The agent the dialog is for: (session, name).
-    static FOR: RefCell<(String, String)> = RefCell::new((String::new(), String::new()));
+    static FOR: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
 }
 
 /// Opens `session`'s voices over whatever dialog is showing.

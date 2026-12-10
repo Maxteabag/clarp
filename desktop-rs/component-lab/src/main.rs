@@ -463,10 +463,12 @@ fn probe_links(window: &LabWindow, sw: &Rc<MinimalSoftwareWindow>) {
             if story == "link-block" {
                 window.set_link_block(block);
             } else {
-                let mut msg = MessageRow::default();
-                msg.id = "m1".into();
-                msg.author = author.into();
-                msg.blocks = ModelRc::new(VecModel::from(vec![block]));
+                let msg = MessageRow {
+                    id: "m1".into(),
+                    author: author.into(),
+                    blocks: ModelRc::new(VecModel::from(vec![block])),
+                    ..Default::default()
+                };
                 if story == "link-row" {
                     window.set_link_message(msg);
                 } else {

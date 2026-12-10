@@ -59,9 +59,9 @@ struct LiveShape {
 
 impl LiveShape {
     fn of(live: &clarp_core::live_present::Presented, conversation: bool) -> Self {
-        let mut absorbed_rows: Vec<String> = live.absorbed_rows.iter().cloned().collect();
+        let mut absorbed_rows: Vec<String> = live.absorbed_rows.to_vec();
         absorbed_rows.sort_unstable();
-        let mut hidden_rows: Vec<String> = live.hidden_rows.iter().cloned().collect();
+        let mut hidden_rows: Vec<String> = live.hidden_rows.to_vec();
         hidden_rows.sort_unstable();
         let mut stripped_calls: Vec<String> = live.stripped_calls.iter().cloned().collect();
         stripped_calls.sort_unstable();
@@ -148,6 +148,7 @@ pub struct PaneState {
     book: crate::scroll_book::HeightBook,
     /// The presentation settings the rows were last presented with; a
     /// preference change re-presents only when these moved.
+    #[allow(clippy::type_complexity)]
     presented_with: Option<(i32, bool, bool, bool, (bool, bool, bool))>,
     /// Conversation view (#702): older pages read this visit to fill a
     /// short screen, by the chat and view they were read for.

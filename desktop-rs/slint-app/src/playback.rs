@@ -330,7 +330,7 @@ pub fn toggle() {
         false => {
             let resume = NOW.with(|now| {
                 let now = now.borrow();
-                let Some(playing) = now.as_ref() else { return None };
+                let playing = now.as_ref()?;
                 let video = playing.video.as_ref()?;
                 let resume = playing.state.paused || playing.state.ended;
                 if resume && playing.state.ended {

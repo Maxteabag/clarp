@@ -270,7 +270,7 @@ pub(super) fn surface_takes_keyboard(window: &AppWindow) -> bool {
     true
 }
 
-/// + or - on a setting in the switcher: it steps, and the switcher stays
+/// `+` or `-` on a setting in the switcher: it steps, and the switcher stays
 /// open on it with its new value.
 pub fn switcher_adjusted(app: &Rc<App>, window: &AppWindow, index: i32, delta: i32) {
     let Some(item) = usize::try_from(index).ok().and_then(|i| app.switcher.borrow().items.get(i).cloned()) else { return };

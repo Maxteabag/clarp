@@ -34,10 +34,12 @@ pub use browser::{
 pub use downloads::settle_downloads;
 pub(crate) use downloads::{open_artifact_externally, open_cached_file_externally};
 pub use navigation::{
-    COORDINATION_PREFIX, activate, card_heights, card_rect, has_cards, image_key,
-    image_view_moved, leave, nudge, on_screen, open_image, receipt_linked, seeking, selectables,
+    COORDINATION_PREFIX, activate, card_rect, has_cards, image_key,
+    image_view_moved, leave, nudge, on_screen, open_image, receipt_linked, seeking,
     selected, selected_hints, show_decision, show_work, step, stop, take_return, tile, toggle_live,
 };
+#[cfg(feature = "e2e")]
+pub use navigation::{card_heights, selectables};
 #[cfg(test)]
 pub(crate) use navigation::work_target;
 pub use pictures::{pictures_landed, with_images};
@@ -509,11 +511,12 @@ pub fn bind(window: &AppWindow) {
         }
     });
     bridge.on_editing_changed(|id, editing| {
-        if let Some(app) = crate::app() {
-            if !editing && *app.artifact_editing.borrow() == id.as_str() {
-                app.artifact_editing.borrow_mut().clear();
-                app.refresh(&[Change::Updates]);
-            }
+        if let Some(app) = crate::app()
+            && !editing
+            && *app.artifact_editing.borrow() == id.as_str()
+        {
+            app.artifact_editing.borrow_mut().clear();
+            app.refresh(&[Change::Updates]);
         }
     });
     bridge.on_discard(|id| {

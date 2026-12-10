@@ -440,7 +440,7 @@ fn send(note: Note, closed: Option<u32>) {
     // that stays with the popup that supplied it, even if its signal arrives late.
     let action_generation = uuid::Uuid::new_v4().as_u128();
     let mut actions = actions(&note);
-    for pair in actions.chunks_exact_mut(2).skip(1) {
+    for pair in actions.as_chunks_mut::<2>().0.iter_mut().skip(1) {
         pair[0] = format!("{action_generation}:{}", pair[0]);
     }
     runtime::handle().spawn(async move {

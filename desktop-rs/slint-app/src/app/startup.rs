@@ -196,11 +196,11 @@ pub(crate) fn run() {
     };
     let prefs = Prefs::load(&settings);
     let engine = match Engine::new(Config::from_env(settings), || {
-        if !PUMP_SCHEDULED.swap(true, Ordering::AcqRel) {
-            if let Err(error) = slint::invoke_from_event_loop(pump) {
-                PUMP_SCHEDULED.store(false, Ordering::Release);
-                eprintln!("clarp-slint: dropped an engine wake: {error}");
-            }
+        if !PUMP_SCHEDULED.swap(true, Ordering::AcqRel)
+            && let Err(error) = slint::invoke_from_event_loop(pump)
+        {
+            PUMP_SCHEDULED.store(false, Ordering::Release);
+            eprintln!("clarp-slint: dropped an engine wake: {error}");
         }
     }) {
         Ok(engine) => engine,

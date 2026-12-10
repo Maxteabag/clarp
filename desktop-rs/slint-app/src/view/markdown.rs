@@ -175,28 +175,29 @@ fn is_list_item_text(line: &str) -> bool {
 pub(crate) fn coalesce_plain_prose(blocks: Vec<MessageBlock>) -> Vec<MessageBlock> {
     let mut out: Vec<MessageBlock> = Vec::with_capacity(blocks.len());
     for block in blocks {
-        if block.kind == "prose" && block.plain {
-            if let Some(prev) = out.last_mut() {
-                if prev.kind == "prose" && prev.plain {
-                    let prev_last = prev
-                        .text
-                        .lines()
-                        .rev()
-                        .find(|l| !l.trim().is_empty())
-                        .unwrap_or("");
-                    let sep = if is_list_item_text(prev_last) && is_list_item_text(block.text.as_str()) {
-                        "\n"
-                    } else {
-                        "\n\n"
-                    };
-                    let mut combined = String::with_capacity(prev.text.len() + sep.len() + block.text.len());
-                    combined.push_str(prev.text.as_str());
-                    combined.push_str(sep);
-                    combined.push_str(block.text.as_str());
-                    prev.text = combined.into();
-                    continue;
-                }
-            }
+        if block.kind == "prose"
+            && block.plain
+            && let Some(prev) = out.last_mut()
+            && prev.kind == "prose"
+            && prev.plain
+        {
+            let prev_last = prev
+                .text
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("");
+            let sep = if is_list_item_text(prev_last) && is_list_item_text(block.text.as_str()) {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            let mut combined = String::with_capacity(prev.text.len() + sep.len() + block.text.len());
+            combined.push_str(prev.text.as_str());
+            combined.push_str(sep);
+            combined.push_str(block.text.as_str());
+            prev.text = combined.into();
+            continue;
         }
         out.push(block);
     }

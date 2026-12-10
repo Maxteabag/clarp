@@ -3,5 +3,7 @@
 
 pub mod events;
 pub mod refresh;
+#[cfg(test)]
+mod refresh_tests;
 pub mod startup;
 pub mod wire;

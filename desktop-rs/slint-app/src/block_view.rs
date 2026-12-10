@@ -30,11 +30,11 @@ pub fn format_plan_action_prompt(approve: bool, edited_steps: &str) -> String {
 pub fn bind(window: &AppWindow) {
     let bridge = window.global::<BlockBridge>();
     bridge.on_copy(|text| {
-        if let Err(error) = crate::platform::clipboard::copy(&text) {
-            if let Some(app) = crate::app() {
-                // i18n: error line over the chat when a copy icon could not put the text on the clipboard; {} is the system's reason
-                app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy: {}", error));
-            }
+        if let Err(error) = crate::platform::clipboard::copy(&text)
+            && let Some(app) = crate::app()
+        {
+            // i18n: error line over the chat when a copy icon could not put the text on the clipboard; {} is the system's reason
+            app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy: {}", error));
         }
     });
     bridge.on_open(|block| {

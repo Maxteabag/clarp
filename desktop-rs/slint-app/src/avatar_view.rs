@@ -275,7 +275,7 @@ fn scan_prewarm_jobs() -> Vec<Job> {
         .filter(|p| clarp_core::media::is_sized_portrait(p))
         .filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p)))
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|a| std::cmp::Reverse(a.0));
     // Enough for a large roster at a size or two.
     files.into_iter().take(400).map(|(_, path)| Job { path, sources: Vec::new(), side: 0 }).collect()
 }

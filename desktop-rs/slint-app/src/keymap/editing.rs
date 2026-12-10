@@ -98,7 +98,7 @@ pub fn clashes(overrides: &Overrides) -> Vec<Clash> {
                 match seen.get(key) {
                     Some((_, true)) => continue,
                     Some((other, false)) if *other != entry.action => {
-                        found.push(Clash { state: *name, key: key.clone(), actions: [*other, entry.action] });
+                        found.push(Clash { state: name, key: key.clone(), actions: [*other, entry.action] });
                     }
                     _ => {
                         seen.insert(key.clone(), (entry.action, entry.native));

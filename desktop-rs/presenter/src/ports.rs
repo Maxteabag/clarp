@@ -6,12 +6,15 @@
 //! [`crate::engine_adapters`]), while headless unit tests inject lightweight
 //! in-memory fakes with zero Slint and zero Tokio overhead.
 
+use clarp_core::dashboards::{DashboardDetail, DashboardSummary};
 use clarp_core::hosts::SavedHost;
 use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionsSummary};
 use clarp_core::json::Object;
 use clarp_core::notify_events::Settings as NotifyEventSettings;
+use clarp_core::protocol::Agent;
 use clarp_core::stories::AgentStoryGroup;
 use clarp_core::transit::Flow as TransitFlow;
+use clarp_engine::publications::{Publication, State as PublicationsState};
 use clarp_engine::transit::Options as TransitOptions;
 use serde_json::Value;
 
@@ -116,4 +119,69 @@ pub trait BadgeSummaryPort {
 pub trait SavedHostsPort {
     fn base_url(&self) -> &str;
     fn saved_hosts(&self) -> Vec<SavedHost>;
+}
+
+/// Read-only port for Composer 2.0 mentions, skills, and inline model/effort popover.
+pub trait MentionDataPort {
+    fn roster_agents(&self) -> &[Agent];
+    fn selected_session(&self) -> &str;
+    fn last_backend(&self) -> String;
+    fn backend_options(&self) -> Vec<Value>;
+    fn models_for_backend(&self, backend: &str) -> Vec<Value>;
+    fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value>;
+}
+
+/// Read-only port for New Session Hub, Start Agent dialog, and Instant New Chat Canvas.
+pub trait LaunchDataPort {
+    fn connected(&self) -> bool;
+    fn error(&self) -> &str;
+    fn last_backend(&self) -> String;
+    fn last_working_directory(&self) -> String;
+    fn backend_options(&self) -> Vec<Value>;
+    fn models_for_backend(&self, backend: &str) -> Vec<Value>;
+    fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value>;
+    fn matching_contacts(&self, query: &str) -> Vec<Value>;
+    fn roster_agents(&self) -> &[Agent];
+    fn starting_contact(&self) -> String;
+    fn launch_directories(&self) -> &[Value];
+    fn launch_directories_loading(&self) -> bool;
+    fn model_catalog_pending(&self) -> bool;
+    fn keyboard_focus(&self) -> bool;
+    fn directory_suggestions(&self) -> Vec<String>;
+    fn favorite_paths(&self) -> Vec<String>;
+    fn available_mcp_servers(&self) -> &[Value];
+    fn backend_supports_resume(&self, backend: &str) -> bool;
+    fn backend_supports_fork(&self, backend: &str) -> bool;
+    fn past_sessions(&self) -> &[Value];
+    fn past_sessions_loading(&self) -> bool;
+}
+
+/// Read-only port for projecting an agent's Publications gallery.
+pub trait PublicationsDataPort {
+    fn chat_name(&self, session: &str) -> String;
+    fn publications_state(&self, session: &str) -> PublicationsState;
+    fn publications(&self, session: &str) -> &[Publication];
+    fn artifact_status(&self, artifact_id: &str) -> &str;
+    fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str>;
+}
+
+/// Read-only port for projecting the Dashboards surface.
+pub trait DashboardsDataPort {
+    fn dashboards(&self) -> &[DashboardSummary];
+    fn selected_dashboard_id(&self) -> &str;
+    fn active_dashboard(&self) -> Option<&DashboardDetail>;
+    fn dashboards_loading(&self) -> bool;
+    fn dashboard_detail_loading(&self) -> bool;
+    fn dashboard_action_running(&self) -> bool;
+    fn dashboards_error(&self) -> &str;
+    fn dashboards_toast(&self) -> &str;
+    fn dashboards_dir(&self) -> &str;
+}
+
+/// Read-only port for projecting Quick-Summon targets and default backend resolution.
+pub trait QuickSummonDataPort {
+    fn selected_session(&self) -> &str;
+    fn roster_agents(&self) -> &[Agent];
+    fn quick_start_backend(&self) -> String;
+    fn backend_options(&self) -> Vec<Value>;
 }

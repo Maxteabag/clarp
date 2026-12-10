@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use clarp_core::stories::{StepOutcome, StoryMediaKind, StorySlide, StoryViewerNavigator};
+use clarp_core::stories::{StepOutcome, StorySlide, StoryViewerNavigator};
 use clarp_engine::Change;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -709,7 +709,7 @@ fn decode_story_media(bytes: &[u8], is_gif: bool) -> Result<Vec<DecodedFrame>, S
             let mut out = Vec::with_capacity(frames.len().min(60));
             for frame in frames.into_iter().take(60) {
                 let (num, den) = frame.delay().numer_denom_ms();
-                let ms = if den == 0 { 100 } else { (num / den).max(30) };
+                let ms = num.checked_div(den).map_or(100, |d| d.max(30));
                 let rgba = downscale_if_needed(image::DynamicImage::ImageRgba8(frame.into_buffer()));
                 let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                     rgba.as_raw(),

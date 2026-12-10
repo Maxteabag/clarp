@@ -40,7 +40,7 @@ fn panel_routing_keeps_every_artifact_inline_without_external_spawn() {
 
 #[test]
 fn natural_page_numbers_sort_numerically() {
-    let mut paths = vec![
+    let mut paths = [
         PathBuf::from("/tmp/page-10.png"),
         PathBuf::from("/tmp/page-2.png"),
         PathBuf::from("/tmp/page-1.png"),

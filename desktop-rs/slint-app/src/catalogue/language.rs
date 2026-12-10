@@ -32,7 +32,7 @@ pub(super) fn register() -> Vec<Setting> {
                 options
             },
             |app| crate::language::stored(app.engine.borrow().settings()),
-            |app, window, value| crate::language::choose(app, window, value),
+            crate::language::choose,
         )
         // i18n: Settings > Appearance, row label (noun): the setting that picks the app's language
         .label_from(|_| tr!("Language"))

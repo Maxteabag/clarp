@@ -79,15 +79,21 @@ pub(crate) fn sync_rows(
         if shown[old] != fresh[index] {
             updated += 1;
             let mut next = rows[index].take().expect("each row is used once");
+            let mut skip_outer = false;
             if let Some(prev) = model.row_data(old)
                 && prev.id == next.id
             {
                 let nested_changed = reuse_message_row_models(&prev, &mut next);
-                if nested_changed && prev == next {
-                    on_in_place_nested(next.id.as_str());
+                if prev == next {
+                    if nested_changed {
+                        on_in_place_nested(next.id.as_str());
+                    }
+                    skip_outer = true;
                 }
             }
-            model.set_row_data(old, next);
+            if !skip_outer {
+                model.set_row_data(old, next);
+            }
             record_in_place_update();
         }
     }

@@ -126,6 +126,7 @@ impl Cadence {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn target_cadence(
     demand: Demand,
     window_shown: bool,

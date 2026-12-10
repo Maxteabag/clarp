@@ -190,10 +190,10 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     }
     // Text selection colours: the theme's own, else a translucent accent wash
     // over the theme's normal text colour.
-    if pick("selection").is_none() {
-        if let Some(accent) = pick("accent") {
-            palette.set_selection(slint::Color::from_argb_u8(90, accent.red(), accent.green(), accent.blue()));
-        }
+    if pick("selection").is_none()
+        && let Some(accent) = pick("accent")
+    {
+        palette.set_selection(slint::Color::from_argb_u8(90, accent.red(), accent.green(), accent.blue()));
     }
     if let Some(text) = pick("selectedText").or_else(|| pick("text")) {
         palette.set_selected_text(text);

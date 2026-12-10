@@ -423,7 +423,7 @@ impl Coordinator {
                 offer_locally(&self.shared, &self.sink, &events)
             } else if let Some(connection) = connection.as_ref() {
                 let bytes = serde_json::to_vec(&events).unwrap_or_default();
-                let reply = Self::call(&connection, &service, "offer", &(bytes,)).await;
+                let reply = Self::call(connection, &service, "offer", &(bytes,)).await;
                 lock(&self.shared).sending = false;
                 reply.ok().and_then(|m| m.body().deserialize::<bool>().ok()).unwrap_or(false)
             } else {

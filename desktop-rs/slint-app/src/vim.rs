@@ -554,12 +554,12 @@ impl Line {
             _ if chord.starts_with("Ctrl+") || chord.contains("Alt+") => {}
             _ => {
                 let mut chars = text.chars();
-                if let (Some(c), None) = (chars.next(), chars.next()) {
-                    if !c.is_control() {
-                        self.text.push(c);
-                        self.choices.clear();
-                        self.chosen = None;
-                    }
+                if let (Some(c), None) = (chars.next(), chars.next())
+                    && !c.is_control()
+                {
+                    self.text.push(c);
+                    self.choices.clear();
+                    self.chosen = None;
                 }
             }
         }

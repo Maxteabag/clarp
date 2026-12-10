@@ -481,10 +481,10 @@ fn collect_desktop_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Boundary gate: every non-test, non-e2e `.rs` and `.slint` source file across
 /// `desktop-rs/{core,net,engine,presenter,slint-app,component-lab}` must stay at
-/// or below 1,400 lines to prevent monolithic re-accumulation.
+/// or below 1,000 lines to prevent monolithic re-accumulation.
 #[test]
-fn no_desktop_source_file_exceeds_1400_lines() {
-    const MAX_LINES: usize = 1400;
+fn no_desktop_source_file_exceeds_1000_lines() {
+    const MAX_LINES: usize = 1000;
     let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let crates = ["core", "net", "engine", "presenter", "slint-app", "component-lab"];
 

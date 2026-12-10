@@ -16,9 +16,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use clarp_core::protocol::display_name;
 use clarp_core::tr;
-use clarp_engine::{Change, Engine};
+use clarp_engine::Change;
+use clarp_presenter::quick_summon::{self as presenter, TargetEntry};
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -27,6 +27,10 @@ use crate::{
     pump_now, with_window,
 };
 
+#[allow(unused_imports)]
+pub use clarp_presenter::quick_summon::{
+    CLI_FLAG, IPC_CONTEXT_FLAG, IPC_CONTEXT_PREFIX, NEW_CHAT_SESSION,
+};
 #[allow(unused_imports)]
 pub use context::{
     ActiveWindow, CliOptions, SingleInstanceCommand, WindowGeometry, capture_active_window,
@@ -41,34 +45,10 @@ use context::{capture_window_screenshot_blocking, restore_previous_window};
 /// Overlay name owned by this module in `AppWindow.overlay`.
 pub const OVERLAY: &str = "quick-summon";
 
-/// CLI flag that summons the floating prompt overlay.
-pub const CLI_FLAG: &str = "--quick-summon";
-
-/// Internal single-instance argument carrying pre-captured active window context
-/// from the invoking process before the running window takes focus.
-pub const IPC_CONTEXT_FLAG: &str = "--quick-summon-context";
-pub const IPC_CONTEXT_PREFIX: &str = "--quick-summon-context=";
-
-/// Sentinel session identifier representing a brand-new anonymous quick chat.
-pub const NEW_CHAT_SESSION: &str = "__new__";
-
-/// Maximum recent agents shown in the target selector (excluding "New quick chat").
-const MAX_RECENT_TARGETS: usize = 8;
-
 /// Duration the post-send confirmation toast stays visible.
 const TOAST_DURATION: Duration = Duration::from_millis(2600);
 
-
 // ---- Runtime state & Slint bridge ------------------------------------------
-
-#[derive(Clone)]
-struct TargetEntry {
-    session: String,
-    name: String,
-    detail: String,
-    is_new: bool,
-    busy: bool,
-}
 
 enum PendingDispatch {
     WaitingNewAgent {
@@ -111,83 +91,6 @@ pub fn is_open(app: &App) -> bool {
     *app.overlay.borrow() == OVERLAY
 }
 
-fn build_targets(engine: &Engine, recent: &[String]) -> Vec<TargetEntry> {
-    let mut entries = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let selected = engine.selected_session();
-
-    let push_agent = |entries: &mut Vec<TargetEntry>,
-                      seen: &mut std::collections::HashSet<String>,
-                      agent: &clarp_core::protocol::Agent,
-                      is_last_active: bool| {
-        if agent.janitor || !seen.insert(agent.session.clone()) {
-            return;
-        }
-        let busy = matches!(agent.latest_state.as_str(), "thinking" | "tool" | "compacting");
-        let detail = if is_last_active {
-            // i18n: quick-summon target selector subtitle for the currently active agent
-            tr!("Last active")
-        } else if busy {
-            // i18n: quick-summon target selector subtitle when an agent is busy
-            tr!("Working")
-        } else {
-            agent.backend.clone()
-        };
-        entries.push(TargetEntry {
-            session: agent.session.clone(),
-            name: display_name(agent).to_owned(),
-            detail,
-            is_new: false,
-            busy,
-        });
-    };
-
-    // 1. Default target: currently active agent.
-    if !selected.is_empty()
-        && let Some(agent) = engine.roster().find(selected)
-    {
-        push_agent(&mut entries, &mut seen, agent, true);
-    }
-
-    // 2. "New quick chat" right after the active agent (or first when no agents exist yet).
-    entries.push(TargetEntry {
-        session: NEW_CHAT_SESSION.to_owned(),
-        // i18n: quick-summon target option that starts a fresh quick chat
-        name: tr!("New quick chat"),
-        // i18n: quick-summon subtitle for starting a new quick chat
-        detail: tr!("New session"),
-        is_new: true,
-        busy: false,
-    });
-
-    // 3. Recently opened agents in this window.
-    for session in recent {
-        if entries.len() > MAX_RECENT_TARGETS {
-            break;
-        }
-        if let Some(agent) = engine.roster().find(session) {
-            push_agent(&mut entries, &mut seen, agent, false);
-        }
-    }
-
-    // 4. Remaining agents sorted by most recent activity.
-    let mut by_activity: Vec<&clarp_core::protocol::Agent> = engine
-        .roster()
-        .agents()
-        .iter()
-        .filter(|a| !a.janitor && !seen.contains(&a.session))
-        .collect();
-    by_activity.sort_by(|a, b| b.last_activity.cmp(&a.last_activity));
-    for agent in by_activity {
-        if entries.len() > MAX_RECENT_TARGETS {
-            break;
-        }
-        push_agent(&mut entries, &mut seen, agent, false);
-    }
-
-    entries
-}
-
 fn sync_bridge(app: &App, window: &AppWindow) {
     let bridge = window.global::<QuickSummonBridge>();
     let connected = app.engine.borrow().connected();
@@ -195,9 +98,7 @@ fn sync_bridge(app: &App, window: &AppWindow) {
 
     STATE.with(|cell| {
         let mut state = cell.borrow_mut();
-        if state.targets.is_empty() {
-            state.target_index = 0;
-        } else if state.target_index >= state.targets.len() {
+        if state.targets.is_empty() || state.target_index >= state.targets.len() {
             state.target_index = 0;
         }
 
@@ -270,7 +171,7 @@ pub fn open(
     let targets = {
         let engine = app.engine.borrow();
         let recent = app.recent.borrow();
-        build_targets(&engine, &recent)
+        presenter::build_targets(&*engine, &recent)
     };
     STATE.with(|cell| {
         let mut state = cell.borrow_mut();
@@ -319,12 +220,10 @@ pub fn dismiss(app: &Rc<App>, window: &AppWindow) {
 fn step_target(app: &App, window: &AppWindow, delta: i32) {
     STATE.with(|cell| {
         let mut state = cell.borrow_mut();
-        let len = state.targets.len();
-        if len == 0 {
+        if state.targets.is_empty() {
             return;
         }
-        let next = (state.target_index as i32 + delta).rem_euclid(len as i32) as usize;
-        state.target_index = next;
+        state.target_index = presenter::step_target_index(state.target_index, state.targets.len(), delta);
         state.user_picked_target = true;
     });
     sync_bridge(app, window);
@@ -510,21 +409,7 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     bridge.set_status_note("".into());
 
     if effective_session == NEW_CHAT_SESSION {
-        let backend = {
-            let engine = app.engine.borrow();
-            let quick = engine.quick_start_backend();
-            if !quick.is_empty() {
-                quick
-            } else {
-                engine
-                    .backend_options()
-                    .first()
-                    .and_then(|v| v.get("id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("claude")
-                    .to_owned()
-            }
-        };
+        let backend = presenter::resolve_default_backend(&*app.engine.borrow());
         let started = app.engine.borrow_mut().start_anonymous_agent(&backend, "", "");
         if !started {
             // i18n: quick-summon inline warning when a new anonymous chat could not be started
@@ -622,7 +507,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
         let new_targets = {
             let engine = app.engine.borrow();
             let recent = app.recent.borrow();
-            build_targets(&engine, &recent)
+            presenter::build_targets(&*engine, &recent)
         };
         STATE.with(|cell| {
             let mut state = cell.borrow_mut();
@@ -631,14 +516,11 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
                 .get(state.target_index)
                 .map(|t| t.session.clone());
             state.targets = new_targets;
-            if state.user_picked_target
-                && let Some(prev) = prev_session
-                && let Some(idx) = state.targets.iter().position(|t| t.session == prev)
-            {
-                state.target_index = idx;
-            } else {
-                state.target_index = 0;
-            }
+            state.target_index = presenter::reconcile_target_index(
+                &state.targets,
+                state.user_picked_target,
+                prev_session.as_deref(),
+            );
         });
         sync_bridge(app, window);
     }
@@ -804,7 +686,7 @@ pub fn wire(window: &AppWindow) {
         with_window(|app, window| submit(app, window, force_open));
     });
     bridge.on_dismiss(|| {
-        with_window(|app, window| dismiss(app, window));
+        with_window(dismiss);
     });
     bridge.on_step_target(|delta| {
         with_window(|app, window| step_target(app, window, delta));

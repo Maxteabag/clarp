@@ -7,10 +7,12 @@ mod switcher_ops;
 
 pub use dispatch::{new_workspace, run};
 pub use switcher_ops::{
-    close_overlay, close_switcher, keymap_export, keymap_import, open_overlay, open_picker,
+    close_overlay, close_switcher, keymap_export, keymap_import, open_overlay,
     open_switcher, refresh_keys, refresh_switcher, roster_note, save_overrides, switcher_adjusted,
     switcher_chosen, switcher_moved, switcher_tab, toggle_explanations,
 };
+#[cfg(feature = "e2e")]
+pub use switcher_ops::open_picker;
 
 use switcher_ops::surface_takes_keyboard;
 
@@ -435,11 +437,9 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         return false;
     }
     let state = context(&app, &window);
-    if state == "find" {
-        if crate::find_view::key(&app, &window, &chord) {
-            show_hints(&app, &window);
-            return true;
-        }
+    if state == "find" && crate::find_view::key(&app, &window, &chord) {
+        show_hints(&app, &window);
+        return true;
     }
     // The field's own editing keys (copy, paste, select all, undo) stay
     // the field's; past them it types as the composer does.
@@ -499,20 +499,20 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
         return used;
     }
     // ---- vim mode: Normal mode's keys and the command line come first.
-    if vim_on(&app) {
-        if let Some(used) = crate::vim_view::key(&app, &window, state, text, &chord) {
-            return used;
-        }
+    if vim_on(&app)
+        && let Some(used) = crate::vim_view::key(&app, &window, state, text, &chord)
+    {
+        return used;
     }
     // A double press runs on its second press; the first did its own thing.
     let window_ms = keymap::double_press_window(app.engine.borrow().settings().get("keymap/doublePressMs").and_then(serde_json::Value::as_i64));
     let second = PRESSES.with(|p| p.borrow_mut().press(&chord, std::time::Instant::now(), window_ms, repeat));
-    if second && state != "hints" {
-        if let Some(action) = keymap::double_action(state, &chord, &overrides(&app), facts(&app, &window)) {
-            let ran = run(&app, &window, action);
-            show_hints(&app, &window);
-            return ran;
-        }
+    if second && state != "hints"
+        && let Some(action) = keymap::double_action(state, &chord, &overrides(&app), facts(&app, &window))
+    {
+        let ran = run(&app, &window, action);
+        show_hints(&app, &window);
+        return ran;
     }
     // The search page's tabs: Ctrl+1/2/3, and Tab / Shift+Tab to step.
     if state == "modal" && app.switcher.borrow().open && app.switcher.borrow().messages_only && app.switcher.borrow().picker.is_empty() {
@@ -533,18 +533,21 @@ fn run_shortcut(text: &str, control: bool, alt: bool, shift: bool, meta: bool, r
     // The switcher's own key for message search (Ctrl+F, as bound) turns it
     // into message search, with the words already typed: the key is not lost
     // to the text field, and the words are not typed twice.
-    if state == "modal" && app.switcher.borrow().open && app.switcher.borrow().picker.is_empty() && !app.switcher.borrow().messages_only {
-        if matches!(keymap::action_for("main", &chord, &overrides(&app), facts(&app, &window)), Some("search-messages" | "find-in-chat")) {
-            let query = app.switcher.borrow().query.clone();
-            run(&app, &window, "search-messages");
-            if !query.is_empty() {
-                app.switcher.borrow_mut().query = query.clone();
-                window.invoke_set_switcher_query(query.into());
-                refresh_switcher(&app, &window);
-            }
-            show_hints(&app, &window);
-            return true;
+    if state == "modal"
+        && app.switcher.borrow().open
+        && app.switcher.borrow().picker.is_empty()
+        && !app.switcher.borrow().messages_only
+        && matches!(keymap::action_for("main", &chord, &overrides(&app), facts(&app, &window)), Some("search-messages" | "find-in-chat"))
+    {
+        let query = app.switcher.borrow().query.clone();
+        run(&app, &window, "search-messages");
+        if !query.is_empty() {
+            app.switcher.borrow_mut().query = query.clone();
+            window.invoke_set_switcher_query(query.into());
+            refresh_switcher(&app, &window);
         }
+        show_hints(&app, &window);
+        return true;
     }
     if state == "hints" {
         let action = keymap::action_for(state, &chord, &overrides(&app), facts(&app, &window));

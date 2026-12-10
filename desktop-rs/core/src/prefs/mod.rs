@@ -20,6 +20,7 @@
 mod io;
 mod schema;
 mod specs;
+mod specs_extra;
 
 pub use io::{
     adjust, choice_of, current, default_value, display, display_local, flag,

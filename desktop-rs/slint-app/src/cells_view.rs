@@ -117,10 +117,11 @@ pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bo
         // When older history exists above the loaded page (`has_more`), do not
         // dump artifacts from unloaded historical turns onto the first/latest
         // loaded reply (which buries recent messages under stacks of old cards).
-        if has_more && let Some(oldest) = earliest_loaded {
-            if (!trace.trim().is_empty() && created < oldest) || created < oldest.saturating_sub(60_000) {
-                continue;
-            }
+        if has_more
+            && let Some(oldest) = earliest_loaded
+            && ((!trace.trim().is_empty() && created < oldest) || created < oldest.saturating_sub(60_000))
+        {
+            continue;
         }
         let after = stamps.iter().enumerate().filter_map(|(i, s)| s.filter(|s| *s >= created).map(|s| (s, i))).min_by_key(|(s, _)| *s);
         let at = after.map(|(_, i)| i).or(last);

@@ -281,10 +281,10 @@ mod imp {
             );
             if !ctrl && !other_mods && event.keyval() == gtk::gdk::keys::constants::Escape {
                 let _ = slint::invoke_from_event_loop(|| {
-                    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-                        if crate::artifact_panel::is_open(&window) {
-                            crate::artifact_panel::close(&app, &window);
-                        }
+                    if let (Some(app), Some(window)) = (crate::app(), crate::window())
+                        && crate::artifact_panel::is_open(&window)
+                    {
+                        crate::artifact_panel::close(&app, &window);
                     }
                 });
                 return gtk::glib::Propagation::Stop;
@@ -460,13 +460,13 @@ mod imp {
             return;
         }
         LIVE.with(|l| {
-            if let Some(live) = l.borrow_mut().as_mut() {
-                if phys != live.phys {
-                    if let Err(error) = apply_bounds(&live.webview, phys) {
-                        eprintln!("clarp-slint: webview set_bounds failed: {error}");
-                    } else {
-                        live.phys = phys;
-                    }
+            if let Some(live) = l.borrow_mut().as_mut()
+                && phys != live.phys
+            {
+                if let Err(error) = apply_bounds(&live.webview, phys) {
+                    eprintln!("clarp-slint: webview set_bounds failed: {error}");
+                } else {
+                    live.phys = phys;
                 }
             }
         });
@@ -500,17 +500,17 @@ mod imp {
         // or before the panel has measurable geometry.
         if !visible || !phys.is_usable() {
             let became_hidden = LIVE.with(|l| {
-                if let Some(live) = l.borrow_mut().as_mut() {
-                    if live.visible {
-                        let _ = live.webview.set_visible(false);
-                        live.visible = false;
-                        #[cfg(target_os = "linux")]
-                        {
-                            flush_gtk();
-                            live.gtk_pump = None;
-                        }
-                        return true;
+                if let Some(live) = l.borrow_mut().as_mut()
+                    && live.visible
+                {
+                    let _ = live.webview.set_visible(false);
+                    live.visible = false;
+                    #[cfg(target_os = "linux")]
+                    {
+                        flush_gtk();
+                        live.gtk_pump = None;
                     }
+                    return true;
                 }
                 false
             });

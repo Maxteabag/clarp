@@ -44,10 +44,12 @@ type PictureKey = (String, String);
 const PICTURES_CAP: usize = 64;
 const PICTURES_MAX_BYTES: usize = 32 * 1024 * 1024;
 
+type PictureRequestEntry = (TranscriptImageRequest, Option<u64>, u32);
+
 thread_local! {
     static PICTURES: std::cell::RefCell<crate::model_sync::LruCache<PictureKey, Picture>> =
         std::cell::RefCell::new(crate::model_sync::LruCache::new(PICTURES_CAP));
-    static PICTURE_REQUESTS: std::cell::RefCell<std::collections::HashMap<PictureKey, (TranscriptImageRequest, Option<u64>, u32)>> = std::cell::RefCell::default();
+    static PICTURE_REQUESTS: std::cell::RefCell<std::collections::HashMap<PictureKey, PictureRequestEntry>> = std::cell::RefCell::default();
     /// Bumped whenever a picture lands, so rows with images are drawn again.
     static PICTURES_LANDED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -429,9 +431,6 @@ pub fn with_images(block: &clarp_engine::blocks::Block, literal: bool, session: 
 pub fn pictures_landed() -> u64 {
     PICTURES_LANDED.with(std::cell::Cell::get)
 }
-
-/// A Host-relative media path (`/media/<asset>`); iOS also plays https
-/// links, but the app only fetches from its Host, with its token.
 
 #[cfg(test)]
 mod picture_tests {

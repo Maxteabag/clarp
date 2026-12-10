@@ -613,11 +613,12 @@ pub(super) fn seek_tick(app: &App) -> bool {
     // estimates that shift as it draws them, so paging by them can pass
     // the card back and forth), and then its own report places it. The
     // transcript takes a few frames; the card reports every 150 ms.
-    if rows_asked < 3 && (rows_asked == 0 || waited >= Duration::from_millis(700)) {
-        if let Some(row) = row_of(app, &id) {
-            seek_row_asked(app, row, direction);
-            return true;
-        }
+    if rows_asked < 3
+        && (rows_asked == 0 || waited >= Duration::from_millis(700))
+        && let Some(row) = row_of(app, &id)
+    {
+        seek_row_asked(app, row, direction);
+        return true;
     }
     if rows_asked > 0 && rows_asked < 3 {
         return true;

@@ -1,0 +1,105 @@
+import { Palette, Look } from "../theme.slint";
+import { ChatMenu, ChatMenuItem } from "models.slint";
+
+export component ChatMenuPopup inherits Rectangle {
+    in property <string> session;
+    callback open-terminal();
+  height: menu-list.preferred-height;
+  border-radius: Look.keyboard-focus ? 2px : 10px;
+  border-width: 1px;
+  border-color: Palette.border;
+  background: Palette.raised;
+  drop-shadow-blur: Look.keyboard-focus ? 0px : 20px;
+  drop-shadow-offset-y: Look.keyboard-focus ? 0px : 6px;
+  drop-shadow-color: #00000038;
+  // Clicks inside stay inside.
+  TouchArea { }
+  menu-list := VerticalLayout {
+      padding: Look.keyboard-focus ? 3px : 5px;
+      spacing: Look.keyboard-focus ? 0px : 2px;
+      if ChatMenu.submenu != "": ChatMenuItem {
+          id: "chat-menu-back";
+          // i18n: chat's ⋯ submenu, back item that returns to the main chat menu
+          text: "‹  " + @tr("Back");
+          clicked => { ChatMenu.submenu = ""; }
+      }
+      if ChatMenu.submenu != "": Rectangle { height: 1px; background: Palette.rule; }
+      // Words in this chat: the find bar (Ctrl+F).
+      if ChatMenu.submenu == "": ChatMenuItem {
+          id: "chat-menu-search";
+          // i18n: the chat's ⋯ menu, item (an action) that opens the find bar to search this chat's messages
+          text: @tr("search.in_chat" => "Search in chat");
+          key: "Ctrl+F";
+          clicked => { ChatMenu.search-in-chat(); }
+      }
+      if ChatMenu.submenu == "" && ChatMenu.coordination-shown: ChatMenuItem {
+          id: "chat-menu-coordination";
+          // i18n: chat's ⋯ menu, item that opens the choice of how messages between agents show in this chat (noun phrase)
+          text: @tr("Messages between agents");
+          value: ChatMenu.coordination-label;
+          clicked => { ChatMenu.submenu = "coordination"; }
+      }
+      if ChatMenu.submenu == "" && ChatMenu.view-shown: ChatMenuItem {
+          id: "chat-menu-view";
+          // i18n: chat's ⋯ menu, item that opens the choice of how this chat is shown (noun)
+          text: @tr("Chat view");
+          value: ChatMenu.view-label;
+          clicked => { ChatMenu.submenu = "view"; }
+      }
+      if ChatMenu.submenu == "" && ChatMenu.activity-shown: ChatMenuItem {
+          id: "chat-menu-activity";
+          // i18n: chat's ⋯ menu, item that opens the choice of how the agent's tool calls show in this chat (noun)
+          text: @tr("Tool activity");
+          value: ChatMenu.activity-label;
+          clicked => { ChatMenu.submenu = "activity"; }
+      }
+      if ChatMenu.submenu == "": ChatMenuItem {
+          id: "chat-menu-snooze";
+          // i18n: chat's ⋯ menu, item that opens the choices to silence this chat's notifications for a while (verb)
+          text: @tr("Snooze");
+          value: ChatMenu.snooze-label;
+          clicked => { ChatMenu.submenu = "snooze"; }
+      }
+      // The agent's artifacts, as its profile's Artifacts shows them.
+      if ChatMenu.submenu == "": ChatMenuItem {
+          id: "chat-menu-artifacts";
+          // i18n: chat's ⋯ menu, item that opens the agent's artifacts (published files, reports, documents) (noun)
+          text: @tr("Artifacts");
+          clicked => { ChatMenu.artifacts(); }
+      }
+      if ChatMenu.submenu == "" && !Look.keyboard-focus && root.session != "": ChatMenuItem {
+          id: "chat-menu-terminal";
+          // i18n: chat's ⋯ menu, item that opens the agent's terminal
+          text: @tr("Open terminal");
+          clicked => { ChatMenu.open = ""; root.open-terminal(); }
+      }
+      if ChatMenu.submenu == "coordination": VerticalLayout {
+          for choice in ChatMenu.coordination-choices: ChatMenuItem {
+              id: "chat-menu-coordination:" + choice.value;
+              text: (choice.current ? "✓  " : "     ") + choice.label;
+              clicked => { ChatMenu.pick("coordination", choice.value); }
+          }
+      }
+      if ChatMenu.submenu == "view": VerticalLayout {
+          for choice in ChatMenu.view-choices: ChatMenuItem {
+              id: "chat-menu-view:" + choice.value;
+              text: (choice.current ? "✓  " : "     ") + choice.label;
+              clicked => { ChatMenu.pick("view", choice.value); }
+          }
+      }
+      if ChatMenu.submenu == "snooze": VerticalLayout {
+          for choice in ChatMenu.snooze-choices: ChatMenuItem {
+              id: "chat-menu-snooze:" + choice.value;
+              text: (choice.current ? "✓  " : "     ") + choice.label;
+              clicked => { ChatMenu.pick("snooze", choice.value); }
+          }
+      }
+      if ChatMenu.submenu == "activity": VerticalLayout {
+          for choice in ChatMenu.activity-choices: ChatMenuItem {
+              id: "chat-menu-activity:" + choice.value;
+              text: (choice.current ? "✓  " : "     ") + choice.label;
+              clicked => { ChatMenu.pick("activity", choice.value); }
+          }
+      }
+  }
+}

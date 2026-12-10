@@ -84,60 +84,59 @@ pub fn open_message_sources(app: &App, window: &AppWindow, pane_id: &str, messag
 /// Opens a cited source target: local `file://` targets open directly in Living
 /// Canvas with line numbers; web URLs open in the system browser.
 pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &str) {
-    if kind == "file" || target.starts_with("file://") {
-        if let Some((path, range)) = parse_file_url(target) {
-            if let Ok(raw) = std::fs::read_to_string(&path) {
-                let capped = if raw.len() > 256 * 1024 {
-                    raw.chars().take(256 * 1024).collect::<String>()
-                } else {
-                    raw
-                };
-                let (shown_text, subtitle) = if let Some((start, end)) = range {
-                    let all_lines: Vec<&str> = capped.lines().collect();
-                    let lo = start.saturating_sub(1).min(all_lines.len());
-                    let hi = end.min(all_lines.len()).max(lo);
-                    let snippet = if lo < hi {
-                        all_lines[lo..hi]
-                            .iter()
-                            .enumerate()
-                            .map(|(i, l)| format!("{:>4} | {l}", lo + i + 1))
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    } else {
-                        capped.clone()
-                    };
-                    let sub = if start == end {
-                        format!("{} · L{start}", path.display())
-                    } else {
-                        format!("{} · L{start}-L{end}", path.display())
-                    };
-                    (snippet, sub)
-                } else {
-                    (capped, path.display().to_string())
-                };
-                let lang = path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("text")
-                    .to_owned();
-                let title = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("file")
-                    .to_owned();
-                let block = MessageBlock {
-                    kind: "code".into(),
-                    language: lang.into(),
-                    text: shown_text.into(),
-                    ..MessageBlock::default()
-                };
-                show_block(app, window, block, TableRow::default(), ModelRc::default());
-                let bridge = window.global::<ArtifactPanelBridge>();
-                bridge.set_title(title.into());
-                bridge.set_subtitle(subtitle.into());
-                return;
-            }
-        }
+    if (kind == "file" || target.starts_with("file://"))
+        && let Some((path, range)) = parse_file_url(target)
+        && let Ok(raw) = std::fs::read_to_string(&path)
+    {
+        let capped = if raw.len() > 256 * 1024 {
+            raw.chars().take(256 * 1024).collect::<String>()
+        } else {
+            raw
+        };
+        let (shown_text, subtitle) = if let Some((start, end)) = range {
+            let all_lines: Vec<&str> = capped.lines().collect();
+            let lo = start.saturating_sub(1).min(all_lines.len());
+            let hi = end.min(all_lines.len()).max(lo);
+            let snippet = if lo < hi {
+                all_lines[lo..hi]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, l)| format!("{:>4} | {l}", lo + i + 1))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                capped.clone()
+            };
+            let sub = if start == end {
+                format!("{} · L{start}", path.display())
+            } else {
+                format!("{} · L{start}-L{end}", path.display())
+            };
+            (snippet, sub)
+        } else {
+            (capped, path.display().to_string())
+        };
+        let lang = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("text")
+            .to_owned();
+        let title = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("file")
+            .to_owned();
+        let block = MessageBlock {
+            kind: "code".into(),
+            language: lang.into(),
+            text: shown_text.into(),
+            ..MessageBlock::default()
+        };
+        show_block(app, window, block, TableRow::default(), ModelRc::default());
+        let bridge = window.global::<ArtifactPanelBridge>();
+        bridge.set_title(title.into());
+        bridge.set_subtitle(subtitle.into());
+        return;
     }
     crate::open_link(target);
 }
@@ -337,48 +336,48 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
 
     // 3. Terminal tab: recent shell command executions & outputs.
     let mut term: Vec<PanelTerminalEntry> = Vec::new();
-    if !session.is_empty() {
-        if let Some(conv) = engine.conversation(&session) {
-            for msg in conv.rows().iter().rev() {
-                for (ti, tool) in msg.tools.iter().enumerate().rev() {
-                    let name = tool
-                        .get("name")
-                        .or_else(|| tool.get("tool"))
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    if !is_shell_tool(name) {
-                        continue;
-                    }
-                    let cmd = tool_input_string(tool, &["CommandLine", "command", "cmd", "script"]);
-                    let fallback = tool
-                        .get("summary")
-                        .and_then(Value::as_str)
-                        .unwrap_or(name)
-                        .to_owned();
-                    let command = if cmd.is_empty() { fallback } else { cmd };
-                    let status = tool
-                        .get("status")
-                        .and_then(Value::as_str)
-                        .unwrap_or("completed")
-                        .to_owned();
-                    let output = tool_output_string(tool);
-                    let stamp = chrono::DateTime::parse_from_rfc3339(&msg.timestamp)
-                        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-                        .unwrap_or_default();
-                    term.push(PanelTerminalEntry {
-                        id: format!("{}:{ti}", msg.id).into(),
-                        command: command.into(),
-                        status: status.into(),
-                        output: output.into(),
-                        stamp: stamp.into(),
-                    });
-                    if term.len() >= 30 {
-                        break;
-                    }
+    if !session.is_empty()
+        && let Some(conv) = engine.conversation(&session)
+    {
+        for msg in conv.rows().iter().rev() {
+            for (ti, tool) in msg.tools.iter().enumerate().rev() {
+                let name = tool
+                    .get("name")
+                    .or_else(|| tool.get("tool"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                if !is_shell_tool(name) {
+                    continue;
                 }
+                let cmd = tool_input_string(tool, &["CommandLine", "command", "cmd", "script"]);
+                let fallback = tool
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .unwrap_or(name)
+                    .to_owned();
+                let command = if cmd.is_empty() { fallback } else { cmd };
+                let status = tool
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or("completed")
+                    .to_owned();
+                let output = tool_output_string(tool);
+                let stamp = chrono::DateTime::parse_from_rfc3339(&msg.timestamp)
+                    .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                    .unwrap_or_default();
+                term.push(PanelTerminalEntry {
+                    id: format!("{}:{ti}", msg.id).into(),
+                    command: command.into(),
+                    status: status.into(),
+                    output: output.into(),
+                    stamp: stamp.into(),
+                });
                 if term.len() >= 30 {
                     break;
                 }
+            }
+            if term.len() >= 30 {
+                break;
             }
         }
     }
@@ -399,16 +398,16 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
     } else {
         let mut agg = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        if !session.is_empty() {
-            if let Some(conv) = engine.conversation(&session) {
-                for msg in conv.rows().iter().rev().take(40) {
-                    if msg.role != "assistant" {
-                        continue;
-                    }
-                    for cit in extract_citations(&msg.text) {
-                        if seen.insert(cit.target.clone()) {
-                            agg.push(cit);
-                        }
+        if !session.is_empty()
+            && let Some(conv) = engine.conversation(&session)
+        {
+            for msg in conv.rows().iter().rev().take(40) {
+                if msg.role != "assistant" {
+                    continue;
+                }
+                for cit in extract_citations(&msg.text) {
+                    if seen.insert(cit.target.clone()) {
+                        agg.push(cit);
                     }
                 }
             }

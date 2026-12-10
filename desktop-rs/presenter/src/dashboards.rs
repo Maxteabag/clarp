@@ -1,6 +1,11 @@
-//! Pure headless presenter for Native Dashboards block projection and formatting.
+//! Pure headless presenter for Native & HTML Dashboards projection, formatting,
+//! and loopback JS bridge injection.
 
-use clarp_core::dashboards::{NativeDashboardAction, NativeDashboardBlock, NativeDashboardSpec};
+use clarp_core::dashboards::{
+    self, DashboardKind, NativeDashboardAction, NativeDashboardBlock, NativeDashboardSpec,
+};
+
+use crate::ports::DashboardsDataPort;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DashMetricTileVm {
@@ -246,4 +251,338 @@ pub fn project_native_blocks(
     }
 
     (out, actions)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DashboardListItemVm {
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub kind: String,
+    pub kind_label: String,
+    pub has_command: bool,
+    pub refresh_label: String,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DashboardSurfaceVm {
+    pub dashboards: Vec<DashboardListItemVm>,
+    pub selected_id: String,
+    pub loading: bool,
+    pub detail_loading: bool,
+    pub action_running: bool,
+    pub error: String,
+    pub toast: String,
+    pub dir_hint: String,
+    pub confirm_delete: bool,
+    pub active_title: String,
+    pub active_subtitle: String,
+    pub active_kind: String,
+    pub active_has_header: bool,
+    pub active_badge: String,
+    pub active_badge_tone: String,
+    pub active_has_command: bool,
+    pub active_refresh_label: String,
+    pub active_error: String,
+    pub html_has_content: bool,
+    pub html_preview: String,
+    pub html_length_label: String,
+    pub blocks: Vec<DashBlockVm>,
+    pub actions: Vec<NativeDashboardAction>,
+    pub auto_refresh_id: String,
+    pub auto_refresh_sec: u64,
+}
+
+pub fn format_html_length(bytes: usize) -> String {
+    format!("{:.1} KB", bytes as f64 / 1024.0)
+}
+
+/// Projects the full Dashboards surface state from a [`DashboardsDataPort`].
+pub fn project_surface(
+    port: &dyn DashboardsDataPort,
+    confirm_delete: bool,
+) -> DashboardSurfaceVm {
+    let selected_id = port.selected_dashboard_id().to_owned();
+    let list_rows: Vec<DashboardListItemVm> = port
+        .dashboards()
+        .iter()
+        .map(|d| DashboardListItemVm {
+            id: d.id.clone(),
+            title: d.title.clone(),
+            subtitle: d.subtitle.clone(),
+            kind: d.kind.as_str().to_owned(),
+            kind_label: d.kind.label().to_owned(),
+            has_command: d.has_command,
+            refresh_label: format_refresh_label(d.refresh_interval_sec),
+            selected: d.id == selected_id,
+        })
+        .collect();
+
+    if let Some(active) = port.active_dashboard() {
+        let header = active.spec.as_ref().and_then(|s| s.header.as_ref());
+        let active_title = header
+            .filter(|h| !h.title.is_empty())
+            .map(|h| h.title.as_str())
+            .unwrap_or(&active.summary.title)
+            .to_owned();
+        let active_subtitle = header
+            .filter(|h| !h.subtitle.is_empty())
+            .map(|h| h.subtitle.as_str())
+            .unwrap_or(&active.summary.subtitle)
+            .to_owned();
+
+        let (html_has_content, html_preview, html_length_label, blocks, actions) =
+            if active.summary.kind == DashboardKind::Html {
+                if let Some(html) = active.html.as_deref() {
+                    (
+                        true,
+                        dashboards::html_text_preview(html, 600),
+                        format_html_length(html.len()),
+                        Vec::new(),
+                        Vec::new(),
+                    )
+                } else {
+                    (false, String::new(), String::new(), Vec::new(), Vec::new())
+                }
+            } else if let Some(spec) = &active.spec {
+                let (blocks, actions) = project_native_blocks(spec);
+                (false, String::new(), String::new(), blocks, actions)
+            } else {
+                (false, String::new(), String::new(), Vec::new(), Vec::new())
+            };
+
+        DashboardSurfaceVm {
+            dashboards: list_rows,
+            auto_refresh_id: selected_id.clone(),
+            auto_refresh_sec: active.summary.refresh_interval_sec,
+            selected_id,
+            loading: port.dashboards_loading(),
+            detail_loading: port.dashboard_detail_loading(),
+            action_running: port.dashboard_action_running(),
+            error: port.dashboards_error().to_owned(),
+            toast: port.dashboards_toast().to_owned(),
+            dir_hint: port.dashboards_dir().to_owned(),
+            confirm_delete,
+            active_title,
+            active_subtitle,
+            active_kind: active.summary.kind.as_str().to_owned(),
+            active_has_header: header.is_some(),
+            active_badge: header.map_or("", |h| h.badge.as_str()).to_owned(),
+            active_badge_tone: header.map_or("muted", |h| h.badge_tone.as_str()).to_owned(),
+            active_has_command: active.summary.has_command,
+            active_refresh_label: format_refresh_label(active.summary.refresh_interval_sec),
+            active_error: active.error.clone().unwrap_or_default(),
+            html_has_content,
+            html_preview,
+            html_length_label,
+            blocks,
+            actions,
+        }
+    } else {
+        let fallback = port.dashboards().iter().find(|d| d.id == selected_id);
+        DashboardSurfaceVm {
+            dashboards: list_rows,
+            selected_id,
+            loading: port.dashboards_loading(),
+            detail_loading: port.dashboard_detail_loading(),
+            action_running: port.dashboard_action_running(),
+            error: port.dashboards_error().to_owned(),
+            toast: port.dashboards_toast().to_owned(),
+            dir_hint: port.dashboards_dir().to_owned(),
+            confirm_delete,
+            active_title: fallback.map_or("", |d| d.title.as_str()).to_owned(),
+            active_subtitle: fallback.map_or("", |d| d.subtitle.as_str()).to_owned(),
+            active_kind: fallback.map_or("native", |d| d.kind.as_str()).to_owned(),
+            active_has_header: false,
+            active_badge: String::new(),
+            active_badge_tone: "muted".to_owned(),
+            active_has_command: fallback.is_some_and(|d| d.has_command),
+            active_refresh_label: String::new(),
+            active_error: String::new(),
+            html_has_content: false,
+            html_preview: String::new(),
+            html_length_label: String::new(),
+            blocks: Vec::new(),
+            actions: Vec::new(),
+            auto_refresh_id: String::new(),
+            auto_refresh_sec: 0,
+        }
+    }
+}
+
+/// Validates loopback `Host` header against DNS rebinding for served HTML dashboards.
+pub fn is_allowed_loopback_host(host: Option<&str>, port: u16) -> bool {
+    let Some(host) = host else { return true };
+    host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+}
+
+/// Injects the `window.clarpDashboard` JS bridge script into a served HTML page.
+pub fn inject_bridge_script(html: &str, token: &str) -> String {
+    let script = format!(
+        // ui-text: allow (injected dashboard JS bridge script, not drawn UI text)
+        r#"<script>
+(function(){{
+  const base = "/dashboard/{token}";
+  async function post(ep, body) {{
+    const res = await fetch(base + ep, {{
+      method: "POST",
+      headers: {{ "Content-Type": "application/json" }},
+      body: JSON.stringify(body || {{}})
+    }});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }}
+  window.clarpDashboard = {{
+    refresh: () => post("/refresh", {{}}).catch(() => {{}}),
+    haptic: () => {{}},
+    openChat: (session) => post("/open-chat", {{ session: String(session || "") }}).catch(() => {{}}),
+    sendToAgent: (session, text) => post("/send-agent", {{ session: String(session || ""), text: String(text || "") }}).catch(() => {{}}),
+    action: (actionId, payload) => post("/action", {{ action: String(actionId || ""), payload: payload || {{}} }})
+  }};
+}})();
+</script>"#
+    );
+    if let Some(pos) = html.to_ascii_lowercase().find("<head>") {
+        let mut out = String::with_capacity(html.len() + script.len());
+        out.push_str(&html[..pos + 6]);
+        out.push_str(&script);
+        out.push_str(&html[pos + 6..]);
+        out
+    } else {
+        format!("{script}{html}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clarp_core::dashboards::{
+        DashboardDetail, DashboardSummary, DashboardTone, NativeDashboardHeader,
+        NativeDashboardSection,
+    };
+
+    struct FakeDashboardsPort {
+        list: Vec<DashboardSummary>,
+        selected: String,
+        active: Option<DashboardDetail>,
+        error: String,
+        toast: String,
+    }
+
+    impl DashboardsDataPort for FakeDashboardsPort {
+        fn dashboards(&self) -> &[DashboardSummary] { &self.list }
+        fn selected_dashboard_id(&self) -> &str { &self.selected }
+        fn active_dashboard(&self) -> Option<&DashboardDetail> { self.active.as_ref() }
+        fn dashboards_loading(&self) -> bool { false }
+        fn dashboard_detail_loading(&self) -> bool { false }
+        fn dashboard_action_running(&self) -> bool { false }
+        fn dashboards_error(&self) -> &str { &self.error }
+        fn dashboards_toast(&self) -> &str { &self.toast }
+        fn dashboards_dir(&self) -> &str { "~/.clarp/dashboards" }
+    }
+
+    fn summary(id: &str, kind: DashboardKind, refresh: u64) -> DashboardSummary {
+        DashboardSummary {
+            id: id.into(),
+            title: format!("Title {id}"),
+            subtitle: "Sub".into(),
+            kind,
+            has_command: true,
+            refresh_interval_sec: refresh,
+            ..DashboardSummary::default()
+        }
+    }
+
+    #[test]
+    fn format_refresh_label_and_number_handle_edge_values() {
+        assert_eq!(format_refresh_label(0), "");
+        assert_eq!(format_refresh_label(4), "");
+        assert_eq!(format_refresh_label(15), "Every 15s");
+        assert_eq!(format_refresh_label(120), "Every 2m");
+        assert_eq!(format_refresh_label(90), "Every 90s");
+        assert_eq!(format_number(42.0), "42");
+        assert_eq!(format_number(3.25), "3.2");
+        assert_eq!(format_number(f64::NAN), "0");
+    }
+
+    #[test]
+    fn project_surface_prefers_native_header_and_projects_blocks() {
+        let sum = summary("ops", DashboardKind::Native, 60);
+        let detail = DashboardDetail {
+            summary: sum.clone(),
+            spec: Some(NativeDashboardSpec {
+                header: Some(NativeDashboardHeader {
+                    title: "Live Ops".into(),
+                    subtitle: "Cluster".into(),
+                    badge: "OK".into(),
+                    badge_tone: DashboardTone::Good,
+                }),
+                sections: vec![NativeDashboardSection {
+                    title: "Health".into(),
+                    subtitle: String::new(),
+                    blocks: vec![NativeDashboardBlock::Divider],
+                }],
+            }),
+            ..DashboardDetail::default()
+        };
+        let port = FakeDashboardsPort {
+            list: vec![sum],
+            selected: "ops".into(),
+            active: Some(detail),
+            error: String::new(),
+            toast: "Refreshed".into(),
+        };
+        let vm = project_surface(&port, true);
+        assert_eq!(vm.active_title, "Live Ops");
+        assert_eq!(vm.active_badge, "OK");
+        assert_eq!(vm.active_refresh_label, "Every 1m");
+        assert_eq!(vm.blocks.len(), 2);
+        assert!(vm.confirm_delete);
+        assert_eq!(vm.auto_refresh_sec, 60);
+    }
+
+    #[test]
+    fn project_surface_handles_html_and_unloaded_fallback() {
+        let sum = summary("web", DashboardKind::Html, 30);
+        let port = FakeDashboardsPort {
+            list: vec![sum.clone()],
+            selected: "web".into(),
+            active: Some(DashboardDetail {
+                summary: sum.clone(),
+                html: Some("<html><body><h1>Hello</h1></body></html>".into()),
+                ..DashboardDetail::default()
+            }),
+            error: String::new(),
+            toast: String::new(),
+        };
+        let vm = project_surface(&port, false);
+        assert!(vm.html_has_content);
+        assert!(vm.html_preview.contains("Hello"));
+        assert!(vm.html_length_label.ends_with("KB"));
+
+        let empty_port = FakeDashboardsPort {
+            list: vec![sum],
+            selected: "web".into(),
+            active: None,
+            error: String::new(),
+            toast: String::new(),
+        };
+        let fb = project_surface(&empty_port, false);
+        assert_eq!(fb.active_title, "Title web");
+        assert_eq!(fb.active_kind, "html");
+        assert_eq!(fb.auto_refresh_sec, 0);
+    }
+
+    #[test]
+    fn loopback_host_validation_and_bridge_injection_work() {
+        assert!(is_allowed_loopback_host(None, 8123));
+        assert!(is_allowed_loopback_host(Some("127.0.0.1:8123"), 8123));
+        assert!(is_allowed_loopback_host(Some("localhost:8123"), 8123));
+        assert!(!is_allowed_loopback_host(Some("evil.example:8123"), 8123));
+
+        let injected = inject_bridge_script("<html><HEAD><title>T</title></HEAD></html>", "tok1");
+        assert!(injected.contains("/dashboard/tok1"));
+        assert!(injected.find("<script>").unwrap() > injected.find("<HEAD>").unwrap());
+    }
 }

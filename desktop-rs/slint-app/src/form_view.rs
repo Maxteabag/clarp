@@ -468,10 +468,10 @@ fn press(id: &str, action: &str) {
 /// The question's answer: OK sends the form with the button's action.
 fn confirmed(ok: bool) {
     let pending = PENDING.with(|p| p.borrow_mut().take());
-    if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-        if *app.overlay.borrow() == CONFIRM {
-            crate::commands::close_overlay(&app, &window);
-        }
+    if let (Some(app), Some(window)) = (crate::app(), crate::window())
+        && *app.overlay.borrow() == CONFIRM
+    {
+        crate::commands::close_overlay(&app, &window);
     }
     if let (true, Some((id, action))) = (ok, pending) {
         with_engine(|e| e.press_render_spec_button(&id, &action));

@@ -273,11 +273,11 @@ fn watch_window() {
                     }
                 });
                 later(move || {
-                    if !focused {
-                        if let Some(window) = crate::window() {
-                            window.global::<crate::Look>().set_ctrl_held(false);
-                            super::keyboard::release_all_modifiers(window.window());
-                        }
+                    if !focused
+                        && let Some(window) = crate::window()
+                    {
+                        window.global::<crate::Look>().set_ctrl_held(false);
+                        super::keyboard::release_all_modifiers(window.window());
                     }
                     if focused {
                         cancel_unfocused_trim();

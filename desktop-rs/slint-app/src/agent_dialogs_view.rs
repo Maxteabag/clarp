@@ -283,14 +283,14 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
 pub fn wire(window: &AppWindow) {
     use crate::with_window;
     let globals = window.global::<AgentDialogs>();
-    globals.on_rename_submit(|| with_window(|app, window| rename_submit(app, window)));
+    globals.on_rename_submit(|| with_window(rename_submit));
     globals.on_assign_mode_chosen(|mode| with_window(|app, window| assign_mode(app, window, &mode)));
     globals.on_assign_step(|delta| with_window(|app, window| {
         let current = state(|s| MODES.iter().position(|m| *m == s.mode).unwrap_or(0)) as i32;
         let next = MODES[(current + delta).rem_euclid(MODES.len() as i32) as usize];
         assign_mode(app, window, next);
     }));
-    globals.on_assign_submit(|| with_window(|app, window| assign_submit(app, window)));
+    globals.on_assign_submit(|| with_window(assign_submit));
     globals.on_queue_open(|session| with_window(|app, window| open_queue(app, window, &session)));
     globals.on_queue_refresh(|| with_window(|app, window| {
         let session = state(|s| s.queue_session.clone());
@@ -322,5 +322,5 @@ pub fn wire(window: &AppWindow) {
         app.engine.borrow_mut().delete_queued_turn(&id);
         pump_now(app);
     }));
-    globals.on_cancel(|| with_window(|app, window| close(app, window)));
+    globals.on_cancel(|| with_window(close));
 }

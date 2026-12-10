@@ -283,15 +283,15 @@ pub fn key(app: &App, window: &AppWindow, text: &str, chord: &str, plain: bool) 
         }
     } else if let Some(key) = editor.clash.take() {
         editor.error.clear();
-        if chord == "Return" {
-            if let Some(action) = current_action(&editor) {
-                match keymap::take_over(&overrides, action, context_of(&editor), &key) {
-                    Ok(next) => {
-                        save(app, window, &next);
-                        editor.status = runs(&key, action, context_of(&editor));
-                    }
-                    Err(error) => editor.error = error,
+        if chord == "Return"
+            && let Some(action) = current_action(&editor)
+        {
+            match keymap::take_over(&overrides, action, context_of(&editor), &key) {
+                Ok(next) => {
+                    save(app, window, &next);
+                    editor.status = runs(&key, action, context_of(&editor));
                 }
+                Err(error) => editor.error = error,
             }
         }
     } else if editor.deleting {

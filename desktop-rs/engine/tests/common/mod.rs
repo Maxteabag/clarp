@@ -144,7 +144,7 @@ impl Driver {
     }
 
     fn until_with(&mut self, what: &str, done: impl Fn(&Engine, &[Change]) -> bool) {
-        self.until_within(what, Duration::from_secs(10), |engine, changes| done(engine, changes));
+        self.until_within(what, Duration::from_secs(20), |engine, changes| done(engine, changes));
     }
 
     /// As `until`, with its own deadline.

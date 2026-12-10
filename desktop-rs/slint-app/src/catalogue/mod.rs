@@ -34,63 +34,13 @@ pub use entries::{ENTRIES, entries, find, order};
 pub use search::{as_typed, entry_score, score};
 
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Entry {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub description: &'static str,
-    /// Other names: synonyms, verbs, British and American spellings, old labels.
-    pub aliases: &'static [&'static str],
-    pub group: &'static str,
-    /// The actions whose keys reach it (shown beside a setting).
-    pub actions: &'static [&'static str],
-}
-
-/// English kept in a `const` or a static table and marked for the catalog:
-/// `en::tr!("Text")` is the text itself, and `tools/i18n-export` reads it as
-/// it reads `tr!` (with its `// i18n:` note). It stays English where it is
-/// kept, so it identifies and finds things in English, and is translated
-/// where it is drawn, with `local`.
-pub mod en {
-    macro_rules! marked {
-        ($text:literal $(,)?) => {
-            $text
-        };
-    }
-    pub(crate) use marked as tr;
-}
-
+#[allow(unused_imports)]
+pub use clarp_presenter::catalogue::{Entry, e, en, keyed};
 pub use clarp_presenter::settings::{
     Choice, SECTIONS, local, number_text, section_title, shown_number, stepped, steps,
 };
 #[cfg(test)]
 use clarp_presenter::settings::with_unit;
-
-impl Entry {
-    /// The label in the app's language.
-    pub fn label_text(&self) -> String {
-        local(self.label)
-    }
-
-    /// The description in the app's language.
-    pub fn description_text(&self) -> String {
-        local(self.description)
-    }
-}
-
-pub const fn e(id: &'static str, label: &'static str, group: &'static str, description: &'static str, aliases: &'static [&'static str]) -> Entry {
-    Entry { id, label, description, aliases, group, actions: &[] }
-}
-
-pub const fn keyed(entry: Entry, actions: &'static [&'static str]) -> Entry {
-    Entry { actions, ..entry }
-}
-
-/// Words a visibility switch answers to.
-macro_rules! shown {
-    ($($alias:literal),* $(,)?) => { &[$($alias,)* "hide", "show", "toggle", "on off", "visible", "collapse", "expand"] };
-}
-pub(crate) use shown;
 
 // ---- settings
 

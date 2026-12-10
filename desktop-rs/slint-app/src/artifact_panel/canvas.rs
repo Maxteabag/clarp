@@ -51,10 +51,11 @@ pub(super) fn init_canvas_content(bridge: &ArtifactPanelBridge<'_>, canvas_key: 
     let active_idx = CANVAS_REVISIONS.with(|map| {
         let mut map = map.borrow_mut();
         // Bound map size so long sessions never accumulate unbounded snapshots.
-        if map.len() > 64 && !map.contains_key(canvas_key) {
-            if let Some(oldest) = map.keys().next().cloned() {
-                map.remove(&oldest);
-            }
+        if map.len() > 64
+            && !map.contains_key(canvas_key)
+            && let Some(oldest) = map.keys().next().cloned()
+        {
+            map.remove(&oldest);
         }
         let history = map.entry(canvas_key.to_owned()).or_default();
         if history.is_empty() {

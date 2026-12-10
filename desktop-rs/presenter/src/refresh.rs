@@ -118,6 +118,15 @@ pub struct RefreshPlan {
     pub policy_badge: bool,
     pub artifacts_panel: bool,
     pub look_prefs: bool,
+    pub updates_surface: bool,
+    pub stories_surface: bool,
+    pub teams_surface: bool,
+    pub intentions_surface: bool,
+    pub dashboards_surface: bool,
+    pub launch_overlays: bool,
+    pub profile_surface: bool,
+    pub publications_surface: bool,
+    pub artifact_clock: bool,
 }
 
 impl RefreshPlan {
@@ -136,6 +145,7 @@ impl RefreshPlan {
                     plan.model_pill = true;
                     plan.policy_badge = true;
                     plan.look_prefs = true;
+                    plan.profile_surface = true;
                 }
                 Change::ServerInfo => {
                     plan.server_info = true;
@@ -157,6 +167,8 @@ impl RefreshPlan {
                     plan.hints_for_pane = true;
                     plan.model_pill = true;
                     plan.artifacts_panel = true;
+                    plan.launch_overlays = true;
+                    plan.artifact_clock = true;
                     non_portrait_list_change = true;
                 }
                 Change::Roster => {
@@ -166,6 +178,12 @@ impl RefreshPlan {
                     plan.connection_chrome = true;
                     plan.switcher = true;
                     plan.model_pill = true;
+                    plan.updates_surface = true;
+                    plan.teams_surface = true;
+                    plan.intentions_surface = true;
+                    plan.launch_overlays = true;
+                    plan.profile_surface = true;
+                    plan.publications_surface = true;
                     non_portrait_list_change = true;
                 }
                 Change::Rooms => {
@@ -182,11 +200,36 @@ impl RefreshPlan {
                     plan.chats_changed = true;
                     plan.rooms_changed = true;
                     plan.archived_changed = true;
+                    plan.profile_surface = true;
                 }
                 Change::Updates => {
                     plan.chats_changed = true;
                     plan.artifacts_panel = true;
+                    plan.updates_surface = true;
+                    plan.stories_surface = true;
+                    plan.profile_surface = true;
+                    plan.publications_surface = true;
+                    plan.artifact_clock = true;
                     non_portrait_list_change = true;
+                }
+                Change::Processes | Change::Stopped(_) => {
+                    plan.updates_surface = true;
+                }
+                Change::Teams => {
+                    plan.teams_surface = true;
+                    plan.profile_surface = true;
+                }
+                Change::Intentions => {
+                    plan.intentions_surface = true;
+                }
+                Change::Dashboards => {
+                    plan.dashboards_surface = true;
+                }
+                Change::Profile | Change::Voices | Change::Orchestrator => {
+                    plan.profile_surface = true;
+                }
+                Change::Publications | Change::Media => {
+                    plan.publications_surface = true;
                 }
                 Change::Hosts | Change::Endpoint => {
                     plan.saved_hosts = true;
@@ -197,19 +240,32 @@ impl RefreshPlan {
                     if matches!(c, Change::Connection) {
                         plan.settings_page = true;
                         plan.policy_badge = true;
+                        plan.intentions_surface = true;
+                        plan.dashboards_surface = true;
+                        plan.launch_overlays = true;
+                        plan.profile_surface = true;
+                        plan.publications_surface = true;
+                    }
+                    if matches!(c, Change::Error) {
+                        plan.launch_overlays = true;
                     }
                 }
                 Change::HostStatus | Change::NotificationSettings => {
                     plan.settings_page = true;
+                    if matches!(c, Change::NotificationSettings) {
+                        plan.profile_surface = true;
+                    }
                 }
                 Change::Panes => {
                     plan.selected_name = true;
                     plan.connection_chrome = true;
                     plan.hints_for_pane = true;
                     plan.artifacts_panel = true;
+                    plan.artifact_clock = true;
                 }
                 Change::Composer(_) => {
                     plan.hints_for_pane = true;
+                    plan.launch_overlays = true;
                 }
                 Change::Live(s) => {
                     if s == selected {
@@ -218,6 +274,7 @@ impl RefreshPlan {
                 }
                 Change::Conversation(s) => {
                     plan.artifacts_panel = true;
+                    plan.artifact_clock = true;
                     if s == selected {
                         plan.connection_chrome = true;
                     }
@@ -234,9 +291,20 @@ impl RefreshPlan {
                 }
                 Change::Launch => {
                     plan.model_pill = true;
+                    plan.launch_overlays = true;
+                    plan.profile_surface = true;
                 }
-                Change::AgentMutated(s) if s == selected => {
-                    plan.selected_name = true;
+                Change::LaunchPoolEmpty
+                | Change::AssignmentSucceeded(_)
+                | Change::AssignmentRequested { .. } => {
+                    plan.launch_overlays = true;
+                }
+                Change::AgentMutated(s) => {
+                    plan.launch_overlays = true;
+                    plan.profile_surface = true;
+                    if s == selected {
+                        plan.selected_name = true;
+                    }
                 }
                 _ => {}
             }
@@ -320,4 +388,44 @@ pub fn compute_ancestor_chains<'a>(
         }
     }
     chains
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pure_streaming_live_tick_short_circuits_all_unrelated_surfaces_and_look_prefs() {
+        let plan = RefreshPlan::classify(&[Change::Live("s1".into())], "s1", false);
+        assert!(plan.hints_for_pane);
+        assert!(!plan.updates_surface);
+        assert!(!plan.stories_surface);
+        assert!(!plan.teams_surface);
+        assert!(!plan.intentions_surface);
+        assert!(!plan.dashboards_surface);
+        assert!(!plan.launch_overlays);
+        assert!(!plan.profile_surface);
+        assert!(!plan.publications_surface);
+        assert!(!plan.artifact_clock);
+        assert!(!plan.chats_changed);
+        assert!(!plan.look_prefs);
+    }
+
+    #[test]
+    fn surface_changes_wake_only_their_owning_subsystems() {
+        let dash = RefreshPlan::classify(&[Change::Dashboards], "s1", false);
+        assert!(dash.dashboards_surface);
+        assert!(!dash.teams_surface && !dash.profile_surface && !dash.updates_surface);
+
+        let prof = RefreshPlan::classify(&[Change::Profile], "s1", false);
+        assert!(prof.profile_surface);
+        assert!(!prof.dashboards_surface && !prof.publications_surface);
+
+        let pubs = RefreshPlan::classify(&[Change::Publications], "s1", false);
+        assert!(pubs.publications_surface);
+        assert!(!prof.publications_surface && !pubs.profile_surface);
+
+        let prefs = RefreshPlan::classify(&[Change::Preferences], "s1", false);
+        assert!(prefs.profile_surface && prefs.look_prefs && prefs.settings_page);
+    }
 }

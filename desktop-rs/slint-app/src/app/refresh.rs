@@ -50,7 +50,7 @@ fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) -> f32 {
     )
 }
 
-fn name_letters(name: &str) -> ModelRc<SharedString> {
+pub(super) fn name_letters(name: &str) -> ModelRc<SharedString> {
     if name.is_empty() {
         return ModelRc::default();
     }
@@ -67,7 +67,7 @@ fn name_letters(name: &str) -> ModelRc<SharedString> {
 /// allocate a `VecModel` for `letters` (staying `ModelRc::default()` and
 /// clearing cleanly on `busy -> idle`), while busy rows reuse their existing
 /// shimmer `letters` handle across refreshes and list reorders.
-fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
+pub(super) fn sync_rows(model: &VecModel<ChatRow>, rows: Vec<ChatRow>) {
     let old_len = model.row_count();
     let new_len = rows.len();
     let any_busy = rows.iter().any(|row| row.busy);
@@ -307,13 +307,12 @@ impl App {
     /// Once a second: a working row's stamp is its turn's running time, so
     /// only those rows change (`view::start_turn_clock`).
     pub fn tick_turn_stamps(&self) {
-        if let Some(window) = self.window.upgrade() {
-            if !window.get_sidebar_visible()
+        if let Some(window) = self.window.upgrade()
+            && (!window.get_sidebar_visible()
                 || !window.global::<ChatLook>().get_window_shown()
-                || window.global::<Motion>().get_held()
-            {
-                return;
-            }
+                || window.global::<Motion>().get_held())
+        {
+            return;
         }
         if !self.has_busy_chat.get() {
             return;
@@ -349,10 +348,10 @@ impl App {
     /// answer counts its wait (#918), so only the rows and panes whose line
     /// changed are rewritten; nothing runs while no line shows.
     pub fn tick_availability(&self) {
-        if let Some(window) = self.window.upgrade() {
-            if !window.global::<ChatLook>().get_window_shown() {
-                return;
-            }
+        if let Some(window) = self.window.upgrade()
+            && !window.global::<ChatLook>().get_window_shown()
+        {
+            return;
         }
         let Ok(engine) = self.engine.try_borrow() else {
             return;
@@ -803,37 +802,46 @@ impl App {
         if plan.settings_page {
             settings_view::show(self, &window);
         }
-        // ---- updates, stories, teams, intentions, dashboards (gated by active features)
+        // ---- updates, stories, teams, intentions, dashboards (gated by active features + RefreshPlan)
         whole.lap("voice and settings");
-        updates_view::refresh(self, &window, changes);
-        let (stories_active, teams_active, intentions_active, dashboards_active) = {
-            let reg = self.features.borrow();
-            (
-                reg.is_feature_active(ClarpModule::Stories),
-                reg.is_feature_active(ClarpModule::Teams),
-                reg.is_feature_active(ClarpModule::Intentions),
-                reg.is_feature_active(ClarpModule::Dashboards),
-            )
-        };
-        if stories_active {
-            stories_view::refresh(self, &window, changes);
+        if plan.updates_surface {
+            updates_view::refresh(self, &window, changes);
         }
-        whole.lap("updates");
-        if teams_active {
-            teams_view::refresh(self, &window, changes);
+        if plan.stories_surface
+            || plan.teams_surface
+            || plan.intentions_surface
+            || plan.dashboards_surface
+        {
+            let (stories_active, teams_active, intentions_active, dashboards_active) = {
+                let reg = self.features.borrow();
+                (
+                    plan.stories_surface && reg.is_feature_active(ClarpModule::Stories),
+                    plan.teams_surface && reg.is_feature_active(ClarpModule::Teams),
+                    plan.intentions_surface && reg.is_feature_active(ClarpModule::Intentions),
+                    plan.dashboards_surface && reg.is_feature_active(ClarpModule::Dashboards),
+                )
+            };
+            if stories_active {
+                stories_view::refresh(self, &window, changes);
+            }
+            if teams_active {
+                teams_view::refresh(self, &window, changes);
+            }
+            if intentions_active {
+                intentions_view::refresh(self, &window, changes);
+            }
+            if dashboards_active {
+                dashboards_view::refresh(self, &window, changes);
+            }
         }
-        whole.lap("teams");
-        if intentions_active {
-            intentions_view::refresh(self, &window, changes);
-        }
-        if dashboards_active {
-            dashboards_view::refresh(self, &window, changes);
-        }
+        whole.lap("surfaces");
         if changes.contains(&Change::Roster) {
             commands::show_hints(self, &window);
         }
         // ---- launch dialogs
-        if let Some(app) = crate::app() {
+        if plan.launch_overlays
+            && let Some(app) = crate::app()
+        {
             launch_view::refresh(&app, &window, changes);
             agent_dialogs_view::refresh(&app, &window, changes);
             quick_summon::refresh(&app, &window, changes);
@@ -846,15 +854,21 @@ impl App {
         }
         whole.lap("launch");
         // ---- profile and overview
-        profile_view::refresh(self, &window, changes);
-        publications_view::refresh(self, &window, changes);
+        if plan.profile_surface {
+            profile_view::refresh(self, &window, changes);
+        }
+        if plan.publications_surface || publications_view::is_open(self) {
+            publications_view::refresh(self, &window, changes);
+        }
         whole.lap("profile");
         if plan.artifacts_panel {
             artifacts_view::wake_tracking();
             artifact_panel::sync_chat_artifacts_if_open(self, &window);
         }
         motion::sync(self, &window);
-        artifacts_view::sync_clock(self);
+        if plan.artifact_clock {
+            artifacts_view::sync_clock(self);
+        }
         whole.done("refresh");
         if self.active_messages().is_some_and(|m| m.row_count() > 0) {
             perf::reached(|s| &mut s.first_chat, "first chat");
@@ -916,78 +930,5 @@ impl App {
         updates_view::trim_caches();
         view::trim_caches();
         artifacts_view::give_back_freed_memory();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn row(session: &str, name: &str, busy: bool) -> ChatRow {
-        ChatRow {
-            session: session.into(),
-            name: name.into(),
-            busy,
-            ..ChatRow::default()
-        }
-    }
-
-    #[test]
-    fn non_busy_chat_rows_never_allocate_letters_and_busy_rows_reuse_and_clear() {
-        let model = VecModel::<ChatRow>::default();
-
-        // Idle rows must stay on `ModelRc::default()`, even if an input carried letters.
-        let mut stray_idle = row("idle-a", "Alice", false);
-        stray_idle.letters = name_letters("Alice");
-        sync_rows(
-            &model,
-            vec![
-                stray_idle,
-                row("idle-b", "Bob", false),
-                row("busy-c", "Cara", true),
-                row("busy-empty", "", true),
-            ],
-        );
-        assert_eq!(model.row_count(), 4);
-        assert_eq!(model.row_data(0).unwrap().letters, ModelRc::default());
-        assert_eq!(model.row_data(0).unwrap().letters.row_count(), 0);
-        assert_eq!(model.row_data(1).unwrap().letters, ModelRc::default());
-        assert_eq!(model.row_data(1).unwrap().letters.row_count(), 0);
-        let cara_letters = model.row_data(2).unwrap().letters;
-        let chars: Vec<String> = cara_letters.iter().map(|s| s.to_string()).collect();
-        assert_eq!(chars, vec!["C", "a", "r", "a"]);
-        assert_eq!(model.row_data(3).unwrap().letters, ModelRc::default());
-
-        // Reordering busy-c to index 0 preserves its exact `ModelRc` handle (zero reallocation).
-        sync_rows(
-            &model,
-            vec![
-                row("busy-c", "Cara", true),
-                row("idle-a", "Alice", false),
-                row("idle-b", "Bob", false),
-            ],
-        );
-        assert_eq!(model.row_count(), 3);
-        assert_eq!(
-            model.row_data(0).unwrap().letters,
-            cara_letters,
-            "reordered busy row reuses existing shimmer letters ModelRc"
-        );
-        assert_eq!(model.row_data(1).unwrap().letters, ModelRc::default());
-        assert_eq!(model.row_data(2).unwrap().letters, ModelRc::default());
-
-        // Transitioning busy -> idle clears letters cleanly back to `ModelRc::default()`.
-        sync_rows(
-            &model,
-            vec![
-                row("busy-c", "Cara", false),
-                row("idle-a", "Alice", false),
-                row("idle-b", "Bob", false),
-            ],
-        );
-        let cleared = model.row_data(0).unwrap();
-        assert!(!cleared.busy);
-        assert_eq!(cleared.letters, ModelRc::default());
-        assert_eq!(cleared.letters.row_count(), 0);
     }
 }

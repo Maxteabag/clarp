@@ -198,10 +198,10 @@ pub fn double_action(state_name: &str, chord: &str, overrides: &Overrides, facts
     let resolved = resolve(state_name, overrides, Some(facts));
     let entry = resolved.iter().find(|e| !e.native && e.keys.contains(&double))?;
     let chain = chain(state_name);
-    if let Some(single) = resolved.iter().find(|e| e.keys.iter().any(|k| k == chord)) {
-        if depth(&chain, single.action, chord, overrides) < depth(&chain, entry.action, &double, overrides) {
-            return None;
-        }
+    if let Some(single) = resolved.iter().find(|e| e.keys.iter().any(|k| k == chord))
+        && depth(&chain, single.action, chord, overrides) < depth(&chain, entry.action, &double, overrides)
+    {
+        return None;
     }
     Some(entry.action)
 }

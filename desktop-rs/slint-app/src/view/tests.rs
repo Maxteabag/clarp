@@ -364,3 +364,54 @@ fn autolinks_inline_code_urls_and_angle_tags_stay_clickable() {
     assert!(!raw3.contains("[docs]("), "markdown link must be parsed, not fallen back to raw text");
 }
 
+#[test]
+fn sync_rows_updates_streaming_tail_block_in_place_without_replacing_outer_row() {
+    use slint::{Model, VecModel};
+
+    let m1 = [Message::from_json(
+        serde_json::json!({"id": "m-stream", "role": "assistant", "text": "Hello"})
+            .as_object()
+            .unwrap(),
+    )];
+    let p1 = clarp_core::presentation::present(
+        &m1,
+        &mut clarp_core::presentation::Settings::default(),
+        None,
+    )
+    .rows;
+    let row1 = super::message_row(&p1[0], false, &Default::default(), "", None);
+    let original_blocks = row1.blocks.clone();
+    let model = VecModel::from(vec![row1]);
+    let mut shown = vec![(p1[0].clone(), false, "sig-1".to_owned(), "m-stream".to_owned())];
+
+    let m2 = [Message::from_json(
+        serde_json::json!({"id": "m-stream", "role": "assistant", "text": "Hello world streaming"})
+            .as_object()
+            .unwrap(),
+    )];
+    let p2 = clarp_core::presentation::present(
+        &m2,
+        &mut clarp_core::presentation::Settings::default(),
+        None,
+    )
+    .rows;
+    let row2 = super::message_row(&p2[0], false, &Default::default(), "", None);
+    let fresh = vec![(p2[0].clone(), false, "sig-2".to_owned(), "m-stream".to_owned())];
+
+    let mut nested_notified = Vec::new();
+    let (removed, inserted, updated) = super::sync_rows(
+        &model,
+        &mut shown,
+        fresh,
+        vec![row2],
+        |id| nested_notified.push(id.to_owned()),
+    );
+    assert_eq!((removed, inserted, updated), (0, 0, 1));
+    assert_eq!(nested_notified, vec!["m-stream".to_owned()]);
+    assert_eq!(model.row_data(0).unwrap().blocks, original_blocks);
+    assert_eq!(
+        original_blocks.row_data(0).unwrap().text.as_str(),
+        "Hello world streaming"
+    );
+}
+

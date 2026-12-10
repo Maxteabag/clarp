@@ -287,7 +287,9 @@ impl App {
         }
         let mut targets: Vec<(usize, &clarp_core::live_present::Entry)> = Vec::new();
         for entry in live.entries.iter().filter(|e| e.row.is_empty()) {
-            let Some(at) = pane.shown.iter().position(|s| s.3 == entry.key) else {
+            // Live entries reside at the tail of `pane.shown`; scanning in reverse
+            // avoids O(N) head-to-tail scans across long transcripts on every token.
+            let Some(at) = pane.shown.iter().rposition(|s| s.3 == entry.key) else {
                 return false;
             };
             targets.push((at, entry));
@@ -307,8 +309,12 @@ impl App {
             let mut row = pane.rows.live_row(entry);
             let next_shimmer = !row.live.shimmer.is_empty();
             row.work_box = edge;
-            crate::view::reuse_message_row_models(&prev_row, &mut row);
-            pane.messages.set_row_data(at, row);
+            let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
+            if prev_row != row {
+                pane.messages.set_row_data(at, row);
+            } else if nested_changed {
+                pane.book.invalidate(row.id.as_str());
+            }
             crate::view::record_in_place_update();
             updated += 1;
             if next_shimmer {

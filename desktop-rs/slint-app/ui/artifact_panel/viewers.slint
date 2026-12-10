@@ -1,0 +1,196 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look, ChatText } from "../theme.slint";
+import { ArtifactPanelBridge } from "models.slint";
+import { PanelTableCell, CanvasActionPill } from "pills.slint";
+
+export component ArtifactPanelTableView inherits Rectangle {
+    vertical-stretch: 1;
+    property <length> char: ChatText.body * 0.62 * ArtifactPanelBridge.zoom;
+    property <length> pad: 18px;
+    property <int> count: ArtifactPanelBridge.code-block.columns.length;
+    property <length> natural: ArtifactPanelBridge.code-block.table-chars * self.char + self.count * self.pad;
+    property <float> grow: Math.max(1, (self.width - 28px) / Math.max(1px, self.natural));
+    pure function column-width(column: int) -> length {
+        ((column < ArtifactPanelBridge.code-block.columns.length ? ArtifactPanelBridge.code-block.columns[column] : 4) * root.char + root.pad) * root.grow
+    }
+    accessible-role: AccessibleRole.table;
+    // i18n: table viewer, accessibility label of the table; {n} is how many columns it has
+    accessible-label: @tr("{n} column" | "{n} columns" % self.count);
+    clip: true;
+    head := Rectangle {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: head-row.preferred-height;
+        clip: true;
+        head-row := HorizontalLayout {
+            x: rows-view.content-x;
+            alignment: start;
+            for cell[column] in ArtifactPanelBridge.table-head.cells: PanelTableCell {
+                width: root.column-width(column);
+                text: cell;
+                header: true;
+                zoom: ArtifactPanelBridge.zoom;
+                link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
+            }
+        }
+    }
+    rows-view := ScrollView {
+        x: 12px;
+        y: 12px + head.height;
+        width: parent.width - 24px;
+        height: parent.height - head.height - 24px;
+        content-width: Math.max(self.visible-width, root.natural * root.grow);
+        content-height: body-grid.preferred-height;
+        body-grid := VerticalLayout {
+            alignment: start;
+            for row in ArtifactPanelBridge.table-body: HorizontalLayout {
+                alignment: start;
+                for cell[column] in row.cells: PanelTableCell {
+                    width: root.column-width(column);
+                    text: cell;
+                    zoom: ArtifactPanelBridge.zoom;
+                    link-clicked(url) => { ArtifactPanelBridge.link-clicked(url); }
+                }
+            }
+        }
+    }
+}
+
+export component ArtifactPanelImageView inherits VerticalLayout {
+    vertical-stretch: 1;
+    padding: 16px;
+    spacing: 10px;
+    if ArtifactPanelBridge.images.length > 0 && ArtifactPanelBridge.image-index >= 0 && ArtifactPanelBridge.image-index < ArtifactPanelBridge.images.length: Rectangle {
+        vertical-stretch: 1;
+        background: Palette.window;
+        border-radius: 6px;
+        clip: true;
+        image-scroll := ScrollView {
+            width: parent.width;
+            height: parent.height;
+            property <length> draw-w: Math.max(64px, self.visible-width * ArtifactPanelBridge.zoom);
+            property <length> draw-h: Math.max(64px, self.visible-height * ArtifactPanelBridge.zoom);
+            content-width: Math.max(self.visible-width, self.draw-w);
+            content-height: Math.max(self.visible-height, self.draw-h);
+            Image {
+                x: Math.max(0px, (image-scroll.content-width - image-scroll.draw-w) / 2);
+                y: Math.max(0px, (image-scroll.content-height - image-scroll.draw-h) / 2);
+                width: image-scroll.draw-w;
+                height: image-scroll.draw-h;
+                source: ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].image;
+                image-fit: contain;
+            }
+        }
+    }
+    if ArtifactPanelBridge.images.length > 0 && ArtifactPanelBridge.image-index >= 0 && ArtifactPanelBridge.image-index < ArtifactPanelBridge.images.length && ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].alt != "": Text {
+        text: ArtifactPanelBridge.images[ArtifactPanelBridge.image-index].alt;
+        color: Palette.muted;
+        font-size: 12 * Look.unit;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+}
+
+export component ArtifactPanelSteerBar inherits Rectangle {
+    vertical-stretch: 0;
+    background: Palette.raised;
+    height: steer-col.preferred-height;
+    Rectangle { y: 0; height: 1px; width: parent.width; background: Palette.border; }
+    steer-col := VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 5px;
+            alignment: start;
+            CanvasActionPill {
+                // i18n: living canvas highlight-to-rewrite button inserting quoted selection into chat
+                label: @tr("✦ Revise selection");
+                active: true;
+                key-id: "canvas-revise-selection";
+                clicked => {
+                    ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, false);
+                }
+            }
+            CanvasActionPill {
+                // i18n: living canvas quick rewrite preset
+                label: @tr("Shorter");
+                key-id: "canvas-steer-shorter";
+                clicked => {
+                    ArtifactPanelBridge.steer-canvas("Make this more concise without losing key points.", false);
+                }
+            }
+            CanvasActionPill {
+                // i18n: living canvas quick rewrite preset
+                label: @tr("Clearer");
+                key-id: "canvas-steer-clearer";
+                clicked => {
+                    ArtifactPanelBridge.steer-canvas("Rewrite for clarity and directness.", false);
+                }
+            }
+            CanvasActionPill {
+                // i18n: living canvas quick rewrite preset
+                label: @tr("Fix issues");
+                key-id: "canvas-steer-fix";
+                clicked => {
+                    ArtifactPanelBridge.steer-canvas("Check for bugs, gaps, or inaccuracies and revise in place.", false);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 28px;
+                border-radius: 7px;
+                background: Palette.sunken;
+                border-width: 1px;
+                border-color: steer-input.has-focus ? Palette.accent : Palette.border;
+                clip: true;
+                steer-input := TextInput {
+                    x: 8px;
+                    y: 0px;
+                    width: Math.max(40px, parent.width - 16px);
+                    height: parent.height;
+                    vertical-alignment: center;
+                    single-line: true;
+                    text <=> ArtifactPanelBridge.steer-instruction;
+                    font-size: 11.5 * Look.unit;
+                    color: Palette.text;
+                    selection-background-color: Palette.selection;
+                    selection-foreground-color: Palette.selected-text;
+                    accessible-id: "canvas-steer-input";
+                    // i18n: living canvas steering input accessibility label
+                    accessible-label: @tr("Ask agent to revise selection");
+                    accepted => {
+                        ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, true);
+                    }
+                }
+                if ArtifactPanelBridge.steer-instruction == "": Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    // i18n: living canvas steering input placeholder
+                    text: @tr("Ask agent to revise selection or artifact…");
+                    color: Palette.faint;
+                    font-size: 11.5 * Look.unit;
+                    overflow: elide;
+                }
+            }
+            CanvasActionPill {
+                y: (parent.height - self.height) / 2;
+                // i18n: living canvas steering send button
+                label: @tr("Send");
+                primary: true;
+                key-id: "canvas-steer-send";
+                clicked => {
+                    ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, true);
+                }
+            }
+        }
+    }
+}

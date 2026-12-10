@@ -316,9 +316,7 @@ impl App {
                 pane.view = self.pane_view(pane);
                 continue;
             }
-            if full_conv {
-                self.messages(pane);
-            } else if live_only && !self.try_fast_live_update(pane) {
+            if full_conv || (live_only && !self.try_fast_live_update(pane)) {
                 self.messages(pane);
             }
             // A portrait made since: the header's avatar takes it.

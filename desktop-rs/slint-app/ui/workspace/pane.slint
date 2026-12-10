@@ -1,0 +1,907 @@
+import { Palette, Focus, FocusRing, Frame, PaneFrame, ChatLook, Look, VimBridge, ChatText, SendFlight, ChromeText } from "../theme.slint";
+import { Composer, Attachment, MentionRow, MentionBridge, TipButton, ComposerKeys, QueueStrip, WaitingTurn } from "../composer.slint";
+import { LaunchHub } from "../launch.slint";
+import { Transcript, MessageRow, MeasureRow } from "../transcript.slint";
+import { AgentDialogs } from "../agent_dialogs.slint";
+import { TypingIndicator } from "../cells.slint";
+import { ProfileBridge } from "../profile.slint";
+import { AgentAvatar } from "../avatar.slint";
+import { KeyHint } from "../kit/chips.slint";
+import { FindBridge, FindBar } from "../find_bar.slint";
+import { HostDownCard, HostDownPanel, HostDownBridge } from "../host_down.slint";
+import { ArtifactPanelBridge, ArtifactSidePanel } from "../artifact_panel.slint";
+import { DraftMirror, ChatChoice, ChatMenu, ChatMenuItem, PaneView, SplitView, WorkspaceTab } from "models.slint";
+import { InstantCanvas } from "instant_canvas.slint";
+import { PaneHeader } from "pane_header.slint";
+
+
+// PaneLeaf.qml + ConversationPane.qml.
+import { ChatMenuPopup } from "chat_menu_popup.slint";
+
+export component Pane inherits Rectangle {
+    property <string> clean-model: root.pane.model == "model not reported" ? "" : root.pane.model;
+    property <string> model-pill: root.join-info(root.clean-model, root.pane.effort);
+    property <string> clean-status: (!Look.keyboard-focus && (root.pane.status == "model not reported" || root.pane.status.starts-with("/var/tmp/") || root.pane.status.starts-with("/tmp/"))) ? "" : root.pane.status;
+    // The header's quiet line: what is set, joined by dots, none trailing.
+    property <string> header-info: root.join-info(root.join-info(root.join-info(root.pane.host, root.pane.moved), root.pane.moving),
+        root.pane.availability != "" ? root.pane.availability : root.clean-status);
+    // An agent's chat has a header inside its frame: its avatar, its name
+    // and under the name the quiet line (`header-info`), where why it
+    // cannot answer now shows (#918; Peter, 26 Nov 2026). A pair room and
+    // an empty pane keep the frame's title.
+    property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
+    property <bool> agent-header: root.pane.session != "" && !root.pane.pair && !root.instant-here;
+    property <length> pane-top: Look.keyboard-focus ? Frame.top : 0px;
+    property <length> pane-side: Look.keyboard-focus ? Frame.side : 0px;
+    property <length> pane-bottom: Look.keyboard-focus ? Frame.bottom : 0px;
+    property <length> header-height: (root.agent-header ? (Look.keyboard-focus ? 34px : 36px) : 0px) + root.down-height;
+    // The Host-down panel under the header (and its gap).
+    property <length> down-height: root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + 12px : 0px;
+    pure function join-info(a: string, b: string) -> string {
+        return a == "" ? b : b == "" ? a : a + "  ·  " + b;
+    }
+    // A pane may shrink to whatever the window gives it (min-width 0): its
+    // chat and composer wrap or clip inside instead of widening the layout.
+    min-width: 0px;
+    in property <PaneView> pane;
+    callback activate();
+    callback new-agent();
+    callback open-terminal();
+    callback talk();
+    callback toggle-sidebar();
+    // Sends the draft; the id of the message's row in this chat, or "" (not
+    // sent, or sent to another agent's chat).
+    callback send(string, bool) -> string;
+    callback stop();
+    callback draft-edited(string);
+    callback attach();
+    callback remove-attachment(string);
+    callback link-clicked(string);
+    callback load-older();
+    // The transcript's scroll journal (Transcript.journal).
+    callback scroll-journal(string, length, length, float, float, length, length, bool, bool, int);
+    callback toggle-activity(string, string);
+    callback copy-message(string);
+    callback select-message(string);
+    callback silence();
+    callback cancel-transcription();
+    callback paste-image() -> bool;
+    // The transcript and composer tell the window where the keyboard is and
+    // whether the reader follows, for shortcuts and checks.
+    callback reported(bool, bool, length, bool, bool, int);
+    // Whether multiple panes are shown side-by-side so crisp pane borders show.
+    in property <bool> multi-pane: false;
+    background: Look.keyboard-focus
+        ? (root.pane.active ? Palette.control : Palette.raised)
+        : (root.pane.is-artifact ? Palette.sunken : (root.multi-pane ? Palette.window : transparent));
+    border-width: root.multi-pane ? (root.pane.active ? 1.5px : 1px) : 0px;
+    border-color: root.pane.active
+        ? (Look.keyboard-focus ? Palette.focus : Palette.accent.with-alpha(0.70))
+        : Palette.border;
+    border-radius: Look.keyboard-focus ? 3px : (root.multi-pane ? 6px : 0px);
+    clip: true;
+    // Dim an inactive chat pane subtly with a translucent scrim (skip on
+    // artifact panes so embedded HTML/PDF content stays crisp).
+    property <float> dim-alpha: (root.pane.active || root.pane.is-artifact) ? 0.0 : 0.14;
+    animate dim-alpha { duration: ChatLook.reduced-motion ? 0ms : 120ms; }
+
+    function report() {
+        root.reported(transcript.follow, transcript.at-end, transcript.offset, transcript.has-focus, composer.editor-focused, transcript.top-row);
+    }
+    // A pane made for a request (a split's focus) acts on it at once.
+    // An old scroll request is not replayed into a pane made later.
+    init => { root.scroll-request-seen = root.pane.scroll-request; root.seek-request-seen = root.pane.seek-request; root.reveal-request-seen = root.pane.reveal-request; root.stopped-seen = root.pane.stopped; root.apply-requests(); }
+    changed pane => { root.apply-requests(); }
+    property <int> mirror-set: DraftMirror.set;
+    changed mirror-set => {
+        if (DraftMirror.session == root.pane.session && DraftMirror.except != root.pane.id) {
+            composer.draft = DraftMirror.text;
+        }
+    }
+    function apply-requests() {
+        if (root.draft-set-seen != root.pane.draft-set) {
+            root.draft-set-seen = root.pane.draft-set;
+            composer.draft = root.pane.draft;
+            if (root.pane.draft-cursor > 0) {
+                composer.set-cursor(root.pane.draft-cursor - 1);
+            }
+        }
+        if (root.focus-composer-seen != root.pane.focus-composer) {
+            root.focus-composer-seen = root.pane.focus-composer;
+            root.pending-focus = "composer";
+        }
+        if (root.focus-transcript-seen != root.pane.focus-transcript) {
+            root.focus-transcript-seen = root.pane.focus-transcript;
+            root.pending-focus = "transcript";
+        }
+        if (root.to-latest-seen != root.pane.to-latest) {
+            root.to-latest-seen = root.pane.to-latest;
+            transcript.scroll-to-latest();
+        }
+        if (root.scroll-request-seen != root.pane.scroll-request) {
+            root.scroll-request-seen = root.pane.scroll-request;
+            if (root.pane.scroll-kind == "row") {
+                transcript.go-to-row(Math.round(root.pane.scroll-amount));
+            } else if (root.pane.scroll-kind == "pages") {
+                transcript.scroll-pages(root.pane.scroll-amount);
+            } else {
+                transcript.scroll-by(root.pane.scroll-amount * 1px, "seek");
+            }
+        }
+        if (root.seek-request-seen != root.pane.seek-request) {
+            root.seek-request-seen = root.pane.seek-request;
+            transcript.seek-row(root.pane.seek-index, root.pane.seek-down);
+        }
+        if (root.stopped-seen != root.pane.stopped) {
+            root.stopped-seen = root.pane.stopped;
+            transcript.reader-stopped();
+        }
+        if (root.reveal-request-seen != root.pane.reveal-request) {
+            root.reveal-request-seen = root.pane.reveal-request;
+            transcript.reveal(root.pane.reveal-index);
+        }
+    }
+    // Focus moves once the pane is live: a new pane's composer, or one just
+    // enabled by its chat, cannot take the keyboard in the same update.
+    property <string> pending-focus;
+    Timer {
+        interval: 1ms;
+        running: root.pending-focus != "";
+        triggered => {
+            if (root.pending-focus == "composer") { composer.focus(); } else { transcript.focus(); }
+            root.pending-focus = "";
+        }
+    }
+    // The send animation (Telegram's, timed as the iPhone's: SendFlight).
+    // A copy of the composer's text waits on the composer until the new
+    // bubble is laid out, then springs to the bubble's frame, taking on its
+    // corners, text size and wash; landed, the real bubble shows at once
+    // under it and the copy fades out. The composer clears and shrinks with
+    // a spring of its own. One overlay moves; the chat's rows stay as they
+    // are laid out (the new one hidden until the copy lands on it). Reduce
+    // Motion, a send with no text, one with attachments or a draft longer
+    // than the box shows fades the bubble in instead. No bubble laid out
+    // in time: no copy, the bubble shows. A reader scrolled up gets no copy
+    // (and stays scrolled up unless scroll-on-send is enabled).
+    property <string> flight-id;
+    // A copy flies (else the bubble fades in).
+    property <bool> copying;
+    // The clocks start on the first frame after the send (the send itself
+    // and the frame that lays out the new row can take a while on a slow
+    // machine): the first frame drawn shows the copy still in the box.
+    property <bool> armed;
+    property <duration> sent-at;
+    // The bubble is laid out (where the copy goes is known), and when.
+    property <bool> placed;
+    property <duration> placed-at;
+    // The composer is shrinking after a send.
+    property <bool> boxing;
+    property <duration> since-send: root.armed && (root.flight-id != "" || root.boxing) ? animation-tick() - root.sent-at : 0ms;
+    property <duration> since-placed: root.placed && root.flight-id != "" ? animation-tick() - root.placed-at : 0ms;
+    // A damped spring's progress `elapsed` into one of `length` and
+    // `bounce` (as SwiftUI's spring(duration:bounce:): a period of
+    // `length`, damping 1 - bounce), taken as there at `length`.
+    pure function spring(elapsed: duration, length: duration, bounce: float) -> float {
+        if (elapsed >= length) { return 1; }
+        if (elapsed <= 0ms) { return 0; }
+        let w = 2 * 3.14159265 / (length / 1s);
+        let z = 1 - bounce;
+        let t = elapsed / 1s;
+        if (z >= 1) { return 1 - Math.exp(-w * t) * (1 + w * t); }
+        let wd = w * Math.sqrt(1 - z * z);
+        return 1 - Math.exp(-z * w * t) * (Math.cos(wd * t * 1rad) + z * w / wd * Math.sin(wd * t * 1rad));
+    }
+    // Where the copy is between the composer and the bubble.
+    property <float> flight-t: !root.copying ? 1 : !root.placed ? 0 : root.spring(root.since-placed, SendFlight.flight, SendFlight.flight-bounce);
+    property <float> box-t: root.spring(root.since-send, SendFlight.composer, SendFlight.composer-bounce);
+    // Landed: the bubble shows under the copy, which fades and is gone.
+    property <bool> settled: root.copying && root.placed && root.since-placed >= SendFlight.flight;
+    property <float> copy-opacity: root.settled ? Math.clamp(1 - (root.since-placed - SendFlight.flight) / SendFlight.settle-fade, 0, 1) : 1;
+    // Drawn from the send until 0.2 s after landing, to the frame.
+    property <bool> copy-shown: root.copying && !(root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle);
+    // A fade's progress.
+    property <float> fade-t: root.copying ? 1 : SendFlight.ease-out(root.since-send / SendFlight.fade);
+    property <bool> flight-done: root.armed && (root.copying ? root.settled && root.since-placed >= SendFlight.flight + SendFlight.settle : root.since-send >= SendFlight.fade);
+    // Where it flies from (in the pane) and the box's height then.
+    property <length> from-x;
+    property <length> from-y;
+    property <length> from-width;
+    property <length> from-height;
+    property <length> box-from;
+    property <string> flown-text;
+    property <string> sent-id;
+    // Where the bubble is drawn, once the chat has drawn it (else where
+    // the copy started).
+    property <bool> landing: transcript.flight-drawn-id == root.flight-id && root.flight-id != "";
+    property <length> to-x: root.landing ? transcript.flight-x - root.absolute-position.x : root.from-x;
+    property <length> to-y: root.landing ? transcript.flight-y - root.absolute-position.y : root.from-y;
+    property <length> to-width: root.landing ? transcript.flight-width : root.from-width;
+    property <length> to-height: root.landing ? transcript.flight-height : root.from-height;
+    property <length> fly-x: root.from-x + (root.to-x - root.from-x) * root.flight-t;
+    property <length> fly-y: root.from-y + (root.to-y - root.from-y) * root.flight-t;
+    property <length> fly-width: root.from-width + (root.to-width - root.from-width) * root.flight-t;
+    property <length> fly-height: root.from-height + (root.to-height - root.from-height) * root.flight-t;
+    function sent(text: string, queue: bool) {
+        // A copy needs text, all of it in view, and to be the bubble's
+        // text: an attachment adds its path, and a draft longer than the
+        // box shows fades in instead.
+        let can-fly = text != "" && composer.attachments.length == 0 && composer.editor-text-height <= composer.editor-height + 1px;
+        let at-end = transcript.follow && transcript.at-end;
+        root.from-x = composer.editor-x - root.absolute-position.x;
+        root.from-y = composer.editor-y - root.absolute-position.y;
+        root.from-width = composer.editor-width;
+        root.from-height = Math.min(composer.editor-text-height, composer.editor-height);
+        root.box-from = composer-box.height;
+        root.flown-text = text;
+        root.land();
+        root.sent-id = root.send(text, queue);
+        if (root.sent-id == "" || !ChatLook.send-animation) {
+            return;
+        }
+        root.boxing = !ChatLook.reduced-motion;
+        root.armed = false;
+        if (!at-end) {
+            return;
+        }
+        root.copying = can-fly && !ChatLook.reduced-motion;
+        root.placed = false;
+        root.flight-id = root.sent-id;
+        SendFlight.id = root.sent-id;
+        SendFlight.phase = root.copying ? "wait" : "fade";
+        SendFlight.from-x = composer.editor-x;
+        SendFlight.from-y = composer.editor-y;
+        SendFlight.from-width = root.from-width;
+        SendFlight.from-height = root.from-height;
+        SendFlight.started += 1;
+    }
+    // The animation is over (or another send takes its place): the row
+    // shows as it is.
+    function land() {
+        root.boxing = false;
+        if (root.flight-id != "") {
+            SendFlight.gone-at = animation-tick();
+            root.flight-id = "";
+            root.copying = false;
+            root.placed = false;
+            SendFlight.phase = "";
+            SendFlight.landed += 1;
+        }
+    }
+    Timer {
+        interval: 16ms;
+        running: root.flight-id != "" || root.boxing;
+        triggered => {
+            if (!root.armed) {
+                root.sent-at = animation-tick();
+                root.armed = true;
+                SendFlight.sent-at = root.sent-at;
+            }
+            if (root.copying && !root.placed) {
+                if (root.landing) {
+                    root.placed = true;
+                    root.placed-at = animation-tick();
+                    SendFlight.placed-at = root.placed-at;
+                    SendFlight.phase = "flight";
+                } else if (root.since-send >= SendFlight.destination-wait) {
+                    // No bubble to fly to: no copy, the bubble shows.
+                    SendFlight.dropped += 1;
+                    root.land();
+                    return;
+                }
+            }
+            SendFlight.progress = root.flight-t;
+            SendFlight.x = root.absolute-position.x + root.fly-x;
+            SendFlight.y = root.absolute-position.y + root.fly-y;
+            SendFlight.width = root.fly-width;
+            SendFlight.height = root.fly-height;
+            SendFlight.composer-height = composer-box.height;
+            // Its spring is done by 0.3 s; the height follows a send's
+            // spring only within 0.6 s of it.
+            if (root.boxing && root.since-send >= SendFlight.composer-window) {
+                root.boxing = false;
+            }
+            // The bookkeeping follows a frame behind what is drawn: the
+            // moment it landed is the spring's end.
+            if (root.settled && SendFlight.phase == "flight") {
+                SendFlight.phase = "settle";
+                SendFlight.settled-at = root.placed-at + SendFlight.flight;
+                SendFlight.settle-seen-at = animation-tick();
+            }
+            if (root.flight-id != "" && root.flight-done) { root.land(); }
+        }
+    }
+    property <int> draft-set-seen;
+    property <int> focus-composer-seen;
+    property <int> focus-transcript-seen;
+    property <int> to-latest-seen;
+    property <int> scroll-request-seen;
+    property <int> seek-request-seen;
+    property <int> stopped-seen;
+    property <int> reveal-request-seen;
+    property <bool> follows: transcript.follow;
+    property <bool> at-end: transcript.at-end;
+    property <length> offset: transcript.offset;
+    property <bool> transcript-focused: transcript.has-focus;
+    property <bool> composer-focused: composer.editor-focused;
+    changed follows => { root.report(); }
+    changed at-end => { root.report(); }
+    changed offset => { root.report(); }
+    property <int> top-row: transcript.top-row;
+    changed top-row => { root.report(); }
+    changed transcript-focused => { root.report(); if (self.transcript-focused) { root.activate(); } }
+    changed composer-focused => { root.report(); if (self.composer-focused) { root.activate(); } }
+
+    // Persona selector popover for the Instant New Chat Canvas (declared at
+    // Pane root so Slint never places a PopupWindow inside a conditional).
+    persona-popup := PopupWindow {
+        x: (root.width - Math.min(root.width - 32px, 820px)) / 2 + 120px;
+        y: root.pane-top + 50px;
+        width: 220px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: Palette.raised;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Palette.border;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000038;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for p-label[pi] in LaunchHub.instant-personas: Rectangle {
+                    height: 28px;
+                    border-radius: 6px;
+                    background: pi == LaunchHub.instant-persona-index ? Palette.accent.with-alpha(0.15) : pp-touch.has-hover ? Palette.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: p-label;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: 12px; color: Palette.accent; font-size: 12 * Look.unit; font-weight: 700; vertical-alignment: center; }
+                        Text { text: p-label; color: Palette.text; font-size: 12 * Look.unit; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
+                    pp-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            persona-popup.close();
+                            LaunchHub.instant-choose-persona(pi);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A click anywhere but the composer makes the pane active.
+    TouchArea {
+        clicked => { ChatMenu.open = ""; root.activate(); }
+    }
+    // Folded, the composer is a line 16px high: a click that misses it by
+    // a little (in the chat frame's bottom margin, the pane's padding under
+    // it) still gives it the keyboard, rather than leaving Normal mode to
+    // take the letters typed next as its keys. Under everything else, so
+    // the chat, its rows and the working row's Stop keep their own clicks.
+    if composer-box.folded && root.pane.session != "" && !root.pane.pair: TouchArea {
+        x: composer-box.absolute-position.x - root.absolute-position.x;
+        y: composer-box.absolute-position.y - root.absolute-position.y - Frame.bottom - 2px;
+        width: composer-box.width;
+        height: root.height - self.y;
+        mouse-cursor: text;
+        clicked => { composer.focus(); }
+    }
+    VerticalLayout {
+        visible: !root.pane.is-artifact;
+        padding: 2px;
+        // [c] Chat and [i] Insert: the pane's two keyboard regions, framed
+        // as sqlit frames its panes.
+        Rectangle {
+          vertical-stretch: 1;
+          // The pane may shrink to the window: the chat wraps inside it
+          // rather than widening the layout past the window's edge.
+          min-width: 0px;
+          transcript := Transcript {
+            // The pane's chat, found by link hints and the checks.
+            accessible-role: list;
+            accessible-id: "chat:" + root.pane.id;
+            x: root.pane-side;
+            y: root.pane-top + root.header-height;
+            width: parent.width - 2 * root.pane-side;
+            height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            rows: root.pane.messages;
+            pane-id: root.pane.id;
+            backend: root.pane.backend;
+            pane-shown: root.pane.shown;
+            measure: root.pane.measure;
+            before: root.pane.before;
+            marked: root.pane.marked;
+            flight-id: root.flight-id;
+            flight-reveal: root.copying ? (root.settled ? 1 : 0) : root.fade-t;
+            busy: root.pane.busy;
+            link-clicked(url) => { root.link-clicked(url); }
+            toggle-activity(id, group) => { root.toggle-activity(id, group); }
+            copy-message(id) => { root.copy-message(id); }
+            select-message(id) => { root.select-message(id); }
+            reached-top => { root.load-older(); }
+            journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows) => { root.scroll-journal(cause, old, new, old-place, new-place, content, viewport, at-end, follow, rows); }
+          }
+          // Friendly empty-chat / empty-pane welcome view.
+          if root.pane.messages.length == 0 && !root.pane.down-shown && !root.instant-here: Rectangle {
+            x: root.pane-side;
+            y: root.pane-top + root.header-height;
+            width: parent.width - 2 * root.pane-side;
+            height: parent.height - root.pane-top - root.pane-bottom - root.header-height;
+            VerticalLayout {
+                width: Math.min(parent.width - 48px, 420px);
+                height: self.preferred-height;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                spacing: 12px;
+                alignment: center;
+                if root.pane.session != "": HorizontalLayout {
+                    alignment: center;
+                    AgentAvatar {
+                        size: 56px;
+                        portrait: root.pane.portrait;
+                        name: root.pane.name;
+                        initial: root.pane.initial;
+                        symbol: root.pane.symbol;
+                        initial-color: Palette.chrome-text;
+                    }
+                }
+                if root.pane.session == "": HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        source: @image-url("../icons/clarp.svg");
+                        width: 44px;
+                        height: 44px;
+                        colorize: Palette.accent;
+                    }
+                }
+                Text {
+                    text: root.pane.session != ""
+                        ? root.pane.name
+                        // i18n: empty chat pane welcome heading
+                        : @tr("No chat selected");
+                    color: Palette.chrome-text;
+                    font-size: 18 * Look.unit;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.pane.session != ""
+                        // i18n: empty chat welcome prompt; {} is the agent's name
+                        ? @tr("Start a conversation with {}", root.pane.name)
+                        // i18n: empty chat pane welcome subtitle
+                        : @tr("Pick a conversation from the sidebar or start a new one.");
+                    color: Palette.muted;
+                    font-size: 13 * Look.unit;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.pane.session == "": HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: empty-new-row.preferred-width;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: empty-new-touch.has-hover ? Palette.accent.brighter(10%) : Palette.accent;
+                        accessible-role: button;
+                        accessible-id: "empty-pane-new-chat";
+                        // i18n: empty pane welcome button that starts a new chat
+                        accessible-label: @tr("New chat");
+                        accessible-action-default => { root.new-agent(); }
+                        empty-new-row := HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 18px;
+                            spacing: 8px;
+                            Image {
+                                source: @image-url("../icons/plus.svg");
+                                width: 14px;
+                                height: 14px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Palette.accent-text;
+                            }
+                            Text {
+                                // i18n: empty pane welcome button label
+                                text: @tr("New chat");
+                                color: Palette.accent-text;
+                                font-size: 13 * Look.unit;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        empty-new-touch := TouchArea { mouse-cursor: pointer; clicked => { root.new-agent(); } }
+                    }
+                }
+            }
+          }
+          // Zero-friction Instant New Chat Canvas (Blueprint #2): centered
+          // 820px stage with compact top pill bar, greeting header, and 4
+          // contextual starter chips. Cursor focuses straight into the floating
+          // pill composer below; pressing Enter lazily starts the session.
+          if root.instant-here: InstantCanvas {
+            x: root.pane-side;
+            y: root.pane-top;
+            width: parent.width - 2 * root.pane-side;
+            height: parent.height - root.pane-top - root.pane-bottom;
+            has-session: root.pane.session != "";
+            open-persona-popup => { persona-popup.show(); }
+          }
+          // The agent's header: avatar, name (its profile one click away),
+          // optional model/effort pill and right-aligned action buttons in
+          // Standard mode, and the quiet status line underneath.
+          if root.agent-header: PaneHeader {
+            x: root.pane-side;
+            y: root.pane-top;
+            width: parent.width - 2 * root.pane-side;
+            height: root.header-height - root.down-height;
+            background: root.background;
+            pane: root.pane;
+            header-info: root.header-info;
+            toggle-sidebar => { root.toggle-sidebar(); }
+            open-terminal => { root.open-terminal(); }
+          }
+          // The find bar, at the top right of the chat (under its header).
+          if FindBridge.open && FindBridge.pane == root.pane.id: FindBar {
+            x: parent.width - root.pane-side - 8px - self.width;
+            y: root.pane-top + root.header-height + 6px;
+          }
+          // The chat's Host does not answer: the calm panel, its saved
+          // messages below it.
+          down-card := HostDownCard {
+            visible: root.down-height > 0;
+            x: root.pane-side + 6px;
+            y: root.pane-top + root.header-height - root.down-height + 4px;
+            width: parent.width - 2 * root.pane-side - 12px;
+            panel: root.pane.down;
+          }
+          // In the composer letters type: Ctrl+H is the way back to the chat.
+          // The frame's title carries the keyboard region; an agent's name
+          // and line are in its header above, a pair room's or an empty
+          // pane's name on the right of the border.
+          if Look.keyboard-focus: PaneFrame {
+            info-name: root.pane.session == ""
+                // i18n: chat pane, title on the frame of an empty pane that shows no chat yet
+                ? @tr("No agent selected")
+                : root.agent-header ? "" : root.pane.name;
+            info: root.agent-header ? "" : root.pane.workspace-label;
+            info-id: "pane-info:" + root.pane.id;
+            // In vim mode the title says the mode, as Vim's last line does.
+            key: root.pane.active && Focus.mode == "composer" ? (VimBridge.mode != "" ? "esc" : "ctrl+h") : "h";
+            // i18n: chat pane, name of the keyboard region on the chat's frame, after its key (noun: the chat transcript)
+            label: @tr("Chat");
+            right-room: root.pane.session != "" && !root.pane.pair ? 22px : 0px;
+            active: root.pane.active && Focus.mode == "pane"; surface: root.background; }
+          // The chat's "⋯" menu (#653), at the right end of the frame (Keyboard focus mode).
+          if Look.keyboard-focus && root.pane.session != "" && !root.pane.pair: Rectangle {
+            x: parent.width - 10px - self.width;
+            y: 0;
+            width: 24px;
+            height: 24px;
+            background: root.background;
+            accessible-role: button;
+            accessible-id: "chat-menu:" + root.pane.id;
+            // i18n: chat pane, accessibility label of the ⋯ button that opens the chat's menu (noun)
+            accessible-label: @tr("Chat menu");
+            accessible-action-default => { ChatMenu.opened(root.pane.id); }
+            Text {
+                text: "⋯";
+                color: menu-touch.has-hover || ChatMenu.open == root.pane.id ? Palette.accent : Palette.muted;
+                font-size: 13 * Look.unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            menu-touch := TouchArea { mouse-cursor: pointer; clicked => { ChatMenu.opened(root.pane.id); } }
+          }
+          // Scrolled up from the end: a button back to the latest, as
+          // Ctrl+End. It floats over the chat's corner and moves no row.
+          if root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: Rectangle {
+            x: parent.width - Frame.side - self.width - 14px;
+            y: parent.height - Frame.bottom - self.height - 10px;
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: Palette.raised;
+            border-width: 1px;
+            border-color: Palette.border;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: #00000050;
+            TipButton {
+                x: 1px;
+                y: 1px;
+                icon: @image-url("../icons/latest.svg");
+                label: root.pane.news
+                    // i18n: chat, accessibility label of the round button that scrolls to the newest message, when new messages arrived below
+                    ? @tr("Jump to latest, new messages below")
+                    // i18n: chat, accessibility label of the round button that scrolls to the newest message (an action)
+                    : @tr("Jump to latest");
+                // i18n: chat, start of the jump-to-latest button's tooltip when new messages arrived below the view
+                tip: (root.pane.news ? @tr("New below") + " · " : "") + (ComposerKeys.latest == ""
+                    // i18n: chat, tooltip of the round button that scrolls to the newest message (short: the latest message)
+                    ? @tr("Latest")
+                    // i18n: chat, tooltip of the round button that scrolls to the newest message; {} is its key binding, e.g. Ctrl+End
+                    : @tr("Latest · {}", ComposerKeys.latest));
+                accessible-id: "jump-latest:" + root.pane.id;
+                clicked => { transcript.scroll-to-latest(); }
+            }
+            // New content arrived below since the reader scrolled up.
+            if root.pane.news: Rectangle {
+                x: parent.width - self.width + 1px;
+                y: -1px;
+                width: 11px;
+                height: 11px;
+                border-radius: 5.5px;
+                background: Palette.accent;
+                border-width: 2px;
+                border-color: Palette.raised;
+                accessible-role: text;
+                accessible-id: "jump-news:" + root.pane.id;
+                // i18n: chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
+                accessible-label: @tr("New messages below");
+            }
+          }
+          // Transparent full-pane dismiss backdrop so clicking outside the ...
+          // chat menu closes it immediately and never clicks through to the chat.
+          if ChatMenu.open == root.pane.id: TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                ChatMenu.open = "";
+                ChatMenu.submenu = "";
+            }
+          }
+          if ChatMenu.open == root.pane.id: ChatMenuPopup {
+            width: Math.min(288px, Math.max(180px, parent.width - 16px));
+            x: Math.max(8px, parent.width - self.width - 12px);
+            y: Look.keyboard-focus ? 16px : root.pane-top + root.header-height + 4px;
+            session: root.pane.session;
+            open-terminal => { root.open-terminal(); }
+          }
+        }
+        // Live items' one status line (docs/live-items.md §7.4): what runs
+        // and for how long by the Host's clock, and the key that stops it
+        // while the agent works. Off unless Settings turn it on: the
+        // running row shimmers in the chat and the shortcut bar names Stop.
+        // A stalled turn (#249): the working indicator says it seems stuck,
+        // whether the user's words wait, and holds the same Stop as Ctrl+.
+        // It stands in for the status line and the typing dots.
+        if root.pane.stall != "": Rectangle {
+            background: Look.keyboard-focus ? Palette.window : transparent;
+            height: 26px;
+            accessible-role: text;
+            accessible-id: "stall:" + root.pane.id;
+            accessible-label: root.pane.stall;
+            HorizontalLayout {
+                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                spacing: 10px;
+                Text {
+                    text: "! " + root.pane.stall;
+                    color: Palette.warning;
+                    font-size: 12 * Look.unit;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.pane.active: KeyHint {
+                    y: 3px;
+                    key: root.pane.live-stop-key;
+                    label: root.pane.stall-stop;
+                    accessible-id: "stall-stop:" + root.pane.id;
+                    clicked => { root.stop(); }
+                }
+            }
+        }
+        if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: Rectangle {
+            background: Look.keyboard-focus ? Palette.window : transparent;
+            height: 26px;
+            accessible-role: text;
+            accessible-id: "live-status:" + root.pane.id;
+            accessible-label: root.pane.live-status;
+            HorizontalLayout {
+                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                spacing: 10px;
+                Text {
+                    text: root.pane.live-status;
+                    color: root.pane.live-busy ? Palette.chrome-text : root.pane.live-status.starts-with("■") ? Palette.warning : Palette.muted;
+                    font-size: 12 * Look.unit;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                if root.pane.live-busy && root.pane.live-stop-key != "" && root.pane.active: KeyHint {
+                    y: 3px;
+                    key: root.pane.live-stop-key;
+                    // i18n: chat, live status line under the transcript, label after the key that stops the running turn (verb)
+                    label: @tr("Stop");
+                    clicked => { root.stop(); }
+                }
+            }
+        }
+        // The transcript's footer (ConversationPane.qml).
+        if root.pane.stall == "" && root.pane.working: Rectangle {
+            background: Look.keyboard-focus ? Palette.window : transparent;
+            HorizontalLayout {
+                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
+                padding-top: 7px;
+                padding-bottom: 7px;
+                alignment: start;
+                TypingIndicator { reduced-motion: ProfileBridge.reduced-motion; }
+            }
+            // The composer folded away holds no Stop: the working row does,
+            // floating at its right end (the row keeps its height).
+            if composer-box.folded && root.pane.busy && root.pane.session != "": TipButton {
+                x: parent.width - self.width - 8px;
+                y: (parent.height - self.height) / 2;
+                width: self.captioned-width;
+                height: 24px;
+                icon: @image-url("../icons/stop.svg");
+                // i18n: chat, caption on the stop button in the working row when the composer is folded away (verb: stop the running turn)
+                caption: @tr("Stop");
+                // i18n: chat, accessibility label of the stop button in the working row (verb: stop the running turn)
+                label: @tr("Stop");
+                tip: ComposerKeys.stop == ""
+                    // i18n: chat, tooltip of the stop button in the working row (verb: stop the running turn)
+                    ? @tr("Stop")
+                    // i18n: chat, tooltip of the stop button in the working row (verb: stop the running turn); {} is its key binding, e.g. Ctrl+.
+                    : @tr("Stop · {}", ComposerKeys.stop);
+                tint: Palette.danger;
+                accessible-id: "working-stop:" + root.pane.id;
+                clicked => { root.stop(); }
+            }
+        }
+        // The messages waiting behind the turn: one line, "1 waiting · Steer now".
+        if (root.pane.chip-count > 0 || root.pane.chip-reason != "" || root.pane.waiting-refused != "") && !root.pane.pair: QueueStrip {
+            items: root.pane.waiting;
+            count: root.pane.chip-count;
+            busy: root.pane.busy;
+            paused: root.pane.queue-paused;
+            refused: root.pane.waiting-refused;
+            pane-id: root.pane.id;
+            chip-kind: root.pane.chip-kind;
+            chip-target: root.pane.chip-target;
+            chip-label: root.pane.chip-label;
+            reason: root.pane.chip-reason;
+            acting: root.pane.chip-acting;
+            act(kind, target) => { AgentDialogs.waiting-act(root.pane.session, kind, target); }
+            manage => { AgentDialogs.queue-open(root.pane.session); }
+        }
+        // Pair rooms are the Host's read-only projection: no composer.
+        composer-box := Rectangle {
+          visible: !root.pane.pair;
+          min-width: 0px;
+          accessible-role: groupbox;
+          accessible-id: "composer-box:" + root.pane.id;
+          // In Keyboard focus mode, fold to "[i] Insert" until focused or
+          // holding a draft; in Standard mode, keep the rounded composer card
+          // visible and ready to click or type into.
+          property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
+          property <length> card-width: Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px);
+          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 16px);
+          // After a send it shrinks from its height then, with a spring.
+          height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
+          clip: root.boxing || self.folded;
+          composer := Composer {
+            x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
+            y: Look.keyboard-focus ? Frame.top : 6px;
+            width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
+            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 16px);
+            init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
+            attachments: root.pane.attachments;
+            queued: root.pane.queued;
+            queue-paused: root.pane.queue-paused;
+            strip-shown: root.pane.waiting.length > 0;
+            quota-notice: root.pane.quota-notice;
+            stop-notice: root.pane.stop-notice;
+            busy: root.instant-here ? false : root.pane.busy;
+            can-send: root.instant-here ? (LaunchHub.connected && !LaunchHub.instant-launching) : root.pane.can-send;
+            starting: root.instant-here && LaunchHub.instant-launching ? LaunchHub.instant-backend-label : "";
+            // i18n: chat composer, note in place of sending while the chat's Host does not answer; {0} is the Host's name
+            read-only-note: root.instant-here ? "" : (root.pane.read-only-host == "" ? "" : @tr("host_down.read_only" => "Showing saved messages. You can send again when {0} is back.", root.pane.read-only-host));
+            transcribing: root.pane.transcribing;
+            recording: root.pane.recording;
+            playing: root.pane.playing && root.pane.active;
+            silence => { root.silence(); }
+            cancel-transcription => { root.cancel-transcription(); }
+            paste-image => { return root.paste-image(); }
+            active: root.pane.session != "" || root.instant-here;
+            agent-name: root.instant-here ? LaunchHub.instant-backend-label : root.pane.name;
+            model-pill: root.instant-here ? LaunchHub.instant-model-label : root.model-pill;
+            meter: root.instant-here ? "" : root.pane.meter;
+            meter-warn: root.pane.meter-warn;
+            pane-id: root.pane.id;
+            mentions: root.pane.mentions;
+            mention-current: root.pane.mention-current;
+            route: root.instant-here ? "" : root.pane.route;
+            send(text, queue) => {
+                if (root.instant-here) {
+                    LaunchHub.instant-submit(text);
+                } else {
+                    root.sent(text, queue);
+                }
+            }
+            stop => { root.stop(); }
+            edited(text) => { root.draft-edited(text); }
+            attach => { root.attach(); }
+            talk => { root.talk(); }
+            remove-attachment(id) => { root.remove-attachment(id); }
+            escape => { transcript.focus(); }
+            jump-to-latest => { transcript.scroll-to-latest(); }
+            queue-requested => { AgentDialogs.queue-open(root.pane.session); }
+          }
+          if Look.keyboard-focus: PaneFrame {
+            key: "i";
+            // i18n: chat pane, name of the keyboard region on the composer's frame, after its key i (noun-like: the typing area, as in a text editor's insert mode)
+            label: @tr("Insert");
+            active: root.pane.active && Focus.mode == "composer";
+            surface: root.background;
+            // The context and quota meter, quiet on the frame's right end.
+            info: root.pane.meter;
+            info-color: root.pane.meter-warn ? Palette.warning : Palette.faint;
+            info-id: "composer-meter:" + root.pane.id;
+          }
+          // Folded, the editor is out of reach under the line: a click on
+          // the line gives it the keyboard in the same event, so what is
+          // typed straight after the click lands in the draft.
+          if composer-box.folded && root.pane.session != "": TouchArea {
+            mouse-cursor: text;
+            clicked => { composer.focus(); }
+          }
+        }
+    }
+    // The sent text in flight: from the editor to the bubble, taking on
+    // the bubble's colour, corners, padding and text size on the way; at
+    // the bubble it fades over the real one.
+    if root.copy-shown: Rectangle {
+        accessible-role: text;
+        accessible-id: "send-flight";
+        accessible-label: flown.text;
+        x: root.fly-x;
+        y: root.fly-y;
+        width: root.fly-width;
+        height: root.fly-height;
+        opacity: root.copy-opacity;
+        background: Palette.bubble.with-alpha(Math.min(1, root.flight-t));
+        // From the composer field's corners to the bubble's own.
+        border-radius: Math.max(0px, SendFlight.from-radius + (SendFlight.to-radius - SendFlight.from-radius) * root.flight-t);
+        clip: true;
+        // The bubble's own padding (transcript.slint) at the reading size.
+        property <length> inset: 10px * ChatText.scale * root.flight-t;
+        flown := Text {
+            x: parent.inset;
+            y: parent.inset;
+            width: parent.width - 2 * parent.inset;
+            text: root.flown-text;
+            color: Palette.text;
+            font-size: ChatText.body * (SendFlight.from-text-scale + (1 - SendFlight.from-text-scale) * root.flight-t);
+            font-family: Palette.body-family;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+    }
+    if root.pane.is-artifact: ArtifactSidePanel {
+        pane-mode: true;
+        docked: false;
+        x: 1px;
+        y: 1px;
+        width: Math.max(0px, parent.width - 2px);
+        height: Math.max(0px, parent.height - 2px);
+        workspace-width: Math.max(0px, parent.width - 2px);
+        visible: root.pane.shown && !ArtifactPanelBridge.fullscreen && ArtifactPanelBridge.open;
+        pane-activated => { root.activate(); }
+    }
+    if root.dim-alpha > 0.001: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Palette.window.with-alpha(root.dim-alpha);
+    }
+}
+

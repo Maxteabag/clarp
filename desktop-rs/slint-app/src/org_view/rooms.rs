@@ -7,7 +7,7 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgBridge, OrgRoomItem, OrgRoomMessageItem, model_sync};
 
 use super::{
-    STATE, current_client, format_ts_ms, set_busy, set_error, set_status, short_hash, split_csv,
+    STATE, current_client, format_ts_ms, set_busy, set_error, set_status, short_hash,
 };
 
 pub(super) fn stop_room_stream() {

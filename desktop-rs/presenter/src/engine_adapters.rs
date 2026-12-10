@@ -1,17 +1,21 @@
 //! Adapters implementing presenter read ports for `clarp_engine::Engine`.
 
+use clarp_core::dashboards::{DashboardDetail, DashboardSummary};
 use clarp_core::hosts::SavedHost;
 use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionsSummary};
 use clarp_core::json::Object;
 use clarp_core::notify_events::Settings as NotifyEventSettings;
+use clarp_core::protocol::Agent;
 use clarp_core::stories::AgentStoryGroup;
 use clarp_core::transit::Flow as TransitFlow;
 use clarp_engine::Engine;
+use clarp_engine::publications::{Publication, State as PublicationsState};
 use clarp_engine::transit::Options as TransitOptions;
 use serde_json::Value;
 
 use crate::ports::{
-    BadgeSummaryPort, IntentionsDataPort, ProcessesDataPort, ProfileDataPort, SavedHostsPort,
+    BadgeSummaryPort, DashboardsDataPort, IntentionsDataPort, LaunchDataPort, MentionDataPort,
+    ProcessesDataPort, ProfileDataPort, PublicationsDataPort, QuickSummonDataPort, SavedHostsPort,
     TeamsDataPort, UpdatesDataPort,
 };
 
@@ -310,5 +314,195 @@ impl SavedHostsPort for Engine {
 
     fn saved_hosts(&self) -> Vec<SavedHost> {
         Engine::saved_hosts(self)
+    }
+}
+
+impl MentionDataPort for Engine {
+    fn roster_agents(&self) -> &[Agent] {
+        self.roster().agents()
+    }
+
+    fn selected_session(&self) -> &str {
+        Engine::selected_session(self)
+    }
+
+    fn last_backend(&self) -> String {
+        Engine::last_backend(self)
+    }
+
+    fn backend_options(&self) -> Vec<Value> {
+        Engine::backend_options(self)
+    }
+
+    fn models_for_backend(&self, backend: &str) -> Vec<Value> {
+        Engine::models_for_backend(self, backend)
+    }
+
+    fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value> {
+        Engine::efforts_for_model(self, backend, model)
+    }
+}
+
+impl LaunchDataPort for Engine {
+    fn connected(&self) -> bool {
+        Engine::connected(self)
+    }
+
+    fn error(&self) -> &str {
+        Engine::error(self)
+    }
+
+    fn last_backend(&self) -> String {
+        Engine::last_backend(self)
+    }
+
+    fn last_working_directory(&self) -> String {
+        Engine::last_working_directory(self)
+    }
+
+    fn backend_options(&self) -> Vec<Value> {
+        Engine::backend_options(self)
+    }
+
+    fn models_for_backend(&self, backend: &str) -> Vec<Value> {
+        Engine::models_for_backend(self, backend)
+    }
+
+    fn efforts_for_model(&self, backend: &str, model: &str) -> Vec<Value> {
+        Engine::efforts_for_model(self, backend, model)
+    }
+
+    fn matching_contacts(&self, query: &str) -> Vec<Value> {
+        Engine::matching_contacts(self, query)
+    }
+
+    fn roster_agents(&self) -> &[Agent] {
+        self.roster().agents()
+    }
+
+    fn starting_contact(&self) -> String {
+        Engine::starting_contact(self)
+    }
+
+    fn launch_directories(&self) -> &[Value] {
+        Engine::launch_directories(self)
+    }
+
+    fn launch_directories_loading(&self) -> bool {
+        Engine::launch_directories_loading(self)
+    }
+
+    fn model_catalog_pending(&self) -> bool {
+        Engine::model_catalog_pending(self)
+    }
+
+    fn keyboard_focus(&self) -> bool {
+        clarp_core::prefs::keyboard_focus(self.settings())
+    }
+
+    fn directory_suggestions(&self) -> Vec<String> {
+        Engine::directory_suggestions(self)
+    }
+
+    fn favorite_paths(&self) -> Vec<String> {
+        Engine::favorite_paths(self)
+    }
+
+    fn available_mcp_servers(&self) -> &[Value] {
+        Engine::available_mcp_servers(self)
+    }
+
+    fn backend_supports_resume(&self, backend: &str) -> bool {
+        Engine::backend_supports_resume(self, backend)
+    }
+
+    fn backend_supports_fork(&self, backend: &str) -> bool {
+        Engine::backend_supports_fork(self, backend)
+    }
+
+    fn past_sessions(&self) -> &[Value] {
+        Engine::past_sessions(self)
+    }
+
+    fn past_sessions_loading(&self) -> bool {
+        Engine::past_sessions_loading(self)
+    }
+}
+
+impl PublicationsDataPort for Engine {
+    fn chat_name(&self, session: &str) -> String {
+        Engine::chat_name(self, session)
+    }
+
+    fn publications_state(&self, session: &str) -> PublicationsState {
+        Engine::publications_state(self, session)
+    }
+
+    fn publications(&self, session: &str) -> &[Publication] {
+        Engine::publications(self, session)
+    }
+
+    fn artifact_status(&self, artifact_id: &str) -> &str {
+        Engine::artifact_status(self, artifact_id)
+    }
+
+    fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str> {
+        Engine::publication_image(self, session, asset_id)
+    }
+}
+
+impl DashboardsDataPort for Engine {
+    fn dashboards(&self) -> &[DashboardSummary] {
+        Engine::dashboards(self)
+    }
+
+    fn selected_dashboard_id(&self) -> &str {
+        Engine::selected_dashboard_id(self)
+    }
+
+    fn active_dashboard(&self) -> Option<&DashboardDetail> {
+        Engine::active_dashboard(self)
+    }
+
+    fn dashboards_loading(&self) -> bool {
+        Engine::dashboards_loading(self)
+    }
+
+    fn dashboard_detail_loading(&self) -> bool {
+        Engine::dashboard_detail_loading(self)
+    }
+
+    fn dashboard_action_running(&self) -> bool {
+        Engine::dashboard_action_running(self)
+    }
+
+    fn dashboards_error(&self) -> &str {
+        Engine::dashboards_error(self)
+    }
+
+    fn dashboards_toast(&self) -> &str {
+        Engine::dashboards_toast(self)
+    }
+
+    fn dashboards_dir(&self) -> &str {
+        Engine::dashboards_dir(self)
+    }
+}
+
+impl QuickSummonDataPort for Engine {
+    fn selected_session(&self) -> &str {
+        Engine::selected_session(self)
+    }
+
+    fn roster_agents(&self) -> &[Agent] {
+        self.roster().agents()
+    }
+
+    fn quick_start_backend(&self) -> String {
+        Engine::quick_start_backend(self)
+    }
+
+    fn backend_options(&self) -> Vec<Value> {
+        Engine::backend_options(self)
     }
 }

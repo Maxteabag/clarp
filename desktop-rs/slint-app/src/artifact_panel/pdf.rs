@@ -593,10 +593,10 @@ fn query_pdf_page_count(pdf_path: &Path) -> Option<i32> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("Pages:") {
-            if let Ok(n) = rest.trim().parse::<i32>() {
-                return Some(n);
-            }
+        if let Some(rest) = line.strip_prefix("Pages:")
+            && let Ok(n) = rest.trim().parse::<i32>()
+        {
+            return Some(n);
         }
     }
     None
