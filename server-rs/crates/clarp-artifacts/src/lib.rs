@@ -1,10 +1,12 @@
 //! Pure Artifacts domain without HTTP, Axum, Tokio, or Host runtime dependencies.
 //!
 //! Owns artifact/html-form/report/decision/render-spec domain constants and field typing,
-//! HTTPS origin allowlist normalization and validation, immutable report revision checks,
-//! list projection and slimming serializers, and `clarp-agent-artifacts` CLI parsing.
+//! declarative custom user-defined artifact type specs (`custom_types`), HTTPS origin
+//! allowlist normalization and validation, immutable report revision checks, list projection
+//! and slimming serializers, and `clarp-agent-artifacts` CLI parsing.
 
 pub mod cli;
+pub mod custom_types;
 pub mod model;
 pub mod origins;
 pub mod projection;

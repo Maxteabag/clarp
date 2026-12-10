@@ -54,11 +54,17 @@ mod cache;
 mod decision_routes;
 mod pages;
 mod port;
+mod type_routes;
+mod type_store;
 mod wire_rows;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod type_tests;
 
 pub use actor_ops::{carry_out, settle};
 pub(crate) use artifact_routes::{change, create, label_document, posted, report_history};
@@ -70,6 +76,8 @@ pub(crate) use cache::{
 pub(crate) use decision_routes::{asked_of, decide, request};
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
+pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
+pub use type_store::StoredArtifactType;
 
 use artifact_routes::Params;
 use cache::{
@@ -570,8 +578,8 @@ fn percent_decoded(part: &str) -> String {
     clarp_artifacts::projection::percent_decode_path(part)
 }
 
-/// The routes of the library and the inbox.
+/// The routes of the library, custom artifact types, and the inbox.
 pub fn routes() -> Router<App> {
-    routes_for::<App>()
+    routes_for::<App>().merge(type_routes::routes_for::<App>())
 }
 
