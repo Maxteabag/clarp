@@ -1,0 +1,16 @@
+[package]
+name = "clarp-org"
+description = "Organization policy & governance domain: signed bundle models, Ed25519 & SHA-256 verification, effective policy enforcement, strict MCP config materialization, 3-layer prompt shield, and egress DLP scrubbing without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

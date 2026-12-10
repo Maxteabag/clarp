@@ -23,6 +23,8 @@ STANDALONE_CRATES=(
     clarp-artifacts
     clarp-voice
     clarp-goals-domain
+    clarp-org
+    clarp-vocabulary
     clarp-dashboards
     clarp-intentions
     clarp-teams
@@ -47,6 +49,8 @@ Standalone feature crates:
   artifacts     (clarp-artifacts)
   voice         (clarp-voice)
   goals         (clarp-goals-domain)
+  org           (clarp-org)
+  vocabulary    (clarp-vocabulary)
   dashboards    (clarp-dashboards)
   intentions    (clarp-intentions)
   teams         (clarp-teams)
@@ -84,6 +88,8 @@ else
         pkg="clarp-feature-sdk"
     elif [ "$raw" = "goals" ]; then
         pkg="clarp-goals-domain"
+    elif [ "$raw" = "vocab" ]; then
+        pkg="clarp-vocabulary"
     elif [[ "$raw" == clarp-* ]]; then
         pkg="$raw"
     else

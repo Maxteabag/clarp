@@ -69,17 +69,7 @@ impl Context {
             vocabulary::compile(&packs, &vocabulary::budget_for(&self.provider, &self.model));
         let pf = profile.map(|(id, _)| id);
         // The preview counts every pack in first-appearance order, included terms before drops.
-        let mut totals = serde_json::Map::new();
-        for k in ["included", "dropped"] {
-            for t in audit[k].as_array().into_iter().flatten() {
-                let name = t["pack"].as_str().unwrap_or("");
-                let entry = totals
-                    .entry(name)
-                    .or_insert_with(|| json!({"pack":name,"included":0,"dropped":0}));
-                entry[k] = json!(entry[k].as_u64().unwrap_or(0) + 1);
-            }
-        }
-        audit["packs"] = json!(totals.into_values().collect::<Vec<_>>());
+        audit["packs"] = json!(clarp_vocabulary::runs::summarize_pack_totals(&audit));
         audit["agent_id"] = json!(self.agent);
         audit["session"] = json!(self.session);
         audit["provider"] = json!(self.provider);
@@ -113,10 +103,8 @@ pub async fn compile(
     } else {
         selected
     };
-    let (provider, model) = match selected {
-        "" | "local" | "server-default" => ("faster-whisper", app.config.whisper_model.as_str()),
-        other => other.split_once(':').unwrap_or((other, "")),
-    };
+    let (provider, model) =
+        clarp_vocabulary::runs::select_provider_model(selected, app.config.whisper_model.as_str());
     let (book, recent) = app.ears.vocab.inputs(&app.fleet, session).await?;
     let ctx = Context {
         workspace: app.ears.workspace.clone(),
@@ -168,7 +156,7 @@ pub async fn stream_run(
     run: &clarp_kernel::speech_stream::Run<'_>,
     now: i64,
 ) -> Option<i64> {
-    let audit = json!({"payload":run.keyterms.join(", "),"form":"terms","unit":"terms","capacity":run.capacity,"used":run.keyterms.len(),"rarity_floor":0.0,"dropped":[],"included":run.keyterms.iter().map(|t|json!({"text":t,"pack":"stream","rarity":0.5})).collect::<Vec<_>>()});
+    let audit = clarp_vocabulary::runs::build_stream_run_audit(run.keyterms, run.capacity);
     desk.record(
         fleet,
         Run {

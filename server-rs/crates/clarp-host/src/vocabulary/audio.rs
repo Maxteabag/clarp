@@ -13,18 +13,16 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use serde_json::{Value, json};
-const AGE: Duration = Duration::from_secs(14 * 86400);
-const COUNT: usize = 500;
+use clarp_vocabulary::audio as domain;
+use serde_json::Value;
+const AGE: Duration = domain::CLIP_MAX_AGE;
+const COUNT: usize = domain::CLIP_MAX_COUNT;
 
 fn valid(trace: &str) -> bool {
-    (8..=64).contains(&trace.len())
-        && trace
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    domain::valid_trace_id(trace)
 }
 pub fn enabled(dir: &crate::fleet::Directory) -> bool {
-    dir.setting("transcription.retain_audio") == Some("true")
+    dir.setting(domain::RETAIN_AUDIO_SETTING) == Some("true")
 }
 pub fn exists(root: &Path, trace: &str) -> bool {
     valid(trace)
@@ -68,11 +66,19 @@ pub fn retain(root: &Path, clip: Clip<'_>, now: i64) -> io::Result<()> {
         .create_new(true)
         .mode(0o600)
         .open(&temp)?;
-    let meta=json!({"trace_id":trace,"content_type":kind,"session":session,"run_id":run,"model":model,"bytes":data.len(),"created_at":now}).to_string();
+    let meta = domain::ClipMeta {
+        trace_id: trace,
+        content_type: kind,
+        session,
+        run_id: run,
+        model,
+        bytes: data.len(),
+        created_at: now,
+    };
+    let frame = domain::encode_clip_frame(&meta, data)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "clip metadata too large"))?;
     let write = (|| {
-        file.write_all(&(meta.len() as u32).to_le_bytes())?;
-        file.write_all(meta.as_bytes())?;
-        file.write_all(data)?;
+        file.write_all(&frame)?;
         file.sync_all()?;
         fs::rename(&temp, target)
     })();
@@ -93,11 +99,8 @@ fn sweep(root: &Path, now: SystemTime) -> io::Result<()> {
             files.push((time, path));
         }
     }
-    files.sort_unstable_by(|a, b| b.cmp(a));
-    for (i, (when, path)) in files.into_iter().enumerate() {
-        if i >= COUNT || now.duration_since(when).unwrap_or_default() > AGE {
-            let _ = fs::remove_file(path);
-        }
+    for path in domain::select_expired_clips(files, now, COUNT, AGE) {
+        let _ = fs::remove_file(path);
     }
     Ok(())
 }
@@ -118,7 +121,7 @@ fn load(root: &Path, trace: &str) -> Option<(Value, Vec<u8>)> {
     let mut len = [0; 4];
     file.read_exact(&mut len).ok()?;
     let count = u32::from_le_bytes(len) as usize;
-    if count > 128 * 1024 {
+    if count > domain::MAX_CLIP_META_BYTES {
         return None;
     }
     let mut meta = vec![0; count];
@@ -149,10 +152,7 @@ pub async fn get(
         .ok()
         .flatten()
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no retained audio for that trace"))?;
-    let kind = meta["content_type"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-        .unwrap_or("application/octet-stream");
+    let kind = domain::clip_content_type(&meta);
     let total = bytes.len() as u64;
     let mut response = Response::builder().header("accept-ranges", "bytes");
     let part =
@@ -189,6 +189,7 @@ pub async fn get(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use serde_json::json;
     #[test]
     fn retained_audio_obeys_trace_age_and_count_limits() {
         let fixture: Value = serde_json::from_str(include_str!(

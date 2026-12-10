@@ -1,0 +1,13 @@
+[package]
+name = "clarp-vocabulary"
+description = "Vocabulary, transcription judgment, and diagnostic audio clip domain: provider resolution, circuit breaker, LLM chat request/response framing, settings validation, clip framing & retention policy, and run audit indexing without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

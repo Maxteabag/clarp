@@ -89,12 +89,8 @@ fn collect(s: &mut Sources, cwd: &Path, head: &str) {
         if let Some(name) = Path::new(top.trim()).file_name() {
             s.project_name = name.to_string_lossy().into();
         }
-        paths = git(cwd, &["ls-files", "-z"])
-            .split('\0')
-            .take(3000)
-            .map(str::to_string)
-            .collect();
-        for name in git(
+        paths = clarp_vocabulary::runs::parse_git_paths(&git(cwd, &["ls-files", "-z"]));
+        let branch_output = git(
             cwd,
             &[
                 "branch",
@@ -102,25 +98,16 @@ fn collect(s: &mut Sources, cwd: &Path, head: &str) {
                 "--format=%(refname:short)",
                 "--sort=-committerdate",
             ],
-        )
-        .lines()
-        .filter(|s| !s.trim().is_empty())
-        .take(30)
-        .filter(|s| !s.contains("HEAD"))
-        {
-            let name = name
-                .trim()
-                .trim_start_matches(['*', ' '])
-                .replace("remotes/origin/", "");
+        );
+        for name in clarp_vocabulary::runs::parse_git_branches(&branch_output) {
             if !s.branches.contains(&name) {
                 s.branches.push(name);
             }
         }
-        s.commit_subjects = git(cwd, &["log", "-30", "--format=%s", "--no-merges"])
-            .lines()
-            .filter(|s| !s.trim().is_empty())
-            .map(str::to_string)
-            .collect();
+        s.commit_subjects = clarp_vocabulary::runs::parse_git_subjects(&git(
+            cwd,
+            &["log", "-30", "--format=%s", "--no-merges"],
+        ));
     } else {
         let mut dirs = vec![cwd.to_path_buf()];
         let mut scanned = 0;

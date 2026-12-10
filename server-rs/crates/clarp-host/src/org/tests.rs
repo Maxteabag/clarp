@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::thread;
@@ -12,7 +13,7 @@ fn generate_keypair() -> Result<(Ed25519KeyPair, String), Box<dyn std::error::Er
         .map_err(|_| "failed to generate Ed25519 keypair")?;
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
         .map_err(|_| "failed to parse generated Ed25519 pkcs8")?;
-    let pub_b64 = python::b64encode(pair.public_key().as_ref());
+    let pub_b64 = encode_base64(pair.public_key().as_ref());
     Ok((pair, pub_b64))
 }
 
@@ -24,7 +25,7 @@ fn sign_bundle(
     let mut val = serde_json::to_value(&bundle)?;
     let payload = canonical_bundle_payload(&val)?;
     let sig = pair.sign(&payload);
-    let sig_b64 = python::b64encode(sig.as_ref());
+    let sig_b64 = encode_base64(sig.as_ref());
     if let Some(obj) = val.as_object_mut() {
         obj.insert("signature".to_string(), Value::String(sig_b64));
     }

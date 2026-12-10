@@ -320,6 +320,7 @@ dependencies = [
  "clarp-kernel",
  "clarp-meetings",
  "clarp-oracle",
+ "clarp-org",
  "clarp-ports",
  "clarp-protocol",
  "clarp-sealed",
@@ -331,6 +332,7 @@ dependencies = [
  "clarp-store-sqlite",
  "clarp-stories",
  "clarp-teams",
+ "clarp-vocabulary",
  "clarp-voice",
  "flate2",
  "futures-util",
@@ -418,6 +420,17 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "clarp-org"
+version = "0.0.1"
+dependencies = [
+ "regex",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -528,6 +541,14 @@ dependencies = [
 name = "clarp-tool-args"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "clarp-vocabulary"
+version = "0.0.1"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

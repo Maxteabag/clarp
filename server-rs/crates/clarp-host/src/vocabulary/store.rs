@@ -3,7 +3,7 @@
 use crate::fleet::FleetHandle;
 use axum::http::StatusCode;
 use clarp_kernel::vocabulary::book::{self, Book};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -35,8 +35,8 @@ const COUNTER: &str = "vocabulary-counter";
 const TRACES: &str = "vocabulary-traces";
 const SESSIONS: &str = "vocabulary-sessions";
 const GLOBAL: &str = "vocabulary-global";
-const PAGE: usize = 200;
-const RECENT: usize = 3;
+use clarp_vocabulary::runs::{PAGE_SIZE as PAGE, RECENT_SPOKEN_LIMIT as RECENT, remember_id as remember};
+pub(super) use clarp_vocabulary::runs::{Run, SessionIndex as Session};
 
 pub(super) type Failure = (StatusCode, String);
 pub(super) type Result<T> = std::result::Result<T, Failure>;
@@ -86,50 +86,6 @@ async fn load<T: DeserializeOwned>(
 
 fn encode(value: &impl Serialize) -> Result<Vec<u8>> {
     serde_json::to_vec(value).map_err(|_| unavailable())
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct Run {
-    pub session: String,
-    pub trace: String,
-    pub agent: String,
-    pub profile: Option<String>,
-    pub provider: String,
-    pub model: String,
-    pub audit: Value,
-    pub transcript: String,
-    pub latency: i64,
-    pub now: i64,
-}
-impl Run {
-    fn row(&self, id: i64) -> Value {
-        let mut row = json!({"run_id":id,"session":self.session,"provider":self.provider,"model":self.model,
-            "transcript":self.transcript,"created_at":self.now});
-        for key in [
-            "unit", "capacity", "used", "form", "payload", "included", "dropped",
-        ] {
-            row[key] = self.audit[key].clone();
-        }
-        if let Some(stt) = self.audit.get("stt") {
-            row["stt"] = stt.clone();
-        }
-        row
-    }
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct Session {
-    newest: Vec<i64>,
-    // Speech remains useful even after a full page of silent turns.
-    spoken: Vec<i64>,
-}
-
-fn remember(ids: &mut Vec<i64>, id: i64, limit: usize) {
-    let at = ids.partition_point(|previous| *previous > id);
-    if at < limit && ids.get(at) != Some(&id) {
-        ids.insert(at, id);
-        ids.truncate(limit);
-    }
 }
 
 #[derive(Default, Clone)]
@@ -268,11 +224,9 @@ impl Desk {
             row["audio_url"] = Value::Null;
             return Ok(row);
         }
-        let limit = v["limit"]
-            .as_str()
-            .and_then(clarp_kernel::python::int)
-            .unwrap_or(20)
-            .clamp(1, PAGE as i128) as usize;
+        let limit = clarp_vocabulary::runs::clamp_runs_limit(
+            v["limit"].as_str().and_then(clarp_kernel::python::int),
+        );
         let ids = match v["session"].as_str().filter(|s| !s.is_empty()) {
             Some(s) => {
                 load::<Session>(fleet, SESSIONS, s)
