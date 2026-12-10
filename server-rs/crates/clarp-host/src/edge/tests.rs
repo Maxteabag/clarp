@@ -52,7 +52,7 @@ async fn transfer_coding_is_refused_without_polling_even_one_body_frame() {
     use tower::ServiceExt;
     let router = Router::new()
         .fallback(|| async { StatusCode::OK })
-        .layer(middleware::from_fn(declared_framing));
+        .layer(axum::middleware::from_fn(declared_framing));
     for method in [Method::GET, Method::POST, Method::DELETE] {
         for n in [2, clarp_kernel::request_body::JSON_LIMIT + 1] {
             let read = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
