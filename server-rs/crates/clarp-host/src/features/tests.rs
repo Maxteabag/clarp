@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use clarp_feature_sdk::FeatureBoundaryAudit;
 use clarp_store_mem::MemKeyValue;
 use serde_json::json;
 
@@ -55,9 +56,14 @@ fn build_probe(_: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> 
 }
 
 const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
-    module: Module::Teams,
-    capabilities: &["teams"],
-    event_kinds: &EventKinds::NONE,
+    descriptor: FeatureDescriptor {
+        module: Module::Teams,
+        capabilities: &["teams"],
+        event_kinds: &EventKinds::NONE,
+        shared_parts: &[],
+        admin_command: None,
+        agent_tool: None,
+    },
     shared: &[],
     build: build_probe,
 }];
@@ -82,6 +88,7 @@ const OPTIONAL: [Module; 14] = [
 
 #[test]
 fn every_catalog_entry_builds_the_feature_it_describes() {
+    FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS).unwrap();
     let config = config_with("catalog", ModulesConfig::full());
     let tables = MemKeyValue::new();
     let build = FeatureBuild {
@@ -90,12 +97,21 @@ fn every_catalog_entry_builds_the_feature_it_describes() {
     };
     for entry in CATALOG {
         let feature = (entry.build)(&build).unwrap();
-        assert_eq!(feature.id(), entry.module.key());
-        assert_eq!(feature.is_core(), entry.module.is_core());
-        assert_eq!(feature.capabilities(), entry.capabilities);
-        assert_eq!(feature.event_kinds(), entry.event_kinds);
+        assert_eq!(feature.id(), entry.descriptor.id());
+        assert_eq!(feature.is_core(), entry.descriptor.is_core());
+        assert_eq!(feature.capabilities(), entry.descriptor.capabilities);
+        assert_eq!(feature.event_kinds(), entry.descriptor.event_kinds);
+        assert_eq!(feature.admin_command(), entry.descriptor.admin_command);
+        assert_eq!(feature.agent_tool(), entry.descriptor.agent_tool);
+        let shared_keys: Vec<&str> = entry.shared.iter().map(|part| part.key()).collect();
+        assert_eq!(
+            shared_keys.as_slice(),
+            entry.descriptor.shared_parts,
+            "shared parts mismatch for {}",
+            entry.descriptor.id()
+        );
     }
-    let mut modules: Vec<Module> = CATALOG.iter().map(|entry| entry.module).collect();
+    let mut modules: Vec<Module> = CATALOG.iter().map(|entry| entry.descriptor.module).collect();
     modules.sort();
     assert_eq!(modules, OPTIONAL, "one catalog entry per optional module");
     let expected_optional: Vec<Module> = Module::ALL
@@ -116,6 +132,8 @@ fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest
         assert!(registry.has(module.key()), "{module:?}");
     }
     assert_eq!(registry.features().count(), OPTIONAL.len());
+    assert_eq!(registry.manifest_entries().len(), OPTIONAL.len());
+    assert!(registry.manifest_entries().iter().all(|entry| entry.enabled));
     assert_eq!(registry.manifest(), config.modules.manifest());
     assert!(registry.admin_command("intention").is_some());
     assert!(registry.admin_command("leader-decision").is_some());
@@ -236,9 +254,14 @@ fn a_feature_that_cannot_build_stops_the_composition() {
         Err("teams.db cannot be opened".into())
     }
     const REFUSING: &[FeatureEntry] = &[FeatureEntry {
-        module: Module::Teams,
-        capabilities: &[],
-        event_kinds: &EventKinds::NONE,
+        descriptor: FeatureDescriptor {
+            module: Module::Teams,
+            capabilities: &[],
+            event_kinds: &EventKinds::NONE,
+            shared_parts: &[],
+            admin_command: None,
+            agent_tool: None,
+        },
         shared: &[],
         build: refuses,
     }];
@@ -331,15 +354,13 @@ fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered
     // No two features claim the same event.
     for (i, a) in CATALOG.iter().enumerate() {
         for b in &CATALOG[i + 1..] {
-            for prefix in a.event_kinds.prefixes.iter().chain(a.event_kinds.exact) {
-                assert!(!b.event_kinds.owns_type(prefix), "{prefix}");
-            }
-            for prefix in a.event_kinds.roster_prefixes {
-                assert!(!b.event_kinds.owns_roster(prefix), "{prefix}");
-            }
-            for kind in a.event_kinds.artifact_types {
-                assert!(!b.event_kinds.owns_artifact(kind), "{kind}");
-            }
+            let overlaps = a.descriptor.event_kinds.overlaps(b.descriptor.event_kinds);
+            assert!(
+                overlaps.is_empty(),
+                "{} and {} overlap: {overlaps:?}",
+                a.descriptor.id(),
+                b.descriptor.id()
+            );
         }
     }
 }
@@ -434,17 +455,6 @@ fn disabled_events_only_features_are_never_registered_and_still_classify_events(
     );
 }
 
-fn collect_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            collect_rs_files(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// The Host's boot and router never ask `[modules]` whether a module is on: what an optional
 /// module adds is a feature of the catalog, mounted, started and recovered through the
 /// registry. Fails as soon as a check of a module comes back into either.
@@ -453,96 +463,33 @@ fn the_boot_and_the_router_never_check_a_module() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = vec![src.join("main.rs"), src.join("edge.rs")];
     let mut sliced = Vec::new();
-    collect_rs_files(&src.join("edge"), &mut sliced);
+    FeatureBoundaryAudit::collect_rs_files(&src.join("edge"), &mut sliced).unwrap();
     sliced.sort();
     assert!(!sliced.is_empty());
     files.extend(sliced);
-    for file in files {
-        let text = std::fs::read_to_string(&file).unwrap();
-        for (at, _) in text.match_indices("is_enabled(") {
-            let call = &text[at..];
-            let call = &call[..call.find(')').unwrap_or(call.len())];
-            assert!(
-                !call.contains("Module::"),
-                "{} checks a module ({call}): make it a PodHostFeature in features::CATALOG",
-                file.display()
-            );
-        }
-        assert!(
-            !text.contains("modules.is_enabled("),
-            "{} asks [modules] directly: ask the feature registry",
-            file.display()
-        );
-    }
-}
-
-fn collect_crate_src_dirs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    let src_dir = dir.join("src");
-    if dir.join("Cargo.toml").is_file() && src_dir.is_dir() {
-        out.push(src_dir);
-    }
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if !path.is_dir() {
-            continue;
-        }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if matches!(name, "src" | "tests" | "target" | "benches" | "examples") {
-            continue;
-        }
-        collect_crate_src_dirs(&path, out);
+    if let Err(violations) = FeatureBoundaryAudit::audit_no_module_checks(&files) {
+        panic!("{}", violations.join("\n"));
     }
 }
 
 /// Non-test Rust source files across all workspace crates under `server-rs/crates/` stay
-/// below 1,250 lines so monoliths do not grow back after modularization.
+/// at or below 1,000 lines so monoliths do not grow back after modularization.
 #[test]
-fn no_workspace_source_file_exceeds_1250_lines() {
-    const MAX_LINES: usize = 1_250;
+fn no_workspace_source_file_exceeds_1000_lines() {
+    const MIN_CRATES: usize = 30;
+    const MAX_LINES: usize = 1_000;
     let crates_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap();
-    let mut src_dirs = Vec::new();
-    collect_crate_src_dirs(crates_dir, &mut src_dirs);
-    src_dirs.sort();
+    let report =
+        FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, MIN_CRATES, MAX_LINES).unwrap();
     assert!(
-        src_dirs.len() >= 29,
-        "expected at least 29 workspace crate src/ directories under {}, found {}",
-        crates_dir.display(),
-        src_dirs.len()
-    );
-    let mut offenders = Vec::new();
-    for src_dir in src_dirs {
-        let rel_crate = src_dir.strip_prefix(crates_dir).unwrap();
-        let mut files = Vec::new();
-        collect_rs_files(&src_dir, &mut files);
-        files.sort();
-        assert!(!files.is_empty(), "{} has no .rs files", rel_crate.display());
-        for file in files {
-            let rel = file.strip_prefix(&src_dir).unwrap();
-            let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            let is_test = name == "tests.rs"
-                || name.ends_with("_tests.rs")
-                || rel
-                    .components()
-                    .any(|c| c.as_os_str() == std::ffi::OsStr::new("tests"));
-            if is_test {
-                continue;
-            }
-            let lines = std::fs::read_to_string(&file).unwrap().lines().count();
-            if lines > MAX_LINES {
-                offenders.push(format!(
-                    "{}/{}: {lines} lines",
-                    rel_crate.display(),
-                    rel.display()
-                ));
-            }
-        }
-    }
-    assert!(
-        offenders.is_empty(),
-        "non-test source files exceeding {MAX_LINES} lines:\n{}",
-        offenders.join("\n")
+        report.offenders.is_empty(),
+        "non-test source files exceeding {MAX_LINES} lines (checked {} files across {} crates, max observed {}):\n{}",
+        report.files_checked,
+        report.crate_count,
+        report.max_observed_lines,
+        report.offenders.join("\n")
     );
 }
 
@@ -570,12 +517,13 @@ fn collect_manifest_dep_names(table: &toml::Table, out: &mut Vec<String>) {
     }
 }
 
-/// SOLID plug-and-play feature isolation guard: standalone feature domain crates must never
-/// depend on `clarp-host` or `axum` in their `Cargo.toml` (and pure sync feature crates must
-/// also never pull in `tokio`), keeping domain tests isolated and compile times fast.
+/// SOLID plug-and-play feature isolation guard: the feature SDK and standalone feature domain
+/// crates must never depend on `clarp-host` or `axum` in their `Cargo.toml` (and pure sync
+/// crates must also never pull in `tokio`), keeping domain tests isolated and compile times fast.
 #[test]
 fn standalone_feature_crates_never_depend_on_host_or_axum() {
     const STANDALONE_FEATURES: &[&str] = &[
+        "clarp-feature-sdk",
         "clarp-stories",
         "clarp-janitors",
         "clarp-oracle",
@@ -589,6 +537,7 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
         "clarp-teams",
     ];
     const ZERO_TOKIO_FEATURES: &[&str] = &[
+        "clarp-feature-sdk",
         "clarp-stories",
         "clarp-janitors",
         "clarp-oracle",
@@ -614,18 +563,12 @@ fn standalone_feature_crates_never_depend_on_host_or_axum() {
             .unwrap_or_else(|e| panic!("invalid TOML in {}: {e}", manifest_path.display()));
         let mut deps = Vec::new();
         collect_manifest_dep_names(&table, &mut deps);
-        for dep in &deps {
-            if FORBIDDEN.contains(&dep.as_str()) {
-                violations.push(format!(
-                    "{crate_name}/Cargo.toml depends on forbidden crate `{dep}`"
-                ));
-            }
-            if ZERO_TOKIO_FEATURES.contains(crate_name) && dep == "tokio" {
-                violations.push(format!(
-                    "{crate_name}/Cargo.toml depends on `tokio` (must remain sync and runtime-free)"
-                ));
-            }
-        }
+        violations.extend(FeatureBoundaryAudit::audit_crate_dependencies(
+            crate_name,
+            &deps,
+            ZERO_TOKIO_FEATURES.contains(crate_name),
+            FORBIDDEN,
+        ));
     }
     assert!(
         violations.is_empty(),

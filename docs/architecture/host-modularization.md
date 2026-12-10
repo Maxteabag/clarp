@@ -1,19 +1,20 @@
 # Rust Host Modularization Architecture
 
 **Status:** Canonical Host Reference  
-**Scope:** `server-rs/` (29-crate Cargo workspace)  
+**Scope:** `server-rs/` (30-crate Cargo workspace)  
 **Related:** [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `server-rs/REBUILD.md`, `docs/compatibility.md`
 
 ---
 
-## 1. Workspace Dependency Layers (29 Crates)
+## 1. Workspace Dependency Layers (30 Crates)
 
-`server-rs/` is organized as a 29-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
+`server-rs/` is organized as a 30-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers know nothing about HTTP, Tokio runtime orchestration, or optional product features; `clarp-feature-sdk` owns the pure feature descriptor, event-prefix policy, registry-spec resolution, and boundary audit contracts (depending only on `clarp-protocol` + `serde`); Layer 3 standalone domain crates carry zero `clarp-host` or `axum` dependencies so feature changes compile and test in seconds; `clarp-host` is the single binary composition root and `clarp-shim` is the standalone per-turn process supervisor.
 
 ```mermaid
 flowchart TD
-    subgraph L0["Layer 0: Foundation & Wire Types"]
+    subgraph L0["Layer 0: Foundation, Wire Types & Feature SDK"]
         protocol["clarp-protocol"]
+        feature_sdk["clarp-feature-sdk"]
         ports["clarp-ports"]
         child["clarp-child"]
         tool_args["clarp-tool-args"]
@@ -56,6 +57,7 @@ flowchart TD
         shim["clarp-shim"]
     end
 
+    feature_sdk --> protocol
     codec --> ports
     store_mem --> ports
     store_sqlite --> ports
@@ -89,6 +91,7 @@ flowchart TD
     shim --> spool
 
     host --> protocol
+    host --> feature_sdk
     host --> actor
     host --> backend
     host --> kernel
@@ -119,6 +122,7 @@ flowchart TD
 | Layer | Crate | Path | Internal Dependencies | Responsibility |
 | --- | --- | --- | --- | --- |
 | 0 | `clarp-protocol` | `crates/clarp-protocol` | *(none)* | Typed client wire contract (`ServerInfo`, `Module`, `ModulePreset`/`Preset`, `ModulesManifest`, events, snapshots, requests/responses) shared with Rust clients |
+| 0 | `clarp-feature-sdk` | `crates/clarp-feature-sdk` | `clarp-protocol` | Host-independent plug-and-play feature SDK: `FeatureDescriptor`, `FeatureManifestEntry`, `EventPrefixPolicy`/`EventKinds`, `RegistrySpec`, and `FeatureBoundaryAudit` (zero `clarp-host`, `axum`, or `tokio`) |
 | 0 | `clarp-ports` | `crates/clarp-ports` | *(none)* | Storage, blob, key-value, codec, and clock traits plus port conformance suites |
 | 0 | `clarp-child` | `crates/clarp-child` | *(none)* | Canonical child-process command builder and sanitized child environment |
 | 0 | `clarp-tool-args` | `crates/clarp-tool-args` | *(none)* | Shared CLI flag and argument builders for managed agent tool processes |
@@ -222,10 +226,10 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 
 | Guard | Location | What It Enforces |
 | --- | --- | --- |
-| `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/tests.rs` | Scans `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
-| `no_workspace_source_file_exceeds_1250_lines` | `crates/clarp-host/src/features/tests.rs` | Walks every non-test `.rs` file across **all 29 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,250 lines**. |
-| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in every Layer 3 standalone feature crate (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in the ten pure synchronous crates). |
-| `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Verifies every non-baseline `Module::ALL` variant has a `CATALOG` entry whose `id()`, `is_core()`, `capabilities()`, and `event_kinds()` match its static catalog metadata, and `every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered` asserts disjoint event ownership across all 14 entries. |
+| `the_boot_and_the_router_never_check_a_module` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_no_module_checks` over `src/main.rs`, `src/edge.rs`, and all files under `src/edge/**`; fails if any file calls `is_enabled(Module::...)` or `modules.is_enabled(...)`. Forces all optional gating through `HostFeatureRegistry`. |
+| `no_workspace_source_file_exceeds_1000_lines` | `crates/clarp-host/src/features/tests.rs` | Delegates to `clarp_feature_sdk::FeatureBoundaryAudit::audit_source_line_ceiling(crates_dir, 30, 1_000)` across **all 30 workspace crates** under `server-rs/crates/` (`*/src/**` including nested crates such as `clarp-kernel/provider-hook`, excluding `tests.rs`, `*_tests.rs`, and `tests/` subdirectories) and fails if any file exceeds **1,000 lines**. |
+| `standalone_feature_crates_never_depend_on_host_or_axum` | `crates/clarp-host/src/features/tests.rs` | Parses `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, and target dependency tables in `clarp-feature-sdk` and all 11 Layer 3 standalone feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) and forbids `clarp-host` or `axum` dependencies (plus forbids `tokio` in all 11 pure synchronous crates) via `FeatureBoundaryAudit::audit_crate_dependencies`. |
+| `every_catalog_entry_builds_the_feature_it_describes` | `crates/clarp-host/src/features/tests.rs` | Runs `clarp_feature_sdk::FeatureBoundaryAudit::audit_catalog(&CATALOG_DESCRIPTORS)` (1:1 `Module::OPTIONAL` coverage, disjoint event prefix policies, unique capability/command/tool ownership) and verifies every built feature matches its static `FeatureDescriptor` and shared part keys. |
 | `child_commands` | `crates/clarp-host/tests/child_commands.rs` | Parses every production Rust source file in the workspace with `syn` (tracking `use ... as` and `type` aliases plus macro token trees) and forbids direct `Command::new` construction outside the explicit exempt files (`clarp-child`, `clarp-sealed`, `clarp-host/src/child.rs`, `clarp-shim`). All spawned processes inherit the sanitized Host child environment. |
 | `unkept` | `crates/clarp-host/src/unkept.rs` | `no_write_of_the_host_has_its_failure_thrown_away` scans Host sources so no persistence write silently drops a `Result` (`let _ = ...`); paired `at_the_port` tests verify storage failures surface to callers or are coalesced cleanly to stderr without leaking values. |
 | `test_rust_contract.py` | `server-rs/tools/tests/test_rust_contract.py` | Keeps `HOST_CONTRACT` and `FEATURES` in `crates/clarp-host/src/edge.rs` in lockstep with `docs/compatibility.md`: newest Rust row equals `HOST_CONTRACT`, rows are strictly descending and unique, no feature exceeds `HOST_CONTRACT`, and every Rust feature from contract 145 onward is named in its row. |
@@ -233,25 +237,34 @@ Architectural boundaries in `server-rs/` are enforced by automated tests and wor
 
 ---
 
-## 4. Adding a New Host Feature Module in 4 Steps
+## 4. Plug-and-Play Feature Template (`clarp-feature-sdk`, 3 Steps)
 
-1. **Declare the canonical module key in `clarp-protocol`.**  
-   Add the new variant to `Module` in `server-rs/crates/clarp-protocol/src/modules.rs` (key, aliases, `Module::ALL` entry, and preset membership). `clarp-host::modules` re-exports these canonical types directly, and `ServerInfo.modules` serializes them automatically via `ModulesManifest`.
+With `clarp-feature-sdk` owning `FeatureDescriptor`, `EventPrefixPolicy` (`EventKinds`), `RegistrySpec`, and `FeatureBoundaryAudit`, plugging in a new optional Host feature takes 3 steps:
 
-2. **Create the domain logic (or domain crate) and `PodHostFeature` implementation.**  
-   Put pure domain rules in a standalone crate under `server-rs/crates/clarp-<feature>/` (when self-contained like `clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-intentions`, `clarp-dashboards`, or `clarp-teams`) with zero `clarp-host` or `axum` dependencies, or in `clarp-kernel`, and add `server-rs/crates/clarp-host/src/features/<feature>/mod.rs` exporting:
-   - `pub const CAPABILITIES: &[&str]` (any `edge::FEATURES` keys owned by the module)
-   - `pub const EVENT_KINDS: EventKinds` (disjoint hub event types/prefixes/roster/artifact sub-kinds)
-   - `pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String>`
-   - A struct implementing `PodHostFeature` with only the slots it needs (`routes`, `service`, `at_start`, `recover`, `start_workers`, `listens`/`on_event`, `admin_command`, `agent_tool`). Keep every non-test file well below the 1,250-LOC guard.
+1. **Declare the canonical module key and pure domain crate.**
+   - Add the new variant to `Module` in `server-rs/crates/clarp-protocol/src/modules.rs` (key, aliases, `Module::ALL`, `Module::OPTIONAL`, and preset membership).
+   - Place pure domain rules in a standalone Layer 3 crate (`server-rs/crates/clarp-<feature>/`) with zero `clarp-host`, `axum`, or `tokio` dependencies, and add it to `server-rs/tools/test-feature` and `STANDALONE_FEATURES` in `features/tests.rs`.
 
-3. **Register one `FeatureEntry` in `features::CATALOG`.**  
-   Add `pub mod <feature>;` and a single `FeatureEntry` in `CATALOG` inside `server-rs/crates/clarp-host/src/features/mod.rs` (declaring any `SharedPart` references in `shared`). Do **not** add `is_enabled(Module::...)` checks to `main.rs`, `edge.rs`, or `edge/**`.
+2. **Implement `PodHostFeature` and export its static `clarp-feature-sdk` contract constants.**
+   Add `server-rs/crates/clarp-host/src/features/<feature>/mod.rs` exporting `CAPABILITIES`, `EVENT_KINDS: EventPrefixPolicy`, `build(&FeatureBuild<'_>)`, and a `PodHostFeature` struct implementing only the hooks it needs (`routes`, `service`, `at_start`, `recover`, `start_workers`, `listens`/`on_event`, `admin_command`, `agent_tool`). Keep every non-test file at or below the **1,000-LOC** workspace ceiling.
 
-4. **Update contract, privacy class, tests, and skills.**  
-   - If the feature adds client-visible routes or capabilities, bump `HOST_CONTRACT`, add the feature entry in `edge::FEATURES`, and add the top row in `docs/compatibility.md` (verified by `test_rust_contract.py`).
-   - Classify any new HTTP routes in `bound_privacy::CLASSES`.
-   - Update `OPTIONAL` and event-classification assertions in `features/mod.rs` tests, and ship matching agent skill documentation under `skills/` (plus `skills/manifest.json` if new) in the same change.
+3. **Register one `FeatureEntry` (wrapping `FeatureDescriptor`) in `features::CATALOG` + ship contract/skills.**
+   ```rust
+   FeatureEntry {
+       descriptor: FeatureDescriptor {
+           module: Module::MyFeature,
+           capabilities: my_feature::CAPABILITIES,
+           event_kinds: &my_feature::EVENT_KINDS,
+           shared_parts: &[],
+           admin_command: None,
+           agent_tool: None,
+       },
+       shared: &[],
+       build: my_feature::build,
+   }
+   ```
+   - `CATALOG_DESCRIPTORS` projects automatically at compile time; `RegistrySpec::resolve`, `event_module`, and `FeatureBoundaryAudit::audit_catalog` pick up the new entry with zero edits to `main.rs`, `edge.rs`, or `edge/**`.
+   - If the feature adds client-visible routes or capabilities, bump `HOST_CONTRACT`, update `edge::FEATURES`, add the top row in `docs/compatibility.md` (checked by `test_rust_contract.py`), classify routes in `bound_privacy::CLASSES`, and ship matching agent skill docs under `skills/`.
 
 ---
 
@@ -286,12 +299,13 @@ Wave 11 decomposed the last 3 non-test source files exceeding 1,500 LOC anywhere
 
 ---
 
-## 7. Fast Isolated Feature Test Workflow (29-Crate Workspace)
+## 7. Fast Isolated Feature Test Workflow (30-Crate Workspace)
 
-Because all 11 Layer 3 feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, domain edits can be tested in seconds without recompiling `clarp-host`:
+Because `clarp-feature-sdk` and all 11 Layer 3 feature crates (`clarp-stories`, `clarp-janitors`, `clarp-oracle`, `clarp-calls`, `clarp-meetings`, `clarp-artifacts`, `clarp-voice`, `clarp-goals-domain`, `clarp-dashboards`, `clarp-intentions`, `clarp-teams`) carry zero `clarp-host` or `axum` dependencies, SDK and domain edits can be tested in seconds without recompiling `clarp-host`:
 
 ```bash
-# Test one standalone feature domain crate
+# Test the feature SDK or one standalone feature domain crate
+server-rs/tools/test-feature sdk
 server-rs/tools/test-feature stories
 server-rs/tools/test-feature janitors
 server-rs/tools/test-feature oracle
@@ -301,7 +315,7 @@ server-rs/tools/test-feature artifacts
 server-rs/tools/test-feature voice
 server-rs/tools/test-feature goals
 
-# Test all 11 standalone feature domain crates in one pass
+# Test the feature SDK + all 11 standalone feature domain crates in one pass
 server-rs/tools/test-feature --all
 
 # List supported standalone feature crates
@@ -341,3 +355,19 @@ server-rs/tools/test-feature --list
   - `clarp-shim`: `agy_acp.rs` + `agy_acp/{stream,tests}.rs`.
 - **SOLID Isolation Guard & Runner:** expanded `standalone_feature_crates_never_depend_on_host_or_axum` to enforce all **11** standalone feature crates (10 zero-Tokio pure sync crates), tightened the workspace crate floor to `>= 29`, tightened the source-file ceiling to **1,250 LOC**, and added `voice` and `goals` to `server-rs/tools/test-feature`.
 - **Dependency-Graph Hygiene:** audited workspace duplicates via `cargo tree -d` and upgraded `clarp-host`'s `[dev-dependencies]` parser from `syn 2` → `syn 3` (already pinned at `3.0.10` across all workspace proc-macros), eliminating the duplicate `syn v2.0.119` crate and duplicate `quote` compilation edge from `--all-targets` builds with zero runtime behavior change.
+
+### Host Wave 4: `clarp-feature-sdk`, 1,000-LOC Workspace Ceiling & SQLite/Search Hot-Path Wins (29 → 30 Crates)
+
+- **`clarp-feature-sdk` (30th workspace crate; depends ONLY on `clarp-protocol` + `serde`, zero `clarp-host`/`axum`/`tokio`):** extracted `EventPrefixPolicy` (`EventKinds`), `EventOverlap`, `classify_event`, `FeatureDescriptor`, `FeatureManifestEntry`, `RegistrySpec`, `CatalogViolation`, `SourceLineAuditReport`, and `FeatureBoundaryAudit` out of `clarp-host/src/features/`. Wired `clarp-host/src/features/{mod,tests}.rs` directly onto `clarp-feature-sdk` (`CATALOG_DESCRIPTORS` projected at compile time from `CATALOG`; `HostFeatureRegistry::manifest_entries()` exposed) and added `sdk` to `server-rs/tools/test-feature` and `--all`.
+- **Workspace-Wide 1,000-LOC Ceiling (`no_workspace_source_file_exceeds_1000_lines`):** decomposed all 42 non-test `.rs` files exceeding 1,000 LOC across `clarp-host`, `clarp-kernel`, `clarp-actor`, `clarp-backend`, `clarp-shim`, and `clarp-speech` into cohesive SRP submodules (removing old monolith files with `git rm` while preserving `child_commands.rs` exemptions and 100% public/`pub(crate)` APIs; max remaining non-test file = 997 LOC across all 30 crates):
+  - `clarp-speech`: extracted `chirp_tests.rs`, `whisper_tests.rs`.
+  - `clarp-shim`: `codex_lane_runtime.rs` + `codex_lane_runtime/rpc.rs`, `agy_acp.rs` + `agy_acp/session.rs` (preserving both `child_commands.rs` exempt paths).
+  - `clarp-backend`: `agy_acp/{mod,interpreter,tests}.rs`, `past/{mod,codex,agy,native}.rs`.
+  - `clarp-actor`: `conversation/anchors_tests.rs`, `fork/{mod,pump}.rs`, `turn_run/{mod,rejoin}.rs`.
+  - `clarp-kernel`: `quota/{mod,views,tests}.rs`, `artifacts/decisions/{mod,book}.rs`, `failures_tests.rs`, `accounts/pool/{mod,scheduling}.rs`, `harness_providers/{mod,catalogue,tests}.rs`, `turn_error_tests.rs`, `goals/keeper/{mod,schedule}.rs`, `told_tests.rs`, `goals/wake_tests.rs`, `chip/{mod,budget}.rs`, `oracle/handoffs/{mod,desk}.rs`.
+  - `clarp-host`: `launcher_tests.rs`, `session_history/{mod,routes}.rs`, `pusher/{mod,delivery}.rs`, `terminal_tests.rs`, `fleet/delegations/{mod,desk,tests}.rs`, `edge/commands/{mod,dispatch}.rs`, `agent/{mod,setup}.rs`, `hub/{mod,frame}.rs`, `fleet/{mod,ask}.rs`, `calls/desk/{mod,rings}.rs`, `harness_providers/{mod,routes,tests}.rs`, `fleet/lifecycle/{mod,storage}.rs`, `oracle/call/{mod,session}.rs`, `connector/{mod,serve}.rs`, `kept/{mod,watch}.rs`, `packed_tests.rs`, `main.rs` + `boot_support.rs`, `managed_skills/{mod,reconcile}.rs`, `agent/lifecycle/{mod,spool}.rs`, `helper_source_tests.rs`, `agent/view/{mod,glance}.rs`, `library/artifact_routes/{mod,mutations}.rs`.
+- **SQLite & Search Hot-Path Performance Wins (Zero Behavior Change):**
+  - **Zero-allocation FTS5 ingestion & snippet parsing (`clarp-store-sqlite/src/search/`):** `kept_text` returns `Cow::Borrowed` when no `\x01`/`\x02` sentinels exist; `apply_batch` compares existing `words.text` directly against SQLite's page buffer via `ValueRef` (avoiding up to 32 KiB `String` allocations per updated row); `SearchReader::found` pre-sizes `hits` and borrows snippet strings via `get_ref(6)?.as_str()?` into a byte-slice `parts()` scanner; `json_list` pre-allocates and formats directly via `fmt::Write`.
+  - **Batched single-transaction `SearchIndex::forget_many` & cached maintenance statements (`clarp-store-sqlite/src/search/index.rs`, `clarp-host/src/search/{mod,indexer}.rs`):** switched `maintain`, `compact`, and `forget` FTS5 SQL to `prepare_cached` and batched `Indexer::sweep` purge chunks (up to 16 gone agents) into one SQLite transaction + one FTS5 merge/vacuum/checkpoint instead of up to 16 separate transactions and checkpoints.
+  - **O(1) search result enrichment (`clarp-host/src/search/query.rs`):** replaced per-hit linear `searched.iter().find(...)` (`O(hits * agents)`) with an `O(1)` `HashMap<&str, &Arc<Member>>` index and exact-capacity `snippet`/`parts`/`positions` builders.
+  - **Zero-alloc `client_events` `RETURNING` & `Usage::add`, cached compaction probes, and zero-`Vec<char>` `above()` (`clarp-store-sqlite`):** `expire()`/`trim()` borrow `device` directly from `ValueRef`, `Usage::add` avoids cloning `device` on existing map keys, `probe_log_compaction`/`compact_log` reuse `prepare_cached` across `superseded_kinds` loops, and `above(prefix)` walks `char_indices().rev()` in one allocation.
