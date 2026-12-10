@@ -1,0 +1,108 @@
+export struct DashboardListItem {
+    id: string,
+    title: string,
+    subtitle: string,
+    kind: string,
+    kind-label: string,
+    has-command: bool,
+    refresh-label: string,
+    selected: bool,
+}
+
+export struct DashMetricTile {
+    label: string,
+    value: string,
+    delta: string,
+    tone: string,
+}
+
+export struct DashProgressRow {
+    label: string,
+    detail: string,
+    ratio: float,
+    percent-label: string,
+    tone: string,
+}
+
+export struct DashChartBar {
+    label: string,
+    value-label: string,
+    ratio: float,
+    tone: string,
+}
+
+export struct DashListRow {
+    title: string,
+    subtitle: string,
+    value: string,
+    badge: string,
+    tone: string,
+    action-index: int,
+}
+
+export struct DashPillItem {
+    label: string,
+    tone: string,
+}
+
+export struct DashActionButton {
+    label: string,
+    style: string,
+    action-index: int,
+}
+
+export struct DashTableRow {
+    cells: [string],
+}
+
+export struct DashBlockView {
+    kind: string,
+    title: string,
+    subtitle: string,
+    body: string,
+    tone: string,
+    columns: int,
+    metrics: [DashMetricTile],
+    progress: [DashProgressRow],
+    bars: [DashChartBar],
+    rows: [DashListRow],
+    pills: [DashPillItem],
+    actions: [DashActionButton],
+    table-headers: [string],
+    table-rows: [DashTableRow],
+}
+
+export global DashboardsBridge {
+    in property <[DashboardListItem]> dashboards;
+    in property <string> selected-id;
+    in property <string> active-title;
+    in property <string> active-subtitle;
+    in property <string> active-kind;
+    in property <string> active-badge;
+    in property <string> active-badge-tone;
+    in property <bool> active-has-header;
+    in property <bool> active-has-command;
+    in property <string> active-refresh-label;
+    in property <string> active-error;
+    in property <[DashBlockView]> blocks;
+    in property <string> html-preview;
+    in property <string> html-length-label;
+    in property <bool> html-has-content;
+    in property <bool> loading;
+    in property <bool> detail-loading;
+    in property <bool> action-running;
+    in property <string> error;
+    in property <string> toast;
+    in property <string> dir-hint;
+    in property <bool> confirm-delete;
+
+    callback select(string);
+    callback refresh-list();
+    callback refresh-active();
+    callback run-action(int);
+    callback open-html-browser();
+    callback request-delete();
+    callback confirm-delete-active();
+    callback cancel-delete();
+    callback clear-toast();
+}

@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 pub use defaults::{Binding, CONTEXTS, Facts, Guard, STATES, context_name};
 #[allow(unused_imports)]
 pub use editing::{
-    Clash, Refusal, add, chord, clashes, customised, display, export, from_settings, import,
-    parse_key, remove, reset, take_over, to_settings,
+    Clash, KeyInput, NamedKey, Refusal, add, clashes, customised, display, export, from_settings,
+    import, normalize_chord, parse_key, remove, reset, take_over, to_settings,
 };
 
 use defaults::{TYPING, parent, state};

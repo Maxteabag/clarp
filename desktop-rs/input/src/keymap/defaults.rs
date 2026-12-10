@@ -588,46 +588,46 @@ impl Facts {
 /// "Everywhere" is the window's surfaces, not its dialogs.
 pub const CONTEXTS: &[(&str, &str)] = &[
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): everywhere in the window (its surfaces, not dialogs)
-    ("main", crate::catalogue::en::tr!("Everywhere")),
+    ("main", crate::en::tr!("Everywhere")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the chats surface (chat, composer, explorer)
-    ("workspace", crate::catalogue::en::tr!("Chats")),
+    ("workspace", crate::en::tr!("Chats")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the chat and the explorer, not while typing
-    ("navigation", crate::catalogue::en::tr!("Chat and explorer")),
+    ("navigation", crate::en::tr!("Chat and explorer")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the chat pane
-    ("pane", crate::catalogue::en::tr!("Chat")),
+    ("pane", crate::en::tr!("Chat")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the explorer, the list of chats
-    ("sidebar", crate::catalogue::en::tr!("Explorer")),
+    ("sidebar", crate::en::tr!("Explorer")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the message field
-    ("composer", crate::catalogue::en::tr!("Composer")),
+    ("composer", crate::en::tr!("Composer")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the explorer's search field
-    ("search", crate::catalogue::en::tr!("Explorer search")),
+    ("search", crate::en::tr!("Explorer search")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the settings page
-    ("settings", crate::catalogue::en::tr!("Settings")),
+    ("settings", crate::en::tr!("Settings")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the settings page's search field
-    ("settings-search", crate::catalogue::en::tr!("Settings search")),
+    ("settings-search", crate::en::tr!("Settings search")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the updates feed
-    ("updates", crate::catalogue::en::tr!("Updates")),
+    ("updates", crate::en::tr!("Updates")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the teams page
-    ("teams", crate::catalogue::en::tr!("Teams")),
+    ("teams", crate::en::tr!("Teams")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): tracked user intentions
-    ("intentions", crate::catalogue::en::tr!("Intentions")),
+    ("intentions", crate::en::tr!("Intentions")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): intentions search field
-    ("intentions-search", crate::catalogue::en::tr!("Intentions search")),
+    ("intentions-search", crate::en::tr!("Intentions search")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): custom Host dashboards
-    ("dashboards", crate::catalogue::en::tr!("Dashboards")),
+    ("dashboards", crate::en::tr!("Dashboards")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): self-hosted organization workspace
-    ("organization", crate::catalogue::en::tr!("Organization")),
+    ("organization", crate::en::tr!("Organization")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the hub that starts a new agent
-    ("launch", crate::catalogue::en::tr!("New agent hub")),
+    ("launch", crate::en::tr!("New agent hub")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile
-    ("profile", crate::catalogue::en::tr!("Agent profile")),
+    ("profile", crate::en::tr!("Agent profile")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
-    ("transit", crate::catalogue::en::tr!("Backend picker")),
+    ("transit", crate::en::tr!("Backend picker")),
 ];
 
 /// A context's name in the app's language.
 pub fn context_name(state: &str) -> String {
-    CONTEXTS.iter().find(|(s, _)| *s == state).map_or_else(|| state.to_owned(), |(_, name)| crate::catalogue::local(name))
+    CONTEXTS.iter().find(|(s, _)| *s == state).map_or_else(|| state.to_owned(), |(_, name)| crate::local(name))
 }
 
 /// Text fields, where a key without Ctrl or Alt types.

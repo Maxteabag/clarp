@@ -627,3 +627,114 @@ pub fn profile_hints(
     }
     out.into_iter().filter(|(keys, _)| !keys.is_empty()).collect()
 }
+
+/// Returns `true` when `session` can open an agent profile (non-empty and not a pair room).
+pub fn is_profile_session(session: &str) -> bool {
+    !session.is_empty() && !session.starts_with("pair:")
+}
+
+/// Returns `true` when any change in `changes` affects an open agent profile view.
+pub fn changes_affect_profile(changes: &[clarp_engine::Change]) -> bool {
+    use clarp_engine::Change;
+    changes.iter().any(|c| {
+        matches!(
+            c,
+            Change::Profile
+                | Change::Roster
+                | Change::AgentMutated(_)
+                | Change::Launch
+                | Change::Updates
+                | Change::Teams
+                | Change::Avatars
+                | Change::Connection
+                | Change::NotificationSettings
+        )
+    })
+}
+
+/// Resolves the retained effort string after switching models: clears `current_effort`
+/// when it is absent or maps to the default slot (`index == 0`) in `available_effort_ids`.
+pub fn resolve_effort_after_model_switch(
+    available_effort_ids: &[String],
+    current_effort: &str,
+) -> String {
+    if !current_effort.is_empty()
+        && available_effort_ids
+            .iter()
+            .position(|id| id == current_effort)
+            .unwrap_or(0)
+            == 0
+    {
+        String::new()
+    } else {
+        current_effort.to_owned()
+    }
+}
+
+/// Maps a notification-event dropdown index (`0 = default`, `1 = on`, `2 = off`) to its override.
+pub fn notify_event_override(index: i32) -> Option<bool> {
+    match index {
+        1 => Some(true),
+        2 => Some(false),
+        _ => None,
+    }
+}
+
+/// Toggles an MCP server name in `current` without duplicating entries.
+pub fn toggle_mcp_server(current: &[String], name: &str, on: bool) -> Vec<String> {
+    let mut chosen = current.to_vec();
+    match chosen.iter().position(|n| n == name) {
+        Some(index) if !on => {
+            chosen.remove(index);
+        }
+        None if on => chosen.push(name.to_owned()),
+        _ => {}
+    }
+    chosen
+}
+
+#[cfg(test)]
+mod profile_helpers_tests {
+    use super::*;
+    use clarp_engine::Change;
+
+    #[test]
+    fn is_profile_session_rejects_empty_and_pair_rooms() {
+        assert!(is_profile_session("rachel-123"));
+        assert!(!is_profile_session(""));
+        assert!(!is_profile_session("pair:rachel:mike"));
+    }
+
+    #[test]
+    fn changes_affect_profile_filters_streaming_noise() {
+        assert!(!changes_affect_profile(&[Change::Live("a".into())]));
+        assert!(changes_affect_profile(&[Change::Profile]));
+        assert!(changes_affect_profile(&[Change::NotificationSettings]));
+        assert!(changes_affect_profile(&[Change::AgentMutated("a".into())]));
+    }
+
+    #[test]
+    fn resolve_effort_after_model_switch_clears_unsupported_or_default() {
+        let options = vec!["".into(), "low".into(), "high".into()];
+        assert_eq!(resolve_effort_after_model_switch(&options, "high"), "high");
+        assert_eq!(resolve_effort_after_model_switch(&options, "max"), "");
+        assert_eq!(resolve_effort_after_model_switch(&options, ""), "");
+    }
+
+    #[test]
+    fn notify_event_override_maps_three_way_dropdown() {
+        assert_eq!(notify_event_override(0), None);
+        assert_eq!(notify_event_override(1), Some(true));
+        assert_eq!(notify_event_override(2), Some(false));
+        assert_eq!(notify_event_override(-1), None);
+    }
+
+    #[test]
+    fn toggle_mcp_server_adds_and_removes_idempotently() {
+        let base = vec!["git".to_owned()];
+        assert_eq!(toggle_mcp_server(&base, "sql", true), vec!["git", "sql"]);
+        assert_eq!(toggle_mcp_server(&base, "git", true), vec!["git"]);
+        assert_eq!(toggle_mcp_server(&base, "git", false), Vec::<String>::new());
+        assert_eq!(toggle_mcp_server(&base, "absent", false), vec!["git"]);
+    }
+}

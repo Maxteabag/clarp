@@ -37,17 +37,17 @@ impl App {
         view.name = if session.is_empty() { SharedString::new() } else { engine.chat_name(session).into() };
         // The header's avatar without its portrait (`header_portrait`).
         view.initial = crate::view::initial(&view.name);
-        view.symbol = agent.map(|a| a.avatar_symbol.clone()).unwrap_or_default().into();
+        view.symbol = agent.map_or("", |a| a.avatar_symbol.as_str()).into();
         // The status line starts with the Host badge, then a moved agent's
         // "Moved to …" (#651, Host contract 125).
         view.host = engine.host_badge(session).into();
         view.moved = agent.map(clarp_core::all_hosts::moved_line).unwrap_or_default().into();
         view.moving = crate::profile_view::moving_line(engine, session).into();
         view.pair = session.starts_with("pair:");
-        view.backend = agent.map(|a| a.backend.clone()).unwrap_or_default().into();
-        view.model = agent.map(|a| a.model.clone()).unwrap_or_default().into();
-        view.effort = agent.map(|a| a.effort.clone()).unwrap_or_default().into();
-        view.status = agent.map(|a| a.status_text.clone()).unwrap_or_default().into();
+        view.backend = agent.map_or("", |a| a.backend.as_str()).into();
+        view.model = agent.map_or("", |a| a.model.as_str()).into();
+        view.effort = agent.map_or("", |a| a.effort.as_str()).into();
+        view.status = agent.map_or("", |a| a.status_text.as_str()).into();
         view.default_effort = agent.map(|a| engine.default_effort_for_model(&a.backend, &a.model)).unwrap_or_default().into();
         view.busy = agent.is_some_and(|a| a.busy);
         view.working = crate::cells_view::working(engine, session);
@@ -67,12 +67,12 @@ impl App {
         if !view.stall.is_empty() && view.live_stop_key.is_empty() {
             view.live_stop_key = crate::live_view::stop_key(engine).into();
         }
-        let path = agent.map(|a| a.working_directory.clone()).unwrap_or_default();
+        let path = agent.map_or("", |a| a.working_directory.as_str());
         if path.is_empty() {
             view.workspace_kind = SharedString::new();
             view.workspace_label = SharedString::new();
         } else {
-            let described = self.workspaces.borrow_mut().describe(&path, engine.shared_filesystem());
+            let described = self.workspaces.borrow_mut().describe(path, engine.shared_filesystem());
             view.workspace_kind = clarp_core::json::string(&described, "kind").into();
             view.workspace_label = clarp_core::json::string(&described, "label").into();
         }
@@ -181,19 +181,19 @@ impl App {
                 pane.dirty_chrome = true;
                 continue;
             }
-            let mut next = pane.view.clone();
-            crate::host_down_view::pane(&engine, &mut next, &pane.session);
-            if next.down_shown == pane.view.down_shown
-                && next.read_only_host == pane.view.read_only_host
-                && next.can_send == pane.view.can_send
-                && next.down == pane.view.down
+            let (down_shown, read_only_host, can_send, down) =
+                crate::host_down_view::pane_state(&engine, &pane.session, pane.view.pair);
+            if down_shown == pane.view.down_shown
+                && read_only_host == pane.view.read_only_host
+                && can_send == pane.view.can_send
+                && down == pane.view.down
             {
                 continue;
             }
-            pane.view.down_shown = next.down_shown;
-            pane.view.read_only_host = next.read_only_host;
-            pane.view.can_send = next.can_send;
-            pane.view.down = next.down;
+            pane.view.down_shown = down_shown;
+            pane.view.read_only_host = read_only_host;
+            pane.view.can_send = can_send;
+            pane.view.down = down;
             if let Some(mut row) = self.panes.row_data(index).filter(|row| row.id == pane.view.id) {
                 row.down_shown = pane.view.down_shown;
                 row.read_only_host = pane.view.read_only_host.clone();
@@ -285,7 +285,8 @@ impl App {
         if &next_shape != prev_shape {
             return false;
         }
-        let mut targets: Vec<(usize, &clarp_core::live_present::Entry)> = Vec::new();
+        let mut targets: Vec<(usize, &clarp_core::live_present::Entry)> =
+            Vec::with_capacity(live.entries.len());
         for entry in live.entries.iter().filter(|e| e.row.is_empty()) {
             // Live entries reside at the tail of `pane.shown`; scanning in reverse
             // avoids O(N) head-to-tail scans across long transcripts on every token.
@@ -299,8 +300,8 @@ impl App {
             let Some(prev_row) = pane.messages.row_data(at) else {
                 return false;
             };
-            let edge = prev_row.work_box.clone();
-            let signature = boxed_signature(&crate::live_view::signature(entry), &edge);
+            let signature =
+                boxed_signature(&crate::live_view::signature(entry), prev_row.work_box.as_str());
             if pane.shown[at].2 == signature {
                 continue;
             }
@@ -308,7 +309,7 @@ impl App {
             let prev_shimmer = !prev_row.live.shimmer.is_empty();
             let mut row = pane.rows.live_row(entry);
             let next_shimmer = !row.live.shimmer.is_empty();
-            row.work_box = edge;
+            row.work_box = prev_row.work_box.clone();
             let nested_changed = crate::view::reuse_message_row_models(&prev_row, &mut row);
             if prev_row != row {
                 pane.messages.set_row_data(at, row);

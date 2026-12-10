@@ -1,0 +1,98 @@
+export struct IntentionRow {
+    id: string,
+    title: string,
+    status: string,
+    status-label: string,
+    tone: string,
+    owner-label: string,
+    owner-session: string,
+    checkpoint: string,
+    evidence-count: int,
+    prompt-count: int,
+    // 0..1, or negative when no real step/checkpoint progress exists.
+    progress: float,
+    progress-label: string,
+    live-working: bool,
+    updated-label: string,
+    tracked: bool,
+    linked-plan-id: string,
+    selected: bool,
+}
+
+export struct IntentionPromptView {
+    text: string,
+    session: string,
+    time-label: string,
+}
+
+export struct IntentionEvidenceView {
+    kind: string,
+    label: string,
+    target: string,
+    clickable: bool,
+}
+
+export struct IntentionHistoryView {
+    status-label: string,
+    tone: string,
+    actor: string,
+    note: string,
+    time-label: string,
+}
+
+export global IntentionsBridge {
+    in property <[IntentionRow]> items;
+    in property <[IntentionRow]> uncaptured;
+    in property <bool> show-uncaptured;
+    in property <string> filter: "active";
+    in-out property <string> query;
+    in property <int> count-active;
+    in property <int> count-attention;
+    in property <int> count-done;
+    in property <int> count-all;
+    in property <int> count-uncaptured;
+    in property <bool> loading;
+    in property <bool> mutating;
+    in property <string> error;
+    in property <string> notice;
+    in property <string> evidence-gate-id;
+    in property <string> evidence-gate-message;
+
+    // Selected detail panel
+    in property <bool> has-selected;
+    in property <string> sel-id;
+    in property <string> sel-title;
+    in property <string> sel-summary;
+    in property <string> sel-status;
+    in property <string> sel-status-label;
+    in property <string> sel-tone;
+    in property <bool> sel-tracked;
+    in property <string> sel-owner-label;
+    in property <string> sel-owner-session;
+    in property <string> sel-live-state;
+    in property <string> sel-workers;
+    in property <string> sel-checkpoint;
+    in property <float> sel-progress: -1;
+    in property <string> sel-progress-label;
+    in property <string> sel-updated-label;
+    in property <string> sel-linked-plan-id;
+    in property <[IntentionPromptView]> sel-prompts;
+    in property <[IntentionEvidenceView]> sel-evidence;
+    in property <[IntentionHistoryView]> sel-history;
+
+    callback refresh();
+    callback set-filter(string);
+    callback set-query(string);
+    callback toggle-uncaptured();
+    callback select(string);
+    callback close-detail();
+    callback open-owner-chat(string);
+    callback set-status(string, string);
+    callback force-complete(string);
+    callback dismiss-evidence-gate();
+    callback dismiss-item(string);
+    callback delete-item(string);
+    callback promote-item(string, string);
+    callback open-evidence(string);
+    callback clear-notice();
+}

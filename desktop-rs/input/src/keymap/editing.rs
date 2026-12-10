@@ -340,54 +340,97 @@ pub fn export(overrides: &Overrides) -> String {
     serde_json::to_string_pretty(&json!({"version": 2, "bindings": to_settings(overrides)})).unwrap_or_default()
 }
 
-/// A key event as the map spells it ("Ctrl+Alt+V", "Shift+Tab", "Escape",
-/// "E"), or None for a bare modifier.
-pub fn chord(text: &str, control: bool, alt: bool, shift: bool) -> Option<String> {
-    use slint::platform::Key;
-    let named = [
-        (Key::Escape, "Escape"),
-        (Key::Tab, "Tab"),
-        (Key::Backtab, "Tab"),
-        (Key::Return, "Return"),
-        (Key::LeftArrow, "Left"),
-        (Key::RightArrow, "Right"),
-        (Key::UpArrow, "Up"),
-        (Key::DownArrow, "Down"),
-        (Key::Home, "Home"),
-        (Key::End, "End"),
-        (Key::PageUp, "PageUp"),
-        (Key::PageDown, "PageDown"),
-        (Key::Delete, "Delete"),
-        (Key::Backspace, "Backspace"),
-        (Key::F1, "F1"),
-        (Key::F2, "F2"),
-        (Key::F3, "F3"),
-        (Key::F4, "F4"),
-        (Key::F5, "F5"),
-        (Key::F6, "F6"),
-        (Key::F7, "F7"),
-        (Key::F8, "F8"),
-        (Key::F9, "F9"),
-        (Key::F10, "F10"),
-        (Key::F11, "F11"),
-        (Key::F12, "F12"),
-        (Key::Space, "Space"),
-    ];
-    let modifiers = [Key::Control, Key::Alt, Key::AltGr, Key::Shift, Key::ShiftR, Key::Meta, Key::MetaR, Key::ControlR];
-    if modifiers.iter().any(|m| slint::SharedString::from(*m) == text) {
-        return None;
+/// Toolkit-independent named non-printable keys recognized by [`normalize_chord`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedKey {
+    Escape,
+    Tab,
+    Backtab,
+    Return,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Delete,
+    Backspace,
+    Space,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    /// A bare modifier key press (Control, Alt, Shift, Meta), which never forms a chord.
+    Modifier,
+}
+
+impl NamedKey {
+    const fn canonical_name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Escape => "Escape",
+            Self::Tab | Self::Backtab => "Tab",
+            Self::Return => "Return",
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::Up => "Up",
+            Self::Down => "Down",
+            Self::Home => "Home",
+            Self::End => "End",
+            Self::PageUp => "PageUp",
+            Self::PageDown => "PageDown",
+            Self::Delete => "Delete",
+            Self::Backspace => "Backspace",
+            Self::Space => "Space",
+            Self::F1 => "F1",
+            Self::F2 => "F2",
+            Self::F3 => "F3",
+            Self::F4 => "F4",
+            Self::F5 => "F5",
+            Self::F6 => "F6",
+            Self::F7 => "F7",
+            Self::F8 => "F8",
+            Self::F9 => "F9",
+            Self::F10 => "F10",
+            Self::F11 => "F11",
+            Self::F12 => "F12",
+            Self::Modifier => return None,
+        })
     }
-    let backtab = slint::SharedString::from(Key::Backtab) == text;
-    let key = match named.iter().find(|(k, _)| slint::SharedString::from(*k) == text) {
-        Some((_, name)) => (*name).to_owned(),
-        None if text == " " => "Space".to_owned(),
-        None => {
+}
+
+/// Toolkit-independent key input passed to [`normalize_chord`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyInput<'a> {
+    Named(NamedKey),
+    Text(&'a str),
+}
+
+/// Normalizes a toolkit-independent key input as the map spells it ("Ctrl+Alt+V",
+/// "Shift+Tab", "Escape", "E"), or `None` for a bare modifier or control character.
+pub fn normalize_chord(input: KeyInput<'_>, control: bool, alt: bool, shift: bool) -> Option<String> {
+    let (backtab, key) = match input {
+        KeyInput::Named(named) => {
+            let name = named.canonical_name()?;
+            (named == NamedKey::Backtab, name.to_owned())
+        }
+        KeyInput::Text(" ") => (false, "Space".to_owned()),
+        KeyInput::Text(text) => {
             let mut chars = text.chars();
             let (Some(c), None) = (chars.next(), chars.next()) else { return None };
             if c.is_control() {
                 return None;
             }
-            c.to_uppercase().to_string()
+            (false, c.to_uppercase().to_string())
         }
     };
     // A letter's case already says Shift; symbols keep what the layout made.

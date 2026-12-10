@@ -1,0 +1,241 @@
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { IntentionRow } from "models.slint";
+
+// i18n-screen: intentions
+
+export component TonePill inherits Rectangle {
+    in property <string> label;
+    in property <string> tone;
+    property <color> tint:
+        root.tone == "danger" ? Palette.danger
+        : root.tone == "warning" ? Palette.warning
+        : root.tone == "accent" ? Palette.accent
+        : root.tone == "success" ? Palette.success
+        : Palette.muted;
+    height: 22px;
+    width: pill-text.preferred-width + 16px;
+    border-radius: Look.r-chip;
+    background: root.tint.with-alpha(0.16);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.32);
+    pill-text := Text {
+        text: root.label;
+        color: root.tint;
+        font-size: 11 * Look.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component FilterChip inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> selected;
+    callback clicked();
+    height: 30px;
+    width: chip-row.preferred-width;
+    border-radius: Look.r-control;
+    background: root.selected ? Palette.accent
+        : touch.has-hover ? Palette.hover
+        : Palette.control;
+    border-width: 1px;
+    border-color: root.selected ? Palette.accent : Palette.border;
+    accessible-role: button;
+    accessible-label: root.label + " (" + root.count + ")";
+    accessible-action-default => { root.clicked(); }
+    chip-row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.selected ? Palette.accent-text : Palette.text;
+            font-size: 12 * Look.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.count;
+            color: root.selected ? Palette.accent-text.with-alpha(0.8) : Palette.muted;
+            font-size: 11 * Look.unit;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component StatusChoiceChip inherits Rectangle {
+    in property <string> label;
+    in property <string> status-code;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback picked(string);
+    height: 26px;
+    width: st-label.preferred-width + 18px;
+    border-radius: Look.r-chip;
+    background: root.active ? Palette.accent
+        : touch.has-hover && root.enabled ? Palette.hover
+        : Palette.control;
+    border-width: 1px;
+    border-color: root.active ? Palette.accent : Palette.border;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled && !root.active) { root.picked(root.status-code); } }
+    st-label := Text {
+        text: root.label;
+        color: !root.enabled ? Palette.faint : root.active ? Palette.accent-text : Palette.chrome-text;
+        font-size: 11 * Look.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (!root.active) { root.picked(root.status-code); } }
+    }
+}
+
+export component IntentionCard inherits Rectangle {
+    in property <IntentionRow> item;
+    callback select(string);
+    callback open-chat(string);
+    callback dismiss(string);
+    callback promote(string, string);
+    property <color> accent-tint:
+        root.item.tone == "danger" ? Palette.danger
+        : root.item.tone == "warning" ? Palette.warning
+        : root.item.tone == "accent" ? Palette.accent
+        : root.item.tone == "success" ? Palette.success
+        : Palette.muted;
+    background: root.item.selected ? Palette.control : touch.has-hover ? Palette.hover : Palette.raised;
+    border-width: root.item.selected ? 1.5px : 1px;
+    border-color: root.item.selected ? Palette.accent : Palette.rule;
+    border-radius: Look.r-card;
+    accessible-role: list-item;
+    accessible-label: root.item.title + ", " + root.item.status-label;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.select(root.item.id); }
+    }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 7px;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            TonePill { label: root.item.status-label; tone: root.item.tone; }
+            if !root.item.tracked: TonePill { label: @tr("Projected"); tone: "warning"; }
+            if root.item.live-working: Rectangle {
+                width: 8px;
+                height: 8px;
+                y: 7px;
+                border-radius: 4px;
+                background: Palette.success;
+            }
+            Text {
+                text: root.item.owner-label;
+                color: Palette.chrome-text;
+                font-size: 12 * Look.unit;
+                font-weight: 500;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.item.updated-label != "": Text {
+                text: root.item.updated-label;
+                color: Palette.faint;
+                font-size: 11 * Look.unit;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.item.title;
+            color: Palette.text;
+            font-size: 14.5 * Look.unit;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if root.item.checkpoint != "": Text {
+            text: root.item.checkpoint;
+            color: Palette.muted;
+            font-size: 12.5 * Look.unit;
+            wrap: word-wrap;
+        }
+        if root.item.progress >= 0: HorizontalLayout {
+            spacing: 10px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 6px;
+                y: 5px;
+                border-radius: 3px;
+                background: Palette.sunken;
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width * Math.clamp(root.item.progress, 0, 1);
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: root.accent-tint;
+                }
+            }
+            if root.item.progress-label != "": Text {
+                text: root.item.progress-label;
+                color: Palette.muted;
+                font-size: 11 * Look.unit;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text {
+                text: root.item.id;
+                color: Palette.faint;
+                font-family: Palette.code-family;
+                font-size: 10.5 * Look.unit;
+                vertical-alignment: center;
+            }
+            if root.item.evidence-count > 0: Text {
+                text: @tr("{n} evidence" | "{n} evidence" % root.item.evidence-count);
+                color: Palette.success;
+                font-size: 11 * Look.unit;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            if root.item.prompt-count > 0: Text {
+                text: @tr("{n} prompt" | "{n} prompts" % root.item.prompt-count);
+                color: Palette.muted;
+                font-size: 11 * Look.unit;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.item.tracked: TextButton {
+                height: 26px;
+                primary: true;
+                text: @tr("Track");
+                clicked => { root.promote(root.item.id, root.item.linked-plan-id); }
+            }
+            if root.item.owner-session != "": TextButton {
+                height: 26px;
+                text: @tr("Chat");
+                clicked => { root.open-chat(root.item.owner-session); }
+            }
+            if root.item.tracked && root.item.status != "closed" && root.item.status != "dismissed": TextButton {
+                height: 26px;
+                text: @tr("Dismiss");
+                clicked => { root.dismiss(root.item.id); }
+            }
+        }
+    }
+}
+

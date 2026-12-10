@@ -421,6 +421,81 @@ fn render_story(
         "kit-chip-solid" => (220, 72),
         "kit-badge" => (220, 72),
         "kit-card" => (380, 140),
+        "nav-rail" => {
+            let item = |id: &str, icon: &str, tip: &str, badge: i32, selected: bool| RailItem {
+                id: id.into(),
+                action: icon.into(),
+                action_kind: "surface".into(),
+                icon_key: icon.into(),
+                tip: tip.into(),
+                accessible_id: format!("rail-{icon}").into(),
+                badge_kind: "".into(),
+                badge,
+                selected,
+            };
+            window.set_rail_primary(ModelRc::new(VecModel::from(vec![
+                item("nav.chats", "chats", "Chats", 0, true),
+                item("nav.search", "search", "Search", 0, false),
+                item("nav.updates", "updates", "Updates", 3, false),
+                item("nav.dashboards", "dashboards", "Dashboards", 0, false),
+                item("nav.teams", "teams", "Teams", 0, false),
+            ])));
+            window.set_rail_footer(ModelRc::new(VecModel::from(vec![
+                item("nav.voice", "voice", "Voice", 0, false),
+                item("nav.settings", "settings", "Settings", 0, false),
+            ])));
+            (140, 440)
+        }
+        "quick-summon" => {
+            let qs = window.global::<QuickSummonBridge>();
+            qs.set_prompt("Summarize the latest build metrics".into());
+            qs.set_target_name("Rachel".into());
+            qs.set_target_is_new(false);
+            qs.set_picker_open(false);
+            qs.set_active_window_label("Editor · desktop-rs/Cargo.toml".into());
+            qs.set_include_window_context(true);
+            qs.set_can_send(true);
+            qs.set_targets(ModelRc::new(VecModel::from(vec![QuickSummonTarget {
+                session: "rachel".into(),
+                name: "Rachel".into(),
+                detail: "Claude · active".into(),
+                is_new: false,
+                busy: false,
+            }])));
+            (740, 320)
+        }
+        "dashboard-metric-card" => {
+            window.set_metric_tile(DashMetricTile {
+                label: "p95 Latency".into(),
+                value: "82 ms".into(),
+                delta: "-31% vs last week".into(),
+                tone: "good".into(),
+            });
+            (320, 148)
+        }
+        "intention-card" => {
+            window.set_intention_item(IntentionRow {
+                id: "int-1".into(),
+                title: "Ship Wave 3 desktop modularization".into(),
+                status: "active".into(),
+                status_label: "Active".into(),
+                tone: "accent".into(),
+                owner_label: "Rachel".into(),
+                owner_session: "rachel".into(),
+                checkpoint: "172 zero-Slint tests green".into(),
+                evidence_count: 4,
+                prompt_count: 2,
+                progress: 0.75,
+                progress_label: "75%".into(),
+                live_working: true,
+                updated_label: "2m ago".into(),
+                tracked: true,
+                linked_plan_id: "".into(),
+                selected: true,
+            });
+            (620, 180)
+        }
+        "launch-check-pill" => (220, 72),
         _ => (700, 100),
     };
 
@@ -556,6 +631,11 @@ fn main() {
         "kit-chip-solid",
         "kit-badge",
         "kit-card",
+        "nav-rail",
+        "quick-summon",
+        "dashboard-metric-card",
+        "intention-card",
+        "launch-check-pill",
     ];
     let stories: Vec<&str> = match filter.as_deref() {
         Some(f) => all_stories.into_iter().filter(|s| *s == f).collect(),

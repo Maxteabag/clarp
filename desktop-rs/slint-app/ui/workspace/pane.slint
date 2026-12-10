@@ -17,6 +17,7 @@ import { PaneHeader } from "pane_header.slint";
 
 // PaneLeaf.qml + ConversationPane.qml.
 import { ChatMenuPopup } from "chat_menu_popup.slint";
+import { PaneJumpButton, PaneStatusStrip } from "pane_status.slint";
 
 export component Pane inherits Rectangle {
     property <string> clean-model: root.pane.model == "model not reported" ? "" : root.pane.model;
@@ -598,50 +599,12 @@ export component Pane inherits Rectangle {
           }
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
-          if root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: Rectangle {
+          if root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
             x: parent.width - Frame.side - self.width - 14px;
             y: parent.height - Frame.bottom - self.height - 10px;
-            width: 34px;
-            height: 34px;
-            border-radius: 17px;
-            background: Palette.raised;
-            border-width: 1px;
-            border-color: Palette.border;
-            drop-shadow-blur: 6px;
-            drop-shadow-color: #00000050;
-            TipButton {
-                x: 1px;
-                y: 1px;
-                icon: @image-url("../icons/latest.svg");
-                label: root.pane.news
-                    // i18n: chat, accessibility label of the round button that scrolls to the newest message, when new messages arrived below
-                    ? @tr("Jump to latest, new messages below")
-                    // i18n: chat, accessibility label of the round button that scrolls to the newest message (an action)
-                    : @tr("Jump to latest");
-                // i18n: chat, start of the jump-to-latest button's tooltip when new messages arrived below the view
-                tip: (root.pane.news ? @tr("New below") + " · " : "") + (ComposerKeys.latest == ""
-                    // i18n: chat, tooltip of the round button that scrolls to the newest message (short: the latest message)
-                    ? @tr("Latest")
-                    // i18n: chat, tooltip of the round button that scrolls to the newest message; {} is its key binding, e.g. Ctrl+End
-                    : @tr("Latest · {}", ComposerKeys.latest));
-                accessible-id: "jump-latest:" + root.pane.id;
-                clicked => { transcript.scroll-to-latest(); }
-            }
-            // New content arrived below since the reader scrolled up.
-            if root.pane.news: Rectangle {
-                x: parent.width - self.width + 1px;
-                y: -1px;
-                width: 11px;
-                height: 11px;
-                border-radius: 5.5px;
-                background: Palette.accent;
-                border-width: 2px;
-                border-color: Palette.raised;
-                accessible-role: text;
-                accessible-id: "jump-news:" + root.pane.id;
-                // i18n: chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
-                accessible-label: @tr("New messages below");
-            }
+            pane-id: root.pane.id;
+            news: root.pane.news;
+            jump => { transcript.scroll-to-latest(); }
           }
           // Transparent full-pane dismiss backdrop so clicking outside the ...
           // chat menu closes it immediately and never clicks through to the chat.
@@ -663,98 +626,10 @@ export component Pane inherits Rectangle {
             open-terminal => { root.open-terminal(); }
           }
         }
-        // Live items' one status line (docs/live-items.md §7.4): what runs
-        // and for how long by the Host's clock, and the key that stops it
-        // while the agent works. Off unless Settings turn it on: the
-        // running row shimmers in the chat and the shortcut bar names Stop.
-        // A stalled turn (#249): the working indicator says it seems stuck,
-        // whether the user's words wait, and holds the same Stop as Ctrl+.
-        // It stands in for the status line and the typing dots.
-        if root.pane.stall != "": Rectangle {
-            background: Look.keyboard-focus ? Palette.window : transparent;
-            height: 26px;
-            accessible-role: text;
-            accessible-id: "stall:" + root.pane.id;
-            accessible-label: root.pane.stall;
-            HorizontalLayout {
-                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-                padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-                spacing: 10px;
-                Text {
-                    text: "! " + root.pane.stall;
-                    color: Palette.warning;
-                    font-size: 12 * Look.unit;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                }
-                if root.pane.active: KeyHint {
-                    y: 3px;
-                    key: root.pane.live-stop-key;
-                    label: root.pane.stall-stop;
-                    accessible-id: "stall-stop:" + root.pane.id;
-                    clicked => { root.stop(); }
-                }
-            }
-        }
-        if root.pane.stall == "" && root.pane.live-status != "" && ChatLook.live-status-line: Rectangle {
-            background: Look.keyboard-focus ? Palette.window : transparent;
-            height: 26px;
-            accessible-role: text;
-            accessible-id: "live-status:" + root.pane.id;
-            accessible-label: root.pane.live-status;
-            HorizontalLayout {
-                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-                padding-right: Look.keyboard-focus ? 10px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-                spacing: 10px;
-                Text {
-                    text: root.pane.live-status;
-                    color: root.pane.live-busy ? Palette.chrome-text : root.pane.live-status.starts-with("■") ? Palette.warning : Palette.muted;
-                    font-size: 12 * Look.unit;
-                    overflow: elide;
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                }
-                if root.pane.live-busy && root.pane.live-stop-key != "" && root.pane.active: KeyHint {
-                    y: 3px;
-                    key: root.pane.live-stop-key;
-                    // i18n: chat, live status line under the transcript, label after the key that stops the running turn (verb)
-                    label: @tr("Stop");
-                    clicked => { root.stop(); }
-                }
-            }
-        }
-        // The transcript's footer (ConversationPane.qml).
-        if root.pane.stall == "" && root.pane.working: Rectangle {
-            background: Look.keyboard-focus ? Palette.window : transparent;
-            HorizontalLayout {
-                padding-left: Look.keyboard-focus ? 14px : Math.max(12px, (parent.width - (Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px))) / 2 + 6px);
-                padding-top: 7px;
-                padding-bottom: 7px;
-                alignment: start;
-                TypingIndicator { reduced-motion: ProfileBridge.reduced-motion; }
-            }
-            // The composer folded away holds no Stop: the working row does,
-            // floating at its right end (the row keeps its height).
-            if composer-box.folded && root.pane.busy && root.pane.session != "": TipButton {
-                x: parent.width - self.width - 8px;
-                y: (parent.height - self.height) / 2;
-                width: self.captioned-width;
-                height: 24px;
-                icon: @image-url("../icons/stop.svg");
-                // i18n: chat, caption on the stop button in the working row when the composer is folded away (verb: stop the running turn)
-                caption: @tr("Stop");
-                // i18n: chat, accessibility label of the stop button in the working row (verb: stop the running turn)
-                label: @tr("Stop");
-                tip: ComposerKeys.stop == ""
-                    // i18n: chat, tooltip of the stop button in the working row (verb: stop the running turn)
-                    ? @tr("Stop")
-                    // i18n: chat, tooltip of the stop button in the working row (verb: stop the running turn); {} is its key binding, e.g. Ctrl+.
-                    : @tr("Stop · {}", ComposerKeys.stop);
-                tint: Palette.danger;
-                accessible-id: "working-stop:" + root.pane.id;
-                clicked => { root.stop(); }
-            }
+        PaneStatusStrip {
+            pane: root.pane;
+            composer-folded: composer-box.folded;
+            stop => { root.stop(); }
         }
         // The messages waiting behind the turn: one line, "1 waiting · Steer now".
         if (root.pane.chip-count > 0 || root.pane.chip-reason != "" || root.pane.waiting-refused != "") && !root.pane.pair: QueueStrip {

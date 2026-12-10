@@ -1,0 +1,71 @@
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { DashMetricTile } from "models.slint";
+
+// i18n-screen: dashboards
+
+export component DashToneBadge inherits Rectangle {
+    in property <string> label;
+    in property <string> tone;
+    property <color> tint:
+        root.tone == "good" ? Palette.success
+        : root.tone == "warn" ? Palette.warning
+        : root.tone == "bad" ? Palette.danger
+        : root.tone == "accent" ? Palette.accent
+        : Palette.muted;
+    height: 22px;
+    width: txt.preferred-width + 16px;
+    border-radius: Look.r-chip;
+    background: root.tint.with-alpha(0.16);
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.32);
+    txt := Text {
+        text: root.label;
+        color: root.tint;
+        font-size: 11 * Look.unit;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component MetricCard inherits Rectangle {
+    in property <DashMetricTile> tile;
+    property <color> tint:
+        root.tile.tone == "good" ? Palette.success
+        : root.tile.tone == "warn" ? Palette.warning
+        : root.tile.tone == "bad" ? Palette.danger
+        : root.tile.tone == "accent" ? Palette.accent
+        : Palette.muted;
+    horizontal-stretch: 1;
+    min-width: 140px;
+    background: Palette.raised;
+    border-width: 1px;
+    border-color: Palette.rule;
+    border-radius: Look.r-card;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 5px;
+        Text {
+            text: root.tile.label;
+            color: Palette.muted;
+            font-size: 11.5 * Look.unit;
+            font-weight: 500;
+            overflow: elide;
+        }
+        Text {
+            text: root.tile.value;
+            color: Palette.text;
+            font-size: 22 * Look.unit;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if root.tile.delta != "": Text {
+            text: root.tile.delta;
+            color: root.tint;
+            font-size: 11.5 * Look.unit;
+            font-weight: 600;
+            overflow: elide;
+        }
+    }
+}
+

@@ -12,6 +12,7 @@ import {
 import { BlockBridge, TableFit, BlockIcon, CopyIcon, Block } from "transcript/blocks.slint";
 import { ToolCard, DecisionReceipt, LiveItem, PromptLine, TurnErrorCard } from "transcript/cards.slint";
 import { TranscriptRow } from "transcript/row.slint";
+import { TranscriptZoomOverlay, TranscriptScrollbar } from "transcript/overlays.slint";
 
 export {
     TableRow, MessageImage, CodeMark, MessageBlock, ToolRow, LiveRow,
@@ -276,88 +277,26 @@ export component Transcript inherits FocusScope {
     property <length> above: root.measured ? root.before[Math.min(root.top-index, root.before.length - 1)] * 1px - root.top-y : -list.content-y;
     property <length> range: Math.max(1px, root.total - list.visible-height);
     property <float> scroll-place: root.at-end ? 1 : list.content-y >= 0 ? 0 : Math.clamp(root.above / root.range, 0, 1);
-    // Ctrl+wheel zooms the chats (Settings → Chat zoom). It is there only
-    // while Ctrl is held, so clicks and plain scrolling reach the rows (and
-    // an idle chat has nothing more to draw).
-    if Look.ctrl-held: TouchArea {
-        // Ctrl let go while the window was away: the pointer says so.
-        pointer-event(event) => {
-            if (!event.modifiers.control) { Look.ctrl-held = false; }
-        }
-        scroll-event(event) => {
-            if (event.modifiers.control && event.delta-y != 0) {
-                Look.zoom-by(event.delta-y > 0 ? 1 : -1);
-                return accept;
-            }
-            reject
-        }
+    TranscriptZoomOverlay {
+        width: root.width;
+        height: root.height;
     }
-    // The zoom as it changes, for a moment.
-    if Look.zoom-note != "": Rectangle {
-        x: (root.width - self.width) / 2;
-        y: 16px;
-        width: note.preferred-width + 24px;
-        height: note.preferred-height + 12px;
-        border-radius: 6px;
-        background: Palette.raised.with-alpha(0.92);
-        border-width: 1px;
-        border-color: Palette.border;
-        accessible-role: text;
-        // i18n: chat, accessibility label of the short overlay shown while the chat text is zoomed; {} is the zoom level, e.g. 120% (noun)
-        accessible-label: @tr("Zoom {}", Look.zoom-note);
-        note := Text {
-            text: Look.zoom-note;
-            color: Palette.chrome-text;
-            font-size: 15 * Look.unit;
-            font-weight: 700;
-        }
-    }
-    track := Rectangle {
+    track := TranscriptScrollbar {
         x: root.width - self.width;
         y: 4px;
-        width: Math.max(14px, Look.scrollbar-width * 2 + 8px);
         height: root.height - 8px;
-        visible: Look.scrollbar == "always" || (Look.scrollbar != "never" && root.total > list.visible-height + 1px);
-        border-radius: bar.has-hover || root.dragging ? 7px : 0px;
-        background: bar.has-hover || root.dragging ? Palette.raised.with-alpha(0.9) : transparent;
-        property <length> thumb-height: Math.min(self.height, Math.max(24px, self.height * list.visible-height / Math.max(1px, root.total)));
-        thumb := Rectangle {
-            width: bar.has-hover || root.dragging ? Look.scrollbar-width * 2 : Look.scrollbar-width;
-            x: parent.width - 4px - self.width;
-            height: parent.thumb-height;
-            y: (parent.height - self.height) * root.scroll-place;
-            border-radius: self.width / 2;
-            background: root.dragging ? Palette.muted : Palette.faint;
-            animate width { duration: ChatLook.reduced-motion ? 0ms : 150ms; easing: ease-out; }
-        }
-        bar := TouchArea {
-            pointer-event(event) => {
-                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
-                    if (self.mouse-y >= thumb.y && self.mouse-y <= thumb.y + thumb.height) {
-                        // The thumb follows the pointer.
-                        root.drag-from = self.mouse-y;
-                        root.drag-above = root.above;
-                        root.drag-target = root.above;
-                        root.dragging = true;
-                        root.reader-scrolled();
-                    } else {
-                        // A click on the track pages towards it.
-                        ArtifactBridge.reader-moved();
-                        root.scroll-by(self.mouse-y < thumb.y ? -list.visible-height * 0.9 : list.visible-height * 0.9, self.mouse-y < thumb.y ? "bar:PageUp" : "bar:PageDown");
-                    }
-                }
-                if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
-                    root.dragging = false;
-                }
-            }
-            moved => {
-                if (root.dragging && self.pressed) {
-                    root.drag-target = Math.clamp(root.drag-above + (self.mouse-y - root.drag-from) * root.range / Math.max(1px, parent.height - parent.thumb-height), 0, root.range);
-                    root.reader-scrolled();
-                    root.seek(root.drag-target);
-                }
-            }
-        }
+        visible-height: list.visible-height;
+        total: root.total;
+        above: root.above;
+        range: root.range;
+        scroll-place: root.scroll-place;
+        dragging <=> root.dragging;
+        drag-from <=> root.drag-from;
+        drag-above <=> root.drag-above;
+        drag-target <=> root.drag-target;
+        reader-scrolled => { root.reader-scrolled(); }
+        scroll-by(delta, cause) => { root.scroll-by(delta, cause); }
+        seek(target) => { root.seek(target); }
     }
     property <bool> dragging;
     property <length> drag-from;

@@ -36,13 +36,13 @@ thread_local! {
     /// chat measures its rows again.
     static SHAPE: RefCell<String> = const { RefCell::new(String::new()) };
     /// The settings file's last change seen (its mtime and length).
-    static SEEN: RefCell<Option<(std::time::SystemTime, u64)>> = const { RefCell::new(None) };
-    static WATCH: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    pub(super) static SEEN: RefCell<Option<(std::time::SystemTime, u64)>> = const { RefCell::new(None) };
+    pub(super) static WATCH: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
     /// The settings file's problems, and the last export/import result.
-    static NOTICES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    pub(super) static NOTICES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// An action the confirmation is for, and whether it was confirmed.
-    static CONFIRMING: RefCell<String> = const { RefCell::new(String::new()) };
-    static CONFIRMED: Cell<bool> = const { Cell::new(false) };
+    pub(super) static CONFIRMING: RefCell<String> = const { RefCell::new(String::new()) };
+    pub(super) static CONFIRMED: Cell<bool> = const { Cell::new(false) };
     /// The settings file could not be read the last time it changed.
     static BROKEN: Cell<bool> = const { Cell::new(false) };
     /// The interface scale last applied.
@@ -124,7 +124,42 @@ fn reading_has_no_focus(theme: &str) -> bool {
     clarp_core::reading_theme::theme(theme).get("focus").is_none()
 }
 
-/// Applies every preference to the window.
+struct ShapeInputs<'a> {
+    code_size: f32,
+    paragraph_spacing: f32,
+    heading_scale: f32,
+    measure: f32,
+    bubble_width: f32,
+    message_spacing: f32,
+    code_font: &'a str,
+    font_weight: &'a str,
+    body_size: f32,
+    body_family: &'a str,
+}
+
+fn format_shape_key(s: &ShapeInputs<'_>) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(96);
+    let _ = write!(
+        out,
+        "{}/{}/{}/{}/{}/{}/{}/{}/{}/{}",
+        s.code_size,
+        s.paragraph_spacing,
+        s.heading_scale,
+        s.measure,
+        s.bubble_width,
+        s.message_spacing,
+        s.code_font,
+        s.font_weight,
+        s.body_size,
+        s.body_family,
+    );
+    out
+}
+
+/// Applies every preference to the window, guarding Slint global property
+/// writes with equality checks so redundant `Preferences` refreshes incur zero
+/// reactive relayout invalidations when values did not change.
 pub fn apply(app: &App, window: &AppWindow) {
     let Ok(engine) = app.engine.try_borrow() else {
         eprintln!("clarp-slint: settings: the engine is busy; applying later");
@@ -135,76 +170,104 @@ pub fn apply(app: &App, window: &AppWindow) {
     let flag = |name: &str| prefs::flag(settings, name);
     let choice = |name: &str| prefs::choice_of(settings, name);
     let look = window.global::<Look>();
-    look.set_unit(n("chromesize") / 100.0);
-    let code = text_of(settings, "codefont");
-    look.set_code_scale(n("codesize") / 100.0);
-    look.set_paragraph_spacing(n("paragraphspacing"));
-    look.set_heading_scale(n("headingscale") / 100.0);
-    // Characters to pixels: about 0.6 em a character in a monospace face,
-    // 0.5 in a proportional one (as readability.rs measures). In Standard mode,
-    // when Line length has not been explicitly configured, default to an 820px
-    // centered reading column matching the composer width (0 explicitly stays
-    // full width).
-    let body = window.global::<Palette>().get_body_size();
-    let family = window.global::<Palette>().get_body_family().to_string();
-    let advance = if family.contains("Mono") || family == "monospace" { 0.6 } else { 0.5 };
+    macro_rules! set_if {
+        ($get:expr, $set:expr, $val:expr) => {{
+            let val = $val;
+            if $get != val {
+                $set(val);
+            }
+        }};
+    }
+    let code_size = n("codesize");
+    let paragraph_spacing = n("paragraphspacing");
+    let heading_scale = n("headingscale");
     let raw_measure = n("measure");
+    let bubble_width = n("bubblewidth");
+    let message_spacing = n("messagespacing");
+    let font_weight = choice("fontweight");
+    let code = text_of(settings, "codefont");
+    let body = window.global::<Palette>().get_body_size();
+    let family = window.global::<Palette>().get_body_family();
+    let family_str = family.as_str();
+    let advance = if family_str.contains("Mono") || family_str == "monospace" { 0.6 } else { 0.5 };
+    let keyboard_focus = prefs::keyboard_focus(settings);
     let measure_px = if raw_measure > 0.0 {
         raw_measure * body * advance
-    } else if !prefs::keyboard_focus(settings) && settings.get("typography/measure").is_none() {
+    } else if !keyboard_focus && settings.get("typography/measure").is_none() {
         820.0
     } else {
         0.0
     };
-    look.set_measure(measure_px);
-    look.set_weight(choice("fontweight").parse().unwrap_or(400));
-    look.set_density_pad(match choice("density").as_str() {
-        "compact" => -4.0,
-        "spacious" => 5.0,
-        _ => 0.0,
+    set_if!(look.get_unit(), |v| look.set_unit(v), n("chromesize") / 100.0);
+    set_if!(look.get_code_scale(), |v| look.set_code_scale(v), code_size / 100.0);
+    set_if!(look.get_paragraph_spacing(), |v| look.set_paragraph_spacing(v), paragraph_spacing);
+    set_if!(look.get_heading_scale(), |v| look.set_heading_scale(v), heading_scale / 100.0);
+    set_if!(look.get_measure(), |v| look.set_measure(v), measure_px);
+    set_if!(look.get_weight(), |v| look.set_weight(v), font_weight.parse().unwrap_or(400));
+    set_if!(
+        look.get_density_pad(),
+        |v| look.set_density_pad(v),
+        match choice("density").as_str() {
+            "compact" => -4.0,
+            "spacious" => 5.0,
+            _ => 0.0,
+        }
+    );
+    set_if!(look.get_explorer_width(), |v| look.set_explorer_width(v), n("explorerwidth"));
+    set_if!(look.get_bubble_share(), |v| look.set_bubble_share(v), bubble_width / 100.0);
+    set_if!(look.get_message_spacing(), |v| look.set_message_spacing(v), message_spacing);
+    set_if!(look.get_pane_gap(), |v| look.set_pane_gap(v), n("panegap"));
+    set_if!(look.get_border_width(), |v| look.set_border_width(v), n("borderwidth"));
+    set_if!(look.get_focus_border_width(), |v| look.set_focus_border_width(v), n("focusborderwidth"));
+    set_if!(look.get_radius(), |v| look.set_radius(v), n("radius"));
+    set_if!(look.get_scrollbar_width(), |v| look.set_scrollbar_width(v), n("scrollbarwidth"));
+    let scrollbar = choice("scrollbar");
+    if look.get_scrollbar().as_str() != scrollbar.as_str() {
+        look.set_scrollbar(scrollbar.into());
+    }
+    set_if!(look.get_follow(), |v| look.set_follow(v), flag("follow"));
+    set_if!(look.get_line_step(), |v| look.set_line_step(v), 40.0 * n("scrollspeed") / 100.0);
+    set_if!(look.get_zoom(), |v| look.set_zoom(v), n("chatzoom") / 100.0);
+    let shape = format_shape_key(&ShapeInputs {
+        code_size,
+        paragraph_spacing,
+        heading_scale,
+        measure: raw_measure,
+        bubble_width,
+        message_spacing,
+        code_font: &code,
+        font_weight: &font_weight,
+        body_size: body,
+        body_family: family_str,
     });
-    look.set_explorer_width(n("explorerwidth"));
-    look.set_bubble_share(n("bubblewidth") / 100.0);
-    look.set_message_spacing(n("messagespacing"));
-    look.set_pane_gap(n("panegap"));
-    look.set_border_width(n("borderwidth"));
-    look.set_focus_border_width(n("focusborderwidth"));
-    look.set_radius(n("radius"));
-    look.set_scrollbar_width(n("scrollbarwidth"));
-    look.set_scrollbar(choice("scrollbar").into());
-    look.set_follow(flag("follow"));
-    look.set_line_step(40.0 * n("scrollspeed") / 100.0);
-    look.set_zoom(n("chatzoom") / 100.0);
-    // A row's height changed: the chats measure their rows again (without
-    // rebuilding them, so nobody's place in a chat moves). Interface size
-    // is not one: the chat's rows follow the reading size (ChatText).
-    let shape = ["codesize", "paragraphspacing", "headingscale", "measure", "bubblewidth", "messagespacing"]
-        .iter()
-        .map(|name| n(name).to_string())
-        .chain([code, choice("fontweight"), body.to_string(), family])
-        .collect::<Vec<_>>()
-        .join("/");
     let reshaped = SHAPE.with(|s| {
         let changed = *s.borrow() != shape;
-        *s.borrow_mut() = shape;
+        if changed {
+            *s.borrow_mut() = shape;
+        }
         changed
     });
     if reshaped {
         look.set_generation(look.get_generation().wrapping_add(1));
         app.chat_stash.borrow_mut().clear();
     }
-    let keyboard_focus = prefs::keyboard_focus(settings);
-    look.set_keyboard_focus(keyboard_focus);
-    look.set_show_attention_numbers(prefs::show_attention_numbers(settings));
+    set_if!(look.get_keyboard_focus(), |v| look.set_keyboard_focus(v), keyboard_focus);
+    set_if!(
+        look.get_show_attention_numbers(),
+        |v| look.set_show_attention_numbers(v),
+        prefs::show_attention_numbers(settings)
+    );
     let theme_id = prefs::theme_of(settings);
-    window.global::<Palette>().set_chrome_family(crate::view::chrome_family(&theme_id, keyboard_focus).into());
-    window.set_minimal_ui(flag("minimalui"));
-    window.set_nav_rail_visible(prefs::nav_rail_visible(settings));
-    window.set_explorer_compact(flag("compactexplorer"));
-    // In Standard mode the bottom keybinding bar is hidden by default unless
-    // explicitly turned on; in Keyboard focus mode it shows by default.
+    let chrome_family = crate::view::chrome_family(&theme_id, keyboard_focus);
+    let palette = window.global::<Palette>();
+    if palette.get_chrome_family().as_str() != chrome_family {
+        palette.set_chrome_family(chrome_family.into());
+    }
+    set_if!(window.get_minimal_ui(), |v| window.set_minimal_ui(v), flag("minimalui"));
+    set_if!(window.get_nav_rail_visible(), |v| window.set_nav_rail_visible(v), prefs::nav_rail_visible(settings));
+    set_if!(window.get_explorer_compact(), |v| window.set_explorer_compact(v), flag("compactexplorer"));
     let shortcuts = settings.get("appearance/shortcutsVisible").and_then(Value::as_bool).unwrap_or(keyboard_focus);
-    window.set_shortcuts_visible(shortcuts);
+    set_if!(window.get_shortcuts_visible(), |v| window.set_shortcuts_visible(v), shortcuts);
     {
         let mut kept = app.prefs.borrow_mut();
         kept.timestamps = flag("timestamps");
@@ -494,7 +557,7 @@ pub(crate) fn open_import(app: &Rc<App>, window: &AppWindow) {
 
 /// Applies what is typed as it is typed (a value that is not valid yet is
 /// said, and changes nothing).
-fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
+pub(super) fn preview(app: &Rc<App>, window: &AppWindow, text: &str) {
     let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
     let editor = window.global::<PrefEditor>();
     if editing.name == "import" {
@@ -559,7 +622,7 @@ pub fn cancel_editor(app: &Rc<App>, window: &AppWindow) {
     refresh_views(app, window);
 }
 
-fn accept_editor(app: &Rc<App>, window: &AppWindow) {
+pub(super) fn accept_editor(app: &Rc<App>, window: &AppWindow) {
     let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
     let text = window.global::<PrefEditor>().get_text().to_string();
     if editing.name == "import" {
@@ -578,7 +641,7 @@ fn accept_editor(app: &Rc<App>, window: &AppWindow) {
     refresh_views(app, window);
 }
 
-fn reset_editor(app: &Rc<App>, window: &AppWindow) {
+pub(super) fn reset_editor(app: &Rc<App>, window: &AppWindow) {
     let Some(editing) = EDITING.with(|e| e.borrow().clone()) else { return };
     let Some(spec) = prefs::find(&editing.name) else { return };
     prefs::reset(app.engine.borrow_mut().settings_mut(), spec, &editing.theme);
@@ -590,297 +653,32 @@ fn reset_editor(app: &Rc<App>, window: &AppWindow) {
     preview(app, window, &shown);
 }
 
-// ---- confirmations (Settings → Confirm stop and release)
+mod files;
+pub use files::*;
 
-/// Whether `action` waits for a yes first; asks when it does.
-pub fn confirm_first(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
-    if !matches!(action, "stop-agent" | "release-agent") || !prefs::flag(app.engine.borrow().settings(), "confirmstop") {
-        return false;
-    }
-    if CONFIRMED.with(Cell::take) {
-        return false;
-    }
-    let name = {
-        let engine = app.engine.borrow();
-        engine.chat_name(engine.selected_session())
-    };
-    let editor = window.global::<PrefEditor>();
-    let (title, message, verb, danger) = if action == "stop-agent" {
-        // i18n: confirmation title before stopping an agent's turn; {} is the agent's name
-        let title = tr!("Stop {}?", name);
-        // i18n: confirmation message before stopping an agent's turn
-        (title, tr!("It stops what it is doing now; the chat stays."), tr!("Stop"), true)
-    } else {
-        // i18n: confirmation title before releasing an agent (ending its session, freeing its contact); {} is the agent's name
-        let title = tr!("Release {}?", name);
-        // i18n: confirmation message before releasing an agent
-        (title, tr!("The agent's session ends and its contact is free again."), tr!("Release"), true)
-    };
-    editor.set_confirm_title(title.into());
-    editor.set_confirm_message(message.into());
-    editor.set_confirm_verb(verb.into());
-    editor.set_confirm_danger(danger);
-    CONFIRMING.with(|c| *c.borrow_mut() = action.to_owned());
-    crate::commands::open_overlay(app, window, CONFIRM);
-    editor.set_confirm_request(editor.get_confirm_request() + 1);
-    true
-}
+#[cfg(test)]
+mod tests {
+    use super::{ShapeInputs, format_shape_key};
 
-fn confirmed(app: &Rc<App>, window: &AppWindow) {
-    let action = CONFIRMING.with(|c| std::mem::take(&mut *c.borrow_mut()));
-    crate::commands::close_overlay(app, window);
-    if action.is_empty() {
-        return;
-    }
-    CONFIRMED.with(|c| c.set(true));
-    if !crate::commands::run(app, window, &action) {
-        eprintln!("clarp-slint: {action} is not available now");
-    }
-    CONFIRMED.with(|c| c.set(false));
-}
-
-// ---- the settings file
-
-/// Writes the schema and reference beside the settings file and points the
-/// file at the schema, so an editor explains and checks every setting.
-fn document(path: &std::path::Path, app: &App) -> Result<(), String> {
-    let folder = path.parent().ok_or("the settings file has no folder")?;
-    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    let schema = serde_json::to_string_pretty(&prefs::schema()).map_err(|e| e.to_string())?;
-    std::fs::write(folder.join("settings.schema.json"), schema).map_err(|e| format!("schema: {e}"))?;
-    std::fs::write(folder.join("settings-reference.md"), prefs::reference()).map_err(|e| format!("reference: {e}"))?;
-    if app.engine.borrow().settings().get("$schema").is_none() {
-        app.engine.borrow_mut().settings_mut().set("$schema", "./settings.schema.json");
-    }
-    Ok(())
-}
-
-/// Opens the settings file in `$VISUAL`/`$EDITOR` (in the default
-/// terminal), else with the desktop's app for JSON. Checks record it
-/// instead (`CLARP_TEST_TERMINAL_LOG`, `CLARP_TEST_OPEN_URL`).
-pub(crate) fn edit_file(app: &App) -> bool {
-    let Some(path) = app.engine.borrow().settings().path().map(std::path::Path::to_path_buf) else {
-        // i18n: settings notice: there is no settings file to open (CLARP_SETTINGS=off stays as it is)
-        notice(vec![tr!("Settings are kept in memory only (CLARP_SETTINGS=off): there is no file to edit")]);
-        return false;
-    };
-    if let Err(error) = document(&path, app) {
-        // i18n: settings notice: the reference file beside the settings could not be written; {} is the reason
-        notice(vec![tr!("could not write the settings reference: {}", error)]);
-    }
-    let editor = std::env::var("VISUAL").ok().filter(|e| !e.trim().is_empty()).or_else(|| std::env::var("EDITOR").ok().filter(|e| !e.trim().is_empty()));
-    let file = path.to_string_lossy().into_owned();
-    let folder = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
-    let opened = match editor {
-        Some(editor) => {
-            let script = format!("exec {editor} \"$1\"");
-            let command: Vec<String> = vec!["sh".into(), "-c".into(), script, "sh".into(), file.clone()];
-            let xdg = clarp_core::links::find_executable("xdg-terminal-exec").is_some();
-            let (program, arguments) = clarp_core::links::terminal_command(xdg, "Pod settings", &folder, &command);
-            let launcher = clarp_engine::lifecycle::default_terminal_launcher();
-            launcher(&clarp_engine::lifecycle::TerminalCommand { program: program.clone(), arguments, directory: folder })
-                // i18n: settings notice: the terminal to edit the settings file did not start; {0} is the program, {1} the reason
-                .map_err(|e| tr!("could not start {0}: {1}", program, e))
-        }
-        None => crate::view::open_file(&path),
-    };
-    match opened {
-        Ok(()) => {
-            // i18n: settings notice after opening the settings file in an editor; {} is the file's path
-            notice(vec![tr!("Editing {}: saved changes apply at once", file)]);
-            true
-        }
-        Err(error) => {
-            notice(vec![error]);
-            false
-        }
-    }
-}
-
-/// Where an export goes: `~/Downloads/clarp-settings.json` (or the home
-/// folder without a Downloads folder).
-pub(crate) fn export_path() -> std::path::PathBuf {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| "/tmp".into());
-    let downloads = home.join("Downloads");
-    if downloads.is_dir() { downloads } else { home }.join("clarp-settings.json")
-}
-
-pub(crate) fn export(app: &Rc<App>, window: &AppWindow) -> bool {
-    let path = export_path();
-    let text = match serde_json::to_string_pretty(&prefs::export(app.engine.borrow().settings())) {
-        Ok(text) => text,
-        Err(error) => {
-            // i18n: settings notice: the settings could not be exported; {} is the reason
-            notice(vec![tr!("could not export: {}", error)]);
-            return false;
-        }
-    };
-    let written = std::fs::write(&path, text + "\n");
-    notice(vec![match &written {
-        // i18n: settings notice: the settings were saved to a file; {} is its path
-        Ok(()) => tr!("Exported to {}", path.display()),
-        // i18n: settings notice: the settings could not be saved to a file; {0} is its path, {1} the reason
-        Err(error) => tr!("could not export to {0}: {1}", path.display(), error),
-    }]);
-    refresh_views(app, window);
-    written.is_ok()
-}
-
-fn import(app: &Rc<App>, window: &AppWindow, path: &str) -> bool {
-    let path = path.trim();
-    let path = match path.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(rest),
-        None => std::path::PathBuf::from(path),
-    };
-    // i18n: settings import error: the file could not be read; {0} is its path, {1} the reason
-    let file = std::fs::read_to_string(&path).map_err(|e| tr!("cannot read {0}: {1}", path.display(), e)).and_then(|text| {
-        // i18n: settings import error: the file is not JSON; {0} is its path, {1} the parser's reason
-        serde_json::from_str::<Value>(&text).map_err(|e| tr!("{0} is not valid JSON: {1}", path.display(), e))
-    });
-    let file = match file {
-        Ok(file) => file,
-        Err(error) => {
-            window.global::<PrefEditor>().set_error(error.into());
-            return false;
-        }
-    };
-    let (applied, problems) = prefs::import(app.engine.borrow_mut().settings_mut(), &file);
-    // i18n: settings notice after an import: how many settings were applied; {n} is the count, {0} the file's path
-    let mut lines = vec![tr!("Imported {n} setting from {0}" | "Imported {n} settings from {0}" % applied, path.display())];
-    lines.extend(problems);
-    notice(lines);
-    everything_changed(app, window);
-    true
-}
-
-/// Watches the settings file: an edit (by hand, or another window) is
-/// read again and applied; a broken file is reported and changes nothing.
-pub fn watch(app: &Rc<App>) {
-    let Some(path) = app.engine.borrow().settings().path().map(std::path::Path::to_path_buf) else { return };
-    let stamp = move || std::fs::metadata(&path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
-    SEEN.with(|s| *s.borrow_mut() = stamp());
-    let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
-        let now = stamp();
-        if SEEN.with(|s| *s.borrow() == now) {
-            return;
-        }
-        SEEN.with(|s| *s.borrow_mut() = now);
-        crate::with_window(reload);
-    });
-    WATCH.with(|w| *w.borrow_mut() = Some(timer));
-}
-
-/// Reads the settings file again and applies what changed.
-pub fn reload(app: &Rc<App>, window: &AppWindow) {
-    let result = app.engine.borrow_mut().settings_mut().reload();
-    match result {
-        // Our own save, or a file mended back to what was applied: only a
-        // report of a broken file needs clearing.
-        Ok(keys) if keys.is_empty() => {
-            if BROKEN.with(|b| b.replace(false)) {
-                notice(prefs::problems(app.engine.borrow().settings()));
-                refresh_views(app, window);
-            }
-        }
-        Ok(keys) => {
-            BROKEN.with(|b| b.set(false));
-            let problems = prefs::problems(app.engine.borrow().settings());
-            eprintln!("clarp-slint: settings file changed: {}", keys.join(", "));
-            notice(problems);
-            everything_changed(app, window);
-        }
-        Err(error) => {
-            BROKEN.with(|b| b.set(true));
-            notice(vec![error]);
-            refresh_views(app, window);
-        }
-    }
-}
-
-/// Connects the `PrefEditor` global, applies the settings once and starts
-/// watching their file.
-pub fn wire(app: &Rc<App>, window: &AppWindow) {
-    use crate::with_window;
-    let editor = window.global::<PrefEditor>();
-    editor.on_edited(|text| with_window(|app, window| preview(app, window, &text)));
-    editor.on_accept(|| with_window(accept_editor));
-    editor.on_cancel(|| with_window(cancel_editor));
-    editor.on_picked(|hex| {
-        with_window(|app, window| {
-            window.global::<PrefEditor>().set_text(hex.clone());
-            preview(app, window, &hex);
-        })
-    });
-    editor.on_reset(|| with_window(reset_editor));
-    editor.on_confirmed(|| with_window(confirmed));
-    window.global::<Look>().on_zoom_by(|delta| {
-        // Ctrl+wheel: the chats resizing with the text are the user's.
-        crate::scroll_journal::input_all();
-        with_window(|app, window| {
-            step_setting(app, window, "chatzoom", delta);
-        })
-    });
-    let problems = prefs::problems(app.engine.borrow().settings());
-    if !problems.is_empty() {
-        notice(problems);
-    }
-    SCALE.with(|s| s.set(prefs::number_of(app.engine.borrow().settings(), "uiscale") as f32));
-    apply(app, window);
-    crate::view::apply_app_theme(app, window);
-    watch(app);
-}
-
-// ---- the catalogue: every preference registered as a setting
-
-/// The preferences the catalogue registers itself (its own rows, choices
-/// and pickers), by its id: `:set`, the settings file, export and reset
-/// still know them by their names here.
-pub const CATALOGUED: &[(&str, &str)] = &[
-    ("timestamps", "timestamps"),
-    ("showwhenready", "show-when-ready"),
-    ("reducedmotion", "reduced-motion"),
-    ("sendanimation", "send-animation"),
-    ("toolactivity", "activity"),
-    ("tooldetail", "tool-detail"),
-    ("startupnewagent", "new-agent-on-startup"),
-    ("anonymousagents", "anonymous-agents"),
-    ("navrail", "nav-rail"),
-    ("compactexplorer", "compact-explorer"),
-    ("avatarsize", "avatar-size"),
-    ("previewonmove", "live-preview"),
-    ("workspacebar", "workspace-bar"),
-    ("shortcutbar", "shortcut-bar"),
-    ("minimalui", "minimal-ui"),
-    ("readingtheme", "reading-theme"),
-    ("uiscale", "ui-scale"),
-    ("spokenreplies", "spoken-replies"),
-    ("pausemobile", "pause-mobile-push"),
-    ("notifyreplies", "desktop-notifications"),
-    ("notifysound", "notification-sound"),
-    ("doublepress", "double-press"),
-    ("interactionmode", "interaction-mode"),
-    ("inpanelwebview", "in-panel-webview"),
-    ("attentionnumbers", "attention-numbers"),
-    ("fontsize", "font-size"),
-];
-
-/// The preference a settings row or catalogue setting is (its own name, or
-/// the catalogue's id for one it registers itself).
-pub fn pref_of(id: &str) -> Option<&'static Spec> {
-    match CATALOGUED.iter().find(|(_, catalogue)| *catalogue == id) {
-        Some((name, _)) => prefs::find(name),
-        None if CATALOGUED.iter().any(|(name, _)| *name == id) => None,
-        None => prefs::specs().iter().find(|s| s.name == id),
-    }
-}
-
-/// A preference set from its text (a choice's value, a number), as the
-/// catalogue's controls and `:set` do, then shown everywhere.
-pub fn set_pref(app: &Rc<App>, window: &AppWindow, name: &str, text: &str) {
-    let result = prefs::set_text(app.engine.borrow_mut().settings_mut(), name, text);
-    match result {
-        Ok(spec) => changed(app, window, spec),
-        Err(error) => notice(vec![error]),
+    #[test]
+    fn shape_key_encodes_all_layout_dimensions_deterministically() {
+        let base = ShapeInputs {
+            code_size: 95.0,
+            paragraph_spacing: 10.0,
+            heading_scale: 115.0,
+            measure: 72.0,
+            bubble_width: 80.0,
+            message_spacing: 14.0,
+            code_font: "JetBrains Mono",
+            font_weight: "400",
+            body_size: 15.0,
+            body_family: "Inter",
+        };
+        let a = format_shape_key(&base);
+        let b = format_shape_key(&base);
+        let c = format_shape_key(&ShapeInputs { font_weight: "500", ..base });
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(a, "95/10/115/72/80/14/JetBrains Mono/400/15/Inter");
     }
 }

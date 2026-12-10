@@ -1,0 +1,200 @@
+import { ListView } from "std-widgets.slint";
+import { Field, Editor } from "../fields.slint";
+import { SelectBox } from "../agent_controls.slint";
+import { IconButton, TextButton } from "../kit/buttons.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { Modal } from "../dialogs.slint";
+
+// ---- launch dialogs: shared pieces ------------------------------------------
+
+// A provider mark in the New Session hub.
+import { Caption, CheckPill, LinkButton, StartAgent } from "models.slint";
+
+// i18n-screen: start agent
+
+component Label inherits Text {
+    color: Palette.muted;
+    font-size: 12 * Look.unit;
+}
+
+component ModeButton inherits LinkButton {
+    in property <bool> on;
+    background: root.on ? Palette.accent.with-alpha(0.25) : Palette.control;
+    border-color: root.on ? Palette.accent : Palette.border;
+    accessible-checked: root.on;
+}
+
+// Start an agent (or relaunch one): name, workspace with typed-path and
+// favourite suggestions, backend, effort, model, MCP servers for Claude,
+// and a fresh, resumed or forked conversation. Enter starts.
+export component StartAgentDialog inherits Modal {
+    card-width: 620px;
+    card-height: 760px;
+    dismissed => { StartAgent.cancel(); }
+    keys := FocusScope {
+        capture-key-pressed(event) => {
+            if (event.text == Key.Return && !event.modifiers.shift && (name.has-focus || workspace.has-focus)) {
+                if (StartAgent.can-start) { StartAgent.start(); }
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            Text {
+                text: StartAgent.relaunch
+                    // i18n: Start agent dialog, title when an existing agent is started again (an action: relaunch the agent)
+                    ? @tr("Relaunch agent")
+                    // i18n: Start agent dialog, title (an action: start a new named agent)
+                    : @tr("Start an agent");
+                color: Palette.text;
+                font-size: 17 * Look.unit;
+                font-weight: 600;
+            }
+            // i18n: Start agent dialog, label above the field for the agent's name (noun)
+            Label { text: @tr("Name"); }
+            name := Field {
+                // i18n: Start agent dialog, placeholder of the name field: an example agent name; a common first name in the language may replace it
+                placeholder-text: @tr("Rachel");
+                text <=> StartAgent.name;
+                // i18n: Start agent dialog, accessibility label of the field for the agent's name (noun)
+                accessible-label: @tr("Name");
+                property <int> request: StartAgent.focus-request;
+                init => { self.focus(); }
+                changed request => { self.focus(); }
+            }
+            // i18n: Start agent dialog, label above the field for the folder the agent works in (noun)
+            Label { text: @tr("Workspace"); }
+            workspace := Field {
+                placeholder-text: "~/Projects/example";
+                text <=> StartAgent.workspace;
+                // i18n: Start agent dialog, accessibility label of the field for the folder the agent works in (noun)
+                accessible-label: @tr("Workspace");
+                edited(text) => { StartAgent.workspace-edited(text); }
+            }
+            if StartAgent.suggestions.length > 0: HorizontalLayout {
+                spacing: 5px;
+                alignment: start;
+                for path[index] in StartAgent.suggestions: LinkButton {
+                    text: path;
+                    clicked => { StartAgent.suggestion-chosen(index); }
+                }
+            }
+            if StartAgent.favorites.length > 0: HorizontalLayout {
+                spacing: 5px;
+                alignment: start;
+                for path[index] in StartAgent.favorites: LinkButton {
+                    text: "★ " + path;
+                    clicked => { StartAgent.favorite-chosen(index); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
+                    Label { text: @tr("Backend"); }
+                    SelectBox {
+                        model: StartAgent.backend-labels;
+                        current-index <=> StartAgent.backend-index;
+                        // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
+                        accessible-label: @tr("Backend");
+                        selected => { StartAgent.backend-chosen(self.current-index); }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    horizontal-stretch: 1;
+                    // i18n: Start agent dialog, label above the drop-down that picks the reasoning effort (noun: how hard the model thinks)
+                    Label { text: @tr("Effort"); }
+                    SelectBox {
+                        model: StartAgent.effort-labels;
+                        current-index <=> StartAgent.effort-index;
+                        // i18n: Start agent dialog, accessibility label of the drop-down that picks the reasoning effort (noun)
+                        accessible-label: @tr("Effort");
+                        selected => { StartAgent.effort-chosen(self.current-index); }
+                    }
+                }
+            }
+            // i18n: Start agent dialog, label above the drop-down that picks the AI model (noun)
+            Label { text: @tr("Model"); }
+            SelectBox {
+                model: StartAgent.model-labels;
+                current-index <=> StartAgent.model-index;
+                // i18n: Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
+                accessible-label: @tr("Model");
+                selected => { StartAgent.model-chosen(self.current-index); }
+            }
+            if StartAgent.mcp-servers.length > 0: VerticalLayout {
+                spacing: 4px;
+                // i18n: Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
+                Label { text: @tr("MCP servers"); }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for server[index] in StartAgent.mcp-servers: CheckPill {
+                        text: server.name;
+                        checked: server.on;
+                        toggled => { StartAgent.mcp-toggled(index); }
+                    }
+                }
+            }
+            // i18n: Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
+            Label { text: @tr("Conversation"); }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
+                ModeButton { text: @tr("Fresh"); on: StartAgent.mode == "fresh"; clicked => { StartAgent.mode-chosen("fresh"); } }
+                // i18n: Start agent dialog, conversation choice (verb: continue a past session's conversation)
+                if StartAgent.can-resume: ModeButton { text: @tr("Resume"); on: StartAgent.mode == "resume"; clicked => { StartAgent.mode-chosen("resume"); } }
+                // i18n: Start agent dialog, conversation choice (verb: start a copy of a past session's conversation that continues separately)
+                if StartAgent.can-fork: ModeButton { text: @tr("Fork"); on: StartAgent.mode == "fork"; clicked => { StartAgent.mode-chosen("fork"); } }
+            }
+            if StartAgent.mode != "fresh": Rectangle {
+                height: 132px;
+                ListView {
+                    for past[index] in StartAgent.past-sessions: Rectangle {
+                        height: 42px;
+                        background: index == StartAgent.past-current ? Palette.border : touch.has-hover ? Palette.hover : transparent;
+                        touch := TouchArea { mouse-cursor: pointer; clicked => { StartAgent.past-chosen(index); } }
+                        VerticalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            alignment: center;
+                            Text { text: past.title; color: Palette.text; font-size: 11 * Look.unit; overflow: elide; }
+                            Text { text: past.cwd; color: Palette.muted; font-size: 10 * Look.unit; overflow: elide; }
+                        }
+                    }
+                }
+                // i18n: Start agent dialog, shown while the list of past sessions loads
+                if StartAgent.past-loading: Text { font-size: ChromeText.body; text: @tr("Loading…"); color: Palette.muted; }
+            }
+            if StartAgent.error != "": Text { text: StartAgent.error; color: Palette.warning; wrap: word-wrap; font-size: 12 * Look.unit; }
+            Rectangle { vertical-stretch: 1; }
+            Rectangle { height: 1px; background: Palette.border; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                IconButton {
+                    icon: @image-url("../icons/rail-close.svg");
+                    // i18n: Start agent dialog, accessibility label and tooltip of the close button (verb: cancel)
+                    label: @tr("Cancel");
+                    clicked => { StartAgent.cancel(); }
+                }
+                TextButton {
+                    text: StartAgent.relaunch
+                        // i18n: Start agent dialog, main button when an existing agent is started again (verb)
+                        ? @tr("Relaunch")
+                        // i18n: Start agent dialog, main button (verb: start the agent)
+                        : @tr("Start");
+                    primary: true;
+                    enabled: StartAgent.can-start;
+                    clicked => { StartAgent.start(); }
+                }
+            }
+        }
+    }
+}

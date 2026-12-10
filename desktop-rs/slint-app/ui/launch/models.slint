@@ -1,0 +1,247 @@
+import { Palette, Look, Focus, FocusRing } from "../theme.slint";
+
+// i18n-screen: launch
+
+export struct ProviderChip {
+    id: string,
+    label: string,
+    initial: string,
+}
+
+// A contact card: an idle contact to start, or (with Show all) a chat.
+export struct ContactCard {
+    key: string,
+    name: string,
+    subtitle: string,
+    initial: string,
+    in-chat: bool,
+}
+
+// A folder the directory picker offers.
+export struct DirRow {
+    path: string,
+    label: string,
+}
+
+// A past native session the Start dialog can resume or fork.
+export struct PastRow {
+    title: string,
+    cwd: string,
+}
+
+// A server the Start dialog can give a new Claude agent.
+export struct McpChoice {
+    name: string,
+    on: bool,
+}
+
+// A small caption above a section ("HARNESS", "MODEL", …).
+export component Caption inherits Text {
+    color: Palette.muted;
+    font-size: 11 * Look.unit;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    vertical-alignment: center;
+}
+
+// The key that drives a section, beside its caption (Keyboard focus mode only).
+export component KeyTag inherits Text {
+    color: Palette.accent;
+    font-size: 10 * Look.unit;
+    font-weight: 700;
+    vertical-alignment: center;
+}
+
+// A compact theme-native checkbox pill.
+export component CheckPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled();
+    height: 30px;
+    width: row.preferred-width;
+    border-radius: Look.keyboard-focus ? 3px : 8px;
+    background: touch.has-hover ? Palette.hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggled(); }
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 7px;
+        alignment: center;
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: 1.5px;
+            border-color: root.checked ? Palette.accent : Palette.border;
+            background: root.checked ? Palette.accent : Palette.control;
+            if root.checked: Image {
+                source: @image-url("../icons/check.svg");
+                width: 11px;
+                height: 11px;
+                colorize: Palette.accent-text;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Palette.chrome-text;
+            font-size: 12 * Look.unit;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// A text action that toggles or opens something inline.
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 30px;
+    min-width: label.preferred-width + 20px;
+    border-radius: Look.keyboard-focus ? 3px : 8px;
+    border-width: 1px;
+    border-color: touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
+    background: touch.pressed && root.enabled ? Palette.border : touch.has-hover && root.enabled ? Palette.hover : Palette.control;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    label := Text {
+        text: root.text;
+        color: root.enabled ? Palette.chrome-text : Palette.faint;
+        font-size: 12 * Look.unit;
+        font-weight: 500;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ---- NewSessionHub.qml + LaunchDirectoryPicker.qml ------------------------
+// i18n-screen: new session
+
+// What the hub shows and asks for; Rust (`launch_view.rs`) owns the state.
+export global LaunchHub {
+    in property <bool> connected;
+    in property <[ProviderChip]> providers;
+    in property <int> provider-index;
+    in property <string> model-summary;
+    in property <bool> editing-model;
+    in property <[string]> model-labels;
+    in-out property <int> model-index;
+    in property <[string]> effort-labels;
+    in-out property <int> effort-index;
+    in property <string> directory;
+    in property <bool> choosing-directory;
+    in property <[DirRow]> directory-rows;
+    in property <int> directory-current;
+    in property <string> directory-empty;
+    in-out property <string> directory-text;
+    in property <bool> show-all;
+    in property <bool> new-contact;
+    in-out property <string> query;
+    in-out property <string> name;
+    in property <[ContactCard]> rows;
+    in property <int> current: -1;
+    in property <string> empty-text;
+    in property <string> confirm-label;
+    in property <bool> can-confirm;
+    in property <string> error;
+    // Bumped to move the keyboard to `focus-target` ("search", "name", "directory").
+    in property <int> focus-request;
+    in property <string> focus-target;
+    // True while the hub is shown: a field built then takes the keyboard.
+    in property <bool> open;
+    callback step-provider(int);
+    callback choose-provider(int);
+    callback search-edited(string);
+    callback name-edited(string);
+    callback move(int);
+    callback choose-row(int);
+    callback activate-row(int);
+    callback toggle-show-all();
+    callback toggle-new-contact();
+    callback toggle-edit-model();
+    callback model-chosen(int);
+    callback effort-chosen(int);
+    callback change-directory();
+    callback directory-edited(string);
+    callback directory-move(int);
+    callback directory-complete();
+    callback directory-chosen(int);
+    callback cancel-directory();
+    callback confirm();
+    callback cancel();
+    callback open-connection();
+
+    // Instant New Chat Canvas (Standard mode zero-modal new chat).
+    in-out property <bool> instant-open;
+    in property <string> instant-backend-label;
+    in property <string> instant-model-label;
+    in property <string> instant-directory;
+    in property <string> instant-directory-short;
+    in property <string> instant-persona;
+    in property <[string]> instant-personas;
+    in property <int> instant-persona-index;
+    in property <bool> instant-launching;
+    in property <string> instant-error;
+    callback open-instant();
+    callback close-instant();
+    callback open-advanced-launch();
+    callback instant-cycle-backend();
+    callback instant-pick-directory();
+    callback instant-choose-persona(int);
+    callback instant-starter(string);
+    callback instant-submit(string);
+}
+
+
+// ---- StartAgentDialog.qml ---------------------------------------------------
+// i18n-screen: start agent
+
+// The named start (and relaunch) form; Rust (`launch_view.rs`) owns it.
+export global StartAgent {
+    in property <bool> relaunch;
+    in-out property <string> name;
+    in-out property <string> workspace;
+    in property <[string]> suggestions;
+    in property <[string]> favorites;
+    in property <[string]> backend-labels;
+    in-out property <int> backend-index;
+    in property <[string]> model-labels;
+    in-out property <int> model-index;
+    in property <[string]> effort-labels;
+    in-out property <int> effort-index;
+    in property <[McpChoice]> mcp-servers;
+    in property <bool> can-resume;
+    in property <bool> can-fork;
+    in property <string> mode: "fresh";
+    in property <[PastRow]> past-sessions;
+    in property <int> past-current: -1;
+    in property <bool> past-loading;
+    // A fresh start, or a past session chosen to resume or fork.
+    in property <bool> past-ready: true;
+    out property <bool> can-start: name != "" && workspace != "" && backend-index >= 0 && past-ready;
+    in property <string> error;
+    in property <int> focus-request;
+    callback workspace-edited(string);
+    callback suggestion-chosen(int);
+    callback favorite-chosen(int);
+    callback backend-chosen(int);
+    callback model-chosen(int);
+    callback effort-chosen(int);
+    callback mcp-toggled(int);
+    callback mode-chosen(string);
+    callback past-chosen(int);
+    callback start();
+    callback cancel();
+}
+

@@ -1047,6 +1047,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-input"
+version = "0.1.0"
+dependencies = [
+ "clarp-core",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-net"
 version = "0.1.0"
 dependencies = [
@@ -1084,6 +1092,7 @@ dependencies = [
  "chrono",
  "clarp-core",
  "clarp-engine",
+ "clarp-input",
  "clarp-net",
  "clarp-presenter",
  "fontdb",

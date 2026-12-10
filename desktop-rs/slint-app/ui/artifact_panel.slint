@@ -7,6 +7,7 @@ import {
 } from "artifact_panel/models.slint";
 import { CanvasActionPill } from "artifact_panel/pills.slint";
 import { ArtifactPanelTableView, ArtifactPanelImageView, ArtifactPanelSteerBar } from "artifact_panel/viewers.slint";
+import { ArtifactPanelPdfViewer } from "artifact_panel/pdf_viewer.slint";
 import { ArtifactPanelAuxTabs, ArtifactPanelCanvasHeader } from "artifact_panel/header.slint";
 import {
     ArtifactPanelDiffsTab, ArtifactPanelJobsTab,
@@ -133,10 +134,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
     function scroll-pdf(delta: length) {
-        pdf-scroll.content-y = Math.max(
-            Math.min(0px, pdf-scroll.visible-height - pdf-scroll.content-height),
-            Math.min(0px, pdf-scroll.content-y - delta)
-        );
+        pdf-container.scroll-by(delta);
     }
 
     // Active body content is instantiated only on the visible panel instance
@@ -256,10 +254,10 @@ export component ArtifactSidePanel inherits Rectangle {
             if (ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view) {
                 if (event.text == Key.UpArrow) { root.scroll-pdf(-60px); return accept; }
                 if (event.text == Key.DownArrow) { root.scroll-pdf(60px); return accept; }
-                if (event.text == Key.PageUp) { root.scroll-pdf(-pdf-scroll.visible-height * 0.9); return accept; }
-                if (event.text == Key.PageDown || event.text == " ") { root.scroll-pdf(pdf-scroll.visible-height * 0.9); return accept; }
-                if (event.text == Key.Home) { pdf-scroll.content-y = 0px; return accept; }
-                if (event.text == Key.End) { pdf-scroll.content-y = Math.min(0px, pdf-scroll.visible-height - pdf-scroll.content-height); return accept; }
+                if (event.text == Key.PageUp) { pdf-container.page(-0.9); return accept; }
+                if (event.text == Key.PageDown || event.text == " ") { pdf-container.page(0.9); return accept; }
+                if (event.text == Key.Home) { pdf-container.scroll-top(); return accept; }
+                if (event.text == Key.End) { pdf-container.scroll-bottom(); return accept; }
             }
             if (ArtifactPanelBridge.mode == "image" && ArtifactPanelBridge.images.length > 1) {
                 if (event.text == Key.LeftArrow) { ArtifactPanelBridge.image-moved(-1); return accept; }
@@ -698,151 +696,11 @@ export component ArtifactSidePanel inherits Rectangle {
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "image" && !root.show-source-view && !root.show-diff-view: ArtifactPanelImageView { }
 
         // 1g. Inline PDF Preview (rasterized pages rendered natively in Slint)
-        pdf-container := Rectangle {
-            visible: root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view;
-            vertical-stretch: self.visible ? 1 : 0;
-            min-height: 0px;
-            max-height: self.visible ? 100000px : 0px;
-            background: Palette.sunken;
-            clip: true;
-
-            if ArtifactPanelBridge.pdf-status != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
-                alignment: center;
-                padding: 24px;
-                spacing: 8px;
-                Text {
-                    text: ArtifactPanelBridge.pdf-status;
-                    color: Palette.chrome-text;
-                    font-size: 13 * Look.unit;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                }
-                if ArtifactPanelBridge.subtitle != "": Text {
-                    text: ArtifactPanelBridge.subtitle;
-                    color: Palette.muted;
-                    font-size: 11 * Look.unit;
-                    horizontal-alignment: center;
-                }
-            }
-
-            if ArtifactPanelBridge.pdf-error != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
-                alignment: center;
-                padding: 24px;
-                spacing: 12px;
-                Text {
-                    text: ArtifactPanelBridge.pdf-error;
-                    color: Palette.muted;
-                    font-size: 12 * Look.unit;
-                    wrap: word-wrap;
-                    horizontal-alignment: center;
-                }
-                if ArtifactPanelBridge.can-open-external: HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        height: 28px;
-                        width: ext-err-lbl.preferred-width + 20px;
-                        border-radius: 6px;
-                        background: ext-err-touch.has-hover ? Palette.hover : Palette.control;
-                        border-width: 1px;
-                        border-color: Palette.border;
-                        accessible-role: button;
-                        accessible-label: @tr("Open in external app");
-                        accessible-action-default => { ArtifactPanelBridge.open-external(); }
-                        ext-err-lbl := Text {
-                            text: @tr("Open in external app");
-                            color: Palette.chrome-text;
-                            font-size: 12 * Look.unit;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        ext-err-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { ArtifactPanelBridge.open-external(); }
-                        }
-                    }
-                }
-            }
-
-            pdf-scroll := ScrollView {
-                visible: ArtifactPanelBridge.pdf-pages.length > 0;
-                width: parent.width;
-                height: parent.height;
-                property <length> base-page-w: Math.min(Math.max(220px, self.visible-width - 32px), 1060px);
-                property <length> scaled-page-w: Math.max(160px, self.base-page-w * ArtifactPanelBridge.zoom);
-                content-width: Math.max(self.visible-width, self.scaled-page-w + 32px);
-                VerticalLayout {
-                    width: pdf-scroll.content-width;
-                    padding: 16px;
-                    spacing: 16px;
-                    alignment: start;
-                    for page in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
-                        spacing: 6px;
-                        alignment: center;
-                        property <length> page-w: pdf-scroll.scaled-page-w;
-                        property <length> page-h: self.page-w * (Math.max(1.0, page.height) / Math.max(1.0, page.width));
-                        HorizontalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: page-w;
-                                height: page-h;
-                                background: Palette.light ? #ffffff : #f2efe9;
-                                border-width: 1px;
-                                border-color: Palette.border;
-                                border-radius: Look.r-chip;
-                                clip: true;
-                                Image {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    source: page.image;
-                                    image-fit: contain;
-                                }
-                            }
-                        }
-                        Text {
-                            // i18n: inline PDF viewer, page counter beneath each page
-                            text: @tr("Page {} of {}", page.number, Math.max(page.number, ArtifactPanelBridge.pdf-page-count));
-                            color: Palette.muted;
-                            font-size: 11 * Look.unit;
-                            horizontal-alignment: center;
-                        }
-                    }
-                    if ArtifactPanelBridge.pdf-truncated: HorizontalLayout {
-                        alignment: center;
-                        spacing: 10px;
-                        Text {
-                            text: @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
-                            color: Palette.muted;
-                            font-size: 11 * Look.unit;
-                            vertical-alignment: center;
-                        }
-                        Rectangle {
-                            height: 28px;
-                            width: ext-more-lbl.preferred-width + 20px;
-                            border-radius: Look.r-chip;
-                            background: ext-more-touch.pressed ? Palette.border : ext-more-touch.has-hover ? Palette.hover : Palette.control;
-                            border-width: 1px;
-                            border-color: Palette.border;
-                            accessible-role: button;
-                            // i18n: inline PDF viewer, button opening full PDF in external viewer
-                            accessible-label: @tr("Open in external app");
-                            accessible-action-default => { ArtifactPanelBridge.open-external(); }
-                            ext-more-lbl := Text {
-                                text: @tr("Open in external app");
-                                color: Palette.chrome-text;
-                                font-size: 11 * Look.unit;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            ext-more-touch := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { ArtifactPanelBridge.open-external(); }
-                            }
-                        }
-                    }
-                }
-            }
+        pdf-container := ArtifactPanelPdfViewer {
+            active-body: root.active-body;
+            on-canvas: root.on-canvas;
+            show-source-view: root.show-source-view;
+            show-diff-view: root.show-diff-view;
         }
 
         // 1h. Living Canvas Highlight-to-Rewrite Steering Bar (bottom of Canvas)

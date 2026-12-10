@@ -159,58 +159,7 @@ pub fn reset(pane: &str, why: &str, rows: usize) {
 
 // ---- The dashcam ----
 
-/// What a transcript showed: its offset, content and viewport heights, the
-/// row across its top (id and index), whether it followed the latest and
-/// its row count; where the top row is drawn (y in the viewport) and its
-/// height, and the row across the bottom (id, y, height).
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Shot {
-    pub offset: f32,
-    pub content: f32,
-    pub viewport: f32,
-    pub top: String,
-    pub top_index: i32,
-    pub follow: bool,
-    pub rows: i32,
-    pub top_y: f32,
-    pub top_h: f32,
-    pub bottom: String,
-    pub bottom_y: f32,
-    pub bottom_h: f32,
-    /// The bottom row is a trailing live row, not a message: the Running box
-    /// or another live-only row (author "live"), or a send still pending,
-    /// failed or withdrawn. Rows sliding up above only such rows while the
-    /// chat follows its end are the follow slide.
-    pub bottom_trailing: bool,
-}
-
-impl Shot {
-    fn range(&self) -> f32 {
-        (self.content - self.viewport).max(0.0)
-    }
-
-    /// Where the offset is in the chat: 0 the top, 1 the end (past 1: blank
-    /// below the last row).
-    pub fn place(&self) -> f32 {
-        if self.content > self.viewport { -self.offset / self.range() } else { 1.0 }
-    }
-
-    /// How far apart two pictures of the chat are, in px of the chat: the
-    /// places' distance over the larger range, so a re-estimate of the rows'
-    /// heights (the offset moves, the place holds) is not a move.
-    fn distance(&self, other: &Shot) -> f32 {
-        (self.place() - other.place()).abs() * self.range().max(other.range())
-    }
-}
-
-/// One drawn frame: when (since launch), what it showed, and what happened
-/// since the frame before.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Frame {
-    pub at: Duration,
-    pub shot: Shot,
-    pub events: Vec<String>,
-}
+pub use clarp_presenter::unasked::{Frame, Shot};
 
 /// How long each pane's frames are kept, and at most how many.
 const KEEP: Duration = Duration::from_secs(3);

@@ -10,8 +10,9 @@ use clarp_core::dashboards::{DashboardDetail, DashboardSummary};
 use clarp_core::hosts::SavedHost;
 use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionsSummary};
 use clarp_core::json::Object;
+use clarp_core::live::LiveView;
 use clarp_core::notify_events::Settings as NotifyEventSettings;
-use clarp_core::protocol::Agent;
+use clarp_core::protocol::{Agent, Message};
 use clarp_core::stories::AgentStoryGroup;
 use clarp_core::transit::Flow as TransitFlow;
 use clarp_engine::publications::{Publication, State as PublicationsState};
@@ -184,4 +185,26 @@ pub trait QuickSummonDataPort {
     fn roster_agents(&self) -> &[Agent];
     fn quick_start_backend(&self) -> String;
     fn backend_options(&self) -> Vec<Value>;
+}
+
+/// Read-only port for projecting the Stories viewer overlay.
+pub trait StoriesDataPort {
+    fn story_groups(&self) -> Vec<AgentStoryGroup>;
+}
+
+/// Read-only port for projecting live turns, history folds, and status lines.
+pub trait LiveDataPort {
+    fn live_active(&self, session: &str) -> bool;
+    fn live_view(&self, session: &str) -> Option<&LiveView>;
+    fn tool_explanations_enabled(&self, session: &str) -> bool;
+    fn chat_activity_mode(&self, session: &str) -> i32;
+    fn chat_main_turn_line(&self, session: &str) -> Option<String>;
+    fn conversation_coordination_hidden(&self, session: &str) -> bool;
+    fn chat_view_conversation(&self, session: &str) -> bool;
+    fn find_agent(&self, session: &str) -> Option<&Agent>;
+    fn conversation_rows(&self, session: &str) -> Option<&[Message]>;
+    fn narrator_active(&self) -> bool;
+    fn explanation_for(&self, session: &str, tool: &Object) -> String;
+    fn log_turn_summary(&self) -> bool;
+    fn read_into(&self) -> bool;
 }

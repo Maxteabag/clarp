@@ -6,6 +6,7 @@
 
 
 mod http;
+mod http_rooms;
 mod models;
 mod parse;
 #[cfg(test)]

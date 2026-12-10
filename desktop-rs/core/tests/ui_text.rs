@@ -21,7 +21,7 @@ fn desktop() -> PathBuf {
 }
 
 /// Where screen text is written: the crates' sources and the Slint UI.
-const SOURCES: &[&str] = &["core/src", "engine/src", "net/src", "presenter/src", "slint-app/src", "slint-app/ui"];
+const SOURCES: &[&str] = &["core/src", "engine/src", "input/src", "net/src", "presenter/src", "slint-app/src", "slint-app/ui"];
 
 /// Files that draw nothing: the headless checks and their driver.
 fn draws_nothing(path: &Path) -> bool {

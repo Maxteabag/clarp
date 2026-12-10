@@ -1,0 +1,9 @@
+[package]
+name = "clarp-input"
+version = "0.1.0"
+edition = "2024"
+description = "Toolkit-free modal Vim state machine, keymap resolution, chord parsing, and input normalization for the Clarp desktop"
+
+[dependencies]
+clarp-core = { path = "../core" }
+serde_json = "1"

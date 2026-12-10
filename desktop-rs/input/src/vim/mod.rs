@@ -40,148 +40,148 @@ const fn entry(keys: &'static str, action: &'static str, label: &'static str, pl
 /// Normal mode's keys.
 const NORMAL: &[Entry] = &[
     // i18n: Vim mode, the which-key panel: what the keys "i" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-    entry("i", "vim-insert", crate::catalogue::en::tr!("Insert"), Place::Both),
+    entry("i", "vim-insert", crate::en::tr!("Insert"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "a" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-    entry("a", "vim-insert", crate::catalogue::en::tr!("Insert"), Place::Both),
+    entry("a", "vim-insert", crate::en::tr!("Insert"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "o" do in the chat and the explorer: goes to the composer to type (as vim's insert)
-    entry("o", "vim-insert", crate::catalogue::en::tr!("Insert"), Place::Both),
+    entry("o", "vim-insert", crate::en::tr!("Insert"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys ":" do in the chat and the explorer
-    entry(":", "vim-command", crate::catalogue::en::tr!("Command line"), Place::Both),
+    entry(":", "vim-command", crate::en::tr!("Command line"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "g g" do in the chat and the explorer: jumps to the top or bottom
-    entry("g g", "vim-top", crate::catalogue::en::tr!("Top"), Place::Both),
+    entry("g g", "vim-top", crate::en::tr!("Top"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "G" do in the chat and the explorer: jumps to the top or bottom
-    entry("G", "vim-bottom", crate::catalogue::en::tr!("Bottom"), Place::Both),
+    entry("G", "vim-bottom", crate::en::tr!("Bottom"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "g t" do in the chat and the explorer
-    entry("g t", "next-workspace", crate::catalogue::en::tr!("Next tab"), Place::Both),
+    entry("g t", "next-workspace", crate::en::tr!("Next tab"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "g T" do in the chat and the explorer
-    entry("g T", "previous-workspace", crate::catalogue::en::tr!("Previous tab"), Place::Both),
+    entry("g T", "previous-workspace", crate::en::tr!("Previous tab"), Place::Both),
     // The chat.
     // i18n: Vim mode, the which-key panel: what the keys "j" do in the chat: scrolls the chat a line down or up
-    entry("j", "vim-down", crate::catalogue::en::tr!("Down"), Place::Chat),
+    entry("j", "vim-down", crate::en::tr!("Down"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "k" do in the chat: scrolls the chat a line down or up
-    entry("k", "vim-up", crate::catalogue::en::tr!("Up"), Place::Chat),
+    entry("k", "vim-up", crate::en::tr!("Up"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "d" do in the chat
-    entry("d", "vim-half-down", crate::catalogue::en::tr!("Half page down"), Place::Chat),
+    entry("d", "vim-half-down", crate::en::tr!("Half page down"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "u" do in the chat
-    entry("u", "vim-half-up", crate::catalogue::en::tr!("Half page up"), Place::Chat),
+    entry("u", "vim-half-up", crate::en::tr!("Half page up"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "]" do in the chat
-    entry("]", "vim-turn-next", crate::catalogue::en::tr!("Next turn"), Place::Chat),
+    entry("]", "vim-turn-next", crate::en::tr!("Next turn"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "[" do in the chat
-    entry("[", "vim-turn-previous", crate::catalogue::en::tr!("Previous turn"), Place::Chat),
+    entry("[", "vim-turn-previous", crate::en::tr!("Previous turn"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "/" do in the chat
-    entry("/", "vim-search", crate::catalogue::en::tr!("Search the chat"), Place::Chat),
+    entry("/", "vim-search", crate::en::tr!("Search the chat"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "n" do in the chat
-    entry("n", "vim-match-next", crate::catalogue::en::tr!("Next match"), Place::Chat),
+    entry("n", "vim-match-next", crate::en::tr!("Next match"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "N" do in the chat
-    entry("N", "vim-match-previous", crate::catalogue::en::tr!("Previous match"), Place::Chat),
+    entry("N", "vim-match-previous", crate::en::tr!("Previous match"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "y" do in the chat
-    entry("y", "vim-yank", crate::catalogue::en::tr!("Copy the message"), Place::Chat),
+    entry("y", "vim-yank", crate::en::tr!("Copy the message"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "v" do in the chat
-    entry("v", "vim-select", crate::catalogue::en::tr!("Select text, from the message on"), Place::Chat),
+    entry("v", "vim-select", crate::en::tr!("Select text, from the message on"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "z o" do in the chat and the explorer (verb): opens the fold (tool activity) under the keyboard
-    entry("z o", "vim-fold-open", crate::catalogue::en::tr!("Open"), Place::Both),
+    entry("z o", "vim-fold-open", crate::en::tr!("Open"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "z c" do in the chat and the explorer (verb): folds it (tool activity) again
-    entry("z c", "vim-fold-close", crate::catalogue::en::tr!("Close"), Place::Both),
+    entry("z c", "vim-fold-close", crate::en::tr!("Close"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "z a" do in the chat (verb): opens or folds the tool activity
-    entry("z a", "vim-fold-toggle", crate::catalogue::en::tr!("Toggle"), Place::Chat),
+    entry("z a", "vim-fold-toggle", crate::en::tr!("Toggle"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "J" do in the chat
-    entry("J", "artifact-next", crate::catalogue::en::tr!("Next card"), Place::Chat),
+    entry("J", "artifact-next", crate::en::tr!("Next card"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "K" do in the chat (noun): goes to or opens it
-    entry("K", "artifact-previous", crate::catalogue::en::tr!("Cards"), Place::Chat),
+    entry("K", "artifact-previous", crate::en::tr!("Cards"), Place::Chat),
     // i18n: Vim mode, the which-key panel: what the keys "h" do in the chat (noun): goes to or opens it
-    entry("h", "focus-sidebar", crate::catalogue::en::tr!("Explorer"), Place::Chat),
+    entry("h", "focus-sidebar", crate::en::tr!("Explorer"), Place::Chat),
     // The explorer.
     // i18n: Vim mode, the which-key panel: what the keys "j" do in the explorer: moves to the next or previous chat in the list
-    entry("j", "agent-next", crate::catalogue::en::tr!("Next"), Place::Explorer),
+    entry("j", "agent-next", crate::en::tr!("Next"), Place::Explorer),
     // i18n: Vim mode, the which-key panel: what the keys "k" do in the explorer: moves to the next or previous chat in the list
-    entry("k", "agent-previous", crate::catalogue::en::tr!("Previous"), Place::Explorer),
+    entry("k", "agent-previous", crate::en::tr!("Previous"), Place::Explorer),
     // i18n: Vim mode, the which-key panel: what the keys "l" do in the explorer (verb): opens the chat under the cursor, or unfolds it
-    entry("l", "vim-open", crate::catalogue::en::tr!("Open"), Place::Explorer),
+    entry("l", "vim-open", crate::en::tr!("Open"), Place::Explorer),
     // The leader: every action of the window, by a mnemonic.
     // i18n: Vim mode, the which-key panel: what the keys "<Space> <Space>" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> <Space>", "switcher", crate::catalogue::en::tr!("Commands"), Place::Both),
+    entry("<Space> <Space>", "switcher", crate::en::tr!("Commands"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> :" do in the chat and the explorer
-    entry("<Space> :", "vim-command", crate::catalogue::en::tr!("Command line"), Place::Both),
+    entry("<Space> :", "vim-command", crate::en::tr!("Command line"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> e" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> e", "focus-sidebar", crate::catalogue::en::tr!("Explorer"), Place::Both),
+    entry("<Space> e", "focus-sidebar", crate::en::tr!("Explorer"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> b" do in the chat and the explorer
-    entry("<Space> b", "sidebar", crate::catalogue::en::tr!("Show/hide explorer"), Place::Both),
+    entry("<Space> b", "sidebar", crate::en::tr!("Show/hide explorer"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> c" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> c", "focus-pane", crate::catalogue::en::tr!("Chat"), Place::Both),
+    entry("<Space> c", "focus-pane", crate::en::tr!("Chat"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> n" do in the chat and the explorer
-    entry("<Space> n", "new", crate::catalogue::en::tr!("New agent"), Place::Both),
+    entry("<Space> n", "new", crate::en::tr!("New agent"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> N" do in the chat and the explorer
-    entry("<Space> N", "new-contact", crate::catalogue::en::tr!("Start contact"), Place::Both),
+    entry("<Space> N", "new-contact", crate::en::tr!("Start contact"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> s" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> s", "settings", crate::catalogue::en::tr!("Settings"), Place::Both),
+    entry("<Space> s", "settings", crate::en::tr!("Settings"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> k" do in the chat and the explorer
-    entry("<Space> k", "edit-keymap", crate::catalogue::en::tr!("Key bindings"), Place::Both),
+    entry("<Space> k", "edit-keymap", crate::en::tr!("Key bindings"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> t" do in the chat and the explorer
-    entry("<Space> t", "new-workspace", crate::catalogue::en::tr!("New tab"), Place::Both),
+    entry("<Space> t", "new-workspace", crate::en::tr!("New tab"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> r" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> r", "recent-agents", crate::catalogue::en::tr!("Recent"), Place::Both),
+    entry("<Space> r", "recent-agents", crate::en::tr!("Recent"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> /" do in the chat and the explorer
-    entry("<Space> /", "search-messages", crate::catalogue::en::tr!("Search all chats"), Place::Both),
+    entry("<Space> /", "search-messages", crate::en::tr!("Search all chats"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> a" do in the chat and the explorer
-    entry("<Space> a", "next-attention", crate::catalogue::en::tr!("Next attention"), Place::Both),
+    entry("<Space> a", "next-attention", crate::en::tr!("Next attention"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> u" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> u", "updates", crate::catalogue::en::tr!("Updates"), Place::Both),
+    entry("<Space> u", "updates", crate::en::tr!("Updates"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> T" do in the chat and the explorer (noun): goes to or opens it
-    entry("<Space> T", "teams", crate::catalogue::en::tr!("Teams"), Place::Both),
+    entry("<Space> T", "teams", crate::en::tr!("Teams"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> p" do in the chat and the explorer
-    entry("<Space> p", "agent-profile", crate::catalogue::en::tr!("Agent profile"), Place::Both),
+    entry("<Space> p", "agent-profile", crate::en::tr!("Agent profile"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> d" do in the chat and the explorer
-    entry("<Space> d", "change-directory", crate::catalogue::en::tr!("Change directory"), Place::Both),
+    entry("<Space> d", "change-directory", crate::en::tr!("Change directory"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> R" do in the chat and the explorer
-    entry("<Space> R", "rename-agent", crate::catalogue::en::tr!("Rename contact"), Place::Both),
+    entry("<Space> R", "rename-agent", crate::en::tr!("Rename contact"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> m" do in the chat and the explorer (verb): turns spoken replies off or on
-    entry("<Space> m", "mute", crate::catalogue::en::tr!("Mute"), Place::Both),
+    entry("<Space> m", "mute", crate::en::tr!("Mute"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> x" do in the chat and the explorer
-    entry("<Space> x", "stop-agent", crate::catalogue::en::tr!("Stop agent"), Place::Both),
+    entry("<Space> x", "stop-agent", crate::en::tr!("Stop agent"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> j" do in the chat and the explorer
-    entry("<Space> j", "agent-processes", crate::catalogue::en::tr!("Jobs and helpers"), Place::Both),
+    entry("<Space> j", "agent-processes", crate::en::tr!("Jobs and helpers"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> l" do in the chat and the explorer
-    entry("<Space> l", "link-hints", crate::catalogue::en::tr!("Open a link"), Place::Both),
+    entry("<Space> l", "link-hints", crate::en::tr!("Open a link"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> ?" do in the chat and the explorer
-    entry("<Space> ?", "shortcut-bar", crate::catalogue::en::tr!("Show/hide keys"), Place::Both),
+    entry("<Space> ?", "shortcut-bar", crate::en::tr!("Show/hide keys"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w n" do in the chat and the explorer
-    entry("<Space> w n", "new-workspace", crate::catalogue::en::tr!("New tab"), Place::Both),
+    entry("<Space> w n", "new-workspace", crate::en::tr!("New tab"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w ]" do in the chat and the explorer
-    entry("<Space> w ]", "next-workspace", crate::catalogue::en::tr!("Next tab"), Place::Both),
+    entry("<Space> w ]", "next-workspace", crate::en::tr!("Next tab"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w [" do in the chat and the explorer
-    entry("<Space> w [", "previous-workspace", crate::catalogue::en::tr!("Previous tab"), Place::Both),
+    entry("<Space> w [", "previous-workspace", crate::en::tr!("Previous tab"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w c" do in the chat and the explorer
-    entry("<Space> w c", "close-workspace", crate::catalogue::en::tr!("Close tab"), Place::Both),
+    entry("<Space> w c", "close-workspace", crate::en::tr!("Close tab"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w v" do in the chat and the explorer
-    entry("<Space> w v", "split-right", crate::catalogue::en::tr!("Split right"), Place::Both),
+    entry("<Space> w v", "split-right", crate::en::tr!("Split right"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w s" do in the chat and the explorer
-    entry("<Space> w s", "split-down", crate::catalogue::en::tr!("Split down"), Place::Both),
+    entry("<Space> w s", "split-down", crate::en::tr!("Split down"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w q" do in the chat and the explorer
-    entry("<Space> w q", "close-pane", crate::catalogue::en::tr!("Close pane"), Place::Both),
+    entry("<Space> w q", "close-pane", crate::en::tr!("Close pane"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w z" do in the chat and the explorer
-    entry("<Space> w z", "zoom", crate::catalogue::en::tr!("Zoom pane"), Place::Both),
+    entry("<Space> w z", "zoom", crate::en::tr!("Zoom pane"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w =" do in the chat and the explorer
-    entry("<Space> w =", "balance", crate::catalogue::en::tr!("Balance panes"), Place::Both),
+    entry("<Space> w =", "balance", crate::en::tr!("Balance panes"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w h" do in the chat and the explorer
-    entry("<Space> w h", "move-left", crate::catalogue::en::tr!("Left pane"), Place::Both),
+    entry("<Space> w h", "move-left", crate::en::tr!("Left pane"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w j" do in the chat and the explorer
-    entry("<Space> w j", "move-down", crate::catalogue::en::tr!("Lower pane"), Place::Both),
+    entry("<Space> w j", "move-down", crate::en::tr!("Lower pane"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w k" do in the chat and the explorer
-    entry("<Space> w k", "move-up", crate::catalogue::en::tr!("Upper pane"), Place::Both),
+    entry("<Space> w k", "move-up", crate::en::tr!("Upper pane"), Place::Both),
     // i18n: Vim mode, the which-key panel: what the keys "<Space> w l" do in the chat and the explorer
-    entry("<Space> w l", "move-right", crate::catalogue::en::tr!("Right pane"), Place::Both),
+    entry("<Space> w l", "move-right", crate::en::tr!("Right pane"), Place::Both),
 ];
 
 /// What the keys before the next one mean, for the which-key panel.
 const GROUPS: &[(&str, &str)] = &[
     // i18n: Vim mode, the which-key panel: the group of keys after g (verb, as in "go to")
-    ("g", crate::catalogue::en::tr!("Go")),
+    ("g", crate::en::tr!("Go")),
     // i18n: Vim mode, the which-key panel: the group of keys after z, which open and fold tool activity (verb)
-    ("z", crate::catalogue::en::tr!("Fold")),
+    ("z", crate::en::tr!("Fold")),
     // i18n: Vim mode, the which-key panel: the group of keys after Space, the leader key (noun, as vim's "leader")
-    ("<Space>", crate::catalogue::en::tr!("Leader")),
+    ("<Space>", crate::en::tr!("Leader")),
     // i18n: Vim mode, the which-key panel: the group of keys after Space w, for workspace tabs and panes
-    ("<Space> w", crate::catalogue::en::tr!("Tabs and panes")),
+    ("<Space> w", crate::en::tr!("Tabs and panes")),
 ];
 
 /// The keys a card the keyboard is on keeps (open, choose, stop, walk).
@@ -315,11 +315,11 @@ impl Normal {
                 continue;
             }
             let label = if keys.len() == self.keys.len() + 1 {
-                crate::catalogue::local(entry.label)
+                crate::local(entry.label)
             } else {
                 let prefix: Vec<&str> = entry.keys.split(' ').take(self.keys.len() + 1).collect();
                 // i18n: Vim mode, the which-key panel: a key that starts more keys whose group has no name
-                GROUPS.iter().find(|(g, _)| *g == prefix.join(" ")).map_or_else(|| tr!("More"), |(_, label)| crate::catalogue::local(label))
+                GROUPS.iter().find(|(g, _)| *g == prefix.join(" ")).map_or_else(|| tr!("More"), |(_, label)| crate::local(label))
             };
             out.push((key, label));
         }
@@ -598,238 +598,4 @@ pub fn turn(authors: &[String], from: Option<usize>, forward: bool) -> Option<us
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn feed(normal: &mut Normal, region: Region, keys: &[&str]) -> Vec<Outcome> {
-        keys.iter().map(|k| normal.feed(region, k, false)).collect()
-    }
-
-    fn run(action: &'static str) -> Outcome {
-        Outcome::Run { action, count: None }
-    }
-
-    #[test]
-    fn vim_keys_are_spelled_like_the_map() {
-        assert_eq!(chord_of("j"), "J");
-        assert_eq!(chord_of("J"), "Shift+J");
-        assert_eq!(chord_of("<Space>"), "Space");
-        assert_eq!(chord_of("["), "[");
-        assert_eq!(chord_of("3"), "3");
-        assert_eq!(vim_key("J"), "j");
-        assert_eq!(vim_key("Shift+G"), "G");
-        assert_eq!(vim_key("Space"), "Space");
-        assert_eq!(vim_key("/"), "/");
-    }
-
-    #[test]
-    fn single_keys_and_sequences_run_their_actions() {
-        let mut normal = Normal::default();
-        assert_eq!(normal.feed(Region::Chat, "J", false), run("vim-down"));
-        assert_eq!(normal.feed(Region::Chat, "K", false), run("vim-up"));
-        assert_eq!(normal.feed(Region::Chat, "Shift+G", false), run("vim-bottom"));
-        assert_eq!(feed(&mut normal, Region::Chat, &["G", "G"]), [Outcome::Pending, run("vim-top")]);
-        assert_eq!(feed(&mut normal, Region::Chat, &["G", "T"]), [Outcome::Pending, run("next-workspace")]);
-        assert_eq!(feed(&mut normal, Region::Chat, &["G", "Shift+T"]), [Outcome::Pending, run("previous-workspace")]);
-        assert_eq!(feed(&mut normal, Region::Chat, &["Z", "O"]), [Outcome::Pending, run("vim-fold-open")]);
-        assert_eq!(normal.feed(Region::Chat, "/", false), run("vim-search"));
-        assert_eq!(normal.feed(Region::Chat, ":", false), run("vim-command"));
-        assert_eq!(normal.feed(Region::Chat, "Y", false), run("vim-yank"));
-        assert_eq!(normal.feed(Region::Chat, "]", false), run("vim-turn-next"));
-        assert_eq!(normal.feed(Region::Chat, "H", false), run("focus-sidebar"));
-        for key in ["I", "A", "O"] {
-            assert_eq!(normal.feed(Region::Chat, key, false), run("vim-insert"), "{key} inserts");
-        }
-        // Capital J and K walk the cards; small j and k scroll.
-        assert_eq!(normal.feed(Region::Chat, "Shift+K", false), run("artifact-previous"));
-        assert_eq!(normal.feed(Region::Chat, "Shift+J", false), run("artifact-next"));
-        assert!(!normal.pending());
-    }
-
-    #[test]
-    fn the_leader_reaches_every_window_action_without_ctrl() {
-        let mut normal = Normal::default();
-        for (keys, action) in [
-            (&["Space", "Space"][..], "switcher"),
-            (&["Space", "E"], "focus-sidebar"),
-            (&["Space", "N"], "new"),
-            (&["Space", "S"], "settings"),
-            (&["Space", "K"], "edit-keymap"),
-            (&["Space", "T"], "new-workspace"),
-            (&["Space", "W", "V"], "split-right"),
-            (&["Space", "W", "S"], "split-down"),
-            (&["Space", "W", "Q"], "close-pane"),
-            (&["Space", "W", "L"], "move-right"),
-            (&["Space", "W", "C"], "close-workspace"),
-            (&["Space", "/"], "search-messages"),
-            (&["Space", "J"], "agent-processes"),
-        ] {
-            let outcomes = feed(&mut normal, Region::Chat, keys);
-            assert_eq!(outcomes.last(), Some(&run(action)), "{keys:?}");
-            assert!(outcomes[..keys.len() - 1].iter().all(|o| *o == Outcome::Pending), "{keys:?}: {outcomes:?}");
-        }
-        // The same from the explorer.
-        assert_eq!(feed(&mut normal, Region::Explorer, &["Space", "S"]).last(), Some(&run("settings")));
-        assert_eq!(feed(&mut normal, Region::Explorer, &["Space", "J"]).last(), Some(&run("agent-processes")));
-    }
-
-    #[test]
-    fn which_key_lists_what_may_follow() {
-        let mut normal = Normal::default();
-        assert_eq!(normal.feed(Region::Chat, "Space", false), Outcome::Pending);
-        assert_eq!(normal.typed(), "Space");
-        let next = normal.next(Region::Chat);
-        assert!(next.contains(&("e".to_owned(), "Explorer".to_owned())), "{next:?}");
-        assert!(next.contains(&("w".to_owned(), "Tabs and panes".to_owned())), "a group says what it holds: {next:?}");
-        assert!(next.contains(&("Space".to_owned(), "Commands".to_owned())), "{next:?}");
-        assert!(next.contains(&("j".to_owned(), "Jobs and helpers".to_owned())), "the leader shows the jobs: {next:?}");
-        assert_eq!(normal.feed(Region::Chat, "W", false), Outcome::Pending);
-        assert_eq!(normal.typed(), "Space w");
-        assert!(normal.next(Region::Chat).contains(&("v".to_owned(), "Split right".to_owned())));
-        assert_eq!(normal.feed(Region::Chat, "Escape", false), Outcome::Cancelled, "Escape drops the sequence");
-        assert!(!normal.pending() && normal.next(Region::Chat).is_empty());
-        // A key that continues nothing ends the sequence, and is used up.
-        assert_eq!(feed(&mut normal, Region::Chat, &["G", "X"]), [Outcome::Pending, Outcome::Cancelled]);
-        assert!(!normal.pending());
-    }
-
-    #[test]
-    fn counts_go_in_front() {
-        let mut normal = Normal::default();
-        assert_eq!(feed(&mut normal, Region::Chat, &["3", "J"]), [Outcome::Pending, Outcome::Run { action: "vim-down", count: Some(3) }]);
-        assert_eq!(feed(&mut normal, Region::Chat, &["1", "2", "K"]).last(), Some(&Outcome::Run { action: "vim-up", count: Some(12) }));
-        assert_eq!(feed(&mut normal, Region::Chat, &["2", "0", "J"]).last(), Some(&Outcome::Run { action: "vim-down", count: Some(20) }));
-        assert_eq!(feed(&mut normal, Region::Chat, &["2", "G", "T"]).last(), Some(&Outcome::Run { action: "next-workspace", count: Some(2) }), "2gt is the second tab");
-        assert_eq!(feed(&mut normal, Region::Explorer, &["3", "J"]).last(), Some(&Outcome::Run { action: "agent-next", count: Some(3) }));
-        // 0 alone is no count; a count before a key vim does not have is dropped.
-        assert_eq!(normal.feed(Region::Chat, "0", false), Outcome::Pass);
-        assert_eq!(feed(&mut normal, Region::Chat, &["4", "F"]), [Outcome::Pending, Outcome::Pass]);
-        assert!(!normal.pending());
-    }
-
-    #[test]
-    fn a_card_keeps_its_keys_and_other_keys_pass() {
-        let mut normal = Normal::default();
-        for key in ["J", "K", "O", "S", "2", "Right"] {
-            assert_eq!(normal.feed(Region::Chat, key, true), Outcome::Pass, "{key} is the card's");
-        }
-        // Keys the vim map does not have stay the keyboard map's.
-        for key in ["F", "E", "P", "Return", "Tab", "Escape", "Up", "Ctrl+K"] {
-            assert_eq!(normal.feed(Region::Chat, key, false), Outcome::Pass, "{key}");
-        }
-        // The explorer's own: / filters and p previews there; l opens.
-        assert_eq!(normal.feed(Region::Explorer, "/", false), Outcome::Pass);
-        assert_eq!(normal.feed(Region::Explorer, "P", false), Outcome::Pass);
-        assert_eq!(normal.feed(Region::Explorer, "L", false), run("vim-open"));
-        assert_eq!(normal.feed(Region::Explorer, "J", false), run("agent-next"));
-        assert_eq!(feed(&mut normal, Region::Explorer, &["Z", "C"]).last(), Some(&run("vim-fold-close")));
-    }
-
-    #[test]
-    fn ex_commands_parse() {
-        assert_eq!(parse("q"), Ok(Ex::Run("close-pane")));
-        assert_eq!(parse("quit"), Ok(Ex::Run("close-pane")));
-        assert_eq!(parse("vs"), Ok(Ex::Run("split-right")));
-        assert_eq!(parse("jobs"), Ok(Ex::Run("agent-processes")));
-        assert_eq!(parse("proc"), Ok(Ex::Run("agent-processes")));
-        assert_eq!(parse("processes"), Ok(Ex::Run("agent-processes")));
-        assert_eq!(parse("vsplit"), Ok(Ex::Run("split-right")));
-        assert_eq!(parse("sp"), Ok(Ex::Run("split-down")));
-        assert_eq!(parse("tabnew"), Ok(Ex::TabNew(String::new())));
-        assert_eq!(parse("tabnew  Review "), Ok(Ex::TabNew("Review".into())));
-        assert_eq!(parse("tabn"), Ok(Ex::Run("next-workspace")));
-        assert_eq!(parse("tabp"), Ok(Ex::Run("previous-workspace")));
-        assert_eq!(parse("tabc"), Ok(Ex::Run("close-workspace")));
-        assert_eq!(parse(" theme hacker"), Ok(Ex::Theme("hacker".into())));
-        assert_eq!(parse("colo paper"), Ok(Ex::Theme("paper".into())));
-        assert_eq!(parse("font +"), Ok(Ex::Font(Font::Larger)));
-        assert_eq!(parse("font -"), Ok(Ex::Font(Font::Smaller)));
-        assert_eq!(parse("font"), Ok(Ex::Font(Font::Picker)));
-        assert_eq!(parse("font reset"), Ok(Ex::Font(Font::ThemeDefault)));
-        assert_eq!(parse("font ="), Ok(Ex::Font(Font::Reset)));
-        assert!(parse("font huge").is_err());
-        // :set goes to the preferences as typed, which know every name.
-        assert_eq!(parse("set novim"), Ok(Ex::Set("novim".into())));
-        assert_eq!(parse("set fontsize+=2"), Ok(Ex::Set("fontsize+=2".into())));
-        assert_eq!(parse("se timestamps!"), Ok(Ex::Set("timestamps!".into())));
-        assert_eq!(parse("font 120%"), Ok(Ex::Font(Font::Zoom(120.0))));
-        assert_eq!(parse("set theme=night"), Ok(Ex::Theme("night".into())));
-        assert_eq!(parse("e rach"), Ok(Ex::Open("rach".into())));
-        assert_eq!(parse("b Mike"), Ok(Ex::Open("Mike".into())));
-        assert_eq!(parse("settings"), Ok(Ex::Run("settings")));
-        assert_eq!(parse("noh"), Ok(Ex::NoHighlight));
-        assert_eq!(parse("only"), Ok(Ex::Run("zoom")));
-        assert_eq!(parse("help"), Ok(Ex::Run("edit-keymap")));
-        assert_eq!(parse("frobnicate").unwrap_err(), "Not a command: frobnicate");
-        assert!(parse("").is_err());
-    }
-
-    #[test]
-    fn tab_completes_commands_and_their_arguments() {
-        let agents = vec!["Rachel".to_owned(), "Mike".to_owned()];
-        let themes = vec!["hacker".to_owned(), "paper".to_owned(), "night".to_owned()];
-        let tab = complete("tab", &agents, &themes);
-        assert!(tab.contains(&"tabnew".to_owned()) && tab.contains(&"tabnext".to_owned()), "{tab:?}");
-        assert_eq!(complete("theme h", &agents, &themes), ["theme hacker"]);
-        assert_eq!(complete("colo ", &agents, &themes), ["colo hacker", "colo paper", "colo night"]);
-        assert_eq!(complete("e ra", &agents, &themes), ["e Rachel"], "agent names, any case");
-        assert!(complete("set no", &agents, &themes).contains(&"set novim".to_owned()));
-        assert!(complete("set ti", &agents, &themes).contains(&"set timestamps".to_owned()));
-        assert!(complete("zzz", &agents, &themes).is_empty());
-    }
-
-    #[test]
-    fn the_line_edits_completes_and_ends() {
-        let choices = |text: &str| complete(text, &[], &["hacker".to_owned(), "hyperlegible".to_owned()]);
-        let mut line = Line::new(':');
-        for c in "theme h".chars() {
-            let chord = if c == ' ' { "Space".to_owned() } else { c.to_uppercase().to_string() };
-            assert_eq!(line.key(&chord, &c.to_string(), choices), LineOutcome::Editing);
-        }
-        assert_eq!(line.text, "theme h");
-        line.key("Tab", "\t", choices);
-        assert_eq!(line.text, "theme hacker");
-        line.key("Tab", "\t", choices);
-        assert_eq!(line.text, "theme hyperlegible", "Tab again: the next choice");
-        line.key("Shift+Tab", "", choices);
-        assert_eq!(line.text, "theme hacker", "Shift+Tab: back");
-        line.key("Backspace", "", choices);
-        assert_eq!(line.text, "theme hacke");
-        assert!(line.choices.is_empty(), "editing forgets the choices");
-        assert_eq!(line.key("Return", "\n", choices), LineOutcome::Done("theme hacke".into()));
-        let mut empty = Line::new('/');
-        assert_eq!(empty.key("Backspace", "", choices), LineOutcome::Cancelled, "Backspace on nothing closes it");
-        let mut typed = Line::new('/');
-        typed.key("X", "x", choices);
-        assert_eq!(typed.key("Escape", "", choices), LineOutcome::Cancelled);
-        // Ctrl and Alt chords type nothing.
-        let mut held = Line::new(':');
-        held.key("Ctrl+K", "k", choices);
-        assert_eq!(held.text, "");
-    }
-
-    #[test]
-    fn search_finds_the_next_row_round_the_end_with_smart_case() {
-        let texts: Vec<String> = ["hello world", "Deploy the Host", "nothing", "deploy again"].iter().map(|s| (*s).to_owned()).collect();
-        assert_eq!(find(&texts, "deploy", None, true), Some(1));
-        assert_eq!(find(&texts, "deploy", Some(1), true), Some(3));
-        assert_eq!(find(&texts, "deploy", Some(3), true), Some(1), "round the end");
-        assert_eq!(find(&texts, "deploy", Some(3), false), Some(1));
-        assert_eq!(find(&texts, "deploy", None, false), Some(3), "going back starts at the end");
-        assert_eq!(find(&texts, "Deploy", Some(1), true), Some(1), "a capital matches case");
-        assert_eq!(find(&texts, "absent", None, true), None);
-        assert_eq!(find(&texts, "", None, true), None);
-    }
-
-    #[test]
-    fn turns_are_the_user_s_rows() {
-        let authors: Vec<String> = ["user", "activity", "assistant", "user", "assistant", "user", "assistant"].iter().map(|s| (*s).to_owned()).collect();
-        assert_eq!(turn(&authors, Some(0), true), Some(3));
-        assert_eq!(turn(&authors, Some(3), true), Some(5));
-        assert_eq!(turn(&authors, Some(5), true), None, "no turn after the last");
-        assert_eq!(turn(&authors, Some(4), false), Some(3));
-        assert_eq!(turn(&authors, Some(3), false), Some(0));
-        assert_eq!(turn(&authors, None, false), Some(5), "from the end, the last turn");
-        assert_eq!(turn(&authors, None, true), Some(0));
-    }
-}
+mod tests;

@@ -3,6 +3,7 @@
 
 pub mod events;
 pub mod refresh;
+mod refresh_sidebar;
 #[cfg(test)]
 mod refresh_tests;
 pub mod startup;

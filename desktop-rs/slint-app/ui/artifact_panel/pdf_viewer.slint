@@ -1,0 +1,179 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Look } from "../theme.slint";
+import { ArtifactPanelBridge, PdfPageItem } from "models.slint";
+
+// i18n-screen: artifact panel
+
+// Inline PDF Preview (rasterized pages rendered natively in Slint).
+export component ArtifactPanelPdfViewer inherits Rectangle {
+    in property <bool> active-body;
+    in property <bool> on-canvas;
+    in property <bool> show-source-view;
+    in property <bool> show-diff-view;
+    property <[PdfPageItem]> empty-pdf-pages: [];
+
+    public function scroll-by(delta: length) {
+        pdf-scroll.content-y = Math.max(
+            Math.min(0px, pdf-scroll.visible-height - pdf-scroll.content-height),
+            Math.min(0px, pdf-scroll.content-y - delta)
+        );
+    }
+    public function page(factor: float) {
+        root.scroll-by(pdf-scroll.visible-height * factor);
+    }
+    public function scroll-top() {
+        pdf-scroll.content-y = 0px;
+    }
+    public function scroll-bottom() {
+        pdf-scroll.content-y = Math.min(0px, pdf-scroll.visible-height - pdf-scroll.content-height);
+    }
+
+    visible: root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view;
+    vertical-stretch: self.visible ? 1 : 0;
+    min-height: 0px;
+    max-height: self.visible ? 100000px : 0px;
+    background: Palette.sunken;
+    clip: true;
+
+    if ArtifactPanelBridge.pdf-status != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        spacing: 8px;
+        Text {
+            text: ArtifactPanelBridge.pdf-status;
+            color: Palette.chrome-text;
+            font-size: 13 * Look.unit;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        if ArtifactPanelBridge.subtitle != "": Text {
+            text: ArtifactPanelBridge.subtitle;
+            color: Palette.muted;
+            font-size: 11 * Look.unit;
+            horizontal-alignment: center;
+        }
+    }
+
+    if ArtifactPanelBridge.pdf-error != "" && ArtifactPanelBridge.pdf-pages.length == 0: VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        spacing: 12px;
+        Text {
+            text: ArtifactPanelBridge.pdf-error;
+            color: Palette.muted;
+            font-size: 12 * Look.unit;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        if ArtifactPanelBridge.can-open-external: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                height: 28px;
+                width: ext-err-lbl.preferred-width + 20px;
+                border-radius: 6px;
+                background: ext-err-touch.has-hover ? Palette.hover : Palette.control;
+                border-width: 1px;
+                border-color: Palette.border;
+                accessible-role: button;
+                // i18n: inline PDF viewer, button opening full PDF in external viewer
+                accessible-label: @tr("Open in external app");
+                accessible-action-default => { ArtifactPanelBridge.open-external(); }
+                ext-err-lbl := Text {
+                    // i18n: inline PDF viewer, button opening full PDF in external viewer
+                    text: @tr("Open in external app");
+                    color: Palette.chrome-text;
+                    font-size: 12 * Look.unit;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                ext-err-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { ArtifactPanelBridge.open-external(); }
+                }
+            }
+        }
+    }
+
+    pdf-scroll := ScrollView {
+        visible: ArtifactPanelBridge.pdf-pages.length > 0;
+        width: parent.width;
+        height: parent.height;
+        property <length> base-page-w: Math.min(Math.max(220px, self.visible-width - 32px), 1060px);
+        property <length> scaled-page-w: Math.max(160px, self.base-page-w * ArtifactPanelBridge.zoom);
+        content-width: Math.max(self.visible-width, self.scaled-page-w + 32px);
+        VerticalLayout {
+            width: pdf-scroll.content-width;
+            padding: 16px;
+            spacing: 16px;
+            alignment: start;
+            for page in root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "pdf" && !root.show-source-view && !root.show-diff-view ? ArtifactPanelBridge.pdf-pages : root.empty-pdf-pages: VerticalLayout {
+                spacing: 6px;
+                alignment: center;
+                property <length> page-w: pdf-scroll.scaled-page-w;
+                property <length> page-h: self.page-w * (Math.max(1.0, page.height) / Math.max(1.0, page.width));
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: page-w;
+                        height: page-h;
+                        background: Palette.light ? #ffffff : #f2efe9;
+                        border-width: 1px;
+                        border-color: Palette.border;
+                        border-radius: Look.r-chip;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: page.image;
+                            image-fit: contain;
+                        }
+                    }
+                }
+                Text {
+                    // i18n: inline PDF viewer, page counter beneath each page
+                    text: @tr("Page {} of {}", page.number, Math.max(page.number, ArtifactPanelBridge.pdf-page-count));
+                    color: Palette.muted;
+                    font-size: 11 * Look.unit;
+                    horizontal-alignment: center;
+                }
+            }
+            if ArtifactPanelBridge.pdf-truncated: HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                Text {
+                    // i18n: inline PDF viewer, summary when only a prefix of pages was rasterized
+                    text: @tr("Showing {} of {} pages", ArtifactPanelBridge.pdf-pages.length, ArtifactPanelBridge.pdf-page-count);
+                    color: Palette.muted;
+                    font-size: 11 * Look.unit;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 28px;
+                    width: ext-more-lbl.preferred-width + 20px;
+                    border-radius: Look.r-chip;
+                    background: ext-more-touch.pressed ? Palette.border : ext-more-touch.has-hover ? Palette.hover : Palette.control;
+                    border-width: 1px;
+                    border-color: Palette.border;
+                    accessible-role: button;
+                    // i18n: inline PDF viewer, button opening full PDF in external viewer
+                    accessible-label: @tr("Open in external app");
+                    accessible-action-default => { ArtifactPanelBridge.open-external(); }
+                    ext-more-lbl := Text {
+                        // i18n: inline PDF viewer, button opening full PDF in external viewer
+                        text: @tr("Open in external app");
+                        color: Palette.chrome-text;
+                        font-size: 11 * Look.unit;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    ext-more-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { ArtifactPanelBridge.open-external(); }
+                    }
+                }
+            }
+        }
+    }
+}

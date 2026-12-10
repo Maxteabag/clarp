@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fast headless Desktop test runner: exercises the four toolkit-free crates
-# (`clarp-core`, `clarp-net`, `clarp-engine`, `clarp-presenter`) with zero
-# `slint-build` or GUI backend compilation overhead.
+# Fast headless Desktop test runner: exercises the five toolkit-free crates
+# (`clarp-core`, `clarp-net`, `clarp-engine`, `clarp-input`, `clarp-presenter`)
+# with zero `slint-build` or GUI backend compilation overhead.
 #
 # Usage:
 #   desktop-rs/tools/test-fast [--include-soak] [extra cargo test args...]
@@ -25,7 +25,7 @@ for arg in "$@"; do
     fi
 done
 
-PACKAGES=(-p clarp-core -p clarp-net -p clarp-engine -p clarp-presenter)
+PACKAGES=(-p clarp-core -p clarp-net -p clarp-engine -p clarp-input -p clarp-presenter)
 TEST_ARGS=("${PACKAGES[@]}")
 if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
     TEST_ARGS+=("${EXTRA_ARGS[@]}")
@@ -43,5 +43,5 @@ fi
 
 END_NS="$(date +%s%N)"
 ELAPSED_MS=$(( (END_NS - START_NS) / 1000000 ))
-printf 'test-fast: passed in %d.%03ds (core + net + engine + presenter; zero slint-build)\n' \
+printf 'test-fast: passed in %d.%03ds (core + net + engine + input + presenter; zero slint-build)\n' \
     $(( ELAPSED_MS / 1000 )) $(( ELAPSED_MS % 1000 ))

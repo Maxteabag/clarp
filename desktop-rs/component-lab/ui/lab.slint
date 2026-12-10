@@ -9,9 +9,17 @@ import { IconButton, TextButton, IconTextButton } from "@clarp-ui/kit/buttons.sl
 import { Chip, Badge, KeyHint } from "@clarp-ui/kit/chips.slint";
 import { Card, SectionTitle, Divider } from "@clarp-ui/kit/cards.slint";
 import { CompactWork } from "@clarp-ui/processes.slint";
+import { NavRail, RailItem } from "@clarp-ui/navrail.slint";
+import { QuickSummonOverlay, QuickSummonBridge, QuickSummonTarget } from "@clarp-ui/quick_summon.slint";
+import { MetricCard, DashToneBadge } from "@clarp-ui/dashboards/cards.slint";
+import { DashMetricTile } from "@clarp-ui/dashboards/models.slint";
+import { IntentionCard } from "@clarp-ui/intentions/cards.slint";
+import { IntentionRow } from "@clarp-ui/intentions/models.slint";
+import { CheckPill } from "@clarp-ui/launch/models.slint";
 
 export { Palette, WidgetPalette, Look, ChatLook, ChatText, ChromeText, Motion }
 export { LiveRow, ToolRow, ErrorCard, ErrorAction, MessageBlock, MessageRow }
+export { RailItem, QuickSummonBridge, QuickSummonTarget, DashMetricTile, IntentionRow }
 
 export component LabWindow inherits Window {
     in property <string> story: "working-pill";
@@ -25,6 +33,10 @@ export component LabWindow inherits Window {
     in property <string> pill-status: "thinking";
     in property <string> button-text: "Save Changes";
     in property <bool> button-primary: true;
+    in property <[RailItem]> rail-primary;
+    in property <[RailItem]> rail-footer;
+    in property <DashMetricTile> metric-tile;
+    in property <IntentionRow> intention-item;
     callback link-clicked(string);
 
     background: Palette.window;
@@ -155,6 +167,47 @@ export component LabWindow inherits Window {
                 color: Palette.text;
                 font-size: 13 * Look.unit;
             }
+        }
+
+        if root.story == "nav-rail": NavRail {
+            x: (parent.width - self.width) / 2;
+            y: 16px;
+            height: parent.height - 32px;
+            surface: "chats";
+            attention: 3;
+            artifacts-count: 2;
+            server-initial: "P";
+            live: true;
+            primary-items: root.rail-primary;
+            footer-items: root.rail-footer;
+        }
+
+        if root.story == "quick-summon": QuickSummonOverlay {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        if root.story == "dashboard-metric-card": MetricCard {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 240px;
+            tile: root.metric-tile;
+        }
+
+        if root.story == "intention-card": IntentionCard {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 560px;
+            item: root.intention-item;
+        }
+
+        if root.story == "launch-check-pill": CheckPill {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            text: "GitHub MCP";
+            checked: true;
         }
 
         if root.story == "link-block": Block {

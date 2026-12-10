@@ -1,0 +1,199 @@
+export struct ProfileInfo {
+    session: string,
+    name: string,
+    initial: string,
+    symbol: string,
+    portrait: image,
+    backend: string,
+    folder: string,
+    state: string,
+    model-index: int,
+    effort-index: int,
+    heartbeat: bool,
+    push-alerts: bool,
+    // The Host keeps notifications per event: a preset (0 All, 1 Only when
+    // it needs me, 2 Muted, 3 Custom) stands in for Push alerts.
+    notify-shown: bool,
+    notify-preset: int,
+    context-fraction: float,
+    // Empty while the Host does not say how much is used: no row then.
+    context-used: string,
+    compacting: bool,
+    queue-text: string,
+    // The current plan: shown while it loads or when the agent has one.
+    plan-shown: bool,
+    plan-loading: bool,
+    plan-title: string,
+    plan-progress: string,
+    // "Dormant" for a dormant heartbeat, else empty: the switch says on or off.
+    heartbeat-note: string,
+    prompts-loading: bool,
+    prompts-more: bool,
+    // The Host offers prompt history (one that answers 404 does not).
+    prompts-shown: bool,
+    mcp-shown: bool,
+    // This chat's own choices (#653): messages between agents (the Host's,
+    // on a Host with `hidden_coordination`; 0 Follow Settings, 1 Show, 2
+    // Hide) and Tool activity (this device's; 0 Follow Settings, then the
+    // four modes).
+    agent-messages-shown: bool,
+    agent-messages-index: int,
+    tool-activity-index: int,
+    // The Backend row (feature agent_backend_transit): shown on a Host that
+    // can move the agent; its value "Claude · Opus 5.5"; the line under it
+    // (why it cannot move now, the move's phase, or why it failed).
+    backend-shown: bool,
+    backend-value: string,
+    backend-detail: string,
+    backend-enabled: bool,
+    backend-moving: bool,
+    backend-failed: bool,
+    // The chat's view (#702), on a Host that offers it: 0 Follow Settings,
+    // 1 Conversation, 2 Session. Tool activity applies in Session view only.
+    chat-view-shown: bool,
+    chat-view-index: int,
+    tool-activity-applies: bool,
+    error: string,
+}
+
+// A backend or a model in the Backend picker: dimmed with its reason when
+// it cannot be chosen; `current` is what the agent runs now.
+export struct TransitChoice {
+    id: string,
+    label: string,
+    detail: string,
+    enabled: bool,
+    current: bool,
+}
+
+export struct PlanItem {
+    title: string,
+    // completed, in_progress, or pending
+    status: string,
+    steps: string,
+}
+
+export struct PromptItem {
+    text: string,
+    meta: string,
+}
+
+// One event's choice for this contact (Host feature notification_events):
+// its words, and Default (the owner's choice, named), On or Off.
+export struct NotifyChoice {
+    id: string,
+    label: string,
+    choices: [string],
+    index: int,
+}
+
+export struct NamedItem {
+    id: string,
+    name: string,
+    detail: string,
+    on: bool,
+}
+
+export struct ProfileArtifact {
+    title: string,
+    kind: string,
+    summary: string,
+}
+
+// The profile's state and commands (Rust sets and handles them).
+export global ProfileBridge {
+    in property <ProfileInfo> info;
+    in property <[PlanItem]> plan;
+    in property <[PromptItem]> prompts;
+    in property <[string]> heartbeat-history;
+    in property <[NamedItem]> teams;
+    in property <[NamedItem]> mcp;
+    in property <[NamedItem]> schedules;
+    // The agent's latest artifacts (not drawn: the Publications overlay
+    // lists them all; the chat's ⋯ menu checks read them).
+    in property <[ProfileArtifact]> artifacts;
+    in property <[string]> models;
+    in property <[string]> efforts;
+    // appearance/reducedMotion: activity animations hold still.
+    in property <bool> reduced-motion;
+    // A confirmation over the profile: "compact", "release" or "".
+    in-out property <string> confirm;
+    callback close();
+    callback open-for-pane(string);
+    callback open-files();
+    callback open-terminal();
+    callback voice();
+    callback queue();
+    callback relaunch();
+    callback load-older();
+    callback set-model(int);
+    callback set-effort(int);
+    callback set-heartbeat(bool);
+    callback set-push-alerts(bool);
+    // Per event for this contact, under Customize.
+    in property <[NotifyChoice]> notify-events;
+    in property <[string]> notify-presets;
+    // Customize was pressed: the events show under the preset.
+    in-out property <bool> notify-customize;
+    callback set-notify-event(string, int);
+    callback set-notify-preset(int);
+    callback set-agent-messages(int);
+    // Bumped to bring the profile's Publications card into view (the chat's
+    // ⋯ menu's Artifacts).
+    in-out property <int> artifacts-request;
+    callback set-tool-activity(int);
+    callback set-chat-view(int);
+    in property <[string]> chat-view-choices: [
+        // i18n: agent profile, "Chat view" drop-down, option: use the app-wide choice made in Settings
+        @tr("Follow Settings"),
+        // i18n: agent profile, "Chat view" drop-down, option (noun): show this chat as a plain conversation, the agent's work hidden
+        @tr("Conversation"),
+        // i18n: agent profile, "Chat view" drop-down, option (noun): show this chat as a working session with the agent's tools and steps
+        @tr("Session")];
+    in property <[string]> agent-message-choices: [
+        // i18n: agent profile, "Messages between agents" drop-down, option: use the app-wide choice made in Settings
+        @tr("Follow Settings"),
+        // i18n: agent profile, "Messages between agents" drop-down, option (verb): show the messages agents send each other in this chat
+        @tr("Show"),
+        // i18n: agent profile, "Messages between agents" drop-down, option (verb): hide the messages agents send each other in this chat
+        @tr("Hide")];
+    in property <[string]> tool-activity-choices: [
+        // i18n: agent profile, "Tool activity" drop-down, option: use the app-wide choice made in Settings
+        @tr("Follow Settings"),
+        // i18n: agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
+        @tr("Grouped"),
+        // i18n: agent profile, "Tool activity" drop-down, option: every tool step stays shown
+        @tr("Always visible"),
+        // i18n: agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
+        @tr("Group old"),
+        // i18n: agent profile, "Tool activity" drop-down, option: tool steps disappear once the agent's turn is finished
+        @tr("Hide when done")];
+    callback set-mcp(string, bool);
+    callback set-schedule(string, bool);
+    callback compact();
+    callback release();
+    // The Backend picker: "" (closed), "backends", "models" or "confirm".
+    in property <string> transit-step;
+    in property <string> transit-title;
+    in property <string> transit-body;
+    in property <bool> transit-loading;
+    in property <string> transit-error;
+    in property <[TransitChoice]> transit-choices;
+    callback open-transit();
+    callback pick-transit(string);
+    callback transit-back();
+    callback confirm-transit();
+    // The keyboard's place in the picker: the choice Up/Down reached (-1: none).
+    in-out property <int> transit-cursor: -1;
+    // The keyboard in the profile (profile_view::stops): the row it is on
+    // ("" none).
+    in-out property <string> cursor;
+    // Bumped to give the profile the window's focus (nothing types behind it).
+    in-out property <int> focus-request;
+    // A choice in the profile has the keyboard after a click: its own keys.
+    in-out property <bool> choice-focused;
+    // The cursor's row, to scroll into view: its top in the window and height.
+    in-out property <length> reveal-y;
+    in-out property <length> reveal-height;
+    in-out property <int> reveal-request;
+}

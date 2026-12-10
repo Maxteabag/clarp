@@ -44,7 +44,7 @@ mod scroll_journal;
 mod settings_view;
 mod table_fit;
 mod triage;
-mod unasked;
+pub(crate) use clarp_presenter::unasked;
 // ---- every preference, applied (Settings, Ctrl+K, :set, the settings file)
 mod find_view;
 mod help;
@@ -57,7 +57,7 @@ mod stories_view;
 mod switcher;
 mod turn_error_view;
 mod view;
-mod vim;
+pub(crate) use clarp_input::vim;
 mod vim_view;
 // ---- updates and teams
 mod dashboards_view;
@@ -77,7 +77,6 @@ mod block_view;
 mod cells_view;
 mod font_view;
 mod font_warm;
-mod form_chart;
 mod form_server;
 mod form_view;
 mod orchestrator_view;

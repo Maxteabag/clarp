@@ -77,16 +77,38 @@ pub fn panel(view: &HostDownView) -> HostDownPanel {
     }
 }
 
+/// Computes only the four Host-down pane fields without cloning a full `PaneView`.
+pub fn pane_state(
+    engine: &clarp_engine::Engine,
+    session: &str,
+    pair: bool,
+) -> (bool, slint::SharedString, bool, HostDownPanel) {
+    let down = if session.is_empty() || pair {
+        None
+    } else {
+        engine.host_down_for_session(session)
+    };
+    let read_only = down.as_ref().is_some_and(|d| !d.back_online);
+    let down_shown = down.is_some();
+    let read_only_host = down
+        .as_ref()
+        .filter(|_| read_only)
+        .map_or("", |d| d.label.as_str())
+        .into();
+    let can_send = !read_only && engine.can_send(session);
+    let panel_val = down.as_ref().map(panel).unwrap_or_default();
+    (down_shown, read_only_host, can_send, panel_val)
+}
+
 /// A chat's pane (mounted from `panes.rs`): the panel under the header
 /// while its Host does not answer, its saved messages readable, sending
 /// off with the read-only note.
 pub fn pane(engine: &clarp_engine::Engine, view: &mut crate::PaneView, session: &str) {
-    let down = if session.is_empty() || view.pair { None } else { engine.host_down_for_session(session) };
-    let read_only = down.as_ref().is_some_and(|d| !d.back_online);
-    view.down_shown = down.is_some();
-    view.read_only_host = down.as_ref().filter(|_| read_only).map(|d| d.label.clone()).unwrap_or_default().into();
-    view.can_send = !read_only && engine.can_send(session);
-    view.down = down.as_ref().map(panel).unwrap_or_default();
+    let (down_shown, read_only_host, can_send, down) = pane_state(engine, session, view.pair);
+    view.down_shown = down_shown;
+    view.read_only_host = read_only_host;
+    view.can_send = can_send;
+    view.down = down;
 }
 
 /// The platform and build the diagnostics name.

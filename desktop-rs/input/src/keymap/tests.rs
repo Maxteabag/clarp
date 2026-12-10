@@ -311,16 +311,15 @@ fn the_user_s_own_keys_are_known_so_they_win_over_vim() {
 
 #[test]
 fn key_events_are_spelled_like_the_map() {
-    use slint::platform::Key;
-    let key = |k: Key| slint::SharedString::from(k).to_string();
-    assert_eq!(chord("v", true, true, false).as_deref(), Some("Ctrl+Alt+V"));
-    assert_eq!(chord("e", false, false, false).as_deref(), Some("E"));
-    assert_eq!(chord(&key(Key::Escape), false, false, false).as_deref(), Some("Escape"));
-    assert_eq!(chord(&key(Key::Backtab), false, false, true).as_deref(), Some("Shift+Tab"));
-    assert_eq!(chord(&key(Key::Return), true, false, false).as_deref(), Some("Ctrl+Return"));
-    assert_eq!(chord(" ", false, false, false).as_deref(), Some("Space"));
-    assert_eq!(chord("=", true, false, true).as_deref(), Some("Ctrl+="), "a symbol keeps its own shift");
-    assert_eq!(chord(&key(Key::Control), true, false, false), None);
+    assert_eq!(normalize_chord(KeyInput::Text("v"), true, true, false).as_deref(), Some("Ctrl+Alt+V"));
+    assert_eq!(normalize_chord(KeyInput::Text("e"), false, false, false).as_deref(), Some("E"));
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::Escape), false, false, false).as_deref(), Some("Escape"));
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::Backtab), false, false, true).as_deref(), Some("Shift+Tab"));
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::Backtab), false, false, false).as_deref(), Some("Shift+Tab"));
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::Return), true, false, false).as_deref(), Some("Ctrl+Return"));
+    assert_eq!(normalize_chord(KeyInput::Text(" "), false, false, false).as_deref(), Some("Space"));
+    assert_eq!(normalize_chord(KeyInput::Text("="), true, false, true).as_deref(), Some("Ctrl+="), "a symbol keeps its own shift");
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::Modifier), true, false, false), None);
 }
 
 #[test]
@@ -355,8 +354,7 @@ fn ctrl_f_finds_in_the_open_chat_and_ctrl_shift_f_in_every_chat() {
 #[test]
 fn shift_f5_refreshes_the_agents_and_f5_the_chat() {
     let none = Overrides::new();
-    let f5 = slint::SharedString::from(slint::platform::Key::F5).to_string();
-    assert_eq!(chord(&f5, false, false, true).as_deref(), Some("Shift+F5"));
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::F5), false, false, true).as_deref(), Some("Shift+F5"));
     for state in ["pane", "sidebar"] {
         assert_eq!(action_for(state, "Shift+F5", &none, all()), Some("refresh-agents"), "{state}");
         assert_eq!(action_for(state, "F5", &none, all()), Some("refresh"), "{state}");
@@ -417,4 +415,94 @@ fn ctrl_i_opens_the_profile_and_the_profile_has_its_keys() {
     assert_eq!(action_for("pane", "Ctrl+Alt+P", &moved, all()), Some("agent-profile"));
     let gone = remove(&none, "agent-profile", "main", "Ctrl+I");
     assert_eq!(action_for("composer", "Ctrl+I", &gone, all()), None);
+}
+
+#[test]
+fn normalize_chord_handles_control_chars_empty_and_multi_char_text() {
+    assert_eq!(normalize_chord(KeyInput::Text(""), false, false, false), None);
+    assert_eq!(normalize_chord(KeyInput::Text("\n"), false, false, false), None);
+    assert_eq!(normalize_chord(KeyInput::Text("\u{0007}"), false, false, false), None);
+    assert_eq!(normalize_chord(KeyInput::Text("ab"), false, false, false), None);
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::Space), true, false, true).as_deref(), Some("Ctrl+Shift+Space"));
+    assert_eq!(normalize_chord(KeyInput::Named(NamedKey::F12), false, true, false).as_deref(), Some("Alt+F12"));
+    assert_eq!(normalize_chord(KeyInput::Text("?"), false, false, true).as_deref(), Some("?"));
+}
+
+#[test]
+fn double_press_window_clamps_bounds_and_defaults() {
+    assert_eq!(double_press_window(None), std::time::Duration::from_millis(300));
+    assert_eq!(double_press_window(Some(50)), std::time::Duration::from_millis(150));
+    assert_eq!(double_press_window(Some(500)), std::time::Duration::from_millis(500));
+    assert_eq!(double_press_window(Some(9000)), std::time::Duration::from_millis(1000));
+}
+
+#[test]
+fn shown_or_fast_path_and_customised_flag() {
+    let none = Overrides::new();
+    assert_eq!(shown_or("pane", "mute", &none, "Ctrl+M"), "Ctrl+M");
+    assert!(!customised(&none, "mute", "main"));
+    let custom = add(&none, "mute", "main", "Ctrl+Alt+M").unwrap();
+    assert!(customised(&custom, "mute", "main"));
+    assert!(!customised(&custom, "mute", "pane"));
+    assert_eq!(shown_or("pane", "mute", &custom, "Ctrl+M"), display("Ctrl+Alt+M"));
+    let cleared = reset(&custom, "mute", "main");
+    assert!(!customised(&cleared, "mute", "main"));
+    assert!(cleared.is_empty());
+}
+
+#[test]
+fn refusal_display_formats_invalid_reserved_and_clash() {
+    let inv = Refusal::Invalid("bad key".into());
+    assert_eq!(inv.to_string(), "bad key");
+    let res = Refusal::Reserved("Ctrl+C".into());
+    assert!(res.to_string().contains("reserved"), "{res}");
+    let clash = add(&Overrides::new(), "mute", "main", "Ctrl+K").unwrap_err();
+    let msg = clash.to_string();
+    assert!(msg.contains("Commands"), "{msg}");
+    assert!(msg.contains("Everywhere"), "{msg}");
+}
+
+#[test]
+fn transit_and_intentions_dashboards_organization_states_resolve() {
+    let none = Overrides::new();
+    assert_eq!(action_for("transit", "J", &none, all()), Some("transit-down"));
+    assert_eq!(action_for("transit", "K", &none, all()), Some("transit-up"));
+    assert_eq!(action_for("transit", "Return", &none, all()), Some("transit-enter"));
+    assert_eq!(action_for("transit", "Escape", &none, all()), Some("escape"));
+    for surface in ["intentions", "dashboards", "organization"] {
+        assert_eq!(action_for(surface, "F5", &none, all()), Some("refresh"), "{surface}");
+        assert_eq!(action_for(surface, "Escape", &none, all()), Some("escape"), "{surface}");
+        assert_eq!(action_for(surface, "?", &none, all()), Some("help-keys"), "{surface}");
+    }
+    assert_eq!(action_for("intentions-search", "Escape", &none, all()), Some("escape"));
+    assert_eq!(action_for("intentions-search", "?", &none, all()), None);
+}
+
+#[test]
+fn context_name_returns_known_labels_and_falls_back_for_unknown() {
+    assert_eq!(context_name("main"), "Everywhere");
+    assert_eq!(context_name("pane"), "Chat");
+    assert_eq!(context_name("sidebar"), "Explorer");
+    assert_eq!(context_name("transit"), "Backend picker");
+    assert_eq!(context_name("custom-unknown"), "custom-unknown");
+}
+
+#[test]
+fn import_rejects_malformed_json_unknown_fields_and_reserved_add() {
+    assert!(import("not json").is_err());
+    assert!(import(r#"{"version": 2, "bindings": {}, "extra": 1}"#).is_err());
+    assert!(import(r#"{"version": 2, "bindings": {"mute": {"main": {"add": ["Ctrl+C"]}}}}"#).is_err());
+    // Removing a reserved default (Ctrl+C on stop-agent) is allowed.
+    let ok = import(r#"{"version": 2, "bindings": {"stop-agent": {"workspace": {"remove": ["Ctrl+C"]}}}}"#).unwrap();
+    assert_eq!(action_for("pane", "Ctrl+C", &ok, all()), None);
+    assert_eq!(action_for("pane", "Ctrl+.", &ok, all()), Some("stop-agent"));
+}
+
+#[test]
+fn remove_then_readd_default_restores_clean_overrides() {
+    let removed = remove(&Overrides::new(), "mute", "main", "Ctrl+M");
+    assert_eq!(action_for("pane", "Ctrl+M", &removed, all()), None);
+    let restored = add(&removed, "mute", "main", "Ctrl+M").unwrap();
+    assert!(restored.is_empty(), "re-adding a removed default should tidy overrides back to empty");
+    assert_eq!(action_for("pane", "Ctrl+M", &restored, all()), Some("mute"));
 }

@@ -4,8 +4,9 @@ use clarp_core::dashboards::{DashboardDetail, DashboardSummary};
 use clarp_core::hosts::SavedHost;
 use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionsSummary};
 use clarp_core::json::Object;
+use clarp_core::live::LiveView;
 use clarp_core::notify_events::Settings as NotifyEventSettings;
-use clarp_core::protocol::Agent;
+use clarp_core::protocol::{Agent, Message};
 use clarp_core::stories::AgentStoryGroup;
 use clarp_core::transit::Flow as TransitFlow;
 use clarp_engine::Engine;
@@ -14,9 +15,9 @@ use clarp_engine::transit::Options as TransitOptions;
 use serde_json::Value;
 
 use crate::ports::{
-    BadgeSummaryPort, DashboardsDataPort, IntentionsDataPort, LaunchDataPort, MentionDataPort,
-    ProcessesDataPort, ProfileDataPort, PublicationsDataPort, QuickSummonDataPort, SavedHostsPort,
-    TeamsDataPort, UpdatesDataPort,
+    BadgeSummaryPort, DashboardsDataPort, IntentionsDataPort, LaunchDataPort, LiveDataPort,
+    MentionDataPort, ProcessesDataPort, ProfileDataPort, PublicationsDataPort, QuickSummonDataPort,
+    SavedHostsPort, StoriesDataPort, TeamsDataPort, UpdatesDataPort,
 };
 
 impl ProfileDataPort for Engine {
@@ -504,5 +505,69 @@ impl QuickSummonDataPort for Engine {
 
     fn backend_options(&self) -> Vec<Value> {
         Engine::backend_options(self)
+    }
+}
+
+impl StoriesDataPort for Engine {
+    fn story_groups(&self) -> Vec<AgentStoryGroup> {
+        Engine::story_groups(self)
+    }
+}
+
+impl LiveDataPort for Engine {
+    fn live_active(&self, session: &str) -> bool {
+        Engine::live_active(self, session)
+    }
+
+    fn live_view(&self, session: &str) -> Option<&LiveView> {
+        Engine::live_view(self, session)
+    }
+
+    fn tool_explanations_enabled(&self, session: &str) -> bool {
+        Engine::tool_explanations_enabled(self, session)
+    }
+
+    fn chat_activity_mode(&self, session: &str) -> i32 {
+        Engine::chat_activity_mode(self, session)
+    }
+
+    fn chat_main_turn_line(&self, session: &str) -> Option<String> {
+        Engine::chat_main_turn_line(self, session)
+    }
+
+    fn conversation_coordination_hidden(&self, session: &str) -> bool {
+        self.conversation(session)
+            .and_then(|c| c.coordination())
+            .and_then(|e| e.get("hidden"))
+            .and_then(|h| h.as_bool())
+            .unwrap_or(false)
+    }
+
+    fn chat_view_conversation(&self, session: &str) -> bool {
+        Engine::chat_view_conversation(self, session)
+    }
+
+    fn find_agent(&self, session: &str) -> Option<&Agent> {
+        self.roster().find(session)
+    }
+
+    fn conversation_rows(&self, session: &str) -> Option<&[Message]> {
+        self.conversation(session).map(|c| c.rows())
+    }
+
+    fn narrator_active(&self) -> bool {
+        self.narrator_enabled() && !self.narrator_unavailable()
+    }
+
+    fn explanation_for(&self, session: &str, tool: &Object) -> String {
+        Engine::explanation_for(self, session, tool)
+    }
+
+    fn log_turn_summary(&self) -> bool {
+        Engine::log_turn_summary(self)
+    }
+
+    fn read_into(&self) -> bool {
+        Engine::read_into(self)
     }
 }

@@ -480,13 +480,13 @@ fn collect_desktop_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Boundary gate: every non-test, non-e2e `.rs` and `.slint` source file across
-/// `desktop-rs/{core,net,engine,presenter,slint-app,component-lab}` must stay at
-/// or below 1,000 lines to prevent monolithic re-accumulation.
+/// `desktop-rs/{core,net,engine,input,presenter,slint-app,component-lab}` must stay at
+/// or below 850 lines to prevent monolithic re-accumulation.
 #[test]
-fn no_desktop_source_file_exceeds_1000_lines() {
-    const MAX_LINES: usize = 1000;
+fn no_desktop_source_file_exceeds_850_lines() {
+    const MAX_LINES: usize = 850;
     let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let crates = ["core", "net", "engine", "presenter", "slint-app", "component-lab"];
+    let crates = ["core", "net", "engine", "input", "presenter", "slint-app", "component-lab"];
 
     let mut files = Vec::new();
     for crate_dir in crates {
@@ -596,6 +596,103 @@ fn boundary_presenter_has_zero_slint_or_gui_dependencies() {
     assert!(
         violations.is_empty(),
         "clarp-presenter toolkit-isolation violations:\n{}",
+        violations.join("\n")
+    );
+}
+
+/// Boundary gate: `clarp-input` (`desktop-rs/input`) MUST remain a pure-Rust,
+/// zero-Slint, zero-GUI, zero-Tokio, zero-Engine crate so modal Vim state and
+/// keymap resolution compile and test headlessly in milliseconds.
+#[test]
+fn boundary_input_has_zero_slint_or_gui_or_engine_dependencies() {
+    let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let workspace_toml = fs::read_to_string(desktop_root.join("Cargo.toml"))
+        .expect("read desktop-rs/Cargo.toml");
+    assert!(
+        workspace_toml.contains("\"input\""),
+        "desktop-rs/Cargo.toml must register \"input\" as a workspace member"
+    );
+
+    let input_toml = fs::read_to_string(desktop_root.join("input/Cargo.toml"))
+        .expect("read desktop-rs/input/Cargo.toml");
+    let forbidden_deps = [
+        "slint",
+        "slint-build",
+        "clarp-slint",
+        "clarp-engine",
+        "clarp-net",
+        "clarp-presenter",
+        "i-slint-core",
+        "i-slint-backend-testing",
+        "wry",
+        "gtk",
+        "rfd",
+        "rodio",
+        "arboard",
+        "ksni",
+        "raw-window-handle",
+        "tokio",
+    ];
+    let mut violations = Vec::new();
+    for (idx, line) in input_toml.lines().enumerate() {
+        let code = line.split('#').next().unwrap_or(line).trim();
+        let Some((lhs, _)) = code.split_once('=') else {
+            continue;
+        };
+        let dep_name = lhs.trim().trim_matches('"');
+        if forbidden_deps.contains(&dep_name) {
+            violations.push(format!(
+                "input/Cargo.toml:{}: forbidden dependency `{dep_name}`",
+                idx + 1
+            ));
+        }
+    }
+    assert!(
+        input_toml.contains("clarp-core"),
+        "input/Cargo.toml must depend on clarp-core"
+    );
+
+    let mut rs_files = Vec::new();
+    collect_files(&desktop_root.join("input/src"), "rs", &mut rs_files);
+    assert!(
+        rs_files.len() >= 5,
+        "expected >= 5 input/src Rust files, found {}",
+        rs_files.len()
+    );
+    for path in &rs_files {
+        let rel = path
+            .strip_prefix(&desktop_root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        let source = fs::read_to_string(path).expect("read input source");
+        for (idx, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or(line);
+            for banned in [
+                "slint::",
+                "use slint",
+                "slint_build",
+                "clarp_slint",
+                "clarp_engine",
+                "clarp_net",
+                "clarp_presenter",
+                "tokio::",
+                "use tokio",
+            ] {
+                if code.contains(banned) {
+                    violations.push(format!(
+                        "{rel}:{}: forbidden token `{banned}` in {}",
+                        idx + 1,
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "clarp-input toolkit/engine-isolation violations:\n{}",
         violations.join("\n")
     );
 }

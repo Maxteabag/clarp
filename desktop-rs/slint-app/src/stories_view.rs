@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 use clarp_core::stories::{StepOutcome, StorySlide, StoryViewerNavigator};
 use clarp_engine::Change;
+use clarp_presenter::stories::{
+    self as presenter, StoryKeyAction, host_relative_path, is_external_http_url, media_cache_key,
+    safe_video_components, video_filename,
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::model_sync::LruCache;
@@ -80,27 +84,6 @@ pub(crate) fn trim_caches(app: &App) {
     STATE.with(|s| s.borrow_mut().cache.clear());
 }
 
-fn media_cache_key(session: &str, path: &str) -> String {
-    format!("{session}\0{path}")
-}
-
-fn format_duration(duration_ms: Option<i64>) -> String {
-    let secs = duration_ms.unwrap_or(0) / 1000;
-    if secs <= 0 {
-        return String::new();
-    }
-    format!("{}:{:02}", secs / 60, secs % 60)
-}
-
-fn host_relative_path(raw: &str) -> Option<&str> {
-    let trimmed = raw.trim();
-    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
-        Some(trimmed)
-    } else {
-        None
-    }
-}
-
 /// Wires `StoryViewerBridge` callbacks once when the main window is created.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<StoryViewerBridge>();
@@ -124,11 +107,9 @@ fn with_app(act: impl FnOnce(&Rc<App>, &AppWindow)) {
 
 /// Opens the Story viewer starting on `session`'s active Stories.
 pub fn open_for_session(app: &Rc<App>, window: &AppWindow, session: &str) {
-    let groups = app.engine.borrow().story_groups();
-    if groups.is_empty() || !groups.iter().any(|g| g.session == session) {
+    let Some(navigator) = presenter::open_navigator(&*app.engine.borrow(), session) else {
         return;
-    }
-    let navigator = StoryViewerNavigator::new(groups, session);
+    };
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.navigator = Some(navigator);
@@ -178,32 +159,29 @@ pub fn on_overlay_closed(closed: &str) {
 /// Keyboard handling while the Story viewer overlay is open.
 pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
     let bridge = window.global::<StoryViewerBridge>();
-    if bridge.get_reply_focused() {
-        if chord == "Esc" {
+    match presenter::classify_key(chord, bridge.get_reply_focused()) {
+        StoryKeyAction::UnfocusReply => {
             bridge.set_reply_focused(false);
             window.invoke_focus_story_viewer();
-            return true;
+            true
         }
-        return false;
-    }
-    match chord {
-        "Left" | "H" => {
+        StoryKeyAction::Prev => {
             step_prev(app, window);
             true
         }
-        "Right" | "L" => {
+        StoryKeyAction::Next => {
             step_next(app, window);
             true
         }
-        "Space" | "P" => {
+        StoryKeyAction::TogglePause => {
             toggle_pause(app, window);
             true
         }
-        "Esc" => {
+        StoryKeyAction::Close => {
             close(app, window);
             true
         }
-        _ => false,
+        StoryKeyAction::Ignored => false,
     }
 }
 
@@ -288,11 +266,10 @@ fn on_tick() {
         if paused {
             return false;
         }
-        let duration = slide.duration_secs.max(1.0);
-        let step = (TICK_MS as f64 / 1000.0) / duration;
-        st.progress += step;
-        if st.progress >= 1.0 {
-            st.progress = 1.0;
+        let (next_progress, reached_end) =
+            presenter::advance_progress(st.progress, TICK_MS, slide.duration_secs);
+        st.progress = next_progress;
+        if reached_end {
             true
         } else {
             update_segment_bars(&window, &st);
@@ -372,11 +349,7 @@ fn play_active_video(app: &Rc<App>, window: &AppWindow) {
         let key = format!("video:{}:{}", slide.session, slide.artifact_id);
         let already = STATE.with(|s| s.borrow().fetching.contains_key(&key));
         if !already {
-            let file_name = if !slide.file_name.is_empty() {
-                slide.file_name.clone()
-            } else {
-                format!("{}.mp4", slide.artifact_id)
-            };
+            let file_name = video_filename(&slide);
             STATE.with(|s| {
                 s.borrow_mut().fetching.insert(
                     key,
@@ -394,7 +367,7 @@ fn play_active_video(app: &Rc<App>, window: &AppWindow) {
                 .fetch_story_media(&slide.session, &slide.artifact_id, "story-video", rel);
             pump_now(app);
         }
-    } else if video_path.starts_with("https://") || video_path.starts_with("http://") {
+    } else if is_external_http_url(video_path) {
         crate::open_link(video_path);
     }
 }
@@ -402,7 +375,7 @@ fn play_active_video(app: &Rc<App>, window: &AppWindow) {
 fn open_active_link(_app: &Rc<App>, _window: &AppWindow) {
     let Some(slide) = active_slide() else { return };
     if let Some(url) = slide.source_url.as_deref()
-        && (url.starts_with("https://") || url.starts_with("http://"))
+        && is_external_http_url(url)
     {
         crate::open_link(url);
     }
@@ -460,29 +433,26 @@ fn mark_active_seen_and_render(app: &Rc<App>, window: &AppWindow) {
         pump_now(app);
     }
 
+    let vm = presenter::project_slide(&group, &slide, group_idx, group_count, slide_idx, paused);
     let bridge = window.global::<StoryViewerBridge>();
-    bridge.set_session(group.session.as_str().into());
-    bridge.set_agent_name(group.agent_name.as_str().into());
+    bridge.set_session(vm.session.into());
+    bridge.set_agent_name(vm.agent_name.into());
     bridge.set_agent_initial(crate::view::initial(&group.agent_name));
     bridge.set_agent_portrait(crate::avatar_view::portrait(app, &group.session, 36.0));
-    bridge.set_host_label(group.host.as_str().into());
+    bridge.set_host_label(vm.host_label.into());
     bridge.set_stamp(crate::view::stamp(slide.updated_at_ms).into());
-    bridge.set_slide_index(slide_idx as i32);
-    bridge.set_slide_count(group.slides.len() as i32);
-    bridge.set_group_index(group_idx as i32);
-    bridge.set_group_count(group_count as i32);
-    bridge.set_title(slide.title.as_str().into());
-    bridge.set_caption(slide.summary.as_str().into());
-    bridge.set_media_kind(slide.media_kind.as_str().into());
-    bridge.set_artifact_label(crate::artifacts_view::card_label(&slide.artifact_type).into());
-    let part_label = match (slide.part_index, slide.part_count) {
-        (Some(p), Some(total)) if total > 1 => format!("Part {p}/{total}"),
-        _ => String::new(),
-    };
-    bridge.set_part_label(part_label.into());
-    bridge.set_duration_label(format_duration(slide.duration_ms).into());
-    bridge.set_source_url(slide.source_url.as_deref().unwrap_or_default().into());
-    bridge.set_paused(paused);
+    bridge.set_slide_index(vm.slide_index);
+    bridge.set_slide_count(vm.slide_count);
+    bridge.set_group_index(vm.group_index);
+    bridge.set_group_count(vm.group_count);
+    bridge.set_title(vm.title.into());
+    bridge.set_caption(vm.caption.into());
+    bridge.set_media_kind(vm.media_kind.into());
+    bridge.set_artifact_label(vm.artifact_label.into());
+    bridge.set_part_label(vm.part_label.into());
+    bridge.set_duration_label(vm.duration_label.into());
+    bridge.set_source_url(vm.source_url.into());
+    bridge.set_paused(vm.paused);
 
     STATE.with(|s| update_segment_bars(window, &s.borrow()));
     sync_slide_media(app, window, &slide);
@@ -491,20 +461,14 @@ fn mark_active_seen_and_render(app: &Rc<App>, window: &AppWindow) {
 fn update_segment_bars(window: &AppWindow, state: &ViewerState) {
     let Some(nav) = state.navigator.as_ref() else { return };
     let Some(group) = nav.active_group() else { return };
-    let active_idx = nav.slide_index();
-    let progress = state.progress.clamp(0.0, 1.0) as f32;
-    let bars: Vec<StorySegmentBar> = (0..group.slides.len())
-        .map(|idx| {
-            let fill = if idx < active_idx {
-                1.0
-            } else if idx > active_idx {
-                0.0
-            } else {
-                progress
-            };
-            StorySegmentBar { fill }
-        })
-        .collect();
+    let bars: Vec<StorySegmentBar> = presenter::segment_fills(
+        group.slides.len(),
+        nav.slide_index(),
+        state.progress,
+    )
+    .into_iter()
+    .map(|fill| StorySegmentBar { fill })
+    .collect();
     let bridge = window.global::<StoryViewerBridge>();
     bridge.set_segments(ModelRc::new(VecModel::from(bars)));
 }
@@ -669,17 +633,8 @@ fn settle_fetches(app: &App, window: &AppWindow) {
 
 fn save_and_open_video(artifact_id: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
     let root = clarp_core::media::cache_dir().ok_or_else(|| tr!("no cache folder"))?;
-    let safe = |s: &str| {
-        s.chars()
-            .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-            .collect::<String>()
-    };
-    let file = std::path::Path::new(name)
-        .file_name()
-        .map(|n| safe(&n.to_string_lossy()))
-        .filter(|n| !n.is_empty() && n != "." && n != "..")
-        .unwrap_or_else(|| "story.mp4".into());
-    let folder = root.join("stories").join(safe(artifact_id));
+    let (dir_name, file) = safe_video_components(artifact_id, name);
+    let folder = root.join("stories").join(dir_name);
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let path = folder.join(file);
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
