@@ -18,7 +18,7 @@
 //! [`Desk::disabled`] in its place.
 
 mod leader_memory;
-mod routes;
+pub(super) mod routes;
 pub mod runtime;
 
 use std::any::Any;

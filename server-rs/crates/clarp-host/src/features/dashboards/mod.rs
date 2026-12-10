@@ -14,7 +14,7 @@
 //! When it is off these paths answer the Host's 404, and nothing is read or written under
 //! `<data_dir>/dashboards/`.
 
-mod routes;
+pub(super) mod routes;
 
 use std::sync::Arc;
 

@@ -23,6 +23,7 @@ use clarp_kernel::oracle::handoffs::{
     ADMINISTRATOR, Agent, Book, CONNECT_WAITS_MS, Call, Desk, Effect, Refused, ToCall,
 };
 use clarp_kernel::{oracle, python};
+use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::{Notify, mpsc};
 
@@ -214,24 +215,66 @@ fn answer(answered: Result<Value, Refused>) -> Response {
     }
 }
 
+/// Narrow SOLID port inverting the `/oracle/handoff*` and `/oracle/connect` HTTP router from
+/// concrete Fleet/Hub/Notify runtime state so routes can be tested in-memory with zero disk I/O.
+pub(crate) trait OracleHandoffsPort: Clone + Send + Sync + 'static {
+    fn snapshot(&self, who: String) -> BoxFuture<'_, Result<Value, ApiError>>;
+    fn connect(
+        &self,
+        who: String,
+        target: Value,
+        phone: Value,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, ApiError>>;
+    fn ack(
+        &self,
+        who: String,
+        said: Value,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, ApiError>>;
+}
+
+impl OracleHandoffsPort for App {
+    fn snapshot(&self, who: String) -> BoxFuture<'_, Result<Value, ApiError>> {
+        Box::pin(async move {
+            Ok(with_desk(self, |desk, now| (desk.snapshot(&who, now), Vec::new())).await?)
+        })
+    }
+
+    fn connect(
+        &self,
+        who: String,
+        target: Value,
+        phone: Value,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, ApiError>> {
+        Box::pin(async move { put_through(self, &who, &target, &phone).await })
+    }
+
+    fn ack(
+        &self,
+        who: String,
+        said: Value,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, ApiError>> {
+        Box::pin(async move { Ok(with_desk(self, |desk, now| desk.ack(&who, &said, now)).await?) })
+    }
+}
+
 /// `GET /oracle/handoff`: the newest handoff of the phone that asks, and the one it is with
 /// an agent by. The administrator names the phone it asks about.
-async fn snapshot(
-    State(app): State<App>,
+async fn snapshot<P: OracleHandoffsPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Value>, ApiError> {
     let caller = asks(&principal)?;
-    let who = clarp_oracle::resolve_handoff_principal(&caller, ADMINISTRATOR, &query);
-    let shown = with_desk(&app, |desk, now| (desk.snapshot(who, now), Vec::new())).await?;
+    let who = clarp_oracle::resolve_handoff_principal(&caller, ADMINISTRATOR, &query).to_string();
+    let shown = port.snapshot(who).await?;
     Ok(Json(shown))
 }
 
 /// `POST /oracle/connect` with `{agent, principal?}`: the call of the one who asks is put
 /// through to an agent, or, where the Oracle is named, the talk with an agent back to the
 /// Oracle. Answered once the phone has settled it, or has taken too long.
-async fn connect(
-    State(app): State<App>,
+async fn connect<P: OracleHandoffsPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -239,7 +282,7 @@ async fn connect(
     let said = object(&body)?;
     let field = |name: &str| said.get(name).cloned().unwrap_or(Value::Null);
     Ok(answer(
-        put_through(&app, &who, &field("agent"), &field("principal")).await?,
+        port.connect(who, field("agent"), field("principal")).await?,
     ))
 }
 
@@ -302,21 +345,23 @@ pub(crate) async fn put_through(
 }
 
 /// `POST /oracle/handoffs/ack`: a phone says how far it is with a handoff.
-async fn ack(
-    State(app): State<App>,
+async fn ack<P: OracleHandoffsPort>(
+    State(port): State<P>,
     Extension(principal): Extension<Principal>,
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let who = asks(&principal)?;
     let said = Value::Object(object(&body)?);
-    Ok(answer(
-        with_desk(&app, |desk, now| desk.ack(&who, &said, now)).await?,
-    ))
+    Ok(answer(port.ack(who, said).await?))
+}
+
+pub(crate) fn routes_for<P: OracleHandoffsPort>() -> Router<P> {
+    Router::new()
+        .route("/oracle/handoff", get(snapshot::<P>))
+        .route("/oracle/connect", post(connect::<P>))
+        .route("/oracle/handoffs/ack", post(ack::<P>))
 }
 
 pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/oracle/handoff", get(snapshot))
-        .route("/oracle/connect", post(connect))
-        .route("/oracle/handoffs/ack", post(ack))
+    routes_for::<App>()
 }

@@ -19,7 +19,7 @@
 mod cli;
 mod live;
 mod observer;
-mod routes;
+pub(super) mod routes;
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
