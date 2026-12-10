@@ -419,6 +419,7 @@ impl Worker {
                             "clarp-host: agent {} failed and is opened again: {error}",
                             self.setup.record.session
                         );
+                        self.clear_committed_log();
                         self.actor = None;
                     }
                     if shown_due.is_some_and(|due| due <= now) {
@@ -427,6 +428,7 @@ impl Worker {
                             actor.shown_due(now_ms);
                         }
                     }
+                    self.sync_committed_log();
                     self.tell_shown();
                     self.steer_when_can();
                     continue;
@@ -440,6 +442,7 @@ impl Worker {
                 if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
                     pool.disowned(&self.setup.record.agent_id);
                 }
+                self.clear_committed_log();
                 self.actor = None;
                 *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = ChannelState::Closed;
                 drop(closed);
@@ -463,8 +466,10 @@ impl Worker {
                     "clarp-host: agent {} failed and is opened again: {error}",
                     self.setup.record.session
                 );
+                self.clear_committed_log();
                 self.actor = None;
             }
+            self.sync_committed_log();
             if resets_idle {
                 self.idle_retire_at = idle_retire_for(&self.setup.record);
             }

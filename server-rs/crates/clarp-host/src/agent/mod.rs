@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -482,6 +482,8 @@ pub struct AgentHandle {
     /// Serializes background dormant `log.db` compaction against a waking worker's initial open.
     /// Never acquired while holding `slot` or `close`.
     log_maintenance: Arc<Mutex<()>>,
+    /// Committed-log metadata and delivery snapshot for non-blocking awake WAL reads (issue 848).
+    committed_log: Arc<CommittedLogSlot>,
 }
 
 mod glance;
@@ -629,5 +631,7 @@ struct Worker {
     /// Replayed journal and book state from the read-only glance so the immediately following
     /// writable open can skip a duplicate full replay when the log tail has not moved.
     glanced_books: Option<clarp_actor::BooksSnapshot>,
+    /// Shared committed-log snapshot for non-blocking awake WAL reads (issue 848).
+    committed_log: Arc<CommittedLogSlot>,
 }
 

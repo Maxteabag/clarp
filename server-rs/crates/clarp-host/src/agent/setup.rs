@@ -25,6 +25,7 @@ impl Worker {
         glance: Arc<GlanceSlot>,
         route: Arc<tokio::sync::Mutex<bool>>,
         log_maintenance: Arc<Mutex<()>>,
+        committed_log: Arc<CommittedLogSlot>,
         glance_read: bool,
         idle_retire_at: Option<Instant>,
     ) -> Self {
@@ -99,6 +100,7 @@ impl Worker {
             glanced: None,
             glanced_at_ms: 0,
             glanced_books: None,
+            committed_log,
         }
     }
 }

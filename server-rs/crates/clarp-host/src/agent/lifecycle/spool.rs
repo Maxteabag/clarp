@@ -262,6 +262,7 @@ impl Worker {
             actor.retell(told);
         }
         if reopen {
+            self.clear_committed_log();
             self.actor = None;
             self.glanced_books = None;
         }
@@ -530,6 +531,7 @@ impl Worker {
             .map_err(|error| error.to_string())?;
         // An answer that was given and not yet told when the Host went away is told now.
         self.settle_requests().map_err(|error| error.to_string())?;
+        self.sync_committed_log();
         Ok(())
     }
 }

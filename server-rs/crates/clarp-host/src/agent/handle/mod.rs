@@ -7,6 +7,8 @@ use super::*;
 mod log;
 mod services;
 
+pub(super) use log::CommittedLogSlot;
+
 impl AgentHandle {
     /// Resolves once the agent's row is its own (issue 935): read from what its log committed,
     /// or open, or known not to open.
@@ -116,6 +118,7 @@ impl AgentHandle {
                     self.glance.clone(),
                     self.route.clone(),
                     self.log_maintenance.clone(),
+                    self.committed_log.clone(),
                     true,
                     retire_at,
                 );

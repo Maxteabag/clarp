@@ -1,6 +1,82 @@
 use super::*;
 
+/// Read-only WAL handle to `fleet.db` so `Kept`, `Listed`, `Judged`, and `OpeningAudio` reads run
+/// beside slow `Keep` / `KeepTogether` commits without blocking on the fleet writer thread
+/// (issue 848).
+#[derive(Clone)]
+pub(crate) struct FleetReader {
+    path: std::path::PathBuf,
+    alive: std::sync::Weak<()>,
+}
+
+impl FleetReader {
+    pub(crate) fn new(path: std::path::PathBuf, alive: std::sync::Weak<()>) -> Self {
+        Self { path, alive }
+    }
+}
+
 impl FleetHandle {
+    async fn read_committed<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(
+            &dyn clarp_ports::kv::KeyValue,
+        ) -> Result<Option<T>, clarp_ports::kv::StoreError>
+        + Send
+        + 'static,
+    ) -> Option<Result<T, Unavailable>> {
+        let reader = self.kept_reader.as_ref()?.clone();
+        if reader.alive.upgrade().is_none() {
+            return Some(Err(Unavailable::new("the fleet is closed".to_string())));
+        }
+        let outcome = crate::packed::run_heavy(move || {
+            clarp_store_sqlite::SqliteKeyValue::read_existing(&reader.path, read)
+        })
+        .await;
+        match outcome {
+            Some(Ok(Some(value))) => Some(Ok(value)),
+            Some(Ok(None)) | Some(Err(_)) | None => None,
+        }
+    }
+
+    async fn read_listed_committed(
+        &self,
+        kind: &'static str,
+        as_type: Option<fn(&[u8]) -> bool>,
+    ) -> Option<Result<crate::kept::Listed, Unavailable>> {
+        let table = shelf(kind);
+        let left = self.left_out.clone();
+        let log = self.log.clone();
+        self.read_committed(move |store| {
+            let declared = crate::kept::kind(&table).copied();
+            let fits = as_type.unwrap_or_else(|| declared.map_or(crate::kept::any, |k| k.fits));
+            let entries = declared.and_then(|k| k.entries);
+            let is_register = table == "kept.set-aside";
+            let raw = store.list(&table)?;
+            let mut listed = crate::kept::Listed {
+                read: Vec::with_capacity(raw.len()),
+                names: Vec::new(),
+            };
+            for (key, stored) in raw {
+                if !is_register
+                    && crate::kept::copy_of(&key).is_some()
+                    && left.is_left_out(&table, &key)
+                {
+                    continue;
+                }
+                if !fits(&stored) {
+                    return Ok(None);
+                }
+                if let Some(entries) = entries {
+                    for at in entries(&stored) {
+                        left.left_out(&table, &format!("{key}#{at}"), &log);
+                    }
+                }
+                listed.read.push((key, stored));
+            }
+            Ok(Some(listed))
+        })
+        .await
+    }
     /// Leaves something small with the Host under a key, in the table of its kind (where a
     /// phone said it is), or takes it away (`None`). It is there after a restart. A kind's
     /// table is its own: nothing the fleet keeps for itself can be written this way.
@@ -69,6 +145,15 @@ impl FleetHandle {
         agent: &str,
         turn: u64,
     ) -> Result<Option<Vec<u8>>, Unavailable> {
+        let Some(key) = clarp_kernel::rings::binding::key(agent, turn) else {
+            return Ok(None);
+        };
+        if let Some(read) = self
+            .read_committed(move |store| store.get(&shelf("opening_by_turn"), &key).map(Some))
+            .await
+        {
+            return read;
+        }
         self.ask(|answer| Ask::OpeningAudio {
             agent: agent.to_owned(),
             turn,
@@ -83,6 +168,18 @@ impl FleetHandle {
         kind: &'static str,
         key: String,
     ) -> Result<Option<Vec<u8>>, Unavailable> {
+        let table = shelf(kind);
+        let lookup = key.clone();
+        let left = self.left_out.clone();
+        if let Some(read) = self
+            .read_committed(move |store| {
+                let found = store.get(&table, &lookup)?;
+                Ok(Some(found.filter(|_| !left.is_left_out(&table, &lookup))))
+            })
+            .await
+        {
+            return read;
+        }
         let key = Some(key);
         let found = self.ask(|answer| Ask::Kept { kind, key, answer }).await??;
         Ok(found.into_iter().next().map(|(_, value)| value))
@@ -90,6 +187,22 @@ impl FleetHandle {
 
     /// Everything that was left of a kind, ordered by key.
     pub async fn kept_all(&self, kind: &'static str) -> Result<Left, Unavailable> {
+        let table = shelf(kind);
+        let left = self.left_out.clone();
+        if let Some(read) = self
+            .read_committed(move |store| {
+                let found = store.list(&table)?;
+                Ok(Some(
+                    found
+                        .into_iter()
+                        .filter(|(key, _)| !left.is_left_out(&table, key))
+                        .collect(),
+                ))
+            })
+            .await
+        {
+            return read;
+        }
         let kept: Left = self
             .ask(|answer| Ask::Kept {
                 kind,
@@ -109,6 +222,9 @@ impl FleetHandle {
         kind: &'static str,
     ) -> Result<crate::kept::Rows<T>, Unavailable> {
         let as_type = Some(crate::kept::fits::<T> as fn(&[u8]) -> bool);
+        if let Some(read) = self.read_listed_committed(kind, as_type).await {
+            return read.map(crate::kept::typed);
+        }
         let listed = self
             .ask(|answer| Ask::Listed {
                 kind,
@@ -123,6 +239,9 @@ impl FleetHandle {
     /// (`kept.rs`): those that are its desk's, ordered by key. The only way such a kind is
     /// read whole.
     pub async fn kept_listed(&self, kind: &'static str) -> Result<Left, Unavailable> {
+        if let Some(read) = self.read_listed_committed(kind, None).await {
+            return read.map(|listed| listed.read);
+        }
         let listed = self
             .ask(|answer| Ask::Listed {
                 kind,
@@ -151,6 +270,35 @@ impl FleetHandle {
         kind: &'static str,
         key: String,
     ) -> Result<crate::kept::Found, Unavailable> {
+        let table = shelf(kind);
+        let lookup = key.clone();
+        let left = self.left_out.clone();
+        let log = self.log.clone();
+        if let Some(read) = self
+            .read_committed(move |store| {
+                let Some(stored) = store.get(&table, &lookup)? else {
+                    if left.is_left_out(&table, &crate::kept::copy_name(&lookup, 1)) {
+                        return Ok(Some(crate::kept::Found::Unfit));
+                    }
+                    return Ok(Some(crate::kept::Found::Absent));
+                };
+                let Some(declared) = crate::kept::kind(&table) else {
+                    return Ok(Some(crate::kept::Found::Read(stored)));
+                };
+                if !(declared.fits)(&stored) {
+                    return Ok(None);
+                }
+                if let Some(entries) = declared.entries {
+                    for at in entries(&stored) {
+                        left.left_out(&table, &format!("{lookup}#{at}"), &log);
+                    }
+                }
+                Ok(Some(crate::kept::Found::Read(stored)))
+            })
+            .await
+        {
+            return read;
+        }
         self.ask(|answer| Ask::Judged { kind, key, answer }).await?
     }
 
@@ -306,5 +454,146 @@ impl FleetHandle {
     /// The agent a background job's id belongs to.
     pub async fn job_owner(&self, job_id: String) -> Result<Option<String>, Unavailable> {
         self.ask(|answer| Ask::JobOwner { job_id, answer }).await
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod wal_reads_tests {
+    use super::*;
+    use clarp_ports::blobs::BlobEngine;
+    use clarp_ports::clock::SystemClock;
+    use clarp_ports::kv::{KeyValue, KeyValueEngine, StoreError, Write};
+    use clarp_store_mem::{MemBlobs, MemEngine};
+    use clarp_store_sqlite::SqliteKeyValue;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    struct DelayPut {
+        inner: Box<dyn KeyValue>,
+        delay_ms: Arc<AtomicU64>,
+    }
+
+    impl KeyValue for DelayPut {
+        fn get(&self, table: &str, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+            self.inner.get(table, key)
+        }
+        fn put(&mut self, table: &str, key: &str, value: &[u8]) -> Result<(), StoreError> {
+            let ms = self.delay_ms.load(Ordering::Acquire);
+            if ms > 0 && table.starts_with("kept.") {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            self.inner.put(table, key, value)
+        }
+        fn put_together(&mut self, writes: &[Write]) -> Result<(), StoreError> {
+            self.inner.put_together(writes)
+        }
+        fn delete(&mut self, table: &str, key: &str) -> Result<bool, StoreError> {
+            self.inner.delete(table, key)
+        }
+        fn list(&self, table: &str) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+            self.inner.list(table)
+        }
+    }
+
+    #[tokio::test]
+    async fn kept_and_listed_reads_do_not_block_behind_slow_keep_commit() {
+        let dir = std::env::temp_dir().join(format!("clarp-848-fleet-{}", crate::ids::hex(8)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let delay_ms = Arc::new(AtomicU64::new(0));
+        let sqlite = SqliteKeyValue::new()
+            .open(&dir.join("fleet.db"))
+            .unwrap();
+        let store: Box<dyn KeyValue> = Box::new(DelayPut {
+            inner: sqlite,
+            delay_ms: delay_ms.clone(),
+        });
+        let path = dir.to_str().unwrap();
+        let config = crate::config::Config::from_args(
+            ["--data", path, "--run", path, "--cwd", path]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        let works = crate::fleet::Works {
+            teams: None,
+            runtime: tokio::runtime::Handle::current(),
+            opening_gate: crate::calls::opening_launch::channel().0,
+            config: Arc::new(config),
+            engine: Arc::new(MemEngine::new()),
+            codecs: clarp_codec::standard_set("none").unwrap(),
+            launcher: Arc::new(
+                crate::launcher::Launcher::by_name("direct", dir.join("no-shim")).unwrap(),
+            ),
+            clock: Arc::new(SystemClock),
+            hub: Arc::new(crate::hub::Hub::new(0)),
+            revisions: Arc::default(),
+            tool_env: vec![],
+            pusher: crate::pusher::pusher().0,
+            blobs: MemBlobs::new().open(&dir).unwrap(),
+            portrait_hints: None,
+            speaks: crate::voice::mouth().0,
+            telling: crate::telling::Telling::new(crate::owner::OwnerFile::new(Some(
+                dir.join("absent"),
+            ))),
+            tally: crate::usage::tally().0,
+            turns: Arc::default(),
+            pools: vec![],
+            log: crate::unkept::Log::stderr(Arc::new(SystemClock)),
+            left_out: Arc::default(),
+        };
+        let fleet = crate::fleet::start(works, store).unwrap();
+
+        fleet
+            .keep("opening_by_turn", "k1".into(), Some(br#"{"v":1}"#.to_vec()))
+            .await
+            .unwrap();
+
+        // Slow down subsequent `kept.*` commits to 1,500 ms.
+        delay_ms.store(1_500, Ordering::Release);
+        let writer = fleet.clone();
+        let write_started = Instant::now();
+        let write_task = tokio::spawn(async move {
+            writer
+                .keep("opening_by_turn", "k2".into(), Some(br#"{"v":2}"#.to_vec()))
+                .await
+                .unwrap();
+            write_started.elapsed()
+        });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+
+        let t0 = Instant::now();
+        let got_one = fleet.kept("opening_by_turn", "k1".into()).await.unwrap();
+        let got_all = fleet.kept_all("opening_by_turn").await.unwrap();
+        let got_listed = fleet.kept_listed("opening_by_turn").await.unwrap();
+        let got_rows: crate::kept::Rows<serde_json::Value> =
+            fleet.kept_rows("opening_by_turn").await.unwrap();
+        let got_book = fleet
+            .kept_book("opening_by_turn", "k1".into())
+            .await
+            .unwrap();
+        let read_elapsed = t0.elapsed();
+
+        assert!(
+            read_elapsed < Duration::from_millis(300),
+            "fleet WAL reads blocked behind slow Keep commit: {} ms",
+            read_elapsed.as_millis()
+        );
+        assert_eq!(got_one, Some(br#"{"v":1}"#.to_vec()));
+        assert_eq!(got_all, vec![("k1".into(), br#"{"v":1}"#.to_vec())]);
+        assert_eq!(got_listed, vec![("k1".into(), br#"{"v":1}"#.to_vec())]);
+        assert_eq!(got_rows.read.len(), 1);
+        assert_eq!(got_book, Some(br#"{"v":1}"#.to_vec()));
+
+        let write_elapsed = write_task.await.unwrap();
+        assert!(
+            write_elapsed >= Duration::from_millis(1_200),
+            "expected slow Keep >= 1200 ms, got {} ms",
+            write_elapsed.as_millis()
+        );
+
+        let after_commit = fleet.kept_listed("opening_by_turn").await.unwrap();
+        assert_eq!(after_commit.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

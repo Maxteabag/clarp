@@ -478,6 +478,11 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     let log = works.log.clone();
     let delegation_view = delegation_desk.for_worker();
     let left_out = works.left_out.clone();
+    let alive = Arc::new(());
+    let fleet_db = works.config.data_dir.join("fleet.db");
+    let kept_reader = (works.config.engine == "sqlite" && fleet_db.is_file())
+        .then(|| super::handle::kept::FleetReader::new(fleet_db, Arc::downgrade(&alive)));
+    let store = slow_kept_store(store);
     // A write to a key that was left out is the owner's repair: it is said, and no longer
     // counted.
     let store: Box<dyn KeyValue> = Box::new(crate::kept::Watched::new(
@@ -507,6 +512,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         directory,
         epochs: epochs.clone(),
         held,
+        _alive: alive,
     };
     std::thread::Builder::new()
         .name("fleet".to_string())
@@ -521,9 +527,70 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
             epochs,
             log,
             left_out,
+            kept_reader,
         },
         Unopened(unopened),
     ))
+}
+
+fn slow_kept_store(store: Box<dyn KeyValue>) -> Box<dyn KeyValue> {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("CLARP_TEST_APPEND_DELAY_MS")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+    {
+        return Box::new(SlowKeepStore {
+            inner: store,
+            delay: std::time::Duration::from_millis(ms),
+        });
+    }
+    store
+}
+
+#[cfg(debug_assertions)]
+struct SlowKeepStore {
+    inner: Box<dyn KeyValue>,
+    delay: std::time::Duration,
+}
+
+#[cfg(debug_assertions)]
+impl KeyValue for SlowKeepStore {
+    fn get(&self, table: &str, key: &str) -> Result<Option<Vec<u8>>, clarp_ports::kv::StoreError> {
+        self.inner.get(table, key)
+    }
+
+    fn put(&mut self, table: &str, key: &str, value: &[u8]) -> Result<(), clarp_ports::kv::StoreError> {
+        if table.starts_with("kept.") {
+            std::thread::sleep(self.delay);
+        }
+        self.inner.put(table, key, value)
+    }
+
+    fn put_together(
+        &mut self,
+        writes: &[clarp_ports::kv::Write],
+    ) -> Result<(), clarp_ports::kv::StoreError> {
+        if writes.iter().any(|(table, _, _)| table.starts_with("kept.")) {
+            std::thread::sleep(self.delay);
+        }
+        self.inner.put_together(writes)
+    }
+
+    fn delete(&mut self, table: &str, key: &str) -> Result<bool, clarp_ports::kv::StoreError> {
+        if table.starts_with("kept.") {
+            std::thread::sleep(self.delay);
+        }
+        self.inner.delete(table, key)
+    }
+
+    fn list(&self, table: &str) -> Result<Vec<(String, Vec<u8>)>, clarp_ports::kv::StoreError> {
+        self.inner.list(table)
+    }
+
+    fn maintain(&mut self) -> Result<(), clarp_ports::kv::StoreError> {
+        self.inner.maintain()
+    }
 }
 
 pub(super) fn read_opening_audio(

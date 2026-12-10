@@ -79,6 +79,14 @@ impl LogEngine for SlowDisk {
             delay: self.delay,
         }))
     }
+
+    fn read_committed(
+        &self,
+        agent_dir: &std::path::Path,
+        codecs: clarp_ports::codec::CodecSet,
+    ) -> Result<Box<dyn clarp_ports::log::AgentLog>, clarp_ports::log::LogError> {
+        self.inner.read_committed(agent_dir, codecs)
+    }
 }
 
 #[cfg(debug_assertions)]

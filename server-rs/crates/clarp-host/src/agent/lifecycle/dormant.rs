@@ -120,6 +120,7 @@ impl Worker {
                 compacted_snapshot = Some(actor.snapshot_books());
                 compacted_dormant_log = Some(actor.dormant_log_meta());
             }
+            self.clear_committed_log();
             self.actor = None;
             if let Some(snapshot) = compacted_snapshot.as_ref() {
                 let mut goal_snapshot: Option<clarp_kernel::goals::GoalBookSnapshot> = None;
@@ -240,6 +241,7 @@ impl Worker {
         });
         // Drop the actor (and its SQLite log handle) before releasing the slot lock so a
         // subsequent wake never contends with the closing connection.
+        self.clear_committed_log();
         self.actor = None;
         self.setup.profile.told = None;
         let Self { setup, view, .. } = self;
@@ -330,6 +332,7 @@ impl Worker {
                 actor.pooled(pool.of(&self.setup.record.agent_id, None));
             }
             self.actor = Some(actor);
+            self.publish_committed_log();
         }
     }
 

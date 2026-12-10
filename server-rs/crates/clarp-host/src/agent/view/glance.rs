@@ -177,6 +177,7 @@ impl Worker {
     pub(in crate::agent) fn publish_view(&self) {
         let prior_broken = self.view.borrow().broken.is_some();
         if let Some(view) = self.view_as(None) {
+            self.publish_committed_log();
             self.view.send_replace(view);
             // An agent that was being opened can answer now (`availability`).
             if prior_broken {
@@ -317,6 +318,7 @@ impl Worker {
         view.stalled_since = None;
         // An agent that could not be opened is no longer read from its glance.
         view.glanced = false;
+        self.clear_committed_log();
         self.glance.set(None);
         self.view.send_replace(Arc::new(view));
         self.setup

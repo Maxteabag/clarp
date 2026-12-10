@@ -315,6 +315,7 @@ impl Worker {
             }
         };
         self.retire_kept_lanes_sync();
+        self.clear_committed_log();
         self.actor = None;
         self.glance.set(None);
         self.glanced_books = None;

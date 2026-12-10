@@ -30,6 +30,7 @@ pub struct FleetHandle {
     pub(super) epochs: Arc<FleetEpochs>,
     pub(super) log: crate::unkept::Log,
     pub(super) left_out: Arc<crate::kept::LeftOut>,
+    pub(super) kept_reader: Option<kept::FleetReader>,
 }
 
 impl FleetHandle {
@@ -534,4 +535,4 @@ impl FleetHandle {
 }
 
 #[path = "handle_kept.rs"]
-mod kept;
+pub(super) mod kept;

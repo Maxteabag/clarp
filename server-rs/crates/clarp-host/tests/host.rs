@@ -119,6 +119,8 @@ mod helper_moved;
 mod helper_reports;
 #[path = "host/hotseat_demand.rs"]
 mod hotseat_demand;
+#[path = "host/issue_848_wal_reads.rs"]
+mod issue_848_wal_reads;
 #[path = "host/import_devices.rs"]
 mod import_devices;
 #[path = "host/import_jobs.rs"]

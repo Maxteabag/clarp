@@ -148,6 +148,7 @@ pub fn dormant(setup: Setup) -> AgentHandle {
         glance,
         route,
         log_maintenance: Arc::default(),
+        committed_log: Arc::default(),
     }
 }
 
@@ -184,6 +185,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
     let route: Arc<tokio::sync::Mutex<bool>> = Arc::default();
     let close: Arc<CloseState> = Arc::default();
     let log_maintenance: Arc<Mutex<()>> = Arc::default();
+    let committed_log: Arc<CommittedLogSlot> = Arc::default();
     let slot = Arc::new(Mutex::new(ChannelState::Running(tx.clone())));
     let retire_at = idle_retire_for(&setup.record);
     let worker = Worker::new(
@@ -196,6 +198,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
         glance.clone(),
         route.clone(),
         log_maintenance.clone(),
+        committed_log.clone(),
         false,
         retire_at,
     );
@@ -207,6 +210,7 @@ pub fn prepare(setup: Setup) -> (AgentHandle, Unopened) {
         glance,
         route,
         log_maintenance,
+        committed_log,
     };
     (handle, Unopened { worker, rx })
 }

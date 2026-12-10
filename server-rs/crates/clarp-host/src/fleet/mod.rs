@@ -258,6 +258,7 @@ struct Fleet {
     /// The names of the agents the Host keeps and does not run: those it could not read
     /// (where their bytes name them) and those it could not set up. Nobody else gets them.
     held: Vec<crate::kept::Name>,
+    _alive: Arc<()>,
 }
 
 

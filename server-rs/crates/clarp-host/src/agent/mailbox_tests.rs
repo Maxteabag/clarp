@@ -161,6 +161,7 @@ fn agent_mailbox() -> (AgentHandle, mpsc::Receiver<Ask>) {
             glance: Arc::default(),
             route: Arc::default(),
             log_maintenance: Arc::default(),
+            committed_log: Arc::default(),
         },
         rx,
     )
