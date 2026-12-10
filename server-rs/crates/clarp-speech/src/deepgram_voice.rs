@@ -23,7 +23,9 @@ fn url(base: &str, voice: &str) -> String {
     } else {
         "v1"
     };
-    let query = form_encoded(&[("model", voice), ("encoding", "mp3"), ("container", "none")]);
+    // Deepgram rejects `container=none` with `encoding=mp3` on both `/v1/speak` and `/v2/speak`
+    // (HTTP 400 UNSUPPORTED_AUDIO_FORMAT, verified 2026-12-10).
+    let query = form_encoded(&[("model", voice), ("encoding", "mp3")]);
     format!("{}/{version}/speak?{query}", base.trim_end_matches('/'))
 }
 
@@ -99,5 +101,17 @@ mod tests {
                 case["request"]["body"]["text"]
             );
         }
+        let flux_url = url(API, "flux-alexis-en");
+        assert_eq!(
+            flux_url,
+            "https://api.deepgram.com/v2/speak?model=flux-alexis-en&encoding=mp3"
+        );
+        assert!(!flux_url.contains("container="));
+        let aura_url = url(API, "aura-2-thalia-en");
+        assert_eq!(
+            aura_url,
+            "https://api.deepgram.com/v1/speak?model=aura-2-thalia-en&encoding=mp3"
+        );
+        assert!(!aura_url.contains("container="));
     }
 }

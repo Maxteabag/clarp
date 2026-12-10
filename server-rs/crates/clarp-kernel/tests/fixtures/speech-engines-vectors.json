@@ -4,7 +4,7 @@
    "voice": "flux-example",
    "text": "Say <break time=\"1s\"/> this.",
    "request": {
-    "url": "https://api.deepgram.com/v2/speak?model=flux-example&encoding=mp3&container=none",
+    "url": "https://api.deepgram.com/v2/speak?model=flux-example&encoding=mp3",
     "method": "POST",
     "headers": {
      "Authorization": "Token unit",
@@ -28,7 +28,7 @@
    "voice": "aura-2-example-en",
    "text": "Say <break time=\"1s\"/> this.",
    "request": {
-    "url": "https://api.deepgram.com/v1/speak?model=aura-2-example-en&encoding=mp3&container=none",
+    "url": "https://api.deepgram.com/v1/speak?model=aura-2-example-en&encoding=mp3",
     "method": "POST",
     "headers": {
      "Authorization": "Token unit",
@@ -52,7 +52,7 @@
    "voice": "Flux-other",
    "text": "Say <break time=\"1s\"/> this.",
    "request": {
-    "url": "https://api.deepgram.com/v1/speak?model=Flux-other&encoding=mp3&container=none",
+    "url": "https://api.deepgram.com/v1/speak?model=Flux-other&encoding=mp3",
     "method": "POST",
     "headers": {
      "Authorization": "Token unit",
@@ -76,7 +76,7 @@
    "voice": "with space/+",
    "text": "Say <break time=\"1s\"/> this.",
    "request": {
-    "url": "https://api.deepgram.com/v1/speak?model=with+space%2F%2B&encoding=mp3&container=none",
+    "url": "https://api.deepgram.com/v1/speak?model=with+space%2F%2B&encoding=mp3",
     "method": "POST",
     "headers": {
      "Authorization": "Token unit",

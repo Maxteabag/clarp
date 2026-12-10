@@ -36198,7 +36198,8 @@ fn the_other_speech_engines_answer_the_apps() {
     assert_eq!(said[2], json!({"text":""}));
     let reads = requests.lock().unwrap();
     assert_eq!(reads.len(), 4);
-    assert!(reads[0].contains("encoding=mp3&container=none"));
+    assert!(reads[0].contains("encoding=mp3"));
+    assert!(!reads[0].contains("container="));
     assert!(
         reads[0]
             .to_lowercase()
