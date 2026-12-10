@@ -66,10 +66,7 @@ pub async fn run(app: App, mut rx: mpsc::UnboundedReceiver<Request>) {
     }) = rx.recv().await
     {
         let _guard = app.calls.opening_turn.lock().await;
-        let Some((ring_id, _)) = id
-            .strip_prefix("call-open:")
-            .and_then(|id| id.rsplit_once(':'))
-        else {
+        let Some((ring_id, _)) = clarp_calls::policy::parse_opening_id(&id) else {
             let _ = reply.send(false);
             continue;
         };

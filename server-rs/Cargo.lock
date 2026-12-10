@@ -230,6 +230,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-artifacts"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clarp-backend"
 version = "0.0.1"
 dependencies = [
@@ -244,6 +252,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+]
+
+[[package]]
+name = "clarp-calls"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -274,13 +290,16 @@ dependencies = [
  "brotli",
  "bytes",
  "clarp-actor",
+ "clarp-artifacts",
  "clarp-backend",
+ "clarp-calls",
  "clarp-child",
  "clarp-codec",
  "clarp-dashboards",
  "clarp-intentions",
  "clarp-janitors",
  "clarp-kernel",
+ "clarp-meetings",
  "clarp-oracle",
  "clarp-ports",
  "clarp-protocol",
@@ -363,6 +382,14 @@ dependencies = [
  "sha2",
  "unicode-normalization",
  "url",
+]
+
+[[package]]
+name = "clarp-meetings"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

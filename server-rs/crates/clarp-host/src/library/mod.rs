@@ -569,26 +569,7 @@ fn spec_request(app: &App, path: &str, data: Option<&J>) -> bool {
 
 /// A part of a path with its `%XX` read, as Python's `unquote` reads it.
 fn percent_decoded(part: &str) -> String {
-    let bytes = part.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let hex = bytes
-            .get(at + 1..at + 3)
-            .and_then(|two| std::str::from_utf8(two).ok())
-            .and_then(|two| u8::from_str_radix(two, 16).ok());
-        match (bytes[at], hex) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                at += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    clarp_artifacts::projection::percent_decode_path(part)
 }
 
 /// The routes of the library and the inbox.

@@ -6,30 +6,38 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+use clarp_calls::policy::{self as call_policy, CallAction, CallPrincipal};
 use clarp_kernel::calls::{ADMINISTRATOR, Asker, Refused};
 use clarp_kernel::rings;
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{FULL_ONLY, live, opening};
+use super::{live, opening};
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App, Principal};
 use crate::pairing::Scope;
 
+fn call_api_error(refusal: call_policy::CallRefusal) -> ApiError {
+    let status = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::BAD_REQUEST);
+    ApiError::new(status, refusal.error)
+}
+
 /// Who asks, as the calls know a caller: a phone by its id, or the administrator. A phone
 /// that may only read and send has no call.
 pub fn caller(principal: &Principal) -> Result<String, ApiError> {
-    match principal {
-        Principal::Administrator => Ok(ADMINISTRATOR.to_string()),
-        Principal::Tools => {
-            eprintln!("clarp-host: agent token accessed call route");
-            Ok(ADMINISTRATOR.to_string())
-        }
+    let call_principal = match principal {
+        Principal::Administrator => CallPrincipal::Administrator,
+        Principal::Tools => CallPrincipal::Tools,
         Principal::Device {
             device_id,
             scope: Scope::Full,
-        } => Ok(device_id.clone()),
-        Principal::Device { .. } => Err(ApiError::new(StatusCode::UNAUTHORIZED, FULL_ONLY)),
+        } => CallPrincipal::FullDevice(device_id),
+        Principal::Device { .. } => CallPrincipal::LimitedDevice,
+    };
+    let resolved = call_policy::resolve_caller(call_principal).map_err(call_api_error)?;
+    if resolved.via_agent_token {
+        eprintln!("clarp-host: agent token accessed call route");
     }
+    Ok(resolved.caller)
 }
 
 pub(super) fn answered(asked: Result<Result<Value, Refused>, Unavailable>) -> Response {
@@ -45,16 +53,11 @@ pub(super) fn answered(asked: Result<Result<Value, Refused>, Unavailable>) -> Re
 
 /// A field as the text the Python Host makes of it (`str(value or "")`).
 pub(super) fn text(said: &Value, key: &str) -> String {
-    match &said[key] {
-        Value::String(text) => text.clone(),
-        Value::Number(number) => number.to_string(),
-        _ => String::new(),
-    }
+    call_policy::extract_text(said, key)
 }
 
 /// The agent a change is made by, when the request names one this Host has: its session.
-fn by(app: &App, said: &Value) -> String {
-    let named = text(said, "by");
+fn by_named(app: &App, named: &str) -> String {
     let directory = app.fleet.directory();
     let member = directory.named(named.trim());
     member.map_or_else(String::new, |member| member.record.session.clone())
@@ -63,10 +66,7 @@ fn by(app: &App, said: &Value) -> String {
 /// What a request says. Nothing at all is an empty object, as on the Python Host; what is
 /// no object is told so by whoever asks for one.
 fn body(bytes: &Bytes) -> Value {
-    if bytes.is_empty() {
-        return json!({});
-    }
-    serde_json::from_slice(bytes).unwrap_or(Value::Null)
+    call_policy::parse_json_body(bytes)
 }
 
 /// `GET /calls`: the call that is up for the phone that asks, or none. The administrator
@@ -108,34 +108,26 @@ async fn start(
         Err(refused) => return refused.into_response(),
     };
     let said = body(&bytes);
-    if said.get("mode").is_some_and(|mode| mode != "normal") {
-        return ApiError::new(StatusCode::BAD_REQUEST, "mode_not_supported_here").into_response();
-    }
-    let Some(agents) = said["agents"].as_array() else {
-        return ApiError::new(StatusCode::BAD_REQUEST, "agents must be a list").into_response();
+    let parsed = match call_policy::validate_start_request(&said) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return call_api_error(refusal).into_response(),
     };
-    let agents: Vec<String> = agents
-        .iter()
-        .map(|agent| match agent {
-            Value::String(name) => name.clone(),
-            Value::Number(number) => number.to_string(),
-            _ => String::new(),
-        })
-        .collect();
-    let (request_id, named, by) = (
-        text(&said, "request_id"),
-        text(&said, "principal"),
-        by(&app, &said),
-    );
+    let by = by_named(&app, &parsed.by_raw);
     let asker = Asker {
         caller: &caller,
-        principal: &named,
+        principal: &parsed.principal,
         by: &by,
         ..Asker::default()
     };
     let desk = app.calls.clone();
     let asked = desk.ask_public(&app, |calls, at, with, out| {
-        calls.start(asker, (&agents, &request_id, None), with, at, out)
+        calls.start(
+            asker,
+            (&parsed.agents, &parsed.request_id, None),
+            with,
+            at,
+            out,
+        )
     });
     answered(asked.await)
 }
@@ -153,28 +145,24 @@ async fn change(
         Err(refused) => return refused.into_response(),
     };
     let said = body(&bytes);
-    if !said.is_object() {
-        return ApiError::new(StatusCode::BAD_REQUEST, "bad json").into_response();
-    }
-    let (call_id, named, by) = (
-        text(&said, "call_id"),
-        text(&said, "principal"),
-        by(&app, &said),
-    );
-    let agent = text(&said, "agent");
+    let parsed = match call_policy::validate_change_request(&said) {
+        Ok(parsed) => parsed,
+        Err(refusal) => return call_api_error(refusal).into_response(),
+    };
+    let by = by_named(&app, &parsed.by_raw);
     let asker = Asker {
         caller: &caller,
-        call_id: &call_id,
-        principal: &named,
+        call_id: &parsed.call_id,
+        principal: &parsed.principal,
         by: &by,
     };
     let desk = app.calls.clone();
-    let asked = if action == "end" {
+    let asked = if action == CallAction::End.as_str() {
         desk.ask_public_light(&app, |calls, at, _, out| calls.end(asker, at, out))
             .await
     } else {
         desk.ask_public(&app, |calls, at, (roster, _), out| {
-            calls.change(asker, (action.as_str(), &agent), roster, at, out)
+            calls.change(asker, (action.as_str(), &parsed.agent), roster, at, out)
         })
         .await
     };
@@ -385,9 +373,7 @@ async fn ring_voip_token(
 pub fn routes() -> Router<App> {
     // A route for each change there is: anything else under `/calls/` is no route, as on
     // the Python Host.
-    let changes = [
-        "add", "remove", "hold", "resume", "switch", "transfer", "end",
-    ];
+    let changes = CallAction::ALL;
     let router = Router::new()
         .route("/calls", get(snapshot).post(start))
         .route("/calls/ring", get(ring_look).post(ring))

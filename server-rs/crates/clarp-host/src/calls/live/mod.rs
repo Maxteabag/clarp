@@ -168,15 +168,18 @@ impl Profiles for Shelf {
 
 /// The Android phones' push rows that say how they can hold a ring's conversation.
 pub(super) fn androids(directory: &Directory) -> Vec<Android> {
-    let rows = directory.push.active().filter(|row| row.provider == "fcm");
-    rows.filter_map(|row| {
-        let modes: Vec<String> = serde_json::from_str(&row.supported_conversation_modes).ok()?;
-        (!modes.is_empty()).then(|| Android {
-            owner: row.principal.clone(),
-            modes,
+    directory
+        .push
+        .active()
+        .filter_map(|row| {
+            let modes =
+                clarp_calls::policy::parse_android_modes(&row.provider, &row.supported_conversation_modes)?;
+            Some(Android {
+                owner: row.principal.clone(),
+                modes,
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 
 // ---- the sessions that run -------------------------------------------------------------
@@ -341,93 +344,27 @@ impl Book for ReadOnlyHoldBook {
 
 /// Zero-allocation validation matching `python::b64decode` + non-empty even PCM sample length.
 fn valid_b64_pcm(audio: &str) -> bool {
-    let bytes = audio.as_bytes();
-    let len = bytes.len();
-    if len == 0 || len > rules::SOUND_SIGNS || !len.is_multiple_of(4) {
-        return false;
-    }
-    let padded = bytes.iter().rev().take_while(|&&b| b == b'=').count();
-    if padded > 2 {
-        return false;
-    }
-    let body = &bytes[..len - padded];
-    if !body
-        .iter()
-        .all(|&b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
-    {
-        return false;
-    }
-    let decoded = (len / 4) * 3 - padded;
-    decoded > 0 && decoded.is_multiple_of(2)
+    clarp_calls::audio::valid_b64_pcm(audio, rules::SOUND_SIGNS)
 }
 
 /// Decodes standard base64 matching `python::b64decode` into a reusable scratch buffer.
 fn decode_b64_into(text: &str, out: &mut Vec<u8>) -> bool {
-    out.clear();
-    let signs = text.as_bytes();
-    if !signs.len().is_multiple_of(4) {
-        return false;
-    }
-    let padded = signs.iter().rev().take_while(|&&b| b == b'=').count();
-    if padded > 2 {
-        return false;
-    }
-    let value = |sign: u8| -> Option<u32> {
-        Some(u32::from(match sign {
-            b'A'..=b'Z' => sign - b'A',
-            b'a'..=b'z' => sign - b'a' + 26,
-            b'0'..=b'9' => sign - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        }))
-    };
-    let last = signs.len() / 4;
-    out.reserve(last * 3);
-    for (place, four) in signs.chunks(4).enumerate() {
-        let mut bits = 0u32;
-        let filled = if place + 1 == last { 4 - padded } else { 4 };
-        for (at, sign) in four.iter().enumerate() {
-            let Some(digit) = (if at < filled { value(*sign) } else { Some(0) }) else {
-                out.clear();
-                return false;
-            };
-            bits = (bits << 6) | digit;
-        }
-        let whole = [(bits >> 16) as u8, (bits >> 8) as u8, bits as u8];
-        out.extend_from_slice(&whole[..filled - 1]);
-    }
-    true
-}
-
-fn is_plain_json_ascii(text: &str) -> bool {
-    text.bytes()
-        .all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\')
+    clarp_calls::audio::decode_b64_into(text, out)
 }
 
 /// Formats `session.output_audio.delta` matching `python::compact_ascii` with `preserve_order`.
 fn encode_voice_audio_delta(piece: &str) -> String {
-    if is_plain_json_ascii(piece) {
-        let mut out = String::with_capacity(piece.len() + 47);
-        out.push_str(r#"{"type":"session.output_audio.delta","delta":""#);
-        out.push_str(piece);
-        out.push_str(r#""}"#);
-        out
-    } else {
+    clarp_calls::audio::encode_voice_audio_delta_plain(piece).unwrap_or_else(|| {
         python::compact_ascii(&json!({
             "type": "session.output_audio.delta",
             "delta": piece,
         }))
-    }
+    })
 }
 
 /// Formats `session.input_audio.append` matching `python::dumps_ascii` with `preserve_order`.
 fn encode_phone_audio_append(audio: &str) -> String {
-    let mut out = String::with_capacity(audio.len() + 49);
-    out.push_str(r#"{"type": "session.input_audio.append", "audio": ""#);
-    out.push_str(audio);
-    out.push_str(r#""}"#);
-    out
+    clarp_calls::audio::encode_phone_audio_append(audio)
 }
 
 #[derive(Deserialize)]
@@ -447,7 +384,7 @@ struct PhoneAudioAppend<'a> {
 }
 
 fn valid_phone_audio(event: &Value) -> bool {
-    event["audio"].as_str().is_some_and(valid_b64_pcm)
+    clarp_calls::audio::valid_phone_audio(event, rules::SOUND_SIGNS)
 }
 
 
@@ -455,7 +392,7 @@ fn valid_phone_audio(event: &Value) -> bool {
 
 /// A refusal in the kernel's own form, for what a route itself refuses.
 /// What a live call or ring is refused with for an agent whose words stay off the cloud.
-pub(crate) const CLOUD_SPEECH_OFF: &str = "cloud_speech_off";
+pub(crate) const CLOUD_SPEECH_OFF: &str = clarp_calls::policy::CLOUD_SPEECH_OFF;
 
 fn refusal(status: u16, error: &str) -> Refused {
     Refused {
@@ -530,18 +467,13 @@ async fn user_call(
     });
     let desk = app.calls.clone();
     let called = desk.rings_light(&app, |rings, _, with, (out, _)| {
-        // What is no paired phone is told so before anything of what it sent is looked at.
-        if !caller.starts_with("device_") || !(with.world.device_ok)(&caller) {
-            return Err(refusal(403, "live_auth"));
-        }
-        // Three things and no more: who is called, and the two names of the request. That
-        // each of them is there, and well made, the rules of the call hold.
-        if said.as_object().is_none_or(|fields| fields.len() != 3) {
-            return Err(refusal(400, "live_request_invalid"));
-        }
-        if kept_off {
-            return Err(refusal(409, CLOUD_SPEECH_OFF));
-        }
+        clarp_calls::policy::validate_live_user_call_request(
+            &caller,
+            (with.world.device_ok)(&caller),
+            &said,
+            kept_off,
+        )
+        .map_err(|r| refusal(r.status, &r.error))?;
         rings.user_call(
             // The call's model is chosen for the client that asks for it.
             (

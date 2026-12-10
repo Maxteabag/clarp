@@ -11,10 +11,7 @@ pub(super) async fn list_artifacts(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let representation = representation(&query)?;
-    let full = query.get("full").is_some_and(|v| {
-        let trimmed = v.trim();
-        trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
-    });
+    let full = clarp_artifacts::projection::parse_full_flag(query.get("full").map(String::as_str));
     let text = |key: &str| query.get(key).map_or("", |value| value.trim()).to_string();
     let number = |key: &str, otherwise: Option<i64>| match query.get(key).map(String::as_str) {
         None | Some("") => Ok(otherwise),

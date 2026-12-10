@@ -28,8 +28,8 @@ pub const CAPABILITIES: &[&str] = &[];
 
 /// The hub events that belong to Calls.
 pub const EVENT_KINDS: EventKinds = EventKinds {
-    exact: &["agent-ring", "group-call"],
-    prefixes: &["agent_live.", "call-", "call_"],
+    exact: clarp_calls::EVENT_EXACT,
+    prefixes: clarp_calls::EVENT_PREFIXES,
     roster_prefixes: &[],
     artifact_types: &[],
 };

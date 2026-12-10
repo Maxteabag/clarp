@@ -25,6 +25,9 @@ members = [
     "crates/clarp-stories",
     "crates/clarp-janitors",
     "crates/clarp-oracle",
+    "crates/clarp-calls",
+    "crates/clarp-meetings",
+    "crates/clarp-artifacts",
 ]
 
 [workspace.package]
@@ -55,6 +58,9 @@ clarp-teams = { path = "crates/clarp-teams" }
 clarp-stories = { path = "crates/clarp-stories" }
 clarp-janitors = { path = "crates/clarp-janitors" }
 clarp-oracle = { path = "crates/clarp-oracle" }
+clarp-calls = { path = "crates/clarp-calls" }
+clarp-meetings = { path = "crates/clarp-meetings" }
+clarp-artifacts = { path = "crates/clarp-artifacts" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "process", "io-util"] }

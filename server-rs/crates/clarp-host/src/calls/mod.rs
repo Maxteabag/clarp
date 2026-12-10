@@ -79,9 +79,6 @@ enum Placing {
 /// The kind of thing a phone's calls are, among what is left with the fleet.
 const KIND: &str = "call";
 
-/// What a phone without full scope is told.
-const FULL_ONLY: &str = "Group calls require full-device authentication";
-
 /// The kind of thing the rings are, and the names their parts are kept under.
 const RINGS: &str = "ring";
 const RINGS_KEPT: &str = "rings";
@@ -140,11 +137,8 @@ pub struct Desk {
     placing: tokio::sync::Mutex<()>,
     /// The rings whose agents wait to hear how they ended (`clarp-admin call ring --wait`):
     /// by the call of the tool that placed each, with the moment it was called.
-    waited_for: std::sync::Mutex<HashMap<String, (String, i64)>>,
+    waited_for: std::sync::Mutex<clarp_calls::state::WaitTracker>,
 }
-
-/// How long a tool that waits for its ring is remembered when it never asks again.
-const WAIT_KEPT_MS: i64 = 5 * 60 * 1000;
 
 /// What a request on the rings is given beside the books: the moment, the agents a name
 /// may mean, any agent by its id, and a new id.

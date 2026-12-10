@@ -118,7 +118,7 @@ impl Worker {
             let Ok(row) = serde_json::from_slice::<Value>(&bytes) else {
                 continue;
             };
-            if row["at"].as_f64().is_none_or(|at| now - at < 86400.0) {
+            if !clarp_calls::tools::ledger_row_expired(row["at"].as_f64(), now) {
                 continue;
             }
             let mutex = self.app.calls.tool_slot(&key);
@@ -153,7 +153,7 @@ impl Worker {
             Err(_) => return failed(name),
         };
         let now = self.app.clock.now_ms() as f64 / 1000.0;
-        if row["at"].as_f64().is_some_and(|at| now - at >= 86400.0) {
+        if clarp_calls::tools::ledger_row_expired(row["at"].as_f64(), now) {
             row = Value::Null;
         }
         let principal = self.call.principal.clone();
@@ -311,7 +311,7 @@ impl Worker {
             }
             return receipt;
         }
-        if matches!(tool, "schedule_callback" | "cancel_callback") {
+        if clarp_calls::tools::is_callback_tool(Some(tool)) {
             return self.callback(tool, args, explicit).await;
         }
         let cfg = &self.call.snapshot["live_tools"];
@@ -387,22 +387,12 @@ impl Worker {
                             json!({"state":"unconfirmed","status":"unknown_delivery","reason":why,"note":"regi's answer was unclear; not retried"})
                         }
                     };
-                    let mut receipt = json!({"tool":tool,"agent":proposed.name,"request_id":id});
-                    if let Some(fields) = outcome.as_object() {
-                        for (k, v) in fields {
-                            if k != "state" && !v.is_null() {
-                                receipt[k] = v.clone();
-                            }
-                        }
-                    }
-                    receipt
+                    clarp_calls::tools::merge_director_receipt(tool, proposed.name, &id, &outcome)
                 };
                 row["status_text"] = receipt["status"].clone();
-                row["status"] = json!(match receipt["status"].as_str() {
-                    Some("refused" | "not_forwarded") => "not_done",
-                    Some("unknown_delivery") => "unconfirmed",
-                    _ => "done",
-                });
+                row["status"] = json!(clarp_calls::tools::classify_delegation_status(
+                    receipt["status"].as_str()
+                ));
                 row["receipt"] = receipt.clone();
                 self.save_said(&id, &row).await;
                 if let Some(intent) = receipt["intent"].as_str().filter(|s| !s.is_empty())
@@ -492,12 +482,10 @@ impl Worker {
             if row["request_id"] != attempt {
                 return;
             }
-            let status = match answer["intent_status"].as_str() {
-                Some("sendt") if answer["sent"] == true => "forwarded",
-                Some("sender" | "venter") => "queued_at_regi",
-                Some("feil") => "not_forwarded",
-                _ => "unknown_delivery",
-            };
+            let status = clarp_calls::tools::classify_reconcile_status(
+                answer["intent_status"].as_str(),
+                answer["sent"] == true,
+            );
             row["status_text"] = json!(status);
             row["reconciled"] = json!(true);
             row["intent_status"] = answer["intent_status"].clone();
@@ -535,7 +523,7 @@ impl Worker {
             .into_iter()
             .flatten()
             .filter(|it| it["type"] == "function_call")
-            .take(8)
+            .take(clarp_calls::tools::MAX_FUNCTION_CALLS_PER_ROUTE)
         {
             let args = item["arguments"]
                 .as_str()
@@ -549,50 +537,23 @@ impl Worker {
                 receipts.push(receipt);
                 break;
             }
-            if matches!(
-                receipt["status"].as_str(),
-                Some(
-                    "forwarded"
-                        | "queued_at_regi"
-                        | "already_present"
-                        | "unknown_delivery"
-                        | "scheduled"
-                        | "already_scheduled"
-                        | "cancelled"
-                        | "nothing_pending"
-                )
-            ) {
+            if clarp_calls::tools::is_recorded_tool_receipt_status(receipt["status"].as_str()) {
                 self.taken.push(receipt.clone());
             }
             receipts.push(receipt);
         }
-        if receipts.iter().any(|r| {
-            matches!(
-                r["tool"].as_str(),
-                Some("schedule_callback" | "cancel_callback")
-            )
-        }) {
+        if receipts
+            .iter()
+            .any(|r| clarp_calls::tools::is_callback_tool(r["tool"].as_str()))
+        {
             self.auto_decided = true;
         }
         let auto = &self.call.snapshot["live_tools"]["callback_on_delegation"];
-        if !auto.is_null()
-            && !self.auto_decided
-            && receipts.iter().any(|r| {
-                r["tool"] == "delegate_to_agent"
-                    && matches!(
-                        r["status"].as_str(),
-                        Some("forwarded" | "queued_at_regi" | "already_present")
-                    )
-            })
+        if let Some(auto_args) =
+            clarp_calls::tools::auto_callback_args(auto, self.auto_decided, &receipts)
         {
             self.auto_decided = true;
-            let added = self
-                .execute(
-                    "schedule_callback",
-                    &json!({"minutes":auto["minutes"],"reason":"status etter utdeling"}),
-                    false,
-                )
-                .await;
+            let added = self.execute("schedule_callback", &auto_args, false).await;
             if matches!(
                 added["status"].as_str(),
                 Some("scheduled" | "already_scheduled")
@@ -606,7 +567,7 @@ impl Worker {
 }
 
 fn failed(tool: &str) -> Value {
-    json!({"tool":tool,"status":"failed","error":"ledger unavailable"})
+    clarp_calls::tools::failed_ledger_receipt(tool)
 }
 
 enum FailedPost {

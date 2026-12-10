@@ -112,19 +112,12 @@ pub struct Access {
 
 impl Access {
     pub(crate) fn allows(self, artifact: &Artifact) -> bool {
-        match version(artifact) {
-            1 => self.v1,
-            2 => self.v2,
-            _ => false,
-        }
+        clarp_artifacts::revisions::access_allows_version(version(artifact), self.v1, self.v2)
     }
 }
 
 pub(crate) fn version(artifact: &Artifact) -> u64 {
-    artifact
-        .payload
-        .get("catalog_version")
-        .map_or(1, |n| n.as_u64().unwrap_or(0))
+    clarp_artifacts::revisions::catalog_version_of(&artifact.payload)
 }
 
 fn catalog_for(payload: &J) -> Result<Catalog, Unavailable> {

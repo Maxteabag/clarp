@@ -18,12 +18,10 @@ pub(super) struct Transcript {
 impl Transcript {
     pub fn start(app: &App, joined: &Joined) -> Option<Self> {
         let config = &joined.snapshot["live_tools"];
-        if config["save_transcript"] != true {
+        if !clarp_calls::policy::should_save_transcript(config) {
             return None;
         }
-        let days = config["transcript_keep_days"]
-            .as_u64()
-            .filter(|d| (1..=365).contains(d));
+        let days = clarp_calls::policy::transcript_keep_days(config);
         let name = transcript::name(&joined.call_id);
         let meta = json!({"call_id":joined.call_id,"principal":joined.principal,"agent_session":joined.snapshot["agent"]["session"],"agent":joined.snapshot["profile"]["display_name"]});
         let root = app.config.data_dir.join("agent-live/transcripts");

@@ -51,15 +51,17 @@ pub(super) async fn call(app: &App, tool: &ToolCall, args: &[String]) -> ToolAns
         "[AGENT]", "[AGENT]", "[AGENT]", "[AGENT]", "[AGENT]", "[AGENT]", "[AGENT]", "[AGENT]",
         "[AGENT]",
     ];
-    let names: &[&str] = match command.as_str() {
-        "status" | "end" => &[],
-        "start" => &MANY,
-        "add" | "remove" | "hold" | "resume" | "switch" | "transfer" => &MANY[..1],
-        "ring" | "ring-status" | "ring-cancel" | "rings" => {
+    let names: &[&str] = match clarp_calls::cli::parse_call_subcommand(command) {
+        Some(clarp_calls::cli::CallCliCommand::Status | clarp_calls::cli::CallCliCommand::End) => {
+            &[]
+        }
+        Some(clarp_calls::cli::CallCliCommand::Start) => &MANY,
+        Some(clarp_calls::cli::CallCliCommand::Change(_)) => &MANY[..1],
+        Some(clarp_calls::cli::CallCliCommand::Ring(_)) => {
             return ring(app, tool, command, rest).await;
         }
-        other => {
-            let said = python::text(other);
+        None => {
+            let said = python::text(command);
             return usage(&format!("argument call_command: invalid choice: {said}"));
         }
     };
@@ -160,8 +162,8 @@ fn ring_said(asked: Result<Result<Value, Refused>, Unavailable>) -> ToolAnswer {
 }
 
 /// How often a tool that waits for its ring asks how it stands, and how long at most.
-const RING_ASKED_EVERY_MS: u64 = 2_000;
-const RING_WAITED_MS: i64 = 90_000;
+const RING_ASKED_EVERY_MS: u64 = clarp_calls::state::RING_ASKED_EVERY_MS;
+const RING_WAITED_MS: i64 = clarp_calls::state::RING_WAITED_MS;
 
 /// `clarp-admin call ring --reason WHY --say LINE [--agent A] [--wait]`: an agent calls its
 /// owner (the skill `clarp-calls`, `docs/agent-rings.md`): the phone rings with the reason,
@@ -198,28 +200,17 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
                 Ok(parsed) => parsed,
                 Err(why) => return usage(line, &why),
             };
-            let missing: Vec<&str> = ["--reason", "--say"]
-                .into_iter()
-                .filter(|name| parsed.option(name).is_none())
-                .collect();
-            if !missing.is_empty() {
-                let why = format!(
-                    "the following arguments are required: {}",
-                    missing.join(", ")
-                );
+            let live = parsed.flags.contains("--oracle");
+            if let Err(why) = clarp_calls::cli::validate_ring_cli(
+                parsed.option("--reason"),
+                parsed.option("--say"),
+                live,
+                parsed.option("--context-file"),
+            ) {
+                if why.starts_with("clarp-admin call ring:") {
+                    return ToolAnswer::said(2, why);
+                }
                 return usage(line, &why);
-            }
-            let (live, context) = (
-                parsed.flags.contains("--oracle"),
-                parsed
-                    .option("--context-file")
-                    .is_some_and(|file| !file.is_empty()),
-            );
-            if context && !live {
-                return ToolAnswer::said(2, "clarp-admin call ring: --context-file needs --oracle");
-            }
-            if live && !context {
-                return ToolAnswer::said(2, "clarp-admin call ring: --oracle needs --context-file");
             }
             // A tool that waits asks again every moment with what it was called with: the
             // ring it placed the first time is the one it reads from then on.
@@ -228,19 +219,12 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
             let placed = match desk.waited_for(&tool_call).filter(|_| waits) {
                 Some(ring_id) => ring_id,
                 None => {
-                    let mut body = json!({
-                        "reason": parsed.option("--reason"), "opening_line": parsed.option("--say"),
-                    });
-                    if let Some(agent) = parsed.option("--agent").filter(|agent| !agent.is_empty())
-                    {
-                        body["agent"] = json!(agent);
-                    }
-                    if live {
+                    let context = if live {
                         // What the ring is about is read here, where the tool was called,
                         // and sent whole: the Host checks it as it checks any.
                         let named = parsed.option("--context-file").unwrap_or_default();
                         match event_context(&written_from(tool, named)) {
-                            Ok(context) => body["event_context"] = context,
+                            Ok(context) => Some(context),
                             Err(why) => {
                                 let said = format!(
                                     "clarp-admin call ring: cannot use --context-file: {why}"
@@ -248,11 +232,16 @@ async fn ring(app: &App, tool: &ToolCall, command: &str, rest: &[String]) -> Too
                                 return ToolAnswer::said(2, &said);
                             }
                         }
-                        body["conversation_mode"] = json!("agent_live_v1");
-                    }
-                    if parsed.flags.contains("--listen-first") {
-                        body["opening_mode"] = json!("listen_first");
-                    }
+                    } else {
+                        None
+                    };
+                    let body = clarp_calls::cli::build_ring_request_body(
+                        parsed.option("--reason"),
+                        parsed.option("--say"),
+                        parsed.option("--agent"),
+                        context,
+                        parsed.flags.contains("--listen-first"),
+                    );
                     let rung = desk.ring(app, &own, &body).await;
                     let ring_id = match &rung {
                         Ok(Ok(answer)) => answer["ring"]["ring_id"].as_str().unwrap_or(""),

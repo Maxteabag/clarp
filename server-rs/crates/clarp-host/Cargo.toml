@@ -10,12 +10,15 @@ clarp-child.workspace = true
 axum = { workspace = true, features = ["matched-path"] }
 bytes.workspace = true
 clarp-actor.workspace = true
+clarp-artifacts.workspace = true
 clarp-backend.workspace = true
+clarp-calls.workspace = true
 clarp-codec.workspace = true
 clarp-dashboards.workspace = true
 clarp-intentions.workspace = true
 clarp-janitors.workspace = true
 clarp-kernel.workspace = true
+clarp-meetings.workspace = true
 clarp-oracle.workspace = true
 clarp-ports.workspace = true
 clarp-protocol.workspace = true

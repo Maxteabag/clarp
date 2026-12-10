@@ -330,14 +330,12 @@ pub(super) fn represented(mut item: Value, representation: &str) -> Value {
     item
 }
 
-pub(super) fn representation(query: &std::collections::HashMap<String, String>) -> Result<&str, ApiError> {
-    match query.get("representation").map_or("", String::as_str) {
-        known @ ("" | "flat-v1" | "summary-v1") => Ok(known),
-        _ => Err(refused(
-            StatusCode::BAD_REQUEST,
-            "unsupported artifact representation",
-        )),
-    }
+pub(super) fn representation(
+    query: &std::collections::HashMap<String, String>,
+) -> Result<&'static str, ApiError> {
+    clarp_artifacts::model::parse_representation(query.get("representation").map(String::as_str))
+        .map(clarp_artifacts::model::Representation::as_str)
+        .map_err(|msg| refused(StatusCode::BAD_REQUEST, msg))
 }
 
 

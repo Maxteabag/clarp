@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{
     AUDIT_KEPT, Books, Desk, KIND, PREFS_KEPT, PUSH_WAIT, Placing, RINGS, RINGS_KEPT,
-    SETTINGS_KEPT, TAKING_KEPT, TIMER_SLACK, VOIP_KEPT, WAIT_KEPT_MS, With, generation, live,
+    SETTINGS_KEPT, TAKING_KEPT, TIMER_SLACK, VOIP_KEPT, With, generation, live,
     member_by_agent_id, roster, text,
 };
 use crate::agent::Unavailable;
@@ -849,14 +849,13 @@ impl Desk {
     /// The ring a call of an agent's tool placed and waits for, when it placed one.
     pub fn waited_for(&self, tool_call: &str) -> Option<String> {
         let waits = self.waited_for.lock().ok()?;
-        waits.get(tool_call).map(|(ring_id, _)| ring_id.clone())
+        waits.get(tool_call)
     }
 
     /// A call of an agent's tool waits for this ring, from now on.
     pub fn wait_for(&self, tool_call: &str, ring_id: &str, now_ms: i64) {
         if let Ok(mut waits) = self.waited_for.lock() {
-            waits.retain(|_, (_, since)| now_ms - *since < WAIT_KEPT_MS);
-            waits.insert(tool_call.to_string(), (ring_id.to_string(), now_ms));
+            waits.insert(tool_call.to_string(), ring_id.to_string(), now_ms);
         }
     }
 

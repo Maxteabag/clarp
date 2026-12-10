@@ -1,0 +1,13 @@
+[package]
+name = "clarp-meetings"
+description = "Meetings domain: group-call roster resolution, turn & floor control state machine, meeting history & staleness policies, and request validation without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

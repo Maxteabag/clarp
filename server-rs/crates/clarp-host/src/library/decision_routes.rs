@@ -207,14 +207,7 @@ pub(super) fn push_request(app: &App, artifact: &Value) {
 /// The two answers of an approval, as a notification's buttons: the card's own words for yes
 /// and no, or Yes and No where it gave none. Their ids are the choices `resolve` takes.
 pub(super) fn approval_options(yes: &str, no: &str) -> Vec<Value> {
-    let or = |said: &str, otherwise: &str| match said.trim() {
-        "" => otherwise.to_string(),
-        said => said.to_string(),
-    };
-    vec![
-        serde_json::json!({ "id": "accepted", "label": or(yes, "Yes") }),
-        serde_json::json!({ "id": "rejected", "label": or(no, "No") }),
-    ]
+    clarp_artifacts::model::approval_options(yes, no)
 }
 
 /// A request ended (answered, dismissed, withdrawn): its notification is taken down on every

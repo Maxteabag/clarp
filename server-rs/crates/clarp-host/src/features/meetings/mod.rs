@@ -10,12 +10,12 @@ use super::{EventKinds, FeatureBuild, PodHostFeature};
 use crate::modules::Module;
 
 /// The `FEATURES` entries this feature owns. None yet: its routes are still the core's.
-pub const CAPABILITIES: &[&str] = &[];
+pub const CAPABILITIES: &[&str] = clarp_meetings::CAPABILITIES;
 
 /// The hub events that belong to Meetings.
 pub const EVENT_KINDS: EventKinds = EventKinds {
     exact: &[],
-    prefixes: &["meeting-", "meetings-", "meeting_"],
+    prefixes: clarp_meetings::EVENT_PREFIXES,
     roster_prefixes: &[],
     artifact_types: &[],
 };

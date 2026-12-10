@@ -1,0 +1,13 @@
+[package]
+name = "clarp-calls"
+description = "Calls domain: call & ring policies, availability/recents state, live voice PCM audio framing, delegation receipt classification, and CLI argument parsing without any transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
