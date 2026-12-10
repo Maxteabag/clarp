@@ -22,6 +22,7 @@ pub mod list_line;
 pub mod listen;
 pub mod markup;
 pub mod nova;
+pub mod openai_compat;
 pub mod scribe;
 pub mod speak;
 pub mod whisper;

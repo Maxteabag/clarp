@@ -18,6 +18,7 @@
 //! owner makes from an app (`POST /transcription-providers`), kept with the fleet.
 
 pub(crate) mod call;
+pub(crate) mod discover;
 mod download;
 pub(crate) mod guidance;
 pub(crate) mod hearing;

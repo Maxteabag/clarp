@@ -549,6 +549,10 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/transcribe", post(transcribe))
         .route(
+            "/transcription/discover",
+            axum::routing::get(super::discover::discover_route),
+        )
+        .route(
             "/transcription-models/install",
             post(install::install_model),
         )

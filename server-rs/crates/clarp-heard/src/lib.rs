@@ -4,9 +4,20 @@
 //! Carries zero `clarp-host`, `axum`, or `tokio` dependencies so transcription domain rules
 //! compile and test in isolation.
 
+pub mod catalog;
+pub mod discovery;
 pub mod framing;
 pub mod routing;
 pub mod settings;
+
+pub use catalog::{
+    IntegrationProtocol, Platform, ServiceCategory, SttServiceSpec, TOP_25_STT_SERVICES,
+    find_service, openai_compatible_services, services_by_category,
+};
+pub use discovery::{
+    DiscoveredProvider, DiscoveryReport, ProbeSignal, ReadinessTier, RecommendedProvider,
+    SignalKind, rank_discovered_providers,
+};
 
 pub use framing::{
     AudioSizeError, ContentLengthOutcome, KeptJobError, build_capabilities_wire,
@@ -28,6 +39,10 @@ pub use settings::{
     validate_long_form_threshold, validate_provider_turn_taking, validate_retain_audio,
     validate_turn_taking,
 };
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod discovery_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
