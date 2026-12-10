@@ -1,0 +1,12 @@
+[package]
+name = "clarp-presenter"
+version = "0.1.0"
+edition = "2024"
+description = "Toolkit-free headless presenter and view-model projection layer for the Clarp desktop"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+clarp-core = { path = "../core" }
+clarp-engine = { path = "../engine" }
+serde_json = "1"
+url = "2"

@@ -14,7 +14,7 @@ use crate::{
 };
 
 use super::{
-    STATE, apply_bundle_to_bridge, apply_profile_to_bridge, current_client, format_ts_ms, set_busy,
+    STATE, apply_bundle_to_bridge, apply_profile_to_bridge, current_client, set_busy,
     set_error, set_status, short_hash, split_csv,
 };
 
@@ -58,13 +58,13 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
                 });
             }
             if let Ok(skills) = skills_res {
-                let rows: Vec<OrgSkillItem> = skills
+                let rows: Vec<OrgSkillItem> = clarp_presenter::org::project_skills(skills)
                     .into_iter()
                     .map(|sk| OrgSkillItem {
                         name: sk.name.into(),
                         version: sk.version.into(),
                         scope: sk.scope.into(),
-                        sha_short: short_hash(&sk.sha256).into(),
+                        sha_short: sk.sha_short.into(),
                     })
                     .collect();
                 model_sync::sync_model_rc(&bridge.get_skills(), rows, |m| bridge.set_skills(m));
@@ -95,24 +95,19 @@ pub(super) fn run_refresh_mcp(window: &AppWindow) {
             let bridge = window.global::<OrgBridge>();
             match servers_res {
                 Ok(servers) => {
-                    let rows: Vec<OrgMcpServerItem> = servers
-                        .into_iter()
-                        .map(|s| {
-                            let endpoint = s
-                                .url
-                                .or(s.command)
-                                .unwrap_or_else(|| "configured".to_owned());
-                            OrgMcpServerItem {
+                    let rows: Vec<OrgMcpServerItem> =
+                        clarp_presenter::org::project_mcp_servers(servers)
+                            .into_iter()
+                            .map(|s| OrgMcpServerItem {
                                 id: s.id.into(),
                                 name: s.name.into(),
                                 transport: s.transport.into(),
-                                endpoint_label: endpoint.into(),
+                                endpoint_label: s.endpoint_label.into(),
                                 scope: s.scope.into(),
                                 policy: s.policy.into(),
-                                approval_tools: s.requires_approval_tools.join(", ").into(),
-                            }
-                        })
-                        .collect();
+                                approval_tools: s.approval_tools.into(),
+                            })
+                            .collect();
                     model_sync::sync_model_rc(&bridge.get_mcp_servers(), rows, |m| {
                         bridge.set_mcp_servers(m)
                     });
@@ -123,18 +118,19 @@ pub(super) fn run_refresh_mcp(window: &AppWindow) {
                 }
             }
             if let Ok(approvals) = approvals_res {
-                let rows: Vec<OrgApprovalItem> = approvals
-                    .into_iter()
-                    .map(|a| OrgApprovalItem {
-                        approval_id: a.approval_id.into(),
-                        server_id: a.server_id.into(),
-                        tool_name: a.tool_name.into(),
-                        arguments_json: a.arguments_json.into(),
-                        requested_by: a.requested_by_user_id.into(),
-                        status: a.status.into(),
-                        created_label: format_ts_ms(a.created_at).into(),
-                    })
-                    .collect();
+                let rows: Vec<OrgApprovalItem> =
+                    clarp_presenter::org::project_approvals(approvals)
+                        .into_iter()
+                        .map(|a| OrgApprovalItem {
+                            approval_id: a.approval_id.into(),
+                            server_id: a.server_id.into(),
+                            tool_name: a.tool_name.into(),
+                            arguments_json: a.arguments_json.into(),
+                            requested_by: a.requested_by.into(),
+                            status: a.status.into(),
+                            created_label: a.created_label.into(),
+                        })
+                        .collect();
                 model_sync::sync_model_rc(&bridge.get_approvals(), rows, |m| {
                     bridge.set_approvals(m)
                 });
@@ -167,21 +163,16 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
             match res {
                 Ok(entries) => {
                     let bridge = window.global::<OrgBridge>();
-                    let rows: Vec<OrgAuditRow> = entries
+                    let rows: Vec<OrgAuditRow> = clarp_presenter::org::project_audit_rows(entries)
                         .into_iter()
-                        .rev()
                         .map(|e| OrgAuditRow {
-                            seq: e.seq as i32,
-                            time_label: format_ts_ms(e.ts_ms).into(),
-                            member: if e.actor_user_id.is_empty() {
-                                "system".into()
-                            } else {
-                                e.actor_user_id.into()
-                            },
+                            seq: e.seq,
+                            time_label: e.time_label.into(),
+                            member: e.member.into(),
                             action: e.action.into(),
                             resource: e.resource.into(),
                             outcome: e.outcome.into(),
-                            hash_short: short_hash(&e.entry_hash).into(),
+                            hash_short: e.hash_short.into(),
                         })
                         .collect();
                     model_sync::sync_model_rc(&bridge.get_audit_rows(), rows, |m| {

@@ -12,10 +12,9 @@ use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use clarp_core::dashboards::{
-    self, DashboardKind, NativeDashboardAction, NativeDashboardBlock, NativeDashboardSpec,
-};
+use clarp_core::dashboards::{self, DashboardKind, NativeDashboardAction, NativeDashboardSpec};
 use clarp_engine::Change;
+use clarp_presenter::dashboards::{self as presenter, format_refresh_label};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -34,205 +33,135 @@ thread_local! {
     static AUTO_REFRESH: RefCell<Option<(String, u64, slint::Timer)>> = const { RefCell::new(None) };
 }
 
-fn format_refresh_label(secs: u64) -> String {
-    if secs < 5 {
-        String::new()
-    } else if secs < 60 {
-        format!("Every {secs}s")
-    } else if secs % 60 == 0 {
-        format!("Every {}m", secs / 60)
-    } else {
-        format!("Every {secs}s")
-    }
-}
-
-fn format_number(val: f64) -> String {
-    if !val.is_finite() {
-        return "0".to_owned();
-    }
-    if (val - val.round()).abs() < 1e-6 {
-        format!("{}", val.round() as i64)
-    } else {
-        format!("{val:.1}")
-    }
-}
-
-fn empty_block(kind: &str) -> DashBlockView {
-    DashBlockView {
-        kind: kind.into(),
-        title: SharedString::new(),
-        subtitle: SharedString::new(),
-        body: SharedString::new(),
-        tone: "muted".into(),
-        columns: 2,
-        metrics: ModelRc::default(),
-        progress: ModelRc::default(),
-        bars: ModelRc::default(),
-        rows: ModelRc::default(),
-        pills: ModelRc::default(),
-        actions: ModelRc::default(),
-        table_headers: ModelRc::default(),
-        table_rows: ModelRc::default(),
-    }
-}
-
 fn build_native_blocks(
     spec: &NativeDashboardSpec,
 ) -> (Vec<DashBlockView>, Vec<NativeDashboardAction>) {
-    let mut out = Vec::new();
-    let mut actions = Vec::new();
-
-    for section in &spec.sections {
-        if !section.title.is_empty() || !section.subtitle.is_empty() {
-            let mut b = empty_block("section-header");
-            b.title = section.title.to_uppercase().into();
-            b.subtitle = section.subtitle.clone().into();
-            out.push(b);
-        }
-        for block in &section.blocks {
-            match block {
-                NativeDashboardBlock::Metrics { columns, items } => {
-                    let cols = (*columns).clamp(1, 3) as usize;
-                    for chunk in items.chunks(cols) {
-                        let mut b = empty_block("metrics");
-                        b.columns = cols as i32;
-                        let tiles: Vec<DashMetricTile> = chunk
-                            .iter()
-                            .map(|m| DashMetricTile {
-                                label: m.label.clone().into(),
-                                value: m.value.clone().into(),
-                                delta: m.delta.clone().into(),
-                                tone: m.tone.as_str().into(),
-                            })
-                            .collect();
-                        b.metrics = ModelRc::new(VecModel::from(tiles));
-                        out.push(b);
-                    }
-                }
-                NativeDashboardBlock::Progress { items } => {
-                    let mut b = empty_block("progress");
-                    let rows: Vec<DashProgressRow> = items
-                        .iter()
-                        .map(|p| {
-                            let r = p.ratio();
-                            DashProgressRow {
-                                label: p.label.clone().into(),
-                                detail: p.detail.clone().into(),
-                                ratio: r as f32,
-                                percent_label: format!("{}%", (r * 100.0).round() as i32).into(),
-                                tone: p.tone.as_str().into(),
-                            }
+    let (blocks, actions) = presenter::project_native_blocks(spec);
+    let out = blocks
+        .into_iter()
+        .map(|b| DashBlockView {
+            kind: b.kind.into(),
+            title: b.title.into(),
+            subtitle: b.subtitle.into(),
+            body: b.body.into(),
+            tone: b.tone.into(),
+            columns: b.columns,
+            metrics: if b.metrics.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.metrics
+                        .into_iter()
+                        .map(|m| DashMetricTile {
+                            label: m.label.into(),
+                            value: m.value.into(),
+                            delta: m.delta.into(),
+                            tone: m.tone.into(),
                         })
-                        .collect();
-                    b.progress = ModelRc::new(VecModel::from(rows));
-                    out.push(b);
-                }
-                NativeDashboardBlock::Chart { title, items, .. } => {
-                    let max_val = items
-                        .iter()
-                        .map(|c| c.value.abs())
-                        .fold(0.0_f64, f64::max)
-                        .max(1e-9);
-                    let mut b = empty_block("chart");
-                    b.title = title.clone().into();
-                    let bars: Vec<DashChartBar> = items
-                        .iter()
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            progress: if b.progress.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.progress
+                        .into_iter()
+                        .map(|p| DashProgressRow {
+                            label: p.label.into(),
+                            detail: p.detail.into(),
+                            ratio: p.ratio,
+                            percent_label: p.percent_label.into(),
+                            tone: p.tone.into(),
+                        })
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            bars: if b.bars.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.bars
+                        .into_iter()
                         .map(|c| DashChartBar {
-                            label: c.label.clone().into(),
-                            value_label: format_number(c.value).into(),
-                            ratio: (c.value.max(0.0) / max_val).clamp(0.0, 1.0) as f32,
-                            tone: c.tone.as_str().into(),
+                            label: c.label.into(),
+                            value_label: c.value_label.into(),
+                            ratio: c.ratio,
+                            tone: c.tone.into(),
                         })
-                        .collect();
-                    b.bars = ModelRc::new(VecModel::from(bars));
-                    out.push(b);
-                }
-                NativeDashboardBlock::List { items } => {
-                    let mut b = empty_block("list");
-                    let rows: Vec<DashListRow> = items
-                        .iter()
-                        .map(|item| {
-                            let action_index = if let Some(act) = &item.action {
-                                let idx = actions.len() as i32;
-                                actions.push(act.clone());
-                                idx
-                            } else {
-                                -1
-                            };
-                            DashListRow {
-                                title: item.title.clone().into(),
-                                subtitle: item.subtitle.clone().into(),
-                                value: item.value.clone().into(),
-                                badge: item.badge.clone().into(),
-                                tone: item.tone.as_str().into(),
-                                action_index,
-                            }
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            rows: if b.rows.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.rows
+                        .into_iter()
+                        .map(|r| DashListRow {
+                            title: r.title.into(),
+                            subtitle: r.subtitle.into(),
+                            value: r.value.into(),
+                            badge: r.badge.into(),
+                            tone: r.tone.into(),
+                            action_index: r.action_index,
                         })
-                        .collect();
-                    b.rows = ModelRc::new(VecModel::from(rows));
-                    out.push(b);
-                }
-                NativeDashboardBlock::Pills { items } => {
-                    let mut b = empty_block("pills");
-                    let pills: Vec<DashPillItem> = items
-                        .iter()
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            pills: if b.pills.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.pills
+                        .into_iter()
                         .map(|p| DashPillItem {
-                            label: p.label.clone().into(),
-                            tone: p.tone.as_str().into(),
+                            label: p.label.into(),
+                            tone: p.tone.into(),
                         })
-                        .collect();
-                    b.pills = ModelRc::new(VecModel::from(pills));
-                    out.push(b);
-                }
-                NativeDashboardBlock::Actions { items } => {
-                    let mut b = empty_block("actions");
-                    let buttons: Vec<DashActionButton> = items
-                        .iter()
-                        .map(|a| {
-                            let idx = actions.len() as i32;
-                            actions.push(a.action.clone());
-                            DashActionButton {
-                                label: a.label.clone().into(),
-                                style: a.style.clone().into(),
-                                action_index: idx,
-                            }
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            actions: if b.actions.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.actions
+                        .into_iter()
+                        .map(|a| DashActionButton {
+                            label: a.label.into(),
+                            style: a.style.into(),
+                            action_index: a.action_index,
                         })
-                        .collect();
-                    b.actions = ModelRc::new(VecModel::from(buttons));
-                    out.push(b);
-                }
-                NativeDashboardBlock::Table { headers, rows } => {
-                    let mut b = empty_block("table");
-                    let head_vec: Vec<SharedString> =
-                        headers.iter().map(|h| SharedString::from(h.as_str())).collect();
-                    let row_vec: Vec<DashTableRow> = rows
-                        .iter()
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            table_headers: if b.table_headers.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.table_headers
+                        .into_iter()
+                        .map(SharedString::from)
+                        .collect::<Vec<_>>(),
+                ))
+            },
+            table_rows: if b.table_rows.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(
+                    b.table_rows
+                        .into_iter()
                         .map(|r| DashTableRow {
                             cells: ModelRc::new(VecModel::from(
-                                r.iter().map(|c| SharedString::from(c.as_str())).collect::<Vec<_>>(),
+                                r.into_iter().map(SharedString::from).collect::<Vec<_>>(),
                             )),
                         })
-                        .collect();
-                    b.table_headers = ModelRc::new(VecModel::from(head_vec));
-                    b.table_rows = ModelRc::new(VecModel::from(row_vec));
-                    out.push(b);
-                }
-                NativeDashboardBlock::Card {
-                    title, body, tone, ..
-                } => {
-                    let mut b = empty_block("card");
-                    b.title = title.clone().into();
-                    b.body = body.clone().into();
-                    b.tone = tone.as_str().into();
-                    out.push(b);
-                }
-                NativeDashboardBlock::Divider => {
-                    out.push(empty_block("divider"));
-                }
-            }
-        }
-    }
-
+                        .collect::<Vec<_>>(),
+                ))
+            },
+        })
+        .collect();
     (out, actions)
 }
 

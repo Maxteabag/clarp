@@ -1,27 +1,14 @@
 //! Zoom controls and pointer hit-testing for `ArtifactSidePanel`.
 
+use clarp_presenter::artifact_panel::{normalize_zoom, step_zoom_value, zoom_label};
+#[cfg(test)]
+pub(super) use clarp_presenter::artifact_panel::{ZOOM_MAX, ZOOM_MIN};
 use slint::ComponentHandle;
 
 use crate::panel_webview;
 use crate::{AppWindow, ArtifactPanelBridge};
 
 use super::PANEL_BOUNDS;
-
-pub(super) const ZOOM_MIN: f32 = 0.5;
-pub(super) const ZOOM_MAX: f32 = 3.0;
-const ZOOM_STEP: f32 = 0.1;
-
-/// Rounds `zoom` onto the 10% step grid and clamps it into `0.5`..=`3.0`.
-pub fn normalize_zoom(zoom: f32) -> f32 {
-    if !zoom.is_finite() {
-        return 1.0;
-    }
-    ((zoom * 10.0).round() / 10.0).clamp(ZOOM_MIN, ZOOM_MAX)
-}
-
-pub fn zoom_label(zoom: f32) -> String {
-    format!("{}%", (normalize_zoom(zoom) * 100.0).round() as i32)
-}
 
 pub fn set_zoom(window: &AppWindow, zoom: f32) {
     let next = normalize_zoom(zoom);
@@ -35,8 +22,7 @@ pub fn set_zoom(window: &AppWindow, zoom: f32) {
 
 pub fn step_zoom(window: &AppWindow, delta: i32) {
     let bridge = window.global::<ArtifactPanelBridge>();
-    let current = if bridge.get_zoom() > 0.0 { bridge.get_zoom() } else { 1.0 };
-    set_zoom(window, current + (delta as f32) * ZOOM_STEP);
+    set_zoom(window, step_zoom_value(bridge.get_zoom(), delta));
 }
 
 pub fn zoom_in(window: &AppWindow) {

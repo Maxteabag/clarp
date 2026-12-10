@@ -1,0 +1,27 @@
+//! Toolkit-free headless presenter and view-model projection layer (`clarp-presenter`).
+//!
+//! This crate sits between `clarp-engine` and `clarp-slint` in the desktop
+//! workspace DAG:
+//!
+//! ```text
+//! clarp-core -> clarp-net -> clarp-engine -> clarp-presenter -> clarp-slint
+//! ```
+//!
+//! Every module in `clarp-presenter` compiles and unit-tests without Slint,
+//! `slint-build`, or any GUI/windowing dependencies.
+
+pub mod artifact_panel;
+pub mod artifacts;
+pub mod badges;
+pub mod dashboards;
+pub mod engine_adapters;
+pub mod intentions;
+pub mod org;
+pub mod ports;
+pub mod processes;
+pub mod profile;
+pub mod refresh;
+pub mod settings;
+pub mod teams;
+pub mod triage;
+pub mod updates;

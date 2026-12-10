@@ -1065,6 +1065,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "clarp-presenter"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "clarp-core",
+ "clarp-engine",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "clarp-slint"
 version = "0.1.0"
 dependencies = [
@@ -1074,6 +1085,7 @@ dependencies = [
  "clarp-core",
  "clarp-engine",
  "clarp-net",
+ "clarp-presenter",
  "fontdb",
  "futures-util",
  "gtk",

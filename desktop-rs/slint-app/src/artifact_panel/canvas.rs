@@ -278,60 +278,6 @@ pub(super) fn step_canvas_version(window: &AppWindow, delta: i32) {
     select_canvas_version(window, next);
 }
 
-/// Extracts the non-empty paragraph or bounded line slice around `byte_offset`
-/// so highlight-to-rewrite steering quotes the exact passage the user is on.
-pub fn excerpt_around_offset(source: &str, byte_offset: usize) -> String {
-    if source.trim().is_empty() {
-        return String::new();
-    }
-    let mut safe = byte_offset.min(source.len());
-    while safe > 0 && !source.is_char_boundary(safe) {
-        safe -= 1;
-    }
-    // Locate paragraph boundaries (`\n\n`) around the caret.
-    let before = &source[..safe];
-    let after = &source[safe..];
-    let start = before.rfind("\n\n").map(|i| i + 2).unwrap_or(0);
-    let end = after.find("\n\n").map(|i| safe + i).unwrap_or(source.len());
-    let paragraph = source[start..end].trim();
-    let chosen = if paragraph.is_empty() {
-        source.trim()
-    } else {
-        paragraph
-    };
-    let lines: Vec<&str> = chosen.lines().take(12).collect();
-    let joined = lines.join("\n");
-    if joined.chars().count() > 420 {
-        let mut out: String = joined.chars().take(417).collect();
-        out.push_str("...");
-        out
-    } else {
-        joined
-    }
-}
-
-/// Formats a clean highlight-to-rewrite steering prompt anchoring the active
-/// canvas title and optional quoted excerpt with the user's instruction.
-pub fn format_steer_prompt(title: &str, excerpt: &str, instruction: &str) -> String {
-    let title = title.trim();
-    let excerpt = excerpt.trim();
-    let instruction = instruction.trim();
-    let mut parts = Vec::new();
-    if !title.is_empty() {
-        parts.push(format!("Regarding \"{title}\":"));
-    }
-    if !excerpt.is_empty() {
-        let quoted: Vec<String> = excerpt.lines().map(|l| format!("> {l}")).collect();
-        parts.push(quoted.join("\n"));
-    }
-    if !instruction.is_empty() {
-        parts.push(instruction.to_owned());
-    } else {
-        parts.push("Please revise this section in place: ".to_owned());
-    }
-    parts.join("\n\n")
-}
-
 pub(super) fn steer_canvas(app: &Rc<App>, window: &AppWindow, instruction: &str, send_now: bool) {
     let bridge = window.global::<ArtifactPanelBridge>();
     let title = bridge.get_title().to_string();
@@ -371,13 +317,6 @@ fn export_dir() -> PathBuf {
         return PathBuf::from(home);
     }
     std::env::temp_dir()
-}
-
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
 }
 
 pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str) {
@@ -429,20 +368,7 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             } else {
                 format!("{stem}.html")
             };
-            let html_doc = if raw.trim_start().starts_with("<!")
-                || raw.trim_start().starts_with("<html")
-            {
-                raw
-            } else {
-                format!(
-                    "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title>\
-                     <style>body{{max-width:820px;margin:40px auto;padding:0 20px;font-family:system-ui,sans-serif;line-height:1.6;background:#131314;color:#e8eaed}}pre{{white-space:pre-wrap;font-family:ui-monospace,monospace;background:#1e1f20;padding:16px;border-radius:8px}}</style>\
-                     </head><body><h1>{}</h1><pre>{}</pre></body></html>\n",
-                    html_escape(&title),
-                    html_escape(&title),
-                    html_escape(&raw)
-                )
-            };
+            let html_doc = clarp_presenter::artifact_panel::format_html_export_doc(&title, &raw);
             let path = export_dir().join(&filename);
             match std::fs::write(&path, html_doc.as_bytes()) {
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
@@ -467,166 +393,4 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
         _ => {}
     }
 }
-
-/// Computes a clean unified line-level diff between `old` and `new`, returning
-/// `(diff_lines, added_count, removed_count)`.
-pub fn compute_unified_diff(old: &str, new: &str) -> (Vec<DiffLine>, usize, usize) {
-    if old == new {
-        return (Vec::new(), 0, 0);
-    }
-    let old_lines: Vec<&str> = old.lines().collect();
-    let new_lines: Vec<&str> = new.lines().collect();
-
-    // Fast path for very large texts: prefix/suffix trim + replacement block.
-    if old_lines.len().saturating_mul(new_lines.len()) > 250_000 {
-        let mut prefix = 0;
-        while prefix < old_lines.len()
-            && prefix < new_lines.len()
-            && old_lines[prefix] == new_lines[prefix]
-        {
-            prefix += 1;
-        }
-        let mut suffix = 0;
-        while suffix < (old_lines.len() - prefix)
-            && suffix < (new_lines.len() - prefix)
-            && old_lines[old_lines.len() - 1 - suffix] == new_lines[new_lines.len() - 1 - suffix]
-        {
-            suffix += 1;
-        }
-        let mut out = Vec::new();
-        let del_end = old_lines.len() - suffix;
-        let add_end = new_lines.len() - suffix;
-        let adds = add_end - prefix;
-        let dels = del_end - prefix;
-        out.push(DiffLine {
-            kind: "hunk",
-            line_no: String::new(),
-            text: format!("@@ -{},{} +{},{} @@", prefix + 1, dels, prefix + 1, adds),
-        });
-        for (i, line) in old_lines[prefix..del_end].iter().enumerate() {
-            out.push(DiffLine {
-                kind: "del",
-                line_no: format!("{}", prefix + i + 1),
-                text: format!("- {line}"),
-            });
-        }
-        for (i, line) in new_lines[prefix..add_end].iter().enumerate() {
-            out.push(DiffLine {
-                kind: "add",
-                line_no: format!("{}", prefix + i + 1),
-                text: format!("+ {line}"),
-            });
-        }
-        return (out, adds, dels);
-    }
-
-    let m = old_lines.len();
-    let n = new_lines.len();
-    let mut dp = vec![vec![0u32; n + 1]; m + 1];
-    for i in (0..m).rev() {
-        for j in (0..n).rev() {
-            dp[i][j] = if old_lines[i] == new_lines[j] {
-                dp[i + 1][j + 1] + 1
-            } else {
-                dp[i + 1][j].max(dp[i][j + 1])
-            };
-        }
-    }
-
-    #[derive(Clone, Copy)]
-    enum Op {
-        Ctx(usize, usize),
-        Del(usize),
-        Add(usize),
-    }
-
-    let mut ops = Vec::with_capacity(m + n);
-    let (mut i, mut j) = (0, 0);
-    while i < m && j < n {
-        if old_lines[i] == new_lines[j] {
-            ops.push(Op::Ctx(i, j));
-            i += 1;
-            j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
-            ops.push(Op::Del(i));
-            i += 1;
-        } else {
-            ops.push(Op::Add(j));
-            j += 1;
-        }
-    }
-    while i < m {
-        ops.push(Op::Del(i));
-        i += 1;
-    }
-    while j < n {
-        ops.push(Op::Add(j));
-        j += 1;
-    }
-
-    let changed: Vec<bool> = ops.iter().map(|op| !matches!(op, Op::Ctx(_, _))).collect();
-    let mut include = vec![false; ops.len()];
-    const CONTEXT: usize = 2;
-    for (idx, &is_chg) in changed.iter().enumerate() {
-        if is_chg {
-            let lo = idx.saturating_sub(CONTEXT);
-            let hi = (idx + CONTEXT + 1).min(ops.len());
-            for flag in &mut include[lo..hi] {
-                *flag = true;
-            }
-        }
-    }
-
-    let mut out = Vec::new();
-    let mut adds = 0usize;
-    let mut dels = 0usize;
-    let mut in_hunk = false;
-    for (idx, op) in ops.iter().enumerate() {
-        if !include[idx] {
-            in_hunk = false;
-            continue;
-        }
-        if !in_hunk {
-            let (o_start, n_start) = match *op {
-                Op::Ctx(oi, ni) => (oi + 1, ni + 1),
-                Op::Del(oi) => (oi + 1, 1),
-                Op::Add(ni) => (1, ni + 1),
-            };
-            out.push(DiffLine {
-                kind: "hunk",
-                line_no: String::new(),
-                text: format!("@@ -{o_start} +{n_start} @@"),
-            });
-            in_hunk = true;
-        }
-        match *op {
-            Op::Ctx(_, ni) => out.push(DiffLine {
-                kind: "ctx",
-                line_no: format!("{}", ni + 1),
-                text: format!("  {}", new_lines[ni]),
-            }),
-            Op::Del(oi) => {
-                dels += 1;
-                out.push(DiffLine {
-                    kind: "del",
-                    line_no: format!("{}", oi + 1),
-                    text: format!("- {}", old_lines[oi]),
-                });
-            }
-            Op::Add(ni) => {
-                adds += 1;
-                out.push(DiffLine {
-                    kind: "add",
-                    line_no: format!("{}", ni + 1),
-                    text: format!("+ {}", new_lines[ni]),
-                });
-            }
-        }
-    }
-    (out, adds, dels)
-}
-
-// =============================================================================
-// Inline Citations & Right-Panel Sources Drawer
-// =============================================================================
 

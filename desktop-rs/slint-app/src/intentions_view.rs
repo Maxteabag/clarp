@@ -5,9 +5,10 @@
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
-use chrono::{DateTime, Local, Utc};
-use clarp_core::intentions::{IntentionFilter, IntentionItem, IntentionStatus};
+use chrono::Utc;
+use clarp_core::intentions::{IntentionFilter, IntentionStatus};
 use clarp_engine::Change;
+use clarp_presenter::intentions::{self as presenter, IntentionRowVm};
 use slint::{ComponentHandle, SharedString};
 
 use crate::{
@@ -20,73 +21,25 @@ thread_local! {
     static POLL: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
-fn format_stamp(epoch_ms: i64) -> String {
-    if epoch_ms <= 0 {
-        return String::new();
-    }
-    let Some(utc) = DateTime::<Utc>::from_timestamp_millis(epoch_ms) else {
-        return String::new();
-    };
-    let now = Utc::now();
-    let delta = now.signed_duration_since(utc);
-    if delta.num_seconds() < 60 {
-        return "just now".to_owned();
-    }
-    if delta.num_minutes() < 60 {
-        return format!("{}m ago", delta.num_minutes());
-    }
-    if delta.num_hours() < 24 {
-        return format!("{}h ago", delta.num_hours());
-    }
-    if delta.num_days() < 7 {
-        return format!("{}d ago", delta.num_days());
-    }
-    utc.with_timezone(&Local).format("%b %d").to_string()
-}
-
-fn progress_parts(item: &IntentionItem) -> (f32, String) {
-    let Some(p) = item.effective_progress() else {
-        return (-1.0, String::new());
-    };
-    let pct = (p * 100.0).round() as i32;
-    let label = if item.total_steps > 0 {
-        format!("{}/{} · {pct}%", item.completed_steps, item.total_steps)
-    } else {
-        format!("{pct}%")
-    };
-    (p as f32, label)
-}
-
-fn owner_label_for(engine: &clarp_engine::Engine, item: &IntentionItem) -> String {
-    if !item.owner_name.is_empty() {
-        return item.owner_name.clone();
-    }
-    if !item.owner_session.is_empty() {
-        return engine.chat_name(&item.owner_session);
-    }
-    "Unassigned".to_owned()
-}
-
-fn to_row(engine: &clarp_engine::Engine, item: &IntentionItem, selected_id: &str) -> IntentionRow {
-    let (progress, progress_label) = progress_parts(item);
+fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
     IntentionRow {
-        id: item.id.clone().into(),
-        title: item.title.clone().into(),
-        status: item.status.as_str().into(),
-        status_label: item.status.label().into(),
-        tone: item.status.tone().into(),
-        owner_label: owner_label_for(engine, item).into(),
-        owner_session: item.owner_session.clone().into(),
-        checkpoint: item.checkpoint.clone().into(),
-        evidence_count: item.evidence.len() as i32,
-        prompt_count: item.all_prompt_entries().len() as i32,
-        progress,
-        progress_label: progress_label.into(),
-        live_working: item.is_live_working(),
-        updated_label: format_stamp(item.updated_at).into(),
-        tracked: item.is_tracked(),
-        linked_plan_id: item.linked_plan_id.clone().into(),
-        selected: item.id == selected_id,
+        id: r.id.into(),
+        title: r.title.into(),
+        status: r.status.into(),
+        status_label: r.status_label.into(),
+        tone: r.tone.into(),
+        owner_label: r.owner_label.into(),
+        owner_session: r.owner_session.into(),
+        checkpoint: r.checkpoint.into(),
+        evidence_count: r.evidence_count,
+        prompt_count: r.prompt_count,
+        progress: r.progress,
+        progress_label: r.progress_label.into(),
+        live_working: r.live_working,
+        updated_label: r.updated_label.into(),
+        tracked: r.tracked,
+        linked_plan_id: r.linked_plan_id.into(),
+        selected: r.selected,
     }
 }
 
@@ -227,114 +180,84 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let engine = app.engine.borrow();
+    let vm = {
+        let engine = app.engine.borrow();
+        presenter::project_intentions_surface(&*engine, Utc::now())
+    };
     let bridge = window.global::<IntentionsBridge>();
-    let selected_id = engine.selected_intention_id().to_owned();
-    let rows: Vec<IntentionRow> = engine
-        .filtered_intentions()
-        .into_iter()
-        .map(|item| to_row(&engine, item, &selected_id))
-        .collect();
-    let uncaptured: Vec<IntentionRow> = engine
-        .filtered_uncaptured_intentions()
-        .into_iter()
-        .map(|item| to_row(&engine, item, &selected_id))
-        .collect();
-    let summary = engine.intentions_summary();
+    let rows: Vec<IntentionRow> = vm.items.into_iter().map(to_slint_row).collect();
+    let uncaptured: Vec<IntentionRow> = vm.uncaptured.into_iter().map(to_slint_row).collect();
 
     model_sync::sync_model_rc(&bridge.get_items(), rows, |m| bridge.set_items(m));
     model_sync::sync_model_rc(&bridge.get_uncaptured(), uncaptured, |m| {
         bridge.set_uncaptured(m)
     });
     bridge.set_show_uncaptured(SHOW_UNCAPTURED.with(Cell::get));
-    bridge.set_filter(engine.intentions_filter().id().into());
-    let query = engine.intentions_query();
-    if bridge.get_query().as_str() != query {
-        bridge.set_query(query.into());
+    bridge.set_filter(vm.filter.into());
+    if bridge.get_query().as_str() != vm.query.as_str() {
+        bridge.set_query(vm.query.into());
     }
-    bridge.set_count_active(summary.active_open_count() as i32);
-    bridge.set_count_attention(summary.attention as i32);
-    bridge.set_count_done(summary.finished_count() as i32);
-    bridge.set_count_all(summary.total as i32);
-    bridge.set_count_uncaptured(summary.uncaptured_count.max(engine.uncaptured_intentions().len()) as i32);
-    bridge.set_loading(engine.intentions_loading());
-    bridge.set_mutating(engine.intentions_mutating());
-    bridge.set_error(engine.intentions_error().into());
-    bridge.set_notice(engine.intentions_notice().into());
+    bridge.set_count_active(vm.count_active);
+    bridge.set_count_attention(vm.count_attention);
+    bridge.set_count_done(vm.count_done);
+    bridge.set_count_all(vm.count_all);
+    bridge.set_count_uncaptured(vm.count_uncaptured);
+    bridge.set_loading(vm.loading);
+    bridge.set_mutating(vm.mutating);
+    bridge.set_error(vm.error.into());
+    bridge.set_notice(vm.notice.into());
+    bridge.set_evidence_gate_id(vm.evidence_gate_id.into());
+    bridge.set_evidence_gate_message(vm.evidence_gate_message.into());
 
-    if let Some((gate_id, gate_msg)) = engine.intentions_evidence_gate() {
-        bridge.set_evidence_gate_id(gate_id.into());
-        bridge.set_evidence_gate_message(gate_msg.into());
-    } else {
-        bridge.set_evidence_gate_id(SharedString::new());
-        bridge.set_evidence_gate_message(SharedString::new());
-    }
-
-    if let Some(sel) = engine.selected_intention() {
-        let (progress, progress_label) = progress_parts(sel);
-        let workers = sel
-            .worker_sessions
-            .iter()
-            .map(|w| engine.chat_name(w))
-            .collect::<Vec<_>>()
-            .join(", ");
+    if let Some(sel) = vm.selected {
         let prompts: Vec<IntentionPromptView> = sel
-            .all_prompt_entries()
+            .prompts
             .into_iter()
-            .map(|entry| IntentionPromptView {
-                text: entry.text.into(),
-                session: if entry.session.is_empty() {
-                    SharedString::new()
-                } else {
-                    engine.chat_name(&entry.session).into()
-                },
-                time_label: format_stamp(entry.timestamp_ms).into(),
+            .map(|p| IntentionPromptView {
+                text: p.text.into(),
+                session: p.session.into(),
+                time_label: p.time_label.into(),
             })
             .collect();
         let evidence: Vec<IntentionEvidenceView> = sel
             .evidence
-            .iter()
+            .into_iter()
             .map(|ev| IntentionEvidenceView {
-                kind: ev.kind.clone().into(),
-                label: ev.display_label().into(),
-                target: ev.target.clone().into(),
-                clickable: ev.web_url().is_some(),
+                kind: ev.kind.into(),
+                label: ev.label.into(),
+                target: ev.target.into(),
+                clickable: ev.clickable,
             })
             .collect();
         let history: Vec<IntentionHistoryView> = sel
-            .status_history
-            .iter()
-            .rev()
+            .history
+            .into_iter()
             .map(|h| IntentionHistoryView {
-                status_label: h.status.label().into(),
-                tone: h.status.tone().into(),
-                actor: h.actor.clone().into(),
-                note: h.note.clone().into(),
-                time_label: format_stamp(h.at_ms).into(),
+                status_label: h.status_label.into(),
+                tone: h.tone.into(),
+                actor: h.actor.into(),
+                note: h.note.into(),
+                time_label: h.time_label.into(),
             })
             .collect();
 
         bridge.set_has_selected(true);
-        bridge.set_sel_id(sel.id.clone().into());
-        bridge.set_sel_title(sel.title.clone().into());
-        bridge.set_sel_summary(sel.summary.clone().into());
-        bridge.set_sel_status(sel.status.as_str().into());
-        bridge.set_sel_status_label(sel.status.label().into());
-        bridge.set_sel_tone(sel.status.tone().into());
-        bridge.set_sel_tracked(sel.is_tracked());
-        bridge.set_sel_owner_label(owner_label_for(&engine, sel).into());
-        bridge.set_sel_owner_session(sel.owner_session.clone().into());
-        bridge.set_sel_live_state(if sel.is_live_working() {
-            sel.live_state.replace('_', " ").into()
-        } else {
-            SharedString::new()
-        });
-        bridge.set_sel_workers(workers.into());
-        bridge.set_sel_checkpoint(sel.checkpoint.clone().into());
-        bridge.set_sel_progress(progress);
-        bridge.set_sel_progress_label(progress_label.into());
-        bridge.set_sel_updated_label(format_stamp(sel.updated_at).into());
-        bridge.set_sel_linked_plan_id(sel.linked_plan_id.clone().into());
+        bridge.set_sel_id(sel.id.into());
+        bridge.set_sel_title(sel.title.into());
+        bridge.set_sel_summary(sel.summary.into());
+        bridge.set_sel_status(sel.status.into());
+        bridge.set_sel_status_label(sel.status_label.into());
+        bridge.set_sel_tone(sel.tone.into());
+        bridge.set_sel_tracked(sel.tracked);
+        bridge.set_sel_owner_label(sel.owner_label.into());
+        bridge.set_sel_owner_session(sel.owner_session.into());
+        bridge.set_sel_live_state(sel.live_state.into());
+        bridge.set_sel_workers(sel.workers.into());
+        bridge.set_sel_checkpoint(sel.checkpoint.into());
+        bridge.set_sel_progress(sel.progress);
+        bridge.set_sel_progress_label(sel.progress_label.into());
+        bridge.set_sel_updated_label(sel.updated_label.into());
+        bridge.set_sel_linked_plan_id(sel.linked_plan_id.into());
         model_sync::sync_model_rc(&bridge.get_sel_prompts(), prompts, |m| {
             bridge.set_sel_prompts(m)
         });

@@ -60,14 +60,11 @@ pub mod en {
     pub(crate) use marked as tr;
 }
 
-/// Text marked with `en::tr!` (or any English the catalog holds) in the
-/// app's language now; English when it has no translation.
-pub fn local(english: &str) -> String {
-    if english.is_empty() {
-        return String::new();
-    }
-    clarp_core::i18n::translate("", english, "", None, &[])
-}
+pub use clarp_presenter::settings::{
+    Choice, SECTIONS, local, number_text, section_title, shown_number, stepped, steps,
+};
+#[cfg(test)]
+use clarp_presenter::settings::with_unit;
 
 impl Entry {
     /// The label in the app's language.
@@ -102,24 +99,6 @@ pub type Setter<T> = Rc<dyn Fn(&Rc<App>, &AppWindow, T)>;
 pub type Run = Rc<dyn Fn(&Rc<App>, &AppWindow)>;
 pub type Pick = Rc<dyn Fn(&Rc<App>, &AppWindow, &str)>;
 
-/// One option of a choice: the value stored, the label shown, a line about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
-    pub value: String,
-    pub label: String,
-    pub description: String,
-}
-
-impl Choice {
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
-        Choice { value: value.into(), label: label.into(), description: String::new() }
-    }
-
-    pub fn about(self, description: impl Into<String>) -> Self {
-        Choice { description: description.into(), ..self }
-    }
-}
-
 #[derive(Clone)]
 pub enum Control {
     /// On or off: Enter and Space switch it.
@@ -131,49 +110,6 @@ pub enum Control {
     Number { get: Getter<f64>, set: Setter<f64>, min: f64, max: f64, step: f64, unit: &'static str },
     /// Opens something (a dialog, the font picker).
     Action { run: Run },
-}
-
-/// `now` moved `delta` steps, kept within `min..=max`.
-pub fn stepped(now: f64, delta: i32, min: f64, max: f64, step: f64) -> f64 {
-    tidy(now + f64::from(delta) * step, places(now, step)).clamp(min, max)
-}
-
-/// Rounds away float noise at `places` decimals (0.1 + 0.2 is 0.3).
-fn tidy(value: f64, places: usize) -> f64 {
-    let scale = 10f64.powi(places as i32);
-    (value * scale).round() / scale
-}
-
-/// The decimals a value needs: its step's, or its own when it falls
-/// between steps (12.5 with a step of 1).
-fn places(value: f64, step: f64) -> usize {
-    decimals(step).max(decimals(tidy(value, 6)))
-}
-
-/// How many decimals a step needs: 1 → 0, 0.05 → 2.
-fn decimals(step: f64) -> usize {
-    (0..6).find(|places| {
-        let scale = 10f64.powi(*places);
-        ((step * scale).round() - step * scale).abs() < 1e-9
-    }).unwrap_or(6) as usize
-}
-
-/// A number as stored and listed: as many decimals as its step needs.
-pub fn number_text(value: f64, step: f64) -> String {
-    let places = places(value, step);
-    format!("{:.*}", places, tidy(value, places))
-}
-
-/// The steps from `min` to `max`, with `now` among them when it falls between.
-pub fn steps(min: f64, max: f64, step: f64, now: f64) -> Vec<f64> {
-    let count = ((max - min) / step).round().max(0.0) as usize;
-    let mut out: Vec<f64> = (0..=count).map(|i| tidy(min + i as f64 * step, decimals(step))).collect();
-    let now = tidy(now, places(now, step));
-    if now >= min && now <= max && !out.iter().any(|v| (v - now).abs() < 1e-9) {
-        out.push(now);
-        out.sort_by(f64::total_cmp);
-    }
-    out
 }
 
 /// A user setting, registered once; the settings page and Ctrl+K show it.
@@ -503,82 +439,6 @@ impl Setting {
     }
 }
 
-/// A number's text with its unit, as the settings page shows it.
-pub fn with_unit(number: &str, unit: &str) -> String {
-    match unit {
-        "" => number.to_owned(),
-        "%" => format!("{number}%"),
-        unit => format!("{number} {unit}"),
-    }
-}
-
-/// A number as the settings page shows it, in the app's language: its
-/// decimal separator, and the unit written as the language writes it.
-pub fn shown_number(value: f64, step: f64, unit: &str) -> String {
-    let places = places(value, step);
-    let number = clarp_core::i18n::format::decimal(clarp_core::i18n::current(), tidy(value, places), places as u8);
-    match unit {
-        "" => number,
-        // i18n: Settings, a size or distance value; {} is the number, "px" is pixels
-        "px" => tr!("{} px", number),
-        // i18n: Settings, a percentage value; {} is the number
-        "%" => tr!("{}%", number),
-        // i18n: Settings, a time value; {} is the number, "ms" is milliseconds
-        "ms" => tr!("{} ms", number),
-        // i18n: Settings, a time value; {} is the number, "min" is minutes (abbreviated)
-        "min" => tr!("{} min", number),
-        // i18n: Settings, a memory size; {} is the number, "MB" is megabytes
-        "MB" => tr!("{} MB", number),
-        unit => with_unit(&number, unit),
-    }
-}
-
-/// A section's title as the settings page shows it, in the app's language
-/// (`section` stays the English that identifies it).
-pub fn section_title(section: &str) -> String {
-    match section {
-        // i18n: Settings page, section heading in capitals: chat settings (noun)
-        "CHATS" => tr!("CHATS"),
-        // i18n: Settings page, section heading in capitals: features still being tried (noun)
-        "EXPERIMENTS" => tr!("EXPERIMENTS"),
-        // i18n: Settings page, section heading in capitals: what happens when the app opens (noun)
-        "STARTUP" => tr!("STARTUP"),
-        // i18n: Settings page, section heading in capitals: whether new agents get a contact's name and persona
-        "AGENT IDENTITY" => tr!("AGENT IDENTITY"),
-        // i18n: Settings page, section heading in capitals: how the app looks (noun)
-        "APPEARANCE" => tr!("APPEARANCE"),
-        // i18n: Settings page, section heading in capitals: fonts and text sizes (noun)
-        "TYPOGRAPHY" => tr!("TYPOGRAPHY"),
-        // i18n: Settings page, section heading in capitals: spacing and placement of the window's parts (noun)
-        "LAYOUT" => tr!("LAYOUT"),
-        // i18n: Settings page, section heading in capitals: colour settings (noun)
-        "COLOURS" => tr!("COLOURS"),
-        // i18n: Settings page, section heading in capitals: spoken replies and voice settings
-        "VOICE & AUDIO" => tr!("VOICE & AUDIO"),
-        // i18n: Settings page, section heading in capitals: notification settings (noun)
-        "NOTIFICATIONS" => tr!("NOTIFICATIONS"),
-        // i18n: Settings page, section heading in capitals: how the app behaves (noun)
-        "BEHAVIOUR" => tr!("BEHAVIOUR"),
-        // i18n: Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
-        "HOST" => tr!("HOST"),
-        // i18n: Settings page, section heading in capitals: the Host's tool processes kept running between messages
-        "KEPT PROCESSES" => tr!("KEPT PROCESSES"),
-        // i18n: Settings page, section heading in capitals: how the Host is doing (its diagnostics); Host is the product noun
-        "HOST STATUS" => tr!("HOST STATUS"),
-        // i18n: Settings page, section heading in capitals: keyboard settings and key bindings (noun)
-        "KEYBOARD" => tr!("KEYBOARD"),
-        // i18n: Settings page, section heading in capitals: the settings file and actions on every setting
-        "ALL SETTINGS" => tr!("ALL SETTINGS"),
-        // i18n: Settings page, section heading in capitals: the app's and the Host's versions
-        "ABOUT" => tr!("ABOUT"),
-        // i18n: Settings page, section heading in capitals: diagnostic recorders for reporting bugs (noun)
-        "DIAGNOSTICS" => tr!("DIAGNOSTICS"),
-        // i18n: Settings page, section heading in capitals: problems found in the settings file and the result of an export or import
-        "SETTINGS FILE" => tr!("SETTINGS FILE"),
-        other => local(other),
-    }
-}
-
 /// Puts every setting in `section` back to its default; how many changed.
 pub fn reset_section(app: &Rc<App>, window: &AppWindow, section: &str) -> usize {
     settings().iter().filter(|s| s.section == section).filter(|s| s.reset(app, window)).count()
@@ -588,28 +448,6 @@ pub fn reset_section(app: &Rc<App>, window: &AppWindow, section: &str) -> usize 
 pub fn reset_all(app: &Rc<App>, window: &AppWindow) -> usize {
     settings().iter().filter(|s| s.reset(app, window)).count()
 }
-
-/// The settings page's sections, in order; a setting in another section
-/// gets one of its own after these.
-pub const SECTIONS: &[&str] = &[
-    "CHATS",
-    "EXPERIMENTS",
-    "STARTUP",
-    "AGENT IDENTITY",
-    "APPEARANCE",
-    "TYPOGRAPHY",
-    "LAYOUT",
-    "COLOURS",
-    "VOICE & AUDIO",
-    "NOTIFICATIONS",
-    "BEHAVIOUR",
-    "HOST",
-    "KEPT PROCESSES",
-    "HOST STATUS",
-    "KEYBOARD",
-    "ALL SETTINGS",
-    "ABOUT",
-];
 
 thread_local! {
     static SETTINGS: Rc<Vec<Setting>> = Rc::new(settings::register());

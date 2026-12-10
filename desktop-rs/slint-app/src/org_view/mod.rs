@@ -12,15 +12,16 @@ mod governance;
 mod rooms;
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use chrono::{Local, TimeZone};
 use clarp_core::org_client::{
     self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig, OrgRoomMessage,
     OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
+use clarp_presenter::org::{
+    self as org_presenter, format_role_map, format_ts_ms, parse_role_map, short_hash, split_csv,
+};
 use slint::{ComponentHandle, SharedString};
 use tokio::task::JoinHandle;
 
@@ -48,53 +49,6 @@ struct OrgState {
 
 thread_local! {
     static STATE: RefCell<OrgState> = RefCell::new(OrgState::default());
-}
-
-fn split_csv(raw: &str) -> Vec<String> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
-fn parse_role_map(raw: &str) -> BTreeMap<String, String> {
-    let mut map = BTreeMap::new();
-    for entry in raw.split(',') {
-        if let Some((k, v)) = entry.split_once('=') {
-            let k = k.trim();
-            let v = v.trim();
-            if !k.is_empty() && !v.is_empty() {
-                map.insert(k.to_owned(), v.to_owned());
-            }
-        }
-    }
-    map
-}
-
-fn format_role_map(map: &BTreeMap<String, String>) -> String {
-    map.iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-fn short_hash(hash: &str) -> String {
-    if hash.len() <= 12 {
-        hash.to_owned()
-    } else {
-        hash[..12].to_owned()
-    }
-}
-
-fn format_ts_ms(ts_ms: i64) -> String {
-    if ts_ms <= 0 {
-        return String::new();
-    }
-    match Local.timestamp_millis_opt(ts_ms).single() {
-        Some(dt) => dt.format("%Y-%m-%d %H:%M:%S").to_string(),
-        None => ts_ms.to_string(),
-    }
 }
 
 fn set_busy(window: &AppWindow, busy: bool) {
@@ -169,37 +123,14 @@ fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
 }
 
 fn apply_bundle_to_bridge(window: &AppWindow, bundle: &OrgSignedBundle) {
+    let vm = org_presenter::project_bundle(bundle);
     let bridge = window.global::<OrgBridge>();
-    bridge.set_bundle_revision(bundle.revision.to_string().into());
-    bridge.set_bundle_classification(bundle.effective_classification.clone().into());
-    bridge.set_bundle_local_stt(
-        if bundle.require_local_stt {
-            "Local STT required"
-        } else {
-            "Local STT optional"
-        }
-        .into(),
-    );
-    bridge.set_bundle_signature(bundle.signature.clone().into());
-    bridge.set_bundle_etag(bundle.etag.clone().unwrap_or_default().into());
-    let summary = format!(
-        "Org rules: {} · Group rules: {} · Denied tools: {} · Denied domains: {} · Skills: {} · MCP servers: {}",
-        bundle.org_rules.len(),
-        bundle.group_rules.len(),
-        if bundle.denied_tools.is_empty() {
-            "none".to_owned()
-        } else {
-            bundle.denied_tools.join(", ")
-        },
-        if bundle.denied_domains.is_empty() {
-            "none".to_owned()
-        } else {
-            bundle.denied_domains.join(", ")
-        },
-        bundle.skills.len(),
-        bundle.mcp_servers.len(),
-    );
-    bridge.set_bundle_summary(summary.into());
+    bridge.set_bundle_revision(vm.revision.into());
+    bridge.set_bundle_classification(vm.classification.into());
+    bridge.set_bundle_local_stt(vm.local_stt_label.into());
+    bridge.set_bundle_signature(vm.signature.into());
+    bridge.set_bundle_etag(vm.etag.into());
+    bridge.set_bundle_summary(vm.summary.into());
 }
 
 

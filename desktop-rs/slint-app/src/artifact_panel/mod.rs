@@ -31,17 +31,21 @@ mod zoom;
 mod tests;
 
 #[allow(unused_imports)]
-pub use canvas::{compute_unified_diff, excerpt_around_offset, format_steer_prompt};
+pub use clarp_presenter::artifact_panel::{
+    CanvasRevision, Citation, DiffLine, PanelRoute, artifact_summary, compute_unified_diff,
+    excerpt_around_offset, extract_citations, format_file_size, format_steer_prompt,
+    is_image_file_artifact, is_pdf_artifact, kind_badge, list_fingerprint, normalize_zoom,
+    panel_route_for_artifact, parse_file_url, zoom_label,
+};
 #[allow(unused_imports)]
 pub use citations::{
-    extract_citations, message_sources_chips, message_sources_count, open_message_sources,
-    open_source_target, parse_file_url, sync_aux_tabs, update_pane_citations,
+    message_sources_chips, message_sources_count, open_message_sources, open_source_target,
+    sync_aux_tabs, update_pane_citations,
 };
 pub use pdf::{open_pdf, settle_inline_fetches};
 #[allow(unused_imports)]
 pub use zoom::{
-    normalize_zoom, pointer_in_panel, set_zoom, should_handle_zoom, step_zoom, zoom_in,
-    zoom_label, zoom_out, zoom_reset,
+    pointer_in_panel, set_zoom, should_handle_zoom, step_zoom, zoom_in, zoom_out, zoom_reset,
 };
 
 use canvas::{
@@ -56,35 +60,6 @@ struct MessageContext {
     session: String,
     message_id: String,
     markdown: String,
-}
-
-/// One extracted citation reference (web URL or local `file://` line range)
-/// collected from an assistant reply for inline chips and the Sources drawer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Citation {
-    pub kind: String,
-    pub label: String,
-    pub title: String,
-    pub snippet: String,
-    pub target: String,
-}
-
-/// One revision snapshot tracked inside the Living Canvas version history.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CanvasRevision {
-    pub version: i32,
-    pub label: String,
-    pub summary: String,
-    pub stamp: String,
-    pub text: String,
-}
-
-/// One line in a unified diff comparing two Living Canvas revisions.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DiffLine {
-    pub kind: &'static str,
-    pub line_no: String,
-    pub text: String,
 }
 
 #[derive(Clone)]
@@ -134,17 +109,6 @@ struct PendingInlineFetch {
     purpose: &'static str,
     file_name: String,
     cache_key: String,
-}
-
-/// How an artifact item should open when selected inside `ArtifactSidePanel`
-/// (from the Artifacts list or via Next/Prev stepping). Every route stays
-/// inline inside the side panel and never auto-spawns an external window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PanelRoute {
-    Report,
-    Pdf,
-    ImageFile,
-    Summary,
 }
 
 thread_local! {
@@ -229,79 +193,6 @@ pub(crate) fn trim_caches(window: &AppWindow) {
 pub fn is_fullscreen(window: &AppWindow) -> bool {
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.get_open() && bridge.get_fullscreen()
-}
-
-/// True when `artifact` is a PDF `file` artifact that should render inline in
-/// `ArtifactSidePanel` rather than spawning a separate external window.
-pub fn is_pdf_artifact(artifact: &Value) -> bool {
-    if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return false;
-    }
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if mime == "application/pdf" || mime.ends_with("/pdf") {
-        return true;
-    }
-    for key in ["file_name", "url", "title"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let trimmed = s.split('?').next().unwrap_or(s).trim();
-            if trimmed.len() >= 4 && trimmed[trimmed.len() - 4..].eq_ignore_ascii_case(".pdf") {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// True when `artifact` is a raster image `file` artifact (PNG/JPEG/WebP/GIF/BMP).
-pub fn is_image_file_artifact(artifact: &Value) -> bool {
-    if artifact.get("type").and_then(Value::as_str) != Some("file") {
-        return false;
-    }
-    let mime = artifact
-        .get("mime_type")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if mime.starts_with("image/") && mime != "image/svg+xml" {
-        return true;
-    }
-    for key in ["file_name", "url"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let clean = s.split('?').next().unwrap_or(s).to_ascii_lowercase();
-            if [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]
-                .iter()
-                .any(|ext| clean.ends_with(ext))
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Pure routing decision for opening an artifact inside `ArtifactSidePanel`.
-pub(crate) fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRoute {
-    let kind = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
-    if is_pdf_artifact(artifact) {
-        return PanelRoute::Pdf;
-    }
-    if is_image_file_artifact(artifact) {
-        return PanelRoute::ImageFile;
-    }
-    if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
-        || (kind == "plan" && clarp_core::artifact_summary::plan_marker(artifact).is_some())
-        || kind == "html_form"
-        || artifact
-            .as_object()
-            .is_some_and(clarp_core::text::artifact_is_viewable_report)
-    {
-        return PanelRoute::Report;
-    }
-    PanelRoute::Summary
 }
 
 pub fn bind(window: &AppWindow) {
@@ -651,100 +542,6 @@ fn open_current_external(app: &App) {
     }
 }
 
-fn kind_badge(artifact: &Value) -> String {
-    if is_pdf_artifact(artifact) {
-        return "PDF".into();
-    }
-    if is_image_file_artifact(artifact) {
-        return "IMAGE".into();
-    }
-    let raw = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
-    match raw {
-        "html_form" => {
-            if artifact.get("mode").and_then(Value::as_str) == Some("report")
-                || artifact.get("payload").and_then(|p| p.get("mode")).and_then(Value::as_str) == Some("report")
-            {
-                "REPORT".into()
-            } else {
-                "HTML".into()
-            }
-        }
-        "report" | "document" => "REPORT".into(),
-        "plan" => "PLAN".into(),
-        "research" => "RESEARCH".into(),
-        "code_change" => "DIFF".into(),
-        "data" => "TABLE".into(),
-        "release" => "RELEASE".into(),
-        "file" => "FILE".into(),
-        "media" | "image" => "IMAGE".into(),
-        "video" => "VIDEO".into(),
-        "audio" => "AUDIO".into(),
-        "decision" => "DECISION".into(),
-        "question" => "QUESTION".into(),
-        "" => "ARTIFACT".into(),
-        other => other.to_ascii_uppercase(),
-    }
-}
-
-fn artifact_summary(artifact: &Value) -> String {
-    for key in ["summary", "subtitle", "description", "status"] {
-        if let Some(s) = artifact.get(key).and_then(Value::as_str) {
-            let line = crate::view::one_line(s);
-            if !line.is_empty() {
-                return line;
-            }
-        }
-    }
-    String::new()
-}
-
-fn artifact_stamp(artifact: &Value) -> String {
-    let ts = artifact
-        .get("updated_at")
-        .or_else(|| artifact.get("created_at"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if ts.is_empty() {
-        return String::new();
-    }
-    chrono::DateTime::parse_from_rfc3339(ts)
-        .map(|t| t.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
-}
-
-fn format_file_size(bytes: i64) -> String {
-    if bytes >= 1 << 20 {
-        format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
-    } else if bytes > 0 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
-    } else {
-        String::new()
-    }
-}
-
-/// Lightweight fingerprint for `sync_chat_artifacts` so repeated streaming
-/// updates skip allocating `PanelArtifactItem` rows and parsing timestamps
-/// when the chat's artifact list and active selection are unchanged.
-fn list_fingerprint(session: &str, current: &str, artifacts: &[Value]) -> String {
-    use std::fmt::Write;
-    let mut out = String::with_capacity(64 + artifacts.len() * 32);
-    let _ = write!(out, "{session}\0{current}\0{}", artifacts.len());
-    for a in artifacts {
-        let id = a.get("artifact_id").and_then(Value::as_str).unwrap_or_default();
-        if id.is_empty() {
-            continue;
-        }
-        let kind = a.get("type").and_then(Value::as_str).unwrap_or_default();
-        let title = a.get("title").and_then(Value::as_str).unwrap_or_default();
-        let file_name = a.get("file_name").and_then(Value::as_str).unwrap_or_default();
-        let summary = a.get("summary").and_then(Value::as_str).unwrap_or_default();
-        let status = a.get("status").and_then(Value::as_str).unwrap_or_default();
-        let ts = a.get("updated_at").or_else(|| a.get("created_at")).and_then(Value::as_str).unwrap_or_default();
-        let _ = write!(out, "\x1f{id}\x1e{kind}\x1e{title}\x1e{file_name}\x1e{summary}\x1e{status}\x1e{ts}");
-    }
-    out
-}
-
 /// Lightweight background sync when the side panel is closed: keeps the
 /// nav-rail artifact badge count current without allocating `PanelArtifactItem`
 /// rows or instantiating hidden list widgets on every conversation update.
@@ -778,7 +575,7 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
         app.engine.borrow().artifacts_for_session(&session)
     };
     let current = CURRENT_ID.with(|c| c.borrow().clone());
-    let fp = list_fingerprint(&session, &current, &artifacts);
+    let fp = clarp_presenter::artifact_panel::list_fingerprint(&session, &current, &artifacts);
     let bridge = window.global::<ArtifactPanelBridge>();
     let cached_len = LIST_IDS.with(|l| l.borrow().len());
     if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
@@ -786,45 +583,22 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     {
         return;
     }
-    let mut ids = Vec::with_capacity(artifacts.len());
-    let mut items = Vec::with_capacity(artifacts.len());
-    let mut current_index: i32 = -1;
-    // Newest first (`artifacts_for_session` is already ordered newest-first).
-    for (idx, a) in artifacts.iter().enumerate() {
-        let id = a.get("artifact_id").and_then(Value::as_str).unwrap_or_default().to_owned();
-        if id.is_empty() {
-            continue;
-        }
-        let title = if a.get("type").and_then(Value::as_str) == Some("file") {
-            a.get("file_name")
-                .or_else(|| a.get("title"))
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&id)
-                .to_owned()
-        } else {
-            a.get("title")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&id)
-                .to_owned()
-        };
-        let active = !current.is_empty() && id == current;
-        if active {
-            current_index = idx as i32;
-        }
-        ids.push(id.clone());
-        items.push(PanelArtifactItem {
-            id: id.into(),
-            kind: kind_badge(a).into(),
-            title: title.into(),
-            summary: artifact_summary(a).into(),
-            stamp: artifact_stamp(a).into(),
-            active,
-        });
-    }
+    let projected = clarp_presenter::artifact_panel::project_panel_artifacts(&artifacts, &current);
+    let items: Vec<PanelArtifactItem> = projected
+        .items
+        .into_iter()
+        .map(|item| PanelArtifactItem {
+            id: item.id.into(),
+            kind: item.kind.into(),
+            title: item.title.into(),
+            summary: item.summary.into(),
+            stamp: item.stamp.into(),
+            active: item.active,
+        })
+        .collect();
     let total = items.len() as i32;
-    LIST_IDS.with(|l| *l.borrow_mut() = ids);
+    let current_index = projected.current_index;
+    LIST_IDS.with(|l| *l.borrow_mut() = projected.ids);
     LIST_SESSION.with(|s| *s.borrow_mut() = session);
     LIST_FINGERPRINT.with(|last| *last.borrow_mut() = fp);
     crate::model_sync::sync_model_rc(&bridge.get_items(), items, |m| bridge.set_items(m));

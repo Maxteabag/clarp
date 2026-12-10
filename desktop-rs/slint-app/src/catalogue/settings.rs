@@ -6,49 +6,15 @@ use std::rc::Rc;
 
 use clarp_core::reading_theme::{self, FontOverride};
 use clarp_engine::Change;
+use clarp_presenter::settings as presenter;
 use serde_json::Value;
 
 use clarp_core::tr;
 
+pub use clarp_presenter::settings::COORDINATION_LINE;
+
 use super::{Choice, Entry, Setting, e, en, keyed, shown};
 use crate::{App, AppWindow};
-
-/// Tool activity's options, in the app's language: (label, the line about it).
-fn activity_options() -> [(String, String); 4] {
-    [
-        (
-            // i18n: Settings > Tool activity, option (adjective): every turn's tool calls folded into one row
-            tr!("Grouped"),
-            // i18n: Settings > Tool activity, the line under the option "Grouped"
-            tr!("One collapsible work row per turn."),
-        ),
-        (
-            // i18n: Settings > Tool activity, option: every tool call is always shown
-            tr!("Always visible"),
-            // i18n: Settings > Tool activity, the line under the option "Always visible"
-            tr!("Every tool call as its own row."),
-        ),
-        (
-            // i18n: Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
-            tr!("Group old"),
-            // i18n: Settings > Tool activity, the line under the option "Group old"
-            tr!("Recent calls shown; older ones grouped."),
-        ),
-        (
-            // i18n: Settings > Tool activity, option: tool calls are hidden once the turn is finished
-            tr!("Hide when done"),
-            // i18n: Settings > Tool activity, the line under the option "Hide when done"
-            tr!("Visible only while the turn runs."),
-        ),
-    ]
-}
-/// This device shows the quiet line where agent messages were (#653).
-pub const COORDINATION_LINE: &str = "conversation/coordinationLine";
-/// The double-press windows offered, in milliseconds.
-const DOUBLE_PRESS: [u64; 8] = [150, 200, 250, 300, 400, 500, 700, 1000];
-/// The chat's font sizes offered, in pixels.
-const FONT_SIZE_MIN: f64 = 11.0;
-const FONT_SIZE_MAX: f64 = 28.0;
 
 pub(super) fn register() -> Vec<Setting> {
     let mut all = Vec::new();
@@ -149,7 +115,7 @@ fn chats() -> Vec<Setting> {
                 &["tools"],
             ),
             "CHATS",
-            |_| activity_options().into_iter().enumerate().map(|(i, (label, about))| Choice::new(i.to_string(), label).about(about)).collect(),
+            |_| presenter::activity_options().into_iter().enumerate().map(|(i, (label, about))| Choice::new(i.to_string(), label).about(about)).collect(),
             |app| app.engine.borrow().activity_mode().clamp(0, clarp_core::presentation::HIDE_WHEN_DONE).to_string(),
             |app, _, value| {
                 if let Ok(mode) = value.parse() {
@@ -386,22 +352,7 @@ fn experiments() -> Vec<Setting> {
                 &["detail level", "explanation", "verbosity", "narration", "audience", "explanations"],
             ),
             "EXPERIMENTS",
-            |_| {
-                clarp_engine::Engine::narrator_detail_levels()
-                    .iter()
-                    .enumerate()
-                    .map(|(i, name)| {
-                        let about = if i == 0 {
-                            // i18n: Settings > Tool detail, the line beside the first level: it explains tools without an AI model
-                            tr!("No AI")
-                        } else {
-                            // i18n: Settings > Tool detail, the line beside the other levels: an AI model writes the explanations
-                            tr!("Uses AI")
-                        };
-                        Choice::new(i.to_string(), detail_level_name(i, name)).about(about)
-                    })
-                    .collect()
-            },
+            |_| presenter::narrator_detail_choices(),
             |app| app.engine.borrow().narrator_detail_level().clamp(0, 4).to_string(),
             |app, _, value| {
                 if let Ok(level) = value.parse() {
@@ -410,38 +361,6 @@ fn experiments() -> Vec<Setting> {
             },
         ),
     ]
-}
-
-/// A tool-detail level's name in the app's language (`clarp_core::narrator`
-/// keeps them in English).
-fn detail_level_name(level: usize, english: &str) -> String {
-    match level {
-        // i18n: Settings > Tool detail, level 1 of 5 (noun): explanations written for developers, the original tool calls
-        0 => tr!("Developer"),
-        // i18n: Settings > Tool detail, level 2 of 5 (adjective): actions with commands and paths
-        1 => tr!("Technical"),
-        // i18n: Settings > Tool detail, level 3 of 5 (adjective): actions with key technical details
-        2 => tr!("Balanced"),
-        // i18n: Settings > Tool detail, level 4 of 5: everyday language, no code or paths
-        3 => tr!("Plain English"),
-        // i18n: Settings > Tool detail, level 5 of 5 (a playful name): explained so simply a grandmother would follow, no technical terms
-        4 => tr!("Grandma"),
-        _ => super::local(english),
-    }
-}
-
-/// An agent picture size's name in the app's language (`avatar_view` keeps
-/// them in English).
-fn avatar_size_name(id: &str, english: &str) -> String {
-    match id {
-        // i18n: Settings > Agent picture size, option (adjective): the small portrait size
-        "small" => tr!("size" => "Small"),
-        // i18n: Settings > Agent picture size, option (adjective): the medium portrait size
-        "medium" => tr!("size" => "Medium"),
-        // i18n: Settings > Agent picture size, option (adjective): the large portrait size
-        "large" => tr!("size" => "Large"),
-        _ => super::local(english),
-    }
 }
 
 fn startup() -> Vec<Setting> {
@@ -575,7 +494,7 @@ fn appearance() -> Vec<Setting> {
                     .iter()
                     .map(|(id, label, sizes)| {
                         // i18n: Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
-                        let shown = tr!("{0} · {1} px", avatar_size_name(id, label), sizes.row);
+                        let shown = tr!("{0} · {1} px", presenter::avatar_size_name(id, label), sizes.row);
                         // i18n: Settings > Agent picture size, the line under an option; {0} and {1} are sizes in pixels in the normal and the compact explorer
                         Choice::new(*id, shown).about(tr!("{0} px in the explorer, {1} px compact", sizes.row, sizes.compact))
                     })
@@ -690,14 +609,7 @@ fn appearance() -> Vec<Setting> {
         )
         .detail(|app| {
             let (_, chosen, font, _) = font(app);
-            match (&chosen, &font.missing) {
-                // i18n: Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
-                (_, Some(missing)) => tr!("{0} is not installed · using {1} · {2} px", missing, font.family, font.size),
-                // i18n: Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
-                (Some(_), None) => tr!("{0} · {1} px · your choice", font.family, font.size),
-                // i18n: Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
-                (None, None) => tr!("{0} · {1} px · theme default", font.family, font.size),
-            }
+            presenter::format_font_detail(chosen.as_ref(), &font)
         }),
         // From the theme's own size, + is one pixel larger; Delete goes back to it.
         Setting::number(
@@ -716,18 +628,14 @@ fn appearance() -> Vec<Setting> {
                 chosen.and_then(|c| c.size).unwrap_or(theme_size)
             },
             |app, _, size| set_font_size(app, Some(size)),
-            FONT_SIZE_MIN,
-            FONT_SIZE_MAX,
+            presenter::FONT_SIZE_MIN,
+            presenter::FONT_SIZE_MAX,
             1.0,
             "px",
         )
         .detail(|app| {
             let (_, chosen, _, theme_size) = font(app);
-            match chosen.and_then(|c| c.size) {
-                Some(size) => super::shown_number(size, 1.0, "px"),
-                // i18n: Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
-                None => tr!("{} px · theme default", theme_size),
-            }
+            presenter::format_font_size_detail(chosen.as_ref(), theme_size)
         })
         .reset_with(|app, _| set_font_size(app, None)),
         Setting::action(
@@ -749,13 +657,7 @@ fn appearance() -> Vec<Setting> {
         .detail(|app| {
             let (theme_id, chosen, _, theme_size) = font(app);
             let theme = reading_theme::theme(&theme_id);
-            if chosen.is_some() {
-                // i18n: Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
-                tr!("Back to {0} · {1} px", crate::view::theme_font(theme), theme_size)
-            } else {
-                // i18n: Settings > Reset font to theme default, the row's value when nothing is changed
-                tr!("Already the theme default")
-            }
+            presenter::format_reset_font_detail(chosen.is_some(), &crate::view::theme_font(theme), theme_size)
         }),
         // The whole window's scale (the chats with it): a number from where
         // it is, Ctrl+Alt+PageUp / PageDown a step, kept as a preference.
@@ -780,23 +682,6 @@ fn appearance() -> Vec<Setting> {
         .detail(|app| super::shown_number((clarp_core::prefs::number_of(app.engine.borrow().settings(), "uiscale") * 100.0).round(), 1.0, "%"))
         .default("1.15"),
     ]
-}
-
-/// The voice providers the Host offers, as (id, label); `with_none` adds
-/// "No fallback" first.
-fn providers(tts: &clarp_core::json::Object, with_none: bool) -> Vec<Choice> {
-    // i18n: Settings > Voice fallback, the first option: no second voice when the main one fails
-    let mut out = if with_none { vec![Choice::new("none", tr!("No fallback"))] } else { Vec::new() };
-    for provider in tts.get("providers").and_then(Value::as_array).into_iter().flatten() {
-        let text = |key: &str| provider.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let id = text("id");
-        if id.is_empty() {
-            continue;
-        }
-        let label = [text("name"), text("label")].into_iter().find(|l| !l.is_empty()).unwrap_or_else(|| id.clone());
-        out.push(Choice::new(id, label));
-    }
-    out
 }
 
 fn tts(app: &App, key: &str) -> String {
@@ -830,19 +715,14 @@ fn voice() -> Vec<Setting> {
                 &["tts", "speech", "voice", "elevenlabs", "kokoro", "speaker"],
             ),
             "VOICE & AUDIO",
-            |app| providers(app.engine.borrow().tts_provider_status(), false),
+            |app| presenter::tts_provider_choices(app.engine.borrow().tts_provider_status(), false),
             |app| tts(app, "provider"),
             |app, _, value| {
                 let fallback = tts(app, "fallback");
                 app.engine.borrow_mut().set_tts_providers(value, &fallback, "");
             },
         )
-        .detail(|app| {
-            let now = tts(app, "provider");
-            let label = providers(app.engine.borrow().tts_provider_status(), false).into_iter().find(|c| c.value == now).map(|c| c.label);
-            // i18n: Settings > Voice provider, the row's value when the Host has not said which provider it uses
-            label.unwrap_or_else(|| if now.is_empty() { tr!("Unknown") } else { now })
-        }),
+        .detail(|app| presenter::format_tts_provider_detail(app.engine.borrow().tts_provider_status())),
         Setting::choice(
             e(
                 "voice-fallback",
@@ -854,7 +734,7 @@ fn voice() -> Vec<Setting> {
                 &["backup voice", "tts fallback", "secondary", "speech", "voice"],
             ),
             "VOICE & AUDIO",
-            |app| providers(app.engine.borrow().tts_provider_status(), true),
+            |app| presenter::tts_provider_choices(app.engine.borrow().tts_provider_status(), true),
             |app| Some(tts(app, "fallback")).filter(|f| !f.is_empty()).unwrap_or_else(|| "none".into()),
             |app, _, value| {
                 let provider = tts(app, "provider");
@@ -879,7 +759,7 @@ fn notifications() -> Vec<Setting> {
         .map(|&id| {
             let on = move |app: &App| app.engine.borrow().notification_settings().and_then(|s| s.event(id)).is_some_and(|e| e.on);
             Setting::toggle(
-                Entry { id: event_setting_id(id), label: once(event_label(id)), description: once(event_about(id)), aliases: EVENT_ALIASES, group: "notifications", actions: &[] },
+                Entry { id: presenter::event_setting_id(id), label: once(event_label(id)), description: once(event_about(id)), aliases: EVENT_ALIASES, group: "notifications", actions: &[] },
                 "NOTIFICATIONS",
                 on,
                 move |app, _, on| app.engine.borrow_mut().set_notification_event(id, on),
@@ -926,21 +806,6 @@ fn notifications() -> Vec<Setting> {
 
 /// Words every event switch answers to.
 const EVENT_ALIASES: &[&str] = &["notifications", "notify", "alerts", "popups", "push", "per event"];
-
-/// The catalogue id of an event's switch (`notify-reply`).
-fn event_setting_id(id: &str) -> &'static str {
-    match id {
-        "reply" => "notify-reply",
-        "needs_you" => "notify-needs-you",
-        "failed" => "notify-failed",
-        "update" => "notify-update",
-        "job_done" => "notify-job-done",
-        "helper_report" => "notify-helper-report",
-        "call" => "notify-call",
-        "account" => "notify-account",
-        _ => "notify-event",
-    }
-}
 
 fn run_command(action: &'static str) -> impl Fn(&Rc<App>, &AppWindow) {
     move |app, window| {
@@ -1020,24 +885,7 @@ fn keyboard() -> Vec<Setting> {
                 &["mode", "ux mode", "standard", "keyboard focus", "conventional", "vim", "modal"],
             ),
             "KEYBOARD",
-            |_| {
-                vec![
-                    Choice::new(
-                        "standard",
-                        // i18n: Settings > Interaction mode, option name
-                        tr!("Standard"),
-                    )
-                    // i18n: Settings > Interaction mode, description of Standard mode
-                    .about(tr!("Conventional desktop UI with direct typing, clean hover controls, and proportional typography.")),
-                    Choice::new(
-                        "keyboard",
-                        // i18n: Settings > Interaction mode, option name
-                        tr!("Keyboard focus"),
-                    )
-                    // i18n: Settings > Interaction mode, description of Keyboard focus mode
-                    .about(tr!("Modal navigation (Esc / Insert), leader keys, and inline shortcut hints.")),
-                ]
-            },
+            |_| presenter::interaction_mode_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "interactionmode"),
             |app, window, value| crate::look::set_pref(app, window, "interactionmode", value),
         )
@@ -1053,31 +901,7 @@ fn keyboard() -> Vec<Setting> {
                 &["webview", "htmlpreview", "html preview", "wry", "embedded preview", "panel webview"],
             ),
             "BEHAVIOUR",
-            |_| {
-                vec![
-                    Choice::new(
-                        "auto",
-                        // i18n: Settings > In-panel HTML preview, option name
-                        tr!("Auto (Standard mode)"),
-                    )
-                    // i18n: Settings > In-panel HTML preview, description of Auto
-                    .about(tr!("Enabled in Standard mode, disabled in Keyboard focus mode for zero overhead.")),
-                    Choice::new(
-                        "on",
-                        // i18n: Settings > In-panel HTML preview, option name
-                        tr!("On"),
-                    )
-                    // i18n: Settings > In-panel HTML preview, description of On
-                    .about(tr!("Always render HTML reports and forms inside the side panel.")),
-                    Choice::new(
-                        "off",
-                        // i18n: Settings > In-panel HTML preview, option name
-                        tr!("Off"),
-                    )
-                    // i18n: Settings > In-panel HTML preview, description of Off
-                    .about(tr!("Never load an embedded WebView; open HTML reports and forms in the system browser.")),
-                ]
-            },
+            |_| presenter::in_panel_webview_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "inpanelwebview"),
             |app, window, value| crate::look::set_pref(app, window, "inpanelwebview", value),
         )
@@ -1093,31 +917,7 @@ fn keyboard() -> Vec<Setting> {
                 &["queuenumbers", "ctrl+j", "ctrlj", "queue numbers", "queue order", "attention order", "sidebar numbers"],
             ),
             "APPEARANCE",
-            |_| {
-                vec![
-                    Choice::new(
-                        "auto",
-                        // i18n: Settings > Attention queue numbers, option name
-                        tr!("Auto (Keyboard focus)"),
-                    )
-                    // i18n: Settings > Attention queue numbers, description of Auto
-                    .about(tr!("Hidden in Standard mode, shown in Keyboard focus mode.")),
-                    Choice::new(
-                        "on",
-                        // i18n: Settings > Attention queue numbers, option name
-                        tr!("On"),
-                    )
-                    // i18n: Settings > Attention queue numbers, description of On
-                    .about(tr!("Always show Ctrl+J order numbers in the sidebar.")),
-                    Choice::new(
-                        "off",
-                        // i18n: Settings > Attention queue numbers, option name
-                        tr!("Off"),
-                    )
-                    // i18n: Settings > Attention queue numbers, description of Off
-                    .about(tr!("Never show Ctrl+J order numbers in the sidebar.")),
-                ]
-            },
+            |_| presenter::attention_numbers_choices(),
             |app| clarp_core::prefs::choice_of(app.engine.borrow().settings(), "attentionnumbers"),
             |app, window, value| crate::look::set_pref(app, window, "attentionnumbers", value),
         )
@@ -1133,16 +933,7 @@ fn keyboard() -> Vec<Setting> {
                 &["double press", "double tap", "double click", "key timing", "delay", "speed", "milliseconds"],
             ),
             "KEYBOARD",
-            |_| {
-                DOUBLE_PRESS
-                    .iter()
-                    .map(|ms| {
-                        // i18n: Settings > Double-press window, the line beside the usual value (300 ms)
-                        let about = if *ms == 300 { tr!("The usual") } else { String::new() };
-                        Choice::new(ms.to_string(), super::shown_number(*ms as f64, 1.0, "ms")).about(about)
-                    })
-                    .collect()
-            },
+            |_| presenter::double_press_choices(),
             |app| {
                 let setting = app.engine.borrow().settings().get("keymap/doublePressMs").and_then(Value::as_i64);
                 crate::keymap::double_press_window(setting).as_millis().to_string()
