@@ -41,6 +41,7 @@ export component ArtifactSidePanel inherits Rectangle {
     property <bool> panel-settled: root.pane-mode || !root.docked || root.resizing || Math.abs(root.width - root.target-width) < 2px;
 
     width: root.pane-mode ? root.workspace-width : (root.visible ? root.target-width : 0px);
+    horizontal-stretch: 0;
     animate width { duration: ChatLook.reduced-motion || root.resizing || root.pane-mode || !root.docked ? 0ms : 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     function emit-panel-bounds() {
         if (root.visible && root.width > 16px && root.height > 16px) {

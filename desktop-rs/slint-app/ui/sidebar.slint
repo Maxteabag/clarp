@@ -82,6 +82,7 @@ export component Sidebar inherits Rectangle {
     public function focus-search() { root.searching = true; search.focus(); }
     public function clear-search() { search.text = ""; root.searching = search.has-focus; root.filter-changed(); }
     background: Palette.raised;
+    clip: true;
     property <string> shown-kind: root.showing-pairs ? "rooms" : root.showing-archive ? "archived" : "chats";
     property <[ChatRow]> shown: root.showing-pairs ? root.rooms : root.showing-archive ? root.archived : root.rows;
     // The cursor's row reveals itself once the list has made it. The list
@@ -152,7 +153,14 @@ export component Sidebar inherits Rectangle {
     // The [e] Explorer frame holds the whole sidebar: search, New agent,
     // scope and the list.
     property <bool> explorer-active: Focus.mode == "sidebar" || Focus.mode == "search";
+    // Placed (x/y/width/height bound to parent) so no lazily instantiated
+    // ListView row or badge can ever propagate an intrinsic min-width up to
+    // AppWindow's HorizontalLayout and widen the sidebar mid-traversal.
     VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         padding-top: Look.keyboard-focus ? (2px + Frame.top) : 0px;
         padding-left: 0px;
         padding-right: 0px;
@@ -161,15 +169,18 @@ export component Sidebar inherits Rectangle {
         // Unified 44px top header bar in Standard mode so the bottom hairline
         // aligns pixel-for-pixel with PaneHeader, NavRail, and ArtifactPanel.
         if !Look.keyboard-focus: Rectangle {
+            min-width: 0px;
             height: Look.header-height;
             vertical-stretch: 0;
             HorizontalLayout {
+                min-width: 0px;
                 padding-left: 8px;
                 padding-right: 8px;
                 spacing: 6px;
                 alignment: stretch;
                 Rectangle {
                     y: (parent.height - self.height) / 2;
+                    min-width: 0px;
                     height: 32px;
                     horizontal-stretch: 1;
                     border-radius: Look.r-control;
@@ -264,6 +275,7 @@ export component Sidebar inherits Rectangle {
             }
         }
         VerticalLayout {
+            min-width: 0px;
             vertical-stretch: 1;
             padding-top: Look.keyboard-focus ? 0px : 8px;
             padding-left: 8px;
@@ -395,6 +407,8 @@ export component Sidebar inherits Rectangle {
             padding-right: Look.keyboard-focus ? 10px : 4px;
             spacing: 4px;
             scopes := Rectangle {
+                min-width: 0px;
+                clip: true;
                 height: 28px;
                 border-radius: Look.keyboard-focus ? 4px : 9px;
                 background: Palette.sunken;
@@ -403,6 +417,7 @@ export component Sidebar inherits Rectangle {
                 accessible-role: AccessibleRole.list;
                 accessible-id: "explorer-scopes";
                 HorizontalLayout {
+                    min-width: 0px;
                     padding: 2px;
                     spacing: 2px;
                     // i18n: chat list, filter pill above the chats: shows every chat
@@ -501,6 +516,7 @@ export component Sidebar inherits Rectangle {
         }
         // Holds the keyboard for J/K/Enter navigation (the keyboard map).
         list := FocusScope {
+          min-width: 0px;
           vertical-stretch: 1;
           // While the pointer is over the rows their order holds still
           // (`pointer-in-list`); the rows' own areas take the clicks.
@@ -646,6 +662,7 @@ export component Sidebar inherits Rectangle {
                         height: 24px;
                         border-radius: 6px;
                         background: Palette.raised;
+    clip: true;
                         border-width: 1px;
                         border-color: Palette.border;
                         drop-shadow-blur: 10px;

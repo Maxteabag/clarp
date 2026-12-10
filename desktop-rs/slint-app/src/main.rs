@@ -152,6 +152,10 @@ pub struct App {
     /// its rows keep their order and change only in place until both have
     /// left (`frozen_order`).
     pub list_frozen: std::cell::Cell<bool>,
+    /// True once `explorer_compact_width` has been computed from a non-empty
+    /// roster (or an explicit compact-mode toggle), so active traversal or
+    /// hover freezes subsequent width changes until the user leaves the list.
+    pub(crate) compact_width_initialized: std::cell::Cell<bool>,
     /// A live-preview selection (explorer cursor): the keyboard stays put.
     pub previewing: std::cell::Cell<bool>,
     /// Chats opened in this window, the most recent first (Ctrl+R).

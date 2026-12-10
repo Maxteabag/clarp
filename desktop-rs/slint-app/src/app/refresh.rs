@@ -6,10 +6,10 @@ use clarp_presenter::refresh::RefreshPlan;
 use slint::{ComponentHandle, Model, SharedString};
 
 pub(crate) use clarp_presenter::refresh::change_names;
-pub(crate) use super::refresh_sidebar::sync_saved_hosts;
+pub(crate) use super::refresh_sidebar::{compact_width, sync_saved_hosts};
 #[cfg(test)]
 pub(super) use super::refresh_sidebar::name_letters;
-pub(super) use super::refresh_sidebar::{compact_width, sync_rows};
+pub(super) use super::refresh_sidebar::{resolve_compact_width, sync_rows};
 
 use crate::view::{chat_row, initial};
 use crate::{
@@ -109,10 +109,23 @@ impl App {
                         laps.lap("chat rows");
                         let chats = self.with_portraits(&window, chats);
                         laps.lap("portraits");
-                        let next_width =
-                            compact_width(&window, &chats, avatar_view::sizes(self).compact);
-                        if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
-                            window.set_explorer_compact_width(next_width);
+                        let sidebar_held =
+                            self.list_frozen.get() || window.get_sidebar_list_held();
+                        let width_initialized = self.compact_width_initialized.get();
+                        if !width_initialized || !sidebar_held {
+                            let next_width =
+                                compact_width(&window, &chats, avatar_view::sizes(self).compact);
+                            if let Some(updated) = resolve_compact_width(
+                                window.get_explorer_compact_width(),
+                                next_width,
+                                width_initialized,
+                                sidebar_held,
+                            ) {
+                                window.set_explorer_compact_width(updated);
+                            }
+                            if !chats.is_empty() {
+                                self.compact_width_initialized.set(true);
+                            }
                         }
                         laps.lap("compact width");
                         let chats = self.frozen_order(&self.chats, chats);

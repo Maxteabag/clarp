@@ -253,6 +253,7 @@ pub fn apply(app: &App, window: &AppWindow) {
     if reshaped {
         look.set_generation(look.get_generation().wrapping_add(1));
         app.chat_stash.borrow_mut().clear();
+        app.compact_width_initialized.set(false);
     }
     set_if!(look.get_keyboard_focus(), |v| look.set_keyboard_focus(v), keyboard_focus);
     set_if!(
@@ -268,7 +269,11 @@ pub fn apply(app: &App, window: &AppWindow) {
     }
     set_if!(window.get_minimal_ui(), |v| window.set_minimal_ui(v), flag("minimalui"));
     set_if!(window.get_nav_rail_visible(), |v| window.set_nav_rail_visible(v), prefs::nav_rail_visible(settings));
-    set_if!(window.get_explorer_compact(), |v| window.set_explorer_compact(v), flag("compactexplorer"));
+    let next_compact = flag("compactexplorer");
+    if window.get_explorer_compact() != next_compact {
+        window.set_explorer_compact(next_compact);
+        app.compact_width_initialized.set(false);
+    }
     let shortcuts = settings.get("appearance/shortcutsVisible").and_then(Value::as_bool).unwrap_or(keyboard_focus);
     set_if!(window.get_shortcuts_visible(), |v| window.set_shortcuts_visible(v), shortcuts);
     {

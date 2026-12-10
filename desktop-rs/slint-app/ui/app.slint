@@ -194,6 +194,7 @@ export component AppWindow inherits Window {
     in property <bool> nav-rail-visible: true;
     in property <bool> explorer-compact;
     in property <length> explorer-compact-width: 200px;
+    property <length> target-sidebar-width: !root.sidebar-visible ? 0px : root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
     out property <bool> settings-focused: settings.list-focused;
     public function focus-settings() { settings.focus-list(); }
     callback setting-changed(string, int);
@@ -346,7 +347,11 @@ export component AppWindow inherits Window {
             }
             sidebar := Sidebar {
                 visible: root.sidebar-visible;
-                width: !root.sidebar-visible ? 0px : root.explorer-compact ? root.explorer-compact-width : Look.explorer-width;
+                min-width: root.target-sidebar-width;
+                preferred-width: root.target-sidebar-width;
+                max-width: root.target-sidebar-width;
+                horizontal-stretch: 0;
+                clip: true;
                 rows: root.chats;
                 rooms: root.rooms;
                 archived: root.archived;
@@ -378,6 +383,7 @@ export component AppWindow inherits Window {
                 row-index(session, kind) => { return root.sidebar-row-index(session, kind); }
             }
             VerticalLayout {
+                min-width: 0px;
                 horizontal-stretch: 1;
                 if HostDownBridge.device-offline: DeviceOfflineBanner { }
                 if PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
@@ -391,6 +397,7 @@ export component AppWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     min-width: 0px;
+                    clip: true;
                     Workspace {
                         visible: root.surface != "settings" && root.surface != "updates" && root.surface != "teams" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
                         width: parent.width;
@@ -529,11 +536,12 @@ export component AppWindow inherits Window {
                 }
             }
             artifact-panel := ArtifactSidePanel {
+                horizontal-stretch: 0;
                 docked: true;
                 visible: !ArtifactPanelBridge.fullscreen
                     && ArtifactPanelBridge.open
                     && root.surface != "chats";
-                workspace-width: Math.max(400px, root.width - (root.nav-rail-visible ? 56px : 0px) - sidebar.width);
+                workspace-width: Math.max(400px, root.width - (root.nav-rail-visible ? 56px : 0px) - root.target-sidebar-width);
             }
         }
         footer := ShortcutBar {

@@ -115,6 +115,7 @@ export component NavRail inherits Rectangle {
     callback open-connection();
     in property <bool> live: true;
     width: 56px;
+    horizontal-stretch: 0;
     background: Palette.sunken;
 
     pure function is-primary-active(i: int) -> bool {

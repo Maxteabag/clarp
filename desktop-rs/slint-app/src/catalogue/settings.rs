@@ -8,6 +8,7 @@ use clarp_core::reading_theme::{self, FontOverride};
 use clarp_engine::Change;
 use clarp_presenter::settings as presenter;
 use serde_json::Value;
+use slint::Model;
 
 use clarp_core::tr;
 
@@ -352,7 +353,21 @@ fn appearance() -> Vec<Setting> {
             false,
         )
         .then(|app, window| {
-            window.set_explorer_compact(flag(app, "explorer/compact", false));
+            let compact = flag(app, "explorer/compact", false);
+            window.set_explorer_compact(compact);
+            app.compact_width_initialized.set(false);
+            if compact && app.chats.row_count() > 0 {
+                let chats: Vec<crate::ChatRow> = app.chats.iter().collect();
+                let next_width = crate::app::refresh::compact_width(
+                    window,
+                    &chats,
+                    crate::avatar_view::sizes(app).compact,
+                );
+                if (window.get_explorer_compact_width() - next_width).abs() >= 0.5 {
+                    window.set_explorer_compact_width(next_width);
+                }
+                app.compact_width_initialized.set(true);
+            }
             crate::avatar_view::remake();
         }),
         Setting::choice(

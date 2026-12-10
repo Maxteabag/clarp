@@ -35,13 +35,28 @@ pub(crate) fn sync_saved_hosts(engine: &Engine, window: &AppWindow) {
 }
 
 /// The compact explorer's width computed in O(1) space.
-pub(super) fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) -> f32 {
+pub(crate) fn compact_width(window: &AppWindow, chats: &[ChatRow], avatar: f32) -> f32 {
     let body_size = window.global::<Palette>().get_body_size();
     compute_compact_width(
         chats.iter().map(|c| (c.name.as_str(), c.queue)),
         body_size,
         avatar,
     )
+}
+
+/// Decides whether `explorer_compact_width` should update to `next`, returning
+/// `Some(next)` only when the sidebar is not actively held (focused or hovered)
+/// or before an initial width has been computed.
+pub(super) fn resolve_compact_width(
+    current: f32,
+    next: f32,
+    initialized: bool,
+    held: bool,
+) -> Option<f32> {
+    if initialized && held {
+        return None;
+    }
+    ((current - next).abs() >= 0.5).then_some(next)
 }
 
 pub(super) fn name_letters(name: &str) -> ModelRc<SharedString> {

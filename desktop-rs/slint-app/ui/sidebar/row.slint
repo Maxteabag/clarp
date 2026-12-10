@@ -110,17 +110,20 @@ export component ListSwitch inherits Rectangle {
     in property <string> count;
     in property <int> unread;
     callback clicked();
+    min-width: 0px;
+    clip: true;
     height: 36px;
     border-radius: !Look.keyboard-focus && (touch.has-hover || touch.pressed) ? Look.r-control : 0px;
     background: touch.pressed ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
     HorizontalLayout {
+        min-width: 0px;
         padding-left: 12px;
         padding-right: 12px;
         spacing: 10px;
         Text { font-size: ChromeText.body; text: root.glyph; color: Palette.muted; vertical-alignment: center; }
-        Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { font-size: ChromeText.body; text: root.label; color: Palette.chrome-text; vertical-alignment: center; min-width: 0px; horizontal-stretch: 1; overflow: elide; }
         if root.unread > 0: Rectangle {
             width: 20px;
             height: 18px;
@@ -164,6 +167,8 @@ export component Row inherits Rectangle {
     property <bool> separate-stamp: !root.compact && root.chat.busy && root.width < 300px && root.chat.stamp != "";
     property <length> stamp-line: separate-stamp ? stamp-footer.preferred-height + 4px : 0px;
     // Settings → Density pads it above and below.
+    min-width: 0px;
+    clip: true;
     height: (root.compact
         ? root.top-height
         : root.top-height + (root.chat.activity != "" ? 14px : 0px) + (root.chat.done-count > 0 ? 22px : 0px)) + root.stamp-line + 2 * Look.density-pad;
@@ -221,6 +226,7 @@ export component Row inherits Rectangle {
         overflow: elide;
     }
     HorizontalLayout {
+        min-width: 0px;
         height: root.height - root.stamp-line;
         padding-left: 10px + root.chat.depth * 18px;
         padding-right: 10px;
@@ -245,9 +251,12 @@ export component Row inherits Rectangle {
             }
         }
         VerticalLayout {
+            min-width: 0px;
+            horizontal-stretch: 1;
             padding-top: (root.compact ? (root.top-height - 20px) / 2 : 8px) + Look.density-pad;
             spacing: 2px;
             HorizontalLayout {
+                min-width: 0px;
                 spacing: 6px;
                 // The attention queue: 1 is where Ctrl+J goes next.
                 if Look.show-attention-numbers && root.chat.queue > 0: Rectangle {
@@ -276,6 +285,7 @@ export component Row inherits Rectangle {
                     color: root.chat.busy ? Palette.success : Palette.chrome-text;
                     font-weight: root.chat.unread || root.chat.busy ? 700 : 500;
                     overflow: elide;
+                    min-width: 0px;
                     horizontal-stretch: 1;
                 }
                 if root.shimmering: shimmer := Rectangle {
@@ -286,6 +296,10 @@ export component Row inherits Rectangle {
                     property <float> phase: root.on-screen ? Math.mod(Motion.spin / 1800ms, 1.0) * 1.6 - 0.3 : -0.3;
                     property <int> count: root.chat.letters.length;
                     HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
                         alignment: start;
                         spacing: 0px;
                         for letter[i] in root.chat.letters: Text {
@@ -375,12 +389,14 @@ export component Row inherits Rectangle {
                 }
             }
             if !root.compact: HorizontalLayout {
+                min-width: 0px;
                 spacing: 6px;
                 Text {
                     text: root.chat.preview;
                     color: Palette.muted;
                     font-size: 12 * Look.unit;
                     overflow: elide;
+                    min-width: 0px;
                     horizontal-stretch: 1;
                 }
                 if root.chat.muted: Text { text: "⊘"; color: Palette.faint; font-size: 12 * Look.unit; }
@@ -402,6 +418,7 @@ export component Row inherits Rectangle {
                 }
             }
             if !root.compact && root.chat.moved != "": Text {
+                min-width: 0px;
                 text: root.chat.moved;
                 color: Palette.faint;
                 font-size: 11 * Look.unit;
@@ -411,12 +428,15 @@ export component Row inherits Rectangle {
                 accessible-label: root.chat.moved;
             }
             if !root.compact && root.chat.activity != "": Text {
+                min-width: 0px;
                 text: root.chat.activity;
                 color: Palette.warning;
                 font-size: 11 * Look.unit;
                 overflow: elide;
             }
             if !root.compact && root.chat.done-count > 0: Rectangle {
+                min-width: 0px;
+                clip: true;
                 height: 20px;
                 accessible-role: button;
                 // i18n: chat list, line under a chat row (and its accessibility label) that folds or unfolds the finished helper agents of that chat; {n} is how many helpers are done

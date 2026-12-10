@@ -661,15 +661,15 @@ export component Pane inherits Rectangle {
           // visible and ready to click or type into.
           property <bool> folded: Look.keyboard-focus && !composer.editor-focused && composer.draft == "" && root.pane.read-only-host == "";
           property <length> card-width: Look.measure > 0px ? Math.min(parent.width - 24px, Look.measure + 32px) : Math.min(parent.width - 24px, 820px);
-          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 12px);
+          property <length> natural: root.pane.pair ? 0px : self.folded ? 16px : Look.keyboard-focus ? (composer.preferred-height + Frame.top + Frame.bottom) : (composer.preferred-height + 10px);
           // After a send it shrinks from its height then, with a spring.
           height: root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
           clip: root.boxing || self.folded;
           composer := Composer {
             x: Look.keyboard-focus ? Frame.side : (parent.width - self.width) / 2;
-            y: Look.keyboard-focus ? Frame.top : 4px;
+            y: Look.keyboard-focus ? Frame.top : 5px;
             width: Look.keyboard-focus ? parent.width - 2 * Frame.side : Math.max(0px, composer-box.card-width);
-            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 12px);
+            height: Look.keyboard-focus ? parent.height - Frame.top - Frame.bottom : Math.max(0px, parent.height - 10px);
             init => { self.draft = root.pane.draft; root.draft-set-seen = root.pane.draft-set; }
             attachments: root.pane.attachments;
             queued: root.pane.queued;

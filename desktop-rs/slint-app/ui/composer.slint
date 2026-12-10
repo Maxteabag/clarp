@@ -93,7 +93,7 @@ export component Composer inherits FocusScope {
     in property <string> agent-name;
     // Inline model/effort pill label for this pane ("" falls back to MentionBridge).
     in property <string> model-pill;
-    // Context and quota meter shown quietly in the Standard mode card footer.
+    // Context and quota meter shown quietly inline inside the Standard mode capsule when empty.
     in property <string> meter;
     in property <bool> meter-warn;
     // @-mentions: the pane, the agents matching the `@` being typed, the
@@ -168,9 +168,9 @@ export component Composer inherits FocusScope {
         }
     }
 
-    // Inline Model & Effort popover directly above the quiet model selector.
+    // Inline Model & Effort popover directly above the quiet inline model selector.
     model-menu := PopupWindow {
-        x: Math.max(4px, Math.min(12px, root.width - 284px));
+        x: Math.max(4px, root.width - 292px);
         y: -self.height - 6px;
         width: 280px;
         close-policy: close-on-click-outside;
@@ -231,12 +231,14 @@ export component Composer inherits FocusScope {
             }
         }
     }
-    // Standard mode: calm transient notices above, a sleek concentric 44px pill
-    // capsule in the center (22px radius with 6px inset and 32px / 16px-radius
-    // circular controls), and an ultra-quiet borderless micro-row beneath that
-    // fades away while typing so your eyes stay 100% on your words.
+    // Standard mode: calm transient notices above and a sleek concentric 44px
+    // pill capsule (22px radius with 6px inset and 32px / 16px-radius circular
+    // controls). Context meter and model selector sit whisper-quietly inline
+    // inside the right slot while empty and vanish the instant typing starts,
+    // giving 100% of vertical space back to reading the chat.
     // Keyboard focus mode keeps the compact inline layout framed by [i] Insert.
     VerticalLayout {
+        min-width: 0px;
         spacing: Look.keyboard-focus ? 5px : 6px;
         if root.has-notices: ComposerNotices {
             starting: root.starting;
@@ -314,6 +316,7 @@ export component Composer inherits FocusScope {
         // The calm typing capsule itself: concentric 22px pill with 6px inset and
         // 32px (16px-radius) circular controls.
         Rectangle {
+            min-width: 0px;
             border-radius: Look.r-composer;
             background: Look.keyboard-focus ? transparent : Palette.raised;
             border-width: Look.keyboard-focus ? 0px : 1px;
@@ -394,15 +397,90 @@ export component Composer inherits FocusScope {
                         }
                         cursor-moved(at) => { MentionBridge.scan(root.pane-id, self.text, at); }
                     }
-                    // Standard mode right slot: pure zen while typing ([↑] only),
-                    // calm [🎙] when empty & idle, crisp [🎙] + circular [■] when empty & busy.
+                    // Standard mode right slot:
+                    // - Empty (`!root.typing`): whisper-quiet borderless context meter,
+                    //   whisper-quiet borderless model selector, circular [🎙], and
+                    //   circular [■] when busy (plus [↑] when attachments are staged).
+                    // - Typing (`root.typing`): ONLY [↑] so the editor keeps full width
+                    //   with zero visual noise.
                     if !Look.keyboard-focus && root.active: VerticalLayout {
                         horizontal-stretch: 0;
                         alignment: end;
                         HorizontalLayout {
                             spacing: 4px;
                             height: 32px;
-                            if (!root.typing || root.recording) && (!root.busy || root.width >= 320px): TipButton {
+                            if !root.typing && root.meter != "" && root.width > 520px: HorizontalLayout {
+                                horizontal-stretch: 0;
+                                spacing: 5px;
+                                padding-right: 4px;
+                                alignment: end;
+                                if root.meter-warn: Rectangle {
+                                    width: 5px;
+                                    height: 5px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 2.5px;
+                                    background: Palette.warning;
+                                }
+                                Rectangle {
+                                    height: 32px;
+                                    width: Math.min(meter-lbl.preferred-width, Math.max(96px, root.width * 0.34));
+                                    meter-lbl := Text {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: root.meter;
+                                        color: root.meter-warn ? Palette.warning : Palette.faint;
+                                        font-size: 11 * Look.unit;
+                                        font-weight: root.meter-warn ? 500 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        accessible-role: text;
+                                        accessible-id: "composer-meter:" + root.pane-id;
+                                        accessible-label: root.meter;
+                                    }
+                                }
+                            }
+                            if !root.typing && root.effective-model-pill != "" && root.width >= 390px: Rectangle {
+                                horizontal-stretch: 0;
+                                height: 26px;
+                                y: (parent.height - self.height) / 2;
+                                width: Math.min(model-pill-row.preferred-width, Math.max(72px, root.width * 0.28));
+                                border-radius: 13px;
+                                background: model-pill-touch.pressed ? Palette.control : model-pill-touch.has-hover ? Palette.hover : transparent;
+                                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                accessible-role: button;
+                                accessible-id: "composer-model:" + root.pane-id;
+                                // i18n: composer, accessibility label of the inline model & effort selector pill
+                                accessible-label: @tr("Model: {}", root.effective-model-pill);
+                                accessible-action-default => { MentionBridge.open-model-popover(root.pane-id); model-menu.show(); }
+                                model-pill-row := HorizontalLayout {
+                                    padding-left: 7px;
+                                    padding-right: 7px;
+                                    spacing: 4px;
+                                    Text {
+                                        text: root.effective-model-pill;
+                                        color: model-pill-touch.has-hover ? Palette.chrome-text : Palette.faint;
+                                        animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                                        font-size: 11 * Look.unit;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: "▾";
+                                        color: model-pill-touch.has-hover ? Palette.muted : Palette.faint.with-alpha(0.75);
+                                        font-size: 9.5 * Look.unit;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                model-pill-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        MentionBridge.open-model-popover(root.pane-id);
+                                        model-menu.show();
+                                    }
+                                }
+                            }
+                            if !root.typing && (!root.busy || root.width >= 320px): TipButton {
                                 width: 32px;
                                 height: 32px;
                                 corner-radius: 16px;
@@ -551,87 +629,6 @@ export component Composer inherits FocusScope {
                             clicked => { root.submit(false); }
                             context => { root.open-send-choices(); }
                         }
-                    }
-                }
-            }
-        }
-        // Ultra-quiet, borderless micro-row tucked flush beneath the capsule
-        // (Standard mode only): Model selector on the left, context meter on the
-        // right; smoothly fades out once typing starts so eyes stay on your words.
-        if !Look.keyboard-focus && root.active && (root.effective-model-pill != "" || root.meter != ""): Rectangle {
-            property <bool> quiet-hidden: root.typing && !root.meter-warn;
-            height: 20px;
-            opacity: self.quiet-hidden ? 0.0 : 1.0;
-            animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-            HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 14px;
-                spacing: 12px;
-                if root.effective-model-pill != "": Rectangle {
-                    horizontal-stretch: 0;
-                    height: 20px;
-                    width: Math.min(model-pill-row.preferred-width, Math.max(80px, root.width * 0.55));
-                    border-radius: 5px;
-                    opacity: root.typing ? 0.0 : 1.0;
-                    background: model-pill-touch.pressed ? Palette.control : model-pill-touch.has-hover ? Palette.hover : transparent;
-                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    animate opacity { duration: Look.t-normal; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    accessible-role: button;
-                    accessible-id: "composer-model:" + root.pane-id;
-                    // i18n: composer, accessibility label of the inline model & effort selector pill
-                    accessible-label: @tr("Model: {}", root.effective-model-pill);
-                    accessible-action-default => { MentionBridge.open-model-popover(root.pane-id); model-menu.show(); }
-                    model-pill-row := HorizontalLayout {
-                        padding-left: 4px;
-                        padding-right: 5px;
-                        spacing: 4px;
-                        Text {
-                            text: root.effective-model-pill;
-                            color: model-pill-touch.has-hover ? Palette.chrome-text : Palette.faint;
-                            animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            font-size: 10.5 * Look.unit;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: "▾";
-                            color: model-pill-touch.has-hover ? Palette.muted : Palette.faint.with-alpha(0.75);
-                            font-size: 9.5 * Look.unit;
-                            vertical-alignment: center;
-                        }
-                    }
-                    model-pill-touch := TouchArea {
-                        enabled: !root.typing;
-                        mouse-cursor: !root.typing ? pointer : default;
-                        clicked => {
-                            MentionBridge.open-model-popover(root.pane-id);
-                            model-menu.show();
-                        }
-                    }
-                }
-                Rectangle { horizontal-stretch: 1; min-width: 4px; }
-                if root.meter != "": HorizontalLayout {
-                    horizontal-stretch: 0;
-                    spacing: 5px;
-                    alignment: end;
-                    if root.meter-warn: Rectangle {
-                        width: 5px;
-                        height: 5px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 2.5px;
-                        background: Palette.warning;
-                    }
-                    Text {
-                        height: 20px;
-                        text: root.meter;
-                        color: root.meter-warn ? Palette.warning : Palette.faint;
-                        font-size: 10.5 * Look.unit;
-                        font-weight: root.meter-warn ? 500 : 400;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        accessible-id: "composer-meter:" + root.pane-id;
-                        accessible-label: root.meter;
                     }
                 }
             }
