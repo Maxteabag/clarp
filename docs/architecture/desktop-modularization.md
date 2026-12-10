@@ -1,14 +1,14 @@
 # Rust Desktop Modularization Architecture
 
 **Status:** Canonical Desktop Reference  
-**Scope:** `desktop-rs/` (5-crate Cargo workspace)  
+**Scope:** `desktop-rs/` (6-crate Cargo workspace)  
 **Related:** [`host-modularization.md`](host-modularization.md), [`pod-feature-contract.md`](pod-feature-contract.md), [`state-and-boundaries.md`](state-and-boundaries.md), `docs/compatibility.md`
 
 ---
 
-## 1. Workspace Dependency DAG (5 Crates)
+## 1. Workspace Dependency DAG (6 Crates)
 
-`desktop-rs/` is organized as a 5-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Lower layers carry no UI toolkit or window-system dependencies, so protocol parsing, feature reconciliation, networking, and engine state transitions can be tested headlessly without Slint.
+`desktop-rs/` is organized as a 6-crate Cargo workspace (Rust edition 2024) arranged in strict acyclic layers. Layers 0–3 carry zero UI toolkit, `slint-build`, or window-system dependencies, so protocol parsing, feature reconciliation, networking, engine state transitions, and feature view-model projections compile and unit-test headlessly without Slint.
 
 ```mermaid
 flowchart TD
@@ -24,7 +24,11 @@ flowchart TD
         engine["clarp-engine"]
     end
 
-    subgraph L3["Layer 3: Slint Desktop Shell & Component Lab"]
+    subgraph L3["Layer 3: Headless Presenter & SOLID Engine Ports"]
+        presenter["clarp-presenter"]
+    end
+
+    subgraph L4["Layer 4: Slint Desktop Shell & Component Lab"]
         slint_app["clarp-slint"]
         lab["clarp-component-lab"]
     end
@@ -32,9 +36,12 @@ flowchart TD
     net --> core
     engine --> core
     engine --> net
+    presenter --> core
+    presenter --> engine
     slint_app --> core
     slint_app --> net
     slint_app --> engine
+    slint_app --> presenter
     lab --> core
 ```
 
@@ -45,8 +52,19 @@ flowchart TD
 | 0 | `clarp-core` | `desktop-rs/core` | *(none)* | Pure, network- and toolkit-free domain logic: canonical module keys (`modules.rs`), `PodDesktopFeature` + `DesktopFeatureRegistry` + `features::catalog()`, typed preferences (`prefs/`), native form validation (`render_spec/`), org wire protocol & builders (`org_client/`), conversations, roster, panes, stories, Markdown, i18n, reading themes, UI text rubric |
 | 1 | `clarp-net` | `desktop-rs/net` | `clarp-core` | Async HTTP (`reqwest`), SSE event stream (`sse.rs`), WebSocket agent terminal (`terminal.rs`), OS secret store (`credentials/`), pairing, and `pod-org-host` HTTP/SSE client (`org.rs`) |
 | 2 | `clarp-engine` | `desktop-rs/engine` | `clarp-core`, `clarp-net` | Single-threaded UI-agnostic application controller (`Engine`): multi-Host peers, connection lifecycle & outage recovery, roster/archive sync, conversation log caching & eviction, SSE feature filtering, data-requirement gating, live turn projection, queues, notifications, updates, teams, intentions, dashboards, voice, and search |
-| 3 | `clarp-slint` | `desktop-rs/slint-app` | `clarp-core`, `clarp-net`, `clarp-engine` | Production Slint desktop binary (`clarp-slint`): Boot Composition Root (`src/composition.rs`), app lifecycle (`src/app/`), data-driven `NavRail`/`Sidebar`, feature bridges (`ui/features/`), pure-props `ui/kit/`, view controllers, platform audio/webview/tray integrations, and feature-gated headless E2E driver (`--features e2e`) |
-| 3 | `clarp-component-lab` | `desktop-rs/component-lab` | `clarp-core` | Isolated headless software-rendered UX component lab and pixel-symmetry auditor reusing production Slint UI components from `slint-app/ui/` without instantiating `clarp-engine` or networking |
+| 3 | `clarp-presenter` | `desktop-rs/presenter` | `clarp-core`, `clarp-engine` | Pure-Rust, zero-Slint, zero-Tokio headless presentation layer with segregated SOLID engine-read ports (`ports.rs`, `engine_adapters.rs`): Agent Profile & Backend Transit (`profile.rs`), Artifact cards & details (`artifacts.rs`), Artifact side panel routing/citations/diff/zoom (`artifact_panel.rs`), Updates & HTML-to-Markdown (`updates.rs`), Teams hierarchy (`teams.rs`), Processes (`processes.rs`), Dashboards (`dashboards.rs`), Intentions (`intentions.rs`), Organization governance (`org.rs`), Triage & snoozes (`triage.rs`), Settings fuzzy search/stepping/formatters (`settings.rs`), module-gated NavRail badges (`badges.rs`), and hot-path `RefreshPlan` classification (`refresh.rs`) |
+| 4 | `clarp-slint` | `desktop-rs/slint-app` | `clarp-core`, `clarp-net`, `clarp-engine`, `clarp-presenter` | Production Slint desktop binary (`clarp-slint`): Boot Composition Root (`src/composition.rs`), app lifecycle (`src/app/`), data-driven `NavRail`/`Sidebar`, feature bridges (`ui/features/`), pure-props `ui/kit/`, thin Slint view bindings delegating projection to `clarp-presenter`, platform audio/webview/tray integrations, and feature-gated headless E2E driver (`--features e2e`) |
+| 4 | `clarp-component-lab` | `desktop-rs/component-lab` | `clarp-core` | Isolated headless software-rendered UX component lab and pixel-symmetry auditor reusing production Slint UI components from `slint-app/ui/` without instantiating `clarp-engine` or networking |
+
+### Fast Headless Testing Workflow (`desktop-rs/tools/test-fast`)
+
+Because `clarp-core`, `clarp-net`, `clarp-engine`, and `clarp-presenter` have zero `slint` or `slint-build` dependencies, feature logic, view-model projection, sorting, filtering, module-gating, and refresh planning can be unit-tested without compiling `.slint` files or linking GUI backends:
+
+```bash
+desktop-rs/tools/test-fast
+```
+
+`test-fast` runs `cargo test --locked -p clarp-core -p clarp-net -p clarp-engine -p clarp-presenter` (automatically delegating to `buildbox-cargo` on developer machines or running natively in CI) and prints wall-clock elapsed time. Presenter tests inject lightweight in-memory fakes for `ProfileDataPort`, `UpdatesDataPort`, `TeamsDataPort`, `ProcessesDataPort`, `IntentionsDataPort`, `BadgeSummaryPort`, and `SavedHostsPort` rather than booting an `Engine` or Tokio runtime.
 
 ---
 
@@ -180,7 +198,8 @@ Architectural invariants in `desktop-rs/` are enforced by automated Rust tests a
 | `catalog_covers_all_canonical_modules_with_unique_nav_ids` | `desktop-rs/core/tests/features.rs` | Every `ClarpModule::ALL` variant has exactly one entry in `features::catalog()` with matching `is_core` flag and globally unique `nav.*` IDs. |
 | `full_preset_*` / `standard_preset_*` / `minimal_preset_*` / `dynamic_reconciliation_*` / `teardown_runs_in_reverse_registration_order_without_leaks` | `desktop-rs/core/tests/features.rs` | Verifies preset activation matrices, core-module non-removability, multi-Host union for `cross_host_enabled` features, strict no-op idempotency, and LIFO teardown order. |
 | `boundary_zero_scattered_module_enabled_in_core_ui` | `desktop-rs/core/tests/features.rs` | Scans all production `.rs` files in `slint-app/src/` (excluding `composition.rs`, `settings_view.rs`, `catalogue/settings.rs`, and `e2e/`) and forbids `module_enabled` calls; scans all `.slint` files in `slint-app/ui/` and forbids hardcoded per-module visibility flags (`show-updates`, `module-teams`, etc.). |
-| `no_desktop_source_file_exceeds_1400_lines` | `desktop-rs/core/tests/features.rs` | Walks every non-test, non-e2e `.rs` and `.slint` file across `desktop-rs/{core,net,engine,slint-app,component-lab}` (excluding `target/`, `tests/`, `e2e/`, `tests.rs`, `*_tests.rs`) and fails CI if any source file exceeds **1,400 lines**. |
+| `no_desktop_source_file_exceeds_1400_lines` | `desktop-rs/core/tests/features.rs` | Walks every non-test, non-e2e `.rs` and `.slint` file across `desktop-rs/{core,net,engine,presenter,slint-app,component-lab}` (excluding `target/`, `tests/`, `e2e/`, `tests.rs`, `*_tests.rs`) and fails CI if any source file exceeds **1,400 lines**. |
+| `boundary_presenter_has_zero_slint_or_gui_dependencies` | `desktop-rs/core/tests/features.rs` | Verifies `desktop-rs/Cargo.toml` includes `"presenter"`, checks `desktop-rs/presenter/Cargo.toml` against a forbid-list (`slint`, `slint-build`, `clarp-slint`, `i-slint-*`, `wry`, `gtk`, `rfd`, `rodio`, `arboard`, `ksni`, `raw-window-handle`, `tokio`), and scans all `presenter/src/**/*.rs` files for forbidden toolkit or runtime imports. |
 | `host_protocol_modules_and_presets_match_desktop_core` | `desktop-rs/core/tests/features.rs` | Cross-layer contract parity test verifying `desktop-rs/core`'s `ClarpModule` wire keys, `CORE`/`STANDARD` sets, `MODULE_MANIFEST_FEATURE`, and `ModulePreset` strings match `server-rs/crates/clarp-protocol/src/modules.rs` whenever the monorepo Host crate is present. |
 | `the_desktop_draws_no_text_the_rubric_refuses` | `desktop-rs/core/tests/ui_text.rs` | Parses string literals across all `.rs` and `.slint` sources and enforces the visual copy rubric (forbidding internal jargon, raw IDs, HTTP status leaks, and unapproved phrasing). |
 | `sse_feature_filter_tests` & `engine/tests/modules.rs` | `desktop-rs/engine/src/sse.rs`, `desktop-rs/engine/tests/modules.rs` | Verifies that disabled features drop their owned SSE events at the engine ingress and clear `FeatureDataRequirement` flags across preset changes and Host manifests. |

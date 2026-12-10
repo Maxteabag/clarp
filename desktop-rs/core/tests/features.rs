@@ -480,13 +480,13 @@ fn collect_desktop_sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// Boundary gate: every non-test, non-e2e `.rs` and `.slint` source file across
-/// `desktop-rs/{core,net,engine,slint-app,component-lab}` must stay at or below
-/// 1,400 lines to prevent monolithic re-accumulation.
+/// `desktop-rs/{core,net,engine,presenter,slint-app,component-lab}` must stay at
+/// or below 1,400 lines to prevent monolithic re-accumulation.
 #[test]
 fn no_desktop_source_file_exceeds_1400_lines() {
     const MAX_LINES: usize = 1400;
     let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let crates = ["core", "net", "engine", "slint-app", "component-lab"];
+    let crates = ["core", "net", "engine", "presenter", "slint-app", "component-lab"];
 
     let mut files = Vec::new();
     for crate_dir in crates {
@@ -513,6 +513,90 @@ fn no_desktop_source_file_exceeds_1400_lines() {
         oversized.is_empty(),
         "Desktop source files exceeding {MAX_LINES} lines:\n{}",
         oversized.join("\n")
+    );
+}
+
+/// Boundary gate: `clarp-presenter` (`desktop-rs/presenter`) MUST remain a
+/// pure-Rust, toolkit-free headless layer — it may NEVER depend on `slint`,
+/// `slint-build`, `clarp-slint`, or any GUI/windowing/async-runtime crate.
+#[test]
+fn boundary_presenter_has_zero_slint_or_gui_dependencies() {
+    let desktop_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let workspace_toml = fs::read_to_string(desktop_root.join("Cargo.toml"))
+        .expect("read desktop-rs/Cargo.toml");
+    assert!(
+        workspace_toml.contains("\"presenter\""),
+        "desktop-rs/Cargo.toml must register \"presenter\" as a workspace member"
+    );
+
+    let presenter_toml = fs::read_to_string(desktop_root.join("presenter/Cargo.toml"))
+        .expect("read desktop-rs/presenter/Cargo.toml");
+    let forbidden_deps = [
+        "slint",
+        "slint-build",
+        "clarp-slint",
+        "i-slint-core",
+        "i-slint-backend-testing",
+        "wry",
+        "gtk",
+        "rfd",
+        "rodio",
+        "arboard",
+        "ksni",
+        "raw-window-handle",
+        "tokio",
+    ];
+    let mut violations = Vec::new();
+    for (idx, line) in presenter_toml.lines().enumerate() {
+        let code = line.split('#').next().unwrap_or(line).trim();
+        let Some((lhs, _)) = code.split_once('=') else {
+            continue;
+        };
+        let dep_name = lhs.trim().trim_matches('"');
+        if forbidden_deps.contains(&dep_name) {
+            violations.push(format!(
+                "presenter/Cargo.toml:{}: forbidden dependency `{dep_name}`",
+                idx + 1
+            ));
+        }
+    }
+    assert!(
+        presenter_toml.contains("clarp-core") && presenter_toml.contains("clarp-engine"),
+        "presenter/Cargo.toml must depend on clarp-core and clarp-engine"
+    );
+
+    let mut rs_files = Vec::new();
+    collect_files(&desktop_root.join("presenter/src"), "rs", &mut rs_files);
+    assert!(
+        rs_files.len() >= 10,
+        "expected >= 10 presenter/src Rust files, found {}",
+        rs_files.len()
+    );
+    for path in &rs_files {
+        let rel = path
+            .strip_prefix(&desktop_root)
+            .unwrap_or(path)
+            .display()
+            .to_string();
+        let source = fs::read_to_string(path).expect("read presenter source");
+        for (idx, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or(line);
+            for banned in ["slint::", "use slint", "slint_build", "clarp_slint", "tokio::", "use tokio"] {
+                if code.contains(banned) {
+                    violations.push(format!(
+                        "{rel}:{}: forbidden token `{banned}` in {}",
+                        idx + 1,
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "clarp-presenter toolkit-isolation violations:\n{}",
+        violations.join("\n")
     );
 }
 

@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Fast headless Desktop test runner: exercises the four toolkit-free crates
+# (`clarp-core`, `clarp-net`, `clarp-engine`, `clarp-presenter`) with zero
+# `slint-build` or GUI backend compilation overhead.
+#
+# Usage:
+#   desktop-rs/tools/test-fast [--include-soak] [extra cargo test args...]
+#
+# By default skips the 60-second `sse_load` soak test so local/remote feedback
+# stays fast. Pass `--include-soak` to include the full soak test as well.
+# Uses `buildbox-cargo` automatically when present (unless CLARP_TEST_FAST_LOCAL=1
+# or CI=true is set), so developer laptops never run local Rust builds.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+INCLUDE_SOAK=0
+EXTRA_ARGS=()
+for arg in "$@"; do
+    if [ "$arg" = "--include-soak" ]; then
+        INCLUDE_SOAK=1
+    else
+        EXTRA_ARGS+=("$arg")
+    fi
+done
+
+PACKAGES=(-p clarp-core -p clarp-net -p clarp-engine -p clarp-presenter)
+TEST_ARGS=("${PACKAGES[@]}")
+if [ "${#EXTRA_ARGS[@]}" -gt 0 ]; then
+    TEST_ARGS+=("${EXTRA_ARGS[@]}")
+elif [ "$INCLUDE_SOAK" -eq 0 ]; then
+    TEST_ARGS+=(-- --skip a_minute_of_continuous_events)
+fi
+
+START_NS="$(date +%s%N)"
+
+if [ "${CI:-}" != "true" ] && [ "${CLARP_TEST_FAST_LOCAL:-0}" != "1" ] && command -v buildbox-cargo >/dev/null 2>&1; then
+    buildbox-cargo "$DESKTOP_DIR" test --locked "${TEST_ARGS[@]}"
+else
+    cargo test --manifest-path "$DESKTOP_DIR/Cargo.toml" --locked "${TEST_ARGS[@]}"
+fi
+
+END_NS="$(date +%s%N)"
+ELAPSED_MS=$(( (END_NS - START_NS) / 1000000 ))
+printf 'test-fast: passed in %d.%03ds (core + net + engine + presenter; zero slint-build)\n' \
+    $(( ELAPSED_MS / 1000 )) $(( ELAPSED_MS % 1000 ))

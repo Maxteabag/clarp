@@ -42,7 +42,7 @@ PLURAL_FORMS = {
     "hi": ("nplurals=2; plural=(n > 1);", ["one", "other"]),
     "zh-Hans": ("nplurals=1; plural=0;", ["other"]),
 }
-SOURCE_DIRS = ["slint-app/ui", "slint-app/src", "core/src", "engine/src", "net/src"]
+SOURCE_DIRS = ["slint-app/ui", "slint-app/src", "presenter/src", "core/src", "engine/src", "net/src"]
 CALL = re.compile(r"(@tr|\btr!)\s*\(")
 PLACEHOLDER = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
 
