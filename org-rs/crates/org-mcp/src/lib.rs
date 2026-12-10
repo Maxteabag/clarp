@@ -612,10 +612,7 @@ async fn gateway_proxy(
                                  WHERE id = ?1 AND status = 'approved'",
                                 params![apr_id],
                             );
-                            return Err(ApiError::gone(
-                                "approval_expired",
-                                "approval has expired",
-                            ));
+                            return Err(ApiError::gone("approval_expired", "approval has expired"));
                         }
 
                         let stored_args: Value =

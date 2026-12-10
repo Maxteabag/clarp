@@ -20,7 +20,8 @@ pub fn validate_room_id(room_id: &str) -> Result<&str, String> {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     {
         return Err(
-            "invalid room_id: must match ^[A-Za-z0-9_-]+$ and be at most 128 characters".to_string(),
+            "invalid room_id: must match ^[A-Za-z0-9_-]+$ and be at most 128 characters"
+                .to_string(),
         );
     }
     Ok(room_id)
@@ -43,8 +44,8 @@ impl BridgeClient {
     }
 
     fn build_endpoint_url(&self, segments: &[&str]) -> Result<reqwest::Url, String> {
-        let mut url = reqwest::Url::parse(&self.base_url)
-            .map_err(|e| format!("invalid base_url: {e}"))?;
+        let mut url =
+            reqwest::Url::parse(&self.base_url).map_err(|e| format!("invalid base_url: {e}"))?;
         {
             let mut path_segments = url
                 .path_segments_mut()

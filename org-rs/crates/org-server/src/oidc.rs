@@ -546,7 +546,10 @@ async fn oidc_callback(
         .send()
         .await
         .map_err(|_| {
-            ApiError::unauthorized("oidc_jwks_fetch_failed", "failed to reach OIDC JWKS endpoint")
+            ApiError::unauthorized(
+                "oidc_jwks_fetch_failed",
+                "failed to reach OIDC JWKS endpoint",
+            )
         })?;
     if jwks_resp.status().is_redirection() {
         return Err(ApiError::unauthorized(

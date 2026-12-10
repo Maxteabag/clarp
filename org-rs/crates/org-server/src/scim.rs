@@ -36,9 +36,7 @@ impl FromRequestParts<AppState> for ScimAuth {
         let token_hash = sha256_hex(token.as_bytes());
         let valid = state.db.with_conn(|conn| {
             let expected = get_meta_conn(conn, "scim_token_hash")?;
-            Ok(expected.is_some_and(|exp| {
-                constant_time_eq(exp.as_bytes(), token_hash.as_bytes())
-            }))
+            Ok(expected.is_some_and(|exp| constant_time_eq(exp.as_bytes(), token_hash.as_bytes())))
         })?;
         if !valid {
             return Err(ApiError::unauthorized(

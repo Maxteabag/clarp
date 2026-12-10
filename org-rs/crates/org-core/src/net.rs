@@ -398,11 +398,17 @@ mod tests {
         assert!(validate_upstream_headers(&bad2).is_err());
 
         let mut bad3 = BTreeMap::new();
-        bad3.insert("Authorization".to_string(), "Bearer tok\r\nX-Injected: 1".to_string());
+        bad3.insert(
+            "Authorization".to_string(),
+            "Bearer tok\r\nX-Injected: 1".to_string(),
+        );
         assert!(validate_upstream_headers(&bad3).is_err());
 
         let mut ok = BTreeMap::new();
-        ok.insert("Authorization".to_string(), "Bearer valid-secret".to_string());
+        ok.insert(
+            "Authorization".to_string(),
+            "Bearer valid-secret".to_string(),
+        );
         ok.insert("X-Api-Version".to_string(), "2025-01".to_string());
         assert!(validate_upstream_headers(&ok).is_ok());
     }
