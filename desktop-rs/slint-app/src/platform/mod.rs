@@ -12,6 +12,7 @@ pub mod clipboard;
 pub mod desktop;
 pub mod diagnostics;
 pub mod keyboard;
+mod live_dictation;
 pub mod stall_monitor;
 pub mod mpris;
 pub mod mpv;

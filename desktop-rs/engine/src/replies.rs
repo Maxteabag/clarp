@@ -174,6 +174,7 @@ impl Engine {
             self.queue_server_info(object);
             self.send_while_working_server_info(object);
             self.artifact_summary_server_info(object);
+            self.transcription_server_info(object);
             self.live_rewatch();
             if !self.selected.is_empty() && !clarp_core::all_hosts::is_peer_session(&self.selected) {
                 let selected = self.selected.clone();

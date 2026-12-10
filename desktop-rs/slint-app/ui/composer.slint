@@ -84,6 +84,8 @@ export component Composer inherits FocusScope {
     in property <bool> playing;
     // This chat's dictation is recording.
     in property <bool> recording;
+    // Real-time live transcript preview while recording ("" when inactive or before first words).
+    in property <string> live-transcript;
     callback silence();
     // Ctrl+V: true when the clipboard held an image and it was attached.
     callback paste-image() -> bool;
@@ -243,6 +245,7 @@ export component Composer inherits FocusScope {
         if root.has-notices: ComposerNotices {
             starting: root.starting;
             recording: root.recording;
+            live-transcript: root.live-transcript;
             transcribing: root.transcribing;
             quota-notice: root.quota-notice;
             read-only-note: root.read-only-note;

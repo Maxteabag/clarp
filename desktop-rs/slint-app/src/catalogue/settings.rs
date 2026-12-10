@@ -531,6 +531,42 @@ fn voice() -> Vec<Setting> {
                 app.engine.borrow_mut().set_tts_providers(&provider, value, "");
             },
         ),
+        Setting::choice(
+            entry::TRANSCRIPTION_ENGINE,
+            "VOICE & AUDIO",
+            |app| {
+                let engine = app.engine.borrow();
+                presenter::transcription_engine_choices(
+                    engine.parsed_transcription_capabilities(),
+                    engine.transcription_features().gemini,
+                )
+            },
+            |app| app.engine.borrow().parsed_transcription_capabilities().engine.clone(),
+            |app, _, value| {
+                app.engine.borrow_mut().set_transcription_engine(value);
+            },
+        )
+        .detail(|app| {
+            presenter::format_transcription_engine_detail(
+                app.engine.borrow().parsed_transcription_capabilities(),
+            )
+        })
+        .when(|app| {
+            let engine = app.engine.borrow();
+            let caps = engine.parsed_transcription_capabilities();
+            !caps.models.is_empty() || (engine.transcription_features().gemini && caps.available)
+        }),
+        Setting::toggle(
+            entry::LIVE_TRANSCRIPTION,
+            "VOICE & AUDIO",
+            |app| app.engine.borrow().parsed_transcription_capabilities().live_streaming_enabled,
+            |app, _, on| app.engine.borrow_mut().set_live_streaming_enabled(on),
+        )
+        .when(|app| {
+            let engine = app.engine.borrow();
+            engine.transcription_features().live
+                || engine.parsed_transcription_capabilities().live_streaming_supported
+        }),
     ]
 }
 

@@ -21,6 +21,7 @@ impl App {
             .features
             .borrow()
             .has_data_requirement(FeatureDataRequirement::VoicePlayback);
+        let mut sync_live = false;
         for change in changes {
             match change {
                 Change::Clips(clips) if voice_playback => {
@@ -39,6 +40,10 @@ impl App {
                         Some((url, token)) => audio.set_endpoint(Some(url.clone()), token),
                         None => audio.set_endpoint(None, ""),
                     });
+                    sync_live = true;
+                }
+                Change::HostStatus | Change::ServerInfo => {
+                    sync_live = true;
                 }
                 Change::Preferences => {
                     let muted = self.engine.borrow().muted();
@@ -51,6 +56,15 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if sync_live {
+            let live_path = {
+                let engine = self.engine.borrow();
+                engine
+                    .live_transcription_active()
+                    .then(|| engine.live_transcription_path().to_owned())
+            };
+            platform::audio::with(|audio| audio.set_live_transcription_path(live_path));
         }
     }
 

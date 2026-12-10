@@ -140,6 +140,7 @@ impl Engine {
         self.reset_artifact_summary();
         self.reset_render_specs();
         self.reset_roster_rows();
+        self.reset_host_status();
         self.api.set_endpoint(endpoint, &self.token);
         self.changes.push(Change::Endpoint);
         self.set_error("");

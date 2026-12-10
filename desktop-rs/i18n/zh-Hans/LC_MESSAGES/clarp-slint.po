@@ -1020,6 +1020,18 @@ msgstr "关闭“另一个窗口保存了较新布局”的警告。"
 msgid "Closes this workspace tab; its chats stay in the explorer."
 msgstr "关闭此工作区标签页；其中的聊天仍保留在聊天列表中。"
 
+#. Settings > Transcription engine, description under a cloud speech-to-text engine
+msgid "Cloud speech-to-text"
+msgstr "云端语音转文字"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+msgid "Cloud · cleans filler words and stutters"
+msgstr "云端 · 去除语气词和口吃"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1"
+msgid "Cloud · verbatim transcription"
+msgstr "云端 · 逐字转写"
+
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 #. chat, code block header, left label when the code names no language (noun: a block of program code)
 msgid "Code"
@@ -1538,6 +1550,10 @@ msgstr "Ctrl+A 全选 · Ctrl+C 复制 · Esc 关闭"
 #. command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
 msgid "Ctrl+Shift+F searches the messages of every chat."
 msgstr "按 Ctrl+Shift+F 可搜索所有聊天中的消息。"
+
+#. composer, short send shortcut hint at the right of the live transcript preview; Ctrl+Shift+Space is a key name and stays untranslated
+msgid "Ctrl+Shift+Space sends"
+msgstr "按 Ctrl+Shift+Space 发送"
 
 #. quick switcher, value pill on a row: this is the one in use now (adjective)
 #. quick switcher, value pill on a row: this is the one in use now (adjective); the same word as the pill drawn by switcher.slint
@@ -2910,6 +2926,14 @@ msgstr "运行中的进程"
 msgid "Live status line"
 msgstr "实时状态行"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Stream dictation audio live to the Host for real-time captions while speaking.
+msgid "Live streaming transcription"
+msgstr "实时流式转写"
+
+#. Settings > Host status, information row label (noun): whether live streaming dictation is active
+msgid "Live transcription"
+msgstr "实时转写"
+
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
@@ -2941,6 +2965,10 @@ msgstr "正在加载…"
 #. Ctrl+K command palette, the line under the command “Refresh conversation” saying what it does
 msgid "Loads the open chat again from the Host."
 msgstr "从 Host 重新加载当前聊天。"
+
+#. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
+msgid "Local on Host"
+msgstr "Host 本地"
 
 #. process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
 msgid "Log"
@@ -5644,6 +5672,11 @@ msgstr "停止当前回复并立即发送新消息。"
 msgid "Stops turn and sends."
 msgstr "停止本轮并发送。"
 
+#. Settings page and Ctrl+K, the line under the setting “Live streaming transcription” saying what it does
+msgid ""
+"Stream dictation audio live to the Host for real-time captions while speaking."
+msgstr "说话时将听写音频实时流式传输到 Host 以显示实时字幕。"
+
 #. table card, note: the table could not be read
 msgid "Structured data unavailable"
 msgstr "结构化数据不可用"
@@ -6217,6 +6250,10 @@ msgstr "常驻进程的总内存预算。"
 msgid "Transcribing…"
 msgstr "正在转写…"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which speech-to-text engine transcribes dictation on the Host (shared across devices).
+msgid "Transcription engine"
+msgstr "转写引擎"
+
 #. Settings > Host status, information row label (noun): the model the Host transcribes speech with
 msgid "Transcription model"
 msgstr "转写模型"
@@ -6579,6 +6616,11 @@ msgstr "设备令牌的存储和读取位置：系统密钥环、权限为 0600 
 msgid ""
 "Where paired device tokens are stored: OS keyring, a private file, or a custom command"
 msgstr "已配对设备令牌的存储方式：系统密钥环、私密文件或自定义命令"
+
+#. Settings page and Ctrl+K, the line under the setting “Transcription engine” saying what it does
+msgid ""
+"Which speech-to-text engine transcribes dictation on the Host (shared across devices)."
+msgstr "用于在 Host 上转写语音听写的语音转文字引擎（跨设备同步）。"
 
 #. Vim mode, :theme without a name; Tab is the key that lists the themes
 msgid "Which theme? (Tab lists them)"
@@ -7808,6 +7850,10 @@ msgstr[0] "→ {n} 列"
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
 msgid "↓ / Enter results · Esc clear"
 msgstr "↓ / Enter 查看结果 · Esc 清除"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "● Live"
+msgstr "● 实时"
 
 #. composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
 msgid "● Recording · Ctrl+Shift+Space sends"

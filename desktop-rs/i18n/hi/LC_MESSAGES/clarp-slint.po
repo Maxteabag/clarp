@@ -1040,6 +1040,18 @@ msgstr "वह चेतावनी बंद करता है कि कि
 msgid "Closes this workspace tab; its chats stay in the explorer."
 msgstr "यह वर्कस्पेस टैब बंद करता है; इसकी चैट एक्सप्लोरर में बनी रहती हैं।"
 
+#. Settings > Transcription engine, description under a cloud speech-to-text engine
+msgid "Cloud speech-to-text"
+msgstr "क्लाउड स्पीच-टू-टेक्स्ट"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+msgid "Cloud · cleans filler words and stutters"
+msgstr "क्लाउड · फिलर शब्द और हकलाना हटाता है"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1"
+msgid "Cloud · verbatim transcription"
+msgstr "क्लाउड · शब्दशः ट्रांसक्रिप्शन"
+
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 #. chat, code block header, left label when the code names no language (noun: a block of program code)
 msgid "Code"
@@ -1558,6 +1570,10 @@ msgstr "Ctrl+A सब चुनें · Ctrl+C कॉपी करें · Esc
 #. command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
 msgid "Ctrl+Shift+F searches the messages of every chat."
 msgstr "Ctrl+Shift+F से सभी चैट के मैसेज खोजें।"
+
+#. composer, short send shortcut hint at the right of the live transcript preview; Ctrl+Shift+Space is a key name and stays untranslated
+msgid "Ctrl+Shift+Space sends"
+msgstr "Ctrl+Shift+Space से भेजें"
 
 #. quick switcher, value pill on a row: this is the one in use now (adjective)
 #. quick switcher, value pill on a row: this is the one in use now (adjective); the same word as the pill drawn by switcher.slint
@@ -2947,6 +2963,14 @@ msgstr "चल रही प्रोसेस"
 msgid "Live status line"
 msgstr "लाइव स्टेटस लाइन"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Stream dictation audio live to the Host for real-time captions while speaking.
+msgid "Live streaming transcription"
+msgstr "लाइव स्ट्रीमिंग ट्रांसक्रिप्शन"
+
+#. Settings > Host status, information row label (noun): whether live streaming dictation is active
+msgid "Live transcription"
+msgstr "लाइव ट्रांसक्रिप्शन"
+
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
@@ -2978,6 +3002,10 @@ msgstr "लोड हो रहा है…"
 #. Ctrl+K command palette, the line under the command “Refresh conversation” saying what it does
 msgid "Loads the open chat again from the Host."
 msgstr "खुली चैट को Host से फिर से लोड करता है।"
+
+#. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
+msgid "Local on Host"
+msgstr "Host पर लोकल"
 
 #. process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
 msgid "Log"
@@ -5711,6 +5739,12 @@ msgstr "वर्तमान उत्तर रोकता है और त�
 msgid "Stops turn and sends."
 msgstr "टर्न रोककर भेजता है।"
 
+#. Settings page and Ctrl+K, the line under the setting “Live streaming transcription” saying what it does
+msgid ""
+"Stream dictation audio live to the Host for real-time captions while speaking."
+msgstr ""
+"बोलते समय रियल-टाइम कैप्शन के लिए डिक्टेशन ऑडियो को Host पर लाइव स्ट्रीम करें।"
+
 #. table card, note: the table could not be read
 msgid "Structured data unavailable"
 msgstr "स्ट्रक्चर्ड डेटा उपलब्ध नहीं है"
@@ -6291,6 +6325,10 @@ msgstr "चालू रखी गई प्रोसेस के लिए क
 msgid "Transcribing…"
 msgstr "ट्रांसक्राइब हो रहा है…"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which speech-to-text engine transcribes dictation on the Host (shared across devices).
+msgid "Transcription engine"
+msgstr "ट्रांसक्रिप्शन इंजन"
+
 #. Settings > Host status, information row label (noun): the model the Host transcribes speech with
 msgid "Transcription model"
 msgstr "ट्रांसक्रिप्शन मॉडल"
@@ -6656,6 +6694,12 @@ msgid ""
 "Where paired device tokens are stored: OS keyring, a private file, or a custom command"
 msgstr ""
 "पेयर किए गए डिवाइस टोकन कहां सहेजे जाते हैं: OS कीरिंग, निजी फ़ाइल या कस्टम कमांड"
+
+#. Settings page and Ctrl+K, the line under the setting “Transcription engine” saying what it does
+msgid ""
+"Which speech-to-text engine transcribes dictation on the Host (shared across devices)."
+msgstr ""
+"Host पर डिक्टेशन को कौन-सा स्पीच-टू-टेक्स्ट इंजन ट्रांसक्राइब करता है (सभी डिवाइस पर सिंक)।"
 
 #. Vim mode, :theme without a name; Tab is the key that lists the themes
 msgid "Which theme? (Tab lists them)"
@@ -7940,6 +7984,10 @@ msgstr[1] "→ {n} कॉलम"
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
 msgid "↓ / Enter results · Esc clear"
 msgstr "↓ / Enter नतीजे · Esc साफ़ करें"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "● Live"
+msgstr "● लाइव"
 
 #. composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
 msgid "● Recording · Ctrl+Shift+Space sends"

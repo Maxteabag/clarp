@@ -116,15 +116,14 @@ fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> Sett
 /// What a section shows below its settings: the Host's status, the keys.
 fn information(app: &App, section: &str) -> Vec<SettingRow> {
     let engine = app.engine.borrow();
-    let text = |object: &clarp_core::json::Object, key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     match section {
         "EXPERIMENTS" => vec![info(&narrator_level_description(engine.narrator_level_description()), &engine.narrator_status())],
         "HOST STATUS" => {
             let diagnostics = engine.diagnostics_health();
             let transcription = engine.transcription_capabilities();
+            let caps = engine.parsed_transcription_capabilities();
             let queue = diagnostics.get("tts_queue").and_then(Value::as_object).cloned().unwrap_or_default();
             let count = |key: &str| queue.get(key).and_then(Value::as_i64).unwrap_or(0);
-            let model = text(transcription, "default_model");
             let ready = diagnostics.get("ready").and_then(Value::as_bool) == Some(true);
             let diagnostics_state = if engine.host_status_loading() {
                 // i18n: Settings > Host status, the Diagnostics row's value while the Host's answer is loading
@@ -136,29 +135,40 @@ fn information(app: &App, section: &str) -> Vec<SettingRow> {
                 // i18n: Settings > Host status, the Diagnostics row's value: something on the Host is wrong
                 tr!("Needs attention")
             };
-            let speech = if transcription.get("available").and_then(Value::as_bool) == Some(true) {
+            let speech = if transcription.get("available").and_then(Value::as_bool) == Some(true) || caps.available {
                 // i18n: Settings > Host status, the Speech to text row's value (adjective): the Host can transcribe speech
                 tr!("Available")
             } else {
                 // i18n: Settings > Host status, the Speech to text row's value (adjective): the Host cannot transcribe speech
                 tr!("Unavailable")
             };
-            // i18n: Settings > Host status, a row's value when the Host has not said (e.g. its transcription model)
-            let model = if model.is_empty() { tr!("Unknown") } else { model };
-            vec![
+            let model = clarp_presenter::settings::format_transcription_engine_detail(caps);
+            let mut rows = vec![
                 // i18n: Settings > Host status, information row label (noun): the Host's health checks
                 info(&tr!("Diagnostics"), &diagnostics_state),
                 // i18n: Settings > Host status, information row label (noun): the Host's speech recognition
                 info(&tr!("Speech to text"), &speech),
                 // i18n: Settings > Host status, information row label (noun): the model the Host transcribes speech with
                 info(&tr!("Transcription model"), &model),
-                info(
-                    // i18n: Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
-                    &tr!("TTS queue"),
-                    // i18n: Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
-                    &tr!("{0} pending · {1} in flight", count("pending"), count("in_flight")),
-                ),
-            ]
+            ];
+            if caps.live_streaming_supported {
+                let live_state = if caps.live_streaming_enabled {
+                    // i18n: Settings > Host status, the Live transcription row's value when live streaming is enabled
+                    tr!("On")
+                } else {
+                    // i18n: Settings > Host status, the Live transcription row's value when live streaming is disabled
+                    tr!("Off")
+                };
+                // i18n: Settings > Host status, information row label (noun): whether live streaming dictation is active
+                rows.push(info(&tr!("Live transcription"), &live_state));
+            }
+            rows.push(info(
+                // i18n: Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
+                &tr!("TTS queue"),
+                // i18n: Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
+                &tr!("{0} pending · {1} in flight", count("pending"), count("in_flight")),
+            ));
+            rows
         }
         "KEYBOARD" => {
             // The keys as the user bound them.

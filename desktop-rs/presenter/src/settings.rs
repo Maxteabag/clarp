@@ -4,6 +4,9 @@
 use clarp_core::json::Object;
 use clarp_core::reading_theme::{FontOverride, ResolvedFont};
 use clarp_core::tr;
+use clarp_core::transcription::{
+    ENGINE_GEMINI_SMART, ENGINE_GEMINI_VERBATIM, TranscriptionCapabilities, engine_display_name,
+};
 use serde_json::Value;
 
 // i18n-screen: settings
@@ -363,6 +366,69 @@ pub fn format_tts_provider_detail(tts: &Object) -> String {
         .map(|c| c.label);
     // i18n: Settings > Voice provider, the row's value when the Host has not said which provider it uses
     label.unwrap_or_else(|| if now.is_empty() { tr!("Unknown") } else { now })
+}
+
+/// Description shown under a transcription engine option in Settings.
+fn transcription_engine_about(id: &str, weight: &str) -> String {
+    match id {
+        // i18n: Settings > Transcription engine, description under "Gemini Transcribe 1"
+        ENGINE_GEMINI_VERBATIM => tr!("Cloud · verbatim transcription"),
+        // i18n: Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+        ENGINE_GEMINI_SMART => tr!("Cloud · cleans filler words and stutters"),
+        _ if weight == "cloud" => {
+            // i18n: Settings > Transcription engine, description under a cloud speech-to-text engine
+            tr!("Cloud speech-to-text")
+        }
+        _ if !weight.is_empty() => {
+            // i18n: Settings > Transcription engine, description under a local speech-to-text engine running on the Host
+            tr!("Local on Host")
+        }
+        _ => String::new(),
+    }
+}
+
+/// Available Host transcription engines as Settings picker choices.
+pub fn transcription_engine_choices(
+    caps: &TranscriptionCapabilities,
+    gemini_feature: bool,
+) -> Vec<Choice> {
+    let mut out = Vec::new();
+    for model in caps.models.iter().filter(|m| m.available) {
+        let label = engine_display_name(&model.id, &model.name);
+        let about = transcription_engine_about(&model.id, &model.weight);
+        out.push(Choice::new(model.id.clone(), label).about(about));
+    }
+    if out.is_empty() && gemini_feature && caps.available {
+        for id in [ENGINE_GEMINI_VERBATIM, ENGINE_GEMINI_SMART] {
+            out.push(
+                Choice::new(id, engine_display_name(id, ""))
+                    .about(transcription_engine_about(id, "cloud")),
+            );
+        }
+    }
+    if !caps.engine.is_empty() && !out.iter().any(|c| c.value == caps.engine) {
+        let label = engine_display_name(&caps.engine, "");
+        let about = transcription_engine_about(&caps.engine, "");
+        out.push(Choice::new(caps.engine.clone(), label).about(about));
+    }
+    out
+}
+
+/// Formats the active Host transcription engine's display label.
+pub fn format_transcription_engine_detail(caps: &TranscriptionCapabilities) -> String {
+    let active = if !caps.engine.is_empty() {
+        caps.engine.as_str()
+    } else {
+        caps.default_model.as_str()
+    };
+    if active.is_empty() {
+        // i18n: Settings > Transcription engine, the row's value when the Host has not said which engine it uses
+        return tr!("Unknown");
+    }
+    if let Some(model) = caps.models.iter().find(|m| m.id == active) {
+        return engine_display_name(&model.id, &model.name);
+    }
+    engine_display_name(active, "")
 }
 
 /// The catalogue id of a notification event's switch (`notify-reply`).

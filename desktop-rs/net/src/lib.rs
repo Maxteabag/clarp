@@ -5,6 +5,7 @@
 mod api;
 pub mod credentials;
 pub mod device;
+pub mod live_transcribe;
 pub mod org;
 pub mod pairing;
 pub mod probe;

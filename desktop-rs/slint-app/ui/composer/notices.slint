@@ -6,6 +6,7 @@ import { MentionBridge } from "models.slint";
 export component ComposerNotices inherits VerticalLayout {
     in property <string> starting;
     in property <bool> recording;
+    in property <string> live-transcript;
     in property <int> transcribing;
     in property <string> quota-notice;
     in property <string> read-only-note;
@@ -35,11 +36,36 @@ export component ComposerNotices inherits VerticalLayout {
     if root.recording: HorizontalLayout {
         padding-left: Look.keyboard-focus ? 4px : 10px;
         padding-right: Look.keyboard-focus ? 4px : 10px;
+        spacing: 8px;
         Text {
-            // i18n: composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
-            text: @tr("● Recording · Ctrl+Shift+Space sends");
+            text: root.live-transcript == ""
+                // i18n: composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
+                ? @tr("● Recording · Ctrl+Shift+Space sends")
+                // i18n: composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+                : @tr("● Live");
             color: Palette.danger;
             font-size: 12 * Look.unit;
+            horizontal-stretch: 0;
+            vertical-alignment: center;
+        }
+        if root.live-transcript != "": Text {
+            text: root.live-transcript;
+            color: Palette.text;
+            font-size: 12 * Look.unit;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            accessible-role: text;
+            accessible-id: "live-transcript-preview";
+            accessible-label: root.live-transcript;
+        }
+        if root.live-transcript != "": Text {
+            // i18n: composer, short send shortcut hint at the right of the live transcript preview; Ctrl+Shift+Space is a key name and stays untranslated
+            text: @tr("Ctrl+Shift+Space sends");
+            color: Palette.muted;
+            font-size: 11 * Look.unit;
+            horizontal-stretch: 0;
+            vertical-alignment: center;
         }
     }
     if root.transcribing > 0: HorizontalLayout {

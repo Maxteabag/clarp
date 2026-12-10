@@ -684,6 +684,7 @@ export component Pane inherits Rectangle {
             read-only-note: root.instant-here ? "" : (root.pane.read-only-host == "" ? "" : @tr("host_down.read_only" => "Showing saved messages. You can send again when {0} is back.", root.pane.read-only-host));
             transcribing: root.pane.transcribing;
             recording: root.pane.recording;
+            live-transcript: root.pane.live-transcript;
             playing: root.pane.playing && root.pane.active;
             silence => { root.silence(); }
             cancel-transcription => { root.cancel-transcription(); }

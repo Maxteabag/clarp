@@ -452,3 +452,48 @@ fn same_height_live_tick(prev: &MessageRow, next: &MessageRow) -> bool {
     *prev == probe
 }
 
+impl crate::App {
+    /// Recording, live transcript preview, transcribing and playback, for every pane.
+    pub fn voice_state(&self) {
+        let (recording_session, playing) = crate::platform::audio::with(|audio| {
+            (
+                audio.recording().then(|| audio.recording_target()),
+                audio.playing() || audio.paused(),
+            )
+        })
+        .unwrap_or((None, false));
+        let mut panes = self.pane_state.borrow_mut();
+        for index in 0..panes.len() {
+            let pane = &mut panes[index];
+            let session = pane.session.clone();
+            let (transcribing, live_preview) = crate::platform::audio::with(|audio| {
+                (
+                    audio.transcriptions_for_session(&session),
+                    audio.live_transcript_for_session(&session),
+                )
+            })
+            .unwrap_or((0, String::new()));
+            let recording = recording_session.as_deref() == Some(session.as_str());
+            let live_transcript: slint::SharedString = if recording {
+                live_preview.into()
+            } else {
+                slint::SharedString::new()
+            };
+            if pane.view.transcribing == transcribing
+                && pane.view.recording == recording
+                && pane.view.playing == playing
+                && pane.view.live_transcript == live_transcript
+            {
+                continue;
+            }
+            pane.view.transcribing = transcribing;
+            pane.view.recording = recording;
+            pane.view.live_transcript = live_transcript;
+            pane.view.playing = playing;
+            let view = self.pane_view(pane);
+            pane.view = view.clone();
+            self.panes.set_row_data(index, view);
+        }
+    }
+}
+

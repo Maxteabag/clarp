@@ -191,14 +191,14 @@ pub fn dechunk(mut body: &[u8]) -> Vec<u8> {
 /// not be reached.
 pub async fn open(base: &str, session: &str, token: &str) -> Result<Terminal, String> {
     let url = terminal_url(base, session)?;
-    match tokio::time::timeout(ANSWER_TIMEOUT, upgrade(&url, token)).await {
+    match tokio::time::timeout(ANSWER_TIMEOUT, upgrade_ws(&url, token)).await {
         Ok(opened) => opened,
         // i18n: agent terminal window, error: {0} is the Host's address, {1} a number of seconds
         Err(_) => Err(tr!("The Host at {0} did not answer within {1} seconds.", base, ANSWER_TIMEOUT.as_secs())),
     }
 }
 
-async fn upgrade(url: &Url, token: &str) -> Result<Terminal, String> {
+pub(crate) async fn upgrade_ws(url: &Url, token: &str) -> Result<Terminal, String> {
     if token.contains(['\r', '\n']) {
         // i18n: agent terminal window, error: this computer's saved sign-in key for the Host is damaged
         return Err(tr!("The device token for this Host is not usable."));
@@ -220,9 +220,12 @@ async fn upgrade(url: &Url, token: &str) -> Result<Terminal, String> {
         Some(port) => format!("{named}:{port}"),
         None => named.clone(),
     };
+    let target = match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_owned(),
+    };
     let mut request = format!(
-        "GET {} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: {}\r\n{}: {}\r\n",
-        url.path(),
+        "GET {target} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nUser-Agent: {}\r\n{}: {}\r\n",
         crate::USER_AGENT,
         crate::CLIENT_HEADER,
         crate::client_header(),

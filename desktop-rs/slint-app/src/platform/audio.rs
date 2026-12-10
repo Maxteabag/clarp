@@ -16,6 +16,7 @@ use url::Url;
 
 use super::audio_coordinator::{self, Coordinator};
 use super::audio_output::{self, AudioOutput, OutputEvent};
+use super::live_dictation::{FINAL_TIMEOUT, FinishOutcome, LiveDictation, LiveOutcome};
 
 /// What the audio asks of the window.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +53,9 @@ pub struct Audio {
     capture: Option<super::audio_input::Recording>,
     recording: bool,
     recording_session: String,
+    /// Host WebSocket path when live streaming transcription is active.
+    live_path: Option<String>,
+    live: LiveDictation,
     notices: Vec<Notice>,
     /// An artifact's audio the user plays (a card's Play), beside the
     /// voice queue, which waits while it plays.
@@ -136,6 +140,8 @@ pub fn start(muted: bool) {
         capture: None,
         recording: false,
         recording_session: String::new(),
+        live_path: None,
+        live: LiveDictation::default(),
         notices: Vec::new(),
         media: None,
     };
@@ -152,6 +158,7 @@ pub fn stop() {
                 coordinator.stop();
             }
             audio.output.stop();
+            audio.live.cancel_all();
             if let Some(capture) = audio.capture.take() {
                 capture.cancel();
             }
@@ -186,6 +193,15 @@ impl Audio {
     /// The chat the recording in progress is for.
     pub fn recording_target(&self) -> String {
         self.recording_session.clone()
+    }
+    /// Real-time live transcript preview for `session` while recording, if active.
+    pub fn live_transcript_for_session(&self, session: &str) -> String {
+        self.live.preview_for_session(session)
+    }
+    /// Enables or disables live WebSocket dictation (`WS /transcribe/live`) for
+    /// future recordings on the active Host.
+    pub fn set_live_transcription_path(&mut self, path: Option<String>) {
+        self.live_path = path;
     }
     pub fn transcriptions_for_session(&self, session: &str) -> i32 {
         self.transcriptions.for_session(session)
@@ -325,6 +341,8 @@ impl Audio {
     pub fn set_endpoint(&mut self, base: Option<Url>, token: &str) {
         if self.base != base || self.token != token {
             self.cancel_recording();
+            self.live.cancel_all();
+            self.live_path = None;
             if self.transcriptions.cancel_all() {
                 self.transcription_ids.clear();
                 self.notices.push(Notice::Changed);
@@ -548,13 +566,46 @@ impl Audio {
 
     // ---- dictation -----------------------------------------------------------
 
-    fn transcribe_recording(&mut self, wav: Vec<u8>, target_session: &str) {
+    fn transcribe_recording(&mut self, wav: Vec<u8>, target_session: &str, existing_id: Option<String>) {
         let tag = format!("transcribe:{}", uuid::Uuid::new_v4());
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = existing_id.filter(|id| !id.is_empty()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         self.transcriptions.start(&tag, target_session);
         self.transcription_ids.insert(tag.clone(), id.clone());
         self.notices.push(Notice::Changed);
         self.api.post_bytes(&tag, "/transcribe", wav, "audio/wav", &[("X-Hands-Free", "0"), ("X-Transcription-ID", &id)]);
+    }
+
+    fn apply_live_outcome(&mut self, outcome: LiveOutcome) {
+        match outcome {
+            LiveOutcome::None => {}
+            LiveOutcome::Changed => self.notices.push(Notice::Changed),
+            LiveOutcome::Committed { result, target_session } => {
+                self.notices.push(Notice::Changed);
+                let text = result.text.trim().to_owned();
+                if !text.is_empty() {
+                    self.notices.push(Notice::Transcribed {
+                        text,
+                        trace: result.trace_id,
+                        transcription: result.transcription_id,
+                        hands_free: false,
+                        target: target_session,
+                    });
+                }
+            }
+            LiveOutcome::FallbackToBatch { wav, target_session, transcription_id } => {
+                self.transcribe_recording(wav, &target_session, Some(transcription_id));
+            }
+        }
+    }
+
+    fn handle_live_event(&mut self, tag: &str, event: clarp_net::live_transcribe::LiveEvent) {
+        let outcome = self.live.handle_event(tag, event, &mut self.transcriptions);
+        self.apply_live_outcome(outcome);
+    }
+
+    fn handle_live_timeout(&mut self, tag: &str) {
+        let outcome = self.live.handle_timeout(tag, &mut self.transcriptions);
+        self.apply_live_outcome(outcome);
     }
 
     fn transcribed(&mut self, tag: &str, result: Result<Object, String>) {
@@ -582,6 +633,7 @@ impl Audio {
     }
 
     pub fn cancel_transcriptions_for_session(&mut self, session: &str) {
+        self.live.cancel_session(session);
         if self.transcriptions.cancel_session(session) {
             self.notices.push(Notice::Changed);
         }
@@ -615,7 +667,17 @@ impl Audio {
             return;
         }
         self.quiet();
-        match super::audio_input::start() {
+        let live_pipe = match (self.base.clone(), self.live_path.clone()) {
+            (Some(base), Some(path)) if !self.token.is_empty() => Some(self.live.start(
+                base,
+                self.token.clone(),
+                path,
+                session.clone(),
+                move |tag, event| later(move |audio| audio.handle_live_event(&tag, event)),
+            )),
+            _ => None,
+        };
+        match super::audio_input::start(live_pipe) {
             Ok(capture) => {
                 self.capture = Some(capture);
                 self.recording = true;
@@ -641,15 +703,29 @@ impl Audio {
         self.notices.push(Notice::Changed);
         let wav = clarp_core::audio::encode_wav(&pcm, format);
         if wav.len() <= clarp_core::audio::MIN_WAV_BYTES {
+            self.live.cancel_recording();
             // i18n: dictation error: the recording was too short to send
             self.notices.push(Notice::Error(clarp_core::tr!("Recording was too short")));
             return;
         }
-        self.transcribe_recording(wav, &target);
+        match self.live.finish_recording(wav, &target, &mut self.transcriptions, |tag| {
+            super::runtime::after(FINAL_TIMEOUT, move || {
+                later(move |audio| audio.handle_live_timeout(&tag));
+            });
+        }) {
+            FinishOutcome::WaitingForFinal => {
+                self.notices.push(Notice::Changed);
+            }
+            FinishOutcome::UseBatch { wav, target_session, transcription_id } => {
+                self.transcribe_recording(wav, &target_session, transcription_id);
+            }
+            FinishOutcome::AlreadyDone => {}
+        }
     }
 
     pub fn cancel_recording(&mut self) {
         let was = self.recording;
+        self.live.cancel_recording();
         if let Some(capture) = self.capture.take() {
             capture.cancel();
         }

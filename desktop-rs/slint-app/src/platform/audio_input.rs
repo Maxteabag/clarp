@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 use clarp_core::audio::PcmFormat;
+use clarp_core::transcription::Pcm16kChunker;
+
+use super::live_dictation::LiveAudioPipe;
 
 pub const NO_MICROPHONE: &str = "No microphone is available";
 pub const NOT_STARTED: &str = "The microphone could not be started";
@@ -46,20 +49,26 @@ fn to_pcm16(samples: impl Iterator<Item = f32>) -> Vec<u8> {
     samples.flat_map(|s| ((s.clamp(-1.0, 1.0) * 32_767.0).round() as i16).to_le_bytes()).collect()
 }
 
-pub fn start() -> Result<Recording, String> {
+pub fn start(live_pipe: Option<Arc<LiveAudioPipe>>) -> Result<Recording, String> {
     match std::env::var("CLARP_AUDIO_INPUT") {
         Ok(input) if input == "none" => Err(no_microphone()),
-        Ok(input) if input.starts_with("file:") => from_file(input.trim_start_matches("file:")),
-        _ => from_microphone(),
+        Ok(input) if input.starts_with("file:") => from_file(input.trim_start_matches("file:"), live_pipe),
+        _ => from_microphone(live_pipe),
     }
 }
 
-fn from_file(path: &str) -> Result<Recording, String> {
+fn from_file(path: &str, live_pipe: Option<Arc<LiveAudioPipe>>) -> Result<Recording, String> {
     use rodio::Source;
     let bytes = std::fs::read(path).map_err(|error| format!("{}: {path}: {error}", no_microphone()))?;
     let decoder = rodio::Decoder::new(std::io::Cursor::new(bytes)).map_err(|error| format!("{}: {error}", not_started()))?;
     let format = PcmFormat { sample_rate: decoder.sample_rate().get(), channels: decoder.channels().get(), bytes_per_sample: 2, float: false };
-    let pcm = to_pcm16(decoder);
+    let raw: Vec<f32> = decoder.collect();
+    if let Some(pipe) = live_pipe {
+        let mut chunker = Pcm16kChunker::new(format.sample_rate, format.channels);
+        chunker.push_f32(&raw, &mut |chunk| pipe.push_chunk(chunk));
+        chunker.flush(&mut |chunk| pipe.push_chunk(chunk));
+    }
+    let pcm = to_pcm16(raw.into_iter());
     let (sender, result) = mpsc::channel();
     // The whole fixture is "recorded" by the time recording stops.
     if sender.send((pcm, format)).is_err() {
@@ -68,7 +77,7 @@ fn from_file(path: &str) -> Result<Recording, String> {
     Ok(Recording { stop: Arc::new(AtomicBool::new(false)), result })
 }
 
-fn from_microphone() -> Result<Recording, String> {
+fn from_microphone(live_pipe: Option<Arc<LiveAudioPipe>>) -> Result<Recording, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let (sender, result) = mpsc::channel();
     let (started, opened) = mpsc::channel::<Result<(), String>>();
@@ -104,11 +113,28 @@ fn from_microphone() -> Result<Recording, String> {
         };
         let _ = started.send(Ok(()));
         let mut samples = Vec::new();
+        let mut chunker = live_pipe
+            .as_ref()
+            .map(|_| Pcm16kChunker::new(format.sample_rate, format.channels));
+        let mut batch = Vec::with_capacity(256);
         for sample in microphone {
             if stopping.load(Ordering::SeqCst) {
                 break;
             }
             samples.push(sample);
+            if let (Some(pipe), Some(chunker)) = (&live_pipe, &mut chunker) {
+                batch.push(sample);
+                if batch.len() >= 256 {
+                    chunker.push_f32(&batch, &mut |chunk| pipe.push_chunk(chunk));
+                    batch.clear();
+                }
+            }
+        }
+        if let (Some(pipe), Some(chunker)) = (&live_pipe, &mut chunker) {
+            if !batch.is_empty() {
+                chunker.push_f32(&batch, &mut |chunk| pipe.push_chunk(chunk));
+            }
+            chunker.flush(&mut |chunk| pipe.push_chunk(chunk));
         }
         if sender.send((to_pcm16(samples.into_iter()), format)).is_err() {
             // Cancelled: nobody waits for the audio.

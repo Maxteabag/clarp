@@ -1041,6 +1041,18 @@ msgstr "Lukker advarselen om at et annet vindu har lagret et nyere oppsett."
 msgid "Closes this workspace tab; its chats stay in the explorer."
 msgstr "Lukker denne arbeidsområdefanen; chattene blir værende i utforskeren."
 
+#. Settings > Transcription engine, description under a cloud speech-to-text engine
+msgid "Cloud speech-to-text"
+msgstr "Skybasert tale til tekst"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+msgid "Cloud · cleans filler words and stutters"
+msgstr "Sky · fjerner fyllord og stamming"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1"
+msgid "Cloud · verbatim transcription"
+msgstr "Sky · ordrett transkribering"
+
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 #. chat, code block header, left label when the code names no language (noun: a block of program code)
 msgid "Code"
@@ -1560,6 +1572,10 @@ msgstr "Ctrl+A alt · Ctrl+C kopier · Esc lukk"
 #. command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
 msgid "Ctrl+Shift+F searches the messages of every chat."
 msgstr "Ctrl+Shift+F søker i meldingene i alle chatter."
+
+#. composer, short send shortcut hint at the right of the live transcript preview; Ctrl+Shift+Space is a key name and stays untranslated
+msgid "Ctrl+Shift+Space sends"
+msgstr "Ctrl+Shift+Space sender"
 
 #. quick switcher, value pill on a row: this is the one in use now (adjective)
 #. quick switcher, value pill on a row: this is the one in use now (adjective); the same word as the pill drawn by switcher.slint
@@ -2956,6 +2972,14 @@ msgstr "Aktive prosesser"
 msgid "Live status line"
 msgstr "Live-statuslinje"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Stream dictation audio live to the Host for real-time captions while speaking.
+msgid "Live streaming transcription"
+msgstr "Direktesendt transkribering"
+
+#. Settings > Host status, information row label (noun): whether live streaming dictation is active
+msgid "Live transcription"
+msgstr "Direktetranskribering"
+
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
@@ -2987,6 +3011,10 @@ msgstr "Laster inn …"
 #. Ctrl+K command palette, the line under the command “Refresh conversation” saying what it does
 msgid "Loads the open chat again from the Host."
 msgstr "Laster inn den åpne chatten på nytt fra Hosten."
+
+#. Settings > Transcription engine, description under a local speech-to-text engine running on the Host
+msgid "Local on Host"
+msgstr "Lokalt på Host"
 
 #. process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
 msgid "Log"
@@ -5727,6 +5755,11 @@ msgstr "Stopper det pågående svaret og sender med en gang."
 msgid "Stops turn and sends."
 msgstr "Stopper runden og sender."
 
+#. Settings page and Ctrl+K, the line under the setting “Live streaming transcription” saying what it does
+msgid ""
+"Stream dictation audio live to the Host for real-time captions while speaking."
+msgstr "Strøm dikteringslyd direkte til Host for sanntidsteksting mens du snakker."
+
 #. table card, note: the table could not be read
 msgid "Structured data unavailable"
 msgstr "Strukturerte data er ikke tilgjengelige"
@@ -6307,6 +6340,10 @@ msgstr "Samlet minnebudsjett for prosesser som holdes i gang."
 msgid "Transcribing…"
 msgstr "Transkriberer …"
 
+#. Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which speech-to-text engine transcribes dictation on the Host (shared across devices).
+msgid "Transcription engine"
+msgstr "Transkriberingsmotor"
+
 #. Settings > Host status, information row label (noun): the model the Host transcribes speech with
 msgid "Transcription model"
 msgstr "Transkriberingsmodell"
@@ -6673,6 +6710,12 @@ msgid ""
 "Where paired device tokens are stored: OS keyring, a private file, or a custom command"
 msgstr ""
 "Hvor parede enhetstokener lagres: systemets nøkkelring, en privat fil eller en egendefinert kommando"
+
+#. Settings page and Ctrl+K, the line under the setting “Transcription engine” saying what it does
+msgid ""
+"Which speech-to-text engine transcribes dictation on the Host (shared across devices)."
+msgstr ""
+"Hvilken tale-til-tekst-motor som transkriberer diktering på Host (delt på tvers av enheter)."
 
 #. Vim mode, :theme without a name; Tab is the key that lists the themes
 msgid "Which theme? (Tab lists them)"
@@ -7955,6 +7998,10 @@ msgstr[1] "→ {n} kolonner"
 #. Settings page, key help beside the title while the search field has focus; ↓, Enter and Esc are key names left as is; "results" means go to the results, "clear" empties the search (verb)
 msgid "↓ / Enter results · Esc clear"
 msgstr "↓ / Enter resultater · Esc tøm"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "● Live"
+msgstr "● Direkte"
 
 #. composer, notice above the editor while voice is recorded; the dot stays; Ctrl+Shift+Space is a key name and stays untranslated; "sends" means pressing it sends the recording
 msgid "● Recording · Ctrl+Shift+Space sends"

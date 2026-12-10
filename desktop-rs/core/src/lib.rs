@@ -71,6 +71,7 @@ pub mod text;
 pub mod transcript_cache;
 pub mod transcript_layout;
 pub mod transcript_rows;
+pub mod transcription;
 pub mod time_format;
 pub mod transit;
 pub mod tree;

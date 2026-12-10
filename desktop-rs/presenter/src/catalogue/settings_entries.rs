@@ -362,6 +362,26 @@ pub const VOICE_FALLBACK: Entry = e(
     &["voice fallback", "backup voice", "tts fallback", "secondary", "speech", "voice"],
 );
 
+pub const TRANSCRIPTION_ENGINE: Entry = e(
+    "transcription-engine",
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which speech-to-text engine transcribes dictation on the Host (shared across devices).
+    en::tr!("Transcription engine"),
+    "audio",
+    // i18n: Settings page and Ctrl+K, the line under the setting “Transcription engine” saying what it does
+    en::tr!("Which speech-to-text engine transcribes dictation on the Host (shared across devices)."),
+    &["transcription", "stt", "speech to text", "dictation", "gemini", "whisper", "transcribe", "microphone"],
+);
+
+pub const LIVE_TRANSCRIPTION: Entry = e(
+    "live-transcription",
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Stream dictation audio live to the Host for real-time captions while speaking.
+    en::tr!("Live streaming transcription"),
+    "audio",
+    // i18n: Settings page and Ctrl+K, the line under the setting “Live streaming transcription” saying what it does
+    en::tr!("Stream dictation audio live to the Host for real-time captions while speaking."),
+    &["live transcription", "live streaming", "streaming stt", "realtime captions", "gemini live", "dictation", "speech", "toggle"],
+);
+
 pub const DESKTOP_NOTIFICATIONS: Entry = e("desktop-notifications", notify_events::DESKTOP_LABEL, "notifications", notify_events::DESKTOP_ABOUT, &["notifications", "alerts", "notify", "popups", "toasts", "reply notifications", "toggle"]);
 
 pub const NOTIFICATION_SOUND: Entry = e("notification-sound", notify_events::SOUND_LABEL, "notifications", notify_events::SOUND_ABOUT, &["sounds", "chime", "ding", "audio alert", "beep", "notification sound", "notifications", "toggle"]);
@@ -504,6 +524,8 @@ pub const ALL: &[Entry] = &[
     SPOKEN_REPLIES,
     VOICE_PROVIDER,
     VOICE_FALLBACK,
+    TRANSCRIPTION_ENGINE,
+    LIVE_TRANSCRIPTION,
     DESKTOP_NOTIFICATIONS,
     NOTIFICATION_SOUND,
     PAUSE_MOBILE_PUSH,
